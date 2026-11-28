@@ -430,6 +430,33 @@ def test_a_job_workers_relay_a_restart_cut_is_asked_again_with_its_line_and_deli
     assert [inb for _, inb in s.chan.replies] == [[f"relay-{wid}"]]
 
 
+def test_a_job_worker_whose_job_is_silent_now_is_not_told_again_and_its_relay_row_is_closed_with_why(setup, tmp_path):
+    s, ops = setup, Edits()
+    j, w, _, priv, state, rec, ops = care(setup, tmp_path, AGENT, ops=ops)
+    rid, wid, d = started(j.ledger, "think", 65, kind="agent"), "jobw02", tmp_path / "workers" / "jobw02"
+    d.mkdir(parents=True)
+    (d / "REPORT.md").write_text("Two new things\n")
+    (d / "stdout.jsonl").write_text(json.dumps({"type": "result", "result": "Two new things came in"}) + "\n")
+    (d / "exit.json").write_text(json.dumps({"result": "success", "code": "exited", "status": "0", "ended": round(time.time() - 2, 3)}))
+    s.ledger.worker_add(id=wid, room="r", account="one", unit=f"yerk-worker-{wid}", model="m", staging=str(d), job="think",
+                        report=str(d / "REPORT.md"), tasks=str(d / "TASKS.md"), cap=900.0, started=time.time() - 60)
+    j.ledger.job_run_set(rid, worker=wid)
+    room = w.rooms["r"]
+    room.busy = True                                       # the first telling waits; the job is made silent; a restart
+    asyncio.run(w.complete(wid))
+    room.busy = False
+    write_jobs(priv / "jobs.toml", AGENT.replace('message = "x"', 'deliver = "silent"\nmessage = "x"'))
+    j2, w2, *_ = manager(setup, tmp_path, {"r": room, "ops": w.rooms["ops"]}, {"r": rec, "ops": ops},
+                         room_confs={"r": {"model": "m", "timezone": "UTC"}, "ops": {"model": "m", "timezone": "UTC", "role": "machine"}})
+    asked, submit = [], room.submit
+    room.submit = lambda m: (asked.append(m), submit(m))[1]
+    asyncio.run(w2.reattach())
+    r, row = s.ledger.inbound_get(f"relay-{wid}"), s.ledger.worker_get(wid)
+    assert asked == [] and (r["state"], r["note"]) == ("abandoned", "not asked again after a restart: deliver = silent")
+    assert (row["relay"], row["relay_note"]) == ("skipped", "deliver = silent")
+    assert j.ledger.job_run_get(rid)["delivery"] == "silent (deliver = silent)" and (ops.notified, rec.sent) == ([], [])
+
+
 def test_a_did_not_start_alert_is_no_failed_run_and_a_good_run_edits_nothing_for_it(setup, tmp_path):
     """Its post is of another kind (the fire's own alert): a good run after it has no streak to close."""
     ops = Edits()
