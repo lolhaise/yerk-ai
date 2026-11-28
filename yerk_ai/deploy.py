@@ -1,7 +1,7 @@
 """`yerk deploy [REF]`: moves the running daemon onto a commit and proves it is up; when the proof fails, it
 moves the daemon back to the commit it ran and proves that. REF must fast-forward from the running commit and
-from the branch checked out in the daemon's tree, which moves to it by `merge --ff-only` (a rollback moves it
-back with `reset --keep`; a detached tree stays detached); the fast tests run there, each add-on's, then the layer's
+from the branch checked out in the daemon's tree, which moves to it by `merge --ff-only` at the restart (a rollback moves it
+back with `reset --keep`; a detached tree stays detached); the fast tests run on a copy of it (copied), each add-on's, then the layer's
 recall controls (each through the exact half, a miss once more with the meaning half; one missed deploys nothing), each
 behind a hidden worker's wall in a unit of its own (workers.checked: the home hidden, the tree, the interpreter, the layer
 and the state read-only, secrets/ gone but the denylist file, the doors shut; the network stays the deploy's own, the
@@ -24,14 +24,17 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import io
 import json
 import os
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
 import sysconfig
+import tarfile
 import time
 import traceback
 from pathlib import Path
@@ -45,6 +48,7 @@ from .workers import systemctl, unit_line
 FAST = ["tests/test_scrub.py", "tests/test_budget.py", "tests/test_card.py", "tests/test_style.py"]
 USER_UNITS = Path.home() / ".config" / "systemd" / "user"      # where `systemctl --user` finds a unit file of the user's
 FAILED = re.compile(r"^/\S+:\d+: (?:AssertionError: )?(.+)$", re.M)     # pytest --tb=line: where a test failed, and why
+CHECKS = "deploy-check"            # under the state folder: a copy of the target per deploy, its pid the name
 Ask = Callable[[Path], "dict[str, Any] | None"]
 Check = Callable[..., "subprocess.CompletedProcess[str]"]   # one check's run: workers.checked, or plain
 
@@ -364,9 +368,55 @@ def index_held(state: Path) -> Iterator[None]:
             conn.close()
 
 
+class NoCopy(Exception):
+    """The target's copy could not be made (git, the disk): its fault, in fault()'s form."""
+
+
+def live(pid: int) -> bool:
+    """A process runs under `pid` (another user's too)."""
+    try:
+        os.kill(pid, 0) if pid > 0 else None
+    except PermissionError:
+        return True
+    except (OSError, OverflowError):
+        return False
+    return pid > 0
+
+
+def swept(state: Path) -> None:
+    """Each folder under <state>/deploy-check/ named for the pid of no live process (a deploy killed outright left it) removed;
+    a live deploy's is kept."""
+    with contextlib.suppress(OSError):
+        for d in [d for d in (state / CHECKS).iterdir() if d.name.isdigit() and not live(int(d.name))]:
+            shutil.rmtree(d, ignore_errors=True)
+
+
+@contextlib.contextmanager
+def copied(tree: Path, commit: str, state: Path) -> Iterator[Path]:
+    """The checks' tree: `commit`'s tracked files, `git archive` of it from the daemon's tree read into a fresh
+    <state>/deploy-check/<pid>/ (0700) through tarfile's data filter. No clone and no worktree: nothing is added to the daemon's
+    repository, and the copy holds no .git nor a file the checkout has and the commit does not. Removed when the body ends,
+    on a Ctrl-C, SIGTERM or SIGHUP there too (interruptible); one that cannot be made raises NoCopy."""
+    at = state / CHECKS / str(os.getpid())
+    try:
+        with interruptible():
+            try:
+                at.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                shutil.rmtree(at, ignore_errors=True)       # a dead deploy's, its pid come round again
+                at.mkdir(mode=0o700)
+                tar = subprocess.run(["git", "-C", str(tree), "archive", "--format=tar", commit], capture_output=True, check=True).stdout
+                with tarfile.open(fileobj=io.BytesIO(tar)) as t:
+                    t.extractall(at, filter="data")
+            except Exception as e:
+                raise NoCopy(fault(e)) from e
+            yield at
+    finally:
+        shutil.rmtree(at, ignore_errors=True)
+
+
 def step(tree: Path, private: Path, state: Path, conf: dict[str, Any], go: Check | None = None,
          check: Callable[[Path, Path, Path], dict[str, Any]] | None = None) -> tuple[str, list[str]]:
-    """The deploy's checks on the tree as it stands: the core's fast tests ([deploy] tests, else FAST) in the tree, each
+    """The deploy's checks on `tree` (a deploy's copy of the target, --check's checkout as it stands): the core's fast tests ([deploy] tests, else FAST) in the tree, each
     installed add-on's in its folder, then the recall controls, each behind the wall (workers.checked) unless [deploy] wall =
     false (plain, and the card says so) or `go` stands in, the live index held open meanwhile (index_held) and the tests
     given each room's newest transcript to read (transcripts). Behind the wall itself, a check whose folder or test path it
@@ -480,7 +530,9 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
         ctl: Callable[..., subprocess.CompletedProcess[str]] = systemctl, wall: Check | None = None) -> int:
     """0 deployed and proven, and then each timer in units/ not installed yet installed and on (timers); 1 rolled back or
     not deployed (the card says which and why); 2 the rollback failed or never ran, so the daemon may run a commit no proof
-    passed (the morning diff says it again); 130 stopped by Ctrl-C, SIGTERM or SIGHUP, and rolled back or nothing stopped."""
+    passed (the morning diff says it again); 130 stopped by Ctrl-C, SIGTERM or SIGHUP, and rolled back or nothing stopped. The
+    checks run on a copy of the target (copied) and the checkout moves onto it at the restart (onto), so the old daemon runs
+    over new files only from that move to its exit, with no turn running, the restart having waited for quiet."""
     taken = daemon_layer(state, sd, proc, systemd) if private.resolve() == EXAMPLE_PRIVATE.resolve() else None
     private, state = taken or (private, state)        # no --private, no $YERK_PRIVATE: the layer the daemon serves
     conf = dict(load_toml(private / "yerkd.toml").get("deploy", {})) if (private / "yerkd.toml").is_file() else {}
@@ -494,6 +546,7 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
         ledger.deploy(kind="deploy", unit="", before=str((was or {}).get("commit") or ""), after="", outcome="refused", cut=0, note=reason)
         return say(private, state, [W.line(f"{W.NOT_DONE} {W.NOT_DEPLOYED}"), reason], post)
     sd = sd or systemd(named or found)
+    swept(state)                                        # a copy a deploy killed outright left
     tree = Path(conf.get("tree") or sd.show("WorkingDirectory") or REPO)
     window, cap = float(conf.get("quiet_seconds", 240)), float(conf.get("cap_minutes", 60)) * 60
     copying = float(conf.get("copy_seconds", 300))   # a room's copy compacting holds the restart this long at most
@@ -524,14 +577,17 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
         lost = ledgered("deploy", before=before, after=after, outcome=outcome, cut=0, note="; ".join(why))
         return tell([W.line(f"{W.NOT_DONE} {W.NOT_DEPLOYED}"), *why, *lost], 130 if stopped else 1)
 
-    def settle(kind: str, want: str, came_from: str, restart: Callable[[], Any]) -> tuple[bool, list[str], str]:
+    def settle(kind: str, want: str, came_from: str, restart: Callable[[], Any],
+               first: Callable[[], str] | None = None) -> tuple[bool, list[str], str]:
         """Wait for quiet (or the cap), then the restart and the proof: (proven, why it never restarted,
         the outcome). The row is written before the restart (outcome "begun", so even a SIGKILL leaves
         one the morning diff names; a deploy whose row cannot be written never restarts) and set again
         after the proof. A fault, Ctrl-C, SIGTERM or SIGHUP from the quiet wait to the proof is never a
         traceback: once the daemon may be stopped or moved (a restart begun, the move past its stop) it
         is the outcome "fault", its line where the checks go, and the way back runs; before that, a
-        reason and nothing stopped. The cut is counted only once the restart returned."""
+        reason and nothing stopped. `first`, a deploy's (onto: the checkout looked at again, then moved onto the target), runs
+        after the row and before the restart: a reason it returns is the outcome "refused", and a fault in it stops nothing.
+        The cut is counted only once the restart returned."""
         end = time.monotonic() + cap
         n, ok, outcome, begun, counted = 0, False, "", False, False
         lines: list[str] = []
@@ -548,6 +604,8 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
                     row[kind] = ledger.deploy(kind=kind, unit=sd.unit, before=came_from, after=want, outcome="begun")
                 else:                                   # a rollback runs with or without its row
                     lost = ledgered(kind, before=came_from, after=want, outcome="begun")
+                if first and (refused := first()):
+                    return False, [refused], "refused"
                 begun = True
                 restart()
                 if ix:                                  # yerk-index next, on the same code (it ran an older mentions.py for 4 h, 2026-10-20)
@@ -578,20 +636,38 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
         return no("refused", W.line(f"{W.PLAIN} {W.NO_REF.format(ref=ref)}"))
     if git(tree, "status", "--porcelain", "--untracked-files=no"):
         return no("refused", W.line(f"{W.PLAIN} {W.DIRTY}"), after=target)
-    on, found = branch(tree), head(tree)              # the checkout as found, put back by every way out that deploys nothing
+    on, found = branch(tree), head(tree)              # the checkout as found: it moves at the restart, while it still is
     if not ahead(tree, before, target):
         return no("refused", W.line(f"{W.PLAIN} {W.NO_FF.format(ref=target[:7], commit=before[:7])}"), after=target)
     if on and not ahead(tree, found, target):
         return no("refused", W.named(f"{W.PLAIN} {W.NOT_AHEAD}", on, ref=target[:7]), after=target)
-    move(tree, on, target)
-    outcome, tested = step(tree, private, state, conf, wall, check) if tests else ("", [W.line(f"{W.PLAIN} {W.TESTS_SKIPPED}")])
+    outcome, tested = "", [W.line(f"{W.PLAIN} {W.TESTS_SKIPPED}")]
+    if tests:                                         # on a copy of the target, never in the daemon's checkout
+        try:
+            with copied(tree, target, state) as copy:
+                outcome, tested = step(copy, private, state, conf, wall, check)
+        except NoCopy as e:
+            return no("no copy", W.line(f"{W.PLAIN} {W.NO_COPY.format(commit=target[:7])}"), W.line(f"{W.PLAIN} {e}"), after=target)
     if outcome:                                       # the fast tests, each add-on's and the live controls, behind the wall
-        move(tree, on, found)
         return no(outcome, *tested, after=target)
     where = [] if on else [W.line(f"{W.PLAIN} {W.DETACHED.format(commit=target[:7])}")]
-    ok, why, outcome = settle("deploy", target, before, (lambda: sd.move(tree, home, moved)) if unit_file else sd.restart)
-    if why:
-        move(tree, on, found)
+    shifted: list[str] = []                           # the checkout's move begun: a way out that stopped nothing puts it back
+
+    def onto() -> str:
+        """The restart's first half: the checkout looked at again (on the branch and commit found, no tracked file changed),
+        else the reason nothing moves or restarts; then moved onto the target, so the unit reads its file there."""
+        if (branch(tree), head(tree)) != (on, found):
+            return W.line(f"{W.PLAIN} {W.TREE_MOVED}")
+        if git(tree, "status", "--porcelain", "--untracked-files=no"):
+            return W.line(f"{W.PLAIN} {W.DIRTY}")
+        shifted.append(target)
+        move(tree, on, target)
+        return ""
+    ok, why, outcome = settle("deploy", target, before, (lambda: sd.move(tree, home, moved)) if unit_file else sd.restart, onto)
+    if why:                                           # nothing was stopped: a checkout the restart moved goes back
+        if shifted and (branch(tree), head(tree)) != (on, found):
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                move(tree, on, found)
         return no(outcome, *why, *tested, after=target)
     if ok:                                            # the proven commit's timers: one units/ has and the box does not, on
         return tell([W.line(f"{W.DONE} {W.DEPLOYED.format(commit=target[:7])}"), *tested, *card, *where, *timers(tree, home, ctl)], 0)
