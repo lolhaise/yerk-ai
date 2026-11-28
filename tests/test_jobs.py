@@ -29,7 +29,7 @@ from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai import words as W
 from yerk_ai.jobs import Env, JobError, make_job
 
-from test_workers import Chan, ended, setup  # noqa: F401  (the worker fixture: fake units, fake claude, a room)
+from test_workers import Chan, cut, ended, setup, told  # noqa: F401  (the worker fixture: fake units, fake claude, a room)
 
 UTC, TOR, TOK = ZoneInfo("UTC"), ZoneInfo("America/Toronto"), ZoneInfo("Asia/Tokyo")
 ENV = Env(python="/opt/yerk/bin/python", repo=Path("/opt/yerk"), private=Path("/opt/private"), state=Path("/opt/state"))
@@ -1091,6 +1091,32 @@ def test_a_note_the_daemon_missed_is_told_at_the_next_start_and_one_already_said
     first, again = asyncio.run(go())
     assert first["delivery"] == "delivered" and s.chan.replies[0][0].startswith("echo: [reminder water due] Water the plants.")
     assert (again["delivery"], again["message_ids"]) == ("delivered", "d1") and len(s.chan.replies) == 1
+
+
+def test_a_note_and_a_workers_relay_one_restart_cut_are_each_told_once_and_the_workers_pass_leaves_the_note_alone(setup, tmp_path):
+    s = setup
+    j, w, sd, priv, state = manager(setup, tmp_path, {"r": s.room()}, {"r": Rec()})
+    s.ledger.__init__(state / "ledger.sqlite")
+    j.ledger = w.ledger = s.ledger
+    write_jobs(priv / "jobs.toml", '[jobs.water]\nkind = "note"\nschedule = "0/2:00"\ntz = "UTC"\nroom = "r"\nmessage = "Water the plants."\n')
+    jobs.sync(priv / "jobs.toml", sd, ENV)
+    assert jobs.run("water", priv, state, units=sd, handoff=lambda p: {"ok": True}) == 0
+    rid = s.ledger.job_runs(job="water")[0]["id"]
+    s.ledger.job_run_set(rid, delivery=jobs.WAITING)               # told, its turn begun, then the restart
+    s.ledger.inbound_add(f"note-{rid}", "r", "note", "yerk", 10)
+    s.ledger.inbound_set(f"note-{rid}", state="running", attempts=1)
+    cut(s, "both01")                                                 # a worker's relay the same restart left open
+
+    async def go():
+        w.begin(asyncio.get_running_loop())
+        j.started = time.time()                                     # the start: the workers' pass, then the jobs', as yerkd runs them
+        await w.reattach()
+        assert s.ledger.inbound_get(f"note-{rid}")["state"] == "running"       # a note's row is not the workers' to redo
+        await j.reattach()
+        return await told(s.ledger, "both01"), await settled(s.ledger, rid)
+    row, run = asyncio.run(go())
+    assert [inb for _, inb in s.chan.replies] == [["relay-both01"], [f"note-{rid}"]]      # each told once, in its turn
+    assert row["relay"] == "relayed" and run["delivery"] == "delivered"
 
 
 def test_a_note_whose_hand_off_failed_after_the_start_is_told_by_that_start(setup, tmp_path):

@@ -165,6 +165,12 @@ BRANCH_UNREAD = "git could not read it: {why}"   # a worktree in a worker's fold
 BRANCH_UNKNOWN = "its repository has no record of it (a hidden worker's is its unit's own, gone with it; its branch is in the repository)"
 RELAY_ASK = ("[tell the room the outcome in your own voice{under}, ending with the line "
              "\"{saved}\"; no file path and no exit code; {where}; do not paste it]")
+# a relay a daemon restart cut, asked again at the next start (Workers.retell): the line a telling that had begun ends
+# with, and the notes of one that is not asked again
+RELAY_AGAIN = ("[redelivered after a restart: the turn that began to tell this was cut before its reply reached the room; "
+               "tell it now, once]")
+RELAY_CUT_TWICE = "the relay turn was cut by a daemon restart twice; the card has the result"
+RELAY_LOST = "the relay could not be asked again after a restart: {why}; the card has the result"
 # A room whose privacy is not owner hears what it can do instead and no person as the switch (seen live: a room
 # turned the words for the owner's rooms into the owner's name, as the person who has to turn it on)
 WORKERS_OWNER_ONLY = "workers do not run from this room; do the work here, with this room's own tools"   # start, report, list, stop
