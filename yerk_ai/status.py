@@ -471,8 +471,8 @@ def said(workers: list[dict[str, Any]], now: float) -> list[tuple[bool, str]]:
 
 def backup_line(b: dict[str, Any] | None, now: float, run: dict[str, Any] | None = None) -> str:
     """The newest archive (backup.py), state first: red when there is none, or past backup.STALE; when the last run failed
-    (backup.json), red and that instead, whatever the newest's age."""
-    if run is not None and run.get("ok") is False:
+    (backup.json) and no archive is newer than that run, red and that instead, whatever the newest's age."""
+    if run is not None and run.get("ok") is False and not (b and b["at"] > float(run["at"])):
         return words.line(f"{words.NOT_DONE} {words.BACKUP_FAILED_CARD.format(ago=words.span(now - float(run['at'])))}")
     text = words.BACKUP_AT.format(ago=words.span(now - b["at"]), size=words.size(int(b["bytes"]))) if b else words.NO_BACKUP
     return words.line(f"{words.NOT_DONE if not b or now - b['at'] > backup.STALE else words.PLAIN} {text}")

@@ -413,11 +413,11 @@ def test_a_failed_last_run_is_the_doctors_red_finding_and_the_cards_red_line_wha
     arch, hour = one(priv), time.time() - 3600
     os.utime(arch, (hour, hour))
     assert finding(priv, state) == []                                    # the last run ok, the newest an hour old: nothing
-    failed_at(state, 7200)
-    assert finding(priv, state) == [f"{words.NOT_DONE} backup: the last run failed 2 h 0 min ago (the new archive did not read back "
+    failed_at(state, 1800)                                               # half an hour after the newest archive was made
+    assert finding(priv, state) == [f"{words.NOT_DONE} backup: the last run failed 30 min ago (the new archive did not read back "
                                     "(an example reason)); the newest archive is 60 min old. `yerk backup` runs it again"]
     os.utime(arch, (hour - 36 * 3600, hour - 36 * 3600))                 # and past 36 h: the one finding, the failed run's
-    assert finding(priv, state) == [f"{words.NOT_DONE} backup: the last run failed 2 h 0 min ago (the new archive did not read back "
+    assert finding(priv, state) == [f"{words.NOT_DONE} backup: the last run failed 30 min ago (the new archive did not read back "
                                     "(an example reason)); the newest archive is 37 h 0 min old. `yerk backup` runs it again"]
     arch.unlink()
     failed_at(state, 600, "NotADirectoryError: [Errno 20] Not a directory: '/home/someone/backups'")
@@ -426,9 +426,10 @@ def test_a_failed_last_run_is_the_doctors_red_finding_and_the_cards_red_line_wha
     run, now = backup.last(state), time.time()
     s = {"at": now, "running": False, "rooms": [], "units": [], "accounts": [], "workers": [], "jobs": [], "stalls": [],
          "backup": {"at": now - 3600, "bytes": 1000, "name": arch.name}, "backup_last": run}
-    assert f"{words.NOT_DONE} backup: the last run failed 9 min ago" in status.card({**s, "backup_last": {**run, "at": now - 540}})
-    assert f"{words.NOT_DONE} backup: the last run failed 10..." in status.card(s)        # 41 columns from 10 min on: the card's
-    assert f"{words.NOT_DONE} backup: the last run failed 10..." in status.room_card(s, "example-room")     # 40 cut it (words.PHONE)
+    assert f"{words.NOT_DONE} backup: failed 9 min ago" in status.card({**s, "backup_last": {**run, "at": now - 540}})
+    assert f"{words.NOT_DONE} backup: failed 10 min ago" in status.card(s)                # whole on a phone at every age: the
+    assert f"{words.NOT_DONE} backup: failed 10 min ago" in status.room_card(s, "example-room")     # card cuts a line at 40
+    assert f"{words.NOT_DONE} backup: failed 999 h 59 min ago" in status.card({**s, "backup": None, "backup_last": {**run, "at": now - 59999 * 60}})
     assert f"{words.PLAIN} backup: 60 min ago, {words.size(1000)}" in status.card({**s, "backup_last": {**run, "ok": True}})
     assert f"{words.PLAIN} backup: 60 min ago, {words.size(1000)}" in status.card({**s, "backup_last": None})
     assert not [x for x in status.room_card({**s, "backup_last": {**run, "ok": True}}, "example-room") if "backup" in x]
@@ -438,7 +439,7 @@ def test_a_failed_last_run_is_the_doctors_red_finding_and_the_cards_red_line_wha
     assert cli.main(["status", "--json", "--private", str(priv), "--state", str(state)]) == 0
     assert json.loads(capsys.readouterr().out)["backup_last"] == run
     assert cli.main(["status", "--private", str(priv), "--state", str(state)]) == 0
-    assert f"{words.NOT_DONE} backup: the last run failed 10..." in capsys.readouterr().out
+    assert f"{words.NOT_DONE} backup: failed 10 min ago" in capsys.readouterr().out.splitlines()
 
 
 def test_an_install_with_no_backup_json_reads_as_before_with_the_36_hour_rule_alone(layer, tmp_path):
@@ -470,3 +471,144 @@ def test_a_restore_whose_backup_first_does_not_read_back_stops_there_with_nothin
     assert err == backup.READ_BACK.format(why=f"{name} does not match its manifest at private/secrets/example.key (1 member(s))") + "\n"
     assert (priv / "persona.md").read_text() == "changed after the backup\n" and not (state / "trash").exists()
     assert [p.name for p in (priv.parent / "backups").iterdir()] == [arch.name]
+
+
+def test_a_failed_run_older_than_an_archive_made_since_is_no_longer_said(layer):
+    """backup.json says a run failed and an archive newer than that run is in the folder (a good run that could not write
+    the state file, a restore's backup first, a run by the build before): the last run did not fail, so the doctor and the
+    card read as after a good run, the 36 hour rule too. An archive older than the failed run, or as old, changes nothing."""
+    priv, state, _ = layer
+    assert backup.main(priv, state) == 0
+    arch, now = one(priv), time.time()
+    card = {"at": now, "running": False, "rooms": [], "units": [], "accounts": [], "workers": [], "jobs": [], "stalls": []}
+
+    def seen() -> tuple[list[str], list[str]]:
+        s = {**card, "backup": backup.newest(priv, state), "backup_last": backup.last(state)}
+        return finding(priv, state), [x for x in status.card(s) if "backup" in x]
+
+    failed_at(state, 7200)
+    os.utime(arch, (now - 3600, now - 3600))                             # made an hour after the run that failed
+    assert seen() == ([], [f"{words.PLAIN} backup: 60 min ago, {words.size(arch.stat().st_size)}"])
+    os.utime(arch, (now - 7260, now - 7260))                             # made a minute before it: the failed run is the last
+    found, lines = seen()
+    assert lines == [f"{words.NOT_DONE} backup: failed 2 h 0 min ago"] and len(found) == 1 and "the last run failed 2 h 0 min ago" in found[0]
+    (state / "backup.json").write_text(json.dumps({**backup.last(state), "at": arch.stat().st_mtime}))
+    found, lines = seen()                                                # the same moment: not newer, still said
+    assert lines == [f"{words.NOT_DONE} backup: failed 2 h 1 min ago"] and len(found) == 1
+    failed_at(state, 38 * 3600)
+    os.utime(arch, (now - 37 * 3600, now - 37 * 3600))                   # newer than the failed run and past 36 h: the old finding
+    assert seen() == ([f"{words.NOT_DONE} backup: the newest, {arch.name}, is 37 h old, past 36 h; is yerk-backup.timer on?"],
+                      [f"{words.NOT_DONE} backup: 37 h 0 min ago, {words.size(arch.stat().st_size)}"])
+
+
+def test_a_read_back_that_dies_of_anything_but_a_refusal_names_no_archive_and_deletes_none(layer, monkeypatch):
+    """Only a read that ends well gives the archive its name: an error that is no refusal goes up as it is, the .part
+    removed, nothing under a yerk- name, no older archive deleted."""
+    priv, state, _ = layer
+    before = olds(priv, 9)
+
+    def verify(tar, name):
+        raise RuntimeError("not a refusal")
+    monkeypatch.setattr(backup, "verify", verify)
+    with pytest.raises(RuntimeError):
+        backup.main(priv, state)
+    assert sorted(p.name for p in (priv.parent / "backups").iterdir()) == before
+
+
+def test_an_archive_that_lacks_a_file_its_manifest_lists_or_holds_one_it_does_not_list_is_refused(tmp_path):
+    """Both ways, and the read-back stands on it: a member the manifest lists and the archive does not hold, and one the
+    archive holds that the manifest does not list. The same two files listed and held read whole."""
+    import hashlib
+    import io
+    name = "yerk-20260101-000000.tar"
+
+    def archive(held: list[str], listed: list[str]) -> Path:
+        with tarfile.open(tmp_path / name, "w") as tar:
+            for path in held:
+                t = tarfile.TarInfo(path)
+                t.size, t.mode = 2, 0o600
+                tar.addfile(t, io.BytesIO(b"x\n"))
+            body = json.dumps({"version": 1, "made": 0, "files": [
+                {"path": x, "mode": 0o600, "bytes": 2, "sha256": hashlib.sha256(b"x\n").hexdigest()} for x in listed]}).encode()
+            t = tarfile.TarInfo(backup.MANIFEST)
+            t.size, t.mode = len(body), 0o600
+            tar.addfile(t, io.BytesIO(body))
+        return tmp_path / name
+
+    both = ["private/a", "private/b"]
+    for held, listed in ((both[:1], both), (both, both[:1])):
+        with tarfile.open(archive(held, listed), "r:") as tar, pytest.raises(backup.Refused) as e:
+            backup.verify(tar, name)
+        assert str(e.value) == f"refused: {name} does not match its manifest at private/b (1 member(s)); nothing was restored"
+    with tarfile.open(archive(both, both), "r:") as tar:
+        assert [r["path"] for r in backup.verify(tar, name)["files"]] == both
+
+
+def test_an_integrity_answer_is_sound_only_as_the_one_row_ok(tmp_path, monkeypatch):
+    """`ok` and nothing after it: an answer whose first row is ok with more rows behind it is not a sound database."""
+    class Con:
+        def execute(self, sql):
+            return iter([("ok",), ("row 3 missing from index by_text",)])
+
+        def close(self):
+            pass
+    monkeypatch.setattr(backup.sqlite3, "connect", lambda *a, **k: Con())
+    with pytest.raises(backup.Unsound):
+        backup.sound(tmp_path / "copy.db", "ledger.sqlite")
+
+
+def test_a_run_whose_prune_raises_never_says_ok(layer, monkeypatch):
+    """backup.json says ok only once the older archives went: a prune that raises ends the run before that is written."""
+    priv, state, _ = layer
+
+    def prune(folder, keep):
+        raise PermissionError(13, "Permission denied", "yerk-20200101-000000.tar")
+    monkeypatch.setattr(backup, "prune", prune)
+    with pytest.raises(PermissionError):
+        backup.main(priv, state)
+    assert backup.last(state) is None
+
+
+def test_backup_json_is_0600_from_the_moment_it_is_made(layer, monkeypatch):
+    """Made 0600 as it is opened, never made wide and tightened after: its mode read while its bytes are being written,
+    with no umask to hide behind."""
+    priv, state, _ = layer
+    modes, real = [], json.dump
+    monkeypatch.setattr(backup.json, "dump", lambda got, f: (modes.append(os.fstat(f.fileno()).st_mode & 0o777), real(got, f))[1])
+    old = os.umask(0)
+    try:
+        assert backup.main(priv, state) == 0
+    finally:
+        os.umask(old)
+    assert modes == [0o600]
+
+
+def test_a_backup_json_that_holds_a_path_in_its_why_is_said_by_the_doctor_with_none(layer):
+    """The doctor cleans what it reads too: a backup.json written by another hand, a path in its why, is said by its last name."""
+    priv, state, _ = layer
+    (state / "backup.json").write_text(json.dumps({"at": time.time() - 600, "ok": False,
+                                                   "why": "OSError: [Errno 5] Input/output error: '/home/someone/private/secrets/example.key'"}))
+    (found,) = finding(priv, state)
+    assert "/home/someone" not in found and "(OSError: [Errno 5] Input/output error: 'example.key')" in found
+
+
+def test_the_36_hour_finding_stands_after_a_good_run_too(layer):
+    """backup.json saying ok silences nothing: a newest archive past 36 h is the doctor's finding and the card's red line
+    whatever the last run said (a timer that stopped after a good night)."""
+    priv, state, _ = layer
+    assert backup.main(priv, state) == 0 and backup.last(state)["ok"] is True
+    arch, old = one(priv), time.time() - 37 * 3600
+    os.utime(arch, (old, old))
+    s = {"at": time.time(), "running": False, "rooms": [], "units": [], "accounts": [], "workers": [], "jobs": [], "stalls": [],
+         "backup": backup.newest(priv, state), "backup_last": backup.last(state)}
+    assert finding(priv, state) == [f"{words.NOT_DONE} backup: the newest, {arch.name}, is 37 h old, past 36 h; is yerk-backup.timer on?"]
+    assert f"{words.NOT_DONE} backup: 37 h 0 min ago, {words.size(arch.stat().st_size)}" in status.card(s)
+
+
+def test_a_backup_json_with_no_time_in_it_is_no_run(layer):
+    """A file that reads as JSON and is not a run (no time, or not an object) is as if there were none."""
+    priv, state, _ = layer
+    assert backup.main(priv, state) == 0
+    for body in ({"ok": False, "why": "an example"}, {"at": "yesterday", "ok": False}, [1, 2]):
+        (state / "backup.json").write_text(json.dumps(body))
+        assert backup.last(state) is None and finding(priv, state) == []

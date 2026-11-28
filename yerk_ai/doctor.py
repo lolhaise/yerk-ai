@@ -546,7 +546,7 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
 
     def backed() -> None:                                       # one bad disk takes an install with no backup (2026-10-24)
         b, run = backup.newest(private, state), backup.last(state)
-        if run is not None and run.get("ok") is False:          # a night that failed, said that morning (2026-11-28)
+        if run is not None and run.get("ok") is False and not (b and b["at"] > run["at"]):  # a failed night, said that morning, until an archive is newer
             found.append(f"{RED} " + (words.BACKUP_FAILED if b else words.BACKUP_FAILED_NONE).format(
                 ago=words.span(now - run["at"]), why=words.no_paths(str(run.get("why") or "")), age=words.span(now - b["at"]) if b else ""))
         elif b is None and "backup" in conf:                    # a [backup] table: the owner set it up, and nothing landed

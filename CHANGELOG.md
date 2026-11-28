@@ -27,8 +27,8 @@ files into pieces changes.
   read-back seconds, and why it failed, with no path. A night that failed is now a red doctor finding that morning,
   whatever the newest archive's age: "backup: the last run failed 4 h 30 min ago (why); the newest archive is 28 h 0 min
   old. `yerk backup` runs it again" ("there is no archive" when there is none). It is red on the `yerk status` card and a
-  room's card too, "backup: the last run failed 4 h...": the card holds a line to 40 columns, which cuts it from 10
-  minutes on. `yerk status --json` gains `backup_last`, that file's run or null. Before, one failed night was said
+  room's card too, "backup: failed 4 h 30 min ago", until a run ends ok or an archive newer than the failed run is in
+  the folder. `yerk status --json` gains `backup_last`, that file's run or null. Before, one failed night was said
   nowhere, and a run of them only once the newest archive was 36 h old; that finding stays for a timer that stopped.
 - Why: nothing ever read a new archive back, so a write that went wrong without an error (a disk that returns other bytes
   than it was given, a ledger copy that is not sound) would be found on the day of a restore, after the good archives had
