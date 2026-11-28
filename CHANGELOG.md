@@ -9,6 +9,19 @@ files into pieces changes.
 
 ## 2026-11-28
 
+### deploy-window-2026-11-28 (a deploy's checks run on a copy of the target, and the daemon's checkout moves only at the restart)
+
+- A deploy that waits no longer runs the old daemon over new files. The fast tests, each add-on's and the recall
+  controls run on a copy of the target commit under the state folder (`deploy-check/<pid>/`, made from `git archive`,
+  removed when the checks end), and the checkout the daemon runs from moves onto the target only at the restart,
+  after the wait for quiet. A checkout changed or moved during the wait is refused then, with nothing restarted.
+- A `[deploy] tests` path must be a committed file of the target: a file only in the checkout is not in the copy,
+  and the card says the fast tests failed. `yerk deploy --check` still runs on the checkout as it stands.
+- A copy a deploy killed outright left is removed by the next deploy. A copy that cannot be made deploys nothing,
+  and the card says `no copy of <commit> to test`.
+
+**Upgrading**: nothing to do.
+
 ### add-step-walled-2026-11-28 (`yerk add` runs an add-on's tests behind the deploy's wall, and a check that did not really run says why)
 
 - `yerk add` runs the add-on's fast tests the way a deploy does: one command in a user unit of its own, the home hidden, the

@@ -1,7 +1,7 @@
 """`yerk deploy [REF]`: moves the running daemon onto a commit and proves it is up; when the proof fails, it
 moves the daemon back to the commit it ran and proves that. REF must fast-forward from the running commit and
-from the branch checked out in the daemon's tree, which moves to it by `merge --ff-only` (a rollback moves it
-back with `reset --keep`; a detached tree stays detached); the fast tests run there, each add-on's, then the layer's
+from the branch checked out in the daemon's tree, which moves to it by `merge --ff-only` at the restart (a rollback moves it
+back with `reset --keep`; a detached tree stays detached); the fast tests run on a copy of it (copied), each add-on's, then the layer's
 recall controls (each through the exact half, a miss once more with the meaning half; one missed deploys nothing), each
 behind a hidden worker's wall in a unit of its own (workers.checked: the home hidden, the tree, the interpreter, the layer
 and the state read-only, secrets/ gone but the denylist file, the doors shut; the network stays the deploy's own, the
@@ -416,7 +416,7 @@ def copied(tree: Path, commit: str, state: Path) -> Iterator[Path]:
 
 def step(tree: Path, private: Path, state: Path, conf: dict[str, Any], go: Check | None = None,
          check: Callable[[Path, Path, Path], dict[str, Any]] | None = None) -> tuple[str, list[str]]:
-    """The deploy's checks on the tree as it stands: the core's fast tests ([deploy] tests, else FAST) in the tree, each
+    """The deploy's checks on `tree` (a deploy's copy of the target, --check's checkout as it stands): the core's fast tests ([deploy] tests, else FAST) in the tree, each
     installed add-on's in its folder, then the recall controls, each behind the wall (workers.checked) unless [deploy] wall =
     false (plain, and the card says so) or `go` stands in, the live index held open meanwhile (index_held) and the tests
     given each room's newest transcript to read (transcripts). Behind the wall itself, a check whose folder or test path it
