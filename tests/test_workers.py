@@ -629,6 +629,44 @@ def test_a_relay_left_open_by_a_crash_is_ledgered_as_what_happened(setup):
     assert workers.status_lines(s.ledger, s.units.running()) == [f"{W.NOTHING} workers: none running"]
 
 
+def test_a_first_telling_reads_to_the_letter_as_before_whole_in_part_and_uncapped(tmp_path):
+    """No restart, no change: each text as the build before a cut relay was asked again made it (checked against it)."""
+    lines = "".join(f"line {i:02d} of the report, as the worker wrote it\n" for i in range(60))
+    (tmp_path / "REPORT.md").write_text("Three ticks done\n\nall of it went fine\n")
+    (tmp_path / "LONG.md").write_text("Forty lines of it\n" + lines)
+    row = {"id": "abc123", "cap": 900.0, "started": 1000.0, "report": str(tmp_path / "REPORT.md"), "tasks": str(tmp_path / "TASKS.md")}
+    end = {"exit": "done", "finished": 1180.0, "result": "Three ticks done", "has_report": True, "result_code": "success",
+           "status": "0", "oom_kill": 0}
+    ask = ('[tell the room the outcome in your own voice{under}, ending with the line "-# report saved: `yerk worker report abc123`"; '
+           "no file path and no exit code; {where}; do not paste it]")
+    whole, rest = "it is all here, so there is no file to open", "the rest is in the report"
+    assert workers.relay_text(row, end, 1500) == ('[worker abc123 finished] finished clean, 3 min of 15\nfirst line: "Three ticks done"\n'
+                                                  "the report, all of it:\nThree ticks done\n\nall of it went fine\n"
+                                                  + ask.format(under=", under 1,500 characters", where=whole))
+    long, end = {**row, "report": str(tmp_path / "LONG.md")}, {**end, "result": "Forty lines of it"}
+    head = '[worker abc123 finished] finished clean, 3 min of 15\nfirst line: "Forty lines of it"\n'
+    assert workers.relay_text(long, end, 1500) == (f"{head}the report begins:\nForty lines of it\n{lines[:46 * 25]}...\n"
+                                                   + ask.format(under=", under 1,500 characters", where=rest))
+    assert workers.relay_text(long, end, 0) == f"{head}the report, all of it:\nForty lines of it\n{lines}" + ask.format(under="", where=whole)
+
+
+def test_a_relay_skipped_the_first_time_has_no_open_row_and_stays_skipped_after_a_restart(setup):
+    s = setup
+    for wid in ("quiet1", "away01"):
+        unlisted(s, wid, 30, exit={"result": "success", "code": "exited", "status": "0", "ended": time.time()})
+    (s.tmp / "workers" / "quiet1" / "stdout.jsonl").write_text(json.dumps({"type": "result", "result": W.NO_REPLY}) + "\n")
+    s.ledger.worker_set("away01", room="gone")             # a room the old daemon did not have
+    old = s.make({"r": Busy()})
+    for wid in ("quiet1", "away01"):
+        asyncio.run(old.complete(wid))
+    notes = lambda: [(s.ledger.worker_get(x)["relay"], s.ledger.worker_get(x)["relay_note"]) for x in ("quiet1", "away01")]  # noqa: E731
+    assert notes() == [("skipped", "the worker answered NO_REPLY"), ("skipped", "no such room in this daemon")]
+    room = recorded(s.room())
+    asyncio.run(s.make({"r": room, "gone": room}).reattach())             # the next daemon has the room: still nothing
+    assert room.asked == [] and notes() == [("skipped", "the worker answered NO_REPLY"), ("skipped", "no such room in this daemon")]
+    assert s.ledger.inbound_get("relay-quiet1") is None and s.ledger.inbound_get("relay-away01") is None
+
+
 def cut(s, wid, attempts=0, report="Told after the restart\n", uncapped=False, room="r"):
     """A worker an old daemon settled, its relay asked in a room that never took it (Busy), then that daemon gone with the
     relay open: the first telling's message; `attempts` 1, its turn had begun (the room's count), 2, a second run had."""
