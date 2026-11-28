@@ -4,14 +4,17 @@ place (J2), the doctor's review of the jobs (J3), and a held finding's folder ke
 import asyncio
 import hashlib
 import io
+import json
 import time
 from contextlib import redirect_stdout
+
+import pytest
 
 from yerk_ai import cli, jobs
 from yerk_ai import words as W
 
 from test_jobs import ENV, FakeSystemd, Rec, manager, write_jobs
-from test_workers import ended, setup  # noqa: F401  (the worker fixture: fake units, fake claude, a room)
+from test_workers import ended, setup, told  # noqa: F401  (the worker fixture: fake units, fake claude, a room)
 
 SCRIPT = '[jobs.{n}]\nkind = "script"\n{key} = "{when}"\ntz = "UTC"\nroom = "r"\ncommand = "sleep 600"\n'
 
@@ -375,6 +378,83 @@ def test_an_agent_jobs_equal_ends_are_one_post_whose_id_every_run_keeps(setup, t
     one, two, three = (agent_end(j, "think", "died", ago, f"w{ago}") for ago in (1800, 1200, 600))
     assert [r["message_ids"] for r in (one, two, three)] == ["n1", "n1", "n1"] and len(ops.notified) == 1 and len(ops.edits) == 2
     assert ops.edits[-1][2].endswith("3 times since " + clock(one, "UTC") + ", last " + clock(three, "UTC"))
+
+
+@pytest.mark.parametrize("begun", [False, True])
+def test_a_job_workers_relay_a_restart_cut_is_asked_again_with_its_line_and_delivered_and_nothing_is_said_twice(setup, tmp_path, begun):
+    """Its hook runs once more (the job's line, its run's delivery when the turn ends), never its post's edit: the first
+    telling made it. A telling that had begun is marked, the message giving way inside the cap, never the ask."""
+    s, ops = setup, Edits()
+    j, w, _, priv, state, rec, ops = care(setup, tmp_path, AGENT, ops=ops)
+    agent_end(j, "think", "died", 1800, "w0")             # an alerted failure: the good run's first telling edits its post
+    rid, wid, d = started(j.ledger, "think", 65, kind="agent"), "jobw01", tmp_path / "workers" / "jobw01"
+    d.mkdir(parents=True)
+    (d / "REPORT.md").write_text("Five new things\n")
+    said = "Five new things came in today" + " and one more line of them" * (120 if begun else 0)
+    (d / "stdout.jsonl").write_text(json.dumps({"type": "result", "result": said}) + "\n")
+    (d / "exit.json").write_text(json.dumps({"result": "success", "code": "exited", "status": "0", "ended": round(time.time() - 2, 3)}))
+    s.ledger.worker_add(id=wid, room="r", account="one", unit=f"yerk-worker-{wid}", model="m", staging=str(d), job="think",
+                        report=str(d / "REPORT.md"), tasks=str(d / "TASKS.md"), cap=900.0, started=time.time() - 60)
+    j.ledger.job_run_set(rid, worker=wid)
+    room = w.rooms["r"]
+    room.busy = True                                       # the first telling waits for the room; then the daemon is gone
+    asyncio.run(w.complete(wid))
+    (first,) = w.waiting["r"]
+    run, posts = dict(j.ledger.job_run_get(rid)), (list(ops.notified), list(ops.edits), list(rec.sent), list(rec.notified))
+    assert run["delivery"] is None and run["chars"] == len(said) and len(ops.edits) == 1     # undelivered, its post edited
+    if begun:
+        s.ledger.inbound_set(f"relay-{wid}", state="running", attempts=1)
+    room.busy = False
+    j2, w2, *_ = manager(setup, tmp_path, {"r": room, "ops": w.rooms["ops"]}, {"r": rec, "ops": ops},
+                         room_confs={"r": {"model": "m", "timezone": "UTC"}, "ops": {"model": "m", "timezone": "UTC", "role": "machine"}})
+    asked, submit = [], room.submit
+    room.submit = lambda m: (asked.append(m), submit(m))[1]
+
+    async def go():
+        w2.begin(asyncio.get_running_loop())
+        await w2.reattach()
+        await j2.reattach()                                # a job's own restart pass tells it nothing more
+        return await told(s.ledger, wid)
+    row = asyncio.run(go())
+    (msg,) = asked
+    if begun:                                              # the message gave way, never the ask or the line
+        ask = f"\n[tell the room this in your own voice{W.under(1500)}; it is the job's result, not a request to act]"
+        assert msg.text.endswith(f"{ask}\n{W.RELAY_AGAIN}") and len(msg.text) <= 1500 and msg.attempt == 1
+        assert msg.text.splitlines()[0] == first.text.splitlines()[0] and len(first.text) == 1500
+    else:
+        assert msg.text == first.text and msg.attempt == 0 and first.text.startswith("[job think finished]")
+    r = j.ledger.job_run_get(rid)
+    assert (r["result"], r["delivery"], r["message_ids"], row["relay"]) == ("done", "delivered", "m1", "relayed")
+    assert [r[k] for k in ("ended", "exit", "chars")] == [run[k] for k in ("ended", "exit", "chars")]   # as the hook left them
+    assert (list(ops.notified), list(ops.edits), list(rec.sent), list(rec.notified)) == posts           # nothing said twice
+    assert [inb for _, inb in s.chan.replies] == [[f"relay-{wid}"]]
+
+
+def test_a_job_worker_whose_job_is_silent_now_is_not_told_again_and_its_relay_row_is_closed_with_why(setup, tmp_path):
+    s, ops = setup, Edits()
+    j, w, _, priv, state, rec, ops = care(setup, tmp_path, AGENT, ops=ops)
+    rid, wid, d = started(j.ledger, "think", 65, kind="agent"), "jobw02", tmp_path / "workers" / "jobw02"
+    d.mkdir(parents=True)
+    (d / "REPORT.md").write_text("Two new things\n")
+    (d / "stdout.jsonl").write_text(json.dumps({"type": "result", "result": "Two new things came in"}) + "\n")
+    (d / "exit.json").write_text(json.dumps({"result": "success", "code": "exited", "status": "0", "ended": round(time.time() - 2, 3)}))
+    s.ledger.worker_add(id=wid, room="r", account="one", unit=f"yerk-worker-{wid}", model="m", staging=str(d), job="think",
+                        report=str(d / "REPORT.md"), tasks=str(d / "TASKS.md"), cap=900.0, started=time.time() - 60)
+    j.ledger.job_run_set(rid, worker=wid)
+    room = w.rooms["r"]
+    room.busy = True                                       # the first telling waits; the job is made silent; a restart
+    asyncio.run(w.complete(wid))
+    room.busy = False
+    write_jobs(priv / "jobs.toml", AGENT.replace('message = "x"', 'deliver = "silent"\nmessage = "x"'))
+    j2, w2, *_ = manager(setup, tmp_path, {"r": room, "ops": w.rooms["ops"]}, {"r": rec, "ops": ops},
+                         room_confs={"r": {"model": "m", "timezone": "UTC"}, "ops": {"model": "m", "timezone": "UTC", "role": "machine"}})
+    asked, submit = [], room.submit
+    room.submit = lambda m: (asked.append(m), submit(m))[1]
+    asyncio.run(w2.reattach())
+    r, row = s.ledger.inbound_get(f"relay-{wid}"), s.ledger.worker_get(wid)
+    assert asked == [] and (r["state"], r["note"]) == ("abandoned", "not asked again after a restart: deliver = silent")
+    assert (row["relay"], row["relay_note"]) == ("skipped", "deliver = silent")
+    assert j.ledger.job_run_get(rid)["delivery"] == "silent (deliver = silent)" and (ops.notified, rec.sent) == ([], [])
 
 
 def test_a_did_not_start_alert_is_no_failed_run_and_a_good_run_edits_nothing_for_it(setup, tmp_path):
