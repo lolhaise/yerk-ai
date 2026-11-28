@@ -1097,8 +1097,9 @@ def parser() -> argparse.ArgumentParser:
                         "past their days ([retention] in yerkd.toml) into the trash, never a work folder holding a file named KEEP, "
                         "each swept room told in its work/RETENTION.md, and the trash past its days deleted")
     rt.add_argument("--dry-run", action="store_true", help="say what would move and how much, move nothing")
-    bk = sub.add_parser("backup", help="one dated archive with a manifest: the private folder, the state's ledger, sessions and "
-                        "index metadata, the units; into [backup] path (yerkd.toml), the last [backup] keep (7) kept")
+    bk = sub.add_parser("backup", help="one dated archive with a manifest, read back off the disk before an older one goes: the "
+                        "private folder, the state's ledger, sessions and index metadata, the units; into [backup] path (yerkd.toml), the "
+                        "last [backup] keep (7) kept; each run said in <state>/backup.json")
     bk.add_argument("--to", help="the folder for it (default: [backup] path, else yerk-backups beside the private folder)")
     bk.add_argument("--with-index", action="store_true", help="the index's vector store too (else yerk-index rebuilds it)")
     rs = sub.add_parser("restore", help="an archive back, read whole against its manifest first: into an empty folder, or "

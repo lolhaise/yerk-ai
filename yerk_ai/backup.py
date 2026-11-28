@@ -6,6 +6,10 @@ the index's metadata, and the install's systemd units, as `yerk-YYYYmmdd-HHMMSS.
 store (`yerk-index --rebuild` makes it again from the layer) unless --with-index, never logs or a room's scratch. The last
 member, MANIFEST.json, lists every other (a file's bytes, sha256 and mode, a folder's mode, a link's target), and a
 restore reads the whole archive against it before it writes anything: one cut short or one byte changed is refused. A
+new archive is read the same way before it takes its name, synced and its pages dropped from the kernel's cache so the
+read is the disk's: one that does not read back is removed, a database's copy goes in only once SQLite's integrity check
+passes it, and an older archive is deleted only after a new one read back. Every run, ok or failed, leaves
+<state>/backup.json (`last`), which the doctor and the card read: a night that failed is said that morning. A
 restore goes into an empty folder, or with --force over the layer after a backup of it, what it replaces moved to
 <state>/trash/<day>/restore-<time>/ first, never deleted; never under a running yerkd unless --force says so (PR 65's design)."""
 from __future__ import annotations
@@ -26,9 +30,15 @@ from datetime import datetime
 from pathlib import Path
 from typing import IO, Any, Iterator
 
+from . import words
 from .config import REPO, load_toml
 
 MANIFEST, KEEP, STALE = "MANIFEST.json", 7, 36 * 3600.0       # a newest backup older than STALE is the doctor's finding
+LINE = ("backup: {path}, {n:,} files, {size:,} bytes, {seconds:.1f} s, read back in {read_back:.1f} s; the last {keep} kept, "
+        "{gone} older removed")                               # a run's one line; a failed one is one of the two below, or OSError's
+READ_BACK = "backup failed, the new archive did not read back ({why}); it was removed and no older archive was deleted"
+LEDGER_BAD = ("backup failed, the copy of {name} did not pass SQLite's integrity check ({why}); nothing was written and no "
+              "older archive was deleted")
 NAME = re.compile(r"yerk-\d{8}-\d{6}\.tar")
 UNITS = Path("~/.config/systemd/user")                        # where the units are copied to (README), yerkd's by deploy
 STATE = ("sessions.json", "cooldowns.json", "meters.json", "memory/index.json", "memory/mentions.json",
@@ -38,6 +48,11 @@ TOPS = ("private", "state", "units")
 
 class Refused(Exception):
     """A restore stopped before it wrote anything; the one line says why."""
+
+
+class Unsound(Refused):
+    """A new archive that did not read back, or a database's copy that did not pass its check: nothing written, nothing
+    deleted, the one line says why. A Refused, so a restore whose backup first is one stops there."""
 
 
 class Tee:
@@ -91,9 +106,11 @@ def add(tar: tarfile.TarFile, path: Path, name: str, rows: list[dict[str, Any]])
     rows.append(row(t, tee.sha.hexdigest()))
 
 
-def make(private: Path, state: Path, folder: Path, units: Path, index: bool = False, now: float | None = None) -> tuple[Path, int, int]:
-    """One archive in `folder`, written as a hidden .part and renamed only when whole, so a run cut short leaves no
-    `yerk-*` file. Its path, its files and their bytes."""
+def make(private: Path, state: Path, folder: Path, units: Path, index: bool = False,
+         now: float | None = None) -> tuple[Path, int, int, float]:
+    """One archive in `folder`, written as a hidden .part, synced, read back off the disk against its manifest and renamed
+    only then, so a run cut short or one that does not read back leaves no `yerk-*` file; a database's copy goes in only
+    once SQLite's integrity check passes it. Its path, its files, their bytes and the read-back's seconds."""
     now = time.time() if now is None else now
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     stamp = int(now)
@@ -116,6 +133,7 @@ def make(private: Path, state: Path, folder: Path, units: Path, index: bool = Fa
                     finally:
                         src.close()
                         dst.close()
+                    sound(copy, Path(rel).name)                 # the copy, never the live file yerkd writes
                     add(tar, copy, f"state/{rel}", rows)
             for p in [p for pat in STATE for p in sorted(state.glob(pat))]:
                 add(tar, p, f"state/{p.relative_to(state)}", rows)
@@ -125,11 +143,48 @@ def make(private: Path, state: Path, folder: Path, units: Path, index: bool = Fa
             t = tarfile.TarInfo(MANIFEST)
             t.size, t.mode, t.mtime = len(body), 0o600, int(now)
             tar.addfile(t, io.BytesIO(body))
+            tar.close()                                         # whole, synced, its pages dropped from the kernel's cache: the
+            f.flush()                                           # read below fetches what the disk holds, not what it was given
+            os.fsync(f.fileno())
+            if hasattr(os, "posix_fadvise"):                    # best effort: where it is missing or refused, the read still runs
+                with suppress(OSError):
+                    os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+        took = read_back(part, final.name)
         os.rename(part, final)
     finally:
         part.unlink(missing_ok=True)
         copy.unlink(missing_ok=True)
-    return final, sum("sha256" in r for r in rows), sum(int(r.get("bytes", 0)) for r in rows)
+    return final, sum("sha256" in r for r in rows), sum(int(r.get("bytes", 0)) for r in rows), took
+
+
+def read_back(part: Path, name: str) -> float:
+    """`part` opened again and read whole against its manifest, as a restore reads it (verify, under `name`); its seconds.
+    Unsound in READ_BACK's words, verify's own reason with no path, when it does not read back."""
+    t0 = time.monotonic()
+    try:
+        with tarfile.open(part, "r:") as tar:
+            verify(tar, name)
+    except (tarfile.TarError, OSError) as e:                    # one cut to nothing does not open as an archive
+        raise Unsound(READ_BACK.format(why=f"{name} does not open as an archive ({type(e).__name__})")) from None
+    except Refused as e:
+        raise Unsound(READ_BACK.format(why=words.no_paths(str(e).removeprefix("refused: ").removesuffix("; nothing was restored")))) from None
+    return time.monotonic() - t0
+
+
+def sound(db: Path, name: str) -> None:
+    """A database's copy read by SQLite's integrity check as its file holds it (immutable: no -wal, no lock, nothing left
+    beside it); Unsound in LEDGER_BAD's words unless the check answers one row, ok. An error while it checks is an answer."""
+    try:
+        con = sqlite3.connect(db.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
+        try:
+            got = [str(r[0]) for r in con.execute("PRAGMA integrity_check")]
+        finally:
+            con.close()
+    except sqlite3.Error as e:
+        got = [f"{type(e).__name__}: {e}"]
+    if got != ["ok"]:                                           # its first problem said, the count of the rest after it
+        said = [x for r in got for x in r.splitlines() if x.strip() and not x.startswith("*** ")] or ["no answer"]
+        raise Unsound(LEDGER_BAD.format(name=name, why=words.no_paths(said[0] + (f", {len(said) - 1} more" * (len(said) > 1)))))
 
 
 def prune(folder: Path, keep: int) -> list[str]:
@@ -141,17 +196,45 @@ def prune(folder: Path, keep: int) -> list[str]:
 
 
 def main(private: Path, state: Path, to: str | None = None, index: bool = False) -> int:
-    """`yerk backup`: one line, the archive and what it holds, else why there is none (exit 1)."""
+    """`yerk backup`: one line, the archive and what it holds, else why there is none (exit 1); <state>/backup.json says it."""
     folder, keep, units = settings(private, state)
     folder, t0 = Path(to).expanduser() if to else folder, time.monotonic()
     try:
-        path, n, size = make(private, state, folder, units, index)
-    except (OSError, sqlite3.Error, tarfile.TarError) as e:
-        print(f"backup failed, nothing was written: {type(e).__name__}: {e}", file=sys.stderr)
+        path, n, size, took = make(private, state, folder, units, index)
+    except (Unsound, OSError, sqlite3.Error, tarfile.TarError) as e:   # an older archive goes only after a new one read back
+        line = str(e) if isinstance(e, Unsound) else f"backup failed, nothing was written: {type(e).__name__}: {e}"
+        print(line, file=sys.stderr)
+        record(state, False, line.removeprefix("backup failed, ").rpartition("; ")[0] if isinstance(e, Unsound) else
+               f"{type(e).__name__}: {e}", seconds=round(time.monotonic() - t0, 1))
         return 1
     gone = prune(folder, keep)
-    print(f"backup: {path}, {n:,} files, {size:,} bytes, {time.monotonic() - t0:.1f} s; the last {keep} kept, {len(gone)} older removed")
+    seconds = time.monotonic() - t0
+    print(LINE.format(path=path, n=n, size=size, seconds=seconds, read_back=took, keep=keep, gone=len(gone)))
+    record(state, True, archive=path.name, files=n, bytes=size, seconds=round(seconds, 1), read_back=round(took, 1))
     return 0
+
+
+def record(state: Path, ok: bool, why: str = "", **run: Any) -> None:
+    """<state>/backup.json, the last run, ok or failed (its archive, files, bytes, seconds and read-back's; why, when it failed,
+    with no path): whole (written beside and renamed), 0600. A state folder that does not take it leaves the run as it was."""
+    got = {"at": time.time(), "ok": ok, "archive": "", "files": 0, "bytes": 0, "seconds": 0.0, "read_back": 0.0, **run,
+           "why": words.no_paths(why)}
+    tmp = state / f".backup.json.{os.getpid()}"
+    with suppress(OSError):
+        tmp.unlink(missing_ok=True)
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+            json.dump(got, f)
+        os.replace(tmp, state / "backup.json")
+    with suppress(OSError):
+        tmp.unlink(missing_ok=True)
+
+
+def last(state: Path) -> dict[str, Any] | None:
+    """The last run as <state>/backup.json says it; None when there is none (no run of this build yet) or it does not read."""
+    with suppress(OSError, ValueError):
+        got = json.loads((state / "backup.json").read_text())
+        return got if isinstance(got, dict) and isinstance(got.get("at"), (int, float)) else None
+    return None
 
 
 def digest(f: IO[bytes]) -> str:
