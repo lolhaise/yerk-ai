@@ -2199,4 +2199,9 @@ secs = 60
 # only at the restart (the owner's ask), not folded to fit: deploy.py 76 (copied, the git archive read into
 # <state>/deploy-check/<pid>/, NoCopy, live and swept; onto, the checkout looked at again and moved after the row;
 # settle's first; the docstrings), words.py 2 (NO_COPY, TREE_MOVED). No other size moved. 37,866: main's 37,788 plus 78.
-lines = 37866
+# 2026-11-28: relay-told-again-2026-11-28 raised it by 81, a worker's relay a restart cut asked again at the next start,
+# once (the owner's ask), not folded to fit: workers.py 71 (retell and lost; ending and retold, which both tellings
+# build from; tell, the telling half out of complete; relay's way back; reattach's two new branches; the docstrings),
+# jobs.py 4 (the job's line in its three parts, so its message gives way to RELAY_AGAIN; recovered once), words.py
+# 6 (RELAY_AGAIN, RELAY_CUT_TWICE, RELAY_LOST). No other size moved. 37,947: main's 37,866 plus 81.
+lines = 37947

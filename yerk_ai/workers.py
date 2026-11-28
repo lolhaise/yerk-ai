@@ -51,6 +51,11 @@ decision 5), one systemd transient unit `yerk-worker-<id>` each, so it outlives 
   (gates.worker_check) refuses any other MCP tool, and every call that carries the owner's word (`confirmed`).
 - A daemon start re-attaches from the ledger and the unit list: a running unit gets its watch and its
   card back, one that ended while the daemon was away completes, one that vanished settles as lost.
+  A relay turn the old process left open, its reply not in the room, is asked again (retell): the telling half of
+  completion (the hooks, then the relay) runs once more from the settled ledger row and the worker's folder, never the
+  settle, in the same line and with its first telling's words; when that telling had begun, one line more says it is
+  told again (RELAY_AGAIN), inside the cap. One whose second run was cut too is not run a third time (the channel's
+  redeliver-once rule for a person's message); one that cannot be asked again is closed, the card having the result.
 """
 from __future__ import annotations
 
@@ -1198,7 +1203,8 @@ class Workers:
 
     # completion
     async def complete(self, wid: str, lost: bool = False, failed: str = "") -> None:
-        """Settle the worker once: the card, the ledger row, then the relay or the skip."""
+        """Settle the worker once: the ledger row, the card, then the telling half (tell: the hooks, then the relay or the
+        skip) and the next in line. A relay a restart cuts is told again by retell, which never runs this."""
         row = self.live.pop(wid, None) or self.ledger.worker_get(wid)
         if row is None or (self.ledger.worker_get(wid) or {}).get("finished"):
             return

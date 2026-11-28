@@ -9,6 +9,23 @@ files into pieces changes.
 
 ## 2026-11-28
 
+### relay-told-again-2026-11-28 (a worker's result that a restart cut is told in its room after the restart, once)
+
+- A worker's result whose relay turn a daemon restart cut used to stay on its card only: the room never heard it and
+  could not act on it, and `yerk workers` said `relay failed`. Now the next start asks that turn again, once. It waits
+  for the room to be idle, behind any message ahead of it, and goes in the order the results were first told, one at a
+  time. A scheduled job's worker is told again with the job's own line, and its run reads delivered when that turn ends;
+  the job's alert post is not edited a second time.
+- A telling that had begun before the cut ends with one more line saying it is told again after a restart, inside
+  `[relay] message`: the report's part, or a job's message, gives way to it. One that never began reads exactly as it
+  would have.
+- A result cut twice is not told a third time, as a person's message redelivered once already is not run again: its
+  card has it, and `yerk workers` says `relay failed`. One whose worker or folder is gone, or whose room this daemon
+  does not have, is closed with why. A reply that reached the room before the cut is not told again, as before. The
+  relays a restart cut before this change stay as the ledger has them.
+
+**Upgrading**: nothing to do.
+
 ### deploy-window-2026-11-28 (a deploy's checks run on a copy of the target, and the daemon's checkout moves only at the restart)
 
 - A deploy that waits no longer runs the old daemon over new files. The fast tests, each add-on's and the recall
