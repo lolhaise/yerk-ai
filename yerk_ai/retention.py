@@ -16,9 +16,11 @@ written in the last hour and never while it has a turn in flight; the room finds
 work/RETENTION.md, and the morning diff names the room and its top folders. What leaves moves to
 <state>/trash/YYYY-MM-DD/ first (a cut log's original, a table's rows as gzipped JSON lines; a room's scratch
 under trash/scratch/), and only the trash past `trash` days is deleted, scratch's past `scratch_trash`, so a
-wrong rule costs a week (scratch: a day), not data. Never touched: the memory tree, the private layer (yerkd.toml
-and accounts.toml are read), attachments in work/inbox and the KEEP folders (their size is said), anything a
-process holds open or runs in (from /proc), anything else outside the state folder. What a finished worker's run built
+wrong rule costs a week (scratch: a day), not data; a room's own trash too, what its deletes became (work/.trash/<day>/,
+gates.moved), a day's folder past `trash` days, a real folder only and never while the room has a turn in flight. Never
+touched: the memory tree, the private layer (yerkd.toml and accounts.toml are read), attachments in work/inbox and the
+KEEP folders (their size is said), anything a process holds open or runs in (from /proc), anything else outside the
+state folder. What a finished worker's run built
 leaves its folder after `built` days, found in the one walk that finds its pytest trees: a virtual environment (a folder
 holding a regular file named pyvenv.cfg, never the worker's own folder) and a folder named __pycache__, .mypy_cache,
 .ruff_cache, .pytest_cache or node_modules, each anywhere in the folder, moved whole and never walked into, a link never
@@ -44,6 +46,7 @@ from . import status, words
 from .accounts import load_accounts
 from .config import load_toml, write_private
 from .engine import project_dir
+from .gates import BIN
 from .hooks import rolled
 from .jobs import HELD
 from .ledger import Ledger
@@ -251,7 +254,9 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
         if not dry:
             ledger.checkpoint()
         out["kept"] = sum(size(tree(p)) for r in rooms for p in kept(r))
-        for d in sorted([*(state / "trash").glob("????-??-??"), *(state / "trash" / "scratch").glob("????-??-??")]):
+        bins = [d for r in rooms if r.name not in flight and (b := r / "work" / BIN).is_dir() and not b.is_symlink()
+                for d in b.glob("????-??-??") if d.is_dir() and not d.is_symlink()]       # a room's own trash: what its deletes became
+        for d in sorted([*(state / "trash").glob("????-??-??"), *(state / "trash" / "scratch").glob("????-??-??"), *bins]):
             if d.name < day(now - days[(k := "scratch_trash" if d.parent.name == "scratch" else "trash")] * DAY) and free(found := tree(d)):
                 tally(k, 1, freed(found))
                 if not dry:

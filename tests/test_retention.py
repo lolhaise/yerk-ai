@@ -163,6 +163,23 @@ def test_the_trash_empties_after_7_days_a_rooms_scratch_after_1_and_nothing_else
     assert oct((state / "trash").stat().st_mode & 0o777) == "0o700"
 
 
+def test_a_rooms_own_trash_empties_a_days_folder_after_7_days_and_never_through_a_link_or_mid_turn(tmp_path):
+    """What a room's deletes became (gates.moved: work/.trash/<day>/<time>-<id>/) waits the trash's week, then goes for good."""
+    priv, state, projects, led = layer(tmp_path)
+    own_a, own_b = (state / "rooms" / r / "work" / ".trash" for r in ("room-a", "room-b"))
+    gone = put(own_a / retention.day(NOW - 8 * DAY) / "101500-0a1b2c" / "draft.txt", "old")
+    stays = put(own_a / retention.day(NOW - 6 * DAY) / "101500-0a1b2c" / "draft.txt", "newer")
+    busy = put(own_b / retention.day(NOW - 8 * DAY) / "101500-0a1b2c" / "draft.txt", "mid-turn")     # room-b: a turn in flight
+    away = put(tmp_path / "elsewhere" / retention.day(NOW - 30 * DAY) / "mine.txt", "not the room's")
+    (state / "rooms" / "room-c" / "work").mkdir(parents=True)
+    (state / "rooms" / "room-c" / "work" / ".trash").symlink_to(tmp_path / "elsewhere")         # a link: never followed
+    disk = gone.stat().st_blocks * 512                                           # what its delete gives back
+    r = retention.run(priv, state, now=NOW)
+    assert not gone.parent.parent.exists() and stays.exists() and busy.exists() and away.exists() and not r.get("error")
+    assert r["kinds"]["trash"] == [1, disk]
+    assert r["scratch"] == {}                                                    # the room's trash is never its scratch
+
+
 def test_the_trash_says_the_disk_its_delete_gave_back_never_the_files_lengths(tmp_path, capsys):
     """FB-01: a finished test run's sparse file 1 GB long holds no block, and a file linked from outside the trash keeps its
     blocks, so neither is disk the delete gave back; the line and retention.json say the report's blocks alone."""

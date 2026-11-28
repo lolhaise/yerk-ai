@@ -182,7 +182,7 @@ class Yerkd:
         self.workers.gate = {"trash": list(self.gates.trash), "private": str(self.private),   # workers pass them too
                              "external": self.gates.external}
         self.rebuild_running = gates.rebuild_running
-        self.rewrites: dict[str, tuple[str, str]] = {}           # tool_use id -> (room, the trash command)
+        self.rewrites: dict[str, tuple[str, str, str]] = {}      # tool_use id -> (room, the trash command, its paths' names)
         self.worded: set[str] = set()                            # inbound ids whose approval word was used
         self.released: set[tuple[str, str]] = set()              # (room, call) a gate released for a tool the daemon runs (text, email, delete): once
         self.later: set[asyncio.Task[Any]] = set()               # a gate's notice, posted beside the hook's answer
@@ -2010,7 +2010,7 @@ class Yerkd:
         if tool == "Bash":
             work = self.state / "rooms" / name / "work"
             v = gates.check_shell(str(ti.get("command") or ""), str(payload.get("cwd") or work), self.gates, root=str(work),
-                                  way=words.DELETE_WAY if self.owner(name) else "")
+                                  way=words.DELETE_WAY if self.owner(name) else "", work_trash=True)   # its own trash (gates.moved)
             if v and v.new_input is not None:
                 v.new_input = {**ti, **v.new_input}
         if v is None and (what := gates.restart_hit(tool, ti, self.private, str(payload.get("cwd") or self.state / "rooms" / name / "work"))):
@@ -2053,7 +2053,7 @@ class Yerkd:
                 write_private(path, shown + "\n")
                 self.held_files[name] = path
         if v.decision == "rewrite" and v.new_input:
-            self.rewrites[str(payload.get("tool_use_id") or "")] = (name, str(v.new_input.get("command")))
+            self.rewrites[str(payload.get("tool_use_id") or "")] = (name, str(v.new_input.get("command")), v.names)
         log.info("room %s: gate %s %s: %s", name, v.gate, v.decision, v.detail[:160])
         return v.output(), v.line
 
@@ -2070,13 +2070,13 @@ class Yerkd:
 
     def trash_failed(self, name: str, room: Room, sid: str, payload: dict[str, Any]) -> str:
         """A rewritten delete whose trash command failed: ledgered, and one line for the room."""
-        _, cmd = self.rewrites.pop(str(payload.get("tool_use_id") or ""))
+        _, cmd, names = self.rewrites.pop(str(payload.get("tool_use_id") or ""))
         err = str(payload.get("error") or "")
         first = next((x for x in err.splitlines()[1:] if x.strip()), err.splitlines()[0] if err else "it failed")
         self.ledger.gate(room=name, session_id=sid, turn=room.turn_key, gate="trash", decision="failed", tool="Bash",
                          rule="", detail=f"{cmd[:160]}: {err[:200]}")
-        target = cmd.split(" -- ", 1)[-1][:24]
-        return f"{words.NOT_DONE} {words.TRASH_FAILED.format(name=target, why=first.strip()[:22])}"
+        why = first.strip().rsplit(": ", 1)[-1] if first.count(": ") > 1 else first.strip()     # mv's reason, never its paths
+        return f"{words.NOT_DONE} {words.TRASH_FAILED.format(name=names[:24], why=why[:22])}"
 
     def was_reset(self, name: str, sid: str) -> str:
         """The session a new one replaced in this room ("" if none: a resume keeps its id and is not one)."""

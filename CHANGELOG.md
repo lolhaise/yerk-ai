@@ -9,6 +9,32 @@ files into pieces changes.
 
 ## 2026-11-28
 
+### need-2026-11-28-139 (a room's delete goes to its own work folder's trash, and no longer waits on a trash command that never returns)
+
+- A plain delete in a room's work folder (`rm`, `rm -r`, `unlink`, and trash-cli's own `trash` and `trash-put`) is now moved
+  into the work folder's own trash, `.trash/<day>/<time>-<id>/`, each path at its place under the work folder, by `mkdir`
+  and `mv` alone. It used to become the trash command (trash-cli's `trash`, or `gio trash`), which puts it in the owner's
+  Trash; a room's sandbox mounts that read-only, and trash-cli then retries its `.trashinfo` file without end, so the
+  delete never returned and the file stayed where it was. The room is still not told. The model is told the command, and
+  where the file waits, so it can move a file back.
+- A delete the gate cannot rewrite is refused with a line naming `rm -r -- PATH ...`, never the trash command. A delete of
+  the trash or something in it, of the work folder itself, of a path that leaves the work folder on its way (a link outside
+  that points back in), or into a `.trash` or a day's folder that is a link, is refused with a line of its own: nothing in
+  a room's trash is deleted for good from the room.
+- The nightly sweep (`yerk retention`) empties a room's own trash a day's folder at a time after `[retention] trash` days (a
+  week by default), as it empties the state folder's trash; never through a link, and never while the room has a turn in
+  flight. The room's trash is not its scratch, so the scratch cap does not count it.
+- `trash-put` is read as a delete everywhere, as `trash` already was, so one outside the work folder is refused like any
+  other delete.
+- When a room's move fails, its line names the file and the reason (`Permission denied`), never a path.
+- A worker's deletes are unchanged: they still become the trash command, into the worker's own folder.
+- Why: every room's plain delete became a command that, in a room's sandbox, could not write where it puts things and never
+  said so. A room needs a delete that works where it runs, with nothing to install.
+
+**Upgrading:** budgets.toml's `[code] lines` rises from 37,788 to 37,854, with the dated reason. An install that keeps its own
+budgets.toml raises it the same. `[gates] trash` now names a worker's trash command only; a room needs none. Nothing else to
+do.
+
 ### add-step-walled-2026-11-28 (`yerk add` runs an add-on's tests behind the deploy's wall, and a check that did not really run says why)
 
 - `yerk add` runs the add-on's fast tests the way a deploy does: one command in a user unit of its own, the home hidden, the
