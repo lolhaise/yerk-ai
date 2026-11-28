@@ -209,3 +209,152 @@ def test_the_card_and_the_doctor_say_the_newest_backups_age(layer, tmp_path):
 def _ledger(tmp_path: Path):
     from yerk_ai.ledger import Ledger
     return Ledger(tmp_path / "doc.sqlite")
+
+
+def olds(priv: Path, n: int) -> list[str]:
+    """`n` older archives in the backup folder, by name before any run of today: what a failed run must not prune."""
+    folder = priv.parent / "backups"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    for i in range(n):
+        (folder / f"yerk-20200101-{i:06d}.tar").write_bytes(b"an older archive\n")
+    return sorted(p.name for p in folder.iterdir())
+
+
+def fd_path(fd: int) -> Path:
+    return Path(os.readlink(f"/proc/self/fd/{fd}"))
+
+
+def test_a_new_archive_is_read_back_off_the_disk_before_it_takes_its_name_and_only_then_an_older_one_goes(layer, monkeypatch,
+                                                                                                      capsys):
+    """The write synced, its pages dropped from the cache, then the .part opened again and read whole; the rename after."""
+    priv, state, _ = layer
+    before, seen, real = olds(priv, 3), [], (os.fsync, os.posix_fadvise, backup.verify)
+    monkeypatch.setattr(os, "fsync", lambda fd: (seen.append(("fsync", fd_path(fd).name)), real[0](fd))[1])
+    monkeypatch.setattr(os, "posix_fadvise", lambda fd, off, n, how: (seen.append(("drop", fd_path(fd).name, off, n, how)),
+                                                                       real[1](fd, off, n, how))[1])
+    monkeypatch.setattr(backup, "verify", lambda tar, name: (seen.append(("read", Path(tar.name).name, name, sorted(
+        p.name for p in (priv.parent / "backups").glob("yerk-*.tar")))), real[2](tar, name))[1])
+    assert backup.main(priv, state) == 0
+    out, arch = capsys.readouterr().out, max((priv.parent / "backups").glob("yerk-*.tar"))
+    part = f".{arch.name}.part"
+    assert seen == [("fsync", part), ("drop", part, 0, 0, os.POSIX_FADV_DONTNEED), ("read", part, arch.name, before)]
+    head, _, tail = out.partition(", read back in ")
+    assert head.startswith(f"backup: {arch}, ") and head.split(", ")[-1].endswith(" s") and tail.endswith(
+        " s; the last 2 kept, 2 older removed\n") and float(tail.split(" s;")[0]) >= 0
+    assert sorted(p.name for p in arch.parent.iterdir()) == [before[-1], arch.name]      # no .part, no .db left
+    with tarfile.open(arch) as tar:
+        assert backup.verify(tar, arch.name)["files"]
+
+
+def changed(how: str, folder: Path, got: list[str]):
+    """A stand-in for the cache drop that changes the .part on the disk as it is called: one byte of the secret flipped,
+    the file cut to half or to nothing. What the read-back reads after it is what the disk holds."""
+    def drop(fd: int, off: int, n: int, advice: int) -> None:
+        part = fd_path(fd)
+        got.append(part.name)
+        data = part.read_bytes()
+        if how == "byte":
+            os.pwrite(fd, bytes([data[data.index(SECRET)] ^ 1]), data.index(SECRET))
+        else:
+            os.ftruncate(fd, len(data) // 2 if how == "half" else 0)
+    return drop
+
+
+@pytest.mark.parametrize("how, why", [
+    ("byte", "{name} does not match its manifest at private/secrets/example.key (1 member(s))"),
+    ("half", "{name} has no manifest, so it is partial"),
+    ("empty", "{name} does not open as an archive (ReadError)")])
+def test_an_archive_changed_on_the_disk_before_its_read_back_is_removed_and_no_older_one_goes(layer, monkeypatch, capsys, how, why):
+    priv, state, _ = layer
+    before, got = olds(priv, 9), []
+    monkeypatch.setattr(os, "posix_fadvise", changed(how, priv.parent / "backups", got))
+    assert backup.main(priv, state) == 1
+    out, err = capsys.readouterr()
+    name = got[0].removeprefix(".").removesuffix(".part")
+    assert out == "" and err == backup.READ_BACK.format(why=why.format(name=name)) + "\n"
+    assert err.startswith("backup failed, the new archive did not read back (yerk-") and err.endswith(
+        "); it was removed and no older archive was deleted\n")
+    assert sorted(p.name for p in (priv.parent / "backups").iterdir()) == before          # nine before, nine after, nothing else
+
+
+def test_a_why_that_held_a_path_is_said_with_its_last_name_only(layer, monkeypatch, capsys):
+    priv, state, _ = layer
+    def digest(f):
+        raise OSError(5, "Input/output error", str(priv.parent / "deep" / "under" / "example.key"))
+    monkeypatch.setattr(backup, "digest", digest)
+    assert backup.main(priv, state) == 1
+    err = capsys.readouterr().err
+    assert str(priv.parent) not in err and err.endswith(
+        " is partial or damaged (OSError: [Errno 5] Input/output error: 'example.key')); it was removed and no older archive was deleted\n")
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_the_cache_drop_missing_or_refused_still_reads_back_and_ends_ok(layer, monkeypatch, capsys, missing):
+    priv, state, _ = layer
+    read = []
+    if missing:
+        monkeypatch.delattr(os, "posix_fadvise")
+    else:
+        monkeypatch.setattr(os, "posix_fadvise", lambda *a: (_ for _ in ()).throw(OSError(22, "Invalid argument")))
+    monkeypatch.setattr(backup, "verify", lambda tar, name, real=backup.verify: (read.append(name), real(tar, name))[1])
+    assert backup.main(priv, state) == 0 and read == [one(priv).name] and ", read back in " in capsys.readouterr().out
+
+
+def damaged(path: Path, how: str) -> None:
+    """A real SQLite file, 400 rows over a dozen pages and an index on their text, one page's bytes changed: the backup API
+    copies the page as it is and the integrity check finds it. One byte of two rows' text: the index no longer agrees (an
+    answer of two rows that say so, not ok); page 3's type byte: an error while it checks."""
+    for p in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm")):
+        p.unlink(missing_ok=True)
+    db = sqlite3.connect(path)
+    db.execute("PRAGMA secure_delete=ON")                              # freed space zeroed: a row's text is found once, where it lives
+    db.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, text TEXT)")
+    db.executemany("INSERT INTO messages (text) VALUES (?)", [(f"example message {i}" * 5,) for i in range(400)])
+    db.execute("CREATE INDEX by_text ON messages (text)")             # after the rows: the table's pages come first
+    db.commit()
+    db.close()
+    data = bytearray(path.read_bytes())
+    for at in [data.index(f"example message {i}example".encode()) for i in (7, 9)] if how == "text" else [2 * 4096]:
+        data[at] ^= 1 if how == "text" else 0xff
+    path.write_bytes(bytes(data))
+
+
+@pytest.mark.parametrize("how, why", [("text", "row 8 missing from index by_text, 1 more"),
+                                      ("type", "DatabaseError: database disk image is malformed")])
+def test_a_ledger_whose_copy_does_not_pass_the_integrity_check_writes_nothing_and_prunes_nothing(layer, capsys, how, why):
+    priv, state, _ = layer
+    before = olds(priv, 9)
+    damaged(state / "ledger.sqlite", how)
+    was = (state / "ledger.sqlite").read_bytes()
+    assert backup.main(priv, state) == 1
+    err = capsys.readouterr().err
+    assert err == backup.LEDGER_BAD.format(name="ledger.sqlite", why=why) + "\n" == ("backup failed, the copy of ledger.sqlite did not "
+                                                                                 f"pass SQLite's integrity check ({why}); nothing was written and no older archive was deleted\n")
+    assert sorted(p.name for p in (priv.parent / "backups").iterdir()) == before and (state / "ledger.sqlite").read_bytes() == was
+
+
+def test_the_check_reads_each_databases_copy_never_the_live_file_and_the_index_only_with_its_flag(layer, tmp_path, monkeypatch, capsys):
+    priv, state, _ = layer
+    checked = []
+    monkeypatch.setattr(backup, "sound", lambda db, name, real=backup.sound: (checked.append((db.parent, db.name, name)), real(db, name))[1])
+    assert backup.main(priv, state) == 0
+    assert backup.main(priv, state, to=str(tmp_path / "ix"), index=True) == 0
+    first, second = one(priv).name, next((tmp_path / "ix").glob("yerk-*.tar")).name
+    assert checked == [(priv.parent / "backups", f".{first}.db", "ledger.sqlite"), (tmp_path / "ix", f".{second}.db", "ledger.sqlite"),
+                       (tmp_path / "ix", f".{second}.db", "index.sqlite")]
+    damaged(state / "memory" / "index.sqlite", "text")                    # the vector store is out unless --with-index
+    capsys.readouterr()
+    assert backup.main(priv, state, to=str(tmp_path / "plain")) == 0
+    assert backup.main(priv, state, to=str(tmp_path / "ix2"), index=True) == 1
+    assert capsys.readouterr().err.startswith("backup failed, the copy of index.sqlite did not pass") and not list((tmp_path / "ix2").iterdir())
+
+
+def test_the_runs_line_says_the_read_back_at_its_edges():
+    """One file and thousands (the separators), a read-back under a tenth of a second, none and one older removed."""
+    at = Path("backups") / "yerk-20201128-041000.tar"
+    assert backup.LINE.format(path=at, n=1, size=0, seconds=0.04, read_back=0.0, keep=7, gone=0) == (
+        "backup: backups/yerk-20201128-041000.tar, 1 files, 0 bytes, 0.0 s, read back in 0.0 s; the last 7 kept, 0 older removed")
+    assert backup.LINE.format(path=at, n=5457, size=1_801_234_567, seconds=5.31, read_back=2.06, keep=7, gone=1) == (
+        "backup: backups/yerk-20201128-041000.tar, 5,457 files, 1,801,234,567 bytes, 5.3 s, read back in 2.1 s; the last 7 kept, "
+        "1 older removed")
+    assert backup.READ_BACK.format(why="x") == "backup failed, the new archive did not read back (x); it was removed and no older archive was deleted"
