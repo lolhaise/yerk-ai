@@ -5,6 +5,7 @@ import asyncio
 import json
 import re
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -605,21 +606,217 @@ def test_a_worker_a_script_starts_that_answers_exactly_no_reply_ends_with_no_rel
 
 def test_a_relay_left_open_by_a_crash_is_ledgered_as_what_happened(setup):
     s = setup
+    w = s.make({"r": Busy()})
     for wid, posted in (("aaa111", True), ("bbb222", False)):
+        (s.tmp / wid).mkdir()
         s.ledger.worker_add(id=wid, room="r", unit=f"yerk-worker-{wid}", staging=str(s.tmp / wid), report="", cap=60.0,
-                            started=1.0, finished=2.0, exit="done", relay="sent")
+                            started=1.0, finished=2.0, exit="done", relay="sent", tasks=str(s.tmp / wid / "TASKS.md"))
         s.ledger.inbound_add(f"relay-{wid}", "r", "worker", "yerk", 10)
-        s.ledger.inbound_set(f"relay-{wid}", state="running")
+        s.ledger.inbound_set(f"relay-{wid}", state="running", attempts=1)
         if posted:                                  # the turn ended and its reply went out, then the process died
             s.ledger.record(room="r", outcome="ok", inbound=f"relay-{wid}", turn_key="k1")
             s.ledger.delivery_plan("k1:0", "r", "reply", "the outcome")
             s.ledger.delivery_set("k1:0", state="sent", message_id="77")
-    asyncio.run(s.make({"r": Busy()}).reattach())
+    asyncio.run(w.reattach())
     a, b = s.ledger.worker_get("aaa111"), s.ledger.worker_get("bbb222")
     assert a["relay"] == "relayed" and "found delivered after a restart, message(s) 77" in a["relay_note"]
     assert s.ledger.inbound_get("relay-aaa111")["state"] == "answered"
-    assert b["relay"] == "failed" and s.ledger.inbound_get("relay-bbb222")["state"] == "abandoned"
+    # its reply never went out: asked again, marked as a second telling, waiting for the room in the same line
+    assert (b["relay"], b["relay_note"]) == ("waiting", "inbound relay-bbb222, asked again after a restart, a second telling")
+    assert (s.ledger.inbound_get("relay-bbb222")["state"], s.ledger.inbound_get("relay-bbb222")["attempts"]) == ("received", 1)
+    (msg,) = w.waiting["r"]
+    assert (msg.id, msg.attempt) == ("relay-bbb222", 1) and msg.text.endswith("\n" + W.RELAY_AGAIN)
     assert workers.status_lines(s.ledger, s.units.running()) == [f"{W.NOTHING} workers: none running"]
+
+
+def cut(s, wid, attempts=0, report="Told after the restart\n", uncapped=False, room="r"):
+    """A worker an old daemon settled, its relay asked in a room that never took it (Busy), then that daemon gone with the
+    relay open: the first telling's message; `attempts` 1, its turn had begun (the room's count), 2, a second run had."""
+    unlisted(s, wid, 60, exit={"result": "success", "code": "exited", "status": "0", "ended": round(time.time() - 1, 3)})
+    Path(s.ledger.worker_get(wid)["report"]).write_text(report)
+    s.ledger.worker_set(wid, room=room)
+    old = s.make({room: Busy()})
+    old.conf.relay_message = 0 if uncapped else old.conf.relay_message
+    asyncio.run(old.complete(wid))
+    (first,) = old.waiting[room]
+    if attempts:
+        s.ledger.inbound_set(f"relay-{wid}", state="running", attempts=attempts)
+    return first
+
+
+def recorded(room):
+    """`room` with each message it is handed kept, in order, then run as ever."""
+    room.asked, submit = [], room.submit
+    room.submit = lambda m: (room.asked.append(m), submit(m))[1]
+    return room
+
+
+async def told(ledger, wid, timeout=20.0):
+    """The worker's row once its relay turn has ended."""
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if (r := ledger.worker_get(wid))["relay"] in ("relayed", "failed"):
+            return r
+        await asyncio.sleep(0.05)
+    raise AssertionError(f"the relay of {wid} did not end: {ledger.worker_get(wid)}")
+
+
+class Taken:
+    """A room that takes a harness turn and is cut before it answers, as a restart leaves it: running, its attempts
+    counted as Room counts them."""
+
+    def __init__(self, ledger):
+        self.ledger, self.asked = ledger, []
+
+    def idle_reason(self, seconds, now=None):
+        return ""
+
+    def submit(self, msg):
+        self.asked.append(msg)
+        self.ledger.inbound_set(msg.id, state="running", attempts=msg.attempt + 1)
+        return "started"
+
+
+def test_a_relay_a_restart_cut_before_it_ran_is_asked_again_once_in_the_first_tellings_words_and_settled_once(setup):
+    s = setup
+    first = cut(s, "cut001")
+    before, cards, settled = dict(s.ledger.worker_get("cut001")), list(s.chan.cards), list(s.chan.settled)
+    room = recorded(s.room())
+    w, lines = s.make({"r": room}), []
+    real = w.next_in_line
+
+    async def counted():
+        lines.append(1)
+        await real()
+    w.next_in_line = counted
+
+    async def go():
+        w.begin(asyncio.get_running_loop())
+        room.busy = True                                 # a turn is running: it waits in the line
+        await w.reattach()
+        row = s.ledger.worker_get("cut001")
+        assert (row["relay"], row["relay_note"]) == ("waiting", "inbound relay-cut001, asked again after a restart")
+        assert room.asked == [] and s.ledger.inbound_get("relay-cut001")["state"] == "received"
+        room.busy = False
+        w.pump("r")
+        w.pump("r")                                      # asked twice: still one turn
+        return await told(s.ledger, "cut001")
+    row = asyncio.run(go())
+    (msg,) = room.asked
+    assert msg.text == first.text and msg.attempt == 0 and msg.must == first.must and W.RELAY_AGAIN not in msg.text
+    assert row["relay"] == "relayed" and len(s.chan.replies) == 1 and s.chan.replies[0][1] == ["relay-cut001"]
+    r = s.ledger.inbound_get("relay-cut001")
+    assert (r["state"], r["attempts"]) == ("answered", 1)
+    # the settle is not run again: the ledger's end, the card, the next in line (reattach's own one call, no other)
+    assert [row[k] for k in ("finished", "exit", "exit_detail", "result")] == [before[k] for k in ("finished", "exit", "exit_detail", "result")]
+    assert (s.chan.cards, s.chan.settled, lines) == (cards, settled, [1])
+
+
+@pytest.mark.parametrize("uncapped", [False, True])
+def test_a_relay_whose_turn_had_begun_is_told_again_once_marked_inside_its_cap_and_the_room_counts_it_twice(setup, uncapped):
+    s = setup
+    first = cut(s, "cut002", attempts=1, report="Told twice\n" + "a line of the report, long enough to fill it\n" * 60,
+                uncapped=uncapped)
+    room = recorded(s.room())
+    w = s.make({"r": room})
+    w.conf.relay_message = 0 if uncapped else w.conf.relay_message
+
+    async def go():
+        w.begin(asyncio.get_running_loop())
+        await w.reattach()
+        return await told(s.ledger, "cut002")
+    row = asyncio.run(go())
+    (msg,) = room.asked
+    ask = W.RELAY_ASK.format(under=W.under(0 if uncapped else 1500), saved=workers.relay_line(row),
+                             where="it is all here, so there is no file to open" if uncapped else "the rest is in the report")
+    assert msg.text.endswith(f"{ask}\n{W.RELAY_AGAIN}") and msg.must == first.must == workers.relay_line(row)
+    assert msg.text.splitlines()[:2] == first.text.splitlines()[:2] and msg.attempt == 1
+    if uncapped:                                         # nothing cut: the first telling, the line after it
+        assert msg.text == f"{first.text}\n{W.RELAY_AGAIN}" and len(msg.text) > 1500
+    else:                                                # the report's part gave way, never the ask or the line
+        assert len(msg.text) <= 1500 and len(first.text) <= 1500 and "\n...\n" in msg.text
+    assert s.ledger.inbound_get("relay-cut002")["attempts"] == 2 and row["relay"] == "relayed"
+
+
+def test_a_relay_cut_twice_is_not_asked_a_third_time_and_a_second_start_while_it_waits_asks_it_plain(setup):
+    s = setup
+    plain, begun = cut(s, "wait01"), cut(s, "begun1", attempts=1, room="q")
+    asyncio.run(s.make({"r": Busy(), "q": Busy()}).reattach())   # a start whose rooms were busy: both wait, then it is gone
+    assert [s.ledger.inbound_get(f"relay-{x}")["attempts"] for x in ("wait01", "begun1")] == [0, 1]
+    taken = Taken(s.ledger)
+    asyncio.run(s.make({"r": taken, "q": taken}).reattach())   # the next: both asked again, each cut in its turn
+    assert [(m.id, m.attempt, m.text) for m in taken.asked] == [("relay-wait01", 0, plain.text),
+                                                                ("relay-begun1", 1, f"{begun.text}\n{W.RELAY_AGAIN}")]
+    again = Taken(s.ledger)
+    asyncio.run(s.make({"r": again, "q": again}).reattach())   # begun1's second run was cut as well: never a third
+    assert [(m.id, m.attempt) for m in again.asked] == [("relay-wait01", 1)] and again.asked[0].text.endswith(W.RELAY_AGAIN)
+    r, row = s.ledger.inbound_get("relay-begun1"), s.ledger.worker_get("begun1")
+    assert (r["state"], r["note"], r["attempts"]) == ("abandoned", "redelivered once already", 2)
+    assert (row["relay"], row["relay_note"]) == ("failed", W.RELAY_CUT_TWICE)
+
+
+def test_relays_asked_again_wait_for_an_idle_room_behind_a_persons_message_and_go_in_the_order_first_asked(setup):
+    s = setup
+    cut(s, "older1")
+    cut(s, "newer1")
+    room, seen = s.room(), []
+    submit = room.submit
+    room.submit = lambda m: (seen.append((m.id, s.ledger.inbound_get("relay-older1")["state"])), submit(m))[1]
+    w = s.make({"r": room})
+    s.ledger.inbound_add("h1", "r", "c", "owner", 2)
+
+    async def go():
+        w.begin(asyncio.get_running_loop())
+        room.submit(Inbound("h1", "owner", "hi"))       # a person's message the channel's recover ran first
+        await w.reattach()
+        assert [x.id for x in w.waiting["r"]] == ["relay-older1", "relay-newer1"]      # both behind it, in order
+        while not s.chan.replies:
+            await asyncio.sleep(0.05)
+        w.pump("r")                                      # the minute after a person's message has not passed
+        assert [m for m, _ in seen] == ["h1"]
+        room.last_human = time.time() - 61
+        w.pump("r")
+        return await told(s.ledger, "older1"), await told(s.ledger, "newer1")
+    older, newer = asyncio.run(go())
+    # one at a time: the newer one is handed over only once the older one's turn has ended
+    assert seen == [("h1", "received"), ("relay-older1", "received"), ("relay-newer1", "answered")]
+    assert [inb for _, inb in s.chan.replies] == [["h1"], ["relay-older1"], ["relay-newer1"]]
+    assert older["relay"] == newer["relay"] == "relayed"
+
+
+def test_a_relay_that_cannot_be_asked_again_is_closed_and_the_next_row_and_the_rest_of_reattach_still_run(setup, monkeypatch, caplog):
+    s = setup
+    cut(s, "noroom", room="gone")                        # its room is not in this daemon
+    s.ledger.inbound_add("relay-norow1", "r", "worker", "yerk", 10)       # its worker row is gone
+    cut(s, "nodir1")
+    shutil.rmtree(s.tmp / "workers" / "nodir1")          # its folder is gone
+    cut(s, "boom01")
+    cut(s, "fine01")
+    unlisted(s, "later1", 30, exit={"result": "success", "code": "exited", "status": "0", "ended": time.time()})
+    real = workers.relay_text
+
+    def text(row, end, cap, tail=""):
+        if row["id"] == "boom01":
+            raise RuntimeError("a fault of this one worker")
+        return real(row, end, cap, tail)
+    monkeypatch.setattr(workers, "relay_text", text)
+    w = s.make({"r": Busy()})
+    asyncio.run(w.reattach())
+    state = lambda x: (s.ledger.inbound_get(f"relay-{x}")["state"], s.ledger.inbound_get(f"relay-{x}")["note"])  # noqa: E731
+    assert state("noroom") == ("abandoned", "not asked again after a restart: no such room in this daemon")
+    assert (s.ledger.worker_get("noroom")["relay"], s.ledger.worker_get("noroom")["relay_note"]) == ("skipped", "no such room in this daemon")
+    assert state("norow1") == ("abandoned", W.RELAY_LOST.format(why="its worker's row is gone"))
+    assert state("nodir1")[0] == "abandoned" and s.ledger.worker_get("nodir1")["relay_note"] == W.RELAY_LOST.format(
+        why="its worker's folder is gone")
+    assert state("boom01")[0] == "abandoned" and (s.ledger.worker_get("boom01")["relay"], s.ledger.worker_get("boom01")["relay_note"]) == (
+        "failed", W.RELAY_LOST.format(why="an error (RuntimeError)"))
+    assert [x for x in caplog.messages if "boom01" in x] == [
+        "worker boom01: the relay could not be asked again after a restart (RuntimeError: a fault of this one worker)"]
+    assert state("fine01")[0] == "received" and s.ledger.worker_get("fine01")["relay"] == "waiting"      # the next one asked
+    assert s.ledger.worker_get("later1")["exit"] == "done"                                             # the rest ran
+    assert [m.id for m in w.waiting["r"]] == ["relay-fine01", "relay-later1"]
+    assert not [r for r in s.ledger.inbound_open() if r["channel"] == "worker" and r["message_id"] not in (
+        "relay-fine01", "relay-later1")]                                                             # none left open
 
 
 def test_status_lists_the_running_workers_exactly_as_the_ledger_has_them(setup):

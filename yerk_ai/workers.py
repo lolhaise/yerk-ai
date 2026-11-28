@@ -890,10 +890,11 @@ def card_text(row: dict[str, Any], items: list[tuple[bool, str]], end: dict[str,
 
 
 # the relay
-def relay_text(row: dict[str, Any], end: dict[str, Any], cap: int) -> str:
+def relay_text(row: dict[str, Any], end: dict[str, Any], cap: int, tail: str = "") -> str:
     """The one harness line the room's session gets: the outcome in plain words, the report's
     first line and start, and the line the reply ends with ("report saved" and the command); the
-    room says it in its own voice. Never the path, never the exit (STYLE.md). At most `cap` characters; 0: the whole report."""
+    room says it in its own voice. Never the path, never the exit (STYLE.md). At most `cap` characters; 0: the whole report.
+    `tail` (a telling a restart cut, told again: RELAY_AGAIN) ends it, inside the cap: the report's part gives way to it."""
     _, state = settled_state(row, tasks_of(Path(row["tasks"])), end)
     ran = float(end["finished"]) - float(row["started"])
     head = (f"[worker {row['id']} finished] {state}, {words.of_cap(ran, float(row['cap']))}"
@@ -906,12 +907,12 @@ def relay_text(row: dict[str, Any], end: dict[str, Any], cap: int) -> str:
     whole = ("the report, all of it:\n", words.RELAY_ASK.format(under=words.under(cap), saved=saved, where="it is all here, so "
                                                                 "there is no file to open"))
     part = ("the report begins:\n", words.RELAY_ASK.format(under=words.under(cap), saved=saved, where="the rest is in the report"))
-    label, ask = whole if not cap or len(head) + len(whole[0]) + len(body) + 1 + len(whole[1]) <= cap else part
-    room = cap - len(head) - len(label) - 1 - len(ask)
+    label, ask = whole if not cap or len(head) + len(whole[0]) + len(body) + 1 + len(whole[1]) + len(tail) <= cap else part
+    room = cap - len(head) - len(label) - 1 - len(ask) - len(tail)
     if cap and len(body) > room:
         body = body[:max(room - 4, 0)]
         body = (body[:body.rfind("\n")] if "\n" in body else body).rstrip() + "\n..."
-    return f"{head}{label}{body}\n{ask}"[:cap or None]
+    return f"{head}{label}{body}\n{ask}"[:max(cap - len(tail), 0) if cap else None] + tail
 
 
 def relay_line(row: dict[str, Any]) -> str:
@@ -920,6 +921,26 @@ def relay_line(row: dict[str, Any]) -> str:
     line its reply must carry (room.fit adds it when the reply lacks it)."""
     saved = words.REPORT_SAVED if Path(str(row["report"])).is_file() else words.NO_REPORT
     return words.SUB + saved.format(id=row["id"])
+
+
+def ending(row: dict[str, Any], x: dict[str, Any], state: str, detail: str, finished: float | None = None,
+           result: str | None = None) -> dict[str, Any]:
+    """`end`, a worker's end as its card, its hooks and its relay read it: how it settled and its exit record `x`. Built at
+    the settle (Workers.complete) and again from the settled ledger row and the same record when a restart cut its relay
+    (Workers.retell), so the second telling reads what the first did."""
+    report = Path(row["report"])
+    end: dict[str, Any] = {"exit": state, "detail": detail, "finished": float(x.get("ended") or finished or time.time()),
+           "result": (first_line(report) or ("no report file" if state == "done" else "")) if result is None else result,
+           "has_report": report.is_file(), "result_code": x.get("result") or "", "status": str(x.get("status") or ""),
+           "oom_kill": x["oom_kill"] if isinstance(x.get("oom_kill"), int) else 0}
+    # its last message read as jobs.py's worker_done reads it: exactly NO_REPLY settles the card quiet (card_text), no relay
+    end["quiet"] = state == "done" and (last_message(Path(row["staging"])) or end["result"]).strip() == words.NO_REPLY
+    return end
+
+
+def retold(end: dict[str, Any]) -> str:
+    """The line a relay told again after a restart ends with when its first telling had begun (RELAY_AGAIN); "" else."""
+    return "\n" + words.RELAY_AGAIN if end.get("again") else ""
 
 
 class Workers:
@@ -1203,41 +1224,42 @@ class Workers:
         if not failed:
             detail = (f"{x.get('result')}, {x.get('code') or 'exited'} {x.get('status') or ''}".strip() if x
                       else "the unit is gone and left no exit record")
-        report = Path(row["report"])
-        end: dict[str, Any] = {"exit": state, "detail": detail, "finished": float(x.get("ended") or time.time()),
-               "result": first_line(report) or ("no report file" if state == "done" else ""),
-               "has_report": report.is_file(), "result_code": x.get("result") or "", "status": str(x.get("status") or ""),
-               "oom_kill": x["oom_kill"] if isinstance(x.get("oom_kill"), int) else 0}
+        end = ending(row, x, state, detail)
         if said := words.died("oom-kill") if for_memory(end) else oom_note(end):      # memory, in plain words, in the ledger too
             detail = end["detail"] = f"{detail}; {said}"
-        # its last message read as jobs.py's worker_done reads it: exactly NO_REPLY settles the card quiet (card_text), no relay
-        end["quiet"] = state == "done" and (last_message(Path(row["staging"])) or end["result"]).strip() == words.NO_REPLY
         self.ledger.worker_set(wid, finished=round(end["finished"], 3), exit=state, exit_detail=detail, result=end["result"])
         row["card"] = row.get("card") or fresh.get("card")
         row["job"] = row.get("job") or fresh.get("job")
         await self._show(row, end)
         log.info("worker %s: %s (%s)", wid, state, detail)
         try:
-            for hook in self.hooks:
-                try:
-                    if await hook(row, end):
-                        return
-                except Exception:                            # a hook that fails never loses the relay
-                    log.exception("worker %s: a completion hook failed", wid)
-            if end["quiet"]:                                 # nothing to tell: no relay turn, as a job's NO_REPLY is silence
-                self.ledger.worker_set(wid, relay="skipped", relay_note="the worker answered NO_REPLY")
-                log.info("worker %s: relay skipped: it answered NO_REPLY", wid)
-                return
-            await self.relay(row, end)
+            await self.tell(row, end)
         finally:
             await self.next_in_line()                        # the account is free: the next in line starts
+
+    async def tell(self, row: dict[str, Any], end: dict[str, Any]) -> None:
+        """The telling half of completion, run once at the settle and once more when a restart cut the relay (retell): the
+        hooks, then the relay or the skip."""
+        for hook in self.hooks:
+            try:
+                if await hook(row, end):
+                    return
+            except Exception:                                # a hook that fails never loses the relay
+                log.exception("worker %s: a completion hook failed", row["id"])
+        if end["quiet"]:                                     # nothing to tell: no relay turn, as a job's NO_REPLY is silence
+            self.ledger.worker_set(row["id"], relay="skipped", relay_note="the worker answered NO_REPLY")
+            log.info("worker %s: relay skipped: it answered NO_REPLY", row["id"])
+            return
+        await self.relay(row, end)
 
     async def relay(self, row: dict[str, Any], end: dict[str, Any], text: str | None = None,
                     after: Callable[[str, list[str], int], None] | None = None) -> str:
         """ONE short turn in the room's own session, alone, once the room is idle (the settled card
         carries the result meanwhile); skipped, with why, only when it cannot run at all (returned;
         "" when the turn is asked or waiting). `text` replaces the harness line (a job's result);
-        `after` hears how the turn ended, after the ledger does."""
+        `after` hears how the turn ended, after the ledger does. `end`'s "again" (retell's) is a relay a restart cut, asked
+        again: its own inbound row back to received, its attempts so far carried, so a third run never happens, and past
+        none, RELAY_AGAIN at its end (retold)."""
         room = self.rooms.get(row["room"])
         why = "no such room in this daemon" if room is None else ""
         if end["exit"] == "did not start":
@@ -1246,9 +1268,13 @@ class Workers:
             self.ledger.worker_set(row["id"], relay="skipped", relay_note=why)
             log.info("worker %s: relay skipped: %s", row["id"], why)
             return why
-        text = text or relay_text(row, end, self.conf.relay_message)
+        text, n = text or relay_text(row, end, self.conf.relay_message, retold(end)), end.get("again")
         mid = f"relay-{row['id']}"
-        self.ledger.inbound_add(mid, row["room"], "worker", "yerk", len(text))
+        if n is None:
+            self.ledger.inbound_add(mid, row["room"], "worker", "yerk", len(text))
+        else:
+            self.ledger.inbound_set(mid, state="received", chars=len(text))
+            end["asked"] = True
 
         def then(state: str, ids: list[str], chars: int) -> None:
             self.ledger.worker_set(row["id"], relay="relayed" if state == "answered" else "failed", relay_chars=chars,
@@ -1256,9 +1282,11 @@ class Workers:
             if after:
                 after(state, ids, chars)
         busy = room.idle_reason(self.conf.idle_seconds) if room is not None else ""
-        self.ledger.worker_set(row["id"], relay="waiting" if busy or self.waiting.get(row["room"]) else "sent",
-                               relay_note=f"inbound {mid}" + (f", waiting: {busy}" if busy else ""))
-        self.ask(row["room"], Inbound(mid, "yerk", text, cap=self.conf.relay_reply, must=relay_line(row), then=then, alone=True))
+        self.ledger.worker_set(row["id"], relay="waiting" if busy or self.waiting.get(row["room"]) or n is not None else "sent",
+                               relay_note=f"inbound {mid}" + (f", waiting: {busy}" if busy else "") if n is None else
+                               f"inbound {mid}, asked again after a restart" + ", a second telling" * bool(n))
+        self.ask(row["room"], Inbound(mid, "yerk", text, attempt=n or 0, cap=self.conf.relay_reply, must=relay_line(row),
+                                      then=then, alone=True))
         return ""
 
     # harness turns: one at a time per room, in order, each alone, when the room is idle
@@ -1298,8 +1326,10 @@ class Workers:
 
     # after a daemon start, and the minute backstop
     async def reattach(self) -> None:
-        """Every worker the ledger has running: its watch and its card back when its unit still runs,
-        completion when it ended while the daemon was away, settled as lost when it vanished."""
+        """A relay turn the old process left open, its reply not in the room: asked again (retell), the first telling's
+        words, in the order they were first asked; one whose second run was cut too is not run a third time (the channel's
+        redeliver-once rule for a person's message). Then every worker the ledger has running: its watch and its card back
+        when its unit still runs, completion when it ended while the daemon was away, settled as lost when it vanished."""
         for r in self.ledger.inbound_open():           # a relay turn the old process left open
             if r["channel"] != "worker":
                 continue
@@ -1310,10 +1340,15 @@ class Workers:
                                         note="its reply was found delivered after a restart")
                 self.ledger.worker_set(wid, relay="relayed", relay_note=f"inbound {mid}, found delivered after a "
                                                                         f"restart, message(s) {','.join(posted)}")
+            elif int(r["attempts"] or 0) >= 2:           # asked again once already, and that run was cut too
+                self.ledger.inbound_set(mid, state="abandoned", note="redelivered once already")
+                self.ledger.worker_set(wid, relay="failed", relay_note=words.RELAY_CUT_TWICE)
             else:
-                self.ledger.inbound_set(mid, state="abandoned", note="cut by a daemon restart")
-                self.ledger.worker_set(wid, relay="failed",
-                                       relay_note="the relay turn was cut by a daemon restart; the card has the result")
+                try:
+                    await self.retell(r)
+                except Exception as e:                   # one worker's fault: its row closed, the next one still asked
+                    log.warning("worker %s: the relay could not be asked again after a restart (%s: %s)", wid, type(e).__name__, e)
+                    self.lost(mid, wid, f"an error ({type(e).__name__})")
         try:
             units: set[str] | None = await asyncio.to_thread(self.launcher.running)
         except (OSError, subprocess.SubprocessError) as e:
@@ -1344,6 +1379,36 @@ class Workers:
             r["line"] = i
             await self._show(r)
         await self.next_in_line()
+
+    async def retell(self, r: dict[str, Any]) -> None:
+        """A relay a restart cut before its reply reached the room (its inbound row `r`, attempts under 2), asked again: the
+        telling half once more (tell: the hooks, then the relay), from the settled ledger row and the worker's folder, so a
+        job worker's relay is its job's line again; the settle (the ledger's end, the card, the next in line) is never run
+        again. One that cannot be asked again is closed, never left open."""
+        mid, n = str(r["message_id"]), int(r["attempts"] or 0)
+        row = self.ledger.worker_get(wid := mid.removeprefix("relay-"))
+        if row is None or not Path(row["staging"]).is_dir():
+            self.lost(mid, wid, "its worker's row is gone" if row is None else "its worker's folder is gone")
+            return
+        try:
+            x = json.loads((Path(row["staging"]) / EXIT).read_text())
+        except (OSError, ValueError):
+            x = {}
+        end = ending(row, x, str(row["exit"]), str(row["exit_detail"] or ""), float(row["finished"]), str(row["result"] or ""))
+        end["again"] = n
+        await self.tell(row, end)
+        if not end.get("asked"):                         # the telling half told nothing this time: a job silent now, no room
+            if (w := self.ledger.worker_get(wid) or {}).get("relay") == "skipped":       # its skip wrote why
+                self.ledger.inbound_set(mid, state="abandoned", note=f"not asked again after a restart: {w['relay_note']}")
+            else:
+                self.lost(mid, wid, "nothing was told this time")
+            return
+        log.info("worker %s: relay asked again after a restart%s", wid, " (a second telling)" * bool(n))
+
+    def lost(self, mid: str, wid: str, why: str) -> None:
+        """A relay a restart cut that cannot be asked again, closed: its inbound row abandoned, its worker's relay failed."""
+        self.ledger.inbound_set(mid, state="abandoned", note=words.RELAY_LOST.format(why=why))
+        self.ledger.worker_set(wid, relay="failed", relay_note=words.RELAY_LOST.format(why=why))
 
     async def reconcile(self) -> None:
         """A missed watch event never strands a worker: an exit file that is there completes it, a unit
