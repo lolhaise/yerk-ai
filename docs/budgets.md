@@ -939,7 +939,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-11-28: add-step-walled-2026-11-28 raised it by 73, `yerk add` running an add-on's tests behind the deploy's wall, a check whose folder or test path the wall would hide refused before it starts, and one ended at its time limit said so, not folded to fit (the owner's ask): workers.py 32 (unseen, the reading of check_props' mounts; Ran, the limit by the caller's clock; checked's docstring), addons.py 22 (tested, the owner's [deploy] wall read, the no-wall line, the docstrings), deploy.py 10 (the refusal and the limit lines in step, its docstring), words.py 7 (ADD_NO_WALL, ADD_HIDDEN_*, ADD_TESTS_STOPPED, HIDDEN*, TESTS_STOPPED, OF_ADDON_STOPPED, TIME_LIMIT), config.py 2 ([deploy] wall's description). No other size moved. 37,788: main's 37,715 plus 73.
 
-- `lines = 37788`
+2026-11-28: deploy-window-2026-11-28 raised it by 78, a deploy's checks on a copy of the target and its checkout moved only at the restart (the owner's ask), not folded to fit: deploy.py 76 (copied, the git archive read into <state>/deploy-check/<pid>/, NoCopy, live and swept; onto, the checkout looked at again and moved after the row; settle's first; the docstrings), words.py 2 (NO_COPY, TREE_MOVED). No other size moved. 37,866: main's 37,788 plus 78.
+
+- `lines = 37866`
 
 ## Uncapped
 

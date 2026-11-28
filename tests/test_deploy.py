@@ -52,9 +52,10 @@ def noon(monkeypatch):
     monkeypatch.setattr(time, "time", lambda real=time.time: real() + off)
 
 
-def repo(tmp_path):
-    """Three commits in a row; a bare origin whose main is the second; the tree on main at the first, one
-    behind origin/main, as the merge lane leaves the daemon's checkout."""
+def repo(tmp_path, files=None):
+    """Three commits in a row, each with `files` (name: text) too, as the deploy's checks find only what a commit holds; a
+    bare origin whose main is the second; the tree on main at the first, one behind origin/main, as the merge lane leaves
+    the daemon's checkout."""
     t = tmp_path / "tree"
     t.mkdir()
 
@@ -62,6 +63,10 @@ def repo(tmp_path):
         return subprocess.run(["git", "-C", str(t), "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", *a],
                               check=True, capture_output=True, text=True).stdout.strip()
     g("init", "-q", "-b", "main")
+    for name, text in (files or {}).items():
+        (t / name).parent.mkdir(parents=True, exist_ok=True)
+        (t / name).write_text(text)
+        g("add", name)
     ids = []
     for i in range(3):
         (t / "f.txt").write_text(f"{i}\n")
@@ -84,6 +89,19 @@ def git(tree, *a):
 def where(tree):
     """(the branch checked out, "" when detached; the commit)"""
     return git(tree, "symbolic-ref", "-q", "--short", "HEAD").stdout.strip(), git(tree, "rev-parse", "HEAD").stdout.strip()
+
+
+def whole(tree, base):
+    """A commit on `base` that holds this checkout's own files as the scrub test walks them, the tree put back on `base`: a
+    target whose fast tests are the real ones (the checks find only what a commit holds)."""
+    skip = shutil.ignore_patterns(".git", ".venv", "venv", "__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache",
+                                  ".hypothesis", ".tox", "node_modules", "build", "dist")
+    shutil.copytree(REPO, tree, ignore=skip, dirs_exist_ok=True)
+    git(tree, "add", "-A")
+    git(tree, "-c", "user.email=nobody", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-qm", "whole")
+    sha = git(tree, "rev-parse", "HEAD").stdout.strip()
+    git(tree, "reset", "-q", "--hard", base)
+    return sha
 
 
 def layer(tmp_path, tree, **deploy_conf):
@@ -342,9 +360,7 @@ def test_a_person_s_turn_left_open_by_the_restart_is_counted_as_cut(tmp_path, ca
 
 
 def test_the_fast_tests_run_in_the_tree_and_a_failure_deploys_nothing(tmp_path, capsys):
-    tree, ids = repo(tmp_path)
-    (tree / "tests").mkdir()
-    (tree / "tests" / "test_x.py").write_text("def test_x():\n    assert open('f.txt').read() != '1\\n'\n")
+    tree, ids = repo(tmp_path, {"tests/test_x.py": "def test_x():\n    assert open('f.txt').read() != '1\\n'\n"})
     priv, state = layer(tmp_path, tree, tests=["tests/test_x.py"])
     f = Fake(tree)
     assert deploy.run(priv, state, ids[1], sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap, wall=f.wall) == 1
@@ -358,9 +374,7 @@ def test_the_fast_tests_run_in_the_tree_and_a_failure_deploys_nothing(tmp_path, 
 def test_each_installed_add_on_s_fast_tests_run_beside_the_core_s_and_one_failing_deploys_nothing(tmp_path, capsys):
     """addons-1 (2026-10-24): an add-on installed under the state folder brings its own fast tests, and the deploy runs
     them after the core's, in its folder, on the tree under test; one failing refuses the deploy with the add-on named."""
-    tree, ids = repo(tmp_path)
-    (tree / "tests").mkdir()
-    (tree / "tests" / "test_x.py").write_text("def test_x():\n    pass\n")
+    tree, ids = repo(tmp_path, {"tests/test_x.py": "def test_x():\n    pass\n"})
     priv, state = layer(tmp_path, tree, tests=["tests/test_x.py"])
     (a := state / "addons" / "hi" / "tests").mkdir(parents=True)
     (a.parent / "addon.toml").write_text('[abilities.hi]\nversion = "1"\n[abilities.hi.install]\ntests = ["tests"]\n')
@@ -377,24 +391,23 @@ def test_each_installed_add_on_s_fast_tests_run_beside_the_core_s_and_one_failin
 def test_the_fast_tests_read_the_layer_deployed_for_and_the_card_names_the_room_and_part(tmp_path, capsys, monkeypatch):
     """The fast tests run with the deploy's --private and --state, so the real-layer budget test is the gate (it skipped
     without YERK_PRIVATE, so a room over budget passed). A planted over-budget part fails the deploy's own fast tests
-    (FAST, untracked in the tree), the card names the room and the part, and nothing restarts."""
+    (FAST, this checkout's own, committed in the target: whole), the card names the room and the part, and nothing restarts."""
     monkeypatch.delenv("YERK_PRIVATE", raising=False)
     monkeypatch.delenv("YERK_STATE", raising=False)
     tree, ids = repo(tmp_path)
-    for name in ("pyproject.toml", "yerk_ai", "tests"):
-        (tree / name).symlink_to(REPO / name)
+    target = whole(tree, ids[0])
     priv, state = layer(tmp_path, tree)
     (priv / "memory" / "rules.md").write_text("- a job: " + "x" * 17000 + "\n")       # every room's rules part past its budget
     envs, run = [], subprocess.run
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: envs.append(k.get("env")) or run(*a, **k))
     f = Fake(tree)
-    assert deploy.run(priv, state, ids[1], sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap, wall=f.wall) == 1
+    assert deploy.run(priv, state, target, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap, wall=f.wall) == 1
     out = capsys.readouterr().out.splitlines()
     rules = budgets()["session_start"]["appended"]["rules"]
     assert out[1] == f"{words.PLAIN} the fast tests failed" and re.fullmatch(rf"- example-room rules: 17,\d{{3}} >(?: {rules:,})?\.\.\.", out[2])
     assert all(words.width(x) <= words.PHONE for x in out) and f.restarts == [] and deploy.head(tree) == ids[0]
     assert [(e["YERK_PRIVATE"], e["YERK_STATE"]) for e in envs if e] == [(str(priv), str(state))]
-    assert rows(state) == [("deploy", ids[0], ids[1], "tests failed", 0)]
+    assert rows(state) == [("deploy", ids[0], target, "tests failed", 0)]
 
 
 def test_the_move_onto_the_unit_file_keeps_the_command_folder_and_environment_and_can_go_back(tmp_path, monkeypatch):
@@ -461,9 +474,7 @@ def test_a_deploy_moves_the_branch_forward_a_rollback_moves_it_back_and_the_next
 
 
 def test_every_way_out_that_deploys_nothing_leaves_the_branch_where_it_was(tmp_path, capsys):
-    tree, ids = repo(tmp_path)
-    (tree / "tests").mkdir()
-    (tree / "tests" / "test_x.py").write_text("def test_x():\n    assert open('f.txt').read() != '1\\n'\n")
+    tree, ids = repo(tmp_path, {"tests/test_x.py": "def test_x():\n    assert open('f.txt').read() != '1\\n'\n"})
     priv, state = layer(tmp_path, tree, tests=["tests/test_x.py"])
     f = Fake(tree)
     assert deploy.run(priv, state, ids[1], sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap, wall=f.wall) == 1   # tests fail
@@ -1090,9 +1101,7 @@ def test_with_no_private_given_the_fast_tests_read_the_layer_on_the_daemon_s_com
     the command line of the unit the pid is in (`--private P` under its folder, `--state=S`), the card says so and goes
     to that layer's machine room, and a --private given is never replaced."""
     monkeypatch.delenv("YERK_PRIVATE", raising=False)
-    tree, ids = repo(tmp_path)
-    (tree / "tests").mkdir()
-    (tree / "tests" / "test_x.py").write_text("def test_x():\n    pass\n")
+    tree, ids = repo(tmp_path, {"tests/test_x.py": "def test_x():\n    pass\n"})
     priv, state = layer(tmp_path, tree, tests=["tests/test_x.py"])     # the daemon's: its [deploy] unit, a machine room
     lane = tmp_path / "lane"                                           # the deploy's own state folder, the daemon's pid file in it
     lane.mkdir()
@@ -1185,9 +1194,7 @@ def test_a_deploy_holds_the_live_controls_after_the_fast_tests_and_one_missed_re
     """After the fast tests and before the restart the deploy runs the layer's controls in the tree (`yerk recall-bench
     --controls`, its check): the card says how many hit and how many only through the meaning half, or names the ones
     missed, and then nothing restarts and the tree goes back; a check that never ran holds nothing. --no-tests skips it too."""
-    tree, ids = repo(tmp_path)
-    (tree / "tests").mkdir()
-    (tree / "tests" / "test_x.py").write_text("def test_x():\n    pass\n")
+    tree, ids = repo(tmp_path, {"tests/test_x.py": "def test_x():\n    pass\n"})
     priv, state = layer(tmp_path, tree, tests=["tests/test_x.py"])
     f, seen, ok = Fake(tree), [], lambda p: {"ok": True}
 
@@ -1197,7 +1204,8 @@ def test_a_deploy_holds_the_live_controls_after_the_fast_tests_and_one_missed_re
     assert deploy.run(priv, state, ids[1], sd=f, ask=f.ask, post=ok, sleep=nap, wall=f.wall, check=check(miss)) == 1
     assert capsys.readouterr().out.splitlines() == [f"{words.NOT_DONE} not deployed", f"{words.DONE} fast tests passed",
                                                     f"{words.PLAIN} recall: 12 of 13 hit", f"{words.PLAIN} missed: ctrl-example"]
-    assert seen == [(tree, priv, state)] and f.restarts == [] and where(tree) == ("main", ids[0])
+    copy = state / "deploy-check" / str(os.getpid())                  # the controls run on the target's copy
+    assert seen == [(copy, priv, state)] and f.restarts == [] and where(tree) == ("main", ids[0])
     assert deploy.run(priv, state, ids[1], sd=f, ask=f.ask, post=ok, sleep=nap, wall=f.wall, check=check({"broke": True})) == 1
     assert capsys.readouterr().out.splitlines()[2:] == [f"{words.PLAIN} the recall check did not run"] and f.restarts == []
     held = {"of": 13, "hit": 13, "meaning": ["ctrl-a", "ctrl-b", "ctrl-c"], "missed": [], "none": ""}
@@ -1251,9 +1259,7 @@ def addon(state, test="def test_hi():\n    pass\n"):
 
 
 def test_the_core_s_tests_an_add_on_s_and_the_controls_each_run_once_through_the_wall_with_today_s_command(tmp_path, capsys, monkeypatch):
-    tree, ids = repo(tmp_path)
-    (tree / "tests").mkdir()
-    (tree / "tests" / "test_x.py").write_text("def test_x():\n    pass\n")
+    tree, ids = repo(tmp_path, {"tests/test_x.py": "def test_x():\n    pass\n"})
     priv, state = layer(tmp_path, tree, tests=["tests/test_x.py"])
     folder, f = addon(state), Fake(tree)
     controls = '{"of": 2, "hit": 2, "meaning": [], "missed": [], "none": ""}\n'
@@ -1263,11 +1269,11 @@ def test_the_core_s_tests_an_add_on_s_and_the_controls_each_run_once_through_the
         seen.append((argv, k))
         return subprocess.CompletedProcess(argv, 0, controls if "recall-bench" in argv else "1 passed\n", "")
     assert deploy.run(priv, state, ids[1], sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap, wall=wall) == 0
-    py = deploy.sys.executable
-    assert [(a, k["cwd"]) for a, k in seen] == [([py, "-m", "pytest", "-q", "-x", "--tb=line", "tests/test_x.py"], tree),
+    py, copy = deploy.sys.executable, state / "deploy-check" / str(os.getpid())   # the target's copy, never the checkout
+    assert [(a, k["cwd"]) for a, k in seen] == [([py, "-m", "pytest", "-q", "-x", "--tb=line", "tests/test_x.py"], copy),
                                                ([py, "-m", "pytest", "-q", "-x", "--tb=line", "tests"], folder),
-                                               ([py, "-m", "yerk_ai.cli", "recall-bench", "--controls", "--private", str(priv), "--state", str(state)], tree)]
-    assert all((k["tree"], k["private"], k["state"]) == (tree, priv, state) for _, k in seen) and seen[2][1]["timeout"] == 180
+                                               ([py, "-m", "yerk_ai.cli", "recall-bench", "--controls", "--private", str(priv), "--state", str(state)], copy)]
+    assert all((k["tree"], k["private"], k["state"]) == (copy, priv, state) for _, k in seen) and seen[2][1]["timeout"] == 180
     assert capsys.readouterr().out.splitlines()[:3] == [f"{words.DONE} deployed {ids[1][:7]}", f"{words.DONE} fast tests passed",
                                                         f"{words.DONE} recall: 2 of 2 hit"]
     seen.clear()                                                      # with no stand-in, the wall's own run (workers.checked)
@@ -1276,9 +1282,7 @@ def test_the_core_s_tests_an_add_on_s_and_the_controls_each_run_once_through_the
 
 
 def test_a_check_that_fails_behind_the_wall_deploys_nothing_and_the_card_is_today_s(tmp_path, capsys):
-    tree, ids = repo(tmp_path)
-    (tree / "tests").mkdir()
-    (tree / "tests" / "test_x.py").write_text("def test_x():\n    pass\n")
+    tree, ids = repo(tmp_path, {"tests/test_x.py": "def test_x():\n    pass\n"})
     priv, state = layer(tmp_path, tree, tests=["tests/test_x.py"])
     addon(state)
     f = Fake(tree)
@@ -1299,9 +1303,7 @@ def test_a_check_that_fails_behind_the_wall_deploys_nothing_and_the_card_is_toda
 def test_wall_false_runs_the_three_plainly_and_the_card_says_so(tmp_path, capsys):
     """[deploy] wall = false: the checks as before the wall, children of the deploy (the wall's own run is refused in this
     file, so a walled one fails the test), and a line on the card, on a pass and on a failure."""
-    tree, ids = repo(tmp_path)
-    (tree / "tests").mkdir()
-    (tree / "tests" / "test_x.py").write_text("def test_x():\n    assert open('f.txt').read() != '1\\n'\n")
+    tree, ids = repo(tmp_path, {"tests/test_x.py": "def test_x():\n    assert open('f.txt').read() != '1\\n'\n"})
     priv, state = layer(tmp_path, tree, tests=["tests/test_x.py"], wall=False)
     f = Fake(tree)
     assert deploy.run(priv, state, ids[1], sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 1
@@ -1314,9 +1316,7 @@ def test_wall_false_runs_the_three_plainly_and_the_card_says_so(tmp_path, capsys
 
 
 def test_a_wall_that_cannot_be_built_deploys_nothing_and_names_the_setting(tmp_path, capsys):
-    tree, ids = repo(tmp_path)
-    (tree / "tests").mkdir()
-    (tree / "tests" / "test_x.py").write_text("def test_x():\n    pass\n")
+    tree, ids = repo(tmp_path, {"tests/test_x.py": "def test_x():\n    pass\n"})
     priv, state = layer(tmp_path, tree, tests=["tests/test_x.py"])
     f = Fake(tree)
 
@@ -1386,9 +1386,7 @@ def test_the_walled_tests_are_given_each_room_s_newest_transcript_and_nothing_el
     """The budget test reads Claude Code's parts as each room last sent them, from its newest transcript, in an account's
     folder in the home the wall hides: unread, each part counts at its line and nothing is measured. The deploy names
     those files for its tests' run, and only a file that lies in an account's projects folder."""
-    tree, ids = repo(tmp_path)
-    (tree / "tests").mkdir()
-    (tree / "tests" / "test_x.py").write_text("def test_x():\n    pass\n")
+    tree, ids = repo(tmp_path, {"tests/test_x.py": "def test_x():\n    pass\n"})
     priv, state = layer(tmp_path, tree, tests=["tests/test_x.py"])
     acct = tmp_path / "acct"
     (priv / "accounts.toml").write_text(f'[accounts.one]\nconfig_dir = "{acct}"\n')
@@ -1434,3 +1432,291 @@ def test_check_runs_the_step_alone_and_touches_nothing(tmp_path, capsys, monkeyp
     got = []
     monkeypatch.setattr(deploy, "check_step", lambda p, s: got.append((p, s)) or 0)
     assert cli.main(["deploy", "--check", "--private", str(priv), "--state", str(state)]) == 0 and got == [(priv, state)]
+
+
+def test_the_checks_run_on_a_copy_of_the_target_under_the_state_folder_and_never_in_the_checkout(tmp_path, capsys):
+    """Build 10, D1: the core's tests, each add-on's and the controls get `git archive` of the target read into
+    <state>/deploy-check/<pid>/ (0700) as their tree: the target's files, none the checkout has uncommitted, no .git. It is
+    gone after a pass, a failed test and a Ctrl-C there."""
+    tree, ids = repo(tmp_path, {"tests/test_x.py": "def test_x():\n    pass\n"})
+    priv, state = layer(tmp_path, tree, tests=["tests/test_x.py"])
+    folder, f, seen, ok = addon(state), Fake(tree), [], (lambda p: {"ok": True})
+    (tree / "loose.txt").write_text("never committed\n")              # untracked: the tree stays clean
+    copy = state / "deploy-check" / str(os.getpid())
+
+    def look(at):
+        return {"tree": at, "f": (at / "f.txt").read_text(), "loose": (at / "loose.txt").exists(), "git": (at / ".git").exists(),
+                "mode": stat.S_IMODE(at.stat().st_mode), "checkout": where(tree)}
+
+    def wall(code=0):
+        def go(argv, **k):
+            if code == 130:
+                raise KeyboardInterrupt
+            seen.append((look(k["tree"]), k["cwd"]))
+            return subprocess.CompletedProcess(argv, code, "", "")
+        return go
+
+    def check(at, p, s):
+        seen.append((look(at), at))
+        return {"of": 1, "hit": 1, "meaning": [], "missed": [], "none": ""}
+    assert deploy.run(priv, state, ids[1], sd=f, ask=f.ask, post=ok, sleep=nap, wall=wall(1), check=check) == 1
+    assert seen == [({"tree": copy, "f": "1\n", "loose": False, "git": False, "mode": 0o700, "checkout": ("main", ids[0])}, copy)]
+    assert not copy.exists()
+    with pytest.raises(KeyboardInterrupt):
+        deploy.run(priv, state, ids[1], sd=f, ask=f.ask, post=ok, sleep=nap, wall=wall(130), check=check)
+    assert not copy.exists() and f.restarts == []
+    seen.clear()
+    assert deploy.run(priv, state, ids[2], sd=f, ask=f.ask, post=ok, sleep=nap, wall=wall(), check=check) == 0
+    want = {"tree": copy, "f": "2\n", "loose": False, "git": False, "mode": 0o700, "checkout": ("main", ids[0])}   # the target's
+    assert seen == [(want, copy), (want, folder), (want, copy)] and copy.parent.parent == state and not copy.exists()
+    assert (tree / "loose.txt").exists() and f.restarts == [ids[2]]
+
+
+def test_a_copy_a_killed_deploy_left_is_swept_by_the_next_and_no_tests_or_no_copy_runs_none(tmp_path, capsys, monkeypatch):
+    """A folder under deploy-check/ named for a dead pid goes at the next deploy's start, a live pid's stays; --no-tests makes
+    no copy; one that cannot be made deploys nothing, moves nothing and never runs a check in the checkout."""
+    tree, ids = repo(tmp_path, {"tests/test_x.py": "def test_x():\n    pass\n"})
+    priv, state = layer(tmp_path, tree, tests=["tests/test_x.py"])
+    f, ok = Fake(tree), (lambda p: {"ok": True})
+    (p := subprocess.Popen(["true"])).wait()
+    dead, alive = state / "deploy-check" / str(p.pid), state / "deploy-check" / str(os.getppid())
+    for d in (dead, alive):
+        (d / "tests").mkdir(parents=True)
+        (d / "tests" / "left.py").write_text("")
+    made, real = [], deploy.copied
+    monkeypatch.setattr(deploy, "copied", lambda *a: made.append(a) or real(*a))
+    assert deploy.run(priv, state, ids[1], tests=False, sd=f, ask=f.ask, post=ok, sleep=nap) == 0
+    assert not dead.exists() and (alive / "tests" / "left.py").exists() and made == []
+    git(tree, "reset", "-q", "--hard", ids[0])
+    f.commit, f.restarts, reflog = ids[0], [], git(tree, "reflog").stdout
+    (state / "deploy-check").rename(state / "kept")
+    (state / "deploy-check").write_text("")                           # no folder can be made there
+    capsys.readouterr()
+    assert deploy.run(priv, state, ids[1], sd=f, ask=f.ask, post=ok, sleep=nap, wall=f.wall) == 1
+    assert capsys.readouterr().out.splitlines() == [f"{words.NOT_DONE} not deployed", f"{words.PLAIN} no copy of {ids[1][:7]} to test",
+                                                    f"{words.PLAIN} FileExistsError in copied"]
+    (state / "deploy-check").unlink()
+    real_run = subprocess.run
+
+    def archive(a, **k):                                               # git refuses it: no such commit
+        return real_run(["git", "-C", str(tree), "archive", "0" * 40] if "archive" in a else a, **k)
+    monkeypatch.setattr(deploy.subprocess, "run", archive)
+    assert deploy.run(priv, state, ids[1], sd=f, ask=f.ask, post=ok, sleep=nap, wall=f.wall) == 1
+    assert capsys.readouterr().out.splitlines()[1:] == [f"{words.PLAIN} no copy of {ids[1][:7]} to test",
+                                                        f"{words.PLAIN} CalledProcessError in archive"]
+    assert f.checks == [] and f.restarts == [] and where(tree) == ("main", ids[0]) and git(tree, "reflog").stdout == reflog
+    assert [r[3] for r in rows(state)][-2:] == ["no copy", "no copy"] and not (state / "deploy-check" / str(os.getpid())).exists()
+
+
+def test_the_checkout_moves_onto_the_target_only_at_the_restart_after_the_wait_and_the_row(tmp_path, capsys):
+    """Build 10, D2: at every poll of the quiet wait the daemon's checkout is on the commit it was found on, and it is on the
+    target when the unit restarts, after the row says "begun"; the move onto the unit file reads the target's unit text."""
+    tree, ids = repo(tmp_path)
+    priv, state = layer(tmp_path, tree)
+    f, polls, ok = Fake(tree), [], (lambda p: {"ok": True})
+
+    def asked(st):
+        polls.append((where(tree), len(f.restarts)))
+        f.busy = len(polls) < 4                                       # the first polls see a turn: the wait goes round
+        return Fake.ask(f, st)
+    real = f.restart
+
+    def restart():
+        polls.append(("restart", where(tree), [r[3] for r in rows(state)]))
+        return real()
+    f.restart = restart
+    assert deploy.run(priv, state, ids[1], tests=False, sd=f, ask=asked, post=ok, sleep=nap) == 0
+    waited = [p for p in polls if p[0] != "restart" and p[1] == 0]
+    assert len(waited) >= 4 and {p[0] for p in waited} == {("main", ids[0])}
+    assert ("restart", ("main", ids[1]), ["begun"]) in polls and f.restarts == [ids[1]]
+    unit = (deploy.REPO / "units" / "yerkd.service").read_text()
+    (tree / "units").mkdir()
+    for text in (unit, unit + "# the target's unit\n"):              # the found commit's file, then the target's
+        (tree / "units" / "yerkd.service").write_text(text)
+        git(tree, "add", "units/yerkd.service")
+        git(tree, "-c", "user.email=nobody", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-qm", "unit")
+    target = git(tree, "rev-parse", "HEAD").stdout.strip()
+    git(tree, "reset", "-q", "--hard", "HEAD~1")
+    home = tmp_path / "units"
+    u = Unit(tree, home)
+    assert deploy.run(priv, state, target, tests=False, unit_file=True, sd=u, ask=u.ask, post=ok, sleep=nap, home=home) == 0
+    assert "# the target's unit\n" in (home / "yerkd-fake.service").read_text() and where(tree) == ("main", target)
+
+
+def test_every_way_out_before_the_restart_leaves_the_checkout_s_own_log_as_it_was(tmp_path, capsys, monkeypatch):
+    """A failed check, a wait that gives up at the cap, a fault and a Ctrl-C in the wait: the checkout never moved, so its
+    reflog has no new line. A tracked file changed in the wait refuses at the restart with today's words, a branch moved in
+    it with the new line, each with no restart and the row "refused"; a fault in the move itself stops nothing, and one in the
+    restart after the move takes the way back."""
+    tree, ids = repo(tmp_path, {"tests/test_x.py": "def test_x():\n    pass\n"})
+    priv, state = layer(tmp_path, tree, tests=["tests/test_x.py"])
+    f, ok = Fake(tree), (lambda p: {"ok": True})
+    log = git(tree, "reflog").stdout
+
+    def raises(e):
+        def sleep(_s):
+            raise e
+        return sleep
+    fails = lambda argv, **k: subprocess.CompletedProcess(argv, 1, "", "")       # noqa: E731
+    assert deploy.run(priv, state, ids[1], sd=f, ask=f.ask, post=ok, sleep=nap, wall=fails) == 1
+    f.busy = True
+    assert deploy.run(priv, state, ids[1], tests=False, sd=f, ask=f.ask, post=ok, sleep=nap) == 1
+    assert deploy.run(priv, state, ids[1], tests=False, sd=f, ask=f.ask, post=ok, sleep=raises(OSError("the bus"))) == 1
+    assert deploy.run(priv, state, ids[1], tests=False, sd=f, ask=f.ask, post=ok, sleep=raises(KeyboardInterrupt())) == 130
+    assert git(tree, "reflog").stdout == log and f.restarts == [] and where(tree) == ("main", ids[0])
+    assert [r[3] for r in rows(state)] == ["tests failed", "gave up", "fault", "fault"]
+    capsys.readouterr()
+    for change, said in [(lambda: (tree / "f.txt").write_text("changed\n"), words.DIRTY),
+                         (lambda: git(tree, "merge", "-q", "--ff-only", ids[1]), words.TREE_MOVED)]:
+        def sleep(_s, change=change):
+            change()
+            f.busy = False
+        f.busy = True
+        assert deploy.run(priv, state, ids[2], tests=False, sd=f, ask=f.ask, post=ok, sleep=sleep) == 1
+        assert capsys.readouterr().out.splitlines() == [f"{words.NOT_DONE} not deployed", f"{words.PLAIN} {said}",
+                                                        f"{words.PLAIN} fast tests skipped"]
+        assert f.restarts == [] and rows(state)[-1] == ("deploy", ids[0], ids[2], "refused", 0)
+        assert (tree / "f.txt").read_text() in ("changed\n", "1\n")       # each change kept as it was made
+        git(tree, "checkout", "-q", "--", "f.txt")
+    assert where(tree) == ("main", ids[1])                            # the moved branch never moved back
+    git(tree, "reset", "-q", "--hard", ids[0])
+    real = deploy.move
+
+    def stuck(tree_, on, commit):
+        raise subprocess.CalledProcessError(128, ["git", "merge"])
+    monkeypatch.setattr(deploy, "move", stuck)
+    assert deploy.run(priv, state, ids[1], tests=False, sd=f, ask=f.ask, post=ok, sleep=nap) == 1
+    assert capsys.readouterr().out.splitlines() == [f"{words.NOT_DONE} not deployed", f"{words.PLAIN} CalledProcessError in stuck",
+                                                    f"{words.PLAIN} nothing was stopped", f"{words.PLAIN} fast tests skipped"]
+    assert f.restarts == [] and where(tree) == ("main", ids[0]) and rows(state)[-1][3] == "fault"
+    monkeypatch.setattr(deploy, "move", real)
+    f.restart = lambda: (_ for _ in ()).throw(OSError("the bus did not answer")) if not f.restarts.append("x") and len(f.restarts) == 1 \
+        else Fake.restart(f)
+    assert deploy.run(priv, state, ids[1], tests=False, sd=f, ask=f.ask, post=ok, sleep=nap) == 1
+    assert f"{words.DONE} rolled back to {ids[0][:7]}" in capsys.readouterr().out.splitlines() and where(tree) == ("main", ids[0])
+    assert rows(state)[-2:] == [("deploy", ids[0], ids[1], "fault", None), ("rollback", ids[1], ids[0], "proven", 0)]
+
+
+def test_a_checkout_switched_in_the_wait_to_another_branch_on_the_same_commit_is_refused_at_the_restart(tmp_path, capsys):
+    """The look at the restart minds the branch as well as the commit: the move would fast-forward whatever is checked out
+    then, a branch the deploy never looked at."""
+    tree, ids = repo(tmp_path)
+    priv, state = layer(tmp_path, tree)
+    f, ok = Fake(tree), (lambda p: {"ok": True})
+
+    def sleep(_s):
+        git(tree, "checkout", "-q", "-b", "side")                      # another branch, on the commit it was found on
+        f.busy = False
+    f.busy = True
+    assert deploy.run(priv, state, ids[1], tests=False, sd=f, ask=f.ask, post=ok, sleep=sleep) == 1
+    assert capsys.readouterr().out.splitlines() == [f"{words.NOT_DONE} not deployed", f"{words.PLAIN} {words.TREE_MOVED}",
+                                                    f"{words.PLAIN} fast tests skipped"]
+    assert f.restarts == [] and where(tree) == ("side", ids[0]) and git(tree, "rev-parse", "main").stdout.strip() == ids[0]
+    assert rows(state)[-1] == ("deploy", ids[0], ids[1], "refused", 0)
+
+
+def test_a_deploy_to_the_commit_the_checkout_is_already_on_still_runs_its_checks_on_a_copy(tmp_path, capsys):
+    """`yerk deploy` with no commit named, a restart with its proof: the commit is the checkout's own, and its checks run all
+    the same, on a copy; one failing restarts nothing."""
+    tree, ids = repo(tmp_path, {"tests/test_x.py": "def test_x():\n    assert open('f.txt').read() != '1\\n'\n"})
+    priv, state = layer(tmp_path, tree, tests=["tests/test_x.py"])
+    git(tree, "merge", "-q", "--ff-only", ids[1])                      # the checkout on the commit whose test fails
+    f, ok, copy = Fake(tree), (lambda p: {"ok": True}), state / "deploy-check" / str(os.getpid())
+    assert deploy.run(priv, state, sd=f, ask=f.ask, post=ok, sleep=nap, wall=f.wall) == 1
+    assert capsys.readouterr().out.splitlines()[:2] == [f"{words.NOT_DONE} not deployed", f"{words.PLAIN} the fast tests failed"]
+    assert [cwd for _, cwd in f.checks] == [copy] and f.restarts == [] and where(tree) == ("main", ids[1])
+    git(tree, "merge", "-q", "--ff-only", ids[2])
+    f.commit, log = ids[2], git(tree, "reflog").stdout
+    assert deploy.run(priv, state, sd=f, ask=f.ask, post=ok, sleep=nap, wall=f.wall) == 0
+    assert [cwd for _, cwd in f.checks[1:]] == [copy, copy] and f.restarts == [ids[2]] and not copy.exists()
+    assert where(tree) == ("main", ids[2]) and git(tree, "reflog").stdout == log     # a move onto itself is none
+    assert [r[1:4] for r in rows(state)] == [(ids[1], ids[1], "tests failed"), (ids[2], ids[2], "proven")]
+
+
+def test_the_copy_is_gone_before_the_wait_for_quiet_and_a_target_named_by_its_branch_is_the_one_copied(tmp_path, capsys):
+    """The checks' copy does not outlive them: no poll of the wait and no restart sees it. Named by a branch, the target is
+    still the commit copied, never the checkout's own; the folder that holds the copies is the owner's alone."""
+    tree, ids = repo(tmp_path, {"tests/test_x.py": "def test_x():\n    pass\n"})
+    priv, state = layer(tmp_path, tree, tests=["tests/test_x.py"])
+    f, ok, seen, copy = Fake(tree), (lambda p: {"ok": True}), [], state / "deploy-check" / str(os.getpid())
+
+    def wall(argv, **k):
+        seen.append(("check", (k["tree"] / "f.txt").read_text(), k["tree"] == copy, stat.S_IMODE(copy.parent.stat().st_mode)))
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    def asked(st):
+        seen.append(("poll", copy.exists(), where(tree), len(f.restarts)))
+        f.busy = sum(s[0] == "poll" for s in seen) < 4                 # the first polls see a turn: the wait goes round
+        return Fake.ask(f, st)
+    real = f.restart
+
+    def restart():
+        seen.append(("restart", copy.exists(), where(tree)))
+        return real()
+    f.restart = restart
+    held = lambda at, p, s: {"of": 1, "hit": 1, "meaning": [], "missed": [], "none": ""}       # noqa: E731
+    assert deploy.run(priv, state, "origin/main", sd=f, ask=asked, post=ok, sleep=nap, wall=wall, check=held) == 0
+    assert [s for s in seen if s[0] == "check"] == [("check", "1\n", True, 0o700)]      # origin/main's file, not the checkout's
+    waited = [s for s in seen[seen.index(("check", "1\n", True, 0o700)) + 1:] if s[0] == "poll" and s[3] == 0]      # after the checks
+    assert len(waited) >= 3 and {s[1:3] for s in waited} == {(False, ("main", ids[0]))}
+    assert ("restart", False, ("main", ids[1])) in seen and f.restarts == [ids[1]]
+
+
+def test_the_sweep_never_removes_what_a_link_under_deploy_check_leads_to(tmp_path, capsys):
+    """A dead pid's name that is a link out of the state folder: whatever the sweep does with the link, the folder it leads
+    to and its files stay."""
+    tree, ids = repo(tmp_path)
+    priv, state = layer(tmp_path, tree)
+    f, away = Fake(tree), tmp_path / "away"
+    (p := subprocess.Popen(["true"])).wait()
+    (away / "kept").mkdir(parents=True)
+    (away / "kept" / "file.txt").write_text("someone's\n")
+    (state / "deploy-check").mkdir()
+    (state / "deploy-check" / str(p.pid)).symlink_to(away)
+    assert deploy.run(priv, state, ids[1], tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 0
+    assert (away / "kept" / "file.txt").read_text() == "someone's\n"
+
+
+def test_a_sigterm_or_sighup_in_the_checks_ends_the_deploy_as_a_ctrl_c_there_does_and_the_copy_is_gone(tmp_path, capsys):
+    """A stopped unit or a closed terminal while the checks run: the signal is a Ctrl-C there, so a check's own unit is
+    stopped by its run and the copy is removed; the checkout never moved, nothing restarts, the handlers come back."""
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        (tmp_path / sig.name).mkdir()
+        tree, ids = repo(tmp_path / sig.name, {"tests/test_x.py": "def test_x():\n    pass\n"})
+        priv, state = layer(tmp_path / sig.name, tree, tests=["tests/test_x.py"])
+        f, hits, copy = Fake(tree), [], state / "deploy-check" / str(os.getpid())
+
+        def wall(argv, sig=sig, copy=copy, **k):
+            assert copy.is_dir()
+            os.kill(os.getpid(), sig)
+            return subprocess.CompletedProcess(argv, 0, "", "")
+
+        def mine(*a, hits=hits):                                       # the test's own: an uncaught signal would reach it
+            hits.append(a)
+        before = signal.signal(sig, mine)
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                deploy.run(priv, state, ids[1], sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap, wall=wall)
+            assert signal.getsignal(sig) is mine                       # put back after the checks
+        finally:
+            signal.signal(sig, before)
+        assert hits == [] and not copy.exists() and f.restarts == [] and where(tree) == ("main", ids[0])
+
+
+def test_a_target_that_tracks_a_link_out_of_its_own_folder_cannot_be_copied_and_deploys_nothing(tmp_path, capsys):
+    """The copy is the target's own files and nothing else: a tracked link that leads out of it is refused by the archive's
+    reader (tarfile's data filter), so nothing is copied, checked or deployed, and the card names the fault."""
+    tree, ids = repo(tmp_path, {"tests/test_x.py": "def test_x():\n    pass\n"})
+    priv, state = layer(tmp_path, tree, tests=["tests/test_x.py"])
+    (tmp_path / "outside").mkdir()
+    (tree / "out").symlink_to(tmp_path / "outside")
+    git(tree, "add", "out")
+    git(tree, "-c", "user.email=nobody", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-qm", "a link out")
+    target = git(tree, "rev-parse", "HEAD").stdout.strip()
+    git(tree, "reset", "-q", "--hard", ids[0])
+    f = Fake(tree)
+    assert deploy.run(priv, state, target, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap, wall=f.wall) == 1
+    assert capsys.readouterr().out.splitlines() == [f"{words.NOT_DONE} not deployed", f"{words.PLAIN} no copy of {target[:7]} to test",
+                                                    f"{words.PLAIN} AbsoluteLinkError in copied"]
+    assert f.checks == [] and f.restarts == [] and where(tree) == ("main", ids[0]) and rows(state)[-1][3] == "no copy"
+    assert not (state / "deploy-check" / str(os.getpid())).exists()
