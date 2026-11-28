@@ -7,8 +7,10 @@ quotes, in a heredoc body or as a word in a string is not a delete; lifted/shell
 - hardline: a command that never runs (a delete of the root, home or a system folder, mkfs, dd onto
   a disk, a fork bomb, a shutdown; lifted/hardline.py) is denied and no approval releases it;
 - trash: a plain `rm` or `unlink` of named paths is rewritten to the trash command with the same
-  paths and runs; the room is not told. A delete in any other shape is denied with the trash line
-  for the model, and one outside the work folder with the way an owner room has (the delete tool);
+  paths and runs; the room is not told. A room's (and its own `trash`) is a move into its work folder's
+  own trash instead (moved), and any delete it reads that reaches that trash is denied (KEPT). A delete in any other
+  shape is denied with the trash line for the model, and one outside the work folder with the way an owner room has
+  (the delete tool);
   a trash command that then fails is told to the room in one line;
 - restart: a write to a file yerkd reads at start (yerkd.toml, rooms.toml, accounts.toml) or a
   restart of yerkd is refused while the memory index rebuilds or a human turn is running, with one
@@ -25,12 +27,16 @@ Every hold, release, refusal and rewrite is a row in the ledger's `gates` table.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
+import secrets
 import shlex
 import shutil
+import stat
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -45,6 +51,9 @@ RESTART_BASH = re.compile(r"^(?:systemctl\s+--user\s+(?:restart|stop|kill|try-re
                           r"|kill\b.*\$\(\s*(?:pgrep|pidof)\b[^)]*yerk)", re.I)
 RESTART_VERBS = frozenset({"restart", "stop", "kill", "try-restart", "reload-or-restart", "try-reload-or-restart", "condrestart",
                            "force-reload"})     # systemctl's words that end or replace a unit's process
+BIN = ".trash"          # a room's own trash, at the top of its work folder: the one folder every room's shell writes (moved)
+KEPT = (f"Refused: that reaches the work folder's trash ({BIN}), which only the nightly sweep empties. Name what to delete "
+        "outside it, or run the command from a folder below the work folder.")   # a room's: rm, git clean, rsync --delete...
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 GATE_FILES = ("worker.json", "settings.json", "mcp.json")       # a worker's own gate, in its folder (workers.py): its spec, hook and tools
 WRITERS = frozenset({"mv", "tee", "truncate", "dd", "rm", "unlink", "touch", "chmod", "chown", "shred"})   # change what they name
@@ -115,6 +124,7 @@ class Verdict:
     detail: str = ""                   # the ledger's words
     new_input: dict[str, Any] | None = None
     rule: str = ""
+    names: str = ""                    # a rewritten delete's paths by file name, for the room's line if it fails
 
     def output(self) -> dict[str, Any]:
         out: dict[str, Any] = {"hookEventName": "PreToolUse"}
@@ -178,10 +188,11 @@ _MOVERS = {"cd", "pushd", "popd"}
 _PASS_INSIDE = {"git", "rmdir", "rsync", "zip"}
 
 
-def check_shell(command: str, cwd: str, s: Settings, root: str = "", way: str = "") -> Verdict | None:
+def check_shell(command: str, cwd: str, s: Settings, root: str = "", way: str = "", work_trash: bool = False) -> Verdict | None:
     """hardline, on the text and on what would really run (runs), then the delete rules on what would really run (unwrap),
     for one Bash command: `cwd` is where it runs, `root` the room's work folder (default `cwd`) that a delete must stay under,
-    `way` what the refusal of a delete outside it adds (an owner room's: the delete tool)."""
+    `way` what the refusal of a delete outside it adds (an owner room's: the delete tool), `work_trash` a room's: its plain
+    delete, and its own `trash`, moved into the work folder's trash (moved), never the trash command."""
     parts = shell(command)
     whole = mask(shellguard.strip_heredocs(command))           # a redirect or a fork bomb spans separators
     real: list[tuple[str, list[str], str]] = [(command, [], line) for line in runs(command)]   # behind a wrapper, in a nested shell
@@ -218,22 +229,65 @@ def check_shell(command: str, cwd: str, s: Settings, root: str = "", way: str = 
         return Verdict("trash", "deny", f"Refused: it would delete outside the work folder ({', '.join(outside)[:200]}). "
                                         "Deletes here stay under the work folder; anything else is the owner's to do." + way,
                        detail=f"outside {root or cwd}: {', '.join(outside)[:200]}")
-    passing = _PASS_INSIDE | ({os.path.basename(s.trash[0])} if s.trash else set())
+    bin_ = os.path.join(os.path.realpath(root or cwd), BIN)   # git clean's cwd and rsync's destination hold it: they reach it too
+    if work_trash and any(os.path.commonpath([t, bin_]) in (t, bin_) for _, targets in deletes for t in targets):
+        return Verdict("trash", "deny", KEPT, detail=f"the room's trash: {command[:200]}")
+    passing = _PASS_INSIDE | ({os.path.basename(s.trash[0])} if s.trash and not work_trash else set())
     if all(os.path.basename(argv[0]) in passing for argv, _ in deletes):
         return None
-    plain = len(parts) == 1 and len(cmds) == 1 and is_delete(parts[0][1])
-    new = shellguard.delete_rewrite(command.strip(), cwd, list(s.trash)) if plain else None
+    first = parts[0][1] if len(parts) == 1 and len(cmds) == 1 else []
+    plain = bool(first) and (is_delete(first) or work_trash and os.path.basename(first[0]) in shellguard.TRASHERS)
+    where, how = "the trash", " ".join(map(shlex.quote, s.trash)) if s.trash else "the trash command"
+    if work_trash:
+        got = shellguard.delete_paths(command.strip(), cwd, shellguard.TRASHERS) if plain else None
+        cmd, why = moved(got["paths"], cwd, root or cwd) if got else ("", "")
+        if why:
+            return Verdict("trash", "deny", why, detail=f"not moved: {command[:200]}")
+        new: dict[str, object] | None = {**got, "command": cmd} if got else None
+        where, how = "the work folder's own trash (.trash, until the nightly sweep empties that day's folder)", "rm -r"
+    else:
+        new = shellguard.delete_rewrite(command.strip(), cwd, list(s.trash)) if plain else None
     if new is None:
-        how = " ".join(map(shlex.quote, s.trash)) if s.trash else "the trash command"
-        return Verdict("trash", "deny", f"Deletes go to the trash here and this one could not be rewritten safely. "
-                                        f"Run the delete on its own as `{how} -- PATH ...` with named paths.",
+        return Verdict("trash", "deny", f"Deletes go to {where.partition(' (')[0]} here and this one could not be rewritten "
+                                        f"safely. Run the delete on its own as `{how} -- PATH ...` with named paths.",
                        detail=f"not rewritable: {command[:200]}")
     cmd = str(new["command"])
-    note = f"The delete was run as `{cmd}` (recoverable from the trash); the tool result is that command's. Do not repeat it."
+    note = f"The delete was run as `{cmd}` (recoverable from {where}); the tool result is that command's. Do not repeat it."
     dropped = [str(x) for x in new["dropped"]] if isinstance(new["dropped"], list) else []
     if dropped:
         note += f" Left out, not there: {', '.join(dropped)[:200]}."
-    return Verdict("trash", "rewrite", note, detail=f"{command[:160]} -> {cmd[:160]}", new_input={"command": cmd})
+    names = ", ".join(os.path.basename(str(p).rstrip("/")) or str(p) for p in new["paths"]) if isinstance(new["paths"], list) else ""
+    return Verdict("trash", "rewrite", note, detail=f"{command[:160]} -> {cmd[:160]}", new_input={"command": cmd}, names=names)
+
+
+def moved(paths: list[str], cwd: str, root: str) -> tuple[str, str]:
+    """A room's plain delete as Yerk's own trash: (the command, "") that moves each path, the name itself and never what a
+    link names, to its place under <root>/.trash/<day>/<time>-<id>/, with mkdir and mv alone, so it runs in every room's
+    shell and sandbox and never touches the owner's Trash, which a room's sandbox mounts read-only (trash-cli's `trash` then
+    retries its .trashinfo without end and never returns); a path inside one moved goes with it, and none left is `true`.
+    ("", why) for the work folder itself, a path out of it on the way or already in the trash, and a .trash that is not a
+    real folder. The nightly sweep empties a day's folder after the trash's days (retention)."""
+    top = os.path.realpath(root)
+    trash = os.path.join(top, BIN)
+    for d in (trash, day := os.path.join(trash, time.strftime("%Y-%m-%d"))):    # a link here would lead the move out
+        with contextlib.suppress(FileNotFoundError):
+            if not stat.S_ISDIR(os.lstat(d).st_mode):
+                return "", f"Refused: {os.path.relpath(d, top)} in the work folder is not a folder, so a delete has nowhere to go."
+    srcs: list[str] = []
+    for p in (x.rstrip("/") or x for x in paths):
+        src = os.path.join(os.path.realpath(os.path.join(cwd, os.path.dirname(p))), os.path.basename(p))
+        if os.path.basename(p) in ("", ".", "..") or not src.startswith(top + os.sep):
+            return "", "Refused: that is the work folder itself or a path out of it. Delete what is in it, by name."
+        if src == trash or src.startswith(trash + os.sep):      # a link in it, by its own name (check_shell's reads through)
+            return "", KEPT
+        if not any(src == q or src.startswith(q + os.sep) for q in srcs):
+            srcs = [q for q in srcs if not q.startswith(src + os.sep)] + [src]
+    if not srcs:
+        return "true", ""
+    at = os.path.join(day, f"{time.strftime('%H%M%S')}-{secrets.token_hex(3)}")
+    to = [os.path.join(at, os.path.relpath(q, top)) for q in srcs]
+    return " && ".join([shlex.join(["mkdir", "-p", "--", *sorted({os.path.dirname(t) for t in to})]),
+                        *(shlex.join(["mv", "-T", "--", q, t]) for q, t in zip(srcs, to))]), ""
 
 
 def restart_hit(tool: str, ti: dict[str, Any], private: Path, cwd: str = "") -> str | None:

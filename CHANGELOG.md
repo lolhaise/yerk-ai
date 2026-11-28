@@ -9,6 +9,38 @@ files into pieces changes.
 
 ## 2026-11-28
 
+### need-2026-11-28-139 (a room's delete goes to its own work folder's trash, and no longer waits on a trash command that never returns)
+
+- A plain delete in a room's work folder (`rm`, `rm -r`, `unlink`, and trash-cli's own `trash` and `trash-put`) is now moved
+  into the work folder's own trash, `.trash/<day>/<time>-<id>/`, each path at its place under the work folder, by `mkdir`
+  and `mv` alone. It used to become the trash command (trash-cli's `trash`, or `gio trash`), which puts it in the owner's
+  Trash; a room's sandbox mounts that read-only, and trash-cli then retries its `.trashinfo` file without end, so the
+  delete never returned and the file stayed where it was. The room is still not told. The model is told the command, and
+  where the file waits, so it can move a file back.
+- A delete the gate cannot rewrite is refused with a line naming `rm -r -- PATH ...`, never the trash command. A delete of
+  the work folder itself, of a path that leaves the work folder on its way (a link outside that points back in), or into a
+  `.trash` or a day's folder that is a link, is refused with a line of its own. So is every delete the gate reads that
+  reaches the room's trash or the folder holding it, whatever the tool: `rm`, `rmdir`, `find -delete`, `git clean` and
+  `git rm`, `rsync --delete`, `zip -m`; below the work folder's top, `git`, `rmdir`, `rsync` and `zip` still run as
+  written. A program that deletes by itself (an interpreter, a build tool) is not read, here as anywhere, so the trash
+  holds what the room's deletes sent it and is not a vault against the room.
+- The nightly sweep (`yerk retention`) empties a room's own trash a day's folder at a time after `[retention] trash` days (a
+  week by default), as it empties the state folder's trash; never through a link, and never while the room has a turn in
+  flight. The room's trash is not its scratch, so the scratch cap does not count it. A folder left read-only in a day's
+  folder (a module cache, `chmod a-w`) gets its owner's write back first, so the day goes whole. A day's folder that still
+  will not go fails the sweep, as any failure does, and is counted only once gone, but every other trash is still emptied,
+  the state folder's own among them: one stuck folder used to end the step for every trash after it, every night.
+- `trash-put` is read as a delete everywhere, as `trash` already was, so one outside the work folder is refused like any
+  other delete.
+- When a room's move fails, its line names the file and the reason (`Permission denied`), never a path.
+- A worker's deletes are unchanged: they still become the trash command, into the worker's own folder.
+- Why: every room's plain delete became a command that, in a room's sandbox, could not write where it puts things and never
+  said so. A room needs a delete that works where it runs, with nothing to install.
+
+**Upgrading:** budgets.toml's `[code] lines` rises from 37,866 to 37,962, with the dated reasons. An install that keeps its own
+budgets.toml raises it the same. `[gates] trash` now names a worker's trash command only; a room needs none. Nothing else to
+do.
+
 ### relay-told-again-2026-11-28 (a worker's result that a restart cut is told in its room after the restart, once)
 
 - A worker's result whose relay turn a daemon restart cut used to stay on its card only: the room never heard it and

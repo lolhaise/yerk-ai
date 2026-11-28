@@ -245,7 +245,7 @@ YERKD_WORDS = {
                         "needs (hidden for a need's builder, cold read and fix, open for the rest; default open)"},
     "gates": {"approvers": "the senders whose word releases a held action (default owner)", "word": "the word that does (default approve)",
               "approve_minutes": "a word older than this releases nothing (default 30)",
-              "trash": "the trash command a delete is rewritten into (default: one found on the machine)",
+              "trash": "the trash command a worker's delete is rewritten into (default: one found on the machine); a room's goes to its work folder's .trash",
               "off": "the built-in outward-action rules turned off, by name",
               "external": "[gates.external.NAME] tables, outward-action rules of your own: tool, command and what",
               "retired_marks": "marks a reply may not hold in a room without people (an owner room, the machine room), like "

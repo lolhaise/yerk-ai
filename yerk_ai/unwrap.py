@@ -28,7 +28,7 @@ _UNRESOLVED = re.compile(r"[$`*?\[{]|(?:^|/)~")
 _BREAKS = " \t\n;&|()<>"
 _KEYWORDS = {"!", "{", "}", "if", "then", "else", "elif", "fi", "do", "done", "while", "until", "esac"}
 _SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
-_DELETERS = {"rm", "rmdir", "unlink", "shred", "trash"}
+_DELETERS = {"rm", "rmdir", "unlink", "shred", "trash", "trash-put"}
 # Each wrapper's short options that take a value, and its words before the command.
 _WRAPPERS = {
     "timeout": ("ks", 1), "nice": ("n", 0), "env": ("uP", 0), "xargs": ("adEILnPs", 0),
@@ -73,7 +73,7 @@ def unwrap(command: str, depth: int = 4, whole: bool = False) -> list[list[str]]
 def delete_targets(argv: list[str], cwd: str) -> list[str] | None:
     """Every path a delete would remove, resolved against cwd and through symlinks.
 
-    The deletes are rm, rmdir, unlink, shred and trash; find with -delete (its
+    The deletes are rm, rmdir, unlink, shred, trash and trash-put; find with -delete (its
     start paths); git rm (its files, unless --cached) and git clean that is not
     a dry run (cwd, since a repository can drop the need for -f in its config);
     rsync with --delete (its destination) and zip -m (its files). An empty list

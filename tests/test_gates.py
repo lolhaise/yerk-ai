@@ -5,11 +5,14 @@ bounce once and only once; the stub bounce on both of 2026-10-21's filed-instead
 plan-before-the-answer reply; the decision 25 rule's fixture; the hooks' own time measured over a real local HTTP round trip."""
 import asyncio
 import json
+import os
 import re
+import subprocess
 import threading
 import time
 import urllib.request
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
@@ -62,6 +65,150 @@ def test_a_plain_delete_is_rewritten_to_the_trash_with_the_same_paths(tmp_path):
     for shape in ("rm d", "rm *.txt", "cd /tmp && rm a.txt", "rm $F", "rm gone.txt"):
         assert gates.check_shell(shape, str(tmp_path), S).decision == "deny", shape     # never run as rm
     assert v.line == ""                                                  # the room is not told
+
+
+MOVE = r"mkdir -p -- (?P<dirs>.+?)(?P<mvs>(?: && mv -T -- \S+ \S+)+)"     # a room's delete as gates.moved writes it
+
+
+def in_trash(work, cmd):
+    """Each (path moved, where it went) of a room's rewritten delete, its trash folder checked: <work>/.trash/<day>/<time>-<id>/."""
+    m = re.fullmatch(MOVE, cmd)
+    assert m, cmd
+    pairs = [tuple(x.split(" ")) for x in m["mvs"].split(" && mv -T -- ")[1:]]
+    for _, to in pairs:
+        assert re.match(rf"{re.escape(str(work))}/\.trash/\d{{4}}-\d{{2}}-\d{{2}}/\d{{6}}-[0-9a-f]{{6}}/", to), to
+    return pairs
+
+
+def shell_run(cmd, cwd, env=None):
+    """The rewritten command as a room's shell runs it: bash, in its folder, with a limit it must finish inside."""
+    return subprocess.run(["bash", "-c", cmd], cwd=cwd, capture_output=True, text=True, timeout=10, env=env)
+
+
+def test_a_rooms_plain_delete_moves_into_its_own_trash_in_the_work_folder_and_can_be_taken_back(tmp_path):
+    (work := tmp_path / "work").mkdir()
+    work = work.resolve()                                                        # the move names real paths
+    (work / "notes").mkdir()
+    (work / "draft.txt").write_text("a draft")
+    (work / "notes" / "list.md").write_text("- one")
+    (work / "old").mkdir()
+    (work / "old" / "a.txt").write_text("x")
+    (work / "keep.txt").write_text("k")
+    for c, gone in (("rm -f draft.txt", "draft.txt"), ("rm notes/list.md", "notes/list.md"), ("rm -r old", "old")):
+        v = gates.check_shell(c, str(work), S, root=str(work), work_trash=True)
+        assert v and v.gate == "trash" and v.decision == "rewrite" and v.line == "", c         # the room is not told
+        assert "permissionDecision" not in v.output()["hookSpecificOutput"]                    # its permissions still decide
+        [(src, to)] = in_trash(work, v.new_input["command"])
+        assert src == str(work / gone) and to.endswith(f"/{gone}") and "the work folder's own trash" in v.reason
+        assert shell_run(v.new_input["command"], work).returncode == 0 and not (work / gone).exists()
+        assert Path(to).exists() and v.names == Path(gone).name
+    assert sorted(p.name for p in work.glob(".trash/*/*/*")) == ["draft.txt", "notes", "old"]
+    assert next(work.glob(".trash/*/*/notes/list.md")).read_text() == "- one"                  # its place under the work folder kept
+    assert next(work.glob(".trash/*/*/old/a.txt")).read_text() == "x" and (work / "keep.txt").exists()
+    assert gates.check_shell("rm -f gone.txt", str(work), S, root=str(work), work_trash=True).new_input == {"command": "true"}
+    v = gates.check_shell("rm -r notes notes/x.md keep.txt", str(work), S, root=str(work), work_trash=True)   # notes/x.md: not there
+    assert v.decision == "deny"
+    (work / "notes" / "x.md").write_text("y")
+    v = gates.check_shell("rm -r notes notes/x.md keep.txt", str(work), S, root=str(work), work_trash=True)
+    assert [Path(a).name for a, _ in in_trash(work, v.new_input["command"])] == ["notes", "keep.txt"]   # x.md goes with its folder
+    for shape in ("rm d", "rm *.txt", "cd /tmp && rm keep.txt", "rm $F", "rm gone.txt", "rm keep.txt 2>/dev/null"):
+        assert gates.check_shell(shape, str(work), S, root=str(work), work_trash=True).decision == "deny", shape
+
+
+def test_a_rooms_trash_command_moves_into_its_own_trash_and_never_waits_on_the_owners_trash(tmp_path):
+    """The wall: a room's `rm -f` was refused with "run it as `trash -- PATH`", and trash-cli's `trash` then never returned, since
+    the owner's Trash is read-only in a room's sandbox and trash-cli retries its .trashinfo without end. In a room neither the
+    refusal nor the rewrite names the trash command now, and the room's own `trash` is read as the plain delete it is."""
+    work, home = tmp_path / "work", tmp_path / "home"
+    work.mkdir()
+    work = work.resolve()
+    (work / "note.txt").write_text("a note")
+    (work / "folder").mkdir()
+    (home / ".local" / "share" / "Trash" / "info").mkdir(parents=True)
+    (home / ".local" / "share" / "Trash" / "info").chmod(0o555)                  # read-only, as a room's sandbox mounts it
+    for c in ("trash -- note.txt", "trash-put folder"):                          # trash-cli's own take a folder whole
+        v = gates.check_shell(c, str(work), S, root=str(work), work_trash=True)
+        assert v and v.decision == "rewrite" and not v.new_input["command"].startswith("trash"), c
+        env = {**os.environ, "HOME": str(home), "XDG_DATA_HOME": str(home / ".local" / "share")}
+        assert shell_run(v.new_input["command"], work, env).returncode == 0      # done inside the limit, never a wait
+    assert not (work / "note.txt").exists() and not (work / "folder").exists()
+    assert sorted(p.name for p in work.glob(".trash/*/*/*")) == ["folder", "note.txt"]
+    assert list((home / ".local" / "share" / "Trash" / "info").iterdir()) == []
+    v = gates.check_shell("rm -f note.txt; ls", str(work), S, root=str(work), work_trash=True)    # a shape it cannot rewrite
+    assert v.decision == "deny" and "`rm -r -- PATH ...`" in v.reason and "trash --" not in v.reason
+    none = gates.Settings(trash=())                                              # no trash command on the machine at all
+    (work / "again.txt").write_text("x")
+    assert gates.check_shell("rm again.txt", str(work), none, root=str(work), work_trash=True).decision == "rewrite"
+    assert gates.check_shell("trash -- again.txt", str(work), S) is None         # a worker's own trash command runs as written
+
+
+def test_a_rooms_delete_of_its_trash_or_the_work_folder_or_through_a_link_out_is_refused(tmp_path):
+    work, out = tmp_path.resolve() / "work", tmp_path.resolve() / "elsewhere"
+    (work / "sub").mkdir(parents=True)
+    out.mkdir()
+    (work / "a.txt").write_text("x")
+    (work / "sub" / "b.txt").write_text("y")
+    v = gates.check_shell("rm a.txt", str(work), S, root=str(work), work_trash=True)
+    assert shell_run(v.new_input["command"], work).returncode == 0
+    day = next(work.glob(".trash/*")).name
+    for c in ("rm -r .trash", f"rm -r .trash/{day}", "rm -r ."):
+        v = gates.check_shell(c, str(work), S, root=str(work), work_trash=True)
+        assert v and v.decision == "deny", c
+    assert gates.check_shell("rm -r .trash", str(work), S, root=str(work), work_trash=True).reason == gates.KEPT
+    assert next(work.glob(".trash/*/*/a.txt")).exists()                          # nothing in the trash went for good
+    (out / "link").symlink_to(work / "sub" / "b.txt")                            # a link outside that points back in
+    (work / "door").symlink_to(out)
+    v = gates.check_shell("rm door/link", str(work), S, root=str(work), work_trash=True)
+    assert v.decision == "deny" and "a path out of it" in v.reason and (out / "link").is_symlink()
+    trash = work / ".trash"
+    os.rename(trash, tmp_path / "moved-trash")
+    trash.symlink_to(out)                                                        # a .trash that is a link: nowhere to go
+    v = gates.check_shell("rm sub/b.txt", str(work), S, root=str(work), work_trash=True)
+    assert v.decision == "deny" and ".trash in the work folder is not a folder" in v.reason and (work / "sub" / "b.txt").exists()
+    trash.unlink()
+    (trash / day).parent.mkdir()
+    (trash / day).symlink_to(out)                                                # and so is a day's folder there that is a link
+    v = gates.check_shell("rm sub/b.txt", str(work), S, root=str(work), work_trash=True)
+    assert v.decision == "deny" and f".trash/{day} in the work folder is not a folder" in v.reason and not list(out.glob("*/b.txt"))
+
+
+def test_no_delete_the_gate_reads_reaches_a_rooms_trash_whatever_the_tool_and_one_below_it_runs_as_before(tmp_path):
+    """git, rmdir, rsync and zip run as written inside a work folder, but in a room not into its trash, nor from the folder that
+    holds it (git clean's folder, rsync's destination): only the nightly sweep empties the trash."""
+    work = tmp_path.resolve() / "work"
+    for d in (".trash/2026-11-20/101500-0a1b2c", "empty", "repo"):
+        (work / d).mkdir(parents=True)
+    (work / "link").symlink_to(work / ".trash" / "2026-11-20")
+    for c in ("rsync -a --delete empty/ .trash/", "rsync -a --delete empty/ .", "git clean -fdx", "git rm -r .trash",
+              "rmdir .trash/2026-11-20/101500-0a1b2c", "zip -m a.zip .trash/2026-11-20", "find . -name x -delete", "rm -r .",
+              "rm -r link/101500-0a1b2c", "shred .trash/2026-11-20/x"):
+        v = gates.check_shell(c, str(work), S, root=str(work), work_trash=True)
+        assert v and v.decision == "deny" and v.reason == gates.KEPT, c
+    assert (work / ".trash" / "2026-11-20" / "101500-0a1b2c").is_dir()
+    for c in ("git -C repo clean -fdx", "rsync -a --delete empty/ repo/", "rmdir empty"):
+        assert gates.check_shell(c, str(work), S, root=str(work), work_trash=True) is None, c
+    assert gates.check_shell("git clean -fdx", str(work), S, root=str(work)) is None      # a worker's folder: as before
+
+
+def test_a_rooms_delete_by_a_dot_name_or_of_a_link_inside_its_trash_is_refused_and_one_name_twice_keeps_both(tmp_path):
+    """From the deeper check: `.` or `..` as a path's last name is the folder itself and is refused, never handed to mv; a
+    link inside the trash, named by its own name, is the trash's and stays; and deletes of one name one after the other each
+    get a folder of their own, so a later one never lands on an earlier one's copy."""
+    work = tmp_path.resolve() / "work"
+    (work / "sub" / "deep").mkdir(parents=True)
+    for c, cwd in (("rm -r sub/.", work), ("rm -r deep/..", work / "sub"), ("rm -rf sub/deep/.", work)):
+        v = gates.check_shell(c, str(cwd), S, root=str(work), work_trash=True)
+        assert v and v.decision == "deny" and "the work folder itself or a path out of it" in v.reason, c
+    held = work / ".trash" / "2026-11-20" / "101500-0a1b2c"
+    held.mkdir(parents=True)
+    (held / "door").symlink_to(work / "sub")                                     # a link in the trash to a folder of the room's
+    v = gates.check_shell("rm .trash/2026-11-20/101500-0a1b2c/door", str(work), S, root=str(work), work_trash=True)
+    assert v.decision == "deny" and v.reason == gates.KEPT and (held / "door").is_symlink()
+    for text in ("one", "two", "three"):                                         # the same name, three times in a row
+        (work / "a.txt").write_text(text)
+        v = gates.check_shell("rm a.txt", str(work), S, root=str(work), work_trash=True)
+        assert shell_run(v.new_input["command"], work).returncode == 0
+    assert sorted(p.read_text() for p in work.glob(".trash/*/*/a.txt")) == ["one", "three", "two"]
 
 
 def test_hardline_commands_never_run_and_their_quotes_are_prose(tmp_path):
@@ -124,14 +271,17 @@ def test_the_trash_rewrite_through_the_hook_says_nothing_to_the_room_unless_the_
     y, room, ch = setup(tmp_path)
     work = tmp_path / "rooms" / "example-room" / "work"
     work.mkdir(parents=True)
+    work = work.resolve()
     (work / "old.txt").write_text("x")
     out = call(y, {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": "tu1", "cwd": str(work),
                    "tool_input": {"command": "rm old.txt", "description": "delete it"}})
-    assert out["hookSpecificOutput"]["updatedInput"] == {"command": "trash -- old.txt", "description": "delete it"}
+    new = out["hookSpecificOutput"]["updatedInput"]
+    assert new["description"] == "delete it" and in_trash(work, new["command"])[0][0] == str(work / "old.txt")  # its own trash
     assert ch.notes == []
     call(y, {"hook_event_name": "PostToolUseFailure", "tool_name": "Bash", "tool_use_id": "tu1", "duration_ms": 12,
-             "error": "Exit code 1\ntrash: cannot trash 'old.txt'", "tool_input": {"command": "trash -- old.txt"}})
-    assert len(ch.notes) == 1 and ch.notes[0].startswith(f"{words.NOT_DONE} not deleted: old.txt")
+             "error": f"Exit code 1\nmv: cannot move '{work}/old.txt' to '{work}/.trash/x/old.txt': Permission denied",
+             "tool_input": new})
+    assert ch.notes == [f"{words.NOT_DONE} not deleted: old.txt\nthe trash said: Permission denied"]   # its reason, no path
     rows = y.ledger.rows(10, "gates")
     assert [(r["gate"], r["decision"]) for r in rows] == [("trash", "failed"), ("trash", "rewrite")]
 

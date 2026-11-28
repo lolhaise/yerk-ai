@@ -2,7 +2,8 @@
 # search_outside_quotes, rm_rewrite and rm_rewrite_modes).
 # Copyright (c) 2026 Eric McLaren. MIT License. See NOTICE.
 # Changes: no kill-switch files or workspace paths; a recursive flag and `unlink` are rewritten too
-# (the trash takes a folder whole); the trash command is passed in; segments are split here.
+# (the trash takes a folder whole); the trash command is passed in; segments are split here; the paths are read apart
+# from the command they become (delete_paths), trash-cli's own commands among the plain deletes when asked.
 """Shell text read the way the shell reads it, for the checks on each command a room runs: heredoc bodies are data, quoted text is prose, and
 only a word in command position is a command. A plain delete becomes the trash command."""
 from __future__ import annotations
@@ -15,6 +16,7 @@ import threading
 
 UNSAFE = re.compile(r"[;&|<>()$`*?\[\]{}\\\n\r~#!]")   # anything past one plain invocation
 FLAGS = re.compile(r"^-[fvrRdI]+$|^--(?:force|verbose|recursive|dir)$")
+TRASHERS = ("trash", "trash-put")      # trash-cli's own: a plain delete in a room, which moves it to its own trash (gates.moved)
 WRAPPERS = frozenset({"sudo", "env", "command", "builtin", "exec", "nohup", "setsid", "time", "nice"})
 TAKES = frozenset({"-u", "-g", "-n", "-C", "-D", "-p", "-r", "-t", "-U", "-h", "--user", "--group"})  # an option and its value
 STAT_S = 2.0               # the lstat bound: a hook past its own timeout renders no decision at all
@@ -115,23 +117,34 @@ def modes(base: str, paths: list[str], bound: float = STAT_S) -> list[int | None
 
 def delete_rewrite(command: str, cwd: str, trash: list[str]) -> dict[str, object] | None:
     """{"command", "paths", "dropped"} when the WHOLE command is one plain `rm` or `unlink` of named
-    paths that can go to the trash, else None. Folders go only with a recursive flag; a missing
-    path only under -f, and is dropped (nothing left: `true`)."""
-    if UNSAFE.search(command) or not trash:
+    paths that can go to the trash, else None (delete_paths); nothing left: `true`."""
+    got = delete_paths(command, cwd) if trash else None
+    if got is None:
+        return None
+    new = " ".join([*map(shlex.quote, trash), "--", *map(shlex.quote, got["paths"])]) if got["paths"] else "true"
+    return {"command": new, **got}
+
+
+def delete_paths(command: str, cwd: str, also: tuple[str, ...] = ()) -> dict[str, list[str]] | None:
+    """{"paths", "dropped"} when the WHOLE command is one plain `rm` or `unlink` of named paths, or one of `also`
+    (TRASHERS: it takes a folder whole), else None. Folders go only with a recursive flag; a missing
+    path only under -f, and is dropped."""
+    if UNSAFE.search(command):
         return None
     try:
         argv = shlex.split(command)
     except ValueError:
         return None
-    if not argv or argv[0] not in ("rm", "unlink") or not os.path.isabs(cwd or ""):
+    if not argv or argv[0] not in ("rm", "unlink", *also) or not os.path.isabs(cwd or ""):
         return None
-    force = recursive = done = False
+    force = done = False
+    recursive = argv[0] in also
     paths: list[str] = []
     for tok in argv[1:]:
         if not done and tok == "--":
             done = True
             continue
-        if not done and tok.startswith("-") and argv[0] == "rm":
+        if not done and tok.startswith("-") and argv[0] != "unlink":
             if not FLAGS.match(tok):
                 return None
             force = force or "f" in tok or tok == "--force"
@@ -157,5 +170,4 @@ def delete_rewrite(command: str, cwd: str, trash: list[str]) -> dict[str, object
             return None
         else:
             keep.append(p)
-    new = " ".join([*map(shlex.quote, trash), "--", *map(shlex.quote, keep)]) if keep else "true"
-    return {"command": new, "paths": keep, "dropped": dropped}
+    return {"paths": keep, "dropped": dropped}
