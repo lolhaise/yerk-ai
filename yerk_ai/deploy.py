@@ -24,14 +24,17 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import io
 import json
 import os
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
 import sysconfig
+import tarfile
 import time
 import traceback
 from pathlib import Path
@@ -45,6 +48,7 @@ from .workers import systemctl, unit_line
 FAST = ["tests/test_scrub.py", "tests/test_budget.py", "tests/test_card.py", "tests/test_style.py"]
 USER_UNITS = Path.home() / ".config" / "systemd" / "user"      # where `systemctl --user` finds a unit file of the user's
 FAILED = re.compile(r"^/\S+:\d+: (?:AssertionError: )?(.+)$", re.M)     # pytest --tb=line: where a test failed, and why
+CHECKS = "deploy-check"            # under the state folder: a copy of the target per deploy, its pid the name
 Ask = Callable[[Path], "dict[str, Any] | None"]
 Check = Callable[..., "subprocess.CompletedProcess[str]"]   # one check's run: workers.checked, or plain
 
@@ -364,6 +368,52 @@ def index_held(state: Path) -> Iterator[None]:
             conn.close()
 
 
+class NoCopy(Exception):
+    """The target's copy could not be made (git, the disk): its fault, in fault()'s form."""
+
+
+def live(pid: int) -> bool:
+    """A process runs under `pid` (another user's too)."""
+    try:
+        os.kill(pid, 0) if pid > 0 else None
+    except PermissionError:
+        return True
+    except (OSError, OverflowError):
+        return False
+    return pid > 0
+
+
+def swept(state: Path) -> None:
+    """Each folder under <state>/deploy-check/ named for the pid of no live process (a deploy killed outright left it) removed;
+    a live deploy's is kept."""
+    with contextlib.suppress(OSError):
+        for d in [d for d in (state / CHECKS).iterdir() if d.name.isdigit() and not live(int(d.name))]:
+            shutil.rmtree(d, ignore_errors=True)
+
+
+@contextlib.contextmanager
+def copied(tree: Path, commit: str, state: Path) -> Iterator[Path]:
+    """The checks' tree: `commit`'s tracked files, `git archive` of it from the daemon's tree read into a fresh
+    <state>/deploy-check/<pid>/ (0700) through tarfile's data filter. No clone and no worktree: nothing is added to the daemon's
+    repository, and the copy holds no .git nor a file the checkout has and the commit does not. Removed when the body ends,
+    on a Ctrl-C, SIGTERM or SIGHUP there too (interruptible); one that cannot be made raises NoCopy."""
+    at = state / CHECKS / str(os.getpid())
+    try:
+        with interruptible():
+            try:
+                at.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                shutil.rmtree(at, ignore_errors=True)       # a dead deploy's, its pid come round again
+                at.mkdir(mode=0o700)
+                tar = subprocess.run(["git", "-C", str(tree), "archive", "--format=tar", commit], capture_output=True, check=True).stdout
+                with tarfile.open(fileobj=io.BytesIO(tar)) as t:
+                    t.extractall(at, filter="data")
+            except Exception as e:
+                raise NoCopy(fault(e)) from e
+            yield at
+    finally:
+        shutil.rmtree(at, ignore_errors=True)
+
+
 def step(tree: Path, private: Path, state: Path, conf: dict[str, Any], go: Check | None = None,
          check: Callable[[Path, Path, Path], dict[str, Any]] | None = None) -> tuple[str, list[str]]:
     """The deploy's checks on the tree as it stands: the core's fast tests ([deploy] tests, else FAST) in the tree, each
@@ -494,6 +544,7 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
         ledger.deploy(kind="deploy", unit="", before=str((was or {}).get("commit") or ""), after="", outcome="refused", cut=0, note=reason)
         return say(private, state, [W.line(f"{W.NOT_DONE} {W.NOT_DEPLOYED}"), reason], post)
     sd = sd or systemd(named or found)
+    swept(state)                                        # a copy a deploy killed outright left
     tree = Path(conf.get("tree") or sd.show("WorkingDirectory") or REPO)
     window, cap = float(conf.get("quiet_seconds", 240)), float(conf.get("cap_minutes", 60)) * 60
     copying = float(conf.get("copy_seconds", 300))   # a room's copy compacting holds the restart this long at most
@@ -584,7 +635,14 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
     if on and not ahead(tree, found, target):
         return no("refused", W.named(f"{W.PLAIN} {W.NOT_AHEAD}", on, ref=target[:7]), after=target)
     move(tree, on, target)
-    outcome, tested = step(tree, private, state, conf, wall, check) if tests else ("", [W.line(f"{W.PLAIN} {W.TESTS_SKIPPED}")])
+    outcome, tested = "", [W.line(f"{W.PLAIN} {W.TESTS_SKIPPED}")]
+    if tests:                                         # on a copy of the target, never in the daemon's checkout
+        try:
+            with copied(tree, target, state) as copy:
+                outcome, tested = step(copy, private, state, conf, wall, check)
+        except NoCopy as e:
+            move(tree, on, found)
+            return no("no copy", W.line(f"{W.PLAIN} {W.NO_COPY.format(commit=target[:7])}"), W.line(f"{W.PLAIN} {e}"), after=target)
     if outcome:                                       # the fast tests, each add-on's and the live controls, behind the wall
         move(tree, on, found)
         return no(outcome, *tested, after=target)

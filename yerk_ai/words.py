@@ -1279,6 +1279,7 @@ NO_UNIT, UNIT_FOUND, NO_ROW = "no unit found: set [deploy] unit", "unit {name}, 
 NO_LAYER, THE_DAEMONS = "no private folder: pass --private", "private folder: the daemon's"
 EXAMPLE_LAYER = "on the example layer: pass --private"   # stderr, once, when a command falls back to it (config.private_dir)
 FAULT, NOTHING_STOPPED, BROKE_OFF = "{what} in {at}", "nothing was stopped", "{commit} broke off, not proven"
+NO_COPY = "no copy of {commit} to test"   # deploy.copied: the checks run on a copy of the target, never in the checkout
 UNPROVEN, UNPROVEN_AT = "{kind} {commit}: {outcome}", ", {at}"   # the morning diff: a deploys row not proven,
 UNPROVEN_CUT = ", {n} cut"                                         # or one that cut a person's turn
 
