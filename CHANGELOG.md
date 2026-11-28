@@ -18,7 +18,8 @@ files into pieces changes.
 - A `[deploy] tests` path must be a committed file of the target: a file only in the checkout is not in the copy,
   and the card says the fast tests failed. `yerk deploy --check` still runs on the checkout as it stands.
 - A copy a deploy killed outright left is removed by the next deploy. A copy that cannot be made deploys nothing,
-  and the card says `no copy of <commit> to test`.
+  and the card says `no copy of <commit> to test`. A target that tracks a link leading out of its own folder is one
+  of those: the copy holds the target's own files and nothing else.
 
 **Upgrading**: nothing to do.
 
