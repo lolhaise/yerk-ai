@@ -454,3 +454,19 @@ def test_an_install_with_no_backup_json_reads_as_before_with_the_36_hour_rule_al
          "backup": backup.newest(priv, state)}
     assert f"{words.NOT_DONE} backup: 37 h 0 min ago" in "\n".join(status.card(s))
     assert status.document(priv, state, s, _ledger(tmp_path))["backup_last"] is None
+
+
+def test_a_restore_whose_backup_first_does_not_read_back_stops_there_with_nothing_moved(layer, monkeypatch, capsys):
+    """Unsound is a Refused: restore --force over the layer backs it up first, and a backup that does not read back ends
+    the restore with its own line before anything is moved aside or written."""
+    priv, state, _ = layer
+    assert backup.main(priv, state) == 0
+    arch, names = one(priv), []
+    (priv / "persona.md").write_text("changed after the backup\n")
+    monkeypatch.setattr(os, "posix_fadvise", changed("byte", priv.parent / "backups", names))
+    capsys.readouterr()
+    assert cli.main(["restore", str(arch), "--force", "--private", str(priv), "--state", str(state)]) == 1
+    err, name = capsys.readouterr().err, names[0].removeprefix(".").removesuffix(".part")
+    assert err == backup.READ_BACK.format(why=f"{name} does not match its manifest at private/secrets/example.key (1 member(s))") + "\n"
+    assert (priv / "persona.md").read_text() == "changed after the backup\n" and not (state / "trash").exists()
+    assert [p.name for p in (priv.parent / "backups").iterdir()] == [arch.name]
