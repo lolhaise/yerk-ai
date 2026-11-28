@@ -192,7 +192,7 @@ def prune(folder: Path, keep: int) -> list[str]:
 
 
 def main(private: Path, state: Path, to: str | None = None, index: bool = False) -> int:
-    """`yerk backup`: one line, the archive and what it holds, else why there is none (exit 1)."""
+    """`yerk backup`: one line, the archive and what it holds, else why there is none (exit 1); <state>/backup.json says it."""
     folder, keep, units = settings(private, state)
     folder, t0 = Path(to).expanduser() if to else folder, time.monotonic()
     try:
@@ -200,11 +200,37 @@ def main(private: Path, state: Path, to: str | None = None, index: bool = False)
     except (Unsound, OSError, sqlite3.Error, tarfile.TarError) as e:   # an older archive goes only after a new one read back
         line = str(e) if isinstance(e, Unsound) else f"backup failed, nothing was written: {type(e).__name__}: {e}"
         print(line, file=sys.stderr)
+        record(state, False, line.removeprefix("backup failed, ").rpartition("; ")[0] if isinstance(e, Unsound) else
+               f"{type(e).__name__}: {e}", seconds=round(time.monotonic() - t0, 1))
         return 1
     gone = prune(folder, keep)
     seconds = time.monotonic() - t0
     print(LINE.format(path=path, n=n, size=size, seconds=seconds, read_back=took, keep=keep, gone=len(gone)))
+    record(state, True, archive=path.name, files=n, bytes=size, seconds=round(seconds, 1), read_back=round(took, 1))
     return 0
+
+
+def record(state: Path, ok: bool, why: str = "", **run: Any) -> None:
+    """<state>/backup.json, the last run, ok or failed (its archive, files, bytes, seconds and read-back's; why, when it failed,
+    with no path): whole (written beside and renamed), 0600. A state folder that does not take it leaves the run as it was."""
+    got = {"at": time.time(), "ok": ok, "archive": "", "files": 0, "bytes": 0, "seconds": 0.0, "read_back": 0.0, **run,
+           "why": words.no_paths(why)}
+    tmp = state / f".backup.json.{os.getpid()}"
+    with suppress(OSError):
+        tmp.unlink(missing_ok=True)
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+            json.dump(got, f)
+        os.replace(tmp, state / "backup.json")
+    with suppress(OSError):
+        tmp.unlink(missing_ok=True)
+
+
+def last(state: Path) -> dict[str, Any] | None:
+    """The last run as <state>/backup.json says it; None when there is none (no run of this build yet) or it does not read."""
+    with suppress(OSError, ValueError):
+        got = json.loads((state / "backup.json").read_text())
+        return got if isinstance(got, dict) and isinstance(got.get("at"), (int, float)) else None
+    return None
 
 
 def digest(f: IO[bytes]) -> str:

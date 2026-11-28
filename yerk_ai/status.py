@@ -130,7 +130,7 @@ def collect(private: Path, state: Path, accounts: list[Account], cooldowns: Cool
     out["live"] = live
     out["stalls"] = ledger.stalls(midnight(now))
     out["speed"] = latency.medians(ledger, midnight(now), now)    # today's median first line and turn
-    out["backup"] = backup.newest(private, state)
+    out["backup"], out["backup_last"] = backup.newest(private, state), backup.last(state)     # backup.json: the last run, ok or not
     if (mode := str(dict(conf.get("texting") or {}).get("mode") or "off")) != "off":    # texting/link.py writes it as it runs
         try:
             out["texting"] = json.loads((state / "texting" / "status.json").read_text())
@@ -209,7 +209,7 @@ def document(private: Path, state: Path, s: dict[str, Any], ledger: Ledger, now:
     """`yerk status --json`: one document a monitoring tool reads. The /status answer (rooms, accounts, workers, jobs,
     units, stalls, commit, connected, rebuilding) plus the version, each room's last answered turn, the turns that failed
     and the person's messages left unanswered in the last day, the index's state (yerk-index's own status file and its
-    age) and the newest backup's age (backup.py's folder), null when there is none."""
+    age), the newest backup's age (backup.py's folder), null when there is none, and its last run (backup.json), null before one."""
     from . import memory
     now = time.time() if now is None else now
     conf = config.load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
@@ -223,6 +223,7 @@ def document(private: Path, state: Path, s: dict[str, Any], ledger: Ledger, now:
         out["index"] = None
     newest = backup.newest(private, state)
     out["backup_age"] = None if newest is None else round(now - newest["at"], 1)
+    out["backup_last"] = backup.last(state)            # the last run, ok or failed, as backup.json says it; null before its first
     return out
 
 
@@ -388,7 +389,7 @@ def card(s: dict[str, Any], now: float | None = None) -> list[str]:
     if "spend" in s:                                    # an uncapped install's receipt line (collect)
         out.append(row(W.PLAIN, spend_line(s["spend"], W.TODAY)))
     if "backup" in s:
-        out.append(backup_line(s["backup"], now))
+        out.append(backup_line(s["backup"], now, s.get("backup_last")))
     return out + [stall_line(s["stalls"], W.TODAY)]
 
 
@@ -447,7 +448,7 @@ def room_card(s: dict[str, Any], room: str, now: float | None = None) -> list[st
         out.append(W.line(W.ROOM_SPEND.format(day=W.TODAY, **s["spend"])))
     if s["stalls"]:
         out.append(stall_line(s["stalls"], W.TODAY))
-    if "backup" in s and (b := backup_line(s["backup"], now)).startswith(W.NOT_DONE):
+    if "backup" in s and (b := backup_line(s["backup"], now, s.get("backup_last"))).startswith(W.NOT_DONE):
         out.append(b)
     if s.get("jobs", []) is None:
         out.append(W.line(f"{W.NOT_DONE} {W.NO_TIMERS}"))
@@ -468,7 +469,10 @@ def said(workers: list[dict[str, Any]], now: float) -> list[tuple[bool, str]]:
     return out
 
 
-def backup_line(b: dict[str, Any] | None, now: float) -> str:
-    """The newest archive (backup.py), state first: red when there is none, or past backup.STALE."""
+def backup_line(b: dict[str, Any] | None, now: float, run: dict[str, Any] | None = None) -> str:
+    """The newest archive (backup.py), state first: red when there is none, or past backup.STALE; when the last run failed
+    (backup.json), red and that instead, whatever the newest's age."""
+    if run is not None and run.get("ok") is False:
+        return words.line(f"{words.NOT_DONE} {words.BACKUP_FAILED_CARD.format(ago=words.span(now - float(run['at'])))}")
     text = words.BACKUP_AT.format(ago=words.span(now - b["at"]), size=words.size(int(b["bytes"]))) if b else words.NO_BACKUP
     return words.line(f"{words.NOT_DONE if not b or now - b['at'] > backup.STALE else words.PLAIN} {text}")

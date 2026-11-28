@@ -545,8 +545,11 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
                                                      f"`systemctl --user enable --now {t}`") for t, s in zip(names, got) if s != "enabled")
 
     def backed() -> None:                                       # one bad disk takes an install with no backup (2026-10-24)
-        b = backup.newest(private, state)
-        if b is None and "backup" in conf:                      # a [backup] table: the owner set it up, and nothing landed
+        b, run = backup.newest(private, state), backup.last(state)
+        if run is not None and run.get("ok") is False:          # a night that failed, said that morning (2026-11-28)
+            found.append(f"{RED} " + (words.BACKUP_FAILED if b else words.BACKUP_FAILED_NONE).format(
+                ago=words.span(now - run["at"]), why=words.no_paths(str(run.get("why") or "")), age=words.span(now - b["at"]) if b else ""))
+        elif b is None and "backup" in conf:                    # a [backup] table: the owner set it up, and nothing landed
             found.append(f"{RED} backup: none in {backup.settings(private, state)[0].name}; `yerk backup` makes one, yerk-backup.timer each night")
         elif b is not None and now - b["at"] > backup.STALE:
             found.append(f"{RED} backup: the newest, {b['name']}, is {(now - b['at']) / 3600:.0f} h old, past 36 h; is yerk-backup.timer on?")

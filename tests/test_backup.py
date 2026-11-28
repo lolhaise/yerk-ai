@@ -358,3 +358,99 @@ def test_the_runs_line_says_the_read_back_at_its_edges():
         "backup: backups/yerk-20201128-041000.tar, 5,457 files, 1,801,234,567 bytes, 5.3 s, read back in 2.1 s; the last 7 kept, "
         "1 older removed")
     assert backup.READ_BACK.format(why="x") == "backup failed, the new archive did not read back (x); it was removed and no older archive was deleted"
+
+
+def ran(state: Path) -> dict:
+    got = json.loads((state / "backup.json").read_text())
+    assert (state / "backup.json").stat().st_mode & 0o777 == 0o600 and not list(state.glob(".backup.json.*"))
+    assert set(got) == {"at", "ok", "archive", "files", "bytes", "seconds", "read_back", "why"} and abs(got["at"] - time.time()) < 60
+    return got
+
+
+def test_every_run_ok_or_failed_leaves_backup_json_whole_0600_and_with_no_path_in_its_why(layer, monkeypatch, capsys, tmp_path):
+    priv, state, _ = layer
+    assert backup.last(state) is None and backup.main(priv, state) == 0
+    line, got = capsys.readouterr().out, ran(state)
+    assert got["ok"] is True and got["why"] == "" and got["archive"] == one(priv).name and got == backup.last(state)
+    assert f", {got['files']:,} files, {got['bytes']:,} bytes, {got['seconds']:.1f} s, read back in {got['read_back']:.1f} s;" in line
+    names = []
+    monkeypatch.setattr(os, "posix_fadvise", changed("byte", priv.parent / "backups", names))
+    assert backup.main(priv, state) == 1
+    got, name = ran(state), names[0].removeprefix(".").removesuffix(".part")
+    assert (got["ok"], got["archive"], got["files"], got["bytes"], got["read_back"]) == (False, "", 0, 0, 0.0)
+    assert got["why"] == f"the new archive did not read back ({name} does not match its manifest at private/secrets/example.key (1 member(s)))"
+    monkeypatch.undo()
+    (tmp_path / "a-file").write_text("not a folder\n")
+    assert backup.main(priv, state, to=str(tmp_path / "a-file" / "backups")) == 1
+    capsys.readouterr()
+    assert ran(state)["why"] == "NotADirectoryError: [Errno 20] Not a directory: 'backups'"         # the path said by its last name
+    state.chmod(0o500)                                                   # a state folder that takes nothing: the run's own exit
+    try:
+        assert backup.main(priv, state, to=str(tmp_path / "a-file" / "backups")) == 1
+        assert backup.main(priv, state, to=str(tmp_path / "fine")) == 0 and ran(state)["ok"] is False
+    finally:
+        state.chmod(0o700)
+    assert capsys.readouterr().out.startswith(f"backup: {next((tmp_path / 'fine').glob('yerk-*.tar'))}, ")
+    damaged(state / "ledger.sqlite", "type")
+    assert backup.main(priv, state) == 1 and ran(state)["why"] == ("the copy of ledger.sqlite did not pass SQLite's integrity check "
+                                                                   "(DatabaseError: database disk image is malformed)")
+
+
+def failed_at(state: Path, ago: float, why: str = "the new archive did not read back (an example reason)") -> None:
+    backup.record(state, False, why)
+    got = json.loads((state / "backup.json").read_text())
+    (state / "backup.json").write_text(json.dumps({**got, "at": time.time() - ago}))
+
+
+def finding(priv: Path, state: Path) -> list[str]:
+    return [x for x in doctor.run(priv, state, dry=True) if x.startswith(f"{words.NOT_DONE} backup: ")]
+
+
+def test_a_failed_last_run_is_the_doctors_red_finding_and_the_cards_red_line_whatever_the_newest_archives_age(layer, tmp_path,
+                                                                                                           monkeypatch, capsys):
+    priv, state, _ = layer
+    assert backup.main(priv, state) == 0
+    arch, hour = one(priv), time.time() - 3600
+    os.utime(arch, (hour, hour))
+    assert finding(priv, state) == []                                    # the last run ok, the newest an hour old: nothing
+    failed_at(state, 7200)
+    assert finding(priv, state) == [f"{words.NOT_DONE} backup: the last run failed 2 h 0 min ago (the new archive did not read back "
+                                    "(an example reason)); the newest archive is 60 min old. `yerk backup` runs it again"]
+    os.utime(arch, (hour - 36 * 3600, hour - 36 * 3600))                 # and past 36 h: the one finding, the failed run's
+    assert finding(priv, state) == [f"{words.NOT_DONE} backup: the last run failed 2 h 0 min ago (the new archive did not read back "
+                                    "(an example reason)); the newest archive is 37 h 0 min old. `yerk backup` runs it again"]
+    arch.unlink()
+    failed_at(state, 600, "NotADirectoryError: [Errno 20] Not a directory: '/home/someone/backups'")
+    assert finding(priv, state) == [f"{words.NOT_DONE} backup: the last run failed 10 min ago (NotADirectoryError: [Errno 20] Not a "
+                                    "directory: 'backups'); there is no archive. `yerk backup` runs it again"]
+    run, now = backup.last(state), time.time()
+    s = {"at": now, "running": False, "rooms": [], "units": [], "accounts": [], "workers": [], "jobs": [], "stalls": [],
+         "backup": {"at": now - 3600, "bytes": 1000, "name": arch.name}, "backup_last": run}
+    assert f"{words.NOT_DONE} backup: the last run failed 9 min ago" in status.card({**s, "backup_last": {**run, "at": now - 540}})
+    assert f"{words.NOT_DONE} backup: the last run failed 10..." in status.card(s)        # 41 columns from 10 min on: the card's
+    assert f"{words.NOT_DONE} backup: the last run failed 10..." in status.room_card(s, "example-room")     # 40 cut it (words.PHONE)
+    assert f"{words.PLAIN} backup: 60 min ago, {words.size(1000)}" in status.card({**s, "backup_last": {**run, "ok": True}})
+    assert f"{words.PLAIN} backup: 60 min ago, {words.size(1000)}" in status.card({**s, "backup_last": None})
+    assert not [x for x in status.room_card({**s, "backup_last": {**run, "ok": True}}, "example-room") if "backup" in x]
+    assert status.document(priv, state, s, _ledger(tmp_path))["backup_last"] == run
+    monkeypatch.setenv("YERK_CLAUDE", os.path.join(os.path.dirname(__file__), "fake_claude.py"))
+    capsys.readouterr()
+    assert cli.main(["status", "--json", "--private", str(priv), "--state", str(state)]) == 0
+    assert json.loads(capsys.readouterr().out)["backup_last"] == run
+    assert cli.main(["status", "--private", str(priv), "--state", str(state)]) == 0
+    assert f"{words.NOT_DONE} backup: the last run failed 10..." in capsys.readouterr().out
+
+
+def test_an_install_with_no_backup_json_reads_as_before_with_the_36_hour_rule_alone(layer, tmp_path):
+    priv, state, _ = layer
+    assert backup.main(priv, state) == 0
+    (state / "backup.json").unlink()                                     # a run of the build before this one
+    assert backup.last(state) is None and finding(priv, state) == []
+    os.utime(one(priv), (time.time() - 37 * 3600, time.time() - 37 * 3600))
+    assert finding(priv, state) == [f"{words.NOT_DONE} backup: the newest, {one(priv).name}, is 37 h old, past 36 h; is yerk-backup.timer on?"]
+    (state / "backup.json").write_text("{not json")                     # one that does not read: as if none
+    assert backup.last(state) is None and len(finding(priv, state)) == 1
+    s = {"at": time.time(), "running": False, "rooms": [], "units": [], "accounts": [], "workers": [], "jobs": [], "stalls": [],
+         "backup": backup.newest(priv, state)}
+    assert f"{words.NOT_DONE} backup: 37 h 0 min ago" in "\n".join(status.card(s))
+    assert status.document(priv, state, s, _ledger(tmp_path))["backup_last"] is None
