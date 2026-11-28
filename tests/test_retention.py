@@ -208,6 +208,43 @@ def test_a_read_only_folder_in_a_rooms_trash_goes_with_its_day_and_a_day_that_wi
     assert stuck.exists() and not later.parents[1].exists() and not mine.parents[1].exists()
 
 
+def test_a_link_for_a_days_folder_or_inside_one_is_never_followed_by_the_sweep(tmp_path):
+    """From the deeper check: in a room's trash a day's folder that is a link is no folder of the trash's and is left, with no
+    error; a link inside a real day's folder goes with it as a link, the folder it names untouched, its modes too."""
+    priv, state, projects, led = layer(tmp_path)
+    own = state / "rooms" / "room-a" / "work" / ".trash"
+    old, older = retention.day(NOW - 9 * DAY), retention.day(NOW - 12 * DAY)
+    away = put(tmp_path / "elsewhere" / "mine.txt", "not the room's")
+    gone = put(own / old / "101500-0a1b2c" / "draft.txt", "old")
+    (own / old / "101500-0a1b2c" / "door").symlink_to(away.parent)               # a link inside a day's folder
+    (own / older).symlink_to(away.parent)                                        # a day's folder that is a link
+    away.parent.chmod(0o555)
+    try:
+        r = retention.run(priv, state, now=NOW)
+        assert not r.get("error") and not gone.parent.parent.exists() and r["kinds"]["trash"][0] == 1
+        assert (own / older).is_symlink() and away.read_text() == "not the room's"
+        assert away.parent.stat().st_mode & 0o777 == 0o555
+    finally:
+        away.parent.chmod(0o755)
+
+
+def test_opened_gives_back_the_owners_own_bits_alone_and_passes_a_link_by(tmp_path):
+    """From the deeper check: a folder left read-only gets its owner's read, write and search back and nothing for anyone
+    else, and a link to a folder is passed by, the folder it names as it was."""
+    top, away = tmp_path / "day", tmp_path / "elsewhere"
+    (top / "a" / "b").mkdir(parents=True)
+    away.mkdir()
+    (top / "a" / "door").symlink_to(away)
+    for p, m in ((top / "a" / "b", 0o555), (top / "a", 0o500), (away, 0o555)):
+        p.chmod(m)
+    try:
+        retention.opened(top)
+        assert [p.stat().st_mode & 0o777 for p in (top / "a", top / "a" / "b", away)] == [0o700, 0o755, 0o555]
+    finally:
+        for p in (top / "a", away):
+            p.chmod(0o755)
+
+
 def test_the_trash_says_the_disk_its_delete_gave_back_never_the_files_lengths(tmp_path, capsys):
     """FB-01: a finished test run's sparse file 1 GB long holds no block, and a file linked from outside the trash keeps its
     blocks, so neither is disk the delete gave back; the line and retention.json say the report's blocks alone."""

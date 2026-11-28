@@ -190,6 +190,27 @@ def test_no_delete_the_gate_reads_reaches_a_rooms_trash_whatever_the_tool_and_on
     assert gates.check_shell("git clean -fdx", str(work), S, root=str(work)) is None      # a worker's folder: as before
 
 
+def test_a_rooms_delete_by_a_dot_name_or_of_a_link_inside_its_trash_is_refused_and_one_name_twice_keeps_both(tmp_path):
+    """From the deeper check: `.` or `..` as a path's last name is the folder itself and is refused, never handed to mv; a
+    link inside the trash, named by its own name, is the trash's and stays; and deletes of one name one after the other each
+    get a folder of their own, so a later one never lands on an earlier one's copy."""
+    work = tmp_path.resolve() / "work"
+    (work / "sub" / "deep").mkdir(parents=True)
+    for c, cwd in (("rm -r sub/.", work), ("rm -r deep/..", work / "sub"), ("rm -rf sub/deep/.", work)):
+        v = gates.check_shell(c, str(cwd), S, root=str(work), work_trash=True)
+        assert v and v.decision == "deny" and "the work folder itself or a path out of it" in v.reason, c
+    held = work / ".trash" / "2026-11-20" / "101500-0a1b2c"
+    held.mkdir(parents=True)
+    (held / "door").symlink_to(work / "sub")                                     # a link in the trash to a folder of the room's
+    v = gates.check_shell("rm .trash/2026-11-20/101500-0a1b2c/door", str(work), S, root=str(work), work_trash=True)
+    assert v.decision == "deny" and v.reason == gates.KEPT and (held / "door").is_symlink()
+    for text in ("one", "two", "three"):                                         # the same name, three times in a row
+        (work / "a.txt").write_text(text)
+        v = gates.check_shell("rm a.txt", str(work), S, root=str(work), work_trash=True)
+        assert shell_run(v.new_input["command"], work).returncode == 0
+    assert sorted(p.read_text() for p in work.glob(".trash/*/*/a.txt")) == ["one", "three", "two"]
+
+
 def test_hardline_commands_never_run_and_their_quotes_are_prose(tmp_path):
     for c in ("rm -rf ~", "sudo rm -rf /", "rm -rf /etc", "mkfs.ext4 /dev/sda1", "dd if=x of=/dev/sda",
               "cat x > /dev/nvme0n1", ":(){ :|:& };:", "kill -9 -1", "shutdown -h now"):
