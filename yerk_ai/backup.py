@@ -6,6 +6,10 @@ the index's metadata, and the install's systemd units, as `yerk-YYYYmmdd-HHMMSS.
 store (`yerk-index --rebuild` makes it again from the layer) unless --with-index, never logs or a room's scratch. The last
 member, MANIFEST.json, lists every other (a file's bytes, sha256 and mode, a folder's mode, a link's target), and a
 restore reads the whole archive against it before it writes anything: one cut short or one byte changed is refused. A
+new archive is read the same way before it takes its name, synced and its pages dropped from the kernel's cache so the
+read is the disk's: one that does not read back is removed, a database's copy goes in only once SQLite's integrity check
+passes it, and an older archive is deleted only after a new one read back. Every run, ok or failed, leaves
+<state>/backup.json (`last`), which the doctor and the card read: a night that failed is said that morning. A
 restore goes into an empty folder, or with --force over the layer after a backup of it, what it replaces moved to
 <state>/trash/<day>/restore-<time>/ first, never deleted; never under a running yerkd unless --force says so (PR 65's design)."""
 from __future__ import annotations

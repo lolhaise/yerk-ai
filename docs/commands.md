@@ -313,7 +313,7 @@ the daily sweep: logs, transcripts, timing rows, finished workers and rooms' scr
 
 ### yerk backup
 
-one dated archive with a manifest: the private folder, the state's ledger, sessions and index metadata, the units; into [backup] path (yerkd.toml), the last [backup] keep (7) kept
+one dated archive with a manifest, read back off the disk before an older one goes: the private folder, the state's ledger, sessions and index metadata, the units; into [backup] path (yerkd.toml), the last [backup] keep (7) kept; each run said in <state>/backup.json
 
 - `--to TO`: the folder for it (default: [backup] path, else yerk-backups beside the private folder)
 - `--with-index`: the index's vector store too (else yerk-index rebuilds it)

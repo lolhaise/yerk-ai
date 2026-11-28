@@ -9,6 +9,34 @@ files into pieces changes.
 
 ## 2026-11-28
 
+### backup-read-back-2026-11-28 (each night's backup is read back off the disk before an older one is deleted, and a night that failed is said that morning)
+
+- Each night's archive is now read back off the disk before it takes its name: the write is synced, its pages are dropped
+  from the kernel's cache (so the read fetches what the disk holds, not what it was given), and the whole archive is read
+  against its manifest, the same check a restore makes. One that does not read back is removed and no older archive is
+  deleted that night: the run fails with "backup failed, the new archive did not read back (why); it was removed and no
+  older archive was deleted", exit 1. On a 1.8 GB archive of 5,457 files the read-back took about 2 s.
+- The ledger's copy, and the index's with `--with-index`, goes in only once SQLite's `PRAGMA integrity_check` answers `ok`
+  on the copy, never on the live file yerkd writes. Any other answer, or an error while it checks, fails the run with
+  "backup failed, the copy of ledger.sqlite did not pass SQLite's integrity check (why); nothing was written and no older
+  archive was deleted". The check of a 100 MB ledger's copy took about 0.2 s.
+- The run's line gains the read-back's time and keeps the rest: `backup: <path>, N files, B bytes, S s, read back in R s;
+  the last 7 kept, G older removed`.
+- Every run, ok or failed, leaves `<state>/backup.json` (0600): when, ok or not, the archive, its files, bytes, seconds and
+  read-back seconds, and why it failed, with no path. A night that failed is now a red doctor finding that morning,
+  whatever the newest archive's age: "backup: the last run failed 4 h 30 min ago (why); the newest archive is 28 h 0 min
+  old. `yerk backup` runs it again" ("there is no archive" when there is none). It is red on the `yerk status` card and a
+  room's card too, "backup: the last run failed 4 h...": the card holds a line to 40 columns, which cuts it from 10
+  minutes on. `yerk status --json` gains `backup_last`, that file's run or null. Before, one failed night was said
+  nowhere, and a run of them only once the newest archive was 36 h old; that finding stays for a timer that stopped.
+- Why: nothing ever read a new archive back, so a write that went wrong without an error (a disk that returns other bytes
+  than it was given, a ledger copy that is not sound) would be found on the day of a restore, after the good archives had
+  been deleted one a night.
+
+**Upgrading:** nothing to do; the first run writes `backup.json`, and until then the doctor and the card read as before.
+budgets.toml's `[code] lines` rises from 38,043 to 38,137, with the dated reason; an install that keeps its own budgets.toml
+raises it the same.
+
 ### need-2026-11-28-139 (a room's delete goes to its own work folder's trash, and no longer waits on a trash command that never returns)
 
 - A plain delete in a room's work folder (`rm`, `rm -r`, `unlink`, and trash-cli's own `trash` and `trash-put`) is now moved
