@@ -2,6 +2,7 @@
 TASKS.md at most once a second, completion and the relay of its report or the skip, death, timeout
 and stop, re-attach after a restart, status against the ledger, and the environment a worker gets."""
 import asyncio
+import hashlib
 import json
 import re
 import os
@@ -855,6 +856,88 @@ def test_a_relay_that_cannot_be_asked_again_is_closed_and_the_next_row_and_the_r
     assert [m.id for m in w.waiting["r"]] == ["relay-fine01", "relay-later1"]
     assert not [r for r in s.ledger.inbound_open() if r["channel"] == "worker" and r["message_id"] not in (
         "relay-fine01", "relay-later1")]                                                             # none left open
+
+
+def test_a_relay_asked_again_is_a_turn_of_its_own_and_its_journal_line_holds_no_word_of_the_report(setup, caplog):
+    """The message asked again is `alone`, as a first telling's is, so a room never folds it into a running turn or batches
+    it with another; and each asking writes the one fixed journal line, with nothing of the report in it."""
+    s = setup
+    plain = cut(s, "alone1", report="Seven secret words of the report\n")
+    begun = cut(s, "alone2", attempts=1, report="Seven secret words of the report\n", room="q")
+    taken = Taken(s.ledger)
+    caplog.set_level("INFO", logger="yerk.workers")
+    asyncio.run(s.make({"r": taken, "q": taken}).reattach())
+    assert plain.alone and begun.alone and [(m.id, m.alone) for m in taken.asked] == [("relay-alone1", True), ("relay-alone2", True)]
+    assert [x for x in caplog.messages if "asked again" in x] == [
+        "worker alone1: relay asked again after a restart", "worker alone2: relay asked again after a restart (a second telling)"]
+    assert not [x for x in caplog.messages if "secret" in x]
+
+
+def test_a_second_telling_whose_reply_went_out_before_the_cut_reads_relayed_never_cut_twice(setup):
+    """The delivered check comes before the count: a second telling's reply is in the room and the process dies before its
+    row is written, so the next start finds it delivered at two attempts, asks nothing and ledgers no failure."""
+    s = setup
+    cut(s, "twice1", attempts=2)
+    s.ledger.record(room="r", outcome="ok", inbound="relay-twice1", turn_key="k9")
+    s.ledger.delivery_plan("k9:0", "r", "reply", "the outcome")
+    s.ledger.delivery_set("k9:0", state="sent", message_id="88")
+    taken = Taken(s.ledger)
+    asyncio.run(s.make({"r": taken}).reattach())
+    row, r = s.ledger.worker_get("twice1"), s.ledger.inbound_get("relay-twice1")
+    assert taken.asked == [] and (row["relay"], r["state"], r["reply_ids"], r["attempts"]) == ("relayed", "answered", "88", 2)
+    assert "found delivered after a restart, message(s) 88" in row["relay_note"]
+
+
+def test_a_report_that_fits_whole_only_without_the_told_again_line_is_told_again_in_part_and_says_so(tmp_path):
+    """Whole or in part is decided with the line counted: a report that fits `[relay] message` whole on a first telling and
+    no longer does with RELAY_AGAIN after it is told again in part, and its words say so (never "all of it" over a cut body)."""
+    row = {"id": "abc123", "cap": 900.0, "started": 1000.0, "report": str(tmp_path / "REPORT.md"), "tasks": str(tmp_path / "TASKS.md")}
+    end = {"exit": "done", "finished": 1180.0, "result": "A report of some size", "has_report": True, "result_code": "success",
+           "status": "0", "oom_kill": 0}
+    tail = "\n" + W.RELAY_AGAIN
+    for k in range(600):                                 # the longest report a first telling still gives whole
+        (tmp_path / "REPORT.md").write_text("A report of some size\n" + "ab\n" * k)
+        if "the report, all of it:\n" not in workers.relay_text(row, end, 1500):
+            break
+    (tmp_path / "REPORT.md").write_text("A report of some size\n" + "ab\n" * (k - 1))
+    first = workers.relay_text(row, end, 1500)
+    assert "the report, all of it:\n" in first and "\n...\n" not in first and 1500 - len(tail) < len(first) <= 1500
+    again = workers.relay_text(row, end, 1500, tail)
+    ask = W.RELAY_ASK.format(under=W.under(1500), saved=workers.relay_line(row), where="the rest is in the report")
+    assert "the report begins:\n" in again and "the report, all of it" not in again and "\n...\n" in again
+    assert again.endswith(f"{ask}{tail}") and len(again) <= 1500
+
+
+def test_a_first_telling_is_the_same_text_at_every_report_size_around_the_cap(tmp_path):
+    """No restart, no change, at the edges too: 690 first tellings (230 report sizes at three caps one apart, so the cut
+    falls on every character of a line; 621 of them cut, one at the cap exactly) are the texts the build before a cut relay
+    was asked again made, by one digest of them all taken on that build. A change meant to move a first telling takes the
+    new digest here and says so in the CHANGELOG."""
+    row = {"id": "abc123", "cap": 900.0, "started": 1000.0, "report": str(tmp_path / "REPORT.md"), "tasks": str(tmp_path / "TASKS.md")}
+    end = {"exit": "done", "finished": 1180.0, "result": "First line of it", "has_report": True, "result_code": "success",
+           "status": "0", "oom_kill": 0}
+    seen = hashlib.sha256()
+    for cap in (400, 401, 402):
+        for pad in range(230):
+            (tmp_path / "REPORT.md").write_text("First line of it\n" + "ab\n" * pad + "x" * (pad % 7))
+            seen.update(workers.relay_text(row, end, cap).encode() + b"\0")
+    assert seen.hexdigest() == "07e6494b51d4ba5641341381bdb458cff8e9a0628be12917b33ff2975321b54c"
+
+
+def test_a_worker_that_died_for_memory_is_told_again_in_the_first_tellings_words(setup):
+    """The exit record is read again on the way back: what a death was (memory here) is in the worker's folder and not in
+    the ledger's row, and the second telling says it as the first did."""
+    s = setup
+    unlisted(s, "oom001", 60, exit={"result": "oom-kill", "code": "killed", "status": "KILL", "oom_kill": 1,
+                                    "ended": round(time.time() - 1, 3)})
+    old = s.make({"r": Busy()})
+    asyncio.run(old.complete("oom001"))
+    (first,) = old.waiting["r"]
+    assert s.ledger.worker_get("oom001")["exit"] == "died" and W.died("oom-kill") in first.text
+    taken = Taken(s.ledger)
+    asyncio.run(s.make({"r": taken}).reattach())
+    (msg,) = taken.asked
+    assert (msg.text, msg.attempt) == (first.text, 0)
 
 
 def test_status_lists_the_running_workers_exactly_as_the_ledger_has_them(setup):
