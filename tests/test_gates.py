@@ -154,8 +154,7 @@ def test_a_rooms_delete_of_its_trash_or_the_work_folder_or_through_a_link_out_is
     for c in ("rm -r .trash", f"rm -r .trash/{day}", "rm -r ."):
         v = gates.check_shell(c, str(work), S, root=str(work), work_trash=True)
         assert v and v.decision == "deny", c
-    assert "in the work folder's trash (.trash) already" in gates.check_shell("rm -r .trash", str(work), S, root=str(work),
-                                                                              work_trash=True).reason
+    assert gates.check_shell("rm -r .trash", str(work), S, root=str(work), work_trash=True).reason == gates.KEPT
     assert next(work.glob(".trash/*/*/a.txt")).exists()                          # nothing in the trash went for good
     (out / "link").symlink_to(work / "sub" / "b.txt")                            # a link outside that points back in
     (work / "door").symlink_to(out)
@@ -171,6 +170,24 @@ def test_a_rooms_delete_of_its_trash_or_the_work_folder_or_through_a_link_out_is
     (trash / day).symlink_to(out)                                                # and so is a day's folder there that is a link
     v = gates.check_shell("rm sub/b.txt", str(work), S, root=str(work), work_trash=True)
     assert v.decision == "deny" and f".trash/{day} in the work folder is not a folder" in v.reason and not list(out.glob("*/b.txt"))
+
+
+def test_no_delete_the_gate_reads_reaches_a_rooms_trash_whatever_the_tool_and_one_below_it_runs_as_before(tmp_path):
+    """git, rmdir, rsync and zip run as written inside a work folder, but in a room not into its trash, nor from the folder that
+    holds it (git clean's folder, rsync's destination): only the nightly sweep empties the trash."""
+    work = tmp_path.resolve() / "work"
+    for d in (".trash/2026-11-20/101500-0a1b2c", "empty", "repo"):
+        (work / d).mkdir(parents=True)
+    (work / "link").symlink_to(work / ".trash" / "2026-11-20")
+    for c in ("rsync -a --delete empty/ .trash/", "rsync -a --delete empty/ .", "git clean -fdx", "git rm -r .trash",
+              "rmdir .trash/2026-11-20/101500-0a1b2c", "zip -m a.zip .trash/2026-11-20", "find . -name x -delete", "rm -r .",
+              "rm -r link/101500-0a1b2c", "shred .trash/2026-11-20/x"):
+        v = gates.check_shell(c, str(work), S, root=str(work), work_trash=True)
+        assert v and v.decision == "deny" and v.reason == gates.KEPT, c
+    assert (work / ".trash" / "2026-11-20" / "101500-0a1b2c").is_dir()
+    for c in ("git -C repo clean -fdx", "rsync -a --delete empty/ repo/", "rmdir empty"):
+        assert gates.check_shell(c, str(work), S, root=str(work), work_trash=True) is None, c
+    assert gates.check_shell("git clean -fdx", str(work), S, root=str(work)) is None      # a worker's folder: as before
 
 
 def test_hardline_commands_never_run_and_their_quotes_are_prose(tmp_path):

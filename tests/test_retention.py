@@ -180,6 +180,34 @@ def test_a_rooms_own_trash_empties_a_days_folder_after_7_days_and_never_through_
     assert r["scratch"] == {}                                                    # the room's trash is never its scratch
 
 
+def test_a_read_only_folder_in_a_rooms_trash_goes_with_its_day_and_a_day_that_will_not_go_keeps_no_other_trash_full(tmp_path, monkeypatch):
+    """A room's `rm -r` moves a folder whole, a read-only one in it too (a module cache, `chmod a-w`), which rmtree alone cannot
+    empty: the sweep gives its owner write back. A day's folder that still will not go fails the sweep, counted nowhere, and every
+    trash after it is still emptied; a room's sorts before the state folder's own."""
+    priv, state, projects, led = layer(tmp_path)
+    old = retention.day(NOW - 9 * DAY)
+    cache = put(state / "rooms" / "room-a" / "work" / ".trash" / old / "101500-0a1b2c" / "mod" / "pkg" / "a.go", "package a").parent
+    for d in (cache, cache.parent):
+        d.chmod(0o555)
+    later = put(state / "rooms" / "room-c" / "work" / ".trash" / old / "101500-0d1e2f" / "x.txt", "x")
+    mine = put(state / "trash" / old / "logs" / "room-a.jsonl", "{}")
+    r = retention.run(priv, state, now=NOW)
+    assert not r.get("error") and r["kinds"]["trash"][0] == 3
+    assert not any(p.exists() for p in (cache.parents[2], later.parents[1], mine.parents[1]))
+    stuck = put(state / "rooms" / "room-a" / "work" / ".trash" / old / "101500-0a1b2c" / "y.txt", "y").parents[1]
+    later, mine = put(later, "x"), put(mine, "{}")
+    real = shutil.rmtree
+
+    def rmtree(path, **k):                                                       # a folder rmtree cannot delete, whatever its modes
+        if path == stuck:
+            raise PermissionError(13, "Permission denied", str(path))
+        real(path, **k)
+    monkeypatch.setattr(shutil, "rmtree", rmtree)
+    r = retention.run(priv, state, now=NOW)
+    assert r["error"].startswith("PermissionError") and r["why"] == "Permission denied" and r["kinds"]["trash"][0] == 2
+    assert stuck.exists() and not later.parents[1].exists() and not mine.parents[1].exists()
+
+
 def test_the_trash_says_the_disk_its_delete_gave_back_never_the_files_lengths(tmp_path, capsys):
     """FB-01: a finished test run's sparse file 1 GB long holds no block, and a file linked from outside the trash keeps its
     blocks, so neither is disk the delete gave back; the line and retention.json say the report's blocks alone."""

@@ -8,8 +8,9 @@ quotes, in a heredoc body or as a word in a string is not a delete; lifted/shell
   a disk, a fork bomb, a shutdown; lifted/hardline.py) is denied and no approval releases it;
 - trash: a plain `rm` or `unlink` of named paths is rewritten to the trash command with the same
   paths and runs; the room is not told. A room's (and its own `trash`) is a move into its work folder's
-  own trash instead (moved). A delete in any other shape is denied with the trash line
-  for the model, and one outside the work folder with the way an owner room has (the delete tool);
+  own trash instead (moved), and any delete it reads that reaches that trash is denied (KEPT). A delete in any other
+  shape is denied with the trash line for the model, and one outside the work folder with the way an owner room has
+  (the delete tool);
   a trash command that then fails is told to the room in one line;
 - restart: a write to a file yerkd reads at start (yerkd.toml, rooms.toml, accounts.toml) or a
   restart of yerkd is refused while the memory index rebuilds or a human turn is running, with one
@@ -51,6 +52,8 @@ RESTART_BASH = re.compile(r"^(?:systemctl\s+--user\s+(?:restart|stop|kill|try-re
 RESTART_VERBS = frozenset({"restart", "stop", "kill", "try-restart", "reload-or-restart", "try-reload-or-restart", "condrestart",
                            "force-reload"})     # systemctl's words that end or replace a unit's process
 BIN = ".trash"          # a room's own trash, at the top of its work folder: the one folder every room's shell writes (moved)
+KEPT = (f"Refused: that reaches the work folder's trash ({BIN}), which only the nightly sweep empties. Name what to delete "
+        "outside it, or run the command from a folder below the work folder.")   # a room's: rm, git clean, rsync --delete...
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 GATE_FILES = ("worker.json", "settings.json", "mcp.json")       # a worker's own gate, in its folder (workers.py): its spec, hook and tools
 WRITERS = frozenset({"mv", "tee", "truncate", "dd", "rm", "unlink", "touch", "chmod", "chown", "shred"})   # change what they name
@@ -226,6 +229,9 @@ def check_shell(command: str, cwd: str, s: Settings, root: str = "", way: str = 
         return Verdict("trash", "deny", f"Refused: it would delete outside the work folder ({', '.join(outside)[:200]}). "
                                         "Deletes here stay under the work folder; anything else is the owner's to do." + way,
                        detail=f"outside {root or cwd}: {', '.join(outside)[:200]}")
+    bin_ = os.path.join(os.path.realpath(root or cwd), BIN)   # git clean's cwd and rsync's destination hold it: they reach it too
+    if work_trash and any(os.path.commonpath([t, bin_]) in (t, bin_) for _, targets in deletes for t in targets):
+        return Verdict("trash", "deny", KEPT, detail=f"the room's trash: {command[:200]}")
     passing = _PASS_INSIDE | ({os.path.basename(s.trash[0])} if s.trash and not work_trash else set())
     if all(os.path.basename(argv[0]) in passing for argv, _ in deletes):
         return None
@@ -272,9 +278,8 @@ def moved(paths: list[str], cwd: str, root: str) -> tuple[str, str]:
         src = os.path.join(os.path.realpath(os.path.join(cwd, os.path.dirname(p))), os.path.basename(p))
         if os.path.basename(p) in ("", ".", "..") or not src.startswith(top + os.sep):
             return "", "Refused: that is the work folder itself or a path out of it. Delete what is in it, by name."
-        if src == trash or src.startswith(trash + os.sep):
-            return "", (f"Refused: that is in the work folder's trash ({BIN}) already, which the nightly sweep empties; nothing "
-                        "there is deleted for good from a room.")
+        if src == trash or src.startswith(trash + os.sep):      # a link in it, by its own name (check_shell's reads through)
+            return "", KEPT
         if not any(src == q or src.startswith(q + os.sep) for q in srcs):
             srcs = [q for q in srcs if not q.startswith(src + os.sep)] + [src]
     if not srcs:

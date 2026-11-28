@@ -943,7 +943,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-11-28: need-2026-11-28-139 raised it by 66, a room's delete moved into its own work folder's trash with mkdir and mv, since the trash command it became never returned in a room's sandbox (the owner's Trash is read-only there and trash-cli retries its .trashinfo without end), not folded to fit: gates.py 49 (moved: the paths' places under work/.trash/<day>/, the refusals for the work folder itself, a path out of it, the trash itself and a .trash or a day's folder that is not a real folder; check_shell's room branch, its lines for the model, the failure line's file names), lifted/shellguard.py 12 (delete_paths read apart from the command, trash-cli's own commands as plain deletes), retention.py 5 (a room's own trash emptied a day's folder at a time after the trash's days, never through a link or mid-turn). No other size moved: no tool's description changed. 37,932: main's 37,866 (deploy-window-2026-11-28 merged in under it) plus 66.
 
-- `lines = 37932`
+2026-11-28: need-2026-11-28-139's fix raised it by 30 more, a trash's day folders emptied one at a time so one that will not go keeps no other from going, and a room's delete refused wherever it reaches the room's trash, not folded to fit: retention.py 25 (opened: a read-only folder in a day's folder given its owner's write back before rmtree; each day's folder on its own, counted once gone, the first failure said after the rest went; the docstring), gates.py 5 (KEPT, and check_shell's refusal of any delete it reads that reaches a room's trash or the folder holding it, git clean and rsync --delete too). No other size moved. 37,962: 37,932 plus 30.
+
+- `lines = 37962`
 
 ## Uncapped
 
