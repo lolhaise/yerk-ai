@@ -15,7 +15,8 @@ files into pieces changes.
   from the kernel's cache (so the read fetches what the disk holds, not what it was given), and the whole archive is read
   against its manifest, the same check a restore makes. One that does not read back is removed and no older archive is
   deleted that night: the run fails with "backup failed, the new archive did not read back (why); it was removed and no
-  older archive was deleted", exit 1. On a 1.8 GB archive of 5,457 files the read-back took about 2 s.
+  older archive was deleted", exit 1. On a 1.8 GB archive of 5,457 files the read-back took about 2 s. `yerk restore
+  --force`, which backs the layer up first, stops with that line when its backup does not read back, before anything moves.
 - The ledger's copy, and the index's with `--with-index`, goes in only once SQLite's `PRAGMA integrity_check` answers `ok`
   on the copy, never on the live file yerkd writes. Any other answer, or an error while it checks, fails the run with
   "backup failed, the copy of ledger.sqlite did not pass SQLite's integrity check (why); nothing was written and no older
