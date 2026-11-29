@@ -2056,6 +2056,11 @@ def test_ledger_back_is_refused_with_no_copy_kept_or_the_tree_elsewhere(tmp_path
     assert capsys.readouterr().out.splitlines() == [f"{words.NOT_DONE} the daemon's tree moved in the wait"]
     assert snapshot(state, tree) == was and f.log == [("restart", target)]
     git(tree, "reset", "-q", "--hard", target)
+    (tree / "f.txt").write_text("changed\n")                         # a tracked file changed: the move back would fail
+    assert deploy.ledger_back(priv, state, force=True, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 1
+    assert capsys.readouterr().out.splitlines() == [f"{words.NOT_DONE} the daemon's tree has changes"]
+    assert snapshot(state, tree)[0] == was[0] and f.log == [("restart", target)]
+    git(tree, "checkout", "-q", "--", "f.txt")
     (state / "deploy-ledger" / "before.json").unlink()
     assert deploy.ledger_back(priv, state, force=True, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 1
     assert capsys.readouterr().out.splitlines() == [f"{words.NOT_DONE} no ledger copy is kept"] and f.log == [("restart", target)]

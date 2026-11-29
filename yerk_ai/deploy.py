@@ -952,6 +952,8 @@ def ledger_back(private: Path, state: Path, dry: bool = False, force: bool = Fal
     tree = Path(conf.get("tree") or sd.show("WorkingDirectory") or REPO)
     if head(tree) not in (facts["target"], facts["before"]):
         return say(private, state, [W.line(f"{W.NOT_DONE} {W.TREE_MOVED}")], post)
+    if git(tree, "status", "--porcelain", "--untracked-files=no"):   # refused before the stop: the move back would fail
+        return say(private, state, [W.line(f"{W.NOT_DONE} {W.DIRTY}")], post)
     lines = said(facts, n := since(state, facts["marks"]))
     if (n is None or n[0]) and not force:
         return say(private, state, [*lines, W.line(f"{W.NOT_DONE} {W.NOT_FORCED}")], post)
