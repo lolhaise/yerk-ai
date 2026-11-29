@@ -848,7 +848,7 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
     with contextlib.suppress(sqlite3.Error):
         risen = ledger.version() > MIGRATIONS[-1][0]
     if risen:                                         # the old build would refuse the ledger at each start, every five seconds
-        facts = kept(state)
+        facts = kept(state) if made else None         # this deploy's own copy, never one an earlier deploy kept
         if facts and (n := since(state, facts["marks"])) is not None and not n[0]:   # nothing since the copy: the way back
             mine = ledger._first("SELECT outcome, cut, proof FROM deploys WHERE id = ?", (row.get("deploy", 0),)) or {}
             ledger.close()
@@ -942,6 +942,8 @@ def ledger_back(private: Path, state: Path, dry: bool = False, force: bool = Fal
     W = words
     taken = daemon_layer(state, sd, proc, systemd) if private.resolve() == EXAMPLE_PRIVATE.resolve() else None
     private, state = taken or (private, state)
+    if private.resolve() == EXAMPLE_PRIVATE.resolve():  # as a deploy: the proof wants the rooms the daemon serves
+        return say(private, state, [W.line(f"{W.NOT_DONE} {W.NO_LAYER}")], post)
     if not (facts := kept(state)):
         return say(private, state, [W.line(f"{W.NOT_DONE} {W.NO_KEPT}")], post)
     conf = dict(load_toml(private / "yerkd.toml").get("deploy", {})) if (private / "yerkd.toml").is_file() else {}

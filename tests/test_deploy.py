@@ -1981,14 +1981,30 @@ def test_a_failed_proof_on_a_risen_ledger_with_rows_since_the_copy_moves_and_sto
 def test_a_risen_ledger_with_no_copy_kept_stops_nothing_and_says_so(tmp_path, capsys):
     tree, ids = repo(tmp_path)
     priv, state = layer(tmp_path, tree)
+    filled(state)
+    d = state / "deploy-ledger"                                       # a copy an earlier deploy kept, nothing written since it
+    d.mkdir(mode=0o700)
+    shutil.copy(state / "ledger.sqlite", d / "before.sqlite")
+    (d / "before.json").write_text(json.dumps({"at": time.time(), "version": 3, "to": 4, "target": ids[0], "before": ids[0],
+                                               "on": "main", "unit": "yerkd-fake", "marks": deploy.marks(d / "before.sqlite")}))
     target = at_layout(tree, ids[0], LAYOUT + "# the same layout read, a newer one run\n")
     f = Newer(tree, state, bad={target}, to=4)
     assert deploy.run(priv, state, target, tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 2
     out = capsys.readouterr().out.splitlines()
     assert out[-3:] == [f"{words.NOT_DONE} rollback to {ids[0][:7]} never ran", f"{words.PLAIN} old build cannot open the ledger",
                         f"{words.PLAIN} no ledger copy is kept"]
-    assert f.log == [("restart", target)] and where(tree) == ("main", target)
+    assert f.log == [("restart", target)] and where(tree) == ("main", target) and not (state / "trash").exists()
     assert deploys(state / "ledger.sqlite")[-1] == ("rollback", target, ids[0], "ledger kept", 0, "no copy kept")
+
+
+def test_ledger_back_on_the_example_layer_is_refused_as_a_deploy_is(tmp_path, capsys, monkeypatch):
+    priv, state, tree, f, ids, target = kept_ledger(tmp_path, monkeypatch)
+    capsys.readouterr()
+    was = snapshot(state, tree)
+    assert deploy.ledger_back(EXAMPLE_PRIVATE, state, force=True, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap,
+                              systemd=lambda u: f, proc=tmp_path / "no-proc") == 1     # no daemon found to take the layer from
+    assert capsys.readouterr().out.splitlines() == [f"{words.NOT_DONE} no private folder: pass --private"]
+    assert snapshot(state, tree) == was and f.log == [("restart", target)]
 
 
 def test_a_failed_proof_on_a_ledger_whose_number_did_not_rise_rolls_back_as_today(tmp_path, capsys):
@@ -2056,6 +2072,13 @@ def test_ledger_back_with_rows_since_does_nothing_without_force_and_dry_run_chan
     assert capsys.readouterr().out.splitlines() == [f"{words.PLAIN} 1 row since the {at} copy", f"{words.PLAIN} most in turns: 1",
                                                     f"{words.PLAIN} would put the {at} copy back"]
     assert snapshot(state, tree) == was and f.log == [("restart", target)]
+    con = sqlite3.connect(state / "ledger.sqlite")
+    con.execute("DROP TABLE tamper")                                 # a count it cannot make is no zero either
+    con.close()
+    assert deploy.ledger_back(priv, state, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 1
+    assert capsys.readouterr().out.splitlines() == [f"{words.PLAIN} rows since the {at} copy: unknown",
+                                                    f"{words.NOT_DONE} nothing changed without --force"]
+    assert f.log == [("restart", target)] and where(tree) == ("main", target)
 
 
 @pytest.mark.parametrize("proven", [True, False])
@@ -2165,9 +2188,8 @@ def test_every_new_card_line_is_whole_at_its_widest_value(tmp_path, capsys, monk
               f"{words.PLAIN} {words.NO_LEDGER_COPY}", f"{words.PLAIN} {words.LEDGER_COPY_UNREAD}"]
     assert [words.width(x) for x in widest] == [40, 34, 39, 37, 34, 25, 34, 33, 34, 34, 32, 33]
     assert all(words.line(x) == x for x in widest)
-    steps = [(n, f"step {n}", lambda db: None) for n in range(1, 13)]   # this code at layout 12: two digits each side
-    monkeypatch.setattr(ledger, "MIGRATIONS", steps)
-    monkeypatch.setattr(deploy, "MIGRATIONS", steps)
+    steps = [(n, f"step {n}", lambda db: None) for n in range(1, 13)]   # the ledger at 12, two digits each side, so the
+    monkeypatch.setattr(ledger, "MIGRATIONS", steps)                    # comparison is with the ledger's number, not deploy's own
     tree, ids = repo(tmp_path)
     priv, state = layer(tmp_path, tree)
     older, newer = at_layout(tree, ids[0], layout(1, 11)), at_layout(tree, ids[0], layout(1, 12, 13))
