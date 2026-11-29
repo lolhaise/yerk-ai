@@ -603,15 +603,14 @@ def test_the_other_assistants_card_is_never_its_answer_however_long_it_sits_stil
 
     async def run():
         dc.loop = asyncio.get_running_loop()
-        await dc.on_message(Msg(watched, 1401, ASKED))
-        card = Msg(watched, 1402, f"{narration}\n{rows[0]}", author=HELPER, name="helper-bot")
-        card.created_at = datetime.now(timezone.utc)
+        m, card = Msg(watched, 1401, ASKED), Msg(watched, 1402, f"{narration}\n{rows[0]}", author=HELPER, name="helper-bot")
+        m.created_at = datetime.now(timezone.utc) - timedelta(seconds=0.5)   # by their own stamps, none slept for: the card made
+        card.created_at = m.created_at + timedelta(seconds=0.05)              # 0.05 s after the message, whole 0.05 s later, and
+        await dc.on_message(m)                                      # still since then for 0.4 s, past both settles
         await dc.on_message(card)
-        await asyncio.sleep(0.05)
-        card.content, card.edited_at = CARD, datetime.now(timezone.utc)
+        card.content, card.edited_at = CARD, card.created_at + timedelta(seconds=0.05)
         await dc.on_raw_message_edit(NS(channel_id=WATCHED, message=card))
-        await asyncio.sleep(0.4)
-        h = dc.held[ROOM]
+        h = dc.held[ROOM]                                           # neither judged nor filed at once, and no wait armed to do either
         assert room.got == [] and h.answer is None and h.judging == {} and set(h.cards) == {"1402"} and dc.settling == {}
     asyncio.run(run())
     assert lines(tmp_path) == [f"owner: {ASKED}"]
