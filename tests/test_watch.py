@@ -833,21 +833,34 @@ def test_a_file_it_posts_unasked_or_in_the_rooms_own_channel_is_saved_too_and_on
     monkeypatch.setattr(dmod, "SETTLE", 0.2)
     dc, room, own, watched = watching(tmp_path)
 
+    def call_later(delay, fn, *args):        # SETTLE's waits as the code arms them, each at its own time and run out here by
+        when = asyncio.get_running_loop().time() + delay   # hand (the form above): none runs out while the other file is waited for
+        return NS(when=lambda: when, run=lambda: fn(*args), cancel=lambda: None)
+
     async def run():
-        dc.loop = asyncio.get_running_loop()
+        dc.loop = NS(call_later=call_later)
         unasked = Msg(watched, 2101, "The week's sheet.", author=HELPER, name="helper-bot", attachments=[Attachment("week.csv", b"a,b\n1,2\n")])
-        unasked.created_at = datetime.now(timezone.utc)
+        unasked.created_at, before = datetime.now(timezone.utc), clocks()
         await dc.on_message(unasked)
+        wait, saved = dc.settling["2101"], tmp_path / "inbox" / "2102" / "notes.txt"   # watched: not filed, so not saved, until
+        assert armed(wait, unasked.created_at.timestamp() + dmod.SETTLE, before, clocks()) and not (tmp_path / "inbox" / "2101").exists()
         await dc.on_message(Msg(own, 2102, "", author=HELPER, name="helper-bot", attachments=[Attachment("notes.txt", b"hello")]))
-        await asyncio.sleep(0.05)
-        assert (tmp_path / "inbox" / "2102" / "notes.txt").read_bytes() == b"hello"        # its own channel: as it lands
-        assert not (tmp_path / "inbox" / "2101").exists() and room.got == []               # watched: once it is filed
-        await asyncio.sleep(0.3)
+        async with asyncio.timeout(20):                             # its own channel: saved as it lands, waited for
+            while not saved.is_file():
+                await asyncio.sleep(0.01)
+        assert saved.read_bytes() == b"hello" and not (tmp_path / "inbox" / "2101").exists() and room.got == []   # not yet
+        wait.run()                                                  # SETTLE ran out with no edit or delete: filed, then saved
+        async with asyncio.timeout(20):
+            while not (tmp_path / "inbox" / "2101" / "week.csv").is_file() or dc.settling:
+                await asyncio.sleep(0.01)
+        dc.loop = asyncio.get_running_loop()
         await dc.on_message(Msg(watched, 2103, "and the plan"))
         reply = Msg(watched, 2104, "It would not attach.", author=HELPER, name="helper-bot", attachments=[Attachment("plan.pdf", fail=True)])
         reply.created_at = datetime.now(timezone.utc)
         await dc.on_message(reply)
-        await asyncio.sleep(0.4)
+        async with asyncio.timeout(20):                             # the held message's turn, the reply its answer: waited for
+            while not room.got:
+                await asyncio.sleep(0.01)
     asyncio.run(run())
     assert (tmp_path / "inbox" / "2101" / "week.csv").read_bytes() == b"a,b\n1,2\n"
     assert [g.id for g in room.got] == ["2103"]
