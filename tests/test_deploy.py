@@ -4,6 +4,7 @@ card), the move onto units/yerkd.service, READY=1 only once the port listens, th
 from the message, the card that cuts the name and never the fact, job alerts to the machine room, and the upgrade drill.
 systemd, the channel and the daemon's /status are fakes; git is a real repository in tmp_path. Layer 7, run 2."""
 import asyncio
+import calendar
 import functools
 import json
 import logging
@@ -1036,6 +1037,87 @@ def test_dead_turns_are_found_from_the_message_and_a_changed_set_alerts_once(tmp
     assert f"{words.NOT_DONE} dead turns: unknown, no yerkd answers" in blind   # blind, never clean
     clean, _ = morning.build(priv, state, accounts, cool, Ledger(tmp_path / "empty.sqlite"), live, NOW)
     assert f"{words.PLAIN} dead turns: none in 24h" in clean
+
+
+SAT_MORNING, HOUR = float(calendar.timegm((2026, 11, 28, 6, 30, 0))), 3600.0     # Sat Nov 28, the diff's 06:30
+
+
+@pytest.fixture
+def utc():
+    """The box's zone pinned to UTC for a test: a time the diff says is one text on every box."""
+    was = os.environ.get("TZ")
+    os.environ["TZ"] = "UTC0"
+    time.tzset()
+    yield
+    os.environ.pop("TZ") if was is None else os.environ.update(TZ=was)
+    time.tzset()
+
+
+def job_rows(led, job, *runs):
+    """A job's ended runs, oldest first: (seconds before the Saturday diff, result)."""
+    for ago, result in runs:
+        t = SAT_MORNING - ago
+        led.job_run_add(job=job, kind="script", room="example-room", planned=t - 5, fired=t - 5, ended=t, result=result)
+
+
+def delivered(state, stamp):
+    (state / "morning").mkdir(exist_ok=True)
+    (state / "morning" / "last.json").write_text(json.dumps(stamp))
+
+
+LONG = "example-job-with-a-longer-name"                                # 30 characters: the name gives, never the time
+FAILING_JOBS = ('[jobs.flaky]\nkind = "script"\nschedule = "*:30"\ntz = "UTC"\nroom = "example-room"\ncommand = "false"\n'
+                f'[jobs.{LONG}]\nkind = "script"\nschedule = "*:30"\ntz = "UTC"\nroom = "example-room"\ncommand = "false"\n')
+
+
+def test_the_morning_diff_lists_each_failing_job_new_its_first_morning_known_after_and_new_again_for_a_new_streak(tmp_path, utc):
+    priv, state, accounts, cool = dead_layer(tmp_path)
+    (priv / "jobs.toml").write_text(FAILING_JOBS)
+    led, live = Ledger(state / "ledger.sqlite"), {"units": [], "started": SAT_MORNING - 3 * 86400}
+    job_rows(led, "flaky", (3 * HOUR, "nothing"), (2 * HOUR, "exit 3"), (HOUR, "exit 3"))
+    job_rows(led, LONG, (30 * HOUR, "exit 3"))
+    rows = [f"{words.NOT_DONE} flaky failing since 04:30", f"{words.NOT_DONE} example-jo... failing since Fri 00:30"]
+    assert words.width(rows[1]) == words.PHONE
+    lines, stamp = morning.build(priv, state, accounts, cool, led, live, SAT_MORNING)
+    assert lines[:4] == [f"{words.NOT_DONE} morning: 3 new since the last diff", *rows, f"{words.NOT_DONE} curate: unknown, no run in 24h"]
+    delivered(state, stamp)
+    job_rows(led, "flaky", (-23 * HOUR, "exit 3"))                     # failed again the next night: the same streak
+    sunday, stamp = morning.build(priv, state, accounts, cool, led, live, SAT_MORNING + 86400)
+    known = [f"{words.NOT_DONE} flaky failing since Sat 04:30", rows[1]]
+    assert sunday[0] == f"{words.PLAIN} morning: nothing new, 3 known" and [x for x in sunday if " failing since " in x] == known
+    delivered(state, stamp)
+    job_rows(led, "flaky", (-86400 - 600, "nothing"), (-86400 - 1200, "exit 3"))   # a good run, then a new failure: new again
+    monday, _ = morning.build(priv, state, accounts, cool, led, live, SAT_MORNING + 2 * 86400)
+    assert monday[:2] == [f"{words.NOT_DONE} morning: 1 new since the last diff", f"{words.NOT_DONE} flaky failing since Sun 06:50"]
+    assert monday[2:].count(rows[1]) == 1 and stamp["findings"].count(f"job flaky failing {int(SAT_MORNING - 2 * HOUR)}") == 1
+
+
+def test_an_install_with_no_failing_job_has_the_diff_it_had_before_line_for_line(tmp_path, utc):
+    """Its jobs are fine; a one-shot whose run failed and a job gone from the jobs file are no row. The lines are main's for
+    this tree; the two session start sizes alone are masked, their numbers holding the temp folder's path."""
+    priv, state, accounts, cool = dead_layer(tmp_path)
+    with open(priv / "jobs.toml", "a") as f:
+        f.write('[jobs.once]\nkind = "script"\nat = "2026-11-27 09:00"\ntz = "UTC"\nroom = "example-room"\ncommand = "false"\n')
+    led = Ledger(state / "ledger.sqlite")
+    job_rows(led, "example-inbox-check", (3 * HOUR, "exit 3"), (HOUR, "nothing"))
+    job_rows(led, "once", (20 * HOUR, "exit 3"))
+    job_rows(led, "gone", (HOUR, "exit 3"))
+    lines, stamp = morning.build(priv, state, accounts, cool, led, {"units": [], "started": SAT_MORNING - 3 * 86400}, SAT_MORNING)
+    sizes = re.compile(r"^(- example-(room|quiet): )[\d,]+, [\d,]+ left$")
+    assert [sizes.sub(r"\1N, N left", x) for x in lines] == [
+        "🔴 morning: 1 new since the last diff",
+        "🔴 curate: unknown, no run in 24h",
+        "- example-room: N, N left",
+        "- example-quiet: N, N left",
+        "- yesterday: 0 messages answered",
+        "- stalls yesterday: none",
+        "- dead turns: none in 24h",
+        "- shadow flags: none",
+        "- calls yesterday: none",
+        "- doctor: not run yet, runs each night",
+        "- one: no reading yet",
+        "- two: no reading yet"]
+    assert stamp["findings"] == ["unknown curate"]
 
 
 def test_a_text_in_a_watched_chat_is_never_a_dead_turn_nor_a_turn_a_restart_cut(tmp_path):

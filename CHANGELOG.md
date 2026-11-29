@@ -9,6 +9,26 @@ files into pieces changes.
 
 ## 2026-11-28
 
+### failing-jobs-daily-2026-11-28 (a job that keeps failing is in the morning diff and the doctor's findings every morning, and its alert says the day)
+
+- A recurring job whose runs keep failing is now in the morning diff by name every morning it is failing: "flaky failing
+  since 04:30", or "since Fri 04:30" once the first failure is of another day (a long name is cut, never the time). The
+  first morning of the run of failures it opens the diff as new; each morning after, it is listed among the known
+  findings; after a good run, a new failure is new again. Any failing result counts (an error exit, a time out, an agent
+  job that died): a person's stop is skipped, and a good run or a run that did not start ends it.
+- The doctor's nightly check names it too, with the reason its alert gives and never an exit code: orange in its first
+  day ("job flaky: its last run failed at 03:40 (it ended with an error)", "its last 3 runs failed, since Fri 23:06 (it
+  timed out)"), red once its first failure is a day old ("job flaky: failing for 3 days, 40 runs since Wed 02:40 (...);
+  its alert in the machine room is that old"). A one-shot and a job no longer in the jobs file are never named.
+- The machine room's alert for an unchanged failure, edited in place, now says the date of a time of another day in the
+  machine room's clock: "135 times since Nov 27 08:00, last 06:20", and when it is ok again "it failed at Nov 27 08:00".
+  A run of failures inside one day reads as it did. The count no longer stops at 500 runs.
+- Nothing changes for a job that is fine: no new post, no new row in the diff, no finding, and a good run reads the
+  ledger as it did. No new post on a timer either: the morning diff is where it is said each day.
+
+**Upgrading:** nothing to do. budgets.toml's `[code] lines` rises from 38,424 to 38,496, with the dated reason; an install
+that keeps its own budgets.toml raises it the same.
+
 ### ledger-way-back-2026-11-28 (a deploy that changes the ledger's layout keeps a copy of it, and one command puts it back)
 
 - Nothing changes on a deploy that leaves the ledger's layout as it is, which has been every deploy so far: `yerk deploy`

@@ -51,7 +51,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Collection, Iterator
+from typing import Any, Callable, Collection, Iterable, Iterator
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import words
@@ -77,6 +77,7 @@ HELD, BATCHED = "held: past its wakes in the hour", "held: told with run "   # a
 HELD_BACK = "told for the findings held back before it"                     # the note of the run that told them
 ALERT_MAX, STOP_WAIT = 300, 150      # STOP_WAIT: seconds `systemctl stop` may take (systemd's 90 s stop wait, then SIGKILL)
 DEFAULT_CAP = {"script": 10.0, "agent": 15.0, "note": 0.0}     # a note runs nothing: no cap
+PAGE = 500                         # a job's runs read back at a time (paged): a streak and a failing job read past it
 KEPT, UNHEARD, RETRY_WITHIN = "job.json", "undelivered: the daemon is not running", 86400.0   # an agent run no daemon took (Jobs.retry)
 RETRY_EVERY, RETRY_SPARE = 3.0, 30.0     # an agent job's hand-off that finds no daemon listening yet (at boot the timers start before yerkd) is
                                          # tried every RETRY_EVERY s until its unit's limit less RETRY_SPARE s; a script or a note gives up at once
@@ -959,6 +960,47 @@ def failure(r: dict[str, Any]) -> bool:
     return r["kind"] == "agent" and r["result"] not in ("done", "no_reply", "did not start", "stopped", None)
 
 
+def paged(read: Callable[..., list[dict[str, Any]]], **at: Any) -> Iterator[dict[str, Any]]:
+    """One job's runs newest first, a page at a time, the next read only once this one is all taken: `read(**at, limit=PAGE)`,
+    then with `before=` the oldest id read (Ledger.job_runs and the doctor's reader take the same). No cap: as far as it goes."""
+    while rows := read(**at, limit=PAGE):
+        yield from rows
+        if len(rows) < PAGE:
+            return
+        at["before"] = int(rows[-1]["id"])
+
+
+def ended(runs: Iterable[dict[str, Any]]) -> Iterator[dict[str, Any]]:
+    """The runs that ended, a stop skipped: a person's stop is neither a failure nor a good run (J1)."""
+    return (r for r in runs if r["ended"] and r["result"] != "stopped")
+
+
+def failing(runs: Iterable[dict[str, Any]]) -> tuple[int, float, float] | None:
+    """A job that is failing: of its runs newest first (`ended`), how many from the newest failed in a row by `failure`, any
+    failing result, with the end of the oldest of them and of the newest; None when the newest is no failure (a did not
+    start ends the count as a good run does) or there is none. Lazy `runs` are read only as far as the failures go."""
+    n, since, last = 0, 0.0, 0.0
+    for r in ended(runs):
+        if not failure(r):
+            break
+        n, since, last = n + 1, float(r["ended"]), last or float(r["ended"])
+    return (n, since, last) if n else None
+
+
+def failing_jobs(table: dict[str, Job], read: Callable[..., list[dict[str, Any]]]) -> dict[str, tuple[int, float, float]]:
+    """Each recurring job of the jobs file that is failing, by name (the doctor's finding, the morning diff's row); a one-shot
+    never: its one run's alert says it."""
+    return {n: f for n, j in table.items() if j.when != "at" and (f := failing(paged(read, job=n)))}
+
+
+def why(r: dict[str, Any]) -> str:
+    """A failed run's reason in its alert's words, never an exit code: what job_line says after "failed: ", or a time out."""
+    code = str(r["result"]).removeprefix("exit ")
+    killed = code.lstrip("-").isdigit() and not 0 <= int(code) <= 128      # as Jobs.result says a script's exit
+    return "it timed out" if r["result"] == "timed out" else words.job_line(
+        "", "failed" if r["kind"] == "script" else str(r["result"]), 0.0, "signal" if killed else "").partition("failed: ")[2]
+
+
 def no_job(name: str, jobs: Collection[str]) -> str:
     return f"no job {name!r} in the jobs file; jobs: {', '.join(jobs) or 'none'}"
 
@@ -1314,9 +1356,10 @@ class Jobs:
 
     def streak(self, name: str, run_id: int, result: str) -> list[dict[str, Any]]:
         """The job's failed runs just before run `run_id` with `result`, alerted by one post, newest first (J2): its ended
-        runs read back, a stopped one skipped, until one differs. Rows are the only state, so it holds across a restart."""
+        runs read back a page at a time as far as it goes, a stopped one skipped, until one differs. Rows are the only state,
+        so it holds across a restart."""
         out: list[dict[str, Any]] = []
-        for r in self.ledger.job_runs(job=name, limit=500):
+        for r in paged(self.ledger.job_runs, job=name):
             if int(r["id"]) >= run_id or not r["ended"] or r["result"] == "stopped":
                 continue
             if not (r["result"] == result and r["delivery"] == "alert" and r["message_ids"] and failure(r)) or \
@@ -1337,10 +1380,12 @@ class Jobs:
             return False
         return True
 
-    def hhmm(self, t: float, job: Job, room: str = "") -> str:      # a time in the machine room's clock
+    def hhmm(self, t: float, job: Job, room: str = "") -> str:      # a time in the machine room's clock, its date on another day
+        tz = None                                                   # than the one it is said on there: "Nov 27 23:50"
         with suppress(JobError):
-            return datetime.fromtimestamp(t, zone(default_tz(self.room_confs, self.alert_room(job, room), self.daemon_conf) or "UTC")).strftime("%H:%M")
-        return datetime.fromtimestamp(t).strftime("%H:%M")
+            tz = zone(default_tz(self.room_confs, self.alert_room(job, room), self.daemon_conf) or "UTC")
+        at = datetime.fromtimestamp(t, tz)
+        return f"{at:%H:%M}" if at.date() == datetime.fromtimestamp(time.time(), tz).date() else f"{at:%b} {at.day} {at:%H:%M}"
 
     async def failed(self, job: Job | None, line: str, run_id: int, room: str, result: str) -> list[str]:
         """A recurring job's failed run (J2): when its previous ended run (a stop skipped) failed with the same result and its

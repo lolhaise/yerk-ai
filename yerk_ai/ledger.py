@@ -614,12 +614,14 @@ class Ledger:
         return self._first("SELECT * FROM job_runs WHERE worker = ? ORDER BY id DESC LIMIT 1", (worker_id,))
 
     def job_runs(self, job: str | None = None, limit: int = 50, undelivered: bool = False, unended: bool = False,
-                 delivery: str | None = None) -> list[dict[str, Any]]:
+                 delivery: str | None = None, before: int = 0) -> list[dict[str, Any]]:
         """The newest runs (of one job when named); `undelivered`: runs whose delivery waits on a daemon; `unended`: no end yet;
-        `delivery`: runs whose delivery reads exactly that."""
+        `delivery`: runs whose delivery reads exactly that; `before`: runs with a lower id (a page after the one read, jobs.paged)."""
         sql, args = "SELECT * FROM job_runs WHERE 1", tuple[Any, ...]()
         if job:
             sql, args = sql + " AND job = ?", (*args, job)
+        if before:
+            sql, args = sql + " AND id < ?", (*args, before)
         if delivery is not None:
             sql, args = sql + " AND delivery = ?", (*args, delivery)
         if undelivered:

@@ -951,7 +951,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-11-28: ledger-way-back-2026-11-28 raised it by 287, a deploy that changes the ledger's layout keeps a way back (build 13), not folded to fit: deploy.py 272 (schema, the target's layout read by ast and never run; kept, marks and keep, the sound copy taken before the checkout moves; stamp, since, said and counted, the rows since the copy; beside, set_aside, logged and way_back, the way back in an order no kill leaves without a ledger; ledger_back, `yerk deploy --ledger-back` and its refusals; Systemd's stop and start; run's comparison, the copy in onto, the risen ledger's branch and the kept copy's removal; the docstrings), words.py 8 (the card's fifteen new lines), cli.py 7 (--ledger-back, --dry-run and --force, and cmd_deploy's). No other size moved. 38,424: main's 38,137 plus 287 (five of them the deeper check's: a table that ends below its mark counts as unknown, the older copy's facts go before the rename, the row's read guarded).
 
-- `lines = 38424`
+2026-11-28: failing-jobs-daily-2026-11-28 raised it by 72, a job that keeps failing is said again every morning (build 14), not folded to fit: jobs.py 45 (paged, a job's runs read a page at a time only as far as a reader takes them; ended, failing and failing_jobs, the one rule for a job that is failing; why, a failed run's reason in its alert's words; hhmm's date for a time of another day; streak read by pages past 500; the docstrings), doctor.py 16 (failing_line, orange in a failing job's first day and red after, the review's own paged reader, its docstring), words.py 7 (JOB_FAILING and the doctor's three findings), ledger.py 2 (job_runs' `before`), morning.py 2 (the diff's row). No other size moved. 38,496: main's 38,424 plus 72.
+
+- `lines = 38496`
 
 ## Uncapped
 
