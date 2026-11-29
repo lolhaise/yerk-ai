@@ -451,8 +451,8 @@ def test_a_watched_message_waits_for_the_other_assistants_answer_and_comes_in_on
         card = Msg(watched, 1003, "Reading the splits...", author=HELPER, name="helper-bot")
         card.created_at = datetime.now(timezone.utc)
         await dc.on_message(card)
-        for n in range(4):                                          # it streams by editing, faster than it settles
-            await asyncio.sleep(0.05)
+        for n in range(4):                                          # it streams by editing, faster than it settles:
+            await asyncio.sleep(0)                                  # one pass apart, no sleep a loaded box can stretch past it
             card.content, card.edited_at = f"Reading the splits, step {n}...", datetime.now(timezone.utc)
             await dc.on_raw_message_edit(NS(channel_id=WATCHED, message=card))
         reply = Msg(watched, 1004, "Even splits,   a faster last mile.", author=HELPER, name="helper-bot",
@@ -461,7 +461,9 @@ def test_a_watched_message_waits_for_the_other_assistants_answer_and_comes_in_on
         await dc.on_message(reply)
         await dc.on_raw_message_delete(NS(channel_id=WATCHED, message_id=1003))   # the card goes once the reply is up
         assert len(room.got) == 1 and dc.held[ROOM].answer is None              # the reply has not settled yet
-        await asyncio.sleep(0.6)
+        async with asyncio.timeout(20):                             # the turn, the reply filed: waited for, 20 s at most
+            while len(room.got) < 2 or len(lines(tmp_path)) < 3 or dc.settling:
+                await asyncio.sleep(0.01)
         return reply.created_at
     at = asyncio.run(run())
     answer = (f'[Helper answered at {at:%H:%M} in #lounge: Even splits, a faster last mile.]\n'
@@ -598,19 +600,21 @@ def test_the_wait_runs_again_from_the_cards_newest_edit_and_three_waits_at_most(
 
     async def run():
         dc.loop = asyncio.get_running_loop()
-        for first, edits, held, out in ((1501, [0.2] * 2, 0.15, 0.25), (1511, [0.2] * 5 + [0.1], 0.0, 0.2)):
-            await dc.on_message(Msg(watched, first, ASKED))         # a card still after two edits; one edited on and on
+        for first, edits, due in ((1501, (0.2, 0.4), 0.8), (1511, (0.2, 0.4, 0.6, 0.8, 1.0, 1.1), 1.2)):
+            m = Msg(watched, first, ASKED)                          # a card still after two edits; one edited on and on
+            m.created_at = datetime.now(timezone.utc) + timedelta(seconds=1)   # its wait a second ahead: none runs out
+            await dc.on_message(m)                                  # while the card and its edits come in
             card = Msg(watched, first + 1, CARD, author=HELPER, name="helper-bot")
-            card.created_at, got = datetime.now(timezone.utc), len(room.got)
+            card.created_at, got, at = m.created_at, len(room.got), dc.held[ROOM].at
             await dc.on_message(card)
-            for gap in edits:
-                await asyncio.sleep(gap)
-                card.edited_at = datetime.now(timezone.utc)
+            for t in edits:                                         # each edit stamped t s after the message, none slept for
+                card.edited_at = m.created_at + timedelta(seconds=t)
                 await dc.on_raw_message_edit(NS(channel_id=WATCHED, message=card))
-            await asyncio.sleep(held)                               # 0.55 s and 1.1 s: past the 0.4 s from the message
-            assert len(room.got) == got and ROOM in dc.held
-            await asyncio.sleep(out)                                # 0.8 s: its last edit's wait; 1.2 s: three waits
-            assert len(room.got) == got + 1 and ROOM not in dc.held
+            assert abs(dc.held[ROOM].due() - (at + due)) < 1e-3     # 0.8 s: its last edit's wait, not the message's; 1.2 s: three
+            async with asyncio.timeout(20):                         # the release: waited for, 20 s at most
+                while ROOM in dc.held:
+                    await asyncio.sleep(0.01)
+            assert len(room.got) == got + 1 and datetime.now(timezone.utc).timestamp() >= at + due - 0.01   # never before it
     asyncio.run(run())
     assert [(g.id, g.text) for g in room.got] == [("1501", f"{LINE}\n{ASKED}\n{late}"), ("1511", f"{LINE}\n{ASKED}\n{late}")]
     assert lines(tmp_path) == [f"owner: {ASKED}"] * 2
@@ -640,7 +644,9 @@ def test_the_reply_after_the_card_is_the_answer_and_comes_in_one_turn_with_the_m
         reply = Msg(watched, 1603, REPLY, author=HELPER, name="helper-bot", attachments=[Attachment("brief-v54.pdf")])
         reply.created_at = datetime.now(timezone.utc)
         await dc.on_message(reply)
-        await asyncio.sleep(0.35)
+        async with asyncio.timeout(20):                             # the turn and the reply's line: waited for, 20 s at most
+            while not room.got or len(lines(tmp_path)) < 2:
+                await asyncio.sleep(0.01)
         return reply.created_at
     at = asyncio.run(run())
     saved = tmp_path / "inbox" / "1603" / "brief-v54.pdf"           # an owner room: its text read beside it
