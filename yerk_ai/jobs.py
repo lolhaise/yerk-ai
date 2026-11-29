@@ -51,7 +51,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Collection, Iterator
+from typing import Any, Callable, Collection, Iterable, Iterator
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import words
@@ -77,6 +77,7 @@ HELD, BATCHED = "held: past its wakes in the hour", "held: told with run "   # a
 HELD_BACK = "told for the findings held back before it"                     # the note of the run that told them
 ALERT_MAX, STOP_WAIT = 300, 150      # STOP_WAIT: seconds `systemctl stop` may take (systemd's 90 s stop wait, then SIGKILL)
 DEFAULT_CAP = {"script": 10.0, "agent": 15.0, "note": 0.0}     # a note runs nothing: no cap
+PAGE = 500                         # a job's runs read back at a time (paged): a streak and a failing job read past it
 KEPT, UNHEARD, RETRY_WITHIN = "job.json", "undelivered: the daemon is not running", 86400.0   # an agent run no daemon took (Jobs.retry)
 RETRY_EVERY, RETRY_SPARE = 3.0, 30.0     # an agent job's hand-off that finds no daemon listening yet (at boot the timers start before yerkd) is
                                          # tried every RETRY_EVERY s until its unit's limit less RETRY_SPARE s; a script or a note gives up at once
@@ -957,6 +958,33 @@ def failure(r: dict[str, Any]) -> bool:
     if r["kind"] == "script":
         return r["result"] == "timed out" or str(r["result"]).startswith("exit ")
     return r["kind"] == "agent" and r["result"] not in ("done", "no_reply", "did not start", "stopped", None)
+
+
+def paged(read: Callable[..., list[dict[str, Any]]], **at: Any) -> Iterator[dict[str, Any]]:
+    """One job's runs newest first, a page at a time, the next read only once this one is all taken: `read(**at, limit=PAGE)`,
+    then with `before=` the oldest id read (Ledger.job_runs and the doctor's reader take the same). No cap: as far as it goes."""
+    while rows := read(**at, limit=PAGE):
+        yield from rows
+        if len(rows) < PAGE:
+            return
+        at["before"] = int(rows[-1]["id"])
+
+
+def ended(runs: Iterable[dict[str, Any]]) -> Iterator[dict[str, Any]]:
+    """The runs that ended, a stop skipped: a person's stop is neither a failure nor a good run (J1)."""
+    return (r for r in runs if r["ended"] and r["result"] != "stopped")
+
+
+def failing(runs: Iterable[dict[str, Any]]) -> tuple[int, float, float] | None:
+    """A job that is failing: of its runs newest first (`ended`), how many from the newest failed in a row by `failure`, any
+    failing result, with the end of the oldest of them and of the newest; None when the newest is no failure (a did not
+    start ends the count as a good run does) or there is none. Lazy `runs` are read only as far as the failures go."""
+    n, since, last = 0, 0.0, 0.0
+    for r in ended(runs):
+        if not failure(r):
+            break
+        n, since, last = n + 1, float(r["ended"]), last or float(r["ended"])
+    return (n, since, last) if n else None
 
 
 def no_job(name: str, jobs: Collection[str]) -> str:

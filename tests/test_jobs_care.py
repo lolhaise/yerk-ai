@@ -601,3 +601,60 @@ def test_a_clean_install_has_no_job_finding_and_an_unreadable_jobs_file_or_ledge
     said = doctor.job_review(priv, state, now, units=sd)
     assert len(said) == 1 and said[0].startswith(f"{W.NOT_DONE} jobs: the jobs file cannot be read (") and said[0].endswith(
         "; no job was reviewed")
+
+
+# a job that keeps failing (D1): one rule, read with no cap
+def plant(led, job, runs, kind="script", start=1_790_000_000.0, step=600.0, **k):
+    """Rows as the runner and the daemon leave them, oldest first, in one transaction: each a result, or None for a run with
+    no end yet; the n-th ends at `start` plus n steps. Returns the rows' ends."""
+    led.db.execute("BEGIN")
+    ends = []
+    for i, result in enumerate(runs):
+        t = start + i * step
+        led.job_run_add(job=job, kind=kind, room="r", planned=t - 5, fired=t - 5, ended=None if result is None else t,
+                        result=result, **k)
+        ends.append(t)
+    led.db.execute("COMMIT")
+    return ends
+
+
+class Spy:
+    """The ledger's reader, every call kept: what a run reads is said by the calls, never by what is left."""
+
+    def __init__(self, read):
+        self.read, self.calls = read, []
+
+    def __call__(self, **k):
+        self.calls.append(k)
+        return self.read(**k)
+
+
+def test_failing_counts_any_failing_results_from_the_newest_skipping_a_stop_and_a_run_still_going(tmp_path):
+    from yerk_ai.ledger import Ledger
+    led = Ledger(tmp_path / "ledger.sqlite")
+    f = lambda job: jobs.failing(jobs.paged(led.job_runs, job=job))  # noqa: E731
+    assert f("none") is None
+    plant(led, "good", ["exit 3", "nothing"])
+    plant(led, "stop", ["exit 3", "output", "stopped"])                          # a stop over a good run: not failing
+    plant(led, "late", ["exit 3", "did not start"], kind="agent")                # a did not start ends it as a good run does
+    one = plant(led, "one", ["nothing", "exit 3"])
+    mixed = plant(led, "mixed", ["output", "timed out", "exit 2", "exit 137"])   # a time out, then exits: no good run
+    agent = plant(led, "think", ["done", "died", "stopped", "timed out", "lost", None], kind="agent")
+    assert (f("good"), f("stop"), f("late")) == (None, None, None)
+    assert f("one") == (1, one[1], one[1])
+    assert f("mixed") == (3, mixed[1], mixed[3])
+    assert f("think") == (3, agent[1], agent[4])                                 # the stop inside not counted, the run going skipped
+    assert jobs.failing([]) is None and jobs.failing([{"id": 1, "kind": "script", "ended": None, "result": None}]) is None
+
+
+def test_failing_reads_back_as_far_as_the_failures_go_a_page_at_a_time_and_a_good_newest_costs_one_page(tmp_path):
+    from yerk_ai.ledger import Ledger
+    led = Ledger(tmp_path / "ledger.sqlite")
+    ends = plant(led, "flaky", ["nothing", *["exit 3"] * 600])
+    plant(led, "fine", [*["exit 3"] * 600, "nothing"])
+    read = Spy(led.job_runs)
+    assert jobs.failing(jobs.paged(read, job="flaky")) == (600, ends[1], ends[-1])
+    first = led.job_runs(job="flaky", limit=jobs.PAGE)[-1]["id"]
+    assert read.calls == [{"job": "flaky", "limit": 500}, {"job": "flaky", "limit": 500, "before": first}]
+    read.calls.clear()
+    assert jobs.failing(jobs.paged(read, job="fine")) is None and read.calls == [{"job": "fine", "limit": 500}]
