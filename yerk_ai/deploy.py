@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import filecmp
 import functools
 import io
 import json
@@ -195,6 +196,52 @@ def said(facts: dict[str, Any], n: tuple[int, str, int] | None) -> list[str]:
             *([W.line(f"{W.PLAIN} {W.LEDGER_IN.format(table=n[1], n=f'{n[2]:,}')}")] if n[0] else [])]
 
 
+def beside(src: Path, dst: Path) -> None:
+    """`src` copied to `dst` (0600), flushed and synced before it returns: whole on the disk before anything moves."""
+    fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "wb") as out, src.open("rb") as f:
+        shutil.copyfileobj(f, out, 1 << 20)
+        out.flush()
+        os.fsync(out.fileno())
+
+
+def set_aside(state: Path) -> Path:
+    """The ledger in place, its -wal and its -shm, whichever are there, moved to <state>/trash/<day>/deploy-ledger-<time>/
+    (0700; a folder of its own, so nothing set aside before is written over), the ledger first: never deleted."""
+    now = time.localtime()
+    to = state / "trash" / time.strftime("%Y-%m-%d", now) / time.strftime("deploy-ledger-%H%M%S", now)
+    to = to.with_name(f"{to.name}-{os.getpid()}") if to.exists() else to
+    for name in ("ledger.sqlite", "ledger.sqlite-wal", "ledger.sqlite-shm"):
+        if os.path.lexists(state / name):
+            (state / "trash").mkdir(mode=0o700, exist_ok=True)
+            to.mkdir(mode=0o700, parents=True, exist_ok=True)
+            os.rename(state / name, to / name)
+    return to
+
+
+def logged(state: Path, row_id: int = 0, **cols: Any) -> list[str]:
+    """A deploys row written to the ledger in place as it stands (set again, given its id), through a plain connection that runs
+    no schema or migration: the code writing it may be newer than that ledger, and Ledger() would migrate it. A failed write
+    is a stderr line and the card's NO_ROW line."""
+    kind = str(cols.get("kind") or "deploy")
+    try:
+        con = sqlite3.connect((state / "ledger.sqlite").resolve().as_uri() + "?mode=rw", uri=True, timeout=5)
+        try:
+            with con:
+                if row_id:
+                    con.execute(f"UPDATE deploys SET {', '.join(f'{k} = ?' for k in cols)} WHERE id = ?", (*cols.values(), row_id))
+                else:
+                    cols = {"at": time.time(), **cols}
+                    con.execute(f"INSERT INTO deploys ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", tuple(cols.values()))
+        finally:
+            con.close()
+        return []
+    except sqlite3.Error as e:
+        warn(f"deploy: the {kind} row was not written: {type(e).__name__}")
+        return [words.line(f"{words.NOT_DONE} {words.NO_ROW.format(kind=kind)}")]
+
+
 def unit_text(template: str, argv: list[str], cwd: str, env: list[str]) -> str:
     """units/yerkd.service with a unit's own command, folder and environment, every value exactly as
     systemd's bus holds it: % doubled (a specifier otherwise), \\ and " escaped inside the quotes, and $
@@ -312,6 +359,12 @@ class Systemd:
 
     def restart(self) -> bool:
         return self.ctl("restart", self.unit).returncode == 0
+
+    def stop(self) -> bool:
+        return self.ctl("stop", self.unit).returncode == 0
+
+    def start(self) -> bool:
+        return self.ctl("start", self.unit).returncode == 0
 
     def active(self) -> bool:
         return self.ctl("is-active", self.unit).stdout.strip() == "active"
@@ -796,6 +849,17 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
         risen = ledger.version() > MIGRATIONS[-1][0]
     if risen:                                         # the old build would refuse the ledger at each start, every five seconds
         facts = kept(state)
+        if facts and (n := since(state, facts["marks"])) is not None and not n[0]:   # nothing since the copy: the way back
+            mine = ledger._first("SELECT outcome, cut, proof FROM deploys WHERE id = ?", (row.get("deploy", 0),)) or {}
+            ledger.close()
+            try:
+                home_ok, lines = way_back(state, tree, sd, facts, ask, served, wait, sleep, n,
+                                      (lambda: sd.back(moved)) if moved.get("stopped") else None, ix, systemd)
+            except BaseException as e:                # the unit stays stopped: `yerk deploy --ledger-back` finishes it
+                return tell([*first, W.line(f"{W.NOT_DONE} {W.ROLLBACK_NEVER.format(commit=before[:7])}"),
+                             W.line(f"{W.NOT_DONE} {fault(e)}"), W.line(f"{W.PLAIN} {W.LEDGER_HOW}")], 2)
+            lost = logged(state, row["deploy"], **mine) if mine else []   # the copy holds the deploy's row as begun
+            return tell([*first, *lines, *lost], (130 if stopped else 1) if home_ok else 2)
         n = since(state, facts["marks"]) if facts else None
         lost = ledgered("rollback", before=target, after=before, outcome="ledger kept", cut=0,
                         note=counted(n) if facts else "no copy kept")
@@ -831,6 +895,71 @@ def say(private: Path, state: Path, lines: list[str], post: Callable[[dict[str, 
     return code
 
 
+def way_back(state: Path, tree: Path, sd: Systemd, facts: dict[str, Any], ask: Ask, served: set[str], wait: float,
+         sleep: Callable[[float], None], n: tuple[int, str, int] | None, start: Callable[[], Any] | None = None, ix: str = "",
+         systemd: Callable[[str], Systemd] = Systemd) -> tuple[bool, list[str]]:
+    """The way back to the kept copy, in an order no kill leaves without a whole ledger to put in place: the unit stopped (a
+    restart loop ends with it); the copy copied beside the ledger as ledger.sqlite.back, synced, first; the newer ledger with
+    its -wal and -shm set aside, never deleted; the .back renamed into place; the checkout onto the copy's `before` (its
+    branch when it had one); only then the unit started (`start`, else sd's) and yerk-index, and the proof wanting `before`;
+    the rollback row in the restored ledger. Each caller has closed its own connection first. A cut leaves the unit stopped,
+    and the next run finishes it: with no ledger in place, a .back the same as the copy is renamed in (else copied again).
+    Returns (proven, the card's lines)."""
+    W, live, kept_copy = words, state / "ledger.sqlite", state / KEPT / "before.sqlite"
+    spare = live.with_name("ledger.sqlite.back")
+    if not sd.stop():
+        raise OSError("the unit did not stop")
+    if live.exists() or not (spare.is_file() and filecmp.cmp(spare, kept_copy, shallow=False)):
+        beside(kept_copy, spare)
+    set_aside(state)
+    os.replace(spare, live)
+    move(tree, str(facts.get("on") or ""), str(facts["before"]))
+    (start or sd.start)()
+    if ix:
+        systemd(ix).restart()
+    ok, proof = prove(state, sd, ask, served, str(facts["before"]), wait, sleep, index=bool(ix))
+    lost = logged(state, kind="rollback", unit=sd.unit, before=facts["target"], after=facts["before"], outcome="proven" if ok
+                  else "proof failed", proof="; ".join(proof), note=f"ledger back to its copy; {counted(n)}")
+    return ok, [W.line(f"{W.DONE if ok else W.NOT_DONE} {(W.ROLLED_BACK if ok else W.ROLLBACK_FAILED).format(commit=facts['before'][:7])}"),
+                W.line(f"{W.PLAIN} {W.LEDGER_BACK.format(at=stamp(float(facts['at'])))}"), W.line(f"{W.PLAIN} {W.LEDGER_ASIDE}"),
+                *([] if ok else proof), *lost, *moved_back(tree, str(facts.get("on") or ""), str(facts["target"]))]
+
+
 def counted(n: tuple[int, str, int] | None) -> str:
     """A row's note on the rows since the copy."""
     return "rows since the copy unknown" if n is None else f"{n[0]} rows since the copy"
+
+
+def ledger_back(private: Path, state: Path, dry: bool = False, force: bool = False, *, sd: Systemd | None = None,
+                ask: Ask = status.ask, post: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+                sleep: Callable[[float], None] = time.sleep, systemd: Callable[[str], Systemd] = Systemd,
+                proc: Path = Path("/proc")) -> int:
+    """`yerk deploy --ledger-back`: the ledger copy a deploy that changed its layout kept, put back with the commit the daemon
+    ran before it (way_back). Refused with no copy kept, and with the daemon's tree on neither the copy's target nor its before (a
+    way back cut part way); it says the rows written since the copy first, and with any, or a count it cannot make, does
+    nothing more without `force`. `dry` says what it would do and changes nothing. 0 dry, 1 back and proven or refused, 2
+    its proof failed or it was cut (run it again: it finishes)."""
+    W = words
+    taken = daemon_layer(state, sd, proc, systemd) if private.resolve() == EXAMPLE_PRIVATE.resolve() else None
+    private, state = taken or (private, state)
+    if not (facts := kept(state)):
+        return say(private, state, [W.line(f"{W.NOT_DONE} {W.NO_KEPT}")], post)
+    conf = dict(load_toml(private / "yerkd.toml").get("deploy", {})) if (private / "yerkd.toml").is_file() else {}
+    name = str(conf.get("unit") or "") or ("" if sd else unit_of(state, proc, lambda u: systemd(u).show("MainPID"))) or str(facts.get("unit") or "")
+    sd = sd or systemd(name)
+    tree = Path(conf.get("tree") or sd.show("WorkingDirectory") or REPO)
+    if head(tree) not in (facts["target"], facts["before"]):
+        return say(private, state, [W.line(f"{W.NOT_DONE} {W.TREE_MOVED}")], post)
+    lines = said(facts, n := since(state, facts["marks"]))
+    if (n is None or n[0]) and not force:
+        return say(private, state, [*lines, W.line(f"{W.NOT_DONE} {W.NOT_FORCED}")], post)
+    if dry:
+        return say(private, state, [*lines, W.line(f"{W.PLAIN} {W.WOULD_BACK.format(at=stamp(float(facts['at'])))}")], post, 0)
+    was = ask(state) if status.alive(state) else None
+    served = {r["room"] for r in was.get("rooms", [])} if was else configured(private)
+    ix = unit_of(state, proc, lambda u: systemd(u).show("MainPID"), "memory/index.json", (b"yerk_ai.memindex",))
+    try:
+        ok, out = way_back(state, tree, sd, facts, ask, served, float(conf.get("proof_seconds", 60)), sleep, n, ix=ix, systemd=systemd)
+    except BaseException as e:                          # the unit stays stopped: run again, it finishes
+        return say(private, state, [*lines, W.line(f"{W.NOT_DONE} {fault(e)}"), W.line(f"{W.PLAIN} {W.LEDGER_HOW}")], post, 2)
+    return say(private, state, [*lines, *out], post, 1 if ok else 2)

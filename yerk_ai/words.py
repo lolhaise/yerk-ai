@@ -1296,6 +1296,8 @@ NO_LEDGER_COPY = "no copy of the ledger was made"
 LEDGER_AHEAD, LEDGER_HOW = "old build cannot open the ledger", "`yerk deploy --ledger-back` undoes it"   # deploy.run's rollback
 LEDGER_SINCE, LEDGER_UNCOUNTED = "{n} rows since the {at} copy", "rows since the {at} copy: unknown"     # deploy.since
 LEDGER_SINCE_1, LEDGER_IN, NO_KEPT = "1 row since the {at} copy", "most in {table}: {n}", "no ledger copy is kept"
+LEDGER_BACK, LEDGER_ASIDE = "ledger back to its {at} copy", "newer ledger set aside in trash"   # deploy.way_back
+WOULD_BACK, NOT_FORCED = "would put the {at} copy back", "nothing changed without --force"     # yerk deploy --ledger-back
 UNPROVEN, UNPROVEN_AT = "{kind} {commit}: {outcome}", ", {at}"   # the morning diff: a deploys row not proven,
 UNPROVEN_CUT = ", {n} cut"                                         # or one that cut a person's turn
 

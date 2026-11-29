@@ -1920,6 +1920,35 @@ def test_a_ledger_copy_that_cannot_be_made_or_is_not_sound_moves_nothing_and_kee
     assert rows(state) == [("deploy", ids[0], target, "refused", 0)]
 
 
+@pytest.mark.parametrize("sql", ["", "INSERT INTO deploys DEFAULT VALUES; INSERT INTO deploys DEFAULT VALUES;",
+                                 "CREATE TABLE newer (x);"])         # the deploys rows and an empty new table count nothing
+def test_a_failed_proof_on_a_risen_ledger_with_nothing_since_the_copy_puts_the_copy_and_the_commit_back(tmp_path, capsys, monkeypatch, sql):
+    noon(monkeypatch)
+    tree, ids = repo(tmp_path)
+    priv, state = layer(tmp_path, tree)
+    filled(state)
+    target = at_layout(tree, ids[0], layout(1, 3, 4))
+    f = Newer(tree, state, bad={target}, sql=sql)
+    assert deploy.run(priv, state, target, tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 1
+    out, at = capsys.readouterr().out.splitlines(), hms(state)
+    assert out == [f"{words.NOT_DONE} {target[:7]} failed its proof", f"{words.PLAIN} ledger layout 3 to 4: copy kept",
+                   f"{words.PLAIN} fast tests skipped", f"{words.DONE} yerkd up", f"{words.NOT_DONE} channel connected",
+                   f"{words.DONE} status answers", f"{words.DONE} running {target[:7]}", f"{words.DONE} rooms served: 1 of 1",
+                   f"{words.PLAIN} no turn cut", f"{words.DONE} rolled back to {ids[0][:7]}",
+                   f"{words.PLAIN} ledger back to its {at} copy", f"{words.PLAIN} newer ledger set aside in trash",
+                   f"{words.PLAIN} main moved back to {ids[0][:7]}", f"{words.PLAIN} origin/main is 1 ahead"]
+    aside = list((state / "trash").glob("*/deploy-ledger-*"))
+    assert len(aside) == 1 and sorted(p.name for p in aside[0].iterdir()) == ["ledger.sqlite", "ledger.sqlite-shm", "ledger.sqlite-wal"]
+    assert raw(aside[0] / "ledger.sqlite", "PRAGMA user_version") == [(4,)]          # the newer ledger, whole, set aside
+    assert raw(state / "ledger.sqlite", "PRAGMA user_version") == [(3,)] and not (state / "ledger.sqlite.back").exists()
+    assert counts(state / "ledger.sqlite") == counts(state / "deploy-ledger" / "before.sqlite") | {"deploys": 2}
+    assert where(tree) == ("main", ids[0]) and f.commit == ids[0]
+    newer = ["ledger.sqlite", "ledger.sqlite-shm", "ledger.sqlite-wal"]
+    assert f.log == [("restart", target), ("stop", newer, 4), ("start", ["ledger.sqlite"], 3)]   # stopped before a file moved
+    assert deploys(state / "ledger.sqlite") == [("deploy", ids[0], target, "proof failed", 0, None),
+                                                ("rollback", target, ids[0], "proven", None, "ledger back to its copy; 0 rows since the copy")]
+
+
 @pytest.mark.parametrize("sql, said", [
     ("INSERT INTO turns DEFAULT VALUES;", ["1 row since the {at} copy", "most in turns: 1"]),
     ("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 123455) INSERT INTO message_links (tbl) "
@@ -1980,6 +2009,105 @@ def test_a_failed_proof_on_a_ledger_whose_number_did_not_rise_rolls_back_as_toda
     assert out == [today[0], f"{words.PLAIN} ledger layout 3 to 4: copy kept", *today[1:]]      # its card, the copy said
     assert f.log == [("restart", plain), ("restart", ids[0]), ("restart", risen), ("restart", ids[0])] and where(tree) == ("main", ids[0])
     assert rows(state)[-2:] == [("deploy", ids[0], risen, "proof failed", 0), ("rollback", risen, ids[0], "proven", 0)]
+
+
+def kept_ledger(tmp_path, monkeypatch, sql="INSERT INTO turns DEFAULT VALUES;", bad=()):
+    """A deploy that raised the layout and failed its proof with `sql` written since the copy: the ledger kept, the tree and
+    the daemon on the target. Returns what --ledger-back is given, and the deploy's commits."""
+    noon(monkeypatch)
+    tree, ids = repo(tmp_path)
+    priv, state = layer(tmp_path, tree)
+    filled(state)
+    target = at_layout(tree, ids[0], layout(1, 3, 4))
+    f = Newer(tree, state, bad={target, *bad}, sql=sql)
+    assert deploy.run(priv, state, target, tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 2
+    return priv, state, tree, f, ids, target
+
+
+def snapshot(state, tree):
+    """Every file of the state folder byte for byte but a -shm (SQLite's shared index, which each reader writes by design),
+    and where the checkout is."""
+    return {str(p.relative_to(state)): p.read_bytes() for p in sorted(state.rglob("*")) if p.is_file() and not p.name.endswith("-shm")}, where(tree)
+
+
+def test_ledger_back_is_refused_with_no_copy_kept_or_the_tree_elsewhere(tmp_path, capsys, monkeypatch):
+    priv, state, tree, f, ids, target = kept_ledger(tmp_path, monkeypatch)
+    capsys.readouterr()
+    git(tree, "reset", "-q", "--hard", ids[1])                       # the tree on neither the copy's target nor its before
+    was = snapshot(state, tree)
+    assert deploy.ledger_back(priv, state, force=True, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 1
+    assert capsys.readouterr().out.splitlines() == [f"{words.NOT_DONE} the daemon's tree moved in the wait"]
+    assert snapshot(state, tree) == was and f.log == [("restart", target)]
+    git(tree, "reset", "-q", "--hard", target)
+    (state / "deploy-ledger" / "before.json").unlink()
+    assert deploy.ledger_back(priv, state, force=True, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 1
+    assert capsys.readouterr().out.splitlines() == [f"{words.NOT_DONE} no ledger copy is kept"] and f.log == [("restart", target)]
+
+
+def test_ledger_back_with_rows_since_does_nothing_without_force_and_dry_run_changes_nothing(tmp_path, capsys, monkeypatch):
+    priv, state, tree, f, ids, target = kept_ledger(tmp_path, monkeypatch)
+    capsys.readouterr()
+    was, at = snapshot(state, tree), hms(state)
+    assert deploy.ledger_back(priv, state, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 1
+    assert capsys.readouterr().out.splitlines() == [f"{words.PLAIN} 1 row since the {at} copy", f"{words.PLAIN} most in turns: 1",
+                                                    f"{words.NOT_DONE} nothing changed without --force"]
+    assert deploy.ledger_back(priv, state, dry=True, force=True, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 0
+    assert capsys.readouterr().out.splitlines() == [f"{words.PLAIN} 1 row since the {at} copy", f"{words.PLAIN} most in turns: 1",
+                                                    f"{words.PLAIN} would put the {at} copy back"]
+    assert snapshot(state, tree) == was and f.log == [("restart", target)]
+
+
+@pytest.mark.parametrize("proven", [True, False])
+def test_ledger_back_with_force_puts_the_copy_and_the_commit_back_and_ledgers_it(tmp_path, capsys, monkeypatch, proven):
+    priv, state, tree, f, ids, target = kept_ledger(tmp_path, monkeypatch, bad=() if proven else ("x",))
+    capsys.readouterr()
+    copy, at = (state / "deploy-ledger" / "before.sqlite").read_bytes(), hms(state)
+    if not proven:
+        f.connected = lambda commit: False                           # the old build fails its proof too
+    code = deploy.ledger_back(priv, state, force=True, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap)
+    out = capsys.readouterr().out.splitlines()
+    proof = [f"{words.DONE} yerkd up", f"{words.NOT_DONE} channel connected", f"{words.DONE} status answers",
+             f"{words.DONE} running {ids[0][:7]}", f"{words.DONE} rooms served: 1 of 1"]
+    assert out == [f"{words.PLAIN} 1 row since the {at} copy", f"{words.PLAIN} most in turns: 1",
+                   f"{words.DONE} rolled back to {ids[0][:7]}" if proven else f"{words.NOT_DONE} rollback to {ids[0][:7]} failed its proof",
+                   f"{words.PLAIN} ledger back to its {at} copy", f"{words.PLAIN} newer ledger set aside in trash",
+                   *([] if proven else proof), f"{words.PLAIN} main moved back to {ids[0][:7]}", f"{words.PLAIN} origin/main is 1 ahead"]
+    assert code == (1 if proven else 2) and where(tree) == ("main", ids[0])
+    assert raw(state / "ledger.sqlite", "PRAGMA user_version") == [(3,)] and (state / "deploy-ledger" / "before.sqlite").read_bytes() == copy
+    newer = ["ledger.sqlite", "ledger.sqlite-shm", "ledger.sqlite-wal"]
+    assert f.log == [("restart", target), ("stop", newer, 4), ("start", ["ledger.sqlite"], 3)]
+    aside = list((state / "trash").glob("*/deploy-ledger-*"))
+    assert len(aside) == 1 and raw(aside[0] / "ledger.sqlite", "SELECT count(*) FROM turns") == [(3,)]   # its row, set aside
+    assert deploys(state / "ledger.sqlite")[-1] == ("rollback", target, ids[0], "proven" if proven else "proof failed", None,
+                                                    "ledger back to its copy; 1 rows since the copy")
+
+
+@pytest.mark.parametrize("cut", ["stop", "beside", "set_aside"])
+def test_a_way_back_cut_at_any_step_never_starts_the_unit_and_a_second_run_finishes_it(tmp_path, capsys, monkeypatch, cut):
+    priv, state, tree, f, ids, target = kept_ledger(tmp_path, monkeypatch)
+    capsys.readouterr()
+    copy, spare = state / "deploy-ledger" / "before.sqlite", state / "ledger.sqlite.back"
+    real = {"stop": f.stop, "beside": deploy.beside, "set_aside": deploy.set_aside}
+
+    def cut_after(*a):
+        real[cut](*a)
+        raise KeyboardInterrupt(cut)
+    monkeypatch.setattr(*(f, "stop", cut_after) if cut == "stop" else (deploy, cut, cut_after))
+    assert deploy.ledger_back(priv, state, force=True, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 2
+    assert capsys.readouterr().out.splitlines()[-2:] == [f"{words.NOT_DONE} KeyboardInterrupt in cut_after",
+                                                         f"{words.PLAIN} `yerk deploy --ledger-back` undoes it"]
+    assert [x[0] for x in f.log] == ["restart", "stop"]                                     # never started
+    assert (state / "ledger.sqlite").exists() or spare.read_bytes() == copy.read_bytes()    # never empty with no whole .back
+    assert (state / "ledger.sqlite").exists() == (cut != "set_aside")
+    monkeypatch.setattr(f, "stop", real["stop"])
+    monkeypatch.setattr(deploy, "beside", real["beside"])
+    monkeypatch.setattr(deploy, "set_aside", real["set_aside"])
+    assert deploy.ledger_back(priv, state, force=True, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 1
+    assert raw(state / "ledger.sqlite", "PRAGMA user_version") == [(3,)] and where(tree) == ("main", ids[0])
+    assert f.log[-1] == ("start", ["ledger.sqlite"], 3) and f.commit == ids[0] and not spare.exists()
+    aside = [p for d in (state / "trash").glob("*/deploy-ledger-*") for p in d.iterdir()]
+    assert sorted(p.name for p in aside if not p.name.endswith("sqlite") or raw(p, "PRAGMA user_version") == [(4,)]) == [
+        "ledger.sqlite", "ledger.sqlite-shm", "ledger.sqlite-wal"]                          # the newer ledger whole, set aside
 
 
 def test_a_kept_copy_goes_after_the_next_proven_deploy_and_not_after_the_one_that_made_it_or_one_not_proven(tmp_path, capsys):
