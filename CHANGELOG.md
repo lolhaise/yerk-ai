@@ -9,6 +9,33 @@ files into pieces changes.
 
 ## 2026-11-28
 
+### ledger-way-back-2026-11-28 (a deploy that changes the ledger's layout keeps a copy of it, and one command puts it back)
+
+- Nothing changes on a deploy that leaves the ledger's layout as it is, which has been every deploy so far: `yerk deploy`
+  reads the layout number the target would migrate the ledger to (from its `yerk_ai/ledger.py`, read as text and never
+  run), finds it equal to the ledger's own and does nothing more. A target whose layout is below the ledger's is refused
+  before anything is touched: "ledger is layout 3, this build 2" (its daemon would refuse the ledger at its start).
+- A deploy that raises the layout, or whose layout cannot be read, first copies the ledger at the restart, after the wait
+  for quiet and before the checkout moves: SQLite's own backup into `<state>/deploy-ledger/before.sqlite` (0600, the
+  folder 0700), checked with SQLite's integrity check and only then renamed over an older copy; `before.json` beside it
+  says when, both layouts, both commits, the branch, the unit and each table's highest row. Every card of that deploy says
+  "ledger layout 3 to 4: copy kept" ("ledger layout unread: copy kept" when the number could not be read). A copy that
+  cannot be made or does not pass the check moves and stops nothing: "not deployed", "no copy of the ledger was made" and
+  why. The copy is removed at the end of the next deploy that ends proven, so the disk holds one at most.
+- When that deploy's proof fails after the new build migrated the ledger, the old build is no longer restarted onto a
+  ledger it cannot open (it would exit with one line and systemd would start it again every five seconds). With nothing
+  written since the copy but the deploy's own rows, the deploy puts the copy back with the old commit and proves it:
+  "rolled back to X", "ledger back to its 18:22:05 copy", "newer ledger set aside in trash". With rows written since, or a
+  count it cannot make, it moves and stops nothing, the new build keeps running, and the card says "rollback to X never
+  ran", "old build cannot open the ledger", "123,456 rows since the 18:22:05 copy", "most in message_links: 123,455" and
+  "`yerk deploy --ledger-back` undoes it". Exit 2.
+- `yerk deploy --ledger-back` is that way back by hand. It says the rows since the copy first and, with any or a count it
+  cannot make, changes nothing without `--force` ("nothing changed without --force"); `--dry-run` says "would put the
+  18:22:05 copy back". It stops the unit, copies the kept copy beside the ledger, moves the newer ledger with its -wal and
+  -shm to `<state>/trash/<day>/deploy-ledger-<time>/` (never deleted), puts the copy in place, moves the checkout back,
+  starts the unit and proves it; a run cut part way is finished by the next one. Refused with "no ledger copy is kept",
+  and when the daemon's tree is on another commit. Exit 1 back and proven, 2 when its proof failed.
+
 ### backup-read-back-2026-11-28 (each night's backup is read back off the disk before an older one is deleted, and a night that failed is said that morning)
 
 - Each night's archive is now read back off the disk before it takes its name: the write is synced, its pages are dropped

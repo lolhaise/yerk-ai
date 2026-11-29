@@ -949,7 +949,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-11-28: backup-read-back-2026-11-28 raised it by 94, each night's archive read back off the disk before an older one goes and a failed night said that morning (the owner's ask), not folded to fit: backup.py 83 (make's sync, cache drop and read-back before the rename; read_back; sound, each database's copy through SQLite's integrity check; Unsound; LINE, READ_BACK and LEDGER_BAD; record and last, <state>/backup.json; main's failed branch; the docstrings), status.py 4 (backup_line's failed run, backup_last in the /status answer and --json), doctor.py 3 (BACKUP_FAILED's finding), words.py 3 (BACKUP_FAILED, BACKUP_FAILED_NONE, BACKUP_FAILED_CARD), cli.py 1 (backup's help). No other size moved. 38,137: main's 38,043 plus 94.
 
-- `lines = 38137`
+2026-11-28: ledger-way-back-2026-11-28 raised it by 280, a deploy that changes the ledger's layout keeps a way back (build 13), not folded to fit: deploy.py 265 (schema, the target's layout read by ast and never run; kept, marks and keep, the sound copy taken before the checkout moves; stamp, since, said and counted, the rows since the copy; beside, set_aside, logged and way_back, the way back in an order no kill leaves without a ledger; ledger_back, `yerk deploy --ledger-back`; Systemd's stop and start; run's comparison, the copy in onto, the risen ledger's branch and the kept copy's removal; the docstrings), words.py 8 (the card's fifteen new lines), cli.py 7 (--ledger-back, --dry-run and --force, and cmd_deploy's). No other size moved. 38,417: main's 38,137 plus 280.
+
+- `lines = 38417`
 
 ## Uncapped
 
