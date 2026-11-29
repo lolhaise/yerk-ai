@@ -958,17 +958,17 @@ def test_the_stall_row_says_how_long_the_loop_was_held_and_one_log_line_says_it(
     its dump, one row that says how long and a line with the length and where the loop was. Each hold starts once the beat's
     probe is out and each figure lies between instants read around it: no fixed wait, no bound on a real duration."""
     dumps = tmp_path / "stalls"
+    dumps.mkdir()                                         # where the beat writes its dump, read by os.listdir alone
     b = beat.Beat(Ledger(tmp_path / "l.sqlite"), dumps)
 
     def said():
         return [r.getMessage() for r in caplog.records if r.getMessage().startswith("stall:")]
 
-    def probe_out():                                      # on the loop's thread, never yielding: the probe cannot be answered
-        end = time.monotonic() + 20
-        while not b.asked:
-            assert time.monotonic() < end, "no probe went out in 20 s"
+    def waited(cond, what):                               # on the loop's thread, never yielding: no probe of the box's own
+        end = time.monotonic() + 20                       # is ever held between the test's holds, and none is answered
+        while not cond():
+            assert time.monotonic() < end, f"no {what} in 20 s"
             time.sleep(0.001)
-        return b.asked                                    # the instant the beat counts the hold from
 
     async def answered(a0):                               # seconds since the probe, read once the loop has answered it
         end = time.monotonic() + 20
@@ -978,39 +978,32 @@ def test_the_stall_row_says_how_long_the_loop_was_held_and_one_log_line_says_it(
             await asyncio.sleep(0.001)
         return time.monotonic() - a0
 
-    async def until(cond, what):                          # what the beat's thread writes after a hold: waited for, 20 s at most
-        end = time.monotonic() + 20
-        while not cond():
-            assert time.monotonic() < end, f"no {what} in 20 s"
-            await asyncio.sleep(0.01)
-
     async def go():
         ticker = asyncio.create_task(b.tick())
         await asyncio.sleep(0)                            # one pass: the tick has sent its probe and started the watch
         for _ in range(5):                                # a hold under the limit: a log line, no dump, no row
-            a0 = probe_out()
-            n, r = len(said()), len(b.ledger.stalls(0))
+            waited(lambda: b.asked, "probe out")          # a hold starts once a probe is out: the instant the beat counts from
+            a0, n, r = b.asked, len(said()), len(b.ledger.stalls(0))
             time.sleep(0.4)
             lo = time.monotonic() - a0
             hi = await answered(a0)
-            await until(lambda: len(said()) > n, "line for the short hold")
+            waited(lambda: len(said()) > n, "line for the short hold")
             if hi < beat.LIMIT:                           # else the box itself held it that long: not the case under test
                 break
         else:
             pytest.fail(f"5 short holds of 0.4 s, each lasted past beat.LIMIT ({beat.LIMIT} s): none was the case under test")
-        a1 = probe_out()                                  # a hold past the limit, until the beat has taken its dump
-        n1, r1, k = len(said()), len(b.ledger.stalls(0)), len(list(dumps.glob("*")))
-        end = time.monotonic() + 20
-        while len(list(dumps.glob("*"))) == k and time.monotonic() < end:
+        waited(lambda: b.asked, "probe out")              # a hold past the limit, until the beat has taken its dump
+        a1, n1, r1, d = b.asked, len(said()), len(b.ledger.stalls(0)), str(dumps)
+        k, end = len(os.listdir(d)), time.monotonic() + 20
+        while len(os.listdir(d)) == k and time.monotonic() < end:    # in go itself, by C calls alone: the dump finds go
             time.sleep(0.005)
         lo1 = time.monotonic() - a1
         hi1 = await answered(a1)
-        await until(lambda: len(said()) > n1 and len(b.ledger.stalls(0)) > r1, "line and row for the long hold")
+        waited(lambda: len(said()) > n1 and len(b.ledger.stalls(0)) > r1, "line and row for the long hold")
         ticker.cancel()
-        return (lo, hi, n, r), (lo1, hi1)
+        return (lo, hi), (lo1, hi1), said()[n:], b.ledger.stalls(0)[r:]
     with caplog.at_level(logging.WARNING, logger="yerk.beat"):
-        (lo, hi, n, r), (lo1, hi1) = asyncio.run(go())
-    lines, rows_ = said()[n:], b.ledger.stalls(0)[r:]
+        (lo, hi), (lo1, hi1), lines, rows_ = asyncio.run(go())
     ms = [int(x.split(" for ")[1].split()[0]) for x in lines]
     assert len(lines) == 2 and len(rows_) == 1, (lines, rows_)                   # from the short hold on: two lines, one row
     assert lo * 1000 - 0.5 <= ms[0] <= hi * 1000 + 0.5 and " in " not in lines[0], (lo, hi, lines)   # under LIMIT: no dump
