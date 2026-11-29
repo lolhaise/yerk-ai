@@ -800,3 +800,62 @@ def test_a_good_run_reads_the_ledger_as_it_did_and_after_600_failures_reads_on_f
                           {"job": "flaky", "limit": 500, "before": oldest}]
     assert ops.edits == [("ops", "n4", f"{W.DONE} job flaky is ok again at {clock(good, 'UTC')}; it failed 600 times since "
                                        f"{clock({'ended': ends[0]}, 'UTC')}, last {clock({'ended': ends[-1]}, 'UTC')}")]
+
+
+
+def test_a_job_failing_for_47_hours_is_said_as_one_day_not_two(tmp_path, box_tz):
+    """The days of a job that keeps failing are whole days gone by, never rounded up: 47 hours is "1 day" and 48 is "2 days"."""
+    from yerk_ai import doctor
+    box_tz("UTC0")
+    priv, state, led = review_tree(tmp_path, SCRIPT.format(n="edge", key="schedule", when="*:00"))
+    led.job_run_add(job="edge", kind="script", room="r", planned=SAT - 47 * HOUR - 5, fired=SAT - 47 * HOUR - 5, ended=SAT - 47 * HOUR, result="exit 3")
+    led.close()
+    sd = Units(tmp_path / "units")
+    tail = "(it ended with an error); its alert in the machine room is that old; `yerk status --full` and the run's folder say why"
+    assert doctor.job_review(priv, state, SAT, units=sd) == [f"{W.NOT_DONE} job edge: failing for 1 day, 1 run since Thu 05:40 {tail}"]
+    assert doctor.job_review(priv, state, SAT + HOUR, units=sd) == [f"{W.NOT_DONE} job edge: failing for 2 days, 1 run since Thu 05:40 {tail}"]
+
+
+
+def test_a_failing_jobs_why_is_its_newest_failed_runs_never_a_stop_or_a_run_still_going_above_it(tmp_path, box_tz):
+    """A person's stop, or a run still going, on top of a failure: the job is failing, and the reason said is the failed
+    run's own (here a time out), not what the row above it would give."""
+    from yerk_ai import doctor
+    box_tz("UTC0")
+    priv, state, led = review_tree(tmp_path, "".join(SCRIPT.format(n=n, key="schedule", when="*:00") for n in ("stopped", "going")))
+    for job, top in (("stopped", "stopped"), ("going", None)):
+        led.job_run_add(job=job, kind="script", room="r", planned=SAT - HOUR - 5, fired=SAT - HOUR - 5, ended=SAT - HOUR, result="timed out")
+        led.job_run_add(job=job, kind="script", room="r", planned=SAT - 605, fired=SAT - 605, ended=None if top is None else SAT - 600, result=top)
+    led.close()
+    tail = "(it timed out); `yerk status --full` and the run's folder say why"
+    assert doctor.job_review(priv, state, SAT, units=Units(tmp_path / "units")) == [
+        f"{W.WORKING} job stopped: its last run failed at 03:40 {tail}", f"{W.WORKING} job going: its last run failed at 03:40 {tail}"]
+
+
+
+def test_a_job_that_did_not_start_and_then_failed_gets_both_findings(tmp_path, box_tz):
+    """A run that did not start and a newer run that failed are two findings of one job: the review says both, the one about
+    the last day's runs and the one about the job failing now."""
+    from yerk_ai import doctor
+    box_tz("UTC0")
+    priv, state, led = review_tree(tmp_path, SCRIPT.format(n="both", key="schedule", when="*:00"))
+    led.job_run_add(job="both", kind="script", room="r", planned=SAT - 2 * HOUR - 5, fired=SAT - 2 * HOUR - 5, ended=SAT - 2 * HOUR,
+                    result="did not start", delivery="alert")
+    led.job_run_add(job="both", kind="script", room="r", planned=SAT - HOUR - 5, fired=SAT - HOUR - 5, ended=SAT - HOUR, result="exit 3")
+    led.close()
+    assert doctor.job_review(priv, state, SAT, units=Units(tmp_path / "units")) == [
+        f"{W.WORKING} job both: 1 of its runs in the last day did not start, were cut or are not delivered, the last at 02:39; "
+        "`yerk status --full` and the runs' folders say why",
+        f"{W.WORKING} job both: its last run failed at 03:40 (it ended with an error); `yerk status --full` and the run's folder say why"]
+
+
+
+def test_failure_is_an_error_exit_a_time_out_or_an_agents_bad_end_and_never_a_stop_or_a_run_that_did_not_start():
+    """The one rule every count stands on, said by itself: a person's stop is neither a failure nor a good run, a run that
+    did not start is not a failed run, and a note never fails."""
+    f = lambda kind, result: jobs.failure({"kind": kind, "result": result})  # noqa: E731
+    assert [f("script", r) for r in ("exit 1", "exit 137", "timed out")] == [True, True, True]
+    assert [f("script", r) for r in ("stopped", "did not start", "nothing", "output", None)] == [False] * 5
+    assert [f("agent", r) for r in ("died", "timed out", "lost")] == [True, True, True]
+    assert [f("agent", r) for r in ("stopped", "did not start", "done", "no_reply", None)] == [False] * 5
+    assert not f("note", "note") and not f("note", "exit 1")
