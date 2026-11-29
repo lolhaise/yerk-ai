@@ -20,7 +20,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from yerk_ai import beat, deploy, gates, jobs, memory, morning, status, words, workers
+from yerk_ai import beat, deploy, gates, jobs, ledger, memory, morning, status, words, workers
 from yerk_ai.accounts import Cooldowns, load_accounts
 from yerk_ai.config import EXAMPLE_PRIVATE, REPO, budgets, private_dir
 from yerk_ai.daemon import Yerkd
@@ -29,6 +29,7 @@ from yerk_ai.texting import intake
 
 NOW = 1792303200.0
 NAP = 0.01
+LAYOUT = "MIGRATIONS = [" + ", ".join(f"({n}, {what!r}, None)" for n, what, _ in ledger.MIGRATIONS) + "]\n"   # the code's own
 
 
 def nap(_s):
@@ -53,11 +54,12 @@ def noon(monkeypatch):
 
 
 def repo(tmp_path, files=None):
-    """Three commits in a row, each with `files` (name: text) too, as the deploy's checks find only what a commit holds; a
-    bare origin whose main is the second; the tree on main at the first, one behind origin/main, as the merge lane leaves
-    the daemon's checkout."""
+    """Three commits in a row, each with `files` (name: text) too, as the deploy's checks find only what a commit holds, and a
+    yerk_ai/ledger.py whose MIGRATIONS end at the code's own layout (a deploy that changes no layout); a bare origin whose
+    main is the second; the tree on main at the first, one behind origin/main, as the merge lane leaves the daemon's checkout."""
     t = tmp_path / "tree"
     t.mkdir()
+    files = {"yerk_ai/ledger.py": LAYOUT, **(files or {})}
 
     def g(*a):
         return subprocess.run(["git", "-C", str(t), "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", *a],
@@ -1059,7 +1061,6 @@ def test_a_job_failure_alerts_the_machine_room_before_the_ops_room(tmp_path):
     assert said == ["machine", "ops"]
 
 
-
 def test_a_deploy_restarts_yerk_index_after_yerkd_and_the_running_line_wants_both_on_the_commit(tmp_path, capsys):
     """yerk-index ran an older mentions.py than yerkd for about four hours on 2026-10-20: a deploy never restarted it. Its
     unit now comes from its pid (index.json), it restarts right after yerkd, and the running line holds only once it runs
@@ -1720,3 +1721,64 @@ def test_a_target_that_tracks_a_link_out_of_its_own_folder_cannot_be_copied_and_
                                                     f"{words.PLAIN} AbsoluteLinkError in copied"]
     assert f.checks == [] and f.restarts == [] and where(tree) == ("main", ids[0]) and rows(state)[-1][3] == "no copy"
     assert not (state / "deploy-check" / str(os.getpid())).exists()
+
+
+# A deploy that changes the ledger's layout (build 13): the target's number read, never run; a sound copy kept before the
+# checkout moves; no old build restarted onto a ledger it cannot open; `yerk deploy --ledger-back`, the way back.
+
+def layout(*ns):
+    """A yerk_ai/ledger.py whose MIGRATIONS lead with `ns`."""
+    return "MIGRATIONS = [" + ", ".join(f"({n}, 'step {n}', None)" for n in ns) + "]\n"
+
+
+def at_layout(tree, base, text):
+    """A commit on `base` whose yerk_ai/ledger.py is `text` (None: the file gone), the tree put back on `base`."""
+    p = tree / "yerk_ai" / "ledger.py"
+    p.unlink() if text is None else p.write_text(text)
+    git(tree, "add", "-A", "yerk_ai")
+    git(tree, "-c", "user.email=nobody", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-qm", "layout")
+    sha = git(tree, "rev-parse", "HEAD").stdout.strip()
+    git(tree, "reset", "-q", "--hard", base)
+    return sha
+
+
+def test_schema_reads_the_targets_migrations_by_ast_and_never_runs_the_file(tmp_path):
+    tree, ids = repo(tmp_path)
+    real = at_layout(tree, ids[0], (REPO / "yerk_ai" / "ledger.py").read_text())
+    assert deploy.schema(tree, real) == 3 == ledger.MIGRATIONS[-1][0] and deploy.schema(tree, ids[0]) == 3
+    marker = tmp_path / "ran"
+    cases = {"MIGRATIONS: list = [(1, 'a', f), (7, 'b', g), (3, 'c', h)]\n": 7,      # the highest, not the first nor the last
+             "X = [(9, 'a', f)]\n": None,                                            # no MIGRATIONS
+             "MIGRATIONS = list([(1, 'a', f)])\n": None, "MIGRATIONS = build()\n": None,   # built by a call
+             "MIGRATIONS = [(ONE, 'a', f), (3, 'b', g)]\n": None, "MIGRATIONS = [('4', 'a', f)]\n": None,
+             "MIGRATIONS = [(True, 'a', f)]\n": None, "MIGRATIONS = [(4.0, 'a', f)]\n": None,
+             "MIGRATIONS = [(1, 'a', f), 2]\n": None, "MIGRATIONS = []\n": None,
+             "MIGRATIONS = [(1, 'a', f)]\nMIGRATIONS += [(9, 'b', g)]\n": None,        # changed after it is set
+             "MIGRATIONS = [(1, 'a', f)]\nMIGRATIONS.append((9, 'b', g))\n": None, "def (:\n": None,
+             f"import pathlib\npathlib.Path({str(marker)!r}).write_text('ran')\nraise SystemExit(3)\n"
+             "MIGRATIONS = [(1, 'a', f), (5, 'b', g)]\n": 5}                          # an import would write the marker
+    assert {text: deploy.schema(tree, at_layout(tree, ids[0], text)) for text in cases} == cases and not marker.exists()
+    assert deploy.schema(tree, at_layout(tree, ids[0], None)) is None and deploy.schema(tree, "0" * 40) is None
+
+
+def test_a_target_at_the_ledgers_layout_keeps_no_copy_and_its_card_is_todays(tmp_path, capsys):
+    tree, ids = repo(tmp_path)
+    priv, state = layer(tmp_path, tree)
+    target = at_layout(tree, ids[0], (REPO / "yerk_ai" / "ledger.py").read_text())   # the real file: 3, as the ledger
+    f = Fake(tree)
+    assert deploy.run(priv, state, target, tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"{words.DONE} deployed {target[:7]}", f"{words.PLAIN} fast tests skipped", f"{words.DONE} yerkd up",
+        f"{words.DONE} channel connected", f"{words.DONE} status answers", f"{words.DONE} running {target[:7]}",
+        f"{words.DONE} rooms served: 1 of 1", f"{words.PLAIN} no turn cut"]
+    assert not (state / "deploy-ledger").exists() and rows(state) == [("deploy", ids[0], target, "proven", 0)]
+
+
+def test_a_target_below_the_ledgers_layout_is_refused_before_anything_moves(tmp_path, capsys):
+    tree, ids = repo(tmp_path)
+    priv, state = layer(tmp_path, tree)
+    target, f = at_layout(tree, ids[0], layout(1, 2)), Fake(tree)
+    assert deploy.run(priv, state, target, tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 1
+    assert capsys.readouterr().out.splitlines() == [f"{words.NOT_DONE} not deployed", f"{words.PLAIN} ledger is layout 3, this build 2"]
+    assert f.restarts == [] and where(tree) == ("main", ids[0]) and not (state / "deploy-ledger").exists()
+    assert rows(state) == [("deploy", ids[0], target, "refused", 0)]

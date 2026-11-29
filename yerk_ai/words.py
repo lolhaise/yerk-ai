@@ -1290,6 +1290,7 @@ EXAMPLE_LAYER = "on the example layer: pass --private"   # stderr, once, when a 
 FAULT, NOTHING_STOPPED, BROKE_OFF = "{what} in {at}", "nothing was stopped", "{commit} broke off, not proven"
 NO_COPY = "no copy of {commit} to test"   # deploy.copied: the checks run on a copy of the target, never in the checkout
 TREE_MOVED = "the daemon's tree moved in the wait"   # deploy.run's onto: the checkout moves at the restart, as it was found
+LEDGER_OLDER = "ledger is layout {v}, this build {n}"   # deploy.run: the target's layout below the ledger's (deploy.schema)
 UNPROVEN, UNPROVEN_AT = "{kind} {commit}: {outcome}", ", {at}"   # the morning diff: a deploys row not proven,
 UNPROVEN_CUT = ", {n} cut"                                         # or one that cut a person's turn
 

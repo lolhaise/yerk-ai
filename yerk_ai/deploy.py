@@ -22,6 +22,7 @@ $YERK_PRIVATE the private and state folders are the daemon's own, from its unit'
 so), else it refuses: the fast tests never read the example layer. Its design: DESIGN 11, L153, L203, L226."""
 from __future__ import annotations
 
+import ast
 import contextlib
 import functools
 import io
@@ -89,6 +90,25 @@ def moved_back(tree: Path, on: str, failed: str) -> list[str]:
         if ahead(tree, failed, up):
             out.append(words.line(f"{words.PLAIN} {words.PULL_BRINGS.format(commit=failed[:7])}"))
     return out
+
+
+def schema(tree: Path, target: str) -> int | None:
+    """The ledger layout `target` would migrate to: the highest number in its yerk_ai/ledger.py's MIGRATIONS (`git show`
+    in the daemon's tree, read by ast, never imported or run), a literal list of tuples each led by an integer. None when
+    the file, the name or that shape is not there, or the list is changed after it is set (augmented, or a method of it)."""
+    try:
+        mod = ast.parse(git(tree, "show", f"{target}:yerk_ai/ledger.py"))
+    except (subprocess.CalledProcessError, SyntaxError, ValueError):
+        return None
+    named = [s.value for s in mod.body if isinstance(s, (ast.Assign, ast.AnnAssign)) and any(
+        isinstance(t, ast.Name) and t.id == "MIGRATIONS" for t in (s.targets if isinstance(s, ast.Assign) else [s.target]))]
+    if any(isinstance(n, ast.AugAssign) and getattr(n.target, "id", "") == "MIGRATIONS" or isinstance(n, ast.Attribute)
+           and getattr(n.value, "id", "") == "MIGRATIONS" for n in ast.walk(mod)) or not named or not isinstance(named[-1], ast.List):
+        return None
+    lead = [e.elts[0].value if isinstance(e, ast.Tuple) and e.elts and isinstance(e.elts[0], ast.Constant) else None
+            for e in named[-1].elts]
+    nums = [n for n in lead if isinstance(n, int) and not isinstance(n, bool)]
+    return max(nums) if nums and len(nums) == len(lead) else None
 
 
 def unit_text(template: str, argv: list[str], cwd: str, env: list[str]) -> str:
@@ -641,6 +661,9 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
         return no("refused", W.line(f"{W.PLAIN} {W.NO_FF.format(ref=target[:7], commit=before[:7])}"), after=target)
     if on and not ahead(tree, found, target):
         return no("refused", W.named(f"{W.PLAIN} {W.NOT_AHEAD}", on, ref=target[:7]), after=target)
+    to, v = schema(tree, target), ledger.version()  # the layout the target migrates the ledger to, and the ledger's own
+    if to is not None and to < v:                     # the new daemon would refuse the ledger at its start
+        return no("refused", W.line(f"{W.PLAIN} {W.LEDGER_OLDER.format(v=v, n=to)}"), after=target)
     outcome, tested = "", [W.line(f"{W.PLAIN} {W.TESTS_SKIPPED}")]
     if tests:                                         # on a copy of the target, never in the daemon's checkout
         try:
