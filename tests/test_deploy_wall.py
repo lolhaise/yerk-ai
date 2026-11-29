@@ -341,6 +341,9 @@ def test_what_a_check_may_read_is_read_from_its_own_unit_with_links_followed(tmp
     assert seen("tests/test_x.py", "tests/test_x.py::test_y", "-k", "in/x.py", str(state / "x"), "/usr/lib/x.py") is None
     assert seen("out/test_x.py") == tree / "out" / "test_x.py" and seen(str(out / "t.py")) == out / "t.py"
     assert seen("/tmp/t.py") == Path("/tmp/t.py") and seen("/var/tmp/t.py") == Path("/var/tmp/t.py")   # the unit's own, by name
+    with monkeypatch.context() as m:                               # hidden by PrivateTmp alone: a unit without it has them as
+        m.setattr(workers, "WALLS", tuple(w for w in workers.WALLS if w != "PrivateTmp=yes"))   # the system does
+        assert seen("/tmp/t.py") is None and seen("/var/tmp/t.py") is None
     assert seen(str(private / "secrets" / "t.py")) and seen(str(state / "secrets" / "t.py"))   # as the unit has them: not there
     assert seen("tests", cwd=state / "addons" / "gone") == state / "addons" / "gone" and seen(cwd=state / "addons") is None
     props = workers.check_props

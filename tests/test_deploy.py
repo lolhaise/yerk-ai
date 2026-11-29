@@ -994,22 +994,38 @@ def test_the_stall_row_says_how_long_the_loop_was_held_and_one_log_line_says_it(
             pytest.fail(f"5 short holds of 0.4 s, each lasted past beat.LIMIT ({beat.LIMIT} s): none was the case under test")
         waited(lambda: b.asked, "probe out")              # a hold past the limit: until the dump, 50 ms past LIMIT at least
         a1, n1, r1, d = b.asked, len(said()), len(b.ledger.stalls(0)), str(dumps)
-        k, end = len(os.listdir(d)), time.monotonic() + 20
-        while (len(os.listdir(d)) == k or time.monotonic() - a1 < beat.LIMIT + 0.05) and time.monotonic() < end:   # C calls in go
+        k, end, seen = len(os.listdir(d)), time.monotonic() + 20, (0.0, 0.0)
+        while (not seen[0] or time.monotonic() - a1 < beat.LIMIT + 0.05) and time.monotonic() < end:   # C calls in go
+            if not seen[0] and len(os.listdir(d)) > k:    # the dump, first seen: how far into the hold, and the time of day
+                seen = (time.monotonic() - a1, time.time())
             time.sleep(0.005)
         lo1 = time.monotonic() - a1
         hi1 = await answered(a1)
         waited(lambda: len(said()) > n1 and len(b.ledger.stalls(0)) > r1, "line and row for the long hold")
+        waited(lambda: b.asked, "probe out")              # out only once the pass that said the hold has written all it writes
+        lines, rows_ = said()[n:], b.ledger.stalls(0)[r:]
+        for _ in range(5):                                # said once: a probe answered at once after it leaves no line and no row
+            a2, n2, r2 = b.asked, len(said()), len(b.ledger.stalls(0))
+            quick = await answered(a2)
+            waited(lambda: b.asked not in (0.0, a2), "probe out")   # the next one: the pass over that answer has ended
+            if quick < beat.STALL:                        # else the box itself held it past STALL: a line of its own, not the case
+                break
+        else:
+            pytest.fail(f"5 probes answered at once, each took past beat.STALL ({beat.STALL} s): none was the case under test")
+        again = (len(said()) - n2, len(b.ledger.stalls(0)) - r2)
         ticker.cancel()
-        return (lo, hi), (lo1, hi1), said()[n:], b.ledger.stalls(0)[r:]
+        return (lo, hi), (lo1, hi1), lines, rows_, seen, again
     with caplog.at_level(logging.WARNING, logger="yerk.beat"):
-        (lo, hi), (lo1, hi1), lines, rows_ = asyncio.run(go())
+        (lo, hi), (lo1, hi1), lines, rows_, seen, again = asyncio.run(go())
     ms = [int(x.split(" for ")[1].split()[0]) for x in lines]
     assert len(lines) == 2 and len(rows_) == 1, (lines, rows_)                   # from the short hold on: two lines, one row
     assert lo * 1000 - 0.5 <= ms[0] <= hi * 1000 + 0.5 and lines[0] == f"stall: the event loop was blocked for {ms[0]} ms", (lo, hi, lines)
     assert lo1 * 1000 - 0.5 <= ms[1] <= hi1 * 1000 + 0.5, (lo1, hi1, lines)           # and the whole line, where the loop was:
     assert re.fullmatch(r"stall: the event loop was blocked for \d+ ms, in test_deploy\.py:\d+ in go", lines[1]), lines
     assert beat.LIMIT < rows_[0]["seconds"] and lo1 - 0.005 <= rows_[0]["seconds"] <= hi1 + 0.005, (lo1, hi1, rows_)
+    assert seen[0] > beat.LIMIT, seen                                            # the dump: never there before the limit
+    assert rows_[0]["began"] <= seen[1] - beat.LIMIT + 0.001, (seen, rows_)      # began: the probe's instant, not the dump's
+    assert again == (0, 0), again                                                # and what was held is said once
 
 
 def test_the_card_cuts_the_name_and_never_the_fact():
