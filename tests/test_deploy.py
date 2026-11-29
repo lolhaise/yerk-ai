@@ -1043,12 +1043,13 @@ SAT_MORNING, HOUR = float(calendar.timegm((2026, 11, 28, 6, 30, 0))), 3600.0    
 
 
 @pytest.fixture
-def utc(monkeypatch):
+def utc():
     """The box's zone pinned to UTC for a test: a time the diff says is one text on every box."""
-    monkeypatch.setenv("TZ", "UTC0")
+    was = os.environ.get("TZ")
+    os.environ["TZ"] = "UTC0"
     time.tzset()
     yield
-    monkeypatch.undo()
+    os.environ.pop("TZ") if was is None else os.environ.update(TZ=was)
     time.tzset()
 
 

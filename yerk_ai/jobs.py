@@ -1356,9 +1356,10 @@ class Jobs:
 
     def streak(self, name: str, run_id: int, result: str) -> list[dict[str, Any]]:
         """The job's failed runs just before run `run_id` with `result`, alerted by one post, newest first (J2): its ended
-        runs read back, a stopped one skipped, until one differs. Rows are the only state, so it holds across a restart."""
+        runs read back a page at a time as far as it goes, a stopped one skipped, until one differs. Rows are the only state,
+        so it holds across a restart."""
         out: list[dict[str, Any]] = []
-        for r in self.ledger.job_runs(job=name, limit=500):
+        for r in paged(self.ledger.job_runs, job=name):
             if int(r["id"]) >= run_id or not r["ended"] or r["result"] == "stopped":
                 continue
             if not (r["result"] == result and r["delivery"] == "alert" and r["message_ids"] and failure(r)) or \
@@ -1379,10 +1380,12 @@ class Jobs:
             return False
         return True
 
-    def hhmm(self, t: float, job: Job, room: str = "") -> str:      # a time in the machine room's clock
+    def hhmm(self, t: float, job: Job, room: str = "") -> str:      # a time in the machine room's clock, its date on another day
+        tz = None                                                   # than the one it is said on there: "Nov 27 23:50"
         with suppress(JobError):
-            return datetime.fromtimestamp(t, zone(default_tz(self.room_confs, self.alert_room(job, room), self.daemon_conf) or "UTC")).strftime("%H:%M")
-        return datetime.fromtimestamp(t).strftime("%H:%M")
+            tz = zone(default_tz(self.room_confs, self.alert_room(job, room), self.daemon_conf) or "UTC")
+        at = datetime.fromtimestamp(t, tz)
+        return f"{at:%H:%M}" if at.date() == datetime.fromtimestamp(time.time(), tz).date() else f"{at:%b} {at.day} {at:%H:%M}"
 
     async def failed(self, job: Job | None, line: str, run_id: int, room: str, result: str) -> list[str]:
         """A recurring job's failed run (J2): when its previous ended run (a stop skipped) failed with the same result and its

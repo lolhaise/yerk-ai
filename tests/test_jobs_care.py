@@ -6,6 +6,7 @@ import calendar
 import hashlib
 import io
 import json
+import os
 import time
 from contextlib import redirect_stdout
 
@@ -277,9 +278,12 @@ def ended_at(j, name, code, ago, timed_out=False):
 
 
 def clock(row, tz="Asia/Tokyo"):
+    """A run's end as its alert says it in `tz`, with its date when that is not today there: these tests' runs end up to half
+    an hour back, so for half an hour a day they begin on the day before (D4)."""
     from datetime import datetime
     from zoneinfo import ZoneInfo
-    return datetime.fromtimestamp(row["ended"], ZoneInfo(tz)).strftime("%H:%M")
+    at = datetime.fromtimestamp(row["ended"], ZoneInfo(tz))
+    return f"{at:%H:%M}" if at.date() == datetime.now(ZoneInfo(tz)).date() else f"{at:%b} {at.day} {at:%H:%M}"
 
 
 FLAKY = SCRIPT.format(n="flaky", key="schedule", when="*:0/10") + SCRIPT.format(n="other", key="schedule", when="*:0/10")
@@ -666,13 +670,14 @@ HOUR, DAY = 3600.0, 86400.0
 
 
 @pytest.fixture
-def box_tz(monkeypatch):
+def box_tz():
     """The box's own zone pinned (TZ) for a test, so a time said in it is one text on every box: box_tz("UTC0")."""
+    was = os.environ.get("TZ")
     def pin(zone):
-        monkeypatch.setenv("TZ", zone)
+        os.environ["TZ"] = zone
         time.tzset()
     yield pin
-    monkeypatch.undo()
+    os.environ.pop("TZ") if was is None else os.environ.update(TZ=was)
     time.tzset()
 
 
@@ -739,3 +744,59 @@ def test_a_failing_jobs_finding_is_orange_to_the_second_before_a_day_and_red_fro
     assert doctor.job_review(priv, state, SAT + 1, units=sd) == [
         f"{W.NOT_DONE} job edge: failing for 1 day, 2 runs since Fri 04:40 (it ended with an error); its alert in the machine "
         "room is that old; `yerk status --full` and the runs' folders say why"]
+
+
+# the alert's own line keeps its day (D4): the machine room's clock, never the box's
+TOKYO_MIDNIGHT = float(calendar.timegm((2026, 11, 27, 15, 15, 0)))    # Sat Nov 28, 00:15 in Tokyo; Fri 10:15 on a New York box
+
+
+@pytest.fixture
+def past_midnight(monkeypatch, box_tz):
+    """The wall clock at 00:15 in the machine room's Tokyo, running at its real pace, on a box whose own zone is New York."""
+    box_tz("America/New_York")
+    off = TOKYO_MIDNIGHT - time.time()
+    monkeypatch.setattr(time, "time", lambda real=time.time: real() + off)
+
+
+def test_equal_failures_across_the_machine_rooms_midnight_say_the_first_ones_day_and_ok_again_too(setup, tmp_path, past_midnight):
+    ops = Edits()
+    j, *_ = care(setup, tmp_path, FLAKY, ops=ops, tz="Asia/Tokyo")
+    for ago in (1500, 900, 300):                                         # 23:50 on Nov 27 there, 00:00 and 00:10 on the 28th
+        ended_at(j, "flaky", 3, ago)
+    assert [t for _, _, t in ops.edits] == [f"{FAILED}\n2 times since Nov 27 23:50, last 00:00",
+                                           f"{FAILED}\n3 times since Nov 27 23:50, last 00:10"]
+    ended_at(j, "flaky", 0, 120)
+    assert ops.edits[-1] == ("ops", "n1", f"{W.DONE} job flaky is ok again at 00:13; it failed 3 times since Nov 27 23:50, last 00:10")
+
+
+def test_ok_again_after_one_failure_the_day_before_says_its_day(setup, tmp_path, past_midnight):
+    ops = Edits()
+    j, *_ = care(setup, tmp_path, FLAKY, ops=ops, tz="Asia/Tokyo")
+    ended_at(j, "flaky", 3, 16 * 3600 + 900)                             # Nov 27, 08:00 there
+    ended_at(j, "flaky", 0, 60)
+    assert ops.edits == [("ops", "n1", f"{W.DONE} job flaky is ok again at 00:14; it failed at Nov 27 08:00")]
+
+
+def test_the_501st_equal_failure_counts_from_the_first_past_a_page(setup, tmp_path, past_midnight):
+    ops = Edits()
+    j, *_ = care(setup, tmp_path, FLAKY, ops=ops, tz="Asia/Tokyo")
+    plant(j.ledger, "flaky", ["exit 3"] * 500, start=TOKYO_MIDNIGHT - 31000, step=60, delivery="alert", message_ids="n9")
+    ended_at(j, "flaky", 3, 60)                                          # the first ended at 15:38 on Nov 27 there, the next 15:39
+    assert ops.edits == [("ops", "n9", f"{FAILED}\n501 times since Nov 27 15:38, last 00:14")] and ops.notified == []
+
+
+def test_a_good_run_reads_the_ledger_as_it_did_and_after_600_failures_reads_on_for_the_whole_count(setup, tmp_path):
+    ops = Edits()
+    j, *_ = care(setup, tmp_path, FLAKY, ops=ops)
+    ended_at(j, "flaky", 0, 1800)
+    j.ledger.job_runs = read = Spy(j.ledger.job_runs)
+    ended_at(j, "flaky", 0, 1200)                                        # no failure before it: the calls it made before
+    assert read.calls == [{"job": "flaky", "limit": 500}, {"job": "flaky", "limit": 500}] and ops.edits == []
+    ends = plant(j.ledger, "flaky", ["exit 3"] * 600, start=time.time() - 1000, step=1, delivery="alert", message_ids="n4")
+    read.calls.clear()
+    good = ended_at(j, "flaky", 0, 60)
+    oldest = j.ledger.job_runs.read(job="flaky", limit=500)[-1]["id"]
+    assert read.calls == [{"job": "flaky", "limit": 500}, {"job": "flaky", "limit": 500},
+                          {"job": "flaky", "limit": 500, "before": oldest}]
+    assert ops.edits == [("ops", "n4", f"{W.DONE} job flaky is ok again at {clock(good, 'UTC')}; it failed 600 times since "
+                                       f"{clock({'ended': ends[0]}, 'UTC')}, last {clock({'ended': ends[-1]}, 'UTC')}")]
