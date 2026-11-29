@@ -180,6 +180,8 @@ def build(private: Path, state: Path, accounts: list[Account], cooldowns: Cooldo
             said += W.UNPROVEN_CUT.format(n=d["cut"]) if d["cut"] else ""
             at = W.UNPROVEN_AT.format(at=W.clock(float(d["at"]), now))
             add(f"deploy {d['id']}", W.NOT_DONE, said + at if W.width(f"{W.NOT_DONE} {said}{at}") <= W.PHONE else said)
+    for name, (_, began, _) in jobs.failing_jobs(jobs.load(private / jobs.FILE, now=0)[0], ledger.job_runs).items():   # a failing job, its streak's
+        rows.append((f"job {name} failing {int(began)}", W.named(f"{W.NOT_DONE} {W.JOB_FAILING}", name, at=W.clock(began, now))))  # own key: new once
     if (swept := retention.line(state, now)):            # the night's sweep: what it moved by kind, or that it failed
         rows.append(swept)
     rows.append(doctor.line(state, now))                 # the daily check: ok, or its count and first finding
