@@ -62,14 +62,14 @@ def test_an_owner_rooms_read_and_grep_reach_the_fetched_docs_and_the_doctors_fin
 
 def test_a_sealed_room_reads_the_fetched_pages_and_never_a_shape_report_or_a_finding(tmp_path, monkeypatch):
     """A sealed room is kept blind to the other rooms' rules and lines: a shape report quotes a room's rule files and a
-    finding names other rooms' files, so its rule opens the fetched pages alone, which are of class shared."""
+    finding names other rooms' files, so its rules open the fetched pages and Yerk's own docs alone, which are of class shared."""
     home, private, state = layout(tmp_path, monkeypatch)
     block = (private / "rooms.toml").read_text().split("[rooms.example-room]\n", 1)[1].split("\n[rooms.", 1)[0]
     with (private / "rooms.toml").open("a") as f:
         f.write(f"\n[rooms.{SEALED}]\n{block.replace('CHANNEL_ID', 'SEALED_ID')}sealed = true\n")
     y = Yerkd(private, state)
     files = kept(state)
-    assert y.docs_reads(SEALED) == [f"Read(/{docs.root(state).resolve()}/claude/**)"]
+    assert y.docs_reads(SEALED) == [f"Read(/{docs.root(state).resolve()}/claude/**)", f"Read(/{docs.root(state).resolve()}/yerk/**)"]
     allow = y.spec_for(SEALED).settings["permissions"]["allow"]
     assert reaches(files["page"].resolve(), allow)
     assert not any(reaches(files[k].resolve(), allow) for k in ("report", "lessons", "stamp", "findings"))
@@ -101,7 +101,7 @@ def test_every_room_is_told_where_the_docs_and_the_findings_are_in_the_mechanics
     line = next(x for x in context.MECHANICS.read_text().splitlines() if "`doctor.json`" in x)
     assert all(w in line for w in ("`docs/claude/`", "`docs/shape/`", "last findings", "Yerk's state folder",
                                    "your work folder's path before `rooms/`", "`read_memory` reads the docs",
-                                   "an owner room's Read and Grep all three", "a sealed room's: the Claude docs", "since"))
+                                   "an owner room's Read and Grep all four", "a sealed room's: the Claude docs and Yerk's", "since"))
     assert shape.offenses(line) == [] and line in context.mechanics().splitlines()
     assert context.chars(context.MECHANICS.read_text().strip().replace(context.CODE, "x" * 130)) <= budgets()["session_start"]["appended"]["mechanics"]
     home, private, state = layout(tmp_path, monkeypatch)

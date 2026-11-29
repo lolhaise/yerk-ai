@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 139313`
+- `total = 139413`
 
 ## [session_start.claude_code]
 
@@ -164,6 +164,8 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-11-29, need-2026-11-29-140 (a room asked to buy something for the owner reached the checkout's total and stopped): the hands plug-in's browser entry gains `pay` (a purchase on the owner's word for its total, with a card they saved with /card) and its words on a payment page: one name in its action list, a clause on pay, one sentence changed, `pay:` in `label`'s description and four parameters (`card`, `total`, `site`, `spots`). The entry as a room sends it 6,307 to 7,256, so the line 11,690 to 12,639 (949 more: the plug-in's own count of its entries rose by 901, 11,605 to 12,506 bytes, and a room's JSON carries a space after each comma and colon the change adds). Measured the hands-line way: the entry built from the plug-in's own list (its name, description, input schema and Claude Code's own key) gives 6,307 at the commit before, as the tab-hold line says, and 7,256 at the plug-in's need-2026-11-29-140. No part could pay, the total rose by the 949 (to 139,313 on main's 138,364).
 
+2026-11-29, need-2026-11-29-141: the mechanics line rose by the 100 for Yerk's own docs in `docs/yerk/` (its line below); no part could pay, so the total rose by the 100 (to 139,413 on main's 139,313).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
 - `yerk_tools = 32083`
@@ -228,7 +230,9 @@ Yerk AI's own parts, joined into the one file passed by --append-system-prompt-f
 
 2026-11-21, need-2026-11-21-134: the code line's clause (the `worker` report names each worktree with its branch, head and commits, read with git; that afternoon a room relaying a plug-in worker's result, its branch, head and commits named, had its Read of the worktree's HEAD in the plug-in's own .git refused, a linked worktree's .git being only a pointer there, and checked the worktree's files instead) took the mechanics file to 8,774, 8,898 with a checkout's path of 130 characters; inside the 8,900, so the line and the total stay.
 
-- `mechanics = 8900`
+2026-11-29, need-2026-11-29-141: the docs line's Yerk (`docs/yerk/`, Yerk's own docs as the checkout that runs has them, which yerkd copies into the docs root at its start, so `read_memory` reads them in every room and an owner room's Read and Grep all four; a room whose privacy is not owner, asked how Yerk is built and what each tool is for, found no Yerk docs in its own folders and kept out of the checkout its rules open to owner rooms only) took the mechanics file to 8,870, 8,994 with a checkout's path of 130 characters; so 9,000. No part was measured again to pay for it, so the total rose by the 100, to 139,413 on main's 139,313.
+
+- `mechanics = 9000`
 - `persona = 11800`
 - `rulebook = 14000`
 - `room_voice = 5500`
@@ -959,7 +963,11 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-11-29: need-2026-11-29-140's last fix round raised it by 55, the held purchase in the owner's words and a card number's own kind: paycards.py 47 (preview, a held pay in plain words with its total first, only for a call of the keys pay takes with plain one-line parts; said, the card's brand and last four off its file by name; plain and is_number; the docstrings), words.py 4 (the hold's three lines, the unsaved card's words and the doctor's card finding), doctor.py 3 (CARD, kind's test for it and its finding row), daemon.py 1 (the preview beside a text's, an email's and a delete's). No other size moved. 38,695: main's 38,496 plus 199.
 
-- `lines = 38695`
+2026-11-29: need-2026-11-29-141 raised it by 49, Yerk's own docs read from a room of any privacy: docs.py 47 (OWN and YERK, the pages and their folder; own, the checkout's public docs copied byte for byte into the docs root beside a sidecar of class shared, a page whose bytes moved written again, one gone removed with its sidecar and an emptied folder, a link, a dot folder or a tree with no pyproject.toml copying nothing; start, its log line at yerkd's start; the docstrings), daemon.py 2 (main's call and a sealed room's rule on the copy). No other size moved. 38,744: main's 38,695 plus 49.
+
+2026-11-29: need-2026-11-29-141's fix raised it by 14, the copy kept to the pages git keeps and out of the private and state folders: docs.py 14 (tracked, the files git keeps in the checkout, read with git ls-files; own copying no page git does not keep and none inside the state or the private folder, which a clone run on its example layer holds, and a tree git does not keep no checkout; start handing own the private folder and saying a copy stopped by no git or a sidecar that is no text; the docstrings). No other size moved. 38,758: 38,744 plus 14.
+
+- `lines = 38758`
 
 ## Uncapped
 

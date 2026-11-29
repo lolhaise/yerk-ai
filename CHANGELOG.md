@@ -9,6 +9,27 @@ files into pieces changes.
 
 ## 2026-11-29
 
+### need-2026-11-29-141 (every room reads Yerk's own docs, a room for other people too, so a question on how Yerk works is answered from its pages)
+
+- A room asked about Yerk itself (what it is, how a part works or was built, what each tool is for) answers from Yerk's
+  own docs in a room of any privacy. At its start, which a deploy's restart is, yerkd copies the public docs of the
+  checkout that runs (README.md, SECURITY.md, CONTRIBUTING.md, STYLE.md, CHANGELOG.md, every page of `docs/` and each
+  folder's README) byte for byte into `docs/yerk/` in the state folder's docs root, each marked shared, so every room's
+  own recall finds them, below your own notes, and `read_memory` reads them, cited as `docs/yerk/<path>:line` on the
+  checkout's own line. A page the checkout no longer has leaves the copy. Only a page git keeps is copied, and never one
+  inside the private or the state folder when the checkout holds either (a clone run on its example layer), so a scratch
+  file or a private note never reaches a room through the copy; nothing else of the checkout is copied.
+- What a room is handed with each message still never holds the docs, and a room for other people still keeps its Read
+  and Grep to its own folders and never reaches the code. An owner room's Read, Grep and Glob reach the copy, and a
+  sealed room's reach it beside the Claude docs.
+- The mechanics' docs line names `docs/yerk/` beside the Claude docs and the doctor's files, and `yerk explain
+  yerk-docs` says the rest.
+
+**Upgrading:** restart the daemon to make the first copy, about a megabyte of pages, which an install with a meaning
+search key embeds once. budgets.toml's `[session_start.appended] mechanics` rises from 8,900 to 9,000 and
+`[session_start] total` from 139,313 to 139,413 for the docs line's `docs/yerk/`, with the dated reason, and `[code]
+lines` to 38,758; an install that keeps its own budgets.toml raises them the same.
+
 ### false-reds-2026-11-29 (tests that could go red with nothing wrong in the code now stand on what the code does, never on a sleep, a poll's length or where the temp folder is)
 
 - Tests only: nothing Yerk AI does changes. Seven tests that could go red on a head with nothing wrong in it now stand on
