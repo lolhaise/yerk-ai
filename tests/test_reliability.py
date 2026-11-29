@@ -294,3 +294,28 @@ def test_status_names_the_version_and_the_commit_as_text_and_as_one_json_documen
     doc = json.loads(capsys.readouterr().out)
     assert doc["version"] == __version__ and doc["running"] is False
     assert set(doc) >= {"rooms", "accounts", "last_turn", "failed_turns", "dead_messages", "index", "backup_age", "commit"}
+
+
+
+def test_a_migration_step_that_fails_leaves_the_ledgers_number_and_nothing_of_the_step(tmp_path, monkeypatch):
+    """Each migration runs in one transaction with its number written last. A step that raises part way leaves the ledger at
+    the number before it and nothing the step did, so the build before still opens it: a deploy's rollback stands on this."""
+    import yerk_ai.ledger as mod
+    p = tmp_path / "l.sqlite"
+    Ledger(p).close()
+    before = MIGRATIONS[-1][0]
+
+    def step(db):
+        db.execute("CREATE TABLE half (x)")
+        db.execute("INSERT INTO turns DEFAULT VALUES")
+        raise RuntimeError("the step broke")
+    monkeypatch.setattr(mod, "MIGRATIONS", [*MIGRATIONS, (before + 1, "a step that breaks", step)])
+    with pytest.raises(RuntimeError):
+        Ledger(p)
+    db = sqlite3.connect(p)
+    assert db.execute("PRAGMA user_version").fetchone()[0] == before
+    assert db.execute("SELECT count(*) FROM sqlite_master WHERE name = 'half'").fetchone()[0] == 0
+    assert db.execute("SELECT count(*) FROM turns").fetchone()[0] == 0
+    db.close()
+    monkeypatch.undo()
+    assert Ledger(p).version() == before                 # the build before opens it as it was

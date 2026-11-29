@@ -156,6 +156,7 @@ def keep(ledger: Ledger, state: Path, facts: dict[str, Any]) -> dict[str, Any]:
     except BaseException:
         part.unlink(missing_ok=True)                    # a part, never the copy kept before
         raise
+    (at / "before.json").unlink(missing_ok=True)       # the older copy's facts never stand beside the new copy
     os.replace(part, at / "before.sqlite")
     write_private(at / "before.json", json.dumps(facts))
     return facts
@@ -170,13 +171,15 @@ def stamp(at: float) -> str:
 def since(state: Path, marks: dict[str, int]) -> tuple[int, str, int] | None:
     """The rows the live ledger holds since its copy, read-only: in each table of the copy's marks but deploys (the deploy's
     own), those above its mark; (rows, the table with most, its rows). None, unknown, when a table of the copy is gone, a
-    table the copy lacks holds a row, or SQLite errs (no ledger in place too)."""
+    table the copy lacks holds a row, a table ends below its mark (rebuilt or emptied since), or SQLite errs (no ledger in place too)."""
     try:
         con = sqlite3.connect((state / "ledger.sqlite").resolve().as_uri() + "?mode=ro", uri=True)
         try:
             live = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%'")}
             if set(marks) - live or any(con.execute(f'SELECT 1 FROM "{t}" LIMIT 1').fetchone() for t in live - set(marks)):
                 return None
+            if any(int(con.execute(f'SELECT coalesce(max(rowid), 0) FROM "{t}"').fetchone()[0]) < int(m) for t, m in marks.items()):
+                return None                             # a table that ends below its mark: rebuilt or emptied, its rowids count nothing
             per = {t: int(con.execute(f'SELECT count(*) FROM "{t}" WHERE rowid > ?', (int(m),)).fetchone()[0])
                    for t, m in marks.items() if t != "deploys"}
         finally:
@@ -850,7 +853,9 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
     if risen:                                         # the old build would refuse the ledger at each start, every five seconds
         facts = kept(state) if made else None         # this deploy's own copy, never one an earlier deploy kept
         if facts and (n := since(state, facts["marks"])) is not None and not n[0]:   # nothing since the copy: the way back
-            mine = ledger._first("SELECT outcome, cut, proof FROM deploys WHERE id = ?", (row.get("deploy", 0),)) or {}
+            mine: dict[str, Any] = {}
+            with contextlib.suppress(sqlite3.Error):   # a deploys table the migration changed: the way back runs all the same
+                mine = ledger._first("SELECT outcome, cut, proof FROM deploys WHERE id = ?", (row.get("deploy", 0),)) or {}
             ledger.close()
             try:
                 home_ok, lines = way_back(state, tree, sd, facts, ask, served, wait, sleep, n,
