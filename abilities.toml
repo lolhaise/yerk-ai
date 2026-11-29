@@ -529,14 +529,14 @@ how = [
   "The cart and the checkout: a cart's way to its checkout (Checkout, Checkout now, Proceed to checkout, View cart, Add to cart) is no pay button and is clicked on the owner's word; on the checkout page, on their word only, the browser types a field that is no card field (a name, an email) and ticks a box or a choice (a terms box, a payment method), never a card field, a payment frame or a pay button.",
   "The total shown first: the purchase is one browser call, pay, naming the card, the store's host, the total and the pay button's words, and the money gate holds every add-on call whose action is pay until the owner says approve in the room, its exact words shown to them; a worker's is refused.",
   "The pay, in the plug-in: the tab on the store's own site over https, a payment page, its total read off the page equal to the one approved, every card field's spot off a new picture on a card field or inside a payment service's frame, then each part of the card typed there unseen, the total read again and the one pay button pressed; any check that fails pays nothing and says why.",
-  "Unseen: the card is in no call's arguments, reply, ledger line or picture; the plug-in reads it itself and scrubs its number from every line it returns, and a store's own pages after the click (a code on the owner's phone) are theirs, by the tab hold.",
+  "Unseen: the card is in no call's arguments, reply, ledger line or picture (a tab it went into takes none while on the store's site); the plug-in reads it itself and scrubs its number from every line it returns, and a store's own pages after the click (a code on the owner's phone) are theirs, by the tab hold.",
 ]
 tier = "free"
 needs = "the owner's Discord rooms for /card, and the browser ability with pay in its plug-in"
 price = "none from Yerk; the purchase is the store's price, on the owner's own card"
 free_path = "this is the free path"
-asked_as = ["buy me", "buy it for me", "buy the ticket", "buy me a ticket", "order it for me", "purchase it", "pay for it",
-            "check out for me", "use my card", "pay with my card", "save my card", "checkout for me", "complete the purchase"]
+asked_as = ["buy it for me", "buy this for me", "order it for me", "purchase it for me", "make the purchase", "check out for me",
+            "checkout for me", "use my card", "pay with my card", "save my card", "complete the purchase"]
 
 # need-2026-11-01-33: a room asked to cancel a booking by the Cancel link in its confirmation mail had the mail's words and
 # no link's address, since the mail tool's text strips the tags, and the mail would not open by its row in the browser.

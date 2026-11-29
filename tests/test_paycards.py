@@ -12,7 +12,7 @@ import stat
 import pytest
 from test_slash import FAKE, OWNER, ROOM_CH, STRANGER, It, wire
 
-from yerk_ai import gates, paycards, words
+from yerk_ai import doctor, gates, paycards, words
 from yerk_ai.accounts import Account
 from yerk_ai.channels.discord import commands
 from yerk_ai.config import EXAMPLE_PRIVATE
@@ -103,3 +103,28 @@ def test_a_worker_never_pays(tmp_path):
     out = gates.worker_check({"tool_name": "mcp__hands__browser", "tool_input": {**PAY, "confirmed": False}}, tmp_path, spec)
     assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
     assert "is an external action, and a worker never takes one" in out["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+def test_a_saved_cards_number_is_looked_for_by_value_where_a_saved_password_is_whole_and_in_its_groups(tmp_path):
+    """numbers() had no caller: the seen refusal, the doctor's scan and its scrub looked only for saved passwords, so a
+    saved card's number in a filed line or a day log was found nowhere. doctor.kept gives them both."""
+    private = tmp_path / "private"
+    assert paycards.save(private, "everyday", NUMBER, "08/29", "123")["ok"]
+    assert paycards.save(private, "travel", "378282246310005", "08/29", "1234")["ok"]     # the networks' Amex test number
+    values = doctor.kept(private)
+    for line in (f"card {NUMBER} ok", "card 4242 4242 4242 4242 ok", "card 4242-4242-4242-4242 ok", "amex 3782 822463 10005"):
+        assert doctor.first_secret({"text": line}, values) == ("text", 1, doctor.SAVED), line
+    assert doctor.first_secret({"text": "ending 4242, total 31.50"}, values) is None
+    assert doctor.unshaped(f"paid with {NUMBER} today\n".encode(), values) == f"paid with {doctor.MARK} today\n".encode()
+
+
+def test_a_card_in_digits_of_another_script_or_a_superscript_is_no_card(tmp_path):
+    """str.isdigit() takes them: a superscript then crashed the check digit, and Arabic-Indic digits were saved for a card
+    the plug-in's own shape check refuses, so /card said saved and pay said no card."""
+    private = tmp_path / "private"
+    for number in ("424242424242424²", "٤٢٤٢٤٢٤٢٤٢٤٢٤٢٤٢"):
+        assert paycards.save(private, "everyday", number, "08/29", "123") == {"ok": False, "line": words.CARD_NUMBER}, number
+    assert paycards.save(private, "everyday", NUMBER, "08/29", "١٢٣") == {"ok": False, "line": words.CARD_CVC}
+    (private / "secrets").mkdir(parents=True, exist_ok=True)
+    (private / "secrets" / "other.card").write_text(json.dumps({"number": "٤٢٤٢٤٢٤٢٤٢٤٢٤٢٤٢"}))
+    assert paycards.numbers(private) == ()

@@ -6,7 +6,8 @@ an interaction, never as a message, so no room's session sees it: the card is wr
 secrets/ (JSON number, expiry, cvc, holder and postal, 0600 in a 0700 folder), and the browser plug-in types it into a
 checkout's card fields by that name, only in a pay call the owner's word released for one total (hands, browser pay; the
 money gate holds that call with its total shown). Saving a card is the approval: a card no /card saved is none a room can
-pay with. numbers() reads the saved numbers back for the places that look for one by value, as logins.passwords() does."""
+pay with. numbers() reads the saved numbers back, and shown() each one as a line may hold it, for the places that look for
+one by value beside logins.passwords() (doctor.kept: the seen refusal, the doctor's scan and its scrub)."""
 from __future__ import annotations
 
 import json
@@ -54,24 +55,40 @@ def numbers(private: Path) -> tuple[str, ...]:
                 kept = json.load(f)
         except (OSError, ValueError):
             continue
-        if isinstance(kept, dict) and isinstance(n := kept.get("number"), str) and n.isdigit() and luhn(n):
+        if isinstance(kept, dict) and isinstance(n := kept.get("number"), str) and digits(n) and luhn(n):
             out.add(n)
     return tuple(sorted(out))
+
+
+def shown(private: Path) -> tuple[str, ...]:
+    """Each saved card's number as a line may hold it, as the browser plug-in scrubs it: whole, in fours with spaces or
+    dashes, and an Amex's 4-6-5."""
+    out = set[str]()
+    for n in numbers(private):
+        for groups in ([n[i:i + 4] for i in range(0, len(n), 4)], [n[:4], n[4:10], n[10:]] if len(n) == 15 else []):
+            out.update(sep.join(groups) for sep in (" ", "-") if groups)
+        out.add(n)
+    return tuple(sorted(out))
+
+
+def digits(s: str) -> bool:
+    """ASCII digits only: str.isdigit() takes a superscript or another script's digits, which int() or the plug-in refuse."""
+    return s.isascii() and s.isdigit()
 
 
 def save(private: Path, name: str, number: str, expiry: str, cvc: str, holder: str = "", postal: str = "") -> dict[str, Any]:
     """Write the card, the owner's own word, so replacing one of the same name is theirs to do (a new card). The line back
     names the card, its brand and its last four digits, never the number, the expiry or the cvc."""
     name = name.strip().lower().removesuffix(".card")
-    digits = re.sub(r"[\s-]", "", number)
+    number = re.sub(r"[\s-]", "", number)
     exp = EXPIRY.fullmatch(expiry.strip())
     if not NAME.fullmatch(name):
         return {"ok": False, "line": words.CARD_NAME}
-    if not (digits.isdigit() and 12 <= len(digits) <= 19 and luhn(digits)):
+    if not (digits(number) and 12 <= len(number) <= 19 and luhn(number)):
         return {"ok": False, "line": words.CARD_NUMBER}
     if not exp:
         return {"ok": False, "line": words.CARD_EXPIRY}
-    if not (cvc.strip().isdigit() and len(cvc.strip()) in (3, 4)):
+    if not (digits(cvc.strip()) and len(cvc.strip()) in (3, 4)):
         return {"ok": False, "line": words.CARD_CVC}
     if any(len(v) > MOST or "\n" in v or "\r" in v for v in (holder, postal)):
         return {"ok": False, "line": words.CARD_LONG}
@@ -81,11 +98,11 @@ def save(private: Path, name: str, number: str, expiry: str, cvc: str, holder: s
     if file.is_symlink() or (file.exists() and not file.is_file()):
         return {"ok": False, "line": words.CARD_LINK.format(name=name)}
     again = file.exists()
-    body = json.dumps({"number": digits, "expiry": f"{exp[1].zfill(2)}/{exp[2]}", "cvc": cvc.strip(), "holder": holder.strip(),
+    body = json.dumps({"number": number, "expiry": f"{exp[1].zfill(2)}/{exp[2]}", "cvc": cvc.strip(), "holder": holder.strip(),
                        "postal": postal.strip(), "saved": date.today().isoformat()})
     tmp.unlink(missing_ok=True)
     with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "w") as f:
         f.write(body + "\n")
     os.replace(tmp, file)                            # whole or not at all, never a half-written card
-    said = {"name": name, "brand": brand(digits), "last4": digits[-4:]}
+    said = {"name": name, "brand": brand(number), "last4": number[-4:]}
     return {"ok": True, "again": again, **said, "line": (words.CARD_REPLACED if again else words.CARD_SAVED).format(**said)}

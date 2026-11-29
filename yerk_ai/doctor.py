@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
-from . import addons, backup, deploy, docs, emails, files, hooks, jobs, logins, memindex, memory, pictures, retention, status, texts, words
+from . import addons, backup, deploy, docs, emails, files, hooks, jobs, logins, memindex, memory, paycards, pictures, retention, status, texts, words
 from . import shape as rule_shape                      # the check named "rule shape"; "layout" is the private folder's
 from . import lessons as lesson_files                  # the store's layout; doctor.lessons is the daily run
 from .accounts import load_accounts, token_info
@@ -156,12 +156,17 @@ def mend(path: Path, daylog: bool, backup: Path, dry: bool) -> list[int]:
     return rewrite(path, backup, fix, dry)
 
 
+def kept(private: Path) -> tuple[str, ...]:
+    """The values a line is looked through for by value: each saved login's password and each saved card's number."""
+    return logins.passwords(private) + paycards.shown(private)
+
+
 def leaked(private: Path, m: memory.Settings, now: float, values: tuple[str, ...] | None = None) -> dict[Path, list[tuple[int, str]]]:
-    """Each file with a secret-shaped line, or a line holding a saved login's password (`values`, else logins.passwords),
+    """Each file with a secret-shaped line, or a line holding a saved password or card number (`values`, else kept),
     and its (line, kind) hits: the day logs, notes and fact files, the text an import saved, and every room's inbox for the
     text kinds the index reads there (memory.INBOXES' folders, memindex.kinds: a picture's notes among them), each inbox
     file dated by its own time (a dead one-time code is no hit, wherever it sits: a day log's as much as an import's)."""
-    values = logins.passwords(private) if values is None else values
+    values = kept(private) if values is None else values
     roots = [m.root] + [private / d for d in ("attachments", "imports") if (private / d).is_dir()]
     files: dict[Path, float | None] = {p: None for r in roots for p in r.rglob("*") if p.suffix in TEXT and p.is_file()}
     files.update({Path(p): ns / 1e9 for p, (_, ns) in (memindex.Scope(m.uploads).files() if m.uploads else {}).items()})
@@ -194,11 +199,11 @@ def unshaped(line: bytes, values: tuple[str, ...] = ()) -> bytes:
 def scrub(private: Path, state: Path, dry: bool = False, now: float | None = None) -> list[str]:
     """`yerk doctor --scrub`: each file the secrets check names copied first into <private>/backups/scrub-<day>/ (the
     example layer's into the state folder's, as the crash repair's), then the value on each line it named swapped for
-    MARK (a saved login's password too, logins.passwords); a line per file, by file and line, never the value; "would
+    MARK (a saved password or card number too, kept); a line per file, by file and line, never the value; "would
     scrub" when `dry`, nothing written."""
     now = time.time() if now is None else now
     conf = load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
-    m, out, values = memory.settings(private, state, dict(conf.get("memory", {}))), list[str](), logins.passwords(private)
+    m, out, values = memory.settings(private, state, dict(conf.get("memory", {}))), list[str](), kept(private)
     keep = (state if private.resolve().is_relative_to(REPO) else private) / "backups" / f"scrub-{retention.day(now)}"
     with memory.daily_lock(m.daily) if m.daily.is_dir() else suppress():      # capture's appends wait for the rename
         for f, hits in leaked(private, m, now, values).items():

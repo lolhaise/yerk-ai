@@ -27,6 +27,13 @@ files into pieces changes.
   the tab (only on a card field or inside a payment service's frame), reads the total again and presses the one pay
   button. Any check that fails pays nothing and says why. The card is in no tool call, reply, log line or picture; the
   plug-in scrubs its number from everything it returns.
+- Only `pay` can place the order: on a checkout page the browser presses no Enter in a field (it would send the form and
+  press its pay button), ticks a label only when it belongs to a checkbox or a radio (a label tied to a button is that
+  button), and types the card only into a named payment service's frame. A tab the card was typed into takes no
+  picture while it is on the store's site, even when the purchase stopped partway.
+- A saved card's number, whole or in groups of digits, is looked for where a saved password is: a picture's notes that
+  hold one are not filed, and the doctor's secrets check finds it in a day log or a note and scrub takes it out. A card
+  number written in another script's digits is refused at `/card`.
 
 **Upgrading:** restart the daemon so `/card` is registered, and attach the hands plug-in at its version with pay.
 budgets.toml's `[session_start.claude_code] mcp__hands__` rises from 11,690 to 12,639 and `[session_start] total` from

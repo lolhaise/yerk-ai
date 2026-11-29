@@ -1363,7 +1363,7 @@ LOGIN_NAME = "not saved: name it in lowercase letters,\ndigits and hyphens, such
 LOGIN_SITE = "not saved: the site is the address you\nsign in on, such as example.com"
 LOGIN_EMPTY = "not saved: the user and the password\neach take one line"
 LOGIN_LINK = "not saved: {name} in the secrets folder\nis no plain file"
-# /card (need 140, cards.py): the owner's alone, a reply only they see; never the number, the expiry or the cvc
+# /card (need 140, paycards.py): the owner's alone, a reply only they see; never the number, the expiry or the cvc
 CARD_SAVED = "card {name} saved: {brand} ending {last4}\nonly a buy you approve, its total shown, uses it\nno room sees it"
 CARD_REPLACED = "card {name} replaced: {brand} ending {last4}\nthe old one is gone from the secrets folder"
 CARD_NAME = "not saved: name it in lowercase letters,\ndigits and hyphens, such as everyday"
