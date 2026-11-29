@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 138364`
+- `total = 139313`
 
 ## [session_start.claude_code]
 
@@ -162,11 +162,13 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-11-27, tab-hold-2026-11-27 (item seven of the owner's build list of Wed Nov 25, its first half): the hands plug-in's browser entry gains `hold` and `release` (the owner takes one tab for a step only a person can do there, and nothing acts on it, pictures it or lists its fields until it is given back): their words in the entry, two names in its action list and a `reason` parameter. The entry as a room sends it 5,587 to 6,307, so the line 10,970 to 11,690 (720 more: the plug-in's own count of its entries rose by 713, 10,892 to 11,605 bytes, and a room's JSON carries a space after each of the seven commas and colons the change adds). Measured the hands-line way: the entry built from the plug-in's own list at the commit before (its name, description, input schema and Claude Code's own key) equals what four rooms' newest request shapes hold, and the same build at the commit with the hold gives 6,307. No part could pay, the total rose by the 720 (to 138,364 on main's 137,644).
 
+2026-11-29, need-2026-11-29-140 (a room asked to buy something for the owner reached the checkout's total and stopped): the hands plug-in's browser entry gains `pay` (a purchase on the owner's word for its total, with a card he saved with /card) and its words on a payment page: one name in its action list, a clause on pay, one sentence changed, `pay:` in `label`'s description and four parameters (`card`, `total`, `site`, `spots`). The entry as a room sends it 6,307 to 7,256, so the line 11,690 to 12,639 (949 more: the plug-in's own count of its entries rose by 901, 11,605 to 12,506 bytes, and a room's JSON carries a space after each comma and colon the change adds). Measured the hands-line way: the entry built from the plug-in's own list (its name, description, input schema and Claude Code's own key) gives 6,307 at the commit before, as the tab-hold line says, and 7,256 at the plug-in's need-2026-11-29-140. No part could pay, the total rose by the 949 (to 139,313 on main's 138,364).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
 - `yerk_tools = 32083`
 - `deferred_tool_names = 4380`
-- `mcp__hands__ = 11690`
+- `mcp__hands__ = 12639`
 - `mcp__web-ladder__web_image = 913`
 - `skills = 0`
 
@@ -953,7 +955,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-11-28: failing-jobs-daily-2026-11-28 raised it by 72, a job that keeps failing is said again every morning (build 14), not folded to fit: jobs.py 45 (paged, a job's runs read a page at a time only as far as a reader takes them; ended, failing and failing_jobs, the one rule for a job that is failing; why, a failed run's reason in its alert's words; hhmm's date for a time of another day; streak read by pages past 500; the docstrings), doctor.py 16 (failing_line, orange in a failing job's first day and red after, the review's own paged reader, its docstring), words.py 7 (JOB_FAILING and the doctor's three findings), ledger.py 2 (job_runs' `before`), morning.py 2 (the diff's row). No other size moved. 38,496: main's 38,424 plus 72.
 
-- `lines = 38496`
+2026-11-29: need-2026-11-29-140 raised it by 122, buying on the owner's order with a card they approved, the total shown to them first: paycards.py 91 (the /card save, its Luhn check, the brand and the last four said back, numbers() for a look by value, the docstrings), words.py 13 (/card's command, its six choices and its eight lines), daemon.py 8 (card_save), channels/discord.py 6 (/card's options and its answer), gates.py 4 (the money rule that reads an add-on's action). The purchase itself lives in the hands plug-in, outside this count as every plug-in is. No other size moved. 38,618: main's 38,496 plus 122.
+
+- `lines = 38618`
 
 ## Uncapped
 

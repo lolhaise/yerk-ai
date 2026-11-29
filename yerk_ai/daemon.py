@@ -30,7 +30,7 @@ from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from . import (beat, context, curate, deletes, deploy, doctor, due, emails, evidence, gates, github, hooks, inbox, jobs, location, logins, mcp_server, memory,
-               mentions, needs, pictures, pipeline, render, shape, status, taste, texts, transcribe, usage, voice_note, watch, workers)
+               mentions, needs, paycards, pictures, pipeline, render, shape, status, taste, texts, transcribe, usage, voice_note, watch, workers)
 from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
 from .channels import page
 from .channels.page import Page
@@ -322,6 +322,14 @@ class Yerkd:
         reads; the log line names the login and its site, never the user's password."""
         r = await asyncio.to_thread(logins.save, self.private, name, site, user, password)
         log.info("room %s: /login %s %s", room, "saved" if r["ok"] else "refused", f"{r['name']} for {r['site']}" if r["ok"] else "")
+        return r
+
+    async def card_save(self, room: str, name: str, number: str, expiry: str, cvc: str, holder: str = "", postal: str = "") -> dict[str, Any]:
+        """/card (need 140): a card the owner approves for buying, saved as NAME.card in the private folder's secrets, which no
+        room reads; the browser plug-in's pay types it, on the owner's word for one total. The log line names the card and its
+        last four digits, never the number."""
+        r = await asyncio.to_thread(paycards.save, self.private, name, number, expiry, cvc, holder, postal)
+        log.info("room %s: /card %s %s", room, "saved" if r["ok"] else "refused", f"{r['name']} ending {r['last4']}" if r["ok"] else "")
         return r
 
     def secrets_at(self) -> tuple[list[Path], list[Path]]:

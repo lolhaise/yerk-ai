@@ -7,6 +7,32 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-11-29
+
+### need-2026-11-29-140 (buy something on your order: through a store's cart and checkout, with a card you approved, the total shown to you first)
+
+- `/card` saves a card you approve for buying: its name, number, expiry and cvc, and the name on it and the postal code
+  when a store asks. Like `/login` it reaches the daemon alone, never a room: the card is `NAME.card` in the private
+  folder's secrets (0600), the answer only you see names its brand and last four digits, and the same name again replaces
+  it. A card you never saved is none a room can pay with.
+- A room asked to buy something gets through the cart: a store's Checkout, Checkout now, Proceed to checkout and View
+  cart buttons are no longer read as pay buttons, so a page showing one is no longer a payment page; clicking one waits
+  for your word as any outward click does. On the checkout page, on your word, the browser types a field that is no
+  card field and ticks a box or a choice (a terms box, a payment method), never a card field or a pay button.
+- The purchase itself is one browser call, `pay`, with the card's name, the store, the total and the pay button's
+  words. The money gate now holds every add-on call whose action is pay, as it holds a tool named for money: the room
+  shows you that exact call, the total and the card in it, and nothing runs until you say approve. A worker's is refused.
+- Then the browser plug-in checks the tab is on that store's own site over https, reads the page's total and pays only
+  when it is the one you approved, types each part of the card into the card fields at spots read off a new picture of
+  the tab (only on a card field or inside a payment service's frame), reads the total again and presses the one pay
+  button. Any check that fails pays nothing and says why. The card is in no tool call, reply, log line or picture; the
+  plug-in scrubs its number from everything it returns.
+
+**Upgrading:** restart the daemon so `/card` is registered, and attach the hands plug-in at its version with pay.
+budgets.toml's `[session_start.claude_code] mcp__hands__` rises from 11,690 to 12,639 and `[session_start] total` from
+138,364 to 139,313 for the browser entry's `pay`, with the dated reason; an install that keeps its own budgets.toml raises
+them the same.
+
 ## 2026-11-28
 
 ### failing-jobs-daily-2026-11-28 (a job that keeps failing is in the morning diff and the doctor's findings every morning, and its alert says the day)
