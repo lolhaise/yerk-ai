@@ -504,18 +504,25 @@ def test_two_watched_messages_inside_the_wait_come_as_one_turn_and_one_deleted_w
     assert dmod.WATCH_WAIT == 150.0 and dmod.Hold(Room(tmp_path)).wait == 150.0
 
     async def run():
-        for mid, text in ((1101, "first"), (1102, "second"), (1103, "third, never mind")):
-            await dc.on_message(Msg(watched, mid, text))
+        at = datetime.now(timezone.utc)
+        for n, (mid, text) in enumerate(((1101, "first"), (1102, "second"), (1103, "third, never mind"))):
+            m = Msg(watched, mid, text)                             # stamped 0.05 s apart, none slept for and no pass of the loop
+            m.created_at, before = at + timedelta(seconds=0.05 * n), clocks()   # between them: one group, its wait from the newest
+            await dc.on_message(m)
+        h, after = dc.held[ROOM], clocks()
         edited = Msg(watched, 1101, "first, edited")
-        edited.edited_at = datetime.now(timezone.utc)
+        edited.edited_at = at + timedelta(seconds=0.15)
         await dc.on_raw_message_edit(NS(channel_id=WATCHED, message=edited))
         await dc.on_raw_message_delete(NS(channel_id=WATCHED, message_id=1103))
-        await asyncio.sleep(0.15)
-        assert room.got == []                                       # still waiting
-        await asyncio.sleep(0.45)
+        assert room.got == [] and set(h.msgs) == {"1101", "1102"} and armed(h.timer, m.created_at.timestamp() + 0.3, before, after)   # still waiting
+        async with asyncio.timeout(20):                             # the wait ran out: the turn, waited for, 20 s at most
+            while not room.got:
+                await asyncio.sleep(0.01)
+        assert time.time() >= m.created_at.timestamp() + 0.3 - 0.01 and ROOM not in dc.held   # and never before it
         await dc.on_message(Msg(watched, 1104, "gone before it ran"))
+        h = dc.held[ROOM]
         await dc.on_raw_message_delete(NS(channel_id=WATCHED, message_id=1104))
-        await asyncio.sleep(0.5)
+        assert ROOM not in dc.held and h.timer.cancelled() and ROOM not in dc.order and len(room.got) == 1   # closed, nothing queued
     asyncio.run(run())
     late = "[Helper had not answered in #lounge within 0.3 s of the owner's message]"
     assert [(g.id, g.text) for g in room.got] == [("1101", f"{LINE}\nfirst, edited\nsecond\n{late}")]
