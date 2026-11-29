@@ -957,7 +957,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-11-29: need-2026-11-29-140 raised it by 144, buying on the owner's order with a card they approved, the total shown to them first: paycards.py 108 (the /card save, its Luhn check, the brand and the last four said back, numbers() and shown() for a look by value, whole and in its groups, digits() for ASCII digits only, the docstrings), doctor.py 5 (kept, a saved password or card number for the seen refusal, the scan and the scrub), words.py 13 (/card's command, its six choices and its eight lines), daemon.py 8 (card_save), channels/discord.py 6 (/card's options and its answer), gates.py 4 (the money rule that reads an add-on's action). The purchase itself lives in the hands plug-in, outside this count as every plug-in is. No other size moved. 38,640: main's 38,496 plus 144.
 
-- `lines = 38640`
+2026-11-29: need-2026-11-29-140's last fix round raised it by 55, the held purchase in the owner's words and a card number's own kind: paycards.py 47 (preview, a held pay in plain words with its total first, only for a call of the keys pay takes with plain one-line parts; said, the card's brand and last four off its file by name; plain and is_number; the docstrings), words.py 4 (the hold's three lines, the unsaved card's words and the doctor's card finding), doctor.py 3 (CARD, kind's test for it and its finding row), daemon.py 1 (the preview beside a text's, an email's and a delete's). No other size moved. 38,695: main's 38,496 plus 199.
+
+- `lines = 38695`
 
 ## Uncapped
 

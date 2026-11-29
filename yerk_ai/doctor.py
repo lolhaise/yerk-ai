@@ -47,6 +47,7 @@ SECRETS = {"key": re.compile(r"sk-ant-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9]{32,}|gh[
            "password line": re.compile(r"(?i)\bpass(?:word|phrase)\s*(?:is|:|=)\s*(?=\S*[\d!#$%^&*])(?P<v>\S{6,})"),
            "token line": re.compile(r"(?i)\b(?:token|api[ _-]?key|secret|bearer)\s*[:=]\s*[\"'`]?(?P<v>[\w.-]{16,})")}
 MARK, CODE, SAVED = "[scrubbed]", "one-time code", "saved password"
+CARD = "saved card number"                              # need 140: its own kind, since a card is replaced, never changed
 SHAPES = sorted(SECRETS.items(), key=lambda x: x[0] == CODE)     # a one-time code's shape last
 TEXT = (".md", ".txt", ".json", ".jsonl", ".csv", ".eml")
 SPENT = 2 * DAY                                         # a one-time code is dead this long after its own line's date
@@ -81,10 +82,11 @@ def used(path: Path) -> int:
 
 
 def kind(line: str, values: tuple[str, ...] = (), code: bool = True) -> str:
-    """The secret `line` holds, "" for none: SAVED when it holds one of `values` (a saved login's password), else its first
-    shape, a one-time code's last and only with `code` (a dead code is no hit, and the `seen` tool files a code as it is)."""
-    if any(v in line for v in values):
-        return SAVED
+    """The secret `line` holds, "" for none: CARD when it holds a saved card's number among `values` (paycards.is_number),
+    SAVED when it holds another of them (a saved login's password), else its first shape, a one-time code's last and only
+    with `code` (a dead code is no hit, and the `seen` tool files a code as it is)."""
+    if held := [v for v in values if v in line]:
+        return CARD if any(paycards.is_number(v) for v in held) else SAVED
     return next((k for k, rx in SHAPES if (code or k != CODE) and rx.search(line)), "")
 
 
@@ -462,8 +464,9 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
 
     def leaks() -> None:             # memory, imports and every room's inbox: said, scrubbed by command
         hits = [(f, n, kind) for f, hs in leaked(private, m, now).items() for n, kind in hs]
-        for dot, said, of in ((RED, words.SECRET_LINES, ""), (RED, words.SAVED_PASSWORDS, SAVED), (ORANGE, words.ONE_TIME_CODES, CODE)):
-            if mine := [h for h in hits if (h[2] if h[2] in (SAVED, CODE) else "") == of]:   # a key, password or token; a saved one; a code
+        for dot, said, of in ((RED, words.SECRET_LINES, ""), (RED, words.SAVED_PASSWORDS, SAVED), (RED, words.SAVED_CARDS, CARD),
+                              (ORANGE, words.ONE_TIME_CODES, CODE)):
+            if mine := [h for h in hits if (h[2] if h[2] in (SAVED, CARD, CODE) else "") == of]:   # a key, password or token; a saved one or card; a code
                 (f, n, kind), files = mine[0], len({h[0] for h in mine})
                 found.append(f"{dot} " + said.format(n=len(mine), files=f"{files} file{'s' * (files > 1)}", kind=kind,
                                                      first=f"{label(f, private, state)}:{n}"))

@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import unicodedata
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,9 @@ EXPIRY = re.compile(r"(0?[1-9]|1[0-2])\s*/\s*(?:20)?(\d{2})")
 BRANDS = ((re.compile(r"3[47]"), "Amex"), (re.compile(r"4"), "Visa"), (re.compile(r"5[1-5]|2[2-7]"), "Mastercard"),
           (re.compile(r"6(?:011|5)"), "Discover"))     # hands' BRANDS, so both say a card the same way
 MOST = 80                                            # characters of a name on the card or a postal code
+PAY_KEYS = frozenset({"action", "where", "tab", "card", "total", "site", "label", "spots", "confirmed"})   # what hands' pay takes
+ADDON = re.compile(r"^mcp__(?!yerk__)")              # an add-on's tool, as the money-action rule reads it (gates.EXTERNAL)
+UNPLAIN = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})   # a line break, a tab, a bidi override: no plain line
 
 
 def luhn(number: str) -> bool:
@@ -69,6 +73,49 @@ def shown(private: Path) -> tuple[str, ...]:
             out.update(sep.join(groups) for sep in (" ", "-") if groups)
         out.add(n)
     return tuple(sorted(out))
+
+
+def is_number(value: str) -> bool:
+    """A value doctor.kept looks for that is a saved card's number in a shape shown() gives it (digits, a space or a dash
+    between groups, the check digit right), so the line holding it is said as a card's own kind, never a saved password's."""
+    n = re.sub(r"[ -]", "", value)
+    return digits(n) and 12 <= len(n) <= 19 and luhn(n)
+
+
+def plain(v: object) -> bool:
+    """A value the hold's preview shows as it stands: a string of one line with no control or format character in it."""
+    return isinstance(v, str) and bool(v.strip()) and not any(unicodedata.category(c) in UNPLAIN for c in v)
+
+
+def said(private: Path, name: str) -> str:
+    """The card a pay names, as the hold says it: its brand and last four off the saved file by its name (the plug-in's
+    rule: trimmed, lower case, .card off), never more of it; "" when no plain NAME.card of the shape save writes is there."""
+    n = name.strip().lower().removesuffix(".card")
+    p = path(private, n)
+    try:
+        if not NAME.fullmatch(n) or p.is_symlink() or not p.is_file():
+            return ""
+        with os.fdopen(os.open(p, os.O_RDONLY | os.O_NOFOLLOW), encoding="utf-8") as f:
+            kept = json.load(f)
+    except (OSError, ValueError):
+        return ""
+    num = kept.get("number") if isinstance(kept, dict) else None
+    return f"{brand(num)} ending {num[-4:]}" if isinstance(num, str) and is_number(num) and digits(num) else ""
+
+
+def preview(private: Path, tool: str, ti: dict[str, Any]) -> str:
+    """A held purchase as the owner reads it before the word, the total first, beside a text's, an email's and a delete's
+    (texts.preview, emails.preview, deletes.preview): before it they were shown the call's key, a line of JSON whose last
+    key was the total. Only an add-on's call whose action is pay and that holds nothing but the keys pay takes, with its
+    total, site, card and label plain lines; "" for any other, shown as it was, so no part of a call is ever hidden behind
+    words that do not say it. The word still releases the whole call (gates.call_key), and the ledger keeps it."""
+    if not ADDON.match(tool) or ti.get("action") != "pay" or not set(ti) <= PAY_KEYS:
+        return ""
+    if not all(plain(ti.get(k)) for k in ("total", "site", "card", "label")):
+        return ""
+    card = str(ti["card"])
+    return words.PAY_HELD.format(total=ti["total"], site=ti["site"], card=card, said=said(private, card) or words.PAY_NO_CARD,
+                                 label=ti["label"])
 
 
 def digits(s: str) -> bool:

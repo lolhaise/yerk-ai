@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from yerk_ai import config, context, doctor, files, hooks, logins, memindex, memory, morning, pictures, retention, shape, status, words
+from yerk_ai import cli, config, context, doctor, files, hooks, logins, memindex, memory, morning, paycards, pictures, retention, shape, status, words
 from yerk_ai.accounts import Cooldowns, load_accounts
 from yerk_ai.config import EXAMPLE_PRIVATE, ROOM_KEYS, budgets
 from yerk_ai.daemon import Yerkd
@@ -874,3 +874,49 @@ def test_y8_no_answer_log_line_or_finding_in_y2_to_y7_holds_a_saved_password_or_
     out = "\n".join(said) + "\n" + caplog.text + capsys.readouterr().out
     assert len(said) > 12 and "saved password" in out and "line 2 of" in out
     assert not [p for p in pieces if p in out]
+
+
+# need 140's last round: a saved card's number found in a file has its own kind and its own finding, never a saved password's
+CARD = "4242424242424242"                               # the card networks' published test number
+
+
+def card_plant(priv: Path, day: Path) -> bytes:
+    """A card saved by /card's own save, and its number in fours on a day log's line 8, no shape around it; the log's bytes."""
+    assert paycards.save(priv, "everyday", CARD, "08/29", "123")["ok"]
+    at = datetime(2026, 10, 20, 11, 20).astimezone()
+    day.write_text(day.read_text() + memory.format_line(at, "example-room", "", "owner", "", "paid with 4242 4242 4242 4242 today",
+                                                        "private", "s9") + "\n")
+    return day.read_bytes()
+
+
+def test_a_saved_cards_number_in_a_day_log_is_a_red_finding_of_its_own_a_new_card_from_its_issuer_saved_with_card(tree, capsys):
+    """The finding said a saved password: change it and save it with /login. A card is not changed on a site: the number is
+    out, so its issuer sends a new one, and the owner saves that one with /card."""
+    priv, state, day, *_ = tree
+    card_plant(priv, day)
+    assert doctor.main(priv, state) == 1
+    assert capsys.readouterr().out.splitlines() == [f"{words.NOT_DONE} " + words.SAVED_CARDS.format(
+        n=1, files="1 file", first="memory/daily/2026-10-20.md:8")]
+    assert "ask its issuer for a new card and save that one with /card" in words.SAVED_CARDS and "/login" not in words.SAVED_CARDS
+
+
+def test_the_scan_with_no_values_handed_in_finds_a_saved_cards_number_by_its_own_kind(tree):
+    """Y18: leaked() with no values looks for kept()'s, a saved card's number among them."""
+    priv, state, day, *_ = tree
+    card_plant(priv, day)
+    found = doctor.leaked(priv, memory.settings(priv, state), time.time())
+    assert [(f.name, h) for f, hs in found.items() for h in hs] == [("2026-10-20.md", (8, doctor.CARD))]
+
+
+def test_yerk_doctor_scrub_as_the_command_runs_it_takes_a_saved_cards_number_out_of_a_file(tree, capsys):
+    """Y17: `yerk doctor --scrub` with its folders named, through the command line: the number is swapped for [scrubbed],
+    every other byte kept, the file copied first, and a second scrub finds nothing."""
+    priv, state, day, *_ = tree
+    before = card_plant(priv, day)
+    argv = ["doctor", "--scrub", "--private", str(priv), "--state", str(state)]
+    assert cli.main(argv) == 0
+    kept = list((priv / "backups").glob("scrub-*"))
+    assert capsys.readouterr().out.splitlines() == [f"{words.DONE} memory/daily/2026-10-20.md: scrubbed line 8 (saved card number), "
+                                                    f"its copy in backups/{kept[0].name}/"]
+    assert day.read_bytes() == before.replace(b"4242 4242 4242 4242", b"[scrubbed]") and b"4242 4242" not in day.read_bytes()
+    assert cli.main(argv) == 0 and capsys.readouterr().out == f"{words.DONE} scrub: no secret-shaped line\n"

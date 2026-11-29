@@ -35,6 +35,18 @@ files into pieces changes.
 - A saved card's number, whole or in groups of digits, is looked for where a saved password is: a picture's notes that
   hold one are not filed, and the doctor's secrets check finds it in a day log or a note and scrub takes it out. A card
   number written in another script's digits is refused at `/card`.
+- A held purchase is shown to you in plain words, the total first: `pay $31.50 at shop.example.com`, then the card by
+  its name, brand and last four digits, then the button it presses, in every kind of room. A call holding anything more,
+  or a part that is not one plain line, is shown as the exact call, as before; your word releases that exact call once.
+- A saved card's number the doctor finds in a file is a finding of its own, no longer called a saved password: scrub
+  takes it out as before, and since the number is out, ask the card's issuer for a new card and save that one with
+  `/card`. A picture's note that holds one is refused naming a saved card number.
+- A line break in text the browser types counts as the Enter key: on a checkout page it is refused whether you said the
+  word or not, and on any other page it waits for your word, unless the field keeps line breaks as text (a message box).
+- The plug-in takes a saved card's number out of everything it returns in any grouping a page may print it in (spaces
+  of any kind, a digit a line, dots, dashes), and from a tab the card was typed into its expiry and cvc too.
+- `pay` asks the browser again where the tab is before it types each part of the card and before it presses the pay
+  button: a page that moves the tab to another site partway gets nothing more, nothing is pressed and nothing is paid.
 
 **Upgrading:** restart the daemon so `/card` is registered, and attach the hands plug-in at its version with pay.
 budgets.toml's `[session_start.claude_code] mcp__hands__` rises from 11,690 to 12,639 and `[session_start] total` from
