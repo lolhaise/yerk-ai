@@ -855,8 +855,8 @@ def test_a_file_it_posts_unasked_or_in_the_rooms_own_channel_is_saved_too_and_on
     async def run():
         dc.loop = NS(call_later=call_later)
         unasked = Msg(watched, 2101, "The week's sheet.", author=HELPER, name="helper-bot", attachments=[Attachment("week.csv", b"a,b\n1,2\n")])
-        unasked.created_at, before = datetime.now(timezone.utc), clocks()
-        await dc.on_message(unasked)
+        unasked.created_at, before = datetime.now(timezone.utc) + timedelta(seconds=1), clocks()   # a second ahead: however long
+        await dc.on_message(unasked)                                # the box holds this, SETTLE is ahead when the code arms it
         wait, saved = dc.settling["2101"], tmp_path / "inbox" / "2102" / "notes.txt"   # watched: not filed, so not saved, until
         assert armed(wait, unasked.created_at.timestamp() + dmod.SETTLE, before, clocks()) and not (tmp_path / "inbox" / "2101").exists()
         await dc.on_message(Msg(own, 2102, "", author=HELPER, name="helper-bot", attachments=[Attachment("notes.txt", b"hello")]))
