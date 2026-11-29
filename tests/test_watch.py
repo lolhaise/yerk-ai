@@ -729,11 +729,14 @@ def test_a_card_is_never_filed_and_the_plain_message_after_it_is(tmp_path, monke
         live.created_at = turned.created_at = now - timedelta(seconds=120)   # as old as the two below: one day; it settles from its edit
         for m in (live, turned):
             await dc.on_message(m)
-        await asyncio.sleep(0.05)
-        turned.content, turned.edited_at = "Done: v54 has it on page 2.", datetime.now(timezone.utc)
+        assert dc.settling == {} and lines(tmp_path) == []          # a card, however old: no settling wait, never filed
+        turned.content = "Done: v54 has it on page 2."
+        turned.edited_at, before = datetime.now(timezone.utc), clocks()
         await dc.on_raw_message_edit(NS(channel_id=WATCHED, message=turned))
-        await asyncio.sleep(0.3)
-        assert dc.settling == {}
+        assert list(dc.settling) == ["1802"] and armed(dc.settling["1802"], turned.edited_at.timestamp() + dmod.SETTLE, before, clocks())
+        async with asyncio.timeout(20):                             # SETTLE from that edit's own stamp; once it has run, filed:
+            while dc.settling:                                      # waited for, 20 s at most
+                await asyncio.sleep(0.01)
         old, after = Msg(watched, 1803, CARD, author=HELPER, name="helper-bot"), Msg(watched, 1804, REPLY, author=HELPER, name="helper-bot")
         old.created_at = after.created_at = now - timedelta(seconds=120)    # read from history after a restart: at once
         for m in (old, after):
