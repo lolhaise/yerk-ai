@@ -1290,6 +1290,14 @@ EXAMPLE_LAYER = "on the example layer: pass --private"   # stderr, once, when a 
 FAULT, NOTHING_STOPPED, BROKE_OFF = "{what} in {at}", "nothing was stopped", "{commit} broke off, not proven"
 NO_COPY = "no copy of {commit} to test"   # deploy.copied: the checks run on a copy of the target, never in the checkout
 TREE_MOVED = "the daemon's tree moved in the wait"   # deploy.run's onto: the checkout moves at the restart, as it was found
+LEDGER_OLDER = "ledger is layout {v}, this build {n}"   # deploy.run: the target's layout below the ledger's (deploy.schema)
+LEDGER_COPY, LEDGER_COPY_UNREAD = "ledger layout {old} to {new}: copy kept", "ledger layout unread: copy kept"   # deploy.keep
+NO_LEDGER_COPY = "no copy of the ledger was made"
+LEDGER_AHEAD, LEDGER_HOW = "old build cannot open the ledger", "`yerk deploy --ledger-back` undoes it"   # deploy.run's rollback
+LEDGER_SINCE, LEDGER_UNCOUNTED = "{n} rows since the {at} copy", "rows since the {at} copy: unknown"     # deploy.since
+LEDGER_SINCE_1, LEDGER_IN, NO_KEPT = "1 row since the {at} copy", "most in {table}: {n}", "no ledger copy is kept"
+LEDGER_BACK, LEDGER_ASIDE = "ledger back to its {at} copy", "newer ledger set aside in trash"   # deploy.way_back
+WOULD_BACK, NOT_FORCED = "would put the {at} copy back", "nothing changed without --force"     # yerk deploy --ledger-back
 UNPROVEN, UNPROVEN_AT = "{kind} {commit}: {outcome}", ", {at}"   # the morning diff: a deploys row not proven,
 UNPROVEN_CUT = ", {n} cut"                                         # or one that cut a person's turn
 

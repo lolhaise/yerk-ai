@@ -573,7 +573,8 @@ def cmd_deploy(a: argparse.Namespace) -> int:
     """`yerk deploy [REF]` (deploy.py): fast-forward, fast tests, a quiet room, the restart, the proof,
     else the rollback; the card to the machine room. --unit: onto units/yerkd.service as well. --timers: only each timer
     in units/ the box has not installed, installed and on (the doctor's fix for one), nothing restarted. --check: only the
-    fast tests, each add-on's and the recall controls on the checkout as it stands, as a deploy runs them (deploy.check_step)."""
+    fast tests, each add-on's and the recall controls on the checkout as it stands, as a deploy runs them (deploy.check_step).
+    --ledger-back: the ledger a deploy that changed its layout kept, put back with the commit before it (deploy.ledger_back)."""
     from . import deploy, words
     from .config import REPO, state_dir
     if a.timers:
@@ -581,6 +582,8 @@ def cmd_deploy(a: argparse.Namespace) -> int:
         return int(any(x.startswith(words.NOT_DONE) for x in out))
     if a.check:
         return deploy.check_step(private_dir(a.private, quiet=True), state_dir(a.state))
+    if a.ledger_back:
+        return deploy.ledger_back(private_dir(a.private, quiet=True), state_dir(a.state), dry=a.dry_run, force=a.force)
     return deploy.run(private_dir(a.private, quiet=True), state_dir(a.state), a.ref or "", tests=not a.no_tests, unit_file=a.unit)
 
 
@@ -1154,6 +1157,10 @@ def parser() -> argparse.ArgumentParser:
     dp.add_argument("--timers", action="store_true", help="only install and turn on each timer in units/ not installed yet")
     dp.add_argument("--check", action="store_true", help="only the fast tests, each add-on's and the recall controls, as a deploy "
                     "runs them, on the checkout as it stands: nothing moved, restarted or ledgered; 0 when all held")
+    dp.add_argument("--ledger-back", action="store_true", help="put back the ledger copy a deploy that changed its layout kept, "
+                    "with the commit before it, the newer ledger set aside: refused with rows written since unless --force")
+    dp.add_argument("--dry-run", action="store_true", help="with --ledger-back: say what it would do, change nothing")
+    dp.add_argument("--force", action="store_true", help="with --ledger-back: put the copy back over rows written since it")
     for x in (ac, st, mo, rb, du, bn, ev, ab, ex, jb, sc, lc, rt, bk, rs, dc, dk, cu, dp, pc, fl, nd, ad, rm, cl, tx):
         x.add_argument("--private", help="private folder (default: $YERK_PRIVATE, else "
                        + ("the running yerkd's own, from its unit)" if x is dp else "the fake example layer)"))
