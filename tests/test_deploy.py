@@ -1061,6 +1061,7 @@ def test_a_job_failure_alerts_the_machine_room_before_the_ops_room(tmp_path):
     assert said == ["machine", "ops"]
 
 
+
 def test_a_deploy_restarts_yerk_index_after_yerkd_and_the_running_line_wants_both_on_the_commit(tmp_path, capsys):
     """yerk-index ran an older mentions.py than yerkd for about four hours on 2026-10-20: a deploy never restarted it. Its
     unit now comes from its pid (index.json), it restarts right after yerkd, and the running line holds only once it runs
@@ -2143,3 +2144,36 @@ def test_since_counts_rows_above_each_mark_but_the_deploys_and_is_unknown_when_i
     run_sql("INSERT INTO empty VALUES (1);")
     assert deploy.since(state, marks) is None                                               # a new table with a row
     assert deploy.since(tmp_path, marks) is None and not (tmp_path / "ledger.sqlite").exists()   # no ledger in place
+
+
+def test_every_new_card_line_is_whole_at_its_widest_value(tmp_path, capsys, monkeypatch):
+    noon(monkeypatch)
+    now = time.time()
+    t = time.strftime("%H:%M:%S", time.localtime(now))
+    facts = {"at": now}
+    assert deploy.said(facts, (1_234_567, "message_links", 1_234_567)) == [
+        f"{words.PLAIN} 1,234,567 rows since the {t} copy", f"{words.PLAIN} most in message_links: 1,234,567"]
+    assert deploy.said(facts, None) == [f"{words.PLAIN} rows since the {t} copy: unknown"]
+    assert deploy.said(facts, (1, "turns", 1)) == [f"{words.PLAIN} 1 row since the {t} copy", f"{words.PLAIN} most in turns: 1"]
+    assert deploy.said(facts, (0, "attachments", 0)) == [f"{words.PLAIN} 0 rows since the {t} copy"]
+    day = now - 86400
+    assert deploy.stamp(day) == f"{time.strftime('%b', time.localtime(day))} {time.localtime(day).tm_mday}" == "Oct 20"
+    widest = [*deploy.said(facts, (1_234_567, "message_links", 1_234_567)), *deploy.said(facts, None),
+              f"{words.PLAIN} {words.LEDGER_HOW}", f"{words.PLAIN} {words.LEDGER_AHEAD}", f"{words.NOT_DONE} {words.NO_KEPT}",
+              f"{words.PLAIN} {words.LEDGER_BACK.format(at=t)}", f"{words.PLAIN} {words.LEDGER_ASIDE}",
+              f"{words.PLAIN} {words.WOULD_BACK.format(at=t)}", f"{words.NOT_DONE} {words.NOT_FORCED}",
+              f"{words.PLAIN} {words.NO_LEDGER_COPY}", f"{words.PLAIN} {words.LEDGER_COPY_UNREAD}"]
+    assert [words.width(x) for x in widest] == [40, 34, 39, 37, 34, 25, 34, 33, 34, 34, 32, 33]
+    assert all(words.line(x) == x for x in widest)
+    steps = [(n, f"step {n}", lambda db: None) for n in range(1, 13)]   # this code at layout 12: two digits each side
+    monkeypatch.setattr(ledger, "MIGRATIONS", steps)
+    monkeypatch.setattr(deploy, "MIGRATIONS", steps)
+    tree, ids = repo(tmp_path)
+    priv, state = layer(tmp_path, tree)
+    older, newer = at_layout(tree, ids[0], layout(1, 11)), at_layout(tree, ids[0], layout(1, 12, 13))
+    f = Newer(tree, state, migrates=False)
+    assert deploy.run(priv, state, older, tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 1
+    assert capsys.readouterr().out.splitlines()[1] == f"{words.PLAIN} ledger is layout 12, this build 11"
+    assert deploy.run(priv, state, newer, tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 0
+    assert capsys.readouterr().out.splitlines()[1] == f"{words.PLAIN} ledger layout 12 to 13: copy kept"
+    assert words.width(f"{words.PLAIN} ledger is layout 12, this build 11") == 36 and words.width(f"{words.PLAIN} ledger layout 12 to 13: copy kept") == 35
