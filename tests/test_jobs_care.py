@@ -2,6 +2,7 @@
 run in progress stopped by `yerk jobs stop` or the schedule tool (J1), one alert per unchanged failure, edited in
 place (J2), the doctor's review of the jobs (J3), and a held finding's folder kept by the sweep (J4)."""
 import asyncio
+import calendar
 import hashlib
 import io
 import json
@@ -658,3 +659,83 @@ def test_failing_reads_back_as_far_as_the_failures_go_a_page_at_a_time_and_a_goo
     assert read.calls == [{"job": "flaky", "limit": 500}, {"job": "flaky", "limit": 500, "before": first}]
     read.calls.clear()
     assert jobs.failing(jobs.paged(read, job="fine")) is None and read.calls == [{"job": "fine", "limit": 500}]
+
+
+SAT = float(calendar.timegm((2026, 11, 28, 4, 40, 0)))      # Sat Nov 28, 04:40 in the zone the tests pin: the doctor's hour
+HOUR, DAY = 3600.0, 86400.0
+
+
+@pytest.fixture
+def box_tz(monkeypatch):
+    """The box's own zone pinned (TZ) for a test, so a time said in it is one text on every box: box_tz("UTC0")."""
+    def pin(zone):
+        monkeypatch.setenv("TZ", zone)
+        time.tzset()
+    yield pin
+    monkeypatch.undo()
+    time.tzset()
+
+
+def test_the_doctor_says_a_recurring_job_failing_orange_in_its_first_day_and_red_after_in_its_alerts_words(tmp_path, box_tz):
+    from yerk_ai import doctor
+    box_tz("UTC0")
+    names = ["hour", "night", "three", "day", "days", "sixdays", "fixed", "stop", "going"]
+    priv, state, led = review_tree(tmp_path, "".join(SCRIPT.format(n=n, key="schedule", when="*:00") for n in names)
+                                   + SCRIPT.format(n="once", key="at", when="2026-11-27 09:00") + AGENT)
+    def row(job, ago, result, kind="script", going=False):
+        led.job_run_add(job=job, kind=kind, room="r", planned=SAT - ago - 5, fired=SAT - ago - 5, ended=None if going else SAT - ago,
+                        result=result)
+    row("hour", 2 * HOUR, "nothing")
+    row("hour", HOUR, "exit 3")                                          # one failure an hour old
+    row("night", 20 * HOUR, "exit 137")                                  # one 20 hours old: its time has its day, killed
+    for ago, result in ((30000, "nothing"), (20000, "exit 3"), (10000, "timed out"), (600, "timed out")):
+        row("three", ago, result)                                        # any failing results count
+    for ago in (25 * HOUR, 13 * HOUR, HOUR):
+        row("day", ago, "exit 3")
+    row("days", 3 * DAY + 2 * HOUR, "exit 3")
+    row("days", HOUR, "exit 2")
+    row("sixdays", 6 * DAY, "exit 3")                                    # a weekly job's one failure: red until its next run
+    row("once", 19 * HOUR, "exit 3")                                     # a one-shot: its own alert says it
+    row("gone", HOUR, "exit 3")                                          # no longer in the jobs file
+    for ago, result in ((3 * HOUR, "exit 3"), (2 * HOUR, "exit 3"), (HOUR, "nothing")):
+        row("fixed", ago, result)                                        # failures, then a good run
+    row("stop", 1800, "exit 3")
+    row("stop", 600, "stopped")                                          # a stop is skipped
+    row("going", 1800, "exit 3")
+    row("going", 300, None, going=True)                                  # a run still going is skipped
+    row("think", 2 * HOUR, "done", kind="agent")
+    row("think", HOUR, "died", kind="agent")                             # an agent job that died
+    led.close()
+    said = doctor.job_review(priv, state, SAT, units=Units(tmp_path / "units"))
+    tail = "`yerk status --full` and the run's folder say why"
+    tails = "`yerk status --full` and the runs' folders say why"
+    old = "its alert in the machine room is that old"
+    assert said == [
+        f"{W.WORKING} job once: a one-shot whose time ({jobs.when_text(calendar.timegm((2026, 11, 27, 9, 0, 0)), 'UTC')}) has passed is still in the jobs file, "
+        "not running; `yerk schedule remove once`, or give it a time to come",
+        f"{W.WORKING} job hour: its last run failed at 03:40 (it ended with an error); {tail}",
+        f"{W.WORKING} job night: its last run failed at Fri 08:40 (it was killed); {tail}",
+        f"{W.WORKING} job three: its last 3 runs failed, since Fri 23:06 (it timed out); {tails}",
+        f"{W.NOT_DONE} job day: failing for 1 day, 3 runs since Fri 03:40 (it ended with an error); {old}; {tails}",
+        f"{W.NOT_DONE} job days: failing for 3 days, 2 runs since Wed 02:40 (it ended with an error); {old}; {tails}",
+        f"{W.NOT_DONE} job sixdays: failing for 6 days, 1 run since Sun 04:40 (it ended with an error); {old}; {tail}",
+        f"{W.WORKING} job stop: its last run failed at 04:10 (it ended with an error); {tail}",
+        f"{W.WORKING} job going: its last run failed at 04:10 (it ended with an error); {tail}",
+        f"{W.WORKING} job think: its last run failed at 03:40 (it ended with an error); {tail}"]
+    assert not any(c.isdigit() for x in said[1:] for c in x.split("(")[1].split(")")[0])      # no exit code in a why
+
+
+def test_a_failing_jobs_finding_is_orange_to_the_second_before_a_day_and_red_from_it(tmp_path, box_tz):
+    from yerk_ai import doctor
+    box_tz("UTC0")
+    priv, state, led = review_tree(tmp_path, SCRIPT.format(n="edge", key="schedule", when="*:00"))
+    led.job_run_add(job="edge", kind="script", room="r", planned=SAT - DAY, fired=SAT - DAY, ended=SAT - DAY + 1, result="exit 3")
+    led.job_run_add(job="edge", kind="script", room="r", planned=SAT - 60, fired=SAT - 60, ended=SAT - 59, result="exit 3")
+    led.close()
+    sd = Units(tmp_path / "units")
+    assert doctor.job_review(priv, state, SAT, units=sd) == [
+        f"{W.WORKING} job edge: its last 2 runs failed, since Fri 04:40 (it ended with an error); "
+        "`yerk status --full` and the runs' folders say why"]
+    assert doctor.job_review(priv, state, SAT + 1, units=sd) == [
+        f"{W.NOT_DONE} job edge: failing for 1 day, 2 runs since Fri 04:40 (it ended with an error); its alert in the machine "
+        "room is that old; `yerk status --full` and the runs' folders say why"]

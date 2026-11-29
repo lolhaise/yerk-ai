@@ -296,6 +296,9 @@ def job_review(private: Path, state: Path, now: float, units: jobs.Systemd | Non
         with closing(sqlite3.connect((state / "ledger.sqlite").resolve().as_uri() + "?mode=rw", uri=True)) as db:   # never made
             runs = db.execute("SELECT job, fired, result, delivery FROM job_runs WHERE fired >= ? OR delivery = ? ORDER BY fired",
                               (now - DAY, jobs.HELD)).fetchall()       # a SELECT alone: its -wal and -shm go as it closes
+            read = lambda job, limit, before=2**63 - 1: [dict(zip(("id", "kind", "ended", "result"), x)) for x in db.execute(  # noqa: E731
+                "SELECT id, kind, ended, result FROM job_runs WHERE job = ? AND id < ? ORDER BY id DESC LIMIT ?", (job, before, limit))]
+            failing = [failing_line(n, *f, next(jobs.ended(jobs.paged(read, job=n))), now) for n, f in jobs.failing_jobs(table, read).items()]
     except sqlite3.Error as e:
         return out + [f"{ORANGE} jobs: the ledger cannot be read ({e}); no run was reviewed"]
     bad, held = dict[str, list[float]](), dict[str, list[float]]()
@@ -306,9 +309,21 @@ def job_review(private: Path, state: Path, now: float, units: jobs.Systemd | Non
         if delivery == jobs.HELD and fired < now - DAY:
             held.setdefault(job, []).append(fired)
     out += [f"{ORANGE} job {n}: {len(t)} of its runs in the last day did not start, were cut or are not delivered, the last at "
-            f"{words.clock(t[-1], now)}; `yerk status --full` and the runs' folders say why" for n, t in bad.items()]
+            f"{words.clock(t[-1], now)}; `yerk status --full` and the runs' folders say why" for n, t in bad.items()] + failing
     return out + [f"{ORANGE} watch {n}: {len(t)} of its findings held more than a day, the oldest from {words.clock(t[0], now)}; "
                   "a daemon start tells them" for n, t in held.items()]
+
+
+def failing_line(name: str, n: int, since: float, last: float, newest: dict[str, Any], now: float) -> str:
+    """A recurring job whose runs keep failing (jobs.failing): orange in its first day, red from a day on, when it began and
+    why its newest run failed in the words of its alert."""
+    why, days = jobs.why(newest), int((now - since) // DAY)
+    if now - since < DAY:
+        return f"{ORANGE} " + (words.JOB_FAILING_1.format(name=name, at=words.clock(last, now), why=why) if n == 1 else
+                               words.JOB_FAILING_N.format(name=name, n=n, since=words.clock(since, now), why=why))
+    return f"{RED} " + words.JOB_FAILING_DAYS.format(name=name, span=f"{days} day{'s' * (days > 1)}", runs=f"{n} run{'s' * (n > 1)}",
+                                                     since=words.clock(since, now), why=why,
+                                                     folders="the runs' folders" if n > 1 else "the run's folder")
 
 
 def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings, now: float, last: dict[str, Any],

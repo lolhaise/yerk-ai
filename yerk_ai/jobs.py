@@ -987,6 +987,20 @@ def failing(runs: Iterable[dict[str, Any]]) -> tuple[int, float, float] | None:
     return (n, since, last) if n else None
 
 
+def failing_jobs(table: dict[str, Job], read: Callable[..., list[dict[str, Any]]]) -> dict[str, tuple[int, float, float]]:
+    """Each recurring job of the jobs file that is failing, by name (the doctor's finding, the morning diff's row); a one-shot
+    never: its one run's alert says it."""
+    return {n: f for n, j in table.items() if j.when != "at" and (f := failing(paged(read, job=n)))}
+
+
+def why(r: dict[str, Any]) -> str:
+    """A failed run's reason in its alert's words, never an exit code: what job_line says after "failed: ", or a time out."""
+    code = str(r["result"]).removeprefix("exit ")
+    killed = code.lstrip("-").isdigit() and not 0 <= int(code) <= 128      # as Jobs.result says a script's exit
+    return "it timed out" if r["result"] == "timed out" else words.job_line(
+        "", "failed" if r["kind"] == "script" else str(r["result"]), 0.0, "signal" if killed else "").partition("failed: ")[2]
+
+
 def no_job(name: str, jobs: Collection[str]) -> str:
     return f"no job {name!r} in the jobs file; jobs: {', '.join(jobs) or 'none'}"
 

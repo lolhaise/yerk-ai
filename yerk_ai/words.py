@@ -336,6 +336,13 @@ JOB_STOP_DOWN = "the daemon is not running, so nothing of {name} was stopped: it
 JOB_STOP_UNTOLD = "the machine room was not told: the daemon is not running"
 JOB_AGAIN = "{n} times since {since}, last {last}"     # an unchanged failure's alert, edited in place (jobs.Jobs.failed)
 JOB_OK_AGAIN = "job {name} is ok again at {at}; it failed {failed}"
+# a recurring job whose runs keep failing (jobs.failing): the morning diff's row (3 + the name + 24 at "Mon 13:05": a 13
+# character name is whole at 40), and the doctor's finding, orange in its first day and red after (doctor.failing_line)
+JOB_FAILING = "{name} failing since {at}"
+JOB_FAILING_1 = "job {name}: its last run failed at {at} ({why}); `yerk status --full` and the run's folder say why"
+JOB_FAILING_N = "job {name}: its last {n} runs failed, since {since} ({why}); `yerk status --full` and the runs' folders say why"
+JOB_FAILING_DAYS = ("job {name}: failing for {span}, {runs} since {since} ({why}); its alert in the machine room is that old; "
+                    "`yerk status --full` and {folders} say why")
 NOT_STARTED = {"did not start": "it could not start", "lost": "it ended with no record"}
 
 
