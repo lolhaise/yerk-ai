@@ -114,7 +114,9 @@ def commands() -> list[dict[str, Any]]:
         return [{"type": 3, "name": name, "description": words.CHOICE[name], "required": False,
                  **({"choices": [{"name": v, "value": v} for v in values][:25]} if values else {"autocomplete": True} if values is None else {})}]
     opts = {"model": pick("model", None) + pick("account", []), "effort": pick("effort", [*EFFORTS, "default"]), "fast": pick("fast", ["on", "off"]),
-            "login": [{"type": 3, "name": n, "description": words.CHOICE[n], "required": True} for n in ("name", "site", "user", "password")]}
+            "login": [{"type": 3, "name": n, "description": words.CHOICE[n], "required": True} for n in ("name", "site", "user", "password")],
+            "card": [{"type": 3, "name": n, "description": words.CHOICE[n], "required": n in ("card", "number", "expiry", "cvc")}
+                     for n in ("card", "number", "expiry", "cvc", "holder", "postal")]}
     return [{"type": 1, "name": n, "description": what, "options": opts.get(n, [])} for n, what in words.COMMANDS.items()]
 
 
@@ -935,6 +937,10 @@ class DiscordChannel:
             return f"{words.DONE if r['ok'] and args else words.PLAIN if r['ok'] else words.NOT_DONE} {r['line']}"
         if name == "login":      # need 127: an interaction, never a message, so no room's session sees the password
             r = await d.login_save(room, args.get("name", ""), args.get("site", ""), args.get("user", ""), args.get("password", ""))
+            return f"{words.DONE if r['ok'] else words.NOT_DONE} {r['line']}"
+        if name == "card":       # need 140: the same, so no room's session sees the card it may pay with
+            r = await d.card_save(room, args.get("card", ""), args.get("number", ""), args.get("expiry", ""), args.get("cvc", ""),
+                                  args.get("holder", ""), args.get("postal", ""))
             return f"{words.DONE if r['ok'] else words.NOT_DONE} {r['line']}"
         if name in ("new", "stop"):
             r = await (d.room_new(room) if name == "new" else d.room_stop(room))

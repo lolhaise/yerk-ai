@@ -30,7 +30,7 @@ from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from . import (beat, context, curate, deletes, deploy, doctor, due, emails, evidence, gates, github, hooks, inbox, jobs, location, logins, mcp_server, memory,
-               mentions, needs, pictures, pipeline, render, shape, status, taste, texts, transcribe, usage, voice_note, watch, workers)
+               mentions, needs, paycards, pictures, pipeline, render, shape, status, taste, texts, transcribe, usage, voice_note, watch, workers)
 from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
 from .channels import page
 from .channels.page import Page
@@ -322,6 +322,14 @@ class Yerkd:
         reads; the log line names the login and its site, never the user's password."""
         r = await asyncio.to_thread(logins.save, self.private, name, site, user, password)
         log.info("room %s: /login %s %s", room, "saved" if r["ok"] else "refused", f"{r['name']} for {r['site']}" if r["ok"] else "")
+        return r
+
+    async def card_save(self, room: str, name: str, number: str, expiry: str, cvc: str, holder: str = "", postal: str = "") -> dict[str, Any]:
+        """/card (need 140): a card the owner approves for buying, saved as NAME.card in the private folder's secrets, which no
+        room reads; the browser plug-in's pay types it, on the owner's word for one total. The log line names the card and its
+        last four digits, never the number."""
+        r = await asyncio.to_thread(paycards.save, self.private, name, number, expiry, cvc, holder, postal)
+        log.info("room %s: /card %s %s", room, "saved" if r["ok"] else "refused", f"{r['name']} ending {r['last4']}" if r["ok"] else "")
         return r
 
     def secrets_at(self) -> tuple[list[Path], list[Path]]:
@@ -795,13 +803,13 @@ class Yerkd:
         """The `seen` tool: what a room read on a picture it was sent, filed beside it (pictures.file) for its recall, in any
         room (a person's: class room, memory.INBOXES). Only a picture in the calling room's own inbox, the header by code.
         Nothing is written when a line of `text` or `shows` holds a key, a password or token line (doctor.SECRETS) or a saved
-        login's password (logins.passwords): the answer names the line and its kind, never the value or the line."""
+        login's password or a saved card's number (doctor.kept): the answer names the line and its kind, never the value or the line."""
         p, inbox = Path(path).expanduser().resolve(), (self.state / "rooms" / room / "work" / "inbox").resolve()
         if room not in self.rooms or p.parent.parent != inbox or not pictures.is_picture(p) or not p.is_file():
             return {"ok": False, "error": words.SEEN_NOT_HERE.format(name=p.name)}
         if not shows.strip():
             return {"ok": False, "error": words.SEEN_NO_SHOWS}
-        if hit := await asyncio.to_thread(lambda: doctor.first_secret({"text": text, "shows": shows}, logins.passwords(self.private))):
+        if hit := await asyncio.to_thread(lambda: doctor.first_secret({"text": text, "shows": shows}, doctor.kept(self.private))):
             log.info("seen: %s, %s refused, line %d of %s (%s)", room, p.name, hit[1], hit[0], hit[2])
             return {"ok": False, "error": words.SEEN_SECRET.format(n=hit[1], part=hit[0], kind=hit[2])}
         out = await asyncio.to_thread(pictures.file, room, p, text, shows, self.memory.tz)
@@ -2030,9 +2038,10 @@ class Yerkd:
         if v is None and (hit := gates.external_hit(tool, ti, name, self.gates, self.room_confs)):
             rule, what, call = hit
             key = gates.call_key(tool, mail[0] if mail else ti)    # an email with every field and its files' sha256, as the tool sends it
+            buy = paycards.preview(self.private, tool, ti)                 # a purchase in plain words, its total first
             shown = (texts.preview(ti) if tool == texts.TOOL               # no JSON: a text as it reads, to whom it goes
                      else emails.preview(mail[0], mail[1], dict(self.conf.get("gmail") or {})) if mail
-                     else deletes.preview(ti) if tool == deletes.TOOL else gates.plain(tool, ti) if self.room_confs[name].get("people") else key)
+                     else deletes.preview(ti) if tool == deletes.TOOL else buy or (gates.plain(tool, ti) if self.room_confs[name].get("people") else key))
             rel = self.ledger.release(name, rule, key, gates.bound_to(tool, cwd), self.gates.window_s)
             if rel:
                 v = gates.Verdict("approval", "release", detail=f"{what}: {call}; approved by {rel['approved_by']}", rule=rule)

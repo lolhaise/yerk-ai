@@ -73,6 +73,8 @@ EXTERNAL: dict[str, dict[str, str]] = {
                          r"\s+login|az\s+login|aws\s+configure|claude\s+(?:login|setup-token))\b"},
     "money": {"tool": r"(?i)(?:^|_)(?:pay|payment|purchase|checkout|buy|transfer|invoice)(?:_|$)", "what": "money"},
     "money-cli": {"tool": r"^Bash$", "command": r"^stripe\b", "what": "money"},
+    # need 140: an add-on's purchase is one action of its tool (the browser plug-in's pay), so its `action` is read as a name is
+    "money-action": {"tool": r"^mcp__(?!yerk__)", "action": r"(?i)^(?:pay|payment|purchase|checkout|buy|transfer)$", "what": "money"},
     "message-out": {"tool": r"(?i)^mcp__(?!yerk__).*(?:send|post|publish|tweet|email|message|reply)", "what":
                     "a message to someone"},
     "text-out": {"tool": r"^mcp__yerk__text$", "what": "a text in your name"},     # the preview: off, no text goes (texts.py)
@@ -93,7 +95,7 @@ class Settings:
 
 def settings(conf: dict[str, Any] | None) -> Settings:
     """yerkd.toml [gates]: approvers, word, approve_minutes, trash (a command line), off (default
-    rule names to drop), [gates.external.NAME] tool, command and what, and retired_marks (none by default; each
+    rule names to drop), [gates.external.NAME] tool, command, action and what, and retired_marks (none by default; each
     without its emoji variation selector, so either way of writing a mark matches)."""
     c = dict(conf or {})
     if not isinstance(marks := c.get("retired_marks", []), list) or not all(isinstance(m, str) for m in marks):
@@ -412,6 +414,8 @@ def external_hit(tool: str, ti: dict[str, Any], room: str, s: Settings,
             continue
         if rule.get("room") == "other" and to and machine_room(room, to, rooms or {}):   # the owner's own line to the machine room
             continue
+        if rule.get("action") and not re.search(rule["action"], str(ti.get("action") or "")):
+            continue                                       # an action rule holds only the action it names
         what = rule.get("what", name)
         if rule.get("command"):
             hit = next((norm for norm in read if re.search(rule["command"], norm)), None)

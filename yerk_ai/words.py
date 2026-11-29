@@ -1172,6 +1172,8 @@ ONE_TIME_CODES = ("one-time codes: {n} in {files}, first {first}; a code works o
                   "change, and `yerk doctor --scrub` takes it out if you want it gone")
 SAVED_PASSWORDS = ("saved passwords: {n} in {files}, first {first}; `yerk doctor --scrub`, and since the password is out, "
                    "change it on its site and save the new one with /login")
+SAVED_CARDS = ("saved card numbers: {n} in {files}, first {first}; `yerk doctor --scrub`, and since the number is out, "
+               "ask its issuer for a new card and save that one with /card")
 DOCS_CHANGED, SHAPE = "docs changed: {slug}", "rule shape: {counts}"         # docs, the weekly rule-shape line
 CURATE_OK, CURATE = "curate: {n} landed, {m} swept", "curate: {n} to read, {first}"     # the night's curation (curate.py)
 CURATE_RUNNING, CURATE_CUT = "curate: running since {at}", "curate: cut off at {at}, {n} to undo"
@@ -1347,11 +1349,15 @@ USUAL = "the default"                                # a room whose rooms.toml n
 COMMANDS = {"model": "this room's model or account, from the next reply", "effort": "this room's thinking level, from the next reply",
             "new": "a new session in this room; memory stays", "stop": "end the running turn now",
             "status": "what runs now", "fast": "fast mode for this room, on or off, from the next reply",
-            "login": "save a site's login for the browser; no room sees it"}
+            "login": "save a site's login for the browser; no room sees it",
+            "card": "save a card the browser may pay with; no room sees it"}
 CHOICE = {"model": "an account, a model or both, the account first; default clears both", "effort": "a thinking level, or default", "account": "an account by name, or default",
           "fast": "on or off; leave it out for this room's state",
           "name": "a short name for it, such as example", "site": "the site you sign in on, such as example.com",
-          "user": "the user name or email you sign in with", "password": "the password; only the secrets folder keeps it"}
+          "user": "the user name or email you sign in with", "password": "the password; only the secrets folder keeps it",
+          "card": "a short name for the card, such as everyday", "number": "the card's number",
+          "expiry": "its expiry, MM/YY", "cvc": "the 3 or 4 digits on its back", "holder": "the name on the card",
+          "postal": "the billing postal code"}
 # /login (need 127, logins.py): the owner's alone, a reply only they see; never the password, nor its length
 LOGIN_SAVED = "login {name} saved, for {site}\nuser {user}\nthe password is in the secrets folder\nthe browser types it by name, unseen"
 LOGIN_REPLACED = "login {name} replaced, for {site}\nuser {user}\nthe new password is in the secrets folder"
@@ -1359,6 +1365,17 @@ LOGIN_NAME = "not saved: name it in lowercase letters,\ndigits and hyphens, such
 LOGIN_SITE = "not saved: the site is the address you\nsign in on, such as example.com"
 LOGIN_EMPTY = "not saved: the user and the password\neach take one line"
 LOGIN_LINK = "not saved: {name} in the secrets folder\nis no plain file"
+# /card (need 140, paycards.py): the owner's alone, a reply only they see; never the number, the expiry or the cvc
+CARD_SAVED = "card {name} saved: {brand} ending {last4}\nonly a buy you approve uses it,\nits total shown to you first\nno room sees it"
+CARD_REPLACED = "card {name} replaced: {brand} ending {last4}\nthe old one is gone from the secrets folder"
+CARD_NAME = "not saved: name it in lowercase letters,\ndigits and hyphens, such as everyday"
+CARD_NUMBER = "not saved: that is no card number\nits digits fail the card check"
+CARD_EXPIRY = "not saved: the expiry is MM/YY,\nsuch as 08/29"
+CARD_CVC = "not saved: the cvc is the 3 or 4\ndigits on the card's back"
+CARD_LONG = "not saved: the name and the postal code\neach take one short line"
+CARD_LINK = "not saved: {name} in the secrets folder\nis no plain file"
+# a held purchase as the owner reads it before the word, the total first (paycards.preview): the brand and last four only
+PAY_HELD, PAY_NO_CARD = 'pay {total} at {site}\nwith card {card} ({said})\nby pressing "{label}"', "no such card is saved"
 # /fast (Yerkd.fast_command): never "on" unless Claude Code itself said so; a later process's refusal is said once (Room._start)
 FAST_ON_NEXT, FAST_OFF = "fast mode on from the next reply\nbilled to usage credits, not the plan", "fast mode off"
 FAST_NOT_ON, FAST_ONLY = "fast mode did not turn on\n{why}", "fast mode is for Fable 5.2 rooms\nthis room is on {model}"

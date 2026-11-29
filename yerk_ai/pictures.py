@@ -3,7 +3,7 @@ it in the turn it arrives (Read on an image is vision, so its content is in cont
 NAME.seen.txt beside the picture in <inbox>/<message id>/, its first line the header this module writes (room, message id, the local time it was
 saved, its name), then every word on the picture verbatim in reading order, then one or two lines of what it shows. A password, a passphrase, a
 key or a token the picture shows is written [left out] in its place, never its value (words.SEEN_LEFT_OUT, the tool's description and the
-backfill's rule alike), and the daemon refuses a line that holds one by its shape (doctor.SECRETS) or a saved login's password (logins.passwords),
+backfill's rule alike), and the daemon refuses a line that holds one by its shape (doctor.SECRETS) or a saved password or card number (doctor.kept),
 so no note keeps it. The index takes it as an inbox text kind (memindex.SEEN), in its room's class (memory.INBOXES: an owner room's private, a
 person room's its own); recall and read_memory show its lines behind memory.SEEN_MARK, never as anyone's words. The backfill is an owner room's
 only.

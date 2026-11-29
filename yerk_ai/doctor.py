@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
-from . import addons, backup, deploy, docs, emails, files, hooks, jobs, logins, memindex, memory, pictures, retention, status, texts, words
+from . import addons, backup, deploy, docs, emails, files, hooks, jobs, logins, memindex, memory, paycards, pictures, retention, status, texts, words
 from . import shape as rule_shape                      # the check named "rule shape"; "layout" is the private folder's
 from . import lessons as lesson_files                  # the store's layout; doctor.lessons is the daily run
 from .accounts import load_accounts, token_info
@@ -47,6 +47,7 @@ SECRETS = {"key": re.compile(r"sk-ant-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9]{32,}|gh[
            "password line": re.compile(r"(?i)\bpass(?:word|phrase)\s*(?:is|:|=)\s*(?=\S*[\d!#$%^&*])(?P<v>\S{6,})"),
            "token line": re.compile(r"(?i)\b(?:token|api[ _-]?key|secret|bearer)\s*[:=]\s*[\"'`]?(?P<v>[\w.-]{16,})")}
 MARK, CODE, SAVED = "[scrubbed]", "one-time code", "saved password"
+CARD = "saved card number"                              # need 140: its own kind, since a card is replaced, never changed
 SHAPES = sorted(SECRETS.items(), key=lambda x: x[0] == CODE)     # a one-time code's shape last
 TEXT = (".md", ".txt", ".json", ".jsonl", ".csv", ".eml")
 SPENT = 2 * DAY                                         # a one-time code is dead this long after its own line's date
@@ -81,10 +82,11 @@ def used(path: Path) -> int:
 
 
 def kind(line: str, values: tuple[str, ...] = (), code: bool = True) -> str:
-    """The secret `line` holds, "" for none: SAVED when it holds one of `values` (a saved login's password), else its first
-    shape, a one-time code's last and only with `code` (a dead code is no hit, and the `seen` tool files a code as it is)."""
-    if any(v in line for v in values):
-        return SAVED
+    """The secret `line` holds, "" for none: CARD when it holds a saved card's number among `values` (paycards.is_number),
+    SAVED when it holds another of them (a saved login's password), else its first shape, a one-time code's last and only
+    with `code` (a dead code is no hit, and the `seen` tool files a code as it is)."""
+    if held := [v for v in values if v in line]:
+        return CARD if any(paycards.is_number(v) for v in held) else SAVED
     return next((k for k, rx in SHAPES if (code or k != CODE) and rx.search(line)), "")
 
 
@@ -156,12 +158,17 @@ def mend(path: Path, daylog: bool, backup: Path, dry: bool) -> list[int]:
     return rewrite(path, backup, fix, dry)
 
 
+def kept(private: Path) -> tuple[str, ...]:
+    """The values a line is looked through for by value: each saved login's password and each saved card's number."""
+    return logins.passwords(private) + paycards.shown(private)
+
+
 def leaked(private: Path, m: memory.Settings, now: float, values: tuple[str, ...] | None = None) -> dict[Path, list[tuple[int, str]]]:
-    """Each file with a secret-shaped line, or a line holding a saved login's password (`values`, else logins.passwords),
+    """Each file with a secret-shaped line, or a line holding a saved password or card number (`values`, else kept),
     and its (line, kind) hits: the day logs, notes and fact files, the text an import saved, and every room's inbox for the
     text kinds the index reads there (memory.INBOXES' folders, memindex.kinds: a picture's notes among them), each inbox
     file dated by its own time (a dead one-time code is no hit, wherever it sits: a day log's as much as an import's)."""
-    values = logins.passwords(private) if values is None else values
+    values = kept(private) if values is None else values
     roots = [m.root] + [private / d for d in ("attachments", "imports") if (private / d).is_dir()]
     files: dict[Path, float | None] = {p: None for r in roots for p in r.rglob("*") if p.suffix in TEXT and p.is_file()}
     files.update({Path(p): ns / 1e9 for p, (_, ns) in (memindex.Scope(m.uploads).files() if m.uploads else {}).items()})
@@ -194,11 +201,11 @@ def unshaped(line: bytes, values: tuple[str, ...] = ()) -> bytes:
 def scrub(private: Path, state: Path, dry: bool = False, now: float | None = None) -> list[str]:
     """`yerk doctor --scrub`: each file the secrets check names copied first into <private>/backups/scrub-<day>/ (the
     example layer's into the state folder's, as the crash repair's), then the value on each line it named swapped for
-    MARK (a saved login's password too, logins.passwords); a line per file, by file and line, never the value; "would
+    MARK (a saved password or card number too, kept); a line per file, by file and line, never the value; "would
     scrub" when `dry`, nothing written."""
     now = time.time() if now is None else now
     conf = load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
-    m, out, values = memory.settings(private, state, dict(conf.get("memory", {}))), list[str](), logins.passwords(private)
+    m, out, values = memory.settings(private, state, dict(conf.get("memory", {}))), list[str](), kept(private)
     keep = (state if private.resolve().is_relative_to(REPO) else private) / "backups" / f"scrub-{retention.day(now)}"
     with memory.daily_lock(m.daily) if m.daily.is_dir() else suppress():      # capture's appends wait for the rename
         for f, hits in leaked(private, m, now, values).items():
@@ -457,8 +464,9 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
 
     def leaks() -> None:             # memory, imports and every room's inbox: said, scrubbed by command
         hits = [(f, n, kind) for f, hs in leaked(private, m, now).items() for n, kind in hs]
-        for dot, said, of in ((RED, words.SECRET_LINES, ""), (RED, words.SAVED_PASSWORDS, SAVED), (ORANGE, words.ONE_TIME_CODES, CODE)):
-            if mine := [h for h in hits if (h[2] if h[2] in (SAVED, CODE) else "") == of]:   # a key, password or token; a saved one; a code
+        for dot, said, of in ((RED, words.SECRET_LINES, ""), (RED, words.SAVED_PASSWORDS, SAVED), (RED, words.SAVED_CARDS, CARD),
+                              (ORANGE, words.ONE_TIME_CODES, CODE)):
+            if mine := [h for h in hits if (h[2] if h[2] in (SAVED, CARD, CODE) else "") == of]:   # a key, password or token; a saved one or card; a code
                 (f, n, kind), files = mine[0], len({h[0] for h in mine})
                 found.append(f"{dot} " + said.format(n=len(mine), files=f"{files} file{'s' * (files > 1)}", kind=kind,
                                                      first=f"{label(f, private, state)}:{n}"))
