@@ -697,15 +697,21 @@ def test_the_card_deleted_with_no_reply_releases_the_message_within_card_gone(tm
 
     async def run():
         dc.loop = asyncio.get_running_loop()
-        await dc.on_message(Msg(watched, 1701, ASKED))
-        card = Msg(watched, 1702, CARD, author=HELPER, name="helper-bot")
-        card.created_at = datetime.now(timezone.utc)
+        m, card = Msg(watched, 1701, ASKED), Msg(watched, 1702, CARD, author=HELPER, name="helper-bot")
+        m.created_at = card.created_at = datetime.now(timezone.utc) - timedelta(seconds=0.1)   # 0.1 s before the delete: none
+        await dc.on_message(m)                                      # slept for, and no pass of the loop until the turn is waited for
         await dc.on_message(card)
-        await asyncio.sleep(0.1)
+        h = dc.held[ROOM]
+        assert set(h.cards) == {"1702"} and room.got == []          # the card up: the hold counts it
+        before = clocks()
         await dc.on_raw_message_delete(NS(channel_id=WATCHED, message_id=1702))
-        await asyncio.sleep(0.1)
-        assert room.got == [] and dc.held[ROOM].cards == {}
-        await asyncio.sleep(0.25)
+        after = clocks()
+        gone = [before[0] + dmod.CARD_GONE, after[0] + dmod.CARD_GONE]   # CARD_GONE from the delete, never the rest of the 5 s
+        assert dc.held[ROOM] is h and h.cards == {} and room.got == [] and all(armed(h.timer, t, before, after) for t in gone)
+        async with asyncio.timeout(20):                             # the turn: waited for, 20 s at most, and never before then
+            while not room.got:
+                await asyncio.sleep(0.01)
+        assert time.time() >= gone[0] - 0.01
     asyncio.run(run())
     assert [(g.id, g.text) for g in room.got] == [("1701", f"{LINE}\n{ASKED}\n[Helper had not answered in #lounge within 5 s of the owner's message]")]
     assert lines(tmp_path) == [f"owner: {ASKED}"] and dc.held == {}
