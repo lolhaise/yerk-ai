@@ -52,6 +52,7 @@ The program itself: the Python package behind the `yerk`, `yerkd` and `yerk-inde
 - `gates.py`: The gates: rules in code that check each tool call before it runs and hold, rewrite or refuse risky ones.
 - `inbox.py`: Keeps a copy of your recent texts from your Mac, so a room can answer about them while the Mac sleeps.
 - `logins.py`: Saves a site login you hand over with /login as a secret file, so no room ever sees the password.
+- `paycards.py`: Saves a card you approve for buying with /card as a secret file, so no room ever sees its number.
 - `mcp_server.py`: Yerk AI's own MCP server: the 25 tools every room gets beyond Claude Code's own, on this machine only.
 - `pictures.py`: Makes pictures sent to a room findable later (their words and what they show) and zooms in on part of one.
 - `render.py`: The render tool: turns a document in a room's folders into a PDF beside it and counts its pages.

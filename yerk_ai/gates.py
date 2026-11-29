@@ -95,7 +95,7 @@ class Settings:
 
 def settings(conf: dict[str, Any] | None) -> Settings:
     """yerkd.toml [gates]: approvers, word, approve_minutes, trash (a command line), off (default
-    rule names to drop), [gates.external.NAME] tool, command and what, and retired_marks (none by default; each
+    rule names to drop), [gates.external.NAME] tool, command, action and what, and retired_marks (none by default; each
     without its emoji variation selector, so either way of writing a mark matches)."""
     c = dict(conf or {})
     if not isinstance(marks := c.get("retired_marks", []), list) or not all(isinstance(m, str) for m in marks):

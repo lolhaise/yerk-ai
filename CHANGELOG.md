@@ -30,7 +30,8 @@ files into pieces changes.
 - Only `pay` can place the order: on a checkout page the browser presses no Enter in a field (it would send the form and
   press its pay button), ticks a label only when it belongs to a checkbox or a radio (a label tied to a button is that
   button), and types the card only into a named payment service's frame. A tab the card was typed into takes no
-  picture while it is on the store's site, even when the purchase stopped partway.
+  picture and lists none of its fields, whose values would show the expiry and the cvc, while it is on the store's
+  site, even when the purchase stopped partway.
 - A saved card's number, whole or in groups of digits, is looked for where a saved password is: a picture's notes that
   hold one are not filed, and the doctor's secrets check finds it in a day log or a note and scrub takes it out. A card
   number written in another script's digits is refused at `/card`.

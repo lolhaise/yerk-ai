@@ -247,7 +247,7 @@ YERKD_WORDS = {
               "approve_minutes": "a word older than this releases nothing (default 30)",
               "trash": "the trash command a worker's delete is rewritten into (default: one found on the machine); a room's goes to its work folder's .trash",
               "off": "the built-in outward-action rules turned off, by name",
-              "external": "[gates.external.NAME] tables, outward-action rules of your own: tool, command and what",
+              "external": "[gates.external.NAME] tables, outward-action rules of your own: tool, command, action and what",
               "retired_marks": "marks a reply may not hold in a room without people (an owner room, the machine room), like "
                                "[\"☐\", \"🟦\"]: a final message holding one anywhere in a line outside a fenced block is "
                                "turned back once at Stop, asked for a plain numbered list instead, and the session start's "
