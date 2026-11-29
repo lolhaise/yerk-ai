@@ -992,10 +992,10 @@ def test_the_stall_row_says_how_long_the_loop_was_held_and_one_log_line_says_it(
                 break
         else:
             pytest.fail(f"5 short holds of 0.4 s, each lasted past beat.LIMIT ({beat.LIMIT} s): none was the case under test")
-        waited(lambda: b.asked, "probe out")              # a hold past the limit, until the beat has taken its dump
+        waited(lambda: b.asked, "probe out")              # a hold past the limit: until the dump, 50 ms past LIMIT at least
         a1, n1, r1, d = b.asked, len(said()), len(b.ledger.stalls(0)), str(dumps)
         k, end = len(os.listdir(d)), time.monotonic() + 20
-        while len(os.listdir(d)) == k and time.monotonic() < end:    # in go itself, by C calls alone: the dump finds go
+        while (len(os.listdir(d)) == k or time.monotonic() - a1 < beat.LIMIT + 0.05) and time.monotonic() < end:   # C calls in go
             time.sleep(0.005)
         lo1 = time.monotonic() - a1
         hi1 = await answered(a1)
