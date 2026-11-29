@@ -26,7 +26,7 @@ files into pieces changes.
 - Nothing changes for a job that is fine: no new post, no new row in the diff, no finding, and a good run reads the
   ledger as it did. No new post on a timer either: the morning diff is where it is said each day.
 
-**Upgrading:** nothing to do. budgets.toml's `[code] lines` rises from 38,424 to 38,495, with the dated reason; an install
+**Upgrading:** nothing to do. budgets.toml's `[code] lines` rises from 38,424 to 38,496, with the dated reason; an install
 that keeps its own budgets.toml raises it the same.
 
 ### ledger-way-back-2026-11-28 (a deploy that changes the ledger's layout keeps a copy of it, and one command puts it back)

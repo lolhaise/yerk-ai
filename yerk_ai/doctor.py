@@ -279,7 +279,8 @@ def drift(name: str, own: dict[str, Any], base: dict[str, Any]) -> str:
 def job_review(private: Path, state: Path, now: float, units: jobs.Systemd | None = None) -> list[str]:
     """The jobs as they stand, read only (it starts, stops, edits or removes nothing): a job whose room or account is not on
     file, a one-shot past its time still in the jobs file and not running, a job's runs of the last day that did not start,
-    were cut or are not delivered, and a watch's findings held more than a day. A file that cannot be read is said."""
+    were cut or are not delivered, a recurring job whose runs keep failing (failing_line), and a watch's findings held more
+    than a day. A file that cannot be read is said."""
     table, errors = jobs.load(path := private / jobs.FILE, now=0)
     if "(file)" in errors:
         return [f"{RED} jobs: the jobs file cannot be read ({words.no_paths(errors['(file)'])[:80]}); no job was reviewed"]
