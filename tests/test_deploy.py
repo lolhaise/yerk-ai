@@ -997,7 +997,7 @@ def test_the_stall_row_says_how_long_the_loop_was_held_and_one_log_line_says_it(
             if hi < beat.LIMIT:                           # else the box itself held it that long: not the case under test
                 break
         else:
-            pytest.fail(f"5 short holds, each held past beat.LIMIT ({beat.LIMIT} s) by the box: none was the case under test")
+            pytest.fail(f"5 short holds of 0.4 s, each lasted past beat.LIMIT ({beat.LIMIT} s): none was the case under test")
         a1 = probe_out()                                  # a hold past the limit, until the beat has taken its dump
         n1, r1, k = len(said()), len(b.ledger.stalls(0)), len(list(dumps.glob("*")))
         end = time.monotonic() + 20
