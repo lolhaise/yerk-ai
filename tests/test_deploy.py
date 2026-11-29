@@ -1006,8 +1006,9 @@ def test_the_stall_row_says_how_long_the_loop_was_held_and_one_log_line_says_it(
         (lo, hi), (lo1, hi1), lines, rows_ = asyncio.run(go())
     ms = [int(x.split(" for ")[1].split()[0]) for x in lines]
     assert len(lines) == 2 and len(rows_) == 1, (lines, rows_)                   # from the short hold on: two lines, one row
-    assert lo * 1000 - 0.5 <= ms[0] <= hi * 1000 + 0.5 and " in " not in lines[0], (lo, hi, lines)   # under LIMIT: no dump
-    assert lo1 * 1000 - 0.5 <= ms[1] <= hi1 * 1000 + 0.5 and " in go" in lines[1], (lo1, hi1, lines)  # where the loop was
+    assert lo * 1000 - 0.5 <= ms[0] <= hi * 1000 + 0.5 and lines[0] == f"stall: the event loop was blocked for {ms[0]} ms", (lo, hi, lines)
+    assert lo1 * 1000 - 0.5 <= ms[1] <= hi1 * 1000 + 0.5, (lo1, hi1, lines)           # and the whole line, where the loop was:
+    assert re.fullmatch(r"stall: the event loop was blocked for \d+ ms, in test_deploy\.py:\d+ in go", lines[1]), lines
     assert beat.LIMIT < rows_[0]["seconds"] and lo1 - 0.005 <= rows_[0]["seconds"] <= hi1 + 0.005, (lo1, hi1, rows_)
 
 
