@@ -7,7 +7,8 @@ is handed per message leaves the docs out (memory.ranked). The sites answer `Acc
 (checked 2026-10-21 with a plain GET); anything else is refused and the page's old file kept. `yerk doctor` fetches them once
 [docs] refresh_days (1, daily since 2026-11-09, since shape.PINS reads its sentences from them) have passed since the last clean
 refresh, unless [docs] fetch = false (`yerk docs refresh` still fetches when run), and a page whose hash moved is a line in the
-next morning diff, since a changed guide means the rules may be stale against it."""
+next morning diff, since a changed guide means the rules may be stale against it. `own` copies Yerk AI's own docs, as the
+checkout that runs has them, into <state>/docs/yerk/ at yerkd's start, so a room of any privacy reads Yerk itself there."""
 from __future__ import annotations
 
 import hashlib
@@ -21,16 +22,62 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__, words
-from .config import DOCS_PAGES, flag, load_toml, write_private
+from .config import DOCS_PAGES, REPO, flag, load_toml, write_private
 
 REFRESH_DAYS, MAX_BYTES, TIMEOUT, STAMP = 1, 4_000_000, 30, "refresh.json"     # daily since 2026-11-09: the shape's sentences are read from them
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 HEAD = re.compile(r"\A---\nclass: shared\nsource: (\S+)\nfetched: (\S+)\nsha256: ([0-9a-f]{64})\n---\n")
+# Yerk AI's own docs, the pages README.md's "The docs" names and each folder's README, all public: their folder under the root
+OWN, YERK = ("README.md", "SECURITY.md", "CONTRIBUTING.md", "STYLE.md", "CHANGELOG.md", "docs/*.md", "*/README.md", "*/*/README.md"), "yerk"
 
 
 def root(state: Path) -> Path:
     """The memory root: <state>/docs, so a page cites as docs/claude/<slug>.md and a room's shape report as docs/shape/."""
     return state / "docs"
+
+
+def own(state: Path, repo: Path = REPO) -> dict[str, list[str]]:
+    """Yerk AI's own docs for every room: each page OWN names in the checkout that runs, byte for byte at <state>/docs/yerk/<its
+    path there>, so a cite's line is the checkout's line, beside a sidecar `<page>.class` reading shared (memory.file_class's way
+    for a file nobody edits), so recall and read_memory reach it from a room of any privacy, below the owner's notes and never in
+    what a message is handed, as the Claude docs are. A page reached through a link or a dot folder (a tool's cache) is none, and
+    a tree with no pyproject.toml is no checkout (a package installed into site-packages, whose neighbours are other projects).
+    A page whose bytes moved is written again, one the checkout no longer has goes with its sidecar. yerkd runs it at its start,
+    which a deploy's restart is, so the copy is the docs of the code that runs. The pages written, the same and removed."""
+    folder, base = root(state) / YERK, repo.resolve()
+    found = [p for g in OWN for p in sorted(base.glob(g))] if (base / "pyproject.toml").is_file() else []
+    want = {r: p for p in found if p.is_file() and p.resolve() == base / (r := p.relative_to(base).as_posix())
+            and not any(x.startswith(".") for x in Path(r).parts)}
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    out: dict[str, list[str]] = {"written": [], "same": [], "removed": []}
+    for r, p in want.items():
+        page, body = folder / r, p.read_bytes()
+        side = page.with_name(page.name + ".class")
+        if page.is_file() and page.read_bytes() == body and side.is_file() and side.read_text() == "shared\n":
+            out["same"].append(r)
+            continue
+        page.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        write_private(side, "shared\n")             # the class first: a page is never there without it
+        write_private(page, body)
+        out["written"].append(r)
+    for p in sorted(folder.rglob("*")):
+        if (p.is_file() or p.is_symlink()) and (r := p.relative_to(folder).as_posix().removesuffix(".class")) not in want:
+            p.unlink()
+            out["removed"] += [r] * (not p.name.endswith(".class"))
+    for d in sorted((d for d in folder.rglob("*") if d.is_dir() and not d.is_symlink()), reverse=True):
+        if not any(d.iterdir()):         # a folder the removals emptied
+            d.rmdir()
+    return out
+
+
+def start(state: Path) -> str:
+    """yerkd's start: `own`, as one line for its log. A copy that cannot be made is its own line and never stops the start; the
+    rooms read the copy the last start made."""
+    try:
+        r = own(state)
+    except OSError as e:
+        return f"docs: Yerk's own docs not copied, {type(e).__name__}: {words.no_paths(str(e))[:120]}"
+    return f"docs: Yerk's own docs, {len(r['written'])} written, {len(r['same'])} the same, {len(r['removed'])} removed"
 
 
 def settings(private: Path) -> dict[str, Any]:

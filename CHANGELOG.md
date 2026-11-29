@@ -9,6 +9,24 @@ files into pieces changes.
 
 ## 2026-11-29
 
+### need-2026-11-29-141 (every room reads Yerk's own docs, a room for other people too, so a question on how Yerk works is answered from its pages)
+
+- A room asked about Yerk itself (what it is, how a part works or was built, what each tool is for) answers from Yerk's
+  own docs in a room of any privacy. At its start, which a deploy's restart is, yerkd copies the public docs of the
+  checkout that runs (README.md, SECURITY.md, CONTRIBUTING.md, STYLE.md, CHANGELOG.md, every page of `docs/` and each
+  folder's README) byte for byte into `docs/yerk/` in the state folder's docs root, each marked shared, so every room's
+  own recall finds them, below your own notes, and `read_memory` reads them, cited as `docs/yerk/<path>:line` on the
+  checkout's own line. A page the checkout no longer has leaves the copy; nothing else of the checkout is copied.
+- What a room is handed with each message still never holds the docs, and a room for other people still keeps its Read
+  and Grep to its own folders and never reaches the code. An owner room's Read, Grep and Glob reach the copy, and a
+  sealed room's reach it beside the Claude docs.
+- The mechanics' docs line names `docs/yerk/` beside the Claude docs and the doctor's files, and `yerk explain
+  yerk-docs` says the rest.
+
+**Upgrading:** restart the daemon to make the first copy. budgets.toml's `[session_start.appended] mechanics` rises from
+8,900 to 9,000 and `[session_start] total` from 139,313 to 139,413 for the docs line's `docs/yerk/`, with the dated
+reason; an install that keeps its own budgets.toml raises them the same.
+
 ### need-2026-11-29-140 (buy something on your order: through a store's cart and checkout, with a card you approved, the total shown to you first)
 
 - `/card` saves a card you approve for buying: its name, number, expiry and cvc, and the name on it and the postal code

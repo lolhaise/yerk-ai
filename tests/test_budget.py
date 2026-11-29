@@ -326,7 +326,8 @@ def test_claude_codes_parts_as_the_rooms_send_them_fit_their_lines_and_what_is_l
     to 32,083 for the `remember` tool's words on a due's day and time in the line (426 more as built), the total by the 426 to 137,644; then
     (tab-hold-2026-11-27) `mcp__hands__` to 11,690 for the browser entry's `hold` and `release` as a room sends them (720 more),
     the total by the 720 to 138,364; then (need-2026-11-29-140) `mcp__hands__` to 12,639 for the browser entry's `pay` as a room
-    sends it (949 more), the total by the 949 to 139,313."""
+    sends it (949 more), the total by the 949 to 139,313; then (need-2026-11-29-141) the mechanics to 9,000 for the docs
+    line's `docs/yerk/`, Yerk's own docs, the total by the 100 to 139,413."""
     shape = {"system": [{"type": "text", "text": "p" * LIVE_PROMPT}, {"type": "text", "text": "# Yerk AI mechanics"}],
              "tools": [entry(n, size) for n, size in LIVE_TOOLS.items()]}
     (t := tmp_path / "sid.jsonl").write_text(json.dumps({"type": "api-request-shape", "shape": shape}) + "\n")
@@ -344,7 +345,7 @@ def test_claude_codes_parts_as_the_rooms_send_them_fit_their_lines_and_what_is_l
     assert all(sent <= line for sent, line in rows.values()), out
     assert all(line <= sent * 1.02 for name, (sent, line) in rows.items() if name != "Yerk AI's tools"), rows
     s = b["session_start"]
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 139313
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 139413
 
 
 def room_sent(tmp_path, tools, file="# Yerk AI mechanics\n- an example line"):
@@ -523,10 +524,11 @@ def test_the_rulebook_line_keeps_about_1000_over_the_largest_room_text_and_what_
     (due-by-day-2026-11-26); then Yerk AI's tools' line (426, the `remember` tool's words on a due's day and time in the line), no
     part could pay, to 137,644 (due-in-words-2026-11-27); then the hands line (720, the browser entry's `hold` and `release` as a
     room sends them), no part could pay, to 138,364 (tab-hold-2026-11-27); then the hands line (949, the browser entry's `pay` as a
-    room sends it), no part could pay, to 139,313 (need-2026-11-29-140)."""
+    room sends it), no part could pay, to 139,313 (need-2026-11-29-140); then the mechanics line (100, the docs line's
+    `docs/yerk/`, Yerk's own docs for every room), no part could pay, to 139,413 (need-2026-11-29-141)."""
     s = budgets()["session_start"]
     assert 900 <= s["appended"]["rulebook"] - LIVE_RULEBOOK <= 1400 and s["appended"]["rules"] == 16000
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 139313
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 139413
     private = tmp_path / "private"
     shutil.copytree(EXAMPLE_PRIVATE, private)
     (private / "rulebook.md").write_text("r" * (LIVE_RULEBOOK - 1) + "\n")
@@ -550,7 +552,7 @@ def test_the_mechanics_say_when_to_use_the_place_unasked_in_one_line_inside_thei
     text = context.MECHANICS.read_text().strip()
     lines = [x for x in text.splitlines() if "`[place]`" in x]
     assert len(lines) == 1 and all(w in lines[0] for w in ("unasked", "gym", "log the session", "work", "commute", "moving", "short"))
-    assert context.chars(text) < budgets()["session_start"]["appended"]["mechanics"] == 8900
+    assert context.chars(text) < budgets()["session_start"]["appended"]["mechanics"] == 9000
 
 
 def test_the_mechanics_say_a_message_arriving_mid_turn_is_answered_by_name_in_one_line_inside_their_budget():
