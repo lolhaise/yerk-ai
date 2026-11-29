@@ -44,7 +44,7 @@ from typing import Any, Callable, Iterator
 
 from . import addons, backup, jobs, status, words, workers
 from .config import EXAMPLE_PRIVATE, REPO, head, load_toml, rooms, write_private
-from .ledger import Ledger
+from .ledger import MIGRATIONS, Ledger
 from .workers import systemctl, unit_line
 
 FAST = ["tests/test_scrub.py", "tests/test_budget.py", "tests/test_card.py", "tests/test_style.py"]
@@ -158,6 +158,41 @@ def keep(ledger: Ledger, state: Path, facts: dict[str, Any]) -> dict[str, Any]:
     os.replace(part, at / "before.sqlite")
     write_private(at / "before.json", json.dumps(facts))
     return facts
+
+
+def stamp(at: float) -> str:
+    """A kept copy's time as a card says it: its clock time when it was made today, else its day ("Nov 28")."""
+    t = time.localtime(at)
+    return time.strftime("%H:%M:%S", t) if t[:3] == time.localtime(time.time())[:3] else f"{time.strftime('%b', t)} {t.tm_mday}"
+
+
+def since(state: Path, marks: dict[str, int]) -> tuple[int, str, int] | None:
+    """The rows the live ledger holds since its copy, read-only: in each table of the copy's marks but deploys (the deploy's
+    own), those above its mark; (rows, the table with most, its rows). None, unknown, when a table of the copy is gone, a
+    table the copy lacks holds a row, or SQLite errs (no ledger in place too)."""
+    try:
+        con = sqlite3.connect((state / "ledger.sqlite").resolve().as_uri() + "?mode=ro", uri=True)
+        try:
+            live = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%'")}
+            if set(marks) - live or any(con.execute(f'SELECT 1 FROM "{t}" LIMIT 1').fetchone() for t in live - set(marks)):
+                return None
+            per = {t: int(con.execute(f'SELECT count(*) FROM "{t}" WHERE rowid > ?', (int(m),)).fetchone()[0])
+                   for t, m in marks.items() if t != "deploys"}
+        finally:
+            con.close()
+    except (sqlite3.Error, ValueError, TypeError):
+        return None
+    top = max(sorted(per), key=lambda t: per[t], default="")
+    return sum(per.values()), top, per.get(top, 0)
+
+
+def said(facts: dict[str, Any], n: tuple[int, str, int] | None) -> list[str]:
+    """The card's count: the rows since the copy (or unknown), and the table with most when there are any."""
+    W, at = words, stamp(float(facts["at"]))
+    if n is None:
+        return [W.line(f"{W.PLAIN} {W.LEDGER_UNCOUNTED.format(at=at)}")]
+    return [W.line(f"{W.PLAIN} {(W.LEDGER_SINCE_1 if n[0] == 1 else W.LEDGER_SINCE).format(n=f'{n[0]:,}', at=at)}"),
+            *([W.line(f"{W.PLAIN} {W.LEDGER_IN.format(table=n[1], n=f'{n[2]:,}')}")] if n[0] else [])]
 
 
 def unit_text(template: str, argv: list[str], cwd: str, env: list[str]) -> str:
@@ -756,6 +791,17 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
         return tell([W.line(f"{W.DONE} {W.DEPLOYED.format(commit=target[:7])}"), *tested, *card, *where, *timers(tree, home, ctl)], 0)
     first = [W.line(f"{W.NOT_DONE} {(W.BROKE_OFF if outcome == 'fault' else W.FAILED_PROOF).format(commit=target[:7])}"), *tested, *card]
     card.clear()
+    risen = True                                      # a number that cannot be read: nothing is restarted onto it
+    with contextlib.suppress(sqlite3.Error):
+        risen = ledger.version() > MIGRATIONS[-1][0]
+    if risen:                                         # the old build would refuse the ledger at each start, every five seconds
+        facts = kept(state)
+        n = since(state, facts["marks"]) if facts else None
+        lost = ledgered("rollback", before=target, after=before, outcome="ledger kept", cut=0,
+                        note=counted(n) if facts else "no copy kept")
+        ways = [*said(facts, n), W.line(f"{W.PLAIN} {W.LEDGER_HOW}")] if facts else [W.line(f"{W.PLAIN} {W.NO_KEPT}")]
+        return tell([*first, W.line(f"{W.NOT_DONE} {W.ROLLBACK_NEVER.format(commit=before[:7])}"),
+                     W.line(f"{W.PLAIN} {W.LEDGER_AHEAD}"), *ways, *lost, *where], 2)
 
     def restart_before() -> bool:
         move(tree, on, before)                        # the checkout moves back only when the restart comes
@@ -783,3 +829,8 @@ def say(private: Path, state: Path, lines: list[str], post: Callable[[dict[str, 
         if not out.get("ok"):
             warn(f"deploy: the card did not reach {machine[0]}: {out.get('error')}")
     return code
+
+
+def counted(n: tuple[int, str, int] | None) -> str:
+    """A row's note on the rows since the copy."""
+    return "rows since the copy unknown" if n is None else f"{n[0]} rows since the copy"

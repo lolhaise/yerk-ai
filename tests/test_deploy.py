@@ -1920,6 +1920,68 @@ def test_a_ledger_copy_that_cannot_be_made_or_is_not_sound_moves_nothing_and_kee
     assert rows(state) == [("deploy", ids[0], target, "refused", 0)]
 
 
+@pytest.mark.parametrize("sql, said", [
+    ("INSERT INTO turns DEFAULT VALUES;", ["1 row since the {at} copy", "most in turns: 1"]),
+    ("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 123455) INSERT INTO message_links (tbl) "
+     "SELECT 'x' FROM c; INSERT INTO turns DEFAULT VALUES;", ["123,456 rows since the {at} copy", "most in message_links: 123,455"]),
+    ("DROP TABLE tamper;", ["rows since the {at} copy: unknown"]),                       # a table of the copy gone
+    ("CREATE TABLE newer (x); INSERT INTO newer VALUES (1);", ["rows since the {at} copy: unknown"])])   # a new one with a row
+def test_a_failed_proof_on_a_risen_ledger_with_rows_since_the_copy_moves_and_stops_nothing(tmp_path, capsys, monkeypatch, sql, said):
+    noon(monkeypatch)
+    tree, ids = repo(tmp_path)
+    priv, state = layer(tmp_path, tree)
+    filled(state)
+    target = at_layout(tree, ids[0], layout(1, 3, 4))
+    f = Newer(tree, state, bad={target}, sql=sql)
+    assert deploy.run(priv, state, target, tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 2
+    out, at = capsys.readouterr().out.splitlines(), hms(state)
+    assert out == [f"{words.NOT_DONE} {target[:7]} failed its proof", f"{words.PLAIN} ledger layout 3 to 4: copy kept",
+                   f"{words.PLAIN} fast tests skipped", f"{words.DONE} yerkd up", f"{words.NOT_DONE} channel connected",
+                   f"{words.DONE} status answers", f"{words.DONE} running {target[:7]}", f"{words.DONE} rooms served: 1 of 1",
+                   f"{words.PLAIN} no turn cut", f"{words.NOT_DONE} rollback to {ids[0][:7]} never ran",
+                   f"{words.PLAIN} old build cannot open the ledger", *[f"{words.PLAIN} {x.format(at=at)}" for x in said],
+                   f"{words.PLAIN} `yerk deploy --ledger-back` undoes it"]
+    assert all(words.width(x) <= words.PHONE and words.line(x) == x for x in out)
+    assert f.log == [("restart", target)] and f.restarts == [target] and where(tree) == ("main", target)
+    assert raw(state / "ledger.sqlite", "PRAGMA user_version") == [(4,)] and not (state / "trash").exists()
+    note = said[0].split(" since")[0].replace(",", "") + " since the copy" if "unknown" not in said[0] else "rows since the copy unknown"
+    assert deploys(state / "ledger.sqlite")[-1] == ("rollback", target, ids[0], "ledger kept", 0, note.replace("1 row ", "1 rows "))
+
+
+def test_a_risen_ledger_with_no_copy_kept_stops_nothing_and_says_so(tmp_path, capsys):
+    tree, ids = repo(tmp_path)
+    priv, state = layer(tmp_path, tree)
+    target = at_layout(tree, ids[0], LAYOUT + "# the same layout read, a newer one run\n")
+    f = Newer(tree, state, bad={target}, to=4)
+    assert deploy.run(priv, state, target, tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 2
+    out = capsys.readouterr().out.splitlines()
+    assert out[-3:] == [f"{words.NOT_DONE} rollback to {ids[0][:7]} never ran", f"{words.PLAIN} old build cannot open the ledger",
+                        f"{words.PLAIN} no ledger copy is kept"]
+    assert f.log == [("restart", target)] and where(tree) == ("main", target)
+    assert deploys(state / "ledger.sqlite")[-1] == ("rollback", target, ids[0], "ledger kept", 0, "no copy kept")
+
+
+def test_a_failed_proof_on_a_ledger_whose_number_did_not_rise_rolls_back_as_today(tmp_path, capsys):
+    tree, ids = repo(tmp_path)
+    priv, state = layer(tmp_path, tree)
+    plain = at_layout(tree, ids[0], LAYOUT + "# the same layout\n")
+    risen = at_layout(tree, ids[0], layout(1, 3, 4))
+    f = Newer(tree, state, bad={plain, risen}, migrates=False)       # the new build never got as far as its migration
+    assert deploy.run(priv, state, plain, tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 1
+    today = capsys.readouterr().out.splitlines()
+    assert today == [f"{words.NOT_DONE} {plain[:7]} failed its proof", f"{words.PLAIN} fast tests skipped", f"{words.DONE} yerkd up",
+                     f"{words.NOT_DONE} channel connected", f"{words.DONE} status answers", f"{words.DONE} running {plain[:7]}",
+                     f"{words.DONE} rooms served: 1 of 1", f"{words.PLAIN} no turn cut", f"{words.DONE} rolled back to {ids[0][:7]}",
+                     f"{words.DONE} yerkd up", f"{words.DONE} channel connected", f"{words.DONE} status answers",
+                     f"{words.DONE} running {ids[0][:7]}", f"{words.DONE} rooms served: 1 of 1", f"{words.PLAIN} no turn cut",
+                     f"{words.PLAIN} main moved back to {ids[0][:7]}", f"{words.PLAIN} origin/main is 1 ahead"]
+    assert deploy.run(priv, state, risen, tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 1
+    out = [x.replace(risen[:7], plain[:7]) for x in capsys.readouterr().out.splitlines()]
+    assert out == [today[0], f"{words.PLAIN} ledger layout 3 to 4: copy kept", *today[1:]]      # its card, the copy said
+    assert f.log == [("restart", plain), ("restart", ids[0]), ("restart", risen), ("restart", ids[0])] and where(tree) == ("main", ids[0])
+    assert rows(state)[-2:] == [("deploy", ids[0], risen, "proof failed", 0), ("rollback", risen, ids[0], "proven", 0)]
+
+
 def test_a_kept_copy_goes_after_the_next_proven_deploy_and_not_after_the_one_that_made_it_or_one_not_proven(tmp_path, capsys):
     tree, ids = repo(tmp_path)
     priv, state = layer(tmp_path, tree)
@@ -1932,3 +1994,24 @@ def test_a_kept_copy_goes_after_the_next_proven_deploy_and_not_after_the_one_tha
     assert deploy.run(priv, state, ids[2], tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 1 and kept.exists()
     assert deploy.run(priv, state, t3, tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 0
     assert not (state / "deploy-ledger").exists()
+
+
+def test_since_counts_rows_above_each_mark_but_the_deploys_and_is_unknown_when_it_cannot_count(tmp_path):
+    state = tmp_path / "state"
+    state.mkdir()
+    filled(state)
+    marks = deploy.marks(state / "ledger.sqlite")
+    assert marks["turns"] == 2 and marks["health"] == 1 and marks["deploys"] == 0 and deploy.since(state, marks)[0] == 0
+
+    def run_sql(sql):
+        con = sqlite3.connect(state / "ledger.sqlite")
+        con.executescript(sql)
+        con.close()
+    run_sql("INSERT INTO deploys DEFAULT VALUES; CREATE TABLE empty (x);")
+    assert deploy.since(state, marks)[0] == 0                                               # the deploy's own, an empty table
+    run_sql("INSERT INTO health DEFAULT VALUES; INSERT INTO turns DEFAULT VALUES; INSERT INTO turns DEFAULT VALUES;")
+    assert deploy.since(state, marks) == (3, "turns", 2)
+    assert deploy.since(state, {**marks, "gone": 0}) is None                                # a table of the copy gone
+    run_sql("INSERT INTO empty VALUES (1);")
+    assert deploy.since(state, marks) is None                                               # a new table with a row
+    assert deploy.since(tmp_path, marks) is None and not (tmp_path / "ledger.sqlite").exists()   # no ledger in place
