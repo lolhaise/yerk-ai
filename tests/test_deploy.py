@@ -1065,7 +1065,7 @@ def delivered(state, stamp):
     (state / "morning" / "last.json").write_text(json.dumps(stamp))
 
 
-LONG = "nightly-backup-of-photo-albums"                                # 30 characters: the name gives, never the time
+LONG = "example-job-with-a-longer-name"                                # 30 characters: the name gives, never the time
 FAILING_JOBS = ('[jobs.flaky]\nkind = "script"\nschedule = "*:30"\ntz = "UTC"\nroom = "example-room"\ncommand = "false"\n'
                 f'[jobs.{LONG}]\nkind = "script"\nschedule = "*:30"\ntz = "UTC"\nroom = "example-room"\ncommand = "false"\n')
 
@@ -1076,7 +1076,7 @@ def test_the_morning_diff_lists_each_failing_job_new_its_first_morning_known_aft
     led, live = Ledger(state / "ledger.sqlite"), {"units": [], "started": SAT_MORNING - 3 * 86400}
     job_rows(led, "flaky", (3 * HOUR, "nothing"), (2 * HOUR, "exit 3"), (HOUR, "exit 3"))
     job_rows(led, LONG, (30 * HOUR, "exit 3"))
-    rows = [f"{words.NOT_DONE} flaky failing since 04:30", f"{words.NOT_DONE} nightly-ba... failing since Fri 00:30"]
+    rows = [f"{words.NOT_DONE} flaky failing since 04:30", f"{words.NOT_DONE} example-jo... failing since Fri 00:30"]
     assert words.width(rows[1]) == words.PHONE
     lines, stamp = morning.build(priv, state, accounts, cool, led, live, SAT_MORNING)
     assert lines[:4] == [f"{words.NOT_DONE} morning: 3 new since the last diff", *rows, f"{words.NOT_DONE} curate: unknown, no run in 24h"]
