@@ -730,8 +730,8 @@ def test_a_card_is_never_filed_and_the_plain_message_after_it_is(tmp_path, monke
         for m in (live, turned):
             await dc.on_message(m)
         assert dc.settling == {} and lines(tmp_path) == []          # a card, however old: no settling wait, never filed
-        turned.content = "Done: v54 has it on page 2."
-        turned.edited_at, before = datetime.now(timezone.utc), clocks()
+        turned.content = "Done: v54 has it on page 2."              # the edit stamped a second ahead: however long the box holds
+        turned.edited_at, before = datetime.now(timezone.utc) + timedelta(seconds=1), clocks()   # this, SETTLE is ahead when armed
         await dc.on_raw_message_edit(NS(channel_id=WATCHED, message=turned))
         assert list(dc.settling) == ["1802"] and armed(dc.settling["1802"], turned.edited_at.timestamp() + dmod.SETTLE, before, clocks())
         async with asyncio.timeout(20):                             # SETTLE from that edit's own stamp; once it has run, filed:
