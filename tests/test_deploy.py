@@ -20,7 +20,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from yerk_ai import beat, deploy, gates, jobs, ledger, memory, morning, status, words, workers
+from yerk_ai import backup, beat, deploy, gates, jobs, ledger, memory, morning, status, words, workers
 from yerk_ai.accounts import Cooldowns, load_accounts
 from yerk_ai.config import EXAMPLE_PRIVATE, REPO, budgets, private_dir
 from yerk_ai.daemon import Yerkd
@@ -1742,6 +1742,70 @@ def at_layout(tree, base, text):
     return sha
 
 
+def raw(db, sql, *args):
+    """A query on a database file as it stands (read-only, never migrated): what this code's Ledger() refuses to open."""
+    con = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)
+    try:
+        return con.execute(sql, args).fetchall()
+    finally:
+        con.close()
+
+
+def counts(db):
+    names = [r[0] for r in raw(db, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%'")]
+    return {t: raw(db, f'SELECT count(*) FROM "{t}"')[0][0] for t in names}
+
+
+def deploys(db):
+    return [tuple(r) for r in raw(db, "SELECT kind, before, after, outcome, cut, note FROM deploys ORDER BY id")]
+
+
+def filled(state):
+    """The layer's ledger as this code makes it, at its layout, a few rows in it that hold no restart."""
+    Ledger(state / "ledger.sqlite").close()
+    con = sqlite3.connect(state / "ledger.sqlite")
+    con.executescript("INSERT INTO turns DEFAULT VALUES; INSERT INTO turns DEFAULT VALUES; INSERT INTO health DEFAULT VALUES;")
+    con.commit()
+    con.close()
+
+
+class Newer(Fake):
+    """A daemon whose start on a tree with a newer layout migrates the ledger as Ledger.migrate does (the number written
+    last; `to` forces one), then runs `sql`, the rows its start writes; its connection stays open, as a running daemon's does
+    (the -wal and -shm stay). stop and start as the way back calls them, each in `log` with what was in place then."""
+    def __init__(self, tree, state, bad=(), sql="", migrates=True, to=None):
+        super().__init__(tree, connected=lambda commit: commit not in bad)
+        self.state, self.sql, self.migrates, self.to, self.log, self.cons = state, sql, migrates, to, [], []
+
+    def placed(self):
+        files = sorted(p.name for p in self.state.iterdir() if p.name.startswith("ledger.sqlite"))
+        return files, raw(self.state / "ledger.sqlite", "PRAGMA user_version")[0][0] if "ledger.sqlite" in files else None
+
+    def restart(self):
+        super().restart()
+        n = self.to or deploy.schema(self.tree, "HEAD")
+        if self.migrates and n and n > ledger.MIGRATIONS[-1][0]:
+            con = sqlite3.connect(self.state / "ledger.sqlite", isolation_level=None)
+            con.executescript(f"PRAGMA user_version = {n};" + self.sql)
+            self.cons.append(con)
+        self.log.append(("restart", self.commit))
+        return True
+
+    def stop(self):
+        self.log.append(("stop", *self.placed()))
+        return True
+
+    def start(self):
+        self.log.append(("start", *self.placed()))
+        self.commit = deploy.head(self.tree)
+        self.restarts.append(self.commit)
+        return True
+
+
+def hms(state):
+    return time.strftime("%H:%M:%S", time.localtime(json.loads((state / "deploy-ledger" / "before.json").read_text())["at"]))
+
+
 def test_schema_reads_the_targets_migrations_by_ast_and_never_runs_the_file(tmp_path):
     tree, ids = repo(tmp_path)
     real = at_layout(tree, ids[0], (REPO / "yerk_ai" / "ledger.py").read_text())
@@ -1782,3 +1846,89 @@ def test_a_target_below_the_ledgers_layout_is_refused_before_anything_moves(tmp_
     assert capsys.readouterr().out.splitlines() == [f"{words.NOT_DONE} not deployed", f"{words.PLAIN} ledger is layout 3, this build 2"]
     assert f.restarts == [] and where(tree) == ("main", ids[0]) and not (state / "deploy-ledger").exists()
     assert rows(state) == [("deploy", ids[0], target, "refused", 0)]
+
+
+@pytest.mark.parametrize("text, line, to", [(layout(1, 3, 4), "ledger layout 3 to 4: copy kept", 4),
+                                            (None, "ledger layout unread: copy kept", None)])
+def test_a_target_above_the_ledgers_layout_keeps_a_sound_copy_before_the_checkout_moves(tmp_path, capsys, monkeypatch, text, line, to):
+    tree, ids = repo(tmp_path)
+    priv, state = layer(tmp_path, tree)
+    filled(state)
+    target, d, seen = at_layout(tree, ids[0], text), state / "deploy-ledger", {}
+    f, real_keep, real_sound = Newer(tree, state, to=4 if to is None else None), deploy.keep, backup.sound
+
+    def keep(*a, **k):
+        seen["copied on"] = where(tree)
+        return real_keep(*a, **k)
+
+    def sound(db, name):                              # the old daemon writes a row while the copy is checked
+        con = sqlite3.connect(state / "ledger.sqlite")
+        con.execute("INSERT INTO turns DEFAULT VALUES")
+        con.commit()
+        con.close()
+        return real_sound(db, name)
+
+    def restart():                                    # what the disk holds when the restart comes
+        seen.update(modes=[stat.S_IMODE(p.stat().st_mode) for p in (d, d / "before.sqlite", d / "before.json")],
+                    files=sorted(p.name for p in d.iterdir()), facts=json.loads((d / "before.json").read_text()),
+                    copy=counts(d / "before.sqlite"), restarted_on=where(tree))
+        return Newer.restart(f)
+    monkeypatch.setattr(deploy, "keep", keep)
+    monkeypatch.setattr(backup, "sound", sound)
+    f.restart = restart
+    had = counts(state / "ledger.sqlite")
+    assert deploy.run(priv, state, target, tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"{words.DONE} deployed {target[:7]}", f"{words.PLAIN} {line}", f"{words.PLAIN} fast tests skipped",
+        f"{words.DONE} yerkd up", f"{words.DONE} channel connected", f"{words.DONE} status answers",
+        f"{words.DONE} running {target[:7]}", f"{words.DONE} rooms served: 1 of 1", f"{words.PLAIN} no turn cut"]
+    assert seen["copied on"] == ("main", ids[0]) and seen["restarted_on"] == ("main", target)   # copied before the move
+    assert seen["modes"] == [0o700, 0o600, 0o600] and seen["files"] == ["before.json", "before.sqlite"]
+    assert seen["copy"] == {**had, "deploys": 1}                     # the ledger as it was, the deploy's begun row in it
+    facts = seen.pop("facts")
+    want_marks = {t: raw(d / "before.sqlite", f'SELECT coalesce(max(rowid), 0) FROM "{t}"')[0][0] for t in had}
+    assert facts == {"at": pytest.approx(time.time(), abs=60), "version": 3, "to": to, "target": target, "before": ids[0],
+                     "on": "main", "unit": "yerkd-fake", "marks": want_marks}
+    assert want_marks["turns"] == 2 and counts(state / "ledger.sqlite")["turns"] == 3   # the row the copy missed is not marked
+    shutil.copy(d / "before.sqlite", tmp_path / "opened.sqlite")
+    assert Ledger(tmp_path / "opened.sqlite").version() == 3          # it opens as a ledger, at the old number
+    assert (d / "before.sqlite").exists()                             # the deploy that made it keeps it
+
+
+@pytest.mark.parametrize("how, why", [("unwritable", "PermissionError in keep"), ("unsound", "Unsound in unsound")])
+def test_a_ledger_copy_that_cannot_be_made_or_is_not_sound_moves_nothing_and_keeps_the_older_copy(tmp_path, capsys, monkeypatch, how, why):
+    tree, ids = repo(tmp_path)
+    priv, state = layer(tmp_path, tree)
+    d = state / "deploy-ledger"
+    d.mkdir(mode=0o700)
+    (d / "before.sqlite").write_bytes(b"an older copy")
+    (d / "before.json").write_text('{"older": true}')
+    old = {p.name: p.read_bytes() for p in d.iterdir()}
+
+    def unsound(db, name):
+        raise backup.Unsound("not ok")
+    monkeypatch.setattr(backup, "sound", unsound) if how == "unsound" else d.chmod(0o500)
+    target, f = at_layout(tree, ids[0], layout(1, 3, 4)), Newer(tree, state)
+    try:
+        code = deploy.run(priv, state, target, tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap)
+    finally:
+        d.chmod(0o700)
+    assert code == 1 and capsys.readouterr().out.splitlines() == [
+        f"{words.NOT_DONE} not deployed", f"{words.PLAIN} no copy of the ledger was made", f"{words.PLAIN} {why}",
+        f"{words.PLAIN} fast tests skipped"]
+    assert f.restarts == [] and where(tree) == ("main", ids[0]) and {p.name: p.read_bytes() for p in d.iterdir()} == old
+    assert rows(state) == [("deploy", ids[0], target, "refused", 0)]
+
+
+def test_a_kept_copy_goes_after_the_next_proven_deploy_and_not_after_the_one_that_made_it_or_one_not_proven(tmp_path, capsys):
+    tree, ids = repo(tmp_path)
+    priv, state = layer(tmp_path, tree)
+    t1 = at_layout(tree, ids[0], layout(1, 3, 4))
+    t2, t3 = at_layout(tree, t1, LAYOUT + "# 2\n"), at_layout(tree, t1, LAYOUT + "# 3\n")
+    git(tree, "reset", "-q", "--hard", ids[0])
+    f, kept = Newer(tree, state, bad={t2}, migrates=False), state / "deploy-ledger" / "before.sqlite"
+    assert deploy.run(priv, state, t1, tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 0 and kept.exists()
+    assert deploy.run(priv, state, t2, tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 1 and kept.exists()
+    assert deploy.run(priv, state, ids[2], tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 1 and kept.exists()
+    assert deploy.run(priv, state, t3, tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 0
+    assert not (state / "deploy-ledger").exists()

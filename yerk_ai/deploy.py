@@ -32,6 +32,7 @@ import re
 import shlex
 import shutil
 import signal
+import sqlite3
 import subprocess
 import sys
 import sysconfig
@@ -41,7 +42,7 @@ import traceback
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-from . import addons, jobs, status, words, workers
+from . import addons, backup, jobs, status, words, workers
 from .config import EXAMPLE_PRIVATE, REPO, head, load_toml, rooms, write_private
 from .ledger import Ledger
 from .workers import systemctl, unit_line
@@ -50,6 +51,7 @@ FAST = ["tests/test_scrub.py", "tests/test_budget.py", "tests/test_card.py", "te
 USER_UNITS = Path.home() / ".config" / "systemd" / "user"      # where `systemctl --user` finds a unit file of the user's
 FAILED = re.compile(r"^/\S+:\d+: (?:AssertionError: )?(.+)$", re.M)     # pytest --tb=line: where a test failed, and why
 CHECKS = "deploy-check"            # under the state folder: a copy of the target per deploy, its pid the name
+KEPT = "deploy-ledger"             # under the state folder: the ledger as a deploy that changes its layout found it (keep)
 Ask = Callable[[Path], "dict[str, Any] | None"]
 Check = Callable[..., "subprocess.CompletedProcess[str]"]   # one check's run: workers.checked, or plain
 
@@ -109,6 +111,53 @@ def schema(tree: Path, target: str) -> int | None:
             for e in named[-1].elts]
     nums = [n for n in lead if isinstance(n, int) and not isinstance(n, bool)]
     return max(nums) if nums and len(nums) == len(lead) else None
+
+
+def kept(state: Path) -> dict[str, Any] | None:
+    """The ledger copy a deploy that changed its layout keeps (keep): before.json's facts, with `at` the copy itself;
+    None when either file is not there or the facts do not read."""
+    try:
+        facts = dict(json.loads((state / KEPT / "before.json").read_text()))
+        return facts if (state / KEPT / "before.sqlite").is_file() and isinstance(facts.get("marks"), dict) else None
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def marks(db: Path) -> dict[str, int]:
+    """Each table's highest rowid in the database file `db` (0 when empty), read as the file holds it (immutable)."""
+    con = sqlite3.connect(db.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
+    try:
+        names = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%'")]
+        return {t: int(con.execute(f'SELECT coalesce(max(rowid), 0) FROM "{t}"').fetchone()[0]) for t in names}
+    finally:
+        con.close()
+
+
+def keep(ledger: Ledger, state: Path, facts: dict[str, Any]) -> dict[str, Any]:
+    """The ledger copied before a deploy that changes its layout moves anything: SQLite's backup from the deploy's own
+    connection into <state>/deploy-ledger/before.sqlite.part (0600, the folder 0700), SQLite's integrity check on it
+    (backup.sound), only then renamed over the copy kept before; before.json beside it (written and renamed) with `facts`
+    and each table's highest rowid in the copy. One generation: an older copy is replaced by the rename, never deleted first."""
+    at = state / KEPT
+    at.mkdir(mode=0o700, exist_ok=True)
+    part = at / "before.sqlite.part"
+    fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.fchmod(fd, 0o600)                            # a part a killed deploy left keeps no wider mode
+        os.close(fd)
+        dst = sqlite3.connect(part)
+        try:
+            ledger.db.backup(dst)
+        finally:
+            dst.close()
+        backup.sound(part, "ledger.sqlite")
+        facts = {"at": time.time(), **facts, "marks": marks(part)}
+    except BaseException:
+        part.unlink(missing_ok=True)                    # a part, never the copy kept before
+        raise
+    os.replace(part, at / "before.sqlite")
+    write_private(at / "before.json", json.dumps(facts))
+    return facts
 
 
 def unit_text(template: str, argv: list[str], cwd: str, env: list[str]) -> str:
@@ -598,7 +647,7 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
         return tell([W.line(f"{W.NOT_DONE} {W.NOT_DEPLOYED}"), *why, *lost], 130 if stopped else 1)
 
     def settle(kind: str, want: str, came_from: str, restart: Callable[[], Any],
-               first: Callable[[], str] | None = None) -> tuple[bool, list[str], str]:
+               first: Callable[[], list[str]] | None = None) -> tuple[bool, list[str], str]:
         """Wait for quiet (or the cap), then the restart and the proof: (proven, why it never restarted,
         the outcome). The row is written before the restart (outcome "begun", so even a SIGKILL leaves
         one the morning diff names; a deploy whose row cannot be written never restarts) and set again
@@ -625,7 +674,7 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
                 else:                                   # a rollback runs with or without its row
                     lost = ledgered(kind, before=came_from, after=want, outcome="begun")
                 if first and (refused := first()):
-                    return False, [refused], "refused"
+                    return False, refused, "refused"
                 begun = True
                 restart()
                 if ix:                                  # yerk-index next, on the same code (it ran an older mentions.py for 4 h, 2026-10-20)
@@ -664,6 +713,7 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
     to, v = schema(tree, target), ledger.version()  # the layout the target migrates the ledger to, and the ledger's own
     if to is not None and to < v:                     # the new daemon would refuse the ledger at its start
         return no("refused", W.line(f"{W.PLAIN} {W.LEDGER_OLDER.format(v=v, n=to)}"), after=target)
+    raises = to is None or to > v                     # the new daemon migrates the ledger at its start: a copy is kept first
     outcome, tested = "", [W.line(f"{W.PLAIN} {W.TESTS_SKIPPED}")]
     if tests:                                         # on a copy of the target, never in the daemon's checkout
         try:
@@ -675,17 +725,25 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
         return no(outcome, *tested, after=target)
     where = [] if on else [W.line(f"{W.PLAIN} {W.DETACHED.format(commit=target[:7])}")]
     shifted: list[str] = []                           # the checkout's move begun: a way out that stopped nothing puts it back
+    made: list[dict[str, Any]] = []                   # the ledger's copy this deploy kept (keep)
 
-    def onto() -> str:
+    def onto() -> list[str]:
         """The restart's first half: the checkout looked at again (on the branch and commit found, no tracked file changed),
-        else the reason nothing moves or restarts; then moved onto the target, so the unit reads its file there."""
+        else the reason nothing moves or restarts; on a deploy that raises the ledger's layout, the ledger's copy kept (keep),
+        else the reason; then moved onto the target, so the unit reads its file there."""
         if (branch(tree), head(tree)) != (on, found):
-            return W.line(f"{W.PLAIN} {W.TREE_MOVED}")
+            return [W.line(f"{W.PLAIN} {W.TREE_MOVED}")]
         if git(tree, "status", "--porcelain", "--untracked-files=no"):
-            return W.line(f"{W.PLAIN} {W.DIRTY}")
+            return [W.line(f"{W.PLAIN} {W.DIRTY}")]
+        if raises:                                    # before the move: a copy not made or not sound moves nothing
+            try:
+                made.append(keep(ledger, state, {"version": v, "to": to, "target": target, "before": before, "on": on, "unit": sd.unit}))
+            except Exception as e:
+                return [W.line(f"{W.PLAIN} {W.NO_LEDGER_COPY}"), W.line(f"{W.PLAIN} {fault(e)}")]
+            unit.append(W.line(f"{W.PLAIN} " + (W.LEDGER_COPY.format(old=v, new=to) if to is not None else W.LEDGER_COPY_UNREAD)))
         shifted.append(target)
         move(tree, on, target)
-        return ""
+        return []
     ok, why, outcome = settle("deploy", target, before, (lambda: sd.move(tree, home, moved)) if unit_file else sd.restart, onto)
     if why:                                           # nothing was stopped: a checkout the restart moved goes back
         if shifted and (branch(tree), head(tree)) != (on, found):
@@ -693,6 +751,8 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
                 move(tree, on, found)
         return no(outcome, *why, *tested, after=target)
     if ok:                                            # the proven commit's timers: one units/ has and the box does not, on
+        if not made:                                  # a copy an earlier deploy kept: a later build runs proven, it goes
+            shutil.rmtree(state / KEPT, ignore_errors=True)
         return tell([W.line(f"{W.DONE} {W.DEPLOYED.format(commit=target[:7])}"), *tested, *card, *where, *timers(tree, home, ctl)], 0)
     first = [W.line(f"{W.NOT_DONE} {(W.BROKE_OFF if outcome == 'fault' else W.FAILED_PROOF).format(commit=target[:7])}"), *tested, *card]
     card.clear()
