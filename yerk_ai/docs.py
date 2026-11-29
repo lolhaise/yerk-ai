@@ -14,7 +14,9 @@ from __future__ import annotations
 import hashlib
 import http.client
 import json
+import os
 import re
+import subprocess
 import time
 import urllib.request
 from datetime import datetime, timezone
@@ -36,18 +38,22 @@ def root(state: Path) -> Path:
     return state / "docs"
 
 
-def own(state: Path, repo: Path = REPO) -> dict[str, list[str]]:
+def own(state: Path, repo: Path = REPO, private: Path | None = None) -> dict[str, list[str]]:
     """Yerk AI's own docs for every room: each page OWN names in the checkout that runs, byte for byte at <state>/docs/yerk/<its
     path there>, so a cite's line is the checkout's line, beside a sidecar `<page>.class` reading shared (memory.file_class's way
     for a file nobody edits), so recall and read_memory reach it from a room of any privacy, below the owner's notes and never in
-    what a message is handed, as the Claude docs are. A page reached through a link or a dot folder (a tool's cache) is none, and
-    a tree with no pyproject.toml is no checkout (a package installed into site-packages, whose neighbours are other projects).
-    A page whose bytes moved is written again, one the checkout no longer has goes with its sidecar. yerkd runs it at its start,
-    which a deploy's restart is, so the copy is the docs of the code that runs. The pages written, the same and removed."""
-    folder, base = root(state) / YERK, repo.resolve()
-    found = [p for g in OWN for p in sorted(base.glob(g))] if (base / "pyproject.toml").is_file() else []
-    want = {r: p for p in found if p.is_file() and p.resolve() == base / (r := p.relative_to(base).as_posix())
-            and not any(x.startswith(".") for x in Path(r).parts)}
+    what a message is handed, as the Claude docs are. Only a page git keeps there (`tracked`) is one, so a scratch file the checkout
+    holds is none, and never one inside the state or the private folder, which a checkout holds when a clone runs on its example
+    layer, git keeping a page there or not. A page reached through a link or a dot folder (a tool's cache) is none, and a tree
+    with no pyproject.toml or one git does not keep is no checkout (a package installed into site-packages, whose neighbours are
+    other projects; a release unpacked). A page whose bytes moved is written again, one the checkout no longer has goes with its
+    sidecar. yerkd runs it at its start, which a deploy's restart is, so the copy is the docs of the code that runs. The pages
+    written, the same and removed."""
+    folder, base, walls = root(state) / YERK, repo.resolve(), [p.resolve() for p in (state, private) if p]
+    git = tracked(base) if (base / "pyproject.toml").is_file() else set()
+    found = [p for g in OWN for p in sorted(base.glob(g))] if git else []
+    want = {r: p for p in found if p.is_file() and p.resolve() == base / (r := p.relative_to(base).as_posix()) and r in git
+            and not any(x.startswith(".") for x in Path(r).parts) and not any((base / r).is_relative_to(w) for w in walls)}
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     out: dict[str, list[str]] = {"written": [], "same": [], "removed": []}
     for r, p in want.items():
@@ -70,12 +76,20 @@ def own(state: Path, repo: Path = REPO) -> dict[str, list[str]]:
     return out
 
 
-def start(state: Path) -> str:
-    """yerkd's start: `own`, as one line for its log. A copy that cannot be made is its own line and never stops the start; the
-    rooms read the copy the last start made."""
+def tracked(base: Path) -> set[str]:
+    """The files git keeps in `base`, each by its path there (git ls-files, read only); none in a tree git does not keep. No
+    git to run, or one past its 60 s, raises (`start` says so and keeps the last copy)."""
+    r = subprocess.run(["git", "-C", str(base), "ls-files", "-z"], capture_output=True, timeout=60)
+    return {os.fsdecode(x) for x in r.stdout.split(b"\0") if x} if r.returncode == 0 else set()
+
+
+def start(state: Path, private: Path) -> str:
+    """yerkd's start: `own`, the private folder kept out, as one line for its log. A copy that cannot be made (a folder it
+    cannot write, no git, a sidecar that is no text) is its own line and never stops the start; the rooms read the copy the
+    last start made."""
     try:
-        r = own(state)
-    except OSError as e:
+        r = own(state, private=private)
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
         return f"docs: Yerk's own docs not copied, {type(e).__name__}: {words.no_paths(str(e))[:120]}"
     return f"docs: Yerk's own docs, {len(r['written'])} written, {len(r['same'])} the same, {len(r['removed'])} removed"
 

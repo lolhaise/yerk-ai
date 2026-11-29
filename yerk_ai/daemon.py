@@ -2363,7 +2363,7 @@ def main(argv: list[str] | None = None) -> int:
     claim(state)                                 # before the ledger opens: a second daemon writes nothing
     y = Yerkd(priv, state, port=a.port, idle_minutes=a.idle_minutes,
               only_account=from_dir(a.config_dir) if a.config_dir else None, log_dir=state / "logs")
-    log.info("%s", docs.start(state))           # Yerk's own docs for every room, as this checkout has them (docs.own)
+    log.info("%s", docs.start(state, priv))     # Yerk's own docs for every room, as this checkout has them (docs.own)
     (state / "logs").mkdir(exist_ok=True)
     asyncio.run(y.run_discord())
     return 0

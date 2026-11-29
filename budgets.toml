@@ -2277,4 +2277,9 @@ secs = 60
 # folder, a link, a dot folder or a tree with no pyproject.toml copying nothing; start, its log line at yerkd's start; the
 # docstrings), daemon.py 2 (main's call and a sealed room's rule on the copy). No other size moved. 38,744: main's
 # 38,695 plus 49.
-lines = 38744
+# 2026-11-29: need-2026-11-29-141's fix raised it by 14, the copy kept to the pages git keeps and out of the private and
+# state folders: docs.py 14 (tracked, the files git keeps in the checkout, read with git ls-files; own copying no page git
+# does not keep and none inside the state or the private folder, which a clone run on its example layer holds, and a tree
+# git does not keep no checkout; start handing own the private folder and saying a copy stopped by no git or a sidecar
+# that is no text; the docstrings). No other size moved. 38,758: 38,744 plus 14.
+lines = 38758

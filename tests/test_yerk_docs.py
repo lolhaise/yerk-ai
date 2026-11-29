@@ -4,6 +4,8 @@ only. yerkd now copies the public docs of the checkout that runs into the docs r
 sidecar of class shared, so recall and read_memory reach them from a room of any privacy, a sealed room's Read rule opens
 them beside the Claude docs, and the mechanics say where they are."""
 import asyncio
+import shutil
+import subprocess
 import types
 from pathlib import Path
 
@@ -15,11 +17,16 @@ from yerk_ai.config import REPO
 from yerk_ai.daemon import Yerkd
 
 PAGE = "The relay checklist names each step the example relay takes, in order.\n"     # a placeholder line on a placeholder page
+MINE = ["README.md", "CHANGELOG.md", "docs/GUIDE.md", "docs/tools.md", "pkg/README.md", "pkg/inner/README.md"]      # checkout's pages
+
+
+def git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
 
 
 def checkout(root: Path) -> Path:
-    """A placeholder checkout: the pages OWN names, beside what is no doc of Yerk's (code, a page no pattern names, a tool's
-    cache, a private layer's file) and a folder that is a link out of the tree."""
+    """A placeholder checkout git keeps: the pages OWN names, beside what is no doc of Yerk's (code, a page no pattern names, a
+    tool's cache, a private layer's file, a page git does not keep) and a folder that is a link out of the tree."""
     files = {"pyproject.toml": "[project]\nname = \"example\"\n", "README.md": "# Example\n\nAn example front page.\n",
              "CHANGELOG.md": "# Changelog\n\n- an example change\n", "docs/GUIDE.md": f"# Guide\n\n## Relays\n\n{PAGE}",
              "docs/tools.md": "# Tools\n\n## example_tool\n\nAn example tool's description.\n", "pkg/README.md": "# pkg\n\nThe example package.\n",
@@ -31,19 +38,22 @@ def checkout(root: Path) -> Path:
     (outside := root.parent / "outside").mkdir()
     (outside / "README.md").write_text("# outside the checkout\n")
     (root / "linked").symlink_to(outside)
+    git(root, "init", "-q")
+    git(root, "add", "-A")
+    (root / "scratch").mkdir()                      # after the add: a page the pattern names that git does not keep
+    (root / "scratch" / "README.md").write_text("# a scratch page\n")
     return root
 
 
 def test_the_checkouts_docs_are_copied_byte_for_byte_each_beside_a_shared_sidecar(tmp_path):
     repo, state = checkout(tmp_path / "repo"), tmp_path / "state"
-    got = docs.own(state, repo)
-    mine = ["README.md", "CHANGELOG.md", "docs/GUIDE.md", "docs/tools.md", "pkg/README.md", "pkg/inner/README.md"]
+    got, mine = docs.own(state, repo), MINE
     assert sorted(got["written"]) == sorted(mine) and got["same"] == got["removed"] == []
     folder = docs.root(state) / docs.YERK
     for name in mine:
         assert (folder / name).read_bytes() == (repo / name).read_bytes(), name
         assert (folder / f"{name}.class").read_text() == "shared\n" and memory.file_class(folder / name) == ("shared", ""), name
-    assert sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*.md")) == sorted(mine)      # no code, cache or link
+    assert sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*.md")) == sorted(mine)   # no code, cache, link or scratch
     assert docs.own(state, repo) == {"written": [], "same": mine, "removed": []}
     (repo / "docs" / "GUIDE.md").write_text("# Guide\n\nA changed page.\n")
     (repo / "pkg" / "inner" / "README.md").unlink()
@@ -53,6 +63,24 @@ def test_the_checkouts_docs_are_copied_byte_for_byte_each_beside_a_shared_sideca
     assert not (folder / "pkg" / "inner" / "README.md").exists() and not (folder / "pkg" / "inner" / "README.md.class").exists()
     (repo / "pyproject.toml").unlink()                       # no checkout (a package in site-packages): nothing of its neighbours
     assert sorted(docs.own(state, repo)["removed"]) == sorted(set(mine) - {"pkg/inner/README.md"}) and not list(folder.rglob("*"))
+
+
+def test_only_a_page_git_keeps_is_copied_and_never_one_in_the_private_or_the_state_folder(tmp_path):
+    """A page of the checkout git does not keep (a scratch copy) is none, and a checkout holding the private and the state folder
+    (a clone run on its example layer) has nothing copied from inside either, git keeping the page there or not, so no room reads
+    a private file through the copy; without them kept out the same pages are copied, so the keeping out is what holds them. A
+    tree git does not keep is no checkout: the copy is emptied."""
+    repo = checkout(tmp_path / "repo")
+    private, state, theirs = repo / "private", repo / "state", ["private/README.md", "private/memory/README.md", "state/notes/README.md"]
+    for name in theirs:
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text("# a placeholder page of the install's own\n")
+    git(repo, "add", "private", "state")
+    got = docs.own(state, repo, private)
+    assert sorted(got["written"]) == sorted(MINE) and not [p for p in (docs.root(state) / docs.YERK).rglob("*") if "scratch" in p.parts]
+    assert sorted(docs.own(tmp_path / "elsewhere", repo)["written"]) == sorted([*MINE, *theirs])      # nothing kept out: theirs too
+    shutil.rmtree(repo / ".git")
+    assert sorted(docs.own(state, repo, private)["removed"]) == sorted(MINE) and not list((docs.root(state) / docs.YERK).rglob("*"))
 
 
 def test_the_real_checkout_gives_the_front_page_the_guide_and_the_tools_page(tmp_path):
@@ -125,11 +153,13 @@ def test_yerkd_copies_them_at_its_start_and_a_copy_that_fails_never_stops_it(tmp
     assert (docs.root(state) / docs.YERK / "README.md").read_bytes() == (REPO / "README.md").read_bytes()
     (blocked := tmp_path / "blocked").mkdir()
     (blocked / "docs").write_text("a file where the docs root goes\n")
-    assert docs.start(blocked).startswith("docs: Yerk's own docs not copied, ")
+    assert docs.start(blocked, private).startswith("docs: Yerk's own docs not copied, NotADirectoryError: ")
+    (docs.root(state) / docs.YERK / "README.md.class").write_bytes(b"\xff\n")              # a sidecar that is no text
+    assert docs.start(state, private).startswith("docs: Yerk's own docs not copied, UnicodeDecodeError: ")
 
 
-def test_a_room_asked_how_yerk_is_built_answers_from_the_entry(tmp_path):
+def test_a_room_asked_where_yerks_own_docs_are_answers_from_the_entry(tmp_path):
     y = Yerkd(REPO / "examples" / "private", tmp_path)
-    found = abilities.asked("how yerk was built, and what each tool is for?", y.memory)
+    found = abilities.asked("where are yerk's own docs kept?", y.memory)
     assert [e["key"] for e in found] == ["yerk-docs"] and "docs/yerk/" in found[0]["text"] and "a person's room" in found[0]["text"]
     assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
