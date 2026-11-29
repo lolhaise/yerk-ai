@@ -611,8 +611,8 @@ def test_the_wait_runs_again_from_the_cards_newest_edit_and_three_waits_at_most(
                 card.edited_at = m.created_at + timedelta(seconds=t)
                 await dc.on_raw_message_edit(NS(channel_id=WATCHED, message=card))
             assert abs(dc.held[ROOM].due() - (at + due)) < 1e-3     # 0.8 s: its last edit's wait, not the message's; 1.2 s: three
-            async with asyncio.timeout(20):                         # the release: waited for, 20 s at most
-                while ROOM in dc.held:
+            async with asyncio.timeout(20):                         # the turn it releases: waited for, 20 s at most
+                while len(room.got) < got + 1 or ROOM in dc.held:
                     await asyncio.sleep(0.01)
             assert len(room.got) == got + 1 and datetime.now(timezone.utc).timestamp() >= at + due - 0.01   # never before it
     asyncio.run(run())
