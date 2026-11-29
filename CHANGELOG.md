@@ -9,6 +9,61 @@ files into pieces changes.
 
 ## 2026-11-29
 
+### false-reds-2026-11-29 (tests that could go red with nothing wrong in the code now stand on what the code does, never on a sleep, a poll's length or where the temp folder is)
+
+- Tests only: nothing Yerk AI does changes. Seven tests that could go red on a head with nothing wrong in it now stand on
+  what the code does, not on where the temp folder is, how long a sleep takes or how short a poll is. The counts below
+  are of runs in one CPU-quota group of 15% beside six busy loops, four runs at once.
+- `test_what_a_check_may_read_is_read_from_its_own_unit_with_links_followed` took pytest's temp folder to be under /tmp:
+  green on the box's checks, red in every run from a shell or a unit whose temp folder is elsewhere (twice on 2026-11-28,
+  each first read as a real failure). It now asks about `/tmp/t.py` and `/var/tmp/t.py` by name, the temp folders a
+  check's unit has of its own. A whole run of the suite with TMPDIR elsewhere found no other test that assumes it.
+- `test_the_stall_row_says_how_long_the_loop_was_held_and_one_log_line_says_it` put a floor and a ceiling on real sleeps
+  (300 to 400 ms for a 0.4 s hold that began wherever the beat's probe happened to be, 2.85 to 3.2 s for a 3 s one) and
+  counted the beat's lines while the loop also ran free between holds. Red once in a loaded run on 2026-11-28; under the
+  load above main's failed 22 of 40 (16 on a third line, from the box holding the free loop). Each hold now starts once
+  the beat's probe is out, the long one lasts until the beat has taken its dump and 50 ms past the limit, each figure
+  must lie between instants read just before and just after the probe's answer, the two lines are matched whole, and the
+  loop is never free between holds, so the only probes it answers are the test's own. Under the same load it failed
+  0 of 240, and 0 of 200 on one core beside three busy loops.
+- The two restart tests, `test_after_a_restart_a_watched_message_with_its_answer_in_history_comes_in_at_once` and
+  `test_after_a_restart_a_card_in_history_is_never_the_answer_and_holds_the_wait_from_its_last_edit`, proved "at once"
+  only because their 5 s poll was under ANSWER_SETTLE's 6 s: a message caught up after a restart and held 4 s on its
+  answer's timer passed them. Each now asserts that nothing is held on the line after recover, then waits for the turns,
+  20 s at most.
+- Three of the seven watch tests with fixed sleeps around real timers were red under the load above in 4 runs of
+  tests/test_watch.py on main: `test_the_reply_after_the_card_is_the_answer_and_comes_in_one_turn_with_the_message` in
+  4 (its turn not in 0.35 s), `test_a_watched_message_waits_for_the_other_assistants_answer_and_comes_in_one_turn_with_it`
+  in 1 (a 0.05 s sleep between a stream's edits stretched past its 0.2 s settle) and
+  `test_the_wait_runs_again_from_the_cards_newest_edit_and_three_waits_at_most` in 1 (a 0.2 s sleep between a card's edits
+  stretched past its 0.4 s wait). None of the three sleeps between two events now: a stream's edits, a card's edits and
+  the reply after a card carry their own stamps, each test waits for what it asserts has happened, 20 s at most, the
+  hold's due time is checked by the code's rule and the release must not come before it. The reply-after-card test at
+  first kept four 0.2 s sleeps between its card's edits and failed 1 of 40 runs under the same load (one stretched, and
+  the hold's wait ran out before the reply settled); with none left it failed 0 of 120. The other two failed 0 of 80
+  each. In 60 runs of the whole file under the same load no changed test failed, where main's file failed in 8 of 8
+  (the reply-after-card test in 8, the card test in 7).
+- What the removed sleeps also proved is proved again without them. The stall test reads its two lines and one row only
+  once the beat's next probe is out, lets that probe be answered at once and finds no line and no row for it (a hold is
+  said once), sees the dump no earlier than the limit, and holds the row's `began` to the probe's instant, the limit or
+  more before the dump was seen. The three watch tests read each timer's own due time between clock reads taken just
+  before and just after the call that set it: an edit of a streamed message starts its answer's wait again from that
+  edit's own stamp, a deleted one's wait is cancelled, a reply's wait is its own stamp plus ANSWER_SETTLE, and a card's
+  edit sets the hold's timer for the time the hold says it is due. The wall test asks about `/tmp` and `/var/tmp` again
+  with PrivateTmp out of the unit's walls: each is then as the system has it.
+- Still to change, and not changed here: in those 60 runs
+  `test_a_file_it_posts_unasked_or_in_the_rooms_own_channel_is_saved_too_and_one_that_will_not_come_is_never_a_notice`
+  failed in 22, `test_the_card_deleted_with_no_reply_releases_the_message_within_card_gone` in 3 and
+  `test_two_watched_messages_inside_the_wait_come_as_one_turn_and_one_deleted_while_held_never_does` in 1 (main's: 5, 0
+  and 1 of 8). They and two more of the file
+  (`test_the_other_assistants_card_is_never_its_answer_however_long_it_sits_still` and
+  `test_a_card_is_never_filed_and_the_plain_message_after_it_is`) still sleep a fixed time and then look. None has been
+  red on the box's own checks.
+- Nothing is pinned for the day's edge: with each test file's clock started just past the box's midnight and just past
+  midnight UTC, no test of main was red there that was not red hours later too.
+
+**Upgrading:** nothing to do.
+
 ### need-2026-11-29-140 (buy something on your order: through a store's cart and checkout, with a card you approved, the total shown to you first)
 
 - `/card` saves a card you approve for buying: its name, number, expiry and cvc, and the name on it and the postal code
