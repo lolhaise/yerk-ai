@@ -602,12 +602,12 @@ how = [
   "A field that would break the register's row is refused before anything runs: a tab or a line break, a field over 200 characters, an address that is not https, a resume named with a folder.",
 ]
 tier = "free"
-needs = "the browser ability's plug-in with its applied tool, and the register's own tool on the box it runs on"
+needs = "the browser ability's plug-in with its applied tool, `mcp__hands__applied` in the room's allow (a room's headless process refuses a tool its allow does not name, and a worker gets an add-on tool only from its room's allow, by its start's addons or the room's worker_addons), and the register's own tool on the box it runs on"
 price = "none"
 free_path = "this is the free path"
 why_not = "It rides on the plug-in kept outside this repo, the one that drives the browser; an install whose plug-in carries the applied tool has it there, and a room that sent an application adds it with applied's add, never by writing the register from its shell or keeping the rows in a file of its own."
-asked_as = ["applications register", "register of applications", "application register", "add it to the register", "add them to the register",
-            "record the application", "mark it as applied", "log the application"]
+asked_as = ["applications register", "register of applications", "job application register", "add it to the register", "add them to the register",
+            "record the job application", "mark it as applied", "log the job application"]
 
 # need-2026-11-09-74: a room asked to run a quote on a form drawn inside a web component saw the form only in a shot: the
 # browser's read and its list of fields stopped at the page's footer, and a click by position focused the form's first

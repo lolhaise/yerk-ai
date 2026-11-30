@@ -248,7 +248,7 @@ def test_a_room_asked_to_keep_the_applications_register_current_hears_the_applie
     system, so the sent roles went unrecorded. Asked that way, a room gets applied whole: the plug-in's tool run outside the
     sandbox, the check first and the read back, a second row only on the owner's word, never a file of the room's own."""
     y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
-    found = abilities.asked("send the three applications on the list and keep the applications register current", y.memory, TAB)
+    found = abilities.asked("is the role from this morning already in the applications register?", y.memory, TAB)
     assert [e["key"] for e in found] == ["applied"]
     text = found[0]["text"]
     assert text.startswith(f"applied, a Yerk AI ability ({words.ability('described')[1]}): Keeps the box's register of sent job applications")
@@ -262,6 +262,14 @@ def test_a_room_asked_to_keep_the_applications_register_current_hears_the_applie
     assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
     assert [e["key"] for e in abilities.asked("it went through: add it to the register", y.memory, TAB)] == ["applied"]
     assert not abilities.asked("the bakery's opening hours are on the door", y.memory, TAB)
+    for talk in ("log the application errors to a file and restart it", "record the application start time in the deploy notes",
+                 "the application register in the windows registry"):      # software talk, not a sent application
+        assert "applied" not in [e["key"] for e in abilities.asked(talk, y.memory, TAB)], talk
+    # a room's headless Claude Code refuses a tool its allow does not name, so the example's [defaults] allow names it,
+    # and the ability says where it goes
+    allow = next(x for x in (r.removeprefix("# ") for r in (REPO / "rooms.toml.example").read_text().splitlines()) if x.startswith("allow = ["))
+    assert "mcp__hands__applied" in tomllib.loads(allow)["allow"]
+    assert "`mcp__hands__applied` in the room's allow" in TAB["applied"]["needs"]
 
 
 def test_a_room_asked_to_keep_a_key_a_page_shows_hears_the_keep_way_never_the_read(tmp_path):

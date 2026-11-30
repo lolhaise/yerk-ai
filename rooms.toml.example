@@ -12,7 +12,7 @@
 # Web reach (docs/GUIDE.md "Web reach"): the plug-in in plugins/web, run `npm ci --omit=dev` there once. Its keys are files in
 # the private folder's secrets/, each optional; with none it reads pages from this machine and searches keyless engines.
 # [defaults]
-# allow = ["mcp__web-ladder__web_fetch", "mcp__web-ladder__web_search", "mcp__web-ladder__web_research", "mcp__web-ladder__web_research_result", "mcp__hands__browser", "mcp__hands__desktop", "mcp__hands__mac", "mcp__hands__mail", "mcp__hands__discord", "mcp__web-ladder__web_image"]
+# allow = ["mcp__web-ladder__web_fetch", "mcp__web-ladder__web_search", "mcp__web-ladder__web_research", "mcp__web-ladder__web_research_result", "mcp__hands__browser", "mcp__hands__desktop", "mcp__hands__mac", "mcp__hands__mail", "mcp__hands__discord", "mcp__hands__applied", "mcp__web-ladder__web_image"]
 # worker_addons = ["mcp__example-addon__read"]   # the add-on tools every worker started from an owner room gets too (a tool, or a server's name for its tools allow names); skipped when allow has it not or its table passes a credential
 # [defaults.mcp.web-ladder]
 # type = "stdio"

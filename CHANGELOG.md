@@ -16,10 +16,14 @@ files into pieces changes.
   The hands plug-in (its branch of the same name) gains a sixth tool, `applied`: `check` before a send and `add` after
   one, run by the plug-in outside the room's sandbox through the register's own tool. An add checks first, adds a role
   not on file and checks again, saying the row was found; a role on file is a second row only on the owner's word, never
-  from a worker, so a retried call adds none. `applied` in abilities.toml says so.
+  from a worker, so a retried call adds none. `applied` in abilities.toml says so, and rooms.toml.example's `[defaults]
+  allow` names `mcp__hands__applied`, as the plug-in's attach recipe does.
 - **Upgrading:** budgets.toml's `mcp__hands__` line rises by 1,102 to 13,741 and the session start's total to 140,515,
-  the new entry as a room sends it; an install that keeps its own budgets.toml raises both. The rooms get the tool at
-  their next process start once the plug-in's branch lands.
+  the new entry as a room sends it; an install that keeps its own budgets.toml raises both. A room calls the tool only
+  once its allow names it, since a room's headless process refuses any other: add `mcp__hands__applied` to `[defaults]
+  allow` in your rooms.toml beside the other `mcp__hands__` names (rooms.toml.example and the plug-in's attach recipe
+  have it), and to `worker_addons` too where a worker should add rows, then restart yerkd, which reads rooms.toml only
+  at its start.
 
 ### told-texts-no-flips-2026-11-30 (a test fails when a text a room is told states a fact that can flip)
 
