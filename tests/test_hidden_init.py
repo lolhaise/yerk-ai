@@ -97,6 +97,23 @@ def test_term_to_the_init_alone_ends_the_command_and_one_that_handles_it_ends_as
             p.wait()
 
 
+@pytest.mark.parametrize("sig", [signal.SIGINT, signal.SIGHUP, signal.SIGQUIT])
+def test_int_hup_and_quit_to_the_init_alone_go_on_to_the_command_as_term_does(tmp_path, sig):
+    up = tmp_path / "up"
+    cmd = (f"import pathlib, signal, sys, time\nsignal.signal({int(sig)}, lambda *a: sys.exit(7))\n"
+           f"pathlib.Path({str(up)!r}).touch()\ntime.sleep(60)")
+    p = subprocess.Popen(workers.init([PY, "-c", cmd]))
+    try:
+        end = time.monotonic() + 20
+        while not up.exists() and time.monotonic() < end:
+            time.sleep(0.05)
+        p.send_signal(sig)
+        assert p.wait(10) == 7                      # the command's own handler ran: the signal reached it through the init
+    finally:
+        p.kill()
+        p.wait()
+
+
 def test_an_orphan_handed_to_the_init_is_reaped_while_the_command_runs():
     assert through([PY, "-I", "-c", ORPHAN, "7"], reaper=True) == (7, "")
 
