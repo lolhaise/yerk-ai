@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 from . import __version__, context, lessons, memory, taste
@@ -23,7 +24,8 @@ def cmd_map(a: argparse.Namespace) -> int:
     from .config import load_toml
     conf = load_toml(priv / "yerkd.toml") if (priv / "yerkd.toml").is_file() else {}
     b, root = addons.with_lines(budgets(conf), state_dir(a.state)), memory.settings(priv, state_dir(a.state)).root
-    start, whole = context.session_start(priv, rs[a.room], b, rules=root / memory.RULES, room_name=a.room), context.uncapped(b)
+    pack, due = context.packs(priv, state_dir(a.state), a.room, conf=rs[a.room], budgets=b)      # the daemon's pack, as a start sends it
+    start, whole = context.session_start(priv, rs[a.room], b, pack, root / memory.RULES, a.room, due), context.uncapped(b)
     now = datetime.now(timezone.utc)
     msg = context.per_message(a.room, rs[a.room], "owner", now, now - timedelta(minutes=27), b,
                               location.part(location.settings(conf.get("location"), priv), rs[a.room], now))
@@ -33,8 +35,11 @@ def cmd_map(a: argparse.Namespace) -> int:
         rated = taste.render(taste.load(path), a.room, cap, whole=whole) if path else ""
         hit = [context.Part("taste", rated, cap, context.chars(rated), str(path) if path else f"no {taste.FILE} in the layer")]
     label = "the fake example layer" if priv == EXAMPLE_PRIVATE else str(priv)
-    sent, src = context.sent(priv, state_dir(a.state), a.room, b)        # Claude Code's parts as last sent, else at their line
-    print(context.render(a.room, label, start, msg, b, hit, sent, src))
+    sent, src, age = context.sent(priv, state_dir(a.state), a.room, b)   # Claude Code's parts as first sent, else at their line
+    tz = memory.settings(priv, state_dir(a.state)).tz                     # the install's zone
+    said = context.age_line(age, context.proven_since(state_dir(a.state), at) if (at := age.at) is not None else None, tz) if src else ""
+    k = context.kept(state_dir(a.state), a.room)                          # the start text the room's session was given
+    print(context.render(a.room, label, start, msg, b, hit, sent, src, said, context.built_line(k, tz)))
     tier = [x.line for x in lessons.store(root) if x.body] if lessons.converted(root) else memory.live_rules(root / memory.TOPIC_RULES)
     mine, (seen, jobs) = [x for x in tier if (sc := memory.scope(x)) is None or a.room in sc], context.rode(state_dir(a.state), a.room)
     print(f"\nTopic rules ({lessons.DIR + '/, each lesson body' if lessons.converted(root) else memory.TOPIC_RULES}): {len(tier)}, {sum(context.chars(x) + 1 for x in tier):,} characters, {len(mine)} of them "
@@ -43,7 +48,7 @@ def cmd_map(a: argparse.Namespace) -> int:
     print(f"  on its last {seen} messages: " + (", ".join(f"{j} ({k})" for j, k in sorted(jobs.items(), key=lambda kv: -kv[1])) or "none rode"))
     if rs[a.room].get("watch"):
         print(f"\nWatches {rs[a.room]['watch']}: read as its own channel, never written to; it answers in {rs[a.room].get('channel')}.")
-    bad = context.violations(start, msg, b, sent, src)
+    bad = context.violations(start, msg, b, sent, src, age)
     for v in bad:
         print(("uncapped, past its line: " if whole else "OVER BUDGET: ") + v)
     if a.wire:
@@ -51,8 +56,12 @@ def cmd_map(a: argparse.Namespace) -> int:
             print(f"no transcript for room {a.room} (sessions.json in {state_dir(a.state)})", file=sys.stderr)
             return 2
         print()
-        print(context.render_wire(a.room, context.wire(t), context.chars(context.appended_file(start)), b,
-                                  str(rs[a.room].get("timezone", "UTC"))))
+        w = context.wire(t)
+        if src and src != str(t) and (old := context.newest_shape(Path(src))).get("shape"):     # this session has sent no shape yet:
+            w = {**w, **context.measured(old["shape"])}                                         # an earlier one's, as `sent` read it
+        print(context.render_wire(a.room, w, context.chars(context.appended_file(start)), b,
+                                  str(rs[a.room].get("timezone", "UTC")), said=said, built=start if k else None,
+                                  was=context.sent_parts(k, start) if k else None))
     return 1 if bad and not whole else 0
 
 
@@ -914,8 +923,10 @@ def parser() -> argparse.ArgumentParser:
     m = sub.add_parser("map", help="print a room's context part by part against budgets.toml")
     m.add_argument("room")
     m.add_argument("--private", help="private folder (default: $YERK_PRIVATE, else the fake example layer)")
-    m.add_argument("--wire", action="store_true", help="also the sizes as sent, from the room's session transcript")
-    m.add_argument("--state", help="state folder for --wire and the example layer's rules (default: $YERK_STATE, else ~/.local/state/yerk)")
+    m.add_argument("--wire", action="store_true", help="also the sizes as sent, from the room's session transcript, and each part "
+                   "its kept start holds at another size than the map builds now")
+    m.add_argument("--state", help="state folder for the parts as sent and their age, the kept start, the daemon's recall pack, "
+                   "--wire and the example layer's rules (default: $YERK_STATE, else ~/.local/state/yerk)")
     s = sub.add_parser("setup-room", help="find or make a Discord room's test webhook (URL to a 0600 file)")
     s.add_argument("room")
     s.add_argument("--private", help="private folder (default: $YERK_PRIVATE)")

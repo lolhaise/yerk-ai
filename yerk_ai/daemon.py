@@ -236,7 +236,8 @@ class Yerkd:
             extra += ["--thinking-display", "summarized"]      # the panel's text; off: the stream says nothing
         return RoomSpec(room=name, model=now["model"][0], cwd=work, tools=list(conf.get("tools", [])), settings=settings,
                         context_file=ctx, mcp_config=mcp_server.room_config(f"{self.url}/mcp", name, rdir / "mcp.json", token, conf.get("mcp")),
-                        extra_args=extra, token=token, add_dirs=dirs, fast=fast_on(self.state, name))   # engine.fast_reaches decides
+                        extra_args=extra, token=token, add_dirs=dirs, fast=fast_on(self.state, name),   # engine.fast_reaches decides
+                        sizes={p.name: p.size for p in parts})
 
     def cut_said(self, name: str, parts: list[context.Part]) -> None:
         """Each part a session start sent with lines of its own dropped to fit its key (whole lines, never a blank, a `[from`
@@ -1678,16 +1679,19 @@ class Yerkd:
 
     # recall before the first word (DESIGN 5)
     def room_pack(self, room: str, left: int = 6000) -> tuple[str, str]:
-        r = self.rooms.get(room)
-        text, _ = memory.room_pack(self.memory, room, left, exclude=r.current_ids() if r else set(),
-                                   rid=room_id(room, self.room_confs.get(room, {})), owner=self.owner(room), retired=self.gates.retired)
-        return text, str(self.memory.daily)
+        return self.packs(room)[0](left)
 
     def due_pack(self, room: str, left: int = 6000) -> str:
         """The recall pack's due part (due.part): the open dated items this room's reader may recall, in `left` characters and its own
         key at most (the key lifted on an uncapped install, its lines never)."""
-        key = context.NONE if uncapped(self.budgets) else int(self.budgets["session_start"]["recall_pack"]["due"])
-        return due.part(self.scoped.get(room, self.memory), self.owed.load(), self.reader(room), min(left, key), retired=self.gates.retired)
+        return self.packs(room)[1](left)
+
+    def packs(self, room: str) -> tuple[context.Pack, context.Due]:
+        """The pack's two parts (context.packs, which `yerk map` and the morning diff build too) from this daemon's own inputs,
+        the ids of the turn in flight among them."""
+        return context.packs(self.private, self.state, room, conf=self.room_confs.get(room), s=self.memory,
+                             scoped=self.scoped.get(room, self.memory), owed=self.owed.load, retired=self.gates.retired,
+                             budgets=self.budgets, exclude=lambda: r.current_ids() if (r := self.rooms.get(room)) else set(), known=True)
 
     def compact_pack(self, room: str, sid: str = "") -> str:
         """The recall pack as session start builds and fits it, for the re-add after a compaction; an uncapped install's whole,

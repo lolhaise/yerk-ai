@@ -535,11 +535,16 @@ def room_config(url: str, room: str, path: Path, token: str = "", servers: dict[
     the token's binding), its `timeout` (10 min) letting a call that answers when done, as transcribe, past Claude Code's 60 s for HTTP;
     and the room's `mcp` servers from rooms.toml, never as yerk, each stdio one told its own `timeout` in YERK_TOOL_TIMEOUT (need 49)."""
     from .config import write_private
+    write_private(path, json.dumps({"mcpServers": room_servers(url, token, servers)}, indent=1))
+    return path
+
+
+def room_servers(url: str, token: str = "", servers: dict[str, Any] | None = None) -> dict[str, Any]:
+    """A room's MCP servers by name, as its --mcp-config names them (room_config): its `mcp` table's, then this server as yerk."""
     yerk = {"type": "http", "url": url, "headers": {HEADER: token}, "alwaysLoad": True, "timeout": 600_000}
     own = {s: {**v, "env": {**v.get("env", {}), "YERK_TOOL_TIMEOUT": str(v["timeout"])}} if v.get("type", "stdio") == "stdio"
            and isinstance(v.get("timeout"), int) and isinstance(v.get("env", {}), dict) else v for s, v in dict(servers or {}).items()}
-    write_private(path, json.dumps({"mcpServers": {**own, "yerk": yerk}}, indent=1))
-    return path
+    return {**own, "yerk": yerk}
 
 
 def worker_server(state: Path, room: str, tools: list[str]) -> FastMCP:

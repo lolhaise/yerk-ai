@@ -1013,6 +1013,145 @@ def test_the_morning_diff_reads_claude_codes_parts_as_sent_says_the_gap_and_name
     assert all(words.width(x) <= words.PHONE for p in posts for x in p)
 
 
+def morning_of(priv, state, accounts, cool, now=NOW):
+    """The diff's lines and stamp, every detector known (a ledger, a live yerkd), so only the rooms' lines move."""
+    from yerk_ai.ledger import Ledger
+    return morning.build(priv, state, accounts, cool, Ledger(state / "ledger.sqlite"), {"started": now - 86400, "units": []}, now)
+
+
+def sends_tools(tmp_path, state, tools):
+    """example-room's transcript: its one shape row, a prompt of 1,000 and `tools` (name: characters as sent)."""
+    shape = {"system": [{"type": "text", "text": "p" * 999 + "\n# Yerk AI mechanics"}], "tools": []}
+    for name, n in tools.items():
+        tool = {"name": name, "description": ""}
+        tool["description"] = "x" * (n - context.chars(json.dumps(tool)))
+        shape["tools"].append(tool)
+    (t := tmp_path / "s1.jsonl").write_text(json.dumps({"type": "api-request-shape", "shape": shape}) + "\n")
+    (state / "sessions.json").write_text(json.dumps({"example-room": {"session_id": "s1", "transcript": str(t)}}))
+
+
+def test_an_uncapped_installs_room_past_its_lines_is_said_plainly_and_a_capped_ones_keeps_its_findings(tmp_path):
+    """With the daemon's pack an uncapped install's rooms are far past the total every morning: a room past the total and a
+    Claude Code part past its line get a plain line that says uncapped and how far, never a finding key; a capped install's
+    are as before, red and keyed."""
+    priv, state, accounts, cool = layer(tmp_path)
+    b, W = budgets(), words
+    total, line = b["session_start"]["total"], b["session_start"]["claude_code"]["mcp__hands__"]
+    sends_tools(tmp_path, state, {"mcp__hands__browser": total})
+    size = context.start_size(morning.sizes(priv, state)["example-room"])
+    quiet = context.start_size(morning.sizes(priv, state)["example-quiet"])
+    lines, stamp = morning_of(priv, state, accounts, cool)
+    rooms_said = [x for x in lines if re.search(r": [\d,]+(, -?[\d,]+ left|, uncapped| > [\d,]+)$", x)]
+    assert rooms_said == [W.named(f"{W.NOT_DONE} {W.PAYLOAD}", "example-room", size=size, left=total - size),
+                          W.named(f"{W.NOT_DONE} {W.OVER_PART}", "example-room mcp__hands__", size=total, line=line),
+                          W.named(f"{W.PLAIN} {W.PAYLOAD}", "example-quiet", size=quiet, left=total - quiet)]
+    assert [k for k in stamp["findings"] if k.startswith("over ")] == ["over example-room", "over example-room mcp__hands__"]
+    (priv / "yerkd.toml").write_text("[limits]\nuncapped = true\n")
+    size, quiet = (context.start_size(morning.sizes(priv, state)[r]) for r in ("example-room", "example-quiet"))
+    lines, stamp = morning_of(priv, state, accounts, cool)
+    rooms_said = [x for x in lines if re.search(r": [\d,]+(, -?[\d,]+ left|, uncapped| > [\d,]+)$", x)]
+    assert rooms_said == [W.named(f"{W.PLAIN} {W.PAST_UNCAPPED}", "example-room", size=size),
+                          W.named(f"{W.PLAIN} {W.PART_UNCAPPED}", "example-room mcp__hands__", size=total, line=line),
+                          W.named(f"{W.PLAIN} {W.PAYLOAD}", "example-quiet", size=quiet, left=total - quiet)]
+    assert rooms_said[0] == f"{W.PLAIN} example-room: {size:,}, uncapped"          # the room's whole name: the words are short
+    assert rooms_said[1].startswith(f"{W.PLAIN} example-room mcp") and rooms_said[1].endswith(f": {total:,} > {line:,}")
+    big = [W.named(f"{W.PLAIN} {W.PAST_UNCAPPED}{mark}", "a-fourteen-room", size=830_251) for mark in ("", W.STALE_MARK)]
+    assert big[0] == f"{W.PLAIN} a-fourteen-room: 830,251, uncapped"               # an install's real sizes keep the name whole,
+    assert big[1].startswith(f"{W.PLAIN} a-fourte") and big[1].endswith(": 830,251, uncapped, stale")   # and a stale one its word
+    assert not [k for k in stamp["findings"] if k.startswith("over ")]
+
+
+def test_the_first_morning_on_the_daemons_pack_reads_no_part_as_grown(tmp_path):
+    """The stamp of the morning before this change holds the recall pack built from the layer's notes; the pack the daemon
+    builds is another size. The recall pack is no STATIC part, so nothing reads as grown and no finding is new."""
+    priv, state, accounts, cool = layer(tmp_path)
+    from yerk_ai import memory as mem
+    rules = mem.settings(priv, state).root / mem.RULES
+    from yerk_ai.config import rooms
+    old = {n: {**context.sent(priv, state, n, budgets())[0], **{p.name: p.raw for p in context.session_start(priv, c, budgets(), rules=rules, room_name=n)}}
+           for n, c in rooms(priv).items()}                     # the morning before: the session start with no pack from the daemon
+    new = morning.sizes(priv, state)
+    assert all(old[n]["recall_pack"] != new[n]["recall_pack"] for n in old) and "recall_pack" not in morning.STATIC
+    assert all({k: v for k, v in old[n].items() if k != "recall_pack"} == {k: v for k, v in new[n].items() if k != "recall_pack"} for n in old)
+    lines, stamp = morning_of(priv, state, accounts, cool, NOW - 86400)
+    (state / "morning").mkdir()
+    (state / "morning" / "last.json").write_text(json.dumps({**stamp, "sizes": old}))
+    lines, stamp = morning_of(priv, state, accounts, cool)
+    assert not [x for x in lines if x.endswith(" chars")] and not [k for k in stamp["findings"] if k.startswith("payload ")]
+    assert lines[0] == f"{words.PLAIN} {words.MORNING_SAME}" + (words.KNOWN.format(n=len(stamp["findings"])) if stamp["findings"] else "")
+
+
+def filed(y, room, text):
+    """`text` filed by `room`'s turn in flight (the remember tool), so the room's pack holds it."""
+    from yerk_ai.room import Inbound
+    from fake_channel import ConsoleChannel
+    if room not in y.rooms:
+        y.add_room(room, ConsoleChannel()).inflight = [Inbound(f"m-{room}", "owner", "a placeholder message")]
+    assert asyncio.run(y.tool_remember(room, text, "", []))["ok"]
+
+
+def owed(y, line, days=2):
+    """A fact file holding one dated `line`, `days` from today, and the list yerk-index writes from it."""
+    from datetime import date, timedelta
+    from yerk_ai import due
+    (y.memory.root / "facts").mkdir(parents=True, exist_ok=True)
+    when = (date.today() + timedelta(days=days)).isoformat()
+    (y.memory.root / "facts" / "example-dates.md").write_text(
+        f"# Example dates\n\n- {line} (example-room#rid, 2019-03-01 09:00:00+00:00) [due {when}] [m:m-dates-0]\n")
+    due.Builder(y.memory).refresh(y.memory.scope.files())
+
+
+def daemons(y, room):
+    """The recall pack as the daemon's own session start builds it for `room`."""
+    from yerk_ai import memory as mem
+    parts = context.session_start(y.private, y.room_confs[room], y.budgets, lambda left: y.room_pack(room, left),
+                                  y.memory.root / mem.RULES, room, lambda left: y.due_pack(room, left))
+    return next(p for p in parts if p.name == "recall_pack")
+
+
+def test_the_map_and_the_morning_build_the_pack_the_daemon_builds_never_the_layers_notes(tmp_path, capsys):
+    """map-reads-what-a-room-sends: `yerk map` and the morning diff built the session start with no pack from the daemon, so the
+    recall pack read the layer's newest daily notes (on one room about 189,000 built for 760,912 sent). They build the daemon's
+    now (context.packs, the function its own two methods call): its filed items and what is due, from the same folders."""
+    from yerk_ai.daemon import Yerkd
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    filed(y, "example-room", "Decided: the example boat goes back in the water on a Sunday.")
+    owed(y, "Send the example permit form back")
+    y.rooms.clear()                                       # no turn in flight: a command has none to leave out
+    want = daemons(y, "example-room")
+    assert "the example boat goes back in the water" in want.text and "Send the example permit form back" in want.text
+    conf = y.room_confs["example-room"]
+    notes = context.recall_pack(context.layer_dir(EXAMPLE_PRIVATE, conf), conf, 6000)[0]     # the layer's notes: the fallback
+    assert notes and notes != want.text
+    pack, due = context.packs(EXAMPLE_PRIVATE, tmp_path, "example-room")
+    assert context.recall_pack(context.layer_dir(EXAMPLE_PRIVATE, conf), conf, 6000, pack, due) == \
+        context.recall_pack(context.layer_dir(EXAMPLE_PRIVATE, conf), conf, 6000, lambda left: y.room_pack("example-room", left),
+                            lambda left: y.due_pack("example-room", left))
+    assert morning.sizes(EXAMPLE_PRIVATE, tmp_path)["example-room"]["recall_pack"] == want.raw
+    assert cli.main(["map", "example-room", "--private", str(EXAMPLE_PRIVATE), "--state", str(tmp_path)]) == 0
+    row = next(x for x in capsys.readouterr().out.splitlines() if x.startswith("  recall_pack "))
+    assert re.fullmatch(rf"  recall_pack +{want.raw:,} +[\d,]+  ok  \[.*\]", row) and want.raw != context.chars(notes)
+
+
+def test_a_sealed_rooms_pack_from_the_shared_function_is_the_daemons_and_holds_no_other_rooms_line(tmp_path):
+    """The function is the daemon's, so it is held to the daemon's rule: a sealed room's pack, built as its own reader in its own
+    scope, holds its own lines alone, on a day an owner room filed lines and an owner's line is due."""
+    from test_room_scope import install
+    y = install(tmp_path, sealed=True)
+    filed(y, "example-room", "Decided: the example shed gets a new lock on Friday.")
+    filed(y, "frozen-room", "Decided: the example sled is waxed before the trip.")
+    owed(y, "Pay the example shed lock invoice")
+    y.rooms.clear()
+    private, state = tmp_path / "private", tmp_path / "state"
+    for room in ("frozen-room", "example-room"):
+        pack, due = context.packs(private, state, room)
+        assert (pack(6000), due(6000)) == (y.room_pack(room, 6000), y.due_pack(room, 6000))
+    pack, due = context.packs(private, state, "frozen-room")
+    text = pack(6000)[0] + due(6000)
+    assert "the example sled is waxed" in text and "new lock" not in text and "shed lock invoice" not in text
+    assert "new lock" in y.room_pack("example-room")[0] and "shed lock invoice" in y.due_pack("example-room")     # an owner room's
+
+
 def test_a_failed_post_stamps_nothing_so_the_change_shows_again(tmp_path, capsys):
     priv, state, accounts, cool = layer(tmp_path)
     ok = lambda p: {"ok": True}                                                       # noqa: E731

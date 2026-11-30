@@ -8,6 +8,7 @@ changed in the rules, persona and voice since the session looked, and the topic 
 """
 from __future__ import annotations
 
+import collections
 import contextlib
 import hashlib
 import json
@@ -20,7 +21,7 @@ from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
 from .accounts import load_accounts
-from .config import REPO, STARTS, flag, uncapped, write_private
+from .config import BUILT, REPO, SIZES, STARTS, flag, uncapped, write_private
 from .lifted.clock import clock_line, room_voice
 from .lifted.sizemap import fmt, split_sections
 from .lifted.trim import truncate
@@ -127,6 +128,40 @@ def recall_pack(base: Path, room: dict[str, Any], limit: int = 6000, pack: Pack 
         texts.append(loops)
         srcs.append(src)
     return SEP.join(texts), ", ".join(srcs)
+
+
+def packs(private: Path, state: Path, room: str, *, conf: dict[str, Any] | None = None, s: memory.Settings | None = None,
+          scoped: memory.Settings | None = None, owed: Callable[[], list[dict[str, str]]] | None = None,
+          retired: tuple[str, ...] | None = None, budgets: dict[str, Any] | None = None,
+          exclude: Callable[[], set[str]] | None = None, known: bool = False) -> tuple[Pack, Due]:
+    """The recall pack's two parts for `room` as the daemon builds them (session_start's `pack` and `due`): its filed items
+    (memory.room_pack, as its own id and class: a sealed or a person's room's holds no line of another room's) and what is due
+    (due.part, as its reader in its scope, its `also`). Each input the daemon's own when given (`known`: all of them), else read
+    from the private and state folders as the daemon reads them at its start, so `yerk map` and the morning diff build what a
+    session start sends. The ids of the turn in flight (`exclude`) only a running daemon has: a command passes none."""
+    from . import addons, due, gates
+    from .config import budgets as read_budgets, load_toml, room_id, rooms
+    if not known:
+        yerkd = load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
+        conf = rooms(private).get(room) if conf is None else conf
+        s = s or memory.settings(private, state, dict(yerkd.get("memory", {})))
+        scoped = scoped or (s.only(private, room, conf["also"]) if conf and "also" in conf else s)
+        owed = owed or due.Index(s.due).load
+        retired = gates.settings(yerkd.get("gates")).retired if retired is None else retired
+        budgets = budgets or addons.with_lines(read_budgets(yerkd), state)
+    assert s is not None and scoped is not None and owed is not None and retired is not None and budgets is not None
+    mem, own, have, marks, b = s, scoped, owed, retired, budgets
+    owner = conf is not None and str(conf.get("privacy", "owner")) == "owner"
+
+    def pack(left: int) -> tuple[str, str]:
+        text, _ = memory.room_pack(mem, room, left, exclude=exclude() if exclude else set(), rid=room_id(room, conf or {}),
+                                   owner=owner, retired=marks)
+        return text, str(mem.daily)
+
+    def owing(left: int) -> str:
+        key = NONE if uncapped(b) else int(b["session_start"]["recall_pack"]["due"])
+        return due.part(own, have(), memory.reader_of(room, conf), min(left, key), retired=marks)
+    return pack, owing
 
 
 def rules_text(room: dict[str, Any], rules: Path | None, topical: str | None = None, name: str | None = None) -> tuple[str, str]:
@@ -251,9 +286,9 @@ def news(path: Path, sid: str, private: Path, room: dict[str, Any], rules: Path,
     if not sid:
         write_private(path, json.dumps({**look, "start": texts}))
         return ""
-    try:                                                  # the texts its kept start was built from (engine.kept_start)
-        began = dict(json.loads((path.parent / STARTS / f"{sid}.json").read_text()))
-    except (OSError, ValueError, TypeError):
+    try:                                                  # the texts its kept start was built from (engine.kept_start), never
+        began = {k: v for k, v in dict(json.loads((path.parent / STARTS / f"{sid}.json").read_text())).items() if k not in (BUILT, SIZES)}
+    except (OSError, ValueError, TypeError):              # when it was built or its sizes, which news does not tell
         began = {}
     seen = look.get("seen", texts) if look.get("session") == sid else began or look.get("start", texts)
     if whole and not str(seen.get("rules", "")).startswith(lessons.LESSON_MARK):        # a look from before the conversion
@@ -367,14 +402,15 @@ def start_size(sizes: dict[str, int]) -> int:
 
 
 def violations(start: list[Part], msg: list[Part], budgets: dict[str, Any], sent: dict[str, int] | None = None,
-               src: str = "") -> list[str]:
-    """Each part past its line, Claude Code's as sent (`sent` from `src`, context.sent) first, then the totals."""
-    cc = budgets["session_start"]["claude_code"]
-    out = [f"{k}: {n:,} > {cc.get(k, 0):,} (as sent, {src})" for k, n in (sent or {}).items() if n > cc.get(k, 0)]
+               src: str = "", age: Age | None = None) -> list[str]:
+    """Each part past its line, Claude Code's as sent (`sent` from `src`, context.sent; "stale" when its Age is) first, then the
+    totals. A stale room is still counted: left out, it would read as clean when it was not measured."""
+    cc, how = budgets["session_start"]["claude_code"], "as sent, stale" if age and age.stale else "as sent"
+    out = [f"{k}: {n:,} > {cc.get(k, 0):,} ({how}, {src})" for k, n in (sent or {}).items() if n > cc.get(k, 0)]
     out += [f"{p.name}: {p.raw:,} > {p.budget:,} ({p.source or 'no file'})" for p in start + msg if p.over]
     total, limit = session_total(start, budgets, sent), int(budgets["session_start"]["total"])
     if total > limit:
-        out.append(f"session start total: {total:,} > {limit:,}" + (f" (Claude Code's parts as sent, {src})" if src else ""))
+        out.append(f"session start total: {total:,} > {limit:,}" + (f" (Claude Code's parts {how}, {src})" if src else ""))
     every, typical = sum(p.raw for p in msg), int(budgets["per_message"]["typical"])
     if every > typical:
         out.append(f"every message: {every:,} > {typical:,}")
@@ -452,8 +488,8 @@ def in_text(text: str) -> dict[str, int]:
 
 def wire(transcript: Path) -> dict[str, Any]:
     """Sizes as sent, from a room's Claude Code transcript (rows of 2.1.301): `api-request-shape`
-    holds the system blocks and tool definitions as sent, the newest of them read (each process start of a resumed session
-    writes its own, so the first is the tool list of days ago); `api-request-blob` rows hold each
+    holds the system blocks and tool definitions as sent, the newest of them read (measured: one row a session file, written
+    at that session's first own request, however many process starts follow; newest_shape says its age); `api-request-blob` rows hold each
     request's new content blocks. A request carrying a new message is that message plus what
     Claude Code and the hook put around it, by part (envelope)."""
     rows: list[dict[str, Any]] = []
@@ -518,14 +554,79 @@ def measured(shape: dict[str, Any]) -> dict[str, Any]:
 
 
 def newest_shape(path: Path) -> dict[str, Any]:
-    """A transcript's newest request shape (each process start writes one), its other rows never parsed."""
+    """A transcript's request shape read once: {"shape", "timestamp", "version"} of its newest shape row, and "now", the version
+    its newest row carrying one names (the Claude Code this session runs now); {} with neither. Claude Code writes one shape row
+    a session file, at that session's first own request, however many process starts follow (measured on live transcripts), so
+    the shape is that first request's. Only the shape rows and the last rows naming a version are parsed."""
     got: dict[str, Any] = {}
+    tail: collections.deque[str] = collections.deque(maxlen=64)      # the newest rows naming a version, a nested one among them
     for line in path.open(errors="replace"):
         if '"api-request-shape"' in line:
             with contextlib.suppress(ValueError, AttributeError):
-                if (r := json.loads(line)).get("type") == "api-request-shape":
-                    got = r.get("shape") or got
-    return got
+                if (r := json.loads(line)).get("type") == "api-request-shape" and r.get("shape"):
+                    got = {"shape": r["shape"], "timestamp": str(r.get("timestamp") or ""), "version": str(r.get("version") or "")}
+        if '"version"' in line:
+            tail.append(line)
+    now = ""
+    for line in reversed(tail):
+        with contextlib.suppress(ValueError, AttributeError):
+            if v := json.loads(line).get("version"):
+                now = str(v)
+                break
+    return {**got, "now": now} if got or now else {}
+
+
+@dataclass(frozen=True)
+class Age:
+    """Where the shape `sent` read came from and when: its row's `timestamp` and `version`, the version this session's newest row
+    names (`now`), and `earlier`: an earlier session of the room, the current transcript holding no shape row yet."""
+    stamp: str = ""
+    version: str = ""
+    now: str = ""
+    earlier: bool = False
+
+    @property
+    def at(self) -> float | None:
+        """The stamp as a time, None when it is not one."""
+        with contextlib.suppress(TypeError, ValueError):
+            return datetime.fromisoformat(self.stamp.replace("Z", "+00:00")).timestamp() if self.stamp else None
+        return None
+
+    @property
+    def stale(self) -> bool:
+        """The transcript's own proof: its newest row with a version names another Claude Code than the shape row's."""
+        return bool(self.version and self.now and self.version != self.now)
+
+
+STALE = "stale: sent by Claude Code {was}, this session now runs {now}"
+RESUMED = "a resumed process writes no new shape, so Yerk's own tool entries may have changed since"
+
+
+def proven_since(state: Path, at: float) -> int | None:
+    """The deploys proven after `at` (the ledger's `deploys` rows with outcome proven, one at `at`'s own second not after it),
+    read only; None with no ledger or one that does not read."""
+    import sqlite3
+    if not (path := state / "ledger.sqlite").is_file():
+        return None
+    try:
+        with contextlib.closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2)) as db:
+            ats = [float(r[0]) for r in db.execute("SELECT at FROM deploys WHERE outcome = 'proven' AND at >= ?", (int(at),))]
+    except (sqlite3.Error, TypeError, ValueError):
+        return None
+    return sum(1 for x in ats if int(x) > int(at))
+
+
+def age_line(age: Age, proven: int | None, tz: Any) -> str:
+    """The one line `yerk map` and `--wire` print under the parts as sent: which session's first request sent them, its stamp in
+    the install's zone (`tz`), the Claude Code that wrote it, the deploys proven since (`proven`, None: not said), and, last,
+    STALE when the transcript proves it."""
+    whose = "an earlier session of this room (this session has sent none yet)" if age.earlier else "this session"
+    when = f"{datetime.fromtimestamp(t, tz).strftime('%a %Y-%m-%d %H:%M %Z')}" if (t := age.at) is not None else "age not known"
+    said = [f"As sent at the first request of {whose}: {when}", f"Claude Code {age.version or 'version not known'}"]
+    if proven is not None and t is not None:
+        said.append(f"{proven} deploys proven since: {RESUMED}" if proven > 1 else f"1 deploy proven since: {RESUMED}" if proven
+                    else "no deploy proven since")
+    return ", ".join(said[:2]) + "".join(f"; {x}" for x in said[2:]) + (f"; {STALE.format(was=age.version, now=age.now)}" if age.stale else "")
 
 
 def transcript(private: Path, state: Path, room: str) -> Path | None:
@@ -560,20 +661,101 @@ def claude_parts(w: dict[str, Any], lines: dict[str, Any]) -> dict[str, int]:
     return out
 
 
-def sent(private: Path, state: Path, room: str, budgets: dict[str, Any]) -> tuple[dict[str, int], str]:
-    """Claude Code's parts as `room` last sent them, from its newest transcript's newest request shape, and that transcript;
-    for a room with none, each part at its line and "". The one read of them: `yerk map`, the budget test (the deploy's
-    fast gate) and the morning diff."""
+def earlier(private: Path, state: Path, room: str) -> list[Path]:
+    """The room's own transcripts, newest file first: its projects folder (engine.project_dir of its work folder, as
+    RoomProcess keeps it) under each account in accounts.toml; never another room's."""
+    from .engine import project_dir
+    try:
+        dirs = [a.config_dir for a in load_accounts(private / "accounts.toml")] if (private / "accounts.toml").is_file() else []
+        mine = project_dir((state / "rooms" / room / "work").resolve())
+        found = [(f.stat().st_mtime, f) for d in dirs for f in (d / "projects" / mine).glob("*.jsonl") if f.is_file()]
+    except (OSError, ValueError):
+        return []
+    return [f for _, f in sorted(found, key=lambda x: x[0], reverse=True)]
+
+
+def at_lines(private: Path, room: str, lines: dict[str, Any]) -> dict[str, int]:
+    """A room that never ran, by its lines: a plug-in's (a line named `mcp__...`) only when the room's own configuration gives
+    it that server (mcp_server.room_servers, what its --mcp-config names), 0 when it does not."""
+    from .config import rooms
+    from .mcp_server import room_servers
+    with contextlib.suppress(OSError, ValueError, SystemExit, AttributeError):
+        has = room_servers("", "", (rooms(private).get(room) or {}).get("mcp"))
+        return {k: int(n) if not k.startswith("mcp__") or k.split("__")[1] in has else 0 for k, n in lines.items()}
+    return dict(lines)
+
+
+def sent(private: Path, state: Path, room: str, budgets: dict[str, Any]) -> tuple[dict[str, int], str, Age]:
+    """Claude Code's parts as `room` sent them at its session's first request (its transcript's one shape row), that transcript,
+    and the row's Age. A session that has sent none yet (a copy for a compaction, adopted) is read at the newest row of the
+    room's other transcripts (`earlier`); a room with none anywhere at its lines (`at_lines`) and "". The one read of them:
+    `yerk map`, the budget test (the deploy's fast gate) and the morning diff."""
     lines = budgets["session_start"]["claude_code"]
-    if (t := transcript(private, state, room)) and (shape := newest_shape(t)):
-        return claude_parts(measured(shape), lines), str(t)
-    return dict(lines), ""
+    t = transcript(private, state, room)
+    got = newest_shape(t) if t else {}
+    if got.get("shape"):
+        return claude_parts(measured(got["shape"]), lines), str(t), Age(got["timestamp"], got["version"], got["now"])
+    for f in (f for f in earlier(private, state, room) if f != t):
+        if (old := newest_shape(f)).get("shape"):
+            return claude_parts(measured(old["shape"]), lines), str(f), Age(old["timestamp"], old["version"], got.get("now") or old["now"], True)
+    return at_lines(private, room, lines), "", Age()
+
+
+def kept(state: Path, room: str) -> dict[str, Any]:
+    """The room's bound session's kept start (engine.kept_start): its text, when it was built (BUILT; for a session begun before
+    the .json kept it, None and `upto`, the oldest kept file holding this text's time: built on or before it) and SIZES, each
+    appended part's characters in it (None when not kept); {} for a room with no bound session or no kept start."""
+    try:
+        sid = str((json.loads((state / "sessions.json").read_text()).get(room) or {}).get("session_id") or "")
+        folder = state / "rooms" / room / STARTS
+        text = (folder / f"{sid}.md").read_text(errors="replace")
+    except (OSError, ValueError, AttributeError):
+        return {}
+    try:
+        meta = dict(json.loads((folder / f"{sid}.json").read_text()))
+    except (OSError, ValueError, TypeError):
+        meta = {}
+    built = float(meta[BUILT]) if isinstance(meta.get(BUILT), (int, float)) else None
+    upto = None
+    if built is None:
+        with contextlib.suppress(OSError, ValueError):
+            upto = min(f.stat().st_mtime for f in folder.glob("*.md") if f.read_text(errors="replace") == text)
+    return {"sid": sid, "text": text, "built": built, "upto": upto, "sizes": meta.get(SIZES) if isinstance(meta.get(SIZES), dict) else None}
+
+
+def built_line(k: dict[str, Any], tz: Any) -> str:
+    """`yerk map`'s one line on the room's start text (`kept`): the day it was built in the install's zone, and that a resumed
+    or copied session keeps it, so its recall pack holds nothing filed since; "" with no kept start."""
+    if not k or (t := k["built"] if k["built"] is not None else k["upto"]) is None:
+        return ""
+    when = ("" if k["built"] is not None else "on or before ") + datetime.fromtimestamp(t, tz).strftime("%a %Y-%m-%d")
+    return f"Start text built {when}; a resumed or copied session keeps that text, so its recall pack holds nothing filed since."
+
+
+def sent_parts(k: dict[str, Any], parts: list[Part]) -> dict[str, int | None]:
+    """Each appended part's characters in the session's kept start (`kept`): its SIZES; for a start kept before them, measured
+    in its text from the first line the part has now to the next part found (a part with no text now, or whose first line
+    is not there, None: not known)."""
+    if k.get("sizes") is not None:
+        return {p.name: int(n) if isinstance(n := k["sizes"].get(p.name), int) else None for p in parts}
+    text, found = str(k.get("text") or ""), list[tuple[int, str]]()
+    for p in (p for p in parts if p.text):
+        head = p.text.split("\n", 1)[0]
+        if (at := 0 if text.startswith(head) else j + len(SEP) if (j := text.find(SEP + head)) >= 0 else -1) >= 0:
+            found.append((at, p.name))
+    found.sort()
+    ends = [i - chars(SEP) for i, _ in found[1:]] + [len(text.rstrip("\n"))]
+    got = {name: chars(text[i:end]) for (i, name), end in zip(found, ends)}
+    return {p.name: got.get(p.name) for p in parts}
 
 
 def render_wire(room_name: str, w: dict[str, Any], appended: int, budgets: dict[str, Any], tz: str = "UTC",
-                now: float | None = None) -> str:
-    """The measured counterpart of `render`: the first message carries the session-start parts; each later one is read
-    by part, Yerk AI's against their keys, and the week's five largest named by the part that made them large."""
+                now: float | None = None, said: str = "", built: list[Part] | None = None,
+                was: dict[str, int | None] | None = None) -> str:
+    """The measured counterpart of `render`: the first message carries the session-start parts (`said`: their age_line; with the
+    parts the map builds now (`built`) and `was`, each as the session's kept start holds it (sent_parts), each part that differs named with
+    both numbers, else the file's two totals); each later one is read by part, Yerk AI's against their keys, and the week's five
+    largest named by the part that made them large."""
     tools, cc, word = w["tools"], budgets["session_start"]["claude_code"], "uncapped" if uncapped(budgets) else "OVER"
     parts, limit, file = claude_parts(w, cc), int(budgets["session_start"]["total"]), w["system"] - w["prompt"]
     msgs = w["messages"]
@@ -592,8 +774,15 @@ def render_wire(room_name: str, w: dict[str, Any], appended: int, budgets: dict[
     start = [row.format(label.get(k, k) + (f" ({', '.join(t for t in tools if tool_line(t, cc) == k)})" if k in ("builtin_tools", "deferred_tool_names")
                                            else ""), fmt(n), fmt(cc[k]), word if n > cc[k] else "none sent" if k == "skills" else "")
              for k, n in parts.items()]          # each line as `yerk map` counts it (context.sent), the room's file as that start sent it
-    start.insert(1, row.format("system prompt: Yerk AI's file", fmt(file), "", "" if file == appended else f"`yerk map` builds {fmt(appended)} now"))
-    L = [f"yerk map {room_name} --wire  (from the room's transcript: what Claude Code sent{skipped})", "",
+    if built is not None and was is not None:          # each part as the session was given it against the map's build now
+        differ = [row.format(f"  {p.name}", fmt(had), "", f"`yerk map` builds {fmt(p.size)} now") for p in built
+                  if (had := was.get(p.name)) is not None and had != p.size]
+        unknown = [p.name for p in built if was.get(p.name) is None]
+        start[1:1] = [row.format("system prompt: Yerk AI's file", fmt(file), "", ""), *differ,
+                      *([row.format("  as sent, not known", "", "", ", ".join(unknown))] if unknown else [])]
+    else:
+        start.insert(1, row.format("system prompt: Yerk AI's file", fmt(file), "", "" if file == appended else f"`yerk map` builds {fmt(appended)} now"))
+    L = [f"yerk map {room_name} --wire  (from the room's transcript: what Claude Code sent{skipped})", *([said] if said else []), "",
          f"{'Session start, as sent':<36}{'chars':>9}{'budget':>9}", *start,
          row.format("total", fmt(total), fmt(limit), "ok" if total <= limit else word),
          row.format("first message's added blocks", fmt(first), "", "environment, account reminder, hook: no line, outside the total"), "",
@@ -637,19 +826,22 @@ def made(m: dict[str, Any]) -> str:
 
 
 def render(room_name: str, private_label: str, start: list[Part], msg: list[Part], budgets: dict[str, Any],
-           hit: list[Part] | None = None, sent: dict[str, int] | None = None, src: str = "") -> str:
-    """The room's parts against their lines, Claude Code's as the room last sent them (`sent` from `src`, context.sent); an
-    uncapped install's past its line `uncapped`, never OVER: sent whole, the line what it would have been held to."""
+           hit: list[Part] | None = None, sent: dict[str, int] | None = None, src: str = "", said: str = "", built: str = "") -> str:
+    """The room's parts against their lines, Claude Code's as the room last sent them (`sent` from `src`, context.sent, and
+    `said`, its age_line); an uncapped install's past its line `uncapped`, never OVER: sent whole, the line what it would have
+    been held to. A room that never ran: each part at its line, a plug-in's it has no server for at 0 (at_lines)."""
     row, over = "  {:<30}{:>9}{:>9}  {}", "uncapped" if uncapped(budgets) else "OVER"
     L = [f"yerk map {room_name}  (private folder: {private_label})",
          "Characters as Claude Code counts them. " + ("This install is uncapped ([limits] uncapped in yerkd.toml): every part is sent "
                                                       "whole; its budget is the line it would have been held to." if over != "OVER" else
                                                       "Untrimmed sizes; an over-budget file is sent trimmed."),
-         f"Claude Code's parts as the room last sent them: {src}" if src else "Claude Code's parts at their line: no transcript of this room yet", "",
+         f"Claude Code's parts as the room last sent them: {src}" if src else "Claude Code's parts at their line: no transcript of this room yet",
+         *([said] if said else []), *([built] if built else []), "",
          f"{'Session start, in load order':<32}{'chars':>9}{'budget':>9}  status"]
     for name, b in budgets["session_start"]["claude_code"].items():
-        n = (sent or {}).get(name, 0)
-        L.append(row.format(name, fmt(n) if src else "-", fmt(b), (over if n > b else "ok") + ", as sent" if src else "counted at its line"))
+        n, gone = (sent or {}).get(name, 0), not src and name.startswith("mcp__") and sent is not None and not sent.get(name)
+        L.append(row.format(name, fmt(n) if src or gone else "-", fmt(b), (over if n > b else "ok") + ", as sent" if src else
+                            "no such server in this room" if gone else "counted at its line"))
     for p in start:
         status = (over if over != "OVER" else f"OVER, sent trimmed to {fmt(p.size)}") if p.over else ("ok" if p.raw else "empty")
         L.append(row.format(p.name, fmt(p.raw), fmt(p.budget or 0), status + (f"  [{p.source}]" if p.source else "")))

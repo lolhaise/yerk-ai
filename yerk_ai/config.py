@@ -22,8 +22,9 @@ INDEX_HEADER = "x-yerk-index"       # the header a meaning search carries yerk-i
 _IGNORED: set[tuple[str, str, str]] = set()             # (room, key, value) of an override already logged
 _EXAMPLE_SAID = False                                    # private_dir has said the example layer on stderr
 # <state>/rooms/<room>/starts/, beside assembled.jsonl: each session's start file as it began (<id>.md) and the texts news tells
-# it was built from (<id>.json), so a resumed session keeps the system prompt it started with (engine.kept_start, context.news)
-STARTS = "starts"
+# it was built from (<id>.json), so a resumed session keeps the system prompt it started with (engine.kept_start, context.news);
+# the .json keeps too when the text was built and each appended part's characters in it (`yerk map` reads them), news never
+STARTS, BUILT, SIZES = "starts", "built", "sizes"
 # The pages `yerk docs` keeps (docs.py), slug = URL, [docs] pages in yerkd.toml replacing them whole: the prompting guide,
 # the prompting page of each model in models.toml, and the Claude Code pages a room's harness leans on (the system prompt
 # flags are on cli-reference and the Agent SDK's page). Each answered `Accept: text/markdown` with Markdown on 2026-10-21.

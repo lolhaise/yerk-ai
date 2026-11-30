@@ -374,14 +374,15 @@ def test_the_map_counts_claude_codes_parts_as_the_room_last_sent_them(tmp_path, 
     transcript now, its newest shape, each tool entry under its line, and the map says where it read them."""
     private, state, t = room_sent(tmp_path, SENT)
     b = budgets()
-    sent, src = context.sent(private, state, "example-room", b)
+    sent, src, _ = context.sent(private, state, "example-room", b)
     assert src == str(t) and sent == {"claude_code_prompt": LIVE_PROMPT, "builtin_tools": 6000, "yerk_tools": 600, "deferred_tool_names": 1014,
                                        "mcp__hands__": 3000, "mcp__web-ladder__web_image": 900, "skills": 0}
     assert cli.main(["map", "example-room", "--private", str(private), "--state", str(state)]) == 0
     out = capsys.readouterr().out
     assert f"Claude Code's parts as the room last sent them: {t}" in out
     assert re.search(r"^  mcp__hands__ +3,000 +12,639  ok, as sent$", out, re.M) and re.search(r"^  builtin_tools +6,000 +12,132  ok, as sent$", out, re.M)
-    start = context.session_start(private, rooms(private)["example-room"], b, rules=memory.settings(private, state).root / memory.RULES)
+    pack, due = context.packs(private, state, "example-room")          # the daemon's pack, as the map builds it
+    start = context.session_start(private, rooms(private)["example-room"], b, pack, memory.settings(private, state).root / memory.RULES, due=due)
     total = context.session_total(start, b) - sum(b["session_start"]["claude_code"].values()) + sum(sent.values())
     assert re.search(rf"^  total +{total:,} +{b['session_start']['total']:,}  ok$", out, re.M)
 
@@ -400,23 +401,275 @@ def test_the_gate_fails_on_a_part_the_room_sent_past_its_line_naming_the_room_th
 
 def test_a_room_with_no_transcript_is_counted_at_its_lines_and_the_map_says_so(tmp_path, capsys, monkeypatch):
     """A session whose path the hooks have not learnt yet is found by its id in an account's projects folder; with no
-    transcript written, or no session at all, each of Claude Code's parts is at its line, the map says so, and `--wire`
-    has nothing to read."""
+    transcript written, or no session at all, each of Claude Code's parts is at its line, a plug-in's at 0 in a room whose
+    configuration gives it no such server (map-reads-what-a-room-sends), the map says so, and `--wire` has nothing to read."""
     monkeypatch.setenv("HOME", str(tmp_path / "home"))           # the example accounts' ~/.claude: room_sent's
     private, state, t = room_sent(tmp_path, SENT)
     b = budgets()
     (state / "sessions.json").write_text(json.dumps({"example-room": {"session_id": "s1", "transcript": ""}}))
     assert context.sent(private, state, "example-room", b)[1] == str(t)
     t.unlink()
-    assert context.sent(private, state, "example-room", b) == (b["session_start"]["claude_code"], "")
+    lines = {**b["session_start"]["claude_code"], "mcp__hands__": 0, "mcp__web-ladder__web_image": 0}     # the example room has no server
+    assert context.sent(private, state, "example-room", b) == (lines, "", context.Age())
     (state / "sessions.json").unlink()
-    assert context.sent(private, state, "example-room", b) == (b["session_start"]["claude_code"], "")
+    assert context.sent(private, state, "example-room", b) == (lines, "", context.Age())
     assert cli.main(["map", "example-room", "--private", str(private), "--state", str(state)]) == 0
     out = capsys.readouterr().out
-    assert "Claude Code's parts at their line: no transcript of this room yet" in out
-    assert re.search(r"^  mcp__hands__ +- +12,639  counted at its line$", out, re.M)
+    assert "Claude Code's parts at their line: no transcript of this room yet" in out and "As sent at" not in out
+    assert re.search(r"^  mcp__hands__ +0 +12,639  no such server in this room$", out, re.M)
+    assert re.search(r"^  builtin_tools +- +12,132  counted at its line$", out, re.M)
     assert cli.main(["map", "example-room", "--wire", "--private", str(private), "--state", str(state)]) == 2
     assert "no transcript for room example-room" in capsys.readouterr().err
+
+
+STAMP, AT = "2026-11-16T14:12:05.250Z", datetime(2026, 11, 16, 14, 12, 5, 250000, tzinfo=timezone.utc).timestamp()
+SEEN = "Mon 2026-11-16 09:12 EST"            # STAMP in the install's zone ([memory] timezone, America/Toronto)
+
+
+def session(tmp_path, rows, stamp=STAMP, version="2.1.301", room="example-room", sid="s1", home="home/.claude"):
+    """The example layer in the install's zone, and `room` bound to one session's transcript in its own projects folder
+    under the account at `home`: `rows` (type, version) before and after its one shape row (`stamp`, `version`, "shape" in
+    place), the newest last; a row's version None carries none."""
+    private, state = tmp_path / "private", tmp_path / "state"
+    if not private.exists():
+        shutil.copytree(EXAMPLE_PRIVATE, private)
+        (private / "yerkd.toml").write_text('[memory]\ntimezone = "America/Toronto"\n')
+        state.mkdir()
+    from yerk_ai.engine import project_dir
+    (t := tmp_path / home / "projects" / project_dir((state / "rooms" / room / "work").resolve()) / f"{sid}.jsonl").parent.mkdir(parents=True, exist_ok=True)
+    shape = {"system": [{"type": "text", "text": "p" * (LIVE_PROMPT - 1) + "\n# Yerk AI mechanics"}], "tools": [entry("Bash", 4000)]}
+    out = []
+    for kind, v in rows:
+        r = {"type": "api-request-shape", "shape": shape, "timestamp": stamp, "sessionId": sid} if kind == "shape" else {"type": kind}
+        out.append(json.dumps({**r, **({"version": v} if v else {})}))
+    t.write_text("\n".join(out) + "\n")
+    return private, state, t
+
+
+def bind(state, room, t):
+    (state / "sessions.json").write_text(json.dumps({room: {"session_id": t.stem, "transcript": str(t)}}))
+
+
+def said(private, state, room="example-room", wire=False):
+    """`yerk map`'s age line, the one line under the parts as sent; with `wire`, `--wire`'s too (the same line)."""
+    from io import StringIO
+    import contextlib as cl
+    out = StringIO()
+    with cl.redirect_stdout(out):
+        cli.main(["map", room, "--private", str(private), "--state", str(state), *(["--wire"] if wire else [])])
+    got = [x for x in out.getvalue().splitlines() if x.startswith("As sent at")]
+    return got if wire else (got[0] if got else "")
+
+
+ONE_SESSION = [("user", "2.1.301"), ("shape", "2.1.301"), ("assistant", "2.1.301"), ("system", "2.1.301"), ("user", "2.1.301"),
+               ("assistant", "2.1.301")]      # two process starts, the second writing no shape: one row a session
+
+
+def test_the_map_says_when_and_by_what_the_parts_as_sent_were_sent_and_the_deploys_proven_since(tmp_path, monkeypatch):
+    """map-reads-what-a-room-sends: a session's one shape row is its first request's, days old under many process starts; the
+    map says its stamp in the install's zone, the Claude Code that wrote it and the deploys proven after it, a proven one only
+    and none at its own second, with the reason a count matters; no ledger: no count, no error; a stamp that is no time: not known."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    private, state, t = session(tmp_path, ONE_SESSION)
+    bind(state, "example-room", t)
+    head = f"As sent at the first request of this session: {SEEN}, Claude Code 2.1.301"
+    assert said(private, state) == head                                      # no ledger: no count, no error
+    from yerk_ai.ledger import Ledger
+    led = Ledger(state / "ledger.sqlite")
+    led.deploy(at=AT - 3600, kind="deploy", after="a1", outcome="proven")    # before the stamp
+    led.deploy(at=int(AT) + 0.9, kind="deploy", after="a2", outcome="proven")   # at the stamp's own second
+    assert said(private, state) == f"{head}; no deploy proven since"
+    led.deploy(at=AT + 60, kind="deploy", after="a3", outcome="failed")
+    led.deploy(at=AT + 61, kind="deploy", after="a4", outcome="begun")
+    led.deploy(at=AT + 3600, kind="deploy", after="a5", outcome="proven")
+    assert said(private, state) == f"{head}; 1 deploy proven since: {context.RESUMED}"
+    led.deploy(at=AT + 7200, kind="rollback", after="a6", outcome="proven")
+    line = said(private, state)
+    assert line == (f"{head}; 2 deploys proven since: a resumed process writes no new shape, so Yerk's own tool entries may "
+                    "have changed since") and line.startswith("As sent at the first") and line.endswith("may have changed since")
+    assert said(private, state, wire=True) == [line, line]                  # `--wire` prints the same line
+    assert "stale" not in line                                              # a count is a number, never the mark
+    for f in state.glob("ledger.sqlite*"):
+        f.unlink()
+    (state / "ledger.sqlite").write_text("not a database")
+    assert said(private, state) == head                                     # unreadable: left out, no error
+    private, state, t = session(tmp_path, [("shape", "2.1.301")], stamp="last Monday", sid="s2")
+    bind(state, "example-room", t)
+    assert said(private, state) == "As sent at the first request of this session: age not known, Claude Code 2.1.301"
+
+
+def test_stale_is_said_only_when_the_transcripts_newest_version_is_another_claude_code(tmp_path, monkeypatch):
+    """The mark is for a proven difference: the transcript's newest row with a version names another Claude Code than its
+    shape row's. A copy's history under an older one is not it, and rows with no version prove nothing."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    private, state, t = session(tmp_path, [*ONE_SESSION, ("system", "2.1.316"), ("user", "2.1.316")])
+    bind(state, "example-room", t)
+    line = said(private, state)
+    assert line.startswith(f"As sent at the first request of this session: {SEEN}, Claude Code 2.1.301")
+    assert line.endswith("; stale: sent by Claude Code 2.1.301, this session now runs 2.1.316")
+    assert context.sent(private, state, "example-room", budgets())[2] == context.Age(STAMP, "2.1.301", "2.1.316")
+    _, _, t = session(tmp_path, [("user", "2.1.290"), ("assistant", "2.1.290"), *ONE_SESSION, ("summary", None)], sid="s2")
+    bind(state, "example-room", t)                                           # a copy: older rows by another one, its newest the shape's
+    assert "stale" not in said(private, state) and not context.sent(private, state, "example-room", budgets())[2].stale
+    _, _, t = session(tmp_path, [("user", None), ("shape", None), ("assistant", None)], sid="s3")
+    bind(state, "example-room", t)
+    assert said(private, state) == f"As sent at the first request of this session: {SEEN}, Claude Code version not known"
+
+
+def test_a_stale_room_is_still_counted_and_the_gate_and_the_morning_say_stale(tmp_path, monkeypatch):
+    """A stale room's parts past their line are reported as before, the word stale in the budget test's warning (an uncapped
+    install) and on the morning diff's line for the room."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    private, state, t = session(tmp_path, [*ONE_SESSION, ("user", "2.1.316")])
+    bind(state, "example-room", t)
+    (private / "yerkd.toml").write_text('[memory]\ntimezone = "America/Toronto"\n[limits]\nuncapped = true\n')
+    rows = [json.loads(x) for x in t.read_text().splitlines()]
+    rows[1]["shape"]["tools"] = [entry("Bash", 30000)]                       # the built-in tools past their line
+    t.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    with pytest.warns(UserWarning) as seen:
+        assert held(private, build(private, "example-room", state)[0], "example-room") == []
+    assert f"uncapped, past its line: example-room builtin_tools: 30,000 > 12,132 (as sent, stale, {t})" in [str(w.message) for w in seen]
+    from yerk_ai import morning, words
+    from yerk_ai.accounts import Cooldowns, load_accounts
+    from yerk_ai.ledger import Ledger
+    lines, _ = morning.build(private, state, load_accounts(private / "accounts.toml"), Cooldowns(state / "cooldowns.json"),
+                             Ledger(state / "ledger.sqlite"), {"started": 0, "units": []}, NOW.timestamp())
+    size = context.start_size(morning.sizes(private, state)["example-room"])
+    left = b["session_start"]["total"] - size if (b := budgets()) else 0
+    assert words.named(f"{words.PLAIN} {words.PAYLOAD}{words.STALE_MARK}", "example-room", size=size, left=left) in lines
+    assert [x for x in lines if x.endswith(", stale")] == [words.named(f"{words.PLAIN} {words.PAYLOAD}, stale", "example-room", size=size, left=left)]
+
+
+def test_a_session_with_no_shape_row_is_read_at_an_earlier_session_of_its_room_never_another_rooms(tmp_path, monkeypatch):
+    """A copy for a compaction, adopted, has sent no shape yet: its room is read at the newest row of its other transcripts, in
+    its own projects folder under each account, the newer file first, and the line says so; never at another room's newer one."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    private, state, old = session(tmp_path, ONE_SESSION, sid="old")
+    _, _, copy = session(tmp_path, [("user", "2.1.301"), ("assistant", "2.1.301")], sid="copy")
+    os.utime(old, (AT, AT))
+    os.utime(copy, (AT + 60, AT + 60))
+    bind(state, "example-room", copy)
+    b = budgets()
+    parts, src, age = context.sent(private, state, "example-room", b)
+    assert (src, age, parts["builtin_tools"]) == (str(old), context.Age(STAMP, "2.1.301", "2.1.301", True), 4000)
+    line = said(private, state)
+    assert line == f"As sent at the first request of an earlier session of this room (this session has sent none yet): {SEEN}, Claude Code 2.1.301"
+    other = session(tmp_path, ONE_SESSION, stamp="2026-11-20T10:00:00Z", room="example-quiet", sid="newer")[2]
+    os.utime(other, (AT + 120, AT + 120))                                    # another room's, newer: never read
+    assert context.sent(private, state, "example-room", b)[1] == str(old)
+    (moved := tmp_path / "home/.claude-two/projects" / old.parent.name / old.name).parent.mkdir(parents=True)
+    old.rename(moved)                                                        # the session it came from, on account two
+    assert context.sent(private, state, "example-room", b)[1] == str(moved)
+    _, _, newer = session(tmp_path, ONE_SESSION, stamp="2026-11-18T10:00:00Z", sid="mid")
+    os.utime(moved, (AT, AT))
+    os.utime(newer, (AT + 30, AT + 30))
+    assert context.sent(private, state, "example-room", b)[1:] == (str(newer), context.Age("2026-11-18T10:00:00Z", "2.1.301", "2.1.301", True))
+    os.utime(moved, (AT + 40, AT + 40))
+    assert context.sent(private, state, "example-room", b)[1] == str(moved)
+
+
+def test_a_room_whose_name_holds_this_rooms_name_is_another_room(tmp_path, monkeypatch):
+    """The room's own folder is the one project_dir gives for its work folder, whole. A room whose name holds this room's
+    name has a folder whose name holds this folder's room too, and its newer transcript is never read as this room's."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    private, state, old = session(tmp_path, ONE_SESSION, sid="old")
+    _, _, copy = session(tmp_path, [("user", "2.1.301"), ("assistant", "2.1.301")], sid="copy")
+    os.utime(old, (AT, AT))
+    os.utime(copy, (AT + 60, AT + 60))
+    bind(state, "example-room", copy)
+    for i, name in enumerate(("example-room-annex", "an-example-room")):
+        other = session(tmp_path, ONE_SESSION, stamp="2026-11-20T10:00:00Z", room=name, sid=f"n{i}")[2]
+        os.utime(other, (AT + 120 + i, AT + 120 + i))                        # newer than both of this room's
+    assert context.earlier(private, state, "example-room") == [copy, old]
+    assert context.sent(private, state, "example-room", budgets())[1] == str(old)
+
+
+def test_an_uncapped_installs_stale_room_past_the_total_says_stale_on_its_plain_line(tmp_path, monkeypatch):
+    """The line an uncapped install prints for a room past the total is plain and no finding, and a stale room's keeps the
+    word: it is the line such an install reads every morning."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    private, state, t = session(tmp_path, [*ONE_SESSION, ("user", "2.1.316")])
+    bind(state, "example-room", t)
+    (private / "yerkd.toml").write_text('[memory]\ntimezone = "America/Toronto"\n[limits]\nuncapped = true\n')
+    rows = [json.loads(x) for x in t.read_text().splitlines()]
+    rows[1]["shape"]["tools"] = [entry("Bash", 200000)]                      # far past the total
+    t.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    from yerk_ai import morning, words
+    from yerk_ai.accounts import Cooldowns, load_accounts
+    from yerk_ai.ledger import Ledger
+    lines, stamp = morning.build(private, state, load_accounts(private / "accounts.toml"), Cooldowns(state / "cooldowns.json"),
+                                 Ledger(state / "ledger.sqlite"), {"started": 0, "units": []}, NOW.timestamp())
+    size, total = context.start_size(morning.sizes(private, state)["example-room"]), budgets()["session_start"]["total"]
+    assert size > total
+    want = words.named(f"{words.PLAIN} {words.PAST_UNCAPPED}{words.STALE_MARK}", "example-room", size=size)
+    assert want in lines and want.endswith(f": {size:,}, uncapped, stale") and want.startswith(f"{words.PLAIN} example-r")
+    assert not [k for k in stamp["findings"] if k.startswith("over ")]
+
+
+def test_a_room_that_never_ran_counts_a_plug_ins_line_only_for_a_server_it_has(tmp_path, monkeypatch):
+    """No transcript anywhere: each part at its line, but a plug-in's (`mcp__...`) only for a room whose configuration gives
+    it that server (mcp_server.room_servers, as its --mcp-config names them); 0 for one that has none."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    private, state = tmp_path / "private", tmp_path / "state"
+    shutil.copytree(EXAMPLE_PRIVATE, private)
+    state.mkdir()
+    (rt := private / "rooms.toml").write_text(rt.read_text() + '\n[rooms.example-quiet.mcp.hands]\ncommand = "hands-server"\n')
+    b = budgets()
+    cc = b["session_start"]["claude_code"]
+    has, lacks = (context.sent(private, state, r, b) for r in ("example-quiet", "example-room"))
+    assert has == ({**cc, "mcp__web-ladder__web_image": 0}, "", context.Age())
+    assert lacks == ({**cc, "mcp__hands__": 0, "mcp__web-ladder__web_image": 0}, "", context.Age())
+    assert has[0]["mcp__hands__"] == cc["mcp__hands__"] > 0 and lacks[0]["builtin_tools"] == cc["builtin_tools"]
+
+
+def mapped(private, state, *more):
+    """`yerk map example-room`'s whole output."""
+    from io import StringIO
+    import contextlib as cl
+    out = StringIO()
+    with cl.redirect_stdout(out):
+        cli.main(["map", "example-room", "--private", str(private), "--state", str(state), *more])
+    return out.getvalue()
+
+
+def test_the_wire_names_each_part_the_session_was_given_at_another_size_and_the_map_says_the_day_its_start_was_built(tmp_path, monkeypatch):
+    """map-reads-what-a-room-sends: `--wire` said "`yerk map` builds N now" against the file as sent and named no part. A start
+    kept since keeps each part's size; the wire names each that differs from the map's build with both numbers, and the map
+    says the day the text was built, which a resumed or copied session keeps, so its pack holds nothing filed since."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    private, state, t = session(tmp_path, ONE_SESSION)
+    bind(state, "example-room", t)
+    b, conf = budgets(), rooms(private)["example-room"]
+    pack, due = context.packs(private, state, "example-room")
+    parts = context.session_start(private, conf, b, pack, memory.settings(private, state).root / memory.RULES, "example-room", due)
+    now = {p.name: p.size for p in parts}
+    (starts := state / "rooms" / "example-room" / "starts").mkdir(parents=True)
+    (starts / "s1.md").write_text(context.appended_file(parts))
+    (starts / "s1.json").write_text(json.dumps({"rules": "", "built": AT, "sizes": {**now, "recall_pack": now["recall_pack"] + 500}}))
+    out = mapped(private, state, "--wire")
+    line = "Start text built Mon 2026-11-16; a resumed or copied session keeps that text, so its recall pack holds nothing filed since."
+    assert out.splitlines().count(line) == 1 and line.startswith("Start text built") and line.endswith("holds nothing filed since.")
+    named = [x for x in out.splitlines() if x.startswith("    ") and "`yerk map` builds" in x]
+    assert named == [f"    {'recall_pack':<32}{now['recall_pack'] + 500:>9,}{'':>9}  `yerk map` builds {now['recall_pack']:,} now"]
+    assert not re.search(r"^  system prompt: Yerk AI's file .*`yerk map` builds", out, re.M) and "as sent, not known" not in out
+    (starts / "s1.json").write_text(json.dumps({"rules": ""}))       # a start kept before built and sizes
+    grown = [p.text + ("\n- an example line the start held" if p.name == "persona" else "") for p in parts]
+    (starts / "s1.md").write_text(context.SEP.join(x for x in grown if x) + "\n")
+    (starts / "s0.md").write_text((starts / "s1.md").read_text())      # an older kept file holding the same text
+    (starts / "s9.md").write_text("another text\n")
+    os.utime(starts / "s0.md", (AT - 3 * 86400, AT - 3 * 86400))
+    os.utime(starts / "s9.md", (AT - 9 * 86400, AT - 9 * 86400))
+    out = mapped(private, state, "--wire")
+    assert "Start text built on or before Fri 2026-11-13; a resumed or copied session keeps that text" in out
+    named = [x for x in out.splitlines() if x.startswith("    ") and "`yerk map` builds" in x]
+    extra = context.chars("\n- an example line the start held")
+    assert named == [f"    {'persona':<32}{now['persona'] + extra:>9,}{'':>9}  `yerk map` builds {now['persona']:,} now"]
+    empty = [p.name for p in parts if not p.text]
+    assert [x for x in out.splitlines() if "as sent, not known" in x] == (
+        [f"    {'as sent, not known':<32}{'':>9}{'':>9}  {', '.join(empty)}"] if empty else [])
+    assert "Start text built" in mapped(private, state)                 # without --wire too, the one line
+    (state / "sessions.json").unlink()
+    assert "Start text built" not in mapped(private, state)             # no bound session: no kept start to read
 
 
 def test_the_wire_view_splits_the_prompt_where_that_starts_file_began_and_leaves_the_first_message_out_of_the_total(tmp_path):

@@ -1153,6 +1153,8 @@ def short_day(epoch: float) -> str:
 MORNING_NEW, MORNING_SAME, KNOWN = "morning: {n} new since the last diff", "morning: nothing new", ", {n} known"
 PAYLOAD, PART = "{name}: {size:,}, {left:,} left", "{room} {part}: {change} chars"     # as sent and its gap to the total; what moved
 OVER_PART = "{name}: {size:,} > {line:,}"           # "room part", a Claude Code part past its line: the deploy's gate refuses
+PAST_UNCAPPED, PART_UNCAPPED = "{name}: {size:,}, uncapped", "{name}: {size:,} > {line:,}"   # plain, never a finding; short, to keep a room's name
+STALE_MARK = ", stale"                              # its parts as sent by another Claude Code than its session runs now
 ANSWERED, SINCE = "{day}: {n} messages answered", " since {at}"
 WAIT, FIRST_LINE = "queue wait: {mid} typical, {worst} worst", "first line: {mid} typical, {worst} worst"
 SPEED = "{day}: first line {first}, turn {turn}"                     # the day's medians (latency.medians) on the status card

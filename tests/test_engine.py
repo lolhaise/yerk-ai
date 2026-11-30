@@ -323,22 +323,28 @@ def test_a_resumed_session_keeps_the_start_file_it_began_with_and_a_fresh_one_ta
     (rdir / "rules-seen.json").write_text(json.dumps({"start": {"rules": "- a: one"}}))
     ctx.write_text("rules: one\n")
 
-    def started(**kw):
+    def started(sizes=None, **kw):
         with make() as rp:
-            rp.spec.context_file = ctx
+            rp.spec.context_file, rp.spec.sizes = ctx, sizes
             return rp.start(**kw)
-    sid = started()
+    sid = started({"rules": 11})
+    kept = json.loads((rdir / "starts" / f"{sid}.json").read_text())
+    assert kept == {"rules": "- a: one", "built": kept["built"], "sizes": {"rules": 11}} and isinstance(kept["built"], float)
+    (rdir / "starts" / f"{sid}.json").write_text(json.dumps({**kept, "built": 1000.0}))      # as if built long ago
     ctx.write_text("rules: two\n")                       # the next process start's spec, built from changed files
-    assert started() == sid and ctx.read_text() == "rules: one\n"
+    assert started({"rules": 10}) == sid and ctx.read_text() == "rules: one\n"
     argv = records(tmp_path)[1]["argv"]
     assert argv[argv.index("--resume") + 1] == sid and argv[argv.index("--append-system-prompt-file") + 1] == str(ctx)
-    assert json.loads((rdir / "starts" / f"{sid}.json").read_text()) == {"rules": "- a: one"}
+    assert json.loads((rdir / "starts" / f"{sid}.json").read_text()) == {"rules": "- a: one", "built": 1000.0, "sizes": {"rules": 11}}
     ctx.write_text("rules: three\n")
-    new = started(fresh=True)
+    new = started({"rules": 13}, fresh=True)
     assert new != sid and ctx.read_text() == "rules: three\n" and (rdir / "starts" / f"{new}.md").read_text() == "rules: three\n"
+    assert json.loads((rdir / "starts" / f"{new}.json").read_text())["sizes"] == {"rules": 13}
+    (rdir / "starts" / f"{new}.json").write_text(json.dumps({**json.loads((rdir / "starts" / f"{new}.json").read_text()), "built": 2000.0}))
     ctx.write_text("rules: four\n")
-    fork = started(fork=True)                            # a compaction's copy of the bound session: its start, under its own id
+    fork = started({"rules": 12}, fork=True)             # a compaction's copy of the bound session: its start, under its own id
     assert fork != new and (rdir / "starts" / f"{fork}.md").read_text() == "rules: three\n" == ctx.read_text()
+    assert json.loads((rdir / "starts" / f"{fork}.json").read_text()) == {"rules": "- a: one", "built": 2000.0, "sizes": {"rules": 13}}
 
 
 def test_a_kept_start_folder_holds_the_newest_starts_and_a_session_begun_before_it_keeps_the_current_files(tmp_path):
