@@ -969,7 +969,26 @@ def test_yerk_explain_and_the_rooms_paragraph_name_the_missing_program_and_still
             assert hooks.render_recall([{"key": name, "text": abilities.brief(name, x, TAB, y.memory), "cite": "c"}], [], cap), name
     monkeypatch.setattr(abilities, "has", lambda k: True)       # with its keys there, "what can you do" fits whole as well
     found = [e for e in abilities.asked("so what can you do?", y.memory, TAB) if e["key"] == abilities.SELF]
-    assert "ffmpeg and ffprobe not on this machine (" in found[0]["text"] and hooks.render_recall(found, [], cap)
+    assert f"a program not on this machine ({sum(1 for x in TAB.values() if x.get('programs'))}): " in found[0]["text"]
+    assert hooks.render_recall(found, [], cap)
+
+
+def test_what_can_you_do_still_rides_whole_on_a_fresh_install_with_no_key_and_none_of_the_programs(tmp_path, monkeypatch):
+    """With no key and no program the answer grew past the recall cap and was dropped whole, since a program's name in a
+    group's words split one group into many. The census says once that a program is missing, for every ability that has its
+    key or needs none; one lacking its key too stays under its key; each ability's own state and paragraph still name them."""
+    on_path(monkeypatch, tmp_path / "none")
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    found = [e for e in abilities.asked("so what can you do?", y.memory, TAB) if e["key"] == abilities.SELF]
+    text = found[0]["text"]
+    assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"])), len(text)
+    free = [n for n, x in TAB.items() if x.get("programs") and x["tier"] == "free"]
+    assert f"a program not on this machine ({len(free)}): {', '.join(free)}." in text and text.count("not on this machine") == 1
+    assert all(re.search(rf"[ (:]{re.escape(n)}[,.]", text) for n in TAB if n != abilities.SELF)
+    keyed = [n for n, x in TAB.items() if x.get("programs") and x["tier"] != "free"]
+    assert keyed and all(abilities.state(n, TAB[n], TAB, y.memory, named=False)[1].startswith("needs ") for n in keyed)
+    assert "latexmk, pdflatex and bwrap not on this machine" in abilities.brief("latex", TAB["latex"], TAB, y.memory)
+    assert abilities.state("watch", TAB["watch"], TAB, y.memory)[1].endswith("; yt-dlp, ffmpeg and ffprobe not on this machine")
 
 
 def test_yerk_abilities_stays_one_phone_width_line_each_whatever_is_missing(tmp_path, monkeypatch, capsys):

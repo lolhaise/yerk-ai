@@ -117,12 +117,13 @@ def absent(ab: dict[str, Any], s: Any) -> str:
     return ", ".join(gone[:-1]) + " and " + gone[-1] if len(gone) > 1 else "".join(gone)
 
 
-def state(name: str, ab: dict[str, Any], tab: dict[str, dict[str, Any]], s: Any) -> tuple[str, str]:
+def state(name: str, ab: dict[str, Any], tab: dict[str, dict[str, Any]], s: Any, named: bool = True) -> tuple[str, str]:
     """(mark, words): on; needs <provider>; runs on the free path (the ability that lifts it is off); known, not built
     (described only, decision 26); an add-on (a `repo` or an `install`) installed, missing a part, or not installed, as the
     install itself says (addons.missing). A key-tier one is on when every key its `keys` names is there (a|b: either),
     each looked at, never read. A built one, no add-on, whose `programs` names one the daemon would not find says which
-    is not on this machine, after the key it lacks if it lacks one (absent)."""
+    is not on this machine, after the key it lacks if it lacks one (absent). `named` false is the census's form, short
+    enough to group by: a program is not on this machine, unnamed, and one lacking its key too stays under its key."""
     if "repo" in ab or "install" in ab:                 # an add-on: the install says; "described" is for one with no repo
         if (st := getattr(s, "state", None)) is None or not (st / addons.DIR / name / addons.MANIFEST).is_file():
             return words.ability("available", name=name)
@@ -134,10 +135,10 @@ def state(name: str, ab: dict[str, Any], tab: dict[str, dict[str, Any]], s: Any)
     if ab["tier"] in ("key", "paid"):
         ready = bool(ab.get("keys")) and all(any(has(key(k, s)) for k in str(x).split("|")) for x in ab["keys"])
         if not ready:
-            return words.ability("needs_program" if gone else "needs", provider=ab.get("provider", "a provider key"), programs=gone)
-        return words.ability("program", programs=gone) if gone else words.ability("on")
+            return words.ability("needs_program" if gone and named else "needs", provider=ab.get("provider", "a provider key"), programs=gone)
+        return words.ability("program" if named else "program_any", programs=gone) if gone else words.ability("on")
     if gone:
-        return words.ability("program", programs=gone)
+        return words.ability("program" if named else "program_any", programs=gone)
     if (up := str(ab.get("upgrade", ""))) and up in tab and state(up, tab[up], tab, s)[0] != words.DONE:
         return words.ability("free")
     return words.ability("on")
@@ -151,10 +152,11 @@ def line(name: str, ab: dict[str, Any], tab: dict[str, dict[str, Any]], s: Any) 
 
 def census(tab: dict[str, dict[str, Any]], s: Any) -> list[str]:
     """Every other ability's name grouped by its state here, built ones first, a line per state: the
-    answer to "what can you do", short enough to ride whole under the per-message recall cap."""
+    answer to "what can you do", short enough to ride whole under the per-message recall cap: the abilities missing a
+    program are one line whatever the program (state's `named` false), since each one's own paragraph names it."""
     groups: dict[str, list[str]] = {}
     for name, ab in sorted(((n, a) for n, a in tab.items() if n != SELF), key=lambda kv: kv[1].get("state", "built") == "described"):
-        groups.setdefault(state(name, ab, tab, s)[1], []).append(name)
+        groups.setdefault(state(name, ab, tab, s, named=False)[1], []).append(name)
     return [f"{said} ({len(names)}): {', '.join(names)}." for said, names in groups.items()]
 
 

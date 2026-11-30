@@ -2310,5 +2310,7 @@ secs = 60
 # to fit: abilities.py 62 (json, os, shutil and subprocess imported; PROC and DAEMON; unit_env, the unit's Environment=
 # when the daemon's own is refused; daemon_path and _path_of, the running yerkd's PATH kept by yerkd.json's stamp; absent,
 # an entry's programs not found; state's two new branches and its docstring), words.py 1 (ABILITY's program and
-# needs_program). No other size moved. 38,966: main's 38,903 plus 63.
-lines = 38966
+# needs_program). No other size moved. 38,966: main's 38,903 plus 63. The same change, 3 more so the "what can you do" answer
+# still rides whole with no key and no program: state's `named` and its sentence, the census's sentence, words.py's
+# program_any. 38,969.
+lines = 38969

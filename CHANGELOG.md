@@ -25,11 +25,15 @@ files into pieces changes.
   read (from a sandboxed shell); with no daemon running, the shell's own. Each is looked up, never run.
 - An ability whose program is found by more than a PATH lookup (page-picture's Chromium, the page opener of page-switch
   and show) names none yet, and a described ability or an add-on is as before.
+- The "what can you do" answer says once that a program is not on the machine, for every ability missing one, without
+  the programs' names, and leaves an ability that also lacks its key under its key. With the names in it, an install
+  with no key and none of the programs had the answer at 2,606 characters against a recall cap of 2,400, and the room
+  got no answer at all. Each ability's own line and paragraph still name its programs.
 - A test reads the code for every program it looks up by name, and fails on one that is in no ability's `programs` and
   not on its short list of programs that belong to no ability, and on a listed one that nothing looks up.
 
 **Upgrading:** nothing to install or change beyond the new code. budgets.toml's `[code] lines` rises from 38,903 to
-38,966. On a box without one of those programs, the ability's line now says so: install it to have the ability.
+38,969. On a box without one of those programs, the ability's line now says so: install it to have the ability.
 
 ### recover-each-row-2026-11-30 (a message a restart left unanswered that Discord does not give back is tried once more, then said in the room, and never stops the rest of its room's recovery)
 
