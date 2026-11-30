@@ -9,6 +9,37 @@ files into pieces changes.
 
 ## 2026-11-30
 
+### map-reads-what-a-room-sends-2026-11-30 (`yerk map` and the morning diff say how old what they read as sent is, and build the recall pack the daemon builds)
+
+- Claude Code writes one request shape a session, at its first request, however many times the process restarts. `yerk
+  map` showed it as "as sent" with no date, so a deploy that grew a tool entry was invisible there until the room started
+  a new session. The map and `--wire` now print one line under the parts as sent: the first request's date and time in
+  the install's zone, the Claude Code version that wrote it, and how many deploys were proven since (a proven one only,
+  and none at the same second; no ledger, no count). A count above none is followed by why it matters: a resumed process
+  writes no new shape, so Yerk's own tool entries may have changed since.
+- The word `stale` is kept for the one case the transcript proves: its newest row names another Claude Code version than
+  the shape's. Then the line ends `stale: sent by Claude Code <old>, this session now runs <new>`, the budget test's
+  warning says `as sent, stale`, and the morning diff's line for the room ends `, stale`. A stale room is still counted.
+- A session that has sent no shape yet (a compaction's copy, just adopted) is read at the newest shape among the room's
+  own other transcripts, in its own projects folder under each account, newest file first, never another room's; the
+  line says it is an earlier session of this room. A room that never ran is read at its lines as before, except that a
+  plug-in's line counts only when the room's own `mcp` table gives it that server, and reads 0 otherwise. On three
+  mornings the diff had shown red lines for rooms that had sent nothing of the kind.
+- `yerk map` and the morning diff build the recall pack the daemon builds (its filed items and what is due, as that
+  room's own reader in its own scope), where they used to read the layer's newest daily notes. The daemon's own pack goes
+  through the same function. A command has no turn in flight, so it leaves no message out of the pack.
+- With the true pack an uncapped install's rooms are far past the total line, so on an uncapped install the morning diff
+  says a room or a Claude Code part past its line on a plain line (`uncapped, N past`, `> line, uncapped`) that is never a
+  finding. A capped install's lines and findings are as before. The recall pack still makes no finding by itself, so the
+  first morning after this change reads no part as grown.
+- A fresh session's kept start (`starts/<id>.json` in the room's state folder) also keeps when it was built and each
+  part's size. A resumed or copied session carries both over unchanged. `yerk map` says, in one line, the day the room's
+  start text was built (`on or before` a day for a session begun before this change) and that a resumed or copied session
+  keeps that text, so its recall pack holds nothing filed since. `--wire` names each part the session was given at
+  another size than the map builds now, with both numbers, where it used to print one note with two totals.
+- **Upgrading**: budgets.toml's `[code] lines` rises with this change (its dated note says by how much). Nothing to do in
+  rooms.toml or yerkd.toml.
+
 ### backfill-on-an-account-2026-11-30 (`yerk pictures backfill` can name the account, the model and the thinking level its workers run on)
 
 - `yerk pictures backfill ROOM` reads the pictures a room holds with no sidecar through Yerk workers, a batch of 20 at a

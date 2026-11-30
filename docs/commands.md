@@ -16,8 +16,8 @@ print a room's context part by part against budgets.toml
 
 - `ROOM`
 - `--private PRIVATE`: private folder (default: $YERK_PRIVATE, else the fake example layer)
-- `--wire`: also the sizes as sent, from the room's session transcript
-- `--state STATE`: state folder for --wire and the example layer's rules (default: $YERK_STATE, else ~/.local/state/yerk)
+- `--wire`: also the sizes as sent, from the room's session transcript, and each part its kept start holds at another size than the map builds now
+- `--state STATE`: state folder for the parts as sent and their age, the kept start, the daemon's recall pack, --wire and the example layer's rules (default: $YERK_STATE, else ~/.local/state/yerk)
 
 ### yerk setup-room ROOM
 

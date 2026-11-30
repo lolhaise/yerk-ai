@@ -923,8 +923,10 @@ def parser() -> argparse.ArgumentParser:
     m = sub.add_parser("map", help="print a room's context part by part against budgets.toml")
     m.add_argument("room")
     m.add_argument("--private", help="private folder (default: $YERK_PRIVATE, else the fake example layer)")
-    m.add_argument("--wire", action="store_true", help="also the sizes as sent, from the room's session transcript")
-    m.add_argument("--state", help="state folder for --wire and the example layer's rules (default: $YERK_STATE, else ~/.local/state/yerk)")
+    m.add_argument("--wire", action="store_true", help="also the sizes as sent, from the room's session transcript, and each part "
+                   "its kept start holds at another size than the map builds now")
+    m.add_argument("--state", help="state folder for the parts as sent and their age, the kept start, the daemon's recall pack, "
+                   "--wire and the example layer's rules (default: $YERK_STATE, else ~/.local/state/yerk)")
     s = sub.add_parser("setup-room", help="find or make a Discord room's test webhook (URL to a 0600 file)")
     s.add_argument("room")
     s.add_argument("--private", help="private folder (default: $YERK_PRIVATE)")

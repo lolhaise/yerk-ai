@@ -979,7 +979,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-11-30: backfill-on-an-account-2026-11-30 raised it by 23, `yerk pictures backfill` naming the account, model and level its workers run on, not folded to fit: daemon.py 15 (pictures takes the names, a model off the list refused with the list, an alias made its full id; picture_batch's three and its docstring, the job keeping each one named; pictures_done handing them to the next batch), cli.py 7 (--account, --model, --effort and their help; each one named in the payload), pictures.py 1 (RUNS_ON). No other size moved. 38,992: main's 38,969 plus 23.
 
-- `lines = 38992`
+2026-11-30: map-reads-what-a-room-sends-2026-11-30 raised it by 232, the map and the morning diff reading what a room sends, not folded to fit: context.py 192 (newest_shape's stamp, version and newest version in its one read; Age, STALE, RESUMED, proven_since and age_line; earlier, the room's own other transcripts; at_lines, a never-run room's plug-in lines by its servers; sent's three returns; packs, the daemon's recall pack for any reader; kept, built_line and sent_parts, the kept start's day and sizes; render's and render_wire's lines and the parts named; violations' stale; news leaving built and sizes out; the docstrings), morning.py 13 (sizes' ages and the daemon's pack; an uncapped install's plain lines; the stale mark), cli.py 11 (the age and start lines, the pack, an earlier shape for --wire, the help), mcp_server.py 5 (room_servers out of room_config), daemon.py 4 (packs, which room_pack and due_pack call; the spec's sizes), engine.py 4 (RoomSpec.sizes; kept_start keeping BUILT and SIZES), words.py 2 (PAST_UNCAPPED, PART_UNCAPPED, STALE_MARK), config.py 1 (BUILT, SIZES and their comment). No other size moved. 39,224: main's 38,992 plus 232.
+
+- `lines = 39224`
 
 ## Uncapped
 

@@ -488,8 +488,8 @@ def in_text(text: str) -> dict[str, int]:
 
 def wire(transcript: Path) -> dict[str, Any]:
     """Sizes as sent, from a room's Claude Code transcript (rows of 2.1.301): `api-request-shape`
-    holds the system blocks and tool definitions as sent, the newest of them read (each process start of a resumed session
-    writes its own, so the first is the tool list of days ago); `api-request-blob` rows hold each
+    holds the system blocks and tool definitions as sent, the newest of them read (measured: one row a session file, written
+    at that session's first own request, however many process starts follow; newest_shape says its age); `api-request-blob` rows hold each
     request's new content blocks. A request carrying a new message is that message plus what
     Claude Code and the hook put around it, by part (envelope)."""
     rows: list[dict[str, Any]] = []
