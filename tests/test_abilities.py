@@ -1036,6 +1036,30 @@ def test_the_lookup_is_on_the_running_daemons_path_never_the_callers_while_one_r
     assert at(daemon(tmp_path, "g", 424242, None), lacks) == gone and at(daemon(tmp_path, "h", 424242, None), has) == words.ability("on")
 
 
+def test_a_folder_or_a_file_that_cannot_be_run_is_not_the_program(tmp_path, monkeypatch):
+    """A name on the daemon's PATH counts only when it can be run: a folder of that name, or a file with no run bit, is not
+    the program, so the ability still says it is not on this machine."""
+    (tmp_path / "folder" / "madeup-tool").mkdir(parents=True)
+    (tmp_path / "plain").mkdir()
+    (tmp_path / "plain" / "madeup-tool").write_text("#!/bin/sh\nexit 0\n")
+    (tmp_path / "plain" / "madeup-tool").chmod(0o644)
+    ab = made(programs=["madeup-tool"])
+    for folder in ("folder", "plain"):
+        monkeypatch.setattr(abilities, "daemon_path", lambda state, d=str(tmp_path / folder): d)
+        assert said(ab, SimpleNamespace(private=None, state=tmp_path)) == (words.WORKING, "madeup-tool not on this machine"), folder
+
+
+def test_a_units_last_path_is_the_one_its_children_get(tmp_path, monkeypatch):
+    """A unit whose Environment= sets PATH twice runs with the last one (systemd's own rule), so that is the one looked on."""
+    monkeypatch.setattr(abilities, "daemon_path", REAL_PATH)
+    has, lacks = standins(tmp_path / "has", "madeup-tool"), standins(tmp_path / "lacks")
+    s = daemon(tmp_path, "u", 424242, None)
+    monkeypatch.setattr(abilities, "PROC", s.proc)
+    monkeypatch.setenv("PATH", lacks)
+    monkeypatch.setattr(abilities, "unit_env", lambda state: [f"PATH={lacks}", "HOME=/x", f"PATH={has}"])
+    assert said(made(programs=["madeup-tool"]), s) == words.ability("on")
+
+
 # D4: every program the package looks up by a literal name is some ability's, or on this list with why
 NO_ABILITY = {
     "trash": "a worker's delete goes to trash-cli when it is there (gates.find_trash), else it is refused: the gates work without it",
