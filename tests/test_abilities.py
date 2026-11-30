@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from starlette.testclient import TestClient
 
 from yerk_ai import abilities, addons, cli, hooks, mcp_server, words
-from yerk_ai.config import EXAMPLE_PRIVATE, table
+from yerk_ai.config import EXAMPLE_PRIVATE, REPO, table
 from yerk_ai.daemon import Yerkd
 from fake_channel import ConsoleChannel
 from yerk_ai.engine import SessionTable
@@ -857,3 +857,18 @@ def test_a_room_whose_order_form_was_refused_as_a_payment_page_hears_the_order_f
     lines = capsys.readouterr().out.splitlines()
     assert lines[:2] == [f"{words.NOTHING} order-forms: {words.ability('described')[1]}", TAB["order-forms"]["what"]]
     assert abilities.HOW["described"] in lines
+
+
+def test_the_guide_counts_the_manifest_as_it_stands():
+    """docs/GUIDE.md says how many abilities abilities.toml holds, how many are built and described, the described ones' tiers, and names
+    four described ones before "and N more". It said 139, 76 and 63 while the file held 144, 80 and 64, since nothing compared the two:
+    counted here from the file, so an ability added or built without the guide's sentence fails."""
+    core = tomllib.loads(table("abilities.toml").read_text())["abilities"]
+    described = [v for v in core.values() if v["state"] == "described"]
+    tier = {t: sum(v["tier"] == t for v in described) for t in ("free", "key", "paid")}
+    guide = (REPO / "docs" / "GUIDE.md").read_text()
+    assert f"`abilities.toml` holds {len(core)} abilities: {len(core) - len(described)} built and {len(described)} described" in guide
+    named = ("bank-balances", "browser", "morning-brief", "page-watch")
+    assert all(core[k]["state"] == "described" for k in named), "the guide names these four as described: name another when one is built"
+    assert f"watching a page, and {len(described) - len(named)} more." in guide
+    assert f"its tier ({tier['free']} free, {tier['key']} need a provider key, {tier['paid']} are paid)" in guide and sum(tier.values()) == len(described)

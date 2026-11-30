@@ -447,6 +447,20 @@ def test_a_real_two_page_tex_compiles_to_two_pages(tmp_path):
     assert list((tmp_path / "render").iterdir()) == [] and sorted(p.name for p in work.iterdir()) == ["minutes.pdf", "minutes.tex"]
 
 
+@pytest.mark.skipif(not (shutil.which("latexmk") and shutil.which("xelatex") and page.sandbox_starts()),
+                    reason="TeX Live (latexmk, xelatex) is not installed, or bubblewrap cannot start here")
+def test_a_real_xelatex_document_compiles_in_the_sandbox_paper_size_and_all(tmp_path):
+    """xelatex makes its PDF through xdvipdfmx, which asks libpaper for the paper's size; libpaper 2 keeps its table in
+    /etc/paperspecs, and without that file in the sandbox every xelatex run ended "Unrecognized paper format" (seen
+    2026-11-29, the first day TeX Live was on a machine with libpaper 2)."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    y.add_room("example-room", ConsoleChannel())
+    (work := tmp_path / "rooms" / "example-room" / "work").mkdir(parents=True)
+    (doc := work / "cv.tex").write_text("\\documentclass{article}\n\\usepackage{fontspec}\n\\begin{document}\nOne.\n\\end{document}\n")
+    r = asyncio.run(y.tool_render("example-room", str(doc)))
+    assert r["ok"] and r["pages"] == 1 and r["pdf"] == str(work / "cv.pdf") and r["engine"] == "xelatex", r
+
+
 # A page (render.picture): a fake Chromium, run in the real sandbox, speaks the DevTools protocol on its fds 3 and 4 as the
 # browser does; its knobs come from chromium.json beside it (its folder, outside /usr, is bound read-only), and what it
 # saw (its argv, environment, folder, the files it could read, a write, the network and every call) rides back in its

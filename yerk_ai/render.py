@@ -142,7 +142,7 @@ def box(tex: Path, doc: Path, build: Path) -> list[str] | None:
     the TeX program's binary, and a TeX Live outside /usr (TinyTeX's ~/.TinyTeX, <its root>/bin/<arch>) has its root bound
     read-only. None: no bwrap on the box, so nothing runs (a .tex can name any file: never bare)."""
     root = tex.parents[1] if len(tex.parents) > 2 and (tex.parents[1] / "texmf-dist").is_dir() else tex
-    return walls(build, doc, f"{tex}{os.pathsep}{os.defpath}", ("/etc/texmf", "/etc/papersize", "/var/lib/texmf"), root)
+    return walls(build, doc, f"{tex}{os.pathsep}{os.defpath}", ("/etc/texmf", "/etc/papersize", "/etc/paperspecs", "/var/lib/texmf"), root)
 
 
 def first_error(log: Path) -> str:
