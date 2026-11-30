@@ -9,6 +9,18 @@ files into pieces changes.
 
 ## 2026-11-30
 
+### need-2026-11-30-144 (a sent job application added to the box's register from a room)
+
+- A room's shell reads the box's workspace and writes only its own work folder, so the register's own add, run from a
+  room after each send, met a read-only file system and the sent roles went unrecorded where the duplicate check looks.
+  The hands plug-in (its branch of the same name) gains a sixth tool, `applied`: `check` before a send and `add` after
+  one, run by the plug-in outside the room's sandbox through the register's own tool. An add checks first, adds a role
+  not on file and checks again, saying the row was found; a role on file is a second row only on the owner's word, never
+  from a worker, so a retried call adds none. `applied` in abilities.toml says so.
+- **Upgrading:** budgets.toml's `mcp__hands__` line rises by 1,102 to 13,741 and the session start's total to 140,515,
+  the new entry as a room sends it; an install that keeps its own budgets.toml raises both. The rooms get the tool at
+  their next process start once the plug-in's branch lands.
+
 ### map-kept-parts-by-their-tags-2026-11-30 (`yerk map --wire` splits a kept start where each part opens)
 
 - `yerk map ROOM --wire` names each part the room's kept start holds at another size than the map builds now. For a start

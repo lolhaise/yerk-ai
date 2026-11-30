@@ -588,6 +588,27 @@ asked_as = ["attached to the email", "attached to an email", "attached to that e
             "attachment in the email", "attachment in my email", "attachment in my gmail", "attachment from the email", "email attachment",
             "pdf in my email", "pdf in my gmail", "pdf in the email", "file in the email", "file in my email"]
 
+# need-2026-11-30-144: a room asked to send job applications and keep the register of sent ones current ran the register's
+# own add from its shell after each send, and every add met a read-only file system: a room's sandbox reads the box's
+# workspace and writes only the room's own work folder, so the sent roles went unrecorded where the duplicate check looks.
+[abilities.applied]
+state = "described"
+what = "Keeps the box's register of sent job applications current from any owner room: checks whether a role is on file before it is sent, and adds it once it went, through the register's own tool, run by the browser ability's plug-in outside the room's sandbox, which only reads the register."
+how = [
+  "Two actions of the plug-in's applied tool, check before a send and add after it: each names the company and the role as the posting gives them, and the posting's https address when known, the register's own key.",
+  "Run by the plug-in's own process outside the room's sandbox, through the register's own tool, never a write of the plug-in's: the tool's words come back whole.",
+  "An add checks first, adds a role not on file and checks again, saying whether the row was found: the tool's own error, a read-only register say, comes back in its words with nothing claimed.",
+  "A role already on file is added again only on the owner's word that it went again, never from a worker: a retried call adds no second row.",
+  "A field that would break the register's row is refused before anything runs: a tab or a line break, a field over 200 characters, an address that is not https, a resume named with a folder.",
+]
+tier = "free"
+needs = "the browser ability's plug-in with its applied tool, and the register's own tool on the box it runs on"
+price = "none"
+free_path = "this is the free path"
+why_not = "It rides on the plug-in kept outside this repo, the one that drives the browser; an install whose plug-in carries the applied tool has it there, and a room that sent an application adds it with applied's add, never by writing the register from its shell or keeping the rows in a file of its own."
+asked_as = ["applications register", "register of applications", "application register", "add it to the register", "add them to the register",
+            "record the application", "mark it as applied", "log the application"]
+
 # need-2026-11-09-74: a room asked to run a quote on a form drawn inside a web component saw the form only in a shot: the
 # browser's read and its list of fields stopped at the page's footer, and a click by position focused the form's first
 # field with no action to type into it.

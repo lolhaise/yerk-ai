@@ -218,7 +218,7 @@ def test_the_rules_file_is_a_part_of_its_own_so_a_full_rulebook_never_pushes_a_r
 # (tab-hold-2026-11-27) with `hold` and `release`, built as a room sends it from the plug-in's own list, a build that equals
 # four rooms' newest request shapes at the commit before: 720 more, 6,307 (11,690 together). The browser then
 # (need-2026-11-29-140) with `pay` and its four parameters, built the same way from the plug-in's own list: 949 more, 7,256
-# (12,639 together).
+# (12,639 together). Then (need-2026-11-30-144) a sixth entry, `applied`, built the same way: 1,102 (13,741 together).
 # web_fetch then (need-2026-11-22-136) with its sentence on an ÖBB ticket shop link, 200 more as built and as sent, 1,230.
 # web_research and web_research_result then (research-answers-2026-11-26, the owner's order, Wed Nov 25) with the
 # kept answer's clause and the list's sentence, its run_id no longer required, 43 and 90 more as built and as sent, 1,327 and 522.
@@ -229,7 +229,7 @@ LIVE_PROMPT = 10889
 LIVE_TOOLS = {"Bash": 4248, "Edit": 1037, "Glob": 785, "Grep": 3362, "Read": 2006, "Write": 694, "mcp__web-ladder__web_fetch": 1228,
               "mcp__web-ladder__web_search": 1060, "mcp__web-ladder__web_research": 1356, "mcp__web-ladder__web_research_result": 522,
               "mcp__web-ladder__web_image": 913, "mcp__hands__browser": 7256, "mcp__hands__desktop": 1381, "mcp__hands__discord": 1168,
-              "mcp__hands__mac": 1309, "mcp__hands__mail": 1525, "mcp__yerk__hold": 481, "mcp__yerk__read_memory": 551, "mcp__yerk__recall": 656,
+              "mcp__hands__mac": 1309, "mcp__hands__mail": 1525, "mcp__hands__applied": 1102, "mcp__yerk__hold": 481, "mcp__yerk__read_memory": 551, "mcp__yerk__recall": 656,
               "mcp__yerk__remember": 1656, "mcp__yerk__schedule": 2180, "mcp__yerk__send": 604, "mcp__yerk__settings": 878,
               "mcp__yerk__transcribe": 840, "mcp__yerk__voice_note": 911, "mcp__yerk__seen": 861, "mcp__yerk__need": 824,
               "DeferredToolPlaceholder": 214, "mcp__yerk__worker": 1292}
@@ -327,7 +327,8 @@ def test_claude_codes_parts_as_the_rooms_send_them_fit_their_lines_and_what_is_l
     (tab-hold-2026-11-27) `mcp__hands__` to 11,690 for the browser entry's `hold` and `release` as a room sends them (720 more),
     the total by the 720 to 138,364; then (need-2026-11-29-140) `mcp__hands__` to 12,639 for the browser entry's `pay` as a room
     sends it (949 more), the total by the 949 to 139,313; then (need-2026-11-29-141) the mechanics to 9,000 for the docs
-    line's `docs/yerk/`, Yerk's own docs, the total by the 100 to 139,413."""
+    line's `docs/yerk/`, Yerk's own docs, the total by the 100 to 139,413; then (need-2026-11-30-144) `mcp__hands__` to 13,741 for
+    the plug-in's sixth tool, `applied`, as a room sends it (1,102 more), the total by the 1,102 to 140,515."""
     shape = {"system": [{"type": "text", "text": "p" * LIVE_PROMPT}, {"type": "text", "text": "# Yerk AI mechanics"}],
              "tools": [entry(n, size) for n, size in LIVE_TOOLS.items()]}
     (t := tmp_path / "sid.jsonl").write_text(json.dumps({"type": "api-request-shape", "shape": shape}) + "\n")
@@ -339,13 +340,13 @@ def test_claude_codes_parts_as_the_rooms_send_them_fit_their_lines_and_what_is_l
     cc = b["session_start"]["claude_code"]
     assert rows == {"system prompt: Claude Code's own": (LIVE_PROMPT, cc["claude_code_prompt"]), "built-in tools": (12132, cc["builtin_tools"]),
                     "Yerk AI's tools": (11734, cc["yerk_tools"]), "other tool entries": (4380, cc["deferred_tool_names"]),
-                    "mcp__hands__": (12639, cc["mcp__hands__"]), "mcp__web-ladder__web_image": (913, cc["mcp__web-ladder__web_image"])}
+                    "mcp__hands__": (13741, cc["mcp__hands__"]), "mcp__web-ladder__web_image": (913, cc["mcp__web-ladder__web_image"])}
     builtin, other = (next(x for x in out.splitlines() if x.startswith(f"  {k} (")) for k in ("built-in tools", "other tool entries"))
     assert "DeferredToolPlaceholder" in other and "DeferredToolPlaceholder" not in builtin and "hands" not in other and "web_image" not in other
     assert all(sent <= line for sent, line in rows.values()), out
     assert all(line <= sent * 1.02 for name, (sent, line) in rows.items() if name != "Yerk AI's tools"), rows
     s = b["session_start"]
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 139413
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 140515
 
 
 def room_sent(tmp_path, tools, file="# Yerk AI mechanics\n- an example line"):
@@ -380,7 +381,7 @@ def test_the_map_counts_claude_codes_parts_as_the_room_last_sent_them(tmp_path, 
     assert cli.main(["map", "example-room", "--private", str(private), "--state", str(state)]) == 0
     out = capsys.readouterr().out
     assert f"Claude Code's parts as the room last sent them: {t}" in out
-    assert re.search(r"^  mcp__hands__ +3,000 +12,639  ok, as sent$", out, re.M) and re.search(r"^  builtin_tools +6,000 +12,132  ok, as sent$", out, re.M)
+    assert re.search(r"^  mcp__hands__ +3,000 +13,741  ok, as sent$", out, re.M) and re.search(r"^  builtin_tools +6,000 +12,132  ok, as sent$", out, re.M)
     pack, due = context.packs(private, state, "example-room")          # the daemon's pack, as the map builds it
     start = context.session_start(private, rooms(private)["example-room"], b, pack, memory.settings(private, state).root / memory.RULES, due=due)
     total = context.session_total(start, b) - sum(b["session_start"]["claude_code"].values()) + sum(sent.values())
@@ -416,7 +417,7 @@ def test_a_room_with_no_transcript_is_counted_at_its_lines_and_the_map_says_so(t
     assert cli.main(["map", "example-room", "--private", str(private), "--state", str(state)]) == 0
     out = capsys.readouterr().out
     assert "Claude Code's parts at their line: no transcript of this room yet" in out and "As sent at" not in out
-    assert re.search(r"^  mcp__hands__ +0 +12,639  no such server in this room$", out, re.M)
+    assert re.search(r"^  mcp__hands__ +0 +13,741  no such server in this room$", out, re.M)
     assert re.search(r"^  builtin_tools +- +12,132  counted at its line$", out, re.M)
     assert cli.main(["map", "example-room", "--wire", "--private", str(private), "--state", str(state)]) == 2
     assert "no transcript for room example-room" in capsys.readouterr().err
@@ -831,10 +832,11 @@ def test_the_rulebook_line_keeps_about_1000_over_the_largest_room_text_and_what_
     part could pay, to 137,644 (due-in-words-2026-11-27); then the hands line (720, the browser entry's `hold` and `release` as a
     room sends them), no part could pay, to 138,364 (tab-hold-2026-11-27); then the hands line (949, the browser entry's `pay` as a
     room sends it), no part could pay, to 139,313 (need-2026-11-29-140); then the mechanics line (100, the docs line's
-    `docs/yerk/`, Yerk's own docs for every room), no part could pay, to 139,413 (need-2026-11-29-141)."""
+    `docs/yerk/`, Yerk's own docs for every room), no part could pay, to 139,413 (need-2026-11-29-141); then the hands line
+    (1,102, the plug-in's sixth tool, `applied`, as a room sends it), no part could pay, to 140,515 (need-2026-11-30-144)."""
     s = budgets()["session_start"]
     assert 900 <= s["appended"]["rulebook"] - LIVE_RULEBOOK <= 1400 and s["appended"]["rules"] == 16000
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 139413
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 140515
     private = tmp_path / "private"
     shutil.copytree(EXAMPLE_PRIVATE, private)
     (private / "rulebook.md").write_text("r" * (LIVE_RULEBOOK - 1) + "\n")
