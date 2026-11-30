@@ -984,9 +984,9 @@ def parser() -> argparse.ArgumentParser:
     pc.add_argument("--limit", type=int, default=0, help="at most this many pictures, oldest first (default: all)")
     pc.add_argument("--dry-run", action="store_true", help="list each sidecar it would write; start nothing")
     pc.add_argument("--root", help="a folder the room lists in rooms.toml (read or also): its pictures in place of the inbox's")
-    pc.add_argument("--account", help="the account its workers run on (default: the one the room would use for the model)")
+    pc.add_argument("--account", metavar="NAME", help="the account its workers run on (default: the one the room would use for the model)")
     pc.add_argument("--model", help="the model its workers run on, an alias or full id on the install's list (default: the room's own)")
-    pc.add_argument("--effort", help="the thinking level its workers run at, one of low, medium, high, xhigh, max (default "
+    pc.add_argument("--effort", metavar="LEVEL", help="the thinking level its workers run at, one of low, medium, high, xhigh, max (default "
                     "[workers], else the machine room's)")
     fl = sub.add_parser("files", help="backfill: every workbook and PDF in an owner room's inbox with no text beside it (NAME.sheet.txt, "
                         "NAME.pdf.txt), or an older one, gets it now, by code in this process, no model and no yerkd")

@@ -977,7 +977,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-11-30: ability-names-missing-program-2026-11-30 raised it by 63, an ability's state reading the machine, not folded to fit: abilities.py 62 (json, os, shutil and subprocess imported; PROC and DAEMON; unit_env, the unit's Environment= when the daemon's own is refused; daemon_path and _path_of, the running yerkd's PATH kept by yerkd.json's stamp; absent, an entry's programs not found; state's two new branches and its docstring), words.py 1 (ABILITY's program and needs_program). No other size moved. 38,966: main's 38,903 plus 63. The same change, 3 more so the "what can you do" answer still rides whole with no key and no program: state's `named` and its sentence, the census's sentence, words.py's program_any. 38,969.
 
-- `lines = 38969`
+2026-11-30: backfill-on-an-account-2026-11-30 raised it by 23, `yerk pictures backfill` naming the account, model and level its workers run on, not folded to fit: daemon.py 15 (pictures takes the names, a model off the list refused with the list, an alias made its full id; picture_batch's three and its docstring, the job keeping each one named; pictures_done handing them to the next batch), cli.py 7 (--account, --model, --effort and their help; each one named in the payload), pictures.py 1 (RUNS_ON). No other size moved. 38,992: main's 38,969 plus 23.
+
+- `lines = 38992`
 
 ## Uncapped
 

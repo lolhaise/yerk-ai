@@ -107,13 +107,16 @@ workers: start (needs a running yerkd), list, stop, report
 
 ### yerk pictures ACTION ROOM
 
-backfill: every picture in an owner room's inbox with no NAME.seen.txt gets one, read by Yerk workers on the room's own account, 20 a batch, a line to the machine room per batch (needs a running yerkd)
+backfill: every picture in an owner room's inbox with no NAME.seen.txt gets one, read by Yerk workers on the room's own account and model unless it names others, 20 a batch, a line to the machine room per batch (needs a running yerkd)
 
 - `ACTION`: one of backfill
 - `ROOM`: the owner room
 - `--limit LIMIT`: at most this many pictures, oldest first (default: all)
 - `--dry-run`: list each sidecar it would write; start nothing
 - `--root ROOT`: a folder the room lists in rooms.toml (read or also): its pictures in place of the inbox's
+- `--account NAME`: the account its workers run on (default: the one the room would use for the model)
+- `--model MODEL`: the model its workers run on, an alias or full id on the install's list (default: the room's own)
+- `--effort LEVEL`: the thinking level its workers run at, one of low, medium, high, xhigh, max (default [workers], else the machine room's)
 - `--private PRIVATE`: private folder (default: $YERK_PRIVATE, else the fake example layer)
 - `--state STATE`: state folder (default: $YERK_STATE, else ~/.local/state/yerk)
 
