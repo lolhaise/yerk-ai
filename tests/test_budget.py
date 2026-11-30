@@ -584,6 +584,56 @@ def test_a_room_that_never_ran_counts_a_plug_ins_line_only_for_a_server_it_has(t
     assert has[0]["mcp__hands__"] == cc["mcp__hands__"] > 0 and lacks[0]["builtin_tools"] == cc["builtin_tools"]
 
 
+def mapped(private, state, *more):
+    """`yerk map example-room`'s whole output."""
+    from io import StringIO
+    import contextlib as cl
+    out = StringIO()
+    with cl.redirect_stdout(out):
+        cli.main(["map", "example-room", "--private", str(private), "--state", str(state), *more])
+    return out.getvalue()
+
+
+def test_the_wire_names_each_part_the_session_was_given_at_another_size_and_the_map_says_the_day_its_start_was_built(tmp_path, monkeypatch):
+    """map-reads-what-a-room-sends: `--wire` said "`yerk map` builds N now" against the file as sent and named no part. A start
+    kept since keeps each part's size; the wire names each that differs from the map's build with both numbers, and the map
+    says the day the text was built, which a resumed or copied session keeps, so its pack holds nothing filed since."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    private, state, t = session(tmp_path, ONE_SESSION)
+    bind(state, "example-room", t)
+    b, conf = budgets(), rooms(private)["example-room"]
+    pack, due = context.packs(private, state, "example-room")
+    parts = context.session_start(private, conf, b, pack, memory.settings(private, state).root / memory.RULES, "example-room", due)
+    now = {p.name: p.size for p in parts}
+    (starts := state / "rooms" / "example-room" / "starts").mkdir(parents=True)
+    (starts / "s1.md").write_text(context.appended_file(parts))
+    (starts / "s1.json").write_text(json.dumps({"rules": "", "built": AT, "sizes": {**now, "recall_pack": now["recall_pack"] + 500}}))
+    out = mapped(private, state, "--wire")
+    line = "Start text built Mon 2026-11-16; a resumed or copied session keeps that text, so its recall pack holds nothing filed since."
+    assert out.splitlines().count(line) == 1 and line.startswith("Start text built") and line.endswith("holds nothing filed since.")
+    named = [x for x in out.splitlines() if x.startswith("    ") and "`yerk map` builds" in x]
+    assert named == [f"    {'recall_pack':<32}{now['recall_pack'] + 500:>9,}{'':>9}  `yerk map` builds {now['recall_pack']:,} now"]
+    assert not re.search(r"^  system prompt: Yerk AI's file .*`yerk map` builds", out, re.M) and "as sent, not known" not in out
+    (starts / "s1.json").write_text(json.dumps({"rules": ""}))       # a start kept before built and sizes
+    grown = [p.text + ("\n- an example line the start held" if p.name == "persona" else "") for p in parts]
+    (starts / "s1.md").write_text(context.SEP.join(x for x in grown if x) + "\n")
+    (starts / "s0.md").write_text((starts / "s1.md").read_text())      # an older kept file holding the same text
+    (starts / "s9.md").write_text("another text\n")
+    os.utime(starts / "s0.md", (AT - 3 * 86400, AT - 3 * 86400))
+    os.utime(starts / "s9.md", (AT - 9 * 86400, AT - 9 * 86400))
+    out = mapped(private, state, "--wire")
+    assert "Start text built on or before Fri 2026-11-13; a resumed or copied session keeps that text" in out
+    named = [x for x in out.splitlines() if x.startswith("    ") and "`yerk map` builds" in x]
+    extra = context.chars("\n- an example line the start held")
+    assert named == [f"    {'persona':<32}{now['persona'] + extra:>9,}{'':>9}  `yerk map` builds {now['persona']:,} now"]
+    empty = [p.name for p in parts if not p.text]
+    assert [x for x in out.splitlines() if "as sent, not known" in x] == (
+        [f"    {'as sent, not known':<32}{'':>9}{'':>9}  {', '.join(empty)}"] if empty else [])
+    assert "Start text built" in mapped(private, state)                 # without --wire too, the one line
+    (state / "sessions.json").unlink()
+    assert "Start text built" not in mapped(private, state)             # no bound session: no kept start to read
+
+
 def test_the_wire_view_splits_the_prompt_where_that_starts_file_began_and_leaves_the_first_message_out_of_the_total(tmp_path):
     """The audit (2026-10-24): `yerk map --wire` took today's file from a prompt recorded at the room's last start, so
     Claude Code's own prompt read -6,401 in a room whose layer had changed since, and its total added the first message's

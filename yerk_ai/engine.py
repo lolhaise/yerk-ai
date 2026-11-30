@@ -32,7 +32,7 @@ from types import TracebackType
 from typing import IO, Any, Callable
 
 from .accounts import Account, account_env
-from .config import STARTS, write_private
+from .config import BUILT, SIZES, STARTS, write_private
 from .ledger import Ledger
 from .lifted.classify import Failure, FailureTable
 from .transcribe import is_audio
@@ -83,6 +83,7 @@ class RoomSpec:
     extra_args: list[str] = field(default_factory=list)
     token: str = ""                                          # this process's credential for /hook and /mcp (bound with the session)
     fast: bool = False                                       # the room's own /fast on; reaches Claude Code only by fast_reaches
+    sizes: dict[str, int] | None = None                      # each appended part's characters in context_file (kept_start keeps them)
 
 
 def fast_reaches(spec: RoomSpec) -> bool:
@@ -322,14 +323,16 @@ class Turn:
 KEEP_STARTS = 12                      # a room's kept start files, newest first: a session older than these starts from the files
 
 
-def kept_start(room_dir: Path, built: Path, sid: str, began: str = "") -> None:
+def kept_start(room_dir: Path, built: Path, sid: str, began: str = "", sizes: dict[str, int] | None = None) -> None:
     """The start file a process is given (`built`, the room's context.md, which every reader of it then reads as sent). A
     session resumed, or copied for a compaction (`began`: its id, or the id it was copied from), is given the text it began
     with, kept in <room>/starts/<id>.md, so its system prompt never changes under it: Claude Fable 5.2's page, "Make these
     changes in new conversations only.", since on 5.2 the API checks the prefix for every account and thinking after a
     changed system prompt is invalid, so a resumed request can fail. Every change since rides the newest message
     (context.news, from <id>.json, the texts it tells the start was built from). A fresh session, or one begun before its start
-    was kept, takes the current files and keeps them under its id. The oldest past KEEP_STARTS are removed."""
+    was kept, takes the current files and keeps them under its id, its .json with BUILT (now) and SIZES (`sizes`, each appended
+    part's characters in that text); a resumed or a copied one carries its .json over whole, so both stay those of the text it
+    is given. The oldest past KEEP_STARTS are removed."""
     folder, mine = room_dir / STARTS, room_dir / STARTS / f"{sid}.md"
     src = folder / f"{began}.md" if began else None
     if src is not None and src.is_file():
@@ -338,9 +341,10 @@ def kept_start(room_dir: Path, built: Path, sid: str, began: str = "") -> None:
     else:
         text = built.read_text(errors="replace")
         try:
-            texts = json.dumps(json.loads((room_dir / "rules-seen.json").read_text()).get("start", {}))
-        except (OSError, ValueError, AttributeError):
-            texts = ""
+            seen = dict(json.loads((room_dir / "rules-seen.json").read_text()).get("start", {}))
+        except (OSError, ValueError, AttributeError, TypeError):
+            seen = {}
+        texts = json.dumps({**seen, BUILT: time.time(), **({SIZES: sizes} if sizes is not None else {})})
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     if built.read_text(errors="replace") != text:
         write_private(built, text)
@@ -427,7 +431,7 @@ class RoomProcess:
         (self.state / "locks").mkdir(parents=True, exist_ok=True)
         self.room_dir.mkdir(parents=True, exist_ok=True)
         if self.spec.context_file and self.spec.context_file.is_file():
-            kept_start(self.room_dir, self.spec.context_file, self.session_id, began)
+            kept_start(self.room_dir, self.spec.context_file, self.session_id, began, self.spec.sizes)
         with contextlib.suppress(OSError):        # an --add-dir missing at start is dropped; 0700 as Claude Code's own
             self.projects.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.lock = SessionLock(self.state / "locks" / f"{self.session_id}.lock").acquire()

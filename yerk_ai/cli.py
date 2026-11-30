@@ -38,7 +38,8 @@ def cmd_map(a: argparse.Namespace) -> int:
     sent, src, age = context.sent(priv, state_dir(a.state), a.room, b)   # Claude Code's parts as first sent, else at their line
     tz = memory.settings(priv, state_dir(a.state)).tz                     # the install's zone
     said = context.age_line(age, context.proven_since(state_dir(a.state), at) if (at := age.at) is not None else None, tz) if src else ""
-    print(context.render(a.room, label, start, msg, b, hit, sent, src, said))
+    k = context.kept(state_dir(a.state), a.room)                          # the start text the room's session was given
+    print(context.render(a.room, label, start, msg, b, hit, sent, src, said, context.built_line(k, tz)))
     tier = [x.line for x in lessons.store(root) if x.body] if lessons.converted(root) else memory.live_rules(root / memory.TOPIC_RULES)
     mine, (seen, jobs) = [x for x in tier if (sc := memory.scope(x)) is None or a.room in sc], context.rode(state_dir(a.state), a.room)
     print(f"\nTopic rules ({lessons.DIR + '/, each lesson body' if lessons.converted(root) else memory.TOPIC_RULES}): {len(tier)}, {sum(context.chars(x) + 1 for x in tier):,} characters, {len(mine)} of them "
@@ -59,7 +60,8 @@ def cmd_map(a: argparse.Namespace) -> int:
         if src and src != str(t) and (old := context.newest_shape(Path(src))).get("shape"):     # this session has sent no shape yet:
             w = {**w, **context.measured(old["shape"])}                                         # an earlier one's, as `sent` read it
         print(context.render_wire(a.room, w, context.chars(context.appended_file(start)), b,
-                                  str(rs[a.room].get("timezone", "UTC")), said=said))
+                                  str(rs[a.room].get("timezone", "UTC")), said=said, built=start if k else None,
+                                  was=context.sent_parts(k, start) if k else None))
     return 1 if bad and not whole else 0
 
 

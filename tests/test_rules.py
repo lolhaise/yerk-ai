@@ -409,6 +409,34 @@ def test_a_session_begun_before_the_persona_was_kept_is_told_only_the_lines_its_
     assert context.NEWS not in told(y, "sid-b")
 
 
+def test_news_says_the_same_with_and_without_a_kept_starts_built_and_sizes(tmp_path):
+    """map-reads-what-a-room-sends: a fresh start's .json keeps when it was built and each part's size beside the texts news
+    compares; news tells the same lines with them as without, and a .json holding only those two is no kept texts."""
+    private = tmp_path / "private"
+    shutil.copytree(EXAMPLE_PRIVATE, private)
+    conf, rdir = rooms(private)["example-room"], tmp_path / "rooms" / "example-room"
+    (rules := tmp_path / "memory" / "rules.md").parent.mkdir()
+    rules.write_text("- example: one\n")
+    path, note = rdir / "rules-seen.json", rdir / "work" / "rules-changed.md"
+    context.news(path, "", private, conf, rules, 4000, note, "example-room")          # a process start's first look
+    texts = json.loads(path.read_text())["start"]
+    (private / "rulebook.md").write_text((private / "rulebook.md").read_text() + "- Example: a line filed since the start.\n")
+    rules.write_text("- example: one\n- example: two\n")
+    (rdir / "starts").mkdir(parents=True)
+
+    def told(kept: dict | None) -> str:
+        path.write_text(json.dumps({"start": texts, "session": "another", "seen": {}}))      # last seen under another id: a copy
+        (rdir / "starts" / "s1.json").unlink(missing_ok=True)
+        if kept is not None:
+            (rdir / "starts" / "s1.json").write_text(json.dumps(kept))
+        return context.news(path, "s1", private, conf, rules, 4000, note, "example-room")
+    extra = {"built": 1000.0, "sizes": {"rules": 15, "recall_pack": 0}}
+    said = told(texts)
+    assert said == told({**texts, **extra}) and said.startswith(context.NEWS)
+    assert [x for x in said.split("\n")[1:]] == ["new in rulebook.md: Example: a line filed since the start.", "new in rules.md: example: two"]
+    assert told(None) == told(extra) == said
+
+
 def test_a_kept_start_cut_to_fit_gives_the_lines_it_holds_and_never_a_line_of_another_part(tmp_path):
     """A capped install sends a part past its line cut: the persona and the voice keep their first and last lines, the
     rulebook its first. What a session begun before news kept the persona and voice is told is read off the lines its start

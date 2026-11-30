@@ -21,7 +21,7 @@ from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
 from .accounts import load_accounts
-from .config import REPO, STARTS, flag, uncapped, write_private
+from .config import BUILT, REPO, SIZES, STARTS, flag, uncapped, write_private
 from .lifted.clock import clock_line, room_voice
 from .lifted.sizemap import fmt, split_sections
 from .lifted.trim import truncate
@@ -286,9 +286,9 @@ def news(path: Path, sid: str, private: Path, room: dict[str, Any], rules: Path,
     if not sid:
         write_private(path, json.dumps({**look, "start": texts}))
         return ""
-    try:                                                  # the texts its kept start was built from (engine.kept_start)
-        began = dict(json.loads((path.parent / STARTS / f"{sid}.json").read_text()))
-    except (OSError, ValueError, TypeError):
+    try:                                                  # the texts its kept start was built from (engine.kept_start), never
+        began = {k: v for k, v in dict(json.loads((path.parent / STARTS / f"{sid}.json").read_text())).items() if k not in (BUILT, SIZES)}
+    except (OSError, ValueError, TypeError):              # when it was built or its sizes, which news does not tell
         began = {}
     seen = look.get("seen", texts) if look.get("session") == sid else began or look.get("start", texts)
     if whole and not str(seen.get("rules", "")).startswith(lessons.LESSON_MARK):        # a look from before the conversion
@@ -701,10 +701,61 @@ def sent(private: Path, state: Path, room: str, budgets: dict[str, Any]) -> tupl
     return at_lines(private, room, lines), "", Age()
 
 
+def kept(state: Path, room: str) -> dict[str, Any]:
+    """The room's bound session's kept start (engine.kept_start): its text, when it was built (BUILT; for a session begun before
+    the .json kept it, None and `upto`, the oldest kept file holding this text's time: built on or before it) and SIZES, each
+    appended part's characters in it (None when not kept); {} for a room with no bound session or no kept start."""
+    try:
+        sid = str((json.loads((state / "sessions.json").read_text()).get(room) or {}).get("session_id") or "")
+        folder = state / "rooms" / room / STARTS
+        text = (folder / f"{sid}.md").read_text(errors="replace")
+    except (OSError, ValueError, AttributeError):
+        return {}
+    try:
+        meta = dict(json.loads((folder / f"{sid}.json").read_text()))
+    except (OSError, ValueError, TypeError):
+        meta = {}
+    built = float(meta[BUILT]) if isinstance(meta.get(BUILT), (int, float)) else None
+    upto = None
+    if built is None:
+        with contextlib.suppress(OSError, ValueError):
+            upto = min(f.stat().st_mtime for f in folder.glob("*.md") if f.read_text(errors="replace") == text)
+    return {"sid": sid, "text": text, "built": built, "upto": upto, "sizes": meta.get(SIZES) if isinstance(meta.get(SIZES), dict) else None}
+
+
+def built_line(k: dict[str, Any], tz: Any) -> str:
+    """`yerk map`'s one line on the room's start text (`kept`): the day it was built in the install's zone, and that a resumed
+    or copied session keeps it, so its recall pack holds nothing filed since; "" with no kept start."""
+    if not k or (t := k["built"] if k["built"] is not None else k["upto"]) is None:
+        return ""
+    when = ("" if k["built"] is not None else "on or before ") + datetime.fromtimestamp(t, tz).strftime("%a %Y-%m-%d")
+    return f"Start text built {when}; a resumed or copied session keeps that text, so its recall pack holds nothing filed since."
+
+
+def sent_parts(k: dict[str, Any], parts: list[Part]) -> dict[str, int | None]:
+    """Each appended part's characters in the session's kept start (`kept`): its SIZES; for a start kept before them, measured
+    in its text from the first line the part has now to the next part found (a part with no text now, or whose first line
+    is not there, None: not known)."""
+    if k.get("sizes") is not None:
+        return {p.name: int(n) if isinstance(n := k["sizes"].get(p.name), int) else None for p in parts}
+    text, found = str(k.get("text") or ""), list[tuple[int, str]]()
+    for p in (p for p in parts if p.text):
+        head = p.text.split("\n", 1)[0]
+        if (at := 0 if text.startswith(head) else j + len(SEP) if (j := text.find(SEP + head)) >= 0 else -1) >= 0:
+            found.append((at, p.name))
+    found.sort()
+    ends = [i - chars(SEP) for i, _ in found[1:]] + [len(text.rstrip("\n"))]
+    got = {name: chars(text[i:end]) for (i, name), end in zip(found, ends)}
+    return {p.name: got.get(p.name) for p in parts}
+
+
 def render_wire(room_name: str, w: dict[str, Any], appended: int, budgets: dict[str, Any], tz: str = "UTC",
-                now: float | None = None, said: str = "") -> str:
-    """The measured counterpart of `render`: the first message carries the session-start parts (`said`: their age_line); each
-    later one is read by part, Yerk AI's against their keys, and the week's five largest named by the part that made them large."""
+                now: float | None = None, said: str = "", built: list[Part] | None = None,
+                was: dict[str, int | None] | None = None) -> str:
+    """The measured counterpart of `render`: the first message carries the session-start parts (`said`: their age_line; with the
+    parts the map builds now (`built`) and `was`, each as the session's kept start holds it (sent_parts), each part that differs named with
+    both numbers, else the file's two totals); each later one is read by part, Yerk AI's against their keys, and the week's five
+    largest named by the part that made them large."""
     tools, cc, word = w["tools"], budgets["session_start"]["claude_code"], "uncapped" if uncapped(budgets) else "OVER"
     parts, limit, file = claude_parts(w, cc), int(budgets["session_start"]["total"]), w["system"] - w["prompt"]
     msgs = w["messages"]
@@ -723,7 +774,14 @@ def render_wire(room_name: str, w: dict[str, Any], appended: int, budgets: dict[
     start = [row.format(label.get(k, k) + (f" ({', '.join(t for t in tools if tool_line(t, cc) == k)})" if k in ("builtin_tools", "deferred_tool_names")
                                            else ""), fmt(n), fmt(cc[k]), word if n > cc[k] else "none sent" if k == "skills" else "")
              for k, n in parts.items()]          # each line as `yerk map` counts it (context.sent), the room's file as that start sent it
-    start.insert(1, row.format("system prompt: Yerk AI's file", fmt(file), "", "" if file == appended else f"`yerk map` builds {fmt(appended)} now"))
+    if built is not None and was is not None:          # each part as the session was given it against the map's build now
+        differ = [row.format(f"  {p.name}", fmt(n), "", f"`yerk map` builds {fmt(p.size)} now") for p in built
+                  if (n := was.get(p.name)) is not None and n != p.size]
+        unknown = [p.name for p in built if was.get(p.name) is None]
+        start[1:1] = [row.format("system prompt: Yerk AI's file", fmt(file), "", ""), *differ,
+                      *([row.format("  as sent, not known", "", "", ", ".join(unknown))] if unknown else [])]
+    else:
+        start.insert(1, row.format("system prompt: Yerk AI's file", fmt(file), "", "" if file == appended else f"`yerk map` builds {fmt(appended)} now"))
     L = [f"yerk map {room_name} --wire  (from the room's transcript: what Claude Code sent{skipped})", *([said] if said else []), "",
          f"{'Session start, as sent':<36}{'chars':>9}{'budget':>9}", *start,
          row.format("total", fmt(total), fmt(limit), "ok" if total <= limit else word),
@@ -768,7 +826,7 @@ def made(m: dict[str, Any]) -> str:
 
 
 def render(room_name: str, private_label: str, start: list[Part], msg: list[Part], budgets: dict[str, Any],
-           hit: list[Part] | None = None, sent: dict[str, int] | None = None, src: str = "", said: str = "") -> str:
+           hit: list[Part] | None = None, sent: dict[str, int] | None = None, src: str = "", said: str = "", built: str = "") -> str:
     """The room's parts against their lines, Claude Code's as the room last sent them (`sent` from `src`, context.sent, and
     `said`, its age_line); an uncapped install's past its line `uncapped`, never OVER: sent whole, the line what it would have
     been held to. A room that never ran: each part at its line, a plug-in's it has no server for at 0 (at_lines)."""
@@ -778,7 +836,7 @@ def render(room_name: str, private_label: str, start: list[Part], msg: list[Part
                                                       "whole; its budget is the line it would have been held to." if over != "OVER" else
                                                       "Untrimmed sizes; an over-budget file is sent trimmed."),
          f"Claude Code's parts as the room last sent them: {src}" if src else "Claude Code's parts at their line: no transcript of this room yet",
-         *([said] if said else []), "",
+         *([said] if said else []), *([built] if built else []), "",
          f"{'Session start, in load order':<32}{'chars':>9}{'budget':>9}  status"]
     for name, b in budgets["session_start"]["claude_code"].items():
         n, gone = (sent or {}).get(name, 0), not src and name.startswith("mcp__") and sent is not None and not sent.get(name)
