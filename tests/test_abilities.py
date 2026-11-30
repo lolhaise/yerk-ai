@@ -1007,6 +1007,8 @@ def test_the_lookup_is_on_the_running_daemons_path_never_the_callers_while_one_r
     alone = SimpleNamespace(private=None, state=tmp_path / "alone")
     alone.state.mkdir()
     assert at(alone, has) == words.ability("on") and at(alone, lacks) == gone        # no daemon: the caller's own
+    shutil.rmtree((left := daemon(tmp_path, "i", 424242, f"PATH={lacks}\0".encode())).proc / "424242")
+    assert at(left, has) == words.ability("on")                                       # its yerkd.json left by one gone
     assert at(daemon(tmp_path, "d", 424242, f"PATH={lacks}\0".encode(), b"bash\0"), has) == words.ability("on")    # a pid reused
     assert at(daemon(tmp_path, "e", os.getpid(), f"PATH={lacks}\0".encode()), has) == words.ability("on")         # the daemon itself
     monkeypatch.setattr(abilities, "unit_env", lambda state: ["HOME=/x", f"PATH={has}"])     # its environment refused: its unit's
