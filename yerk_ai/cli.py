@@ -143,7 +143,8 @@ def cmd_worker(a: argparse.Namespace) -> int:
 def cmd_pictures(a: argparse.Namespace) -> int:
     """backfill: an owner room's pictures with no sidecar get one through Yerk workers the running yerkd starts, a batch at a
     time; --dry-run lists them (each sidecar it would write) and starts nothing. --root: the pictures under a folder the room
-    lists in rooms.toml (`read` or `also`) in place of its inbox; any other folder is refused."""
+    lists in rooms.toml (`read` or `also`) in place of its inbox; any other folder is refused. --account, --model, --effort:
+    what its workers run on, each sent only when named (the room's own account and model otherwise); yerkd checks each."""
     from . import pictures, words
     priv, state = private_dir(a.private), state_dir(a.state)
     if (conf := rooms(priv).get(a.room)) is None or str(conf.get("privacy", "owner")) != "owner":
@@ -162,7 +163,8 @@ def cmd_pictures(a: argparse.Namespace) -> int:
         print(f"{len(todo)} picture(s) in {folder if a.root else a.room} with no sidecar, {-(-len(todo) // pictures.BATCH)} "
               f"batch(es) of {pictures.BATCH}; nothing started (--dry-run)")
         return 0
-    out = _control(a.state, {"pictures": {"room": a.room, "limit": a.limit, **({"root": str(folder)} if a.root else {})}}, 120)
+    named = {k: v for k in ("account", "model", "effort") if (v := str(getattr(a, k) or "").strip())}
+    out = _control(a.state, {"pictures": {"room": a.room, "limit": a.limit, **({"root": str(folder)} if a.root else {}), **named}}, 120)
     print(json.dumps(out))
     return 0 if out.get("ok") else 1
 
@@ -975,12 +977,17 @@ def parser() -> argparse.ArgumentParser:
     wk.add_argument("--json", action="store_true")
     wk.add_argument("--state", help="state folder (default: $YERK_STATE, else ~/.local/state/yerk)")
     pc = sub.add_parser("pictures", help="backfill: every picture in an owner room's inbox with no NAME.seen.txt gets one, read by "
-                        "Yerk workers on the room's own account, 20 a batch, a line to the machine room per batch (needs a running yerkd)")
+                        "Yerk workers on the room's own account and model unless it names others, 20 a batch, a line to the machine "
+                        "room per batch (needs a running yerkd)")
     pc.add_argument("action", choices=["backfill"])
     pc.add_argument("room", help="the owner room")
     pc.add_argument("--limit", type=int, default=0, help="at most this many pictures, oldest first (default: all)")
     pc.add_argument("--dry-run", action="store_true", help="list each sidecar it would write; start nothing")
     pc.add_argument("--root", help="a folder the room lists in rooms.toml (read or also): its pictures in place of the inbox's")
+    pc.add_argument("--account", help="the account its workers run on (default: the one the room would use for the model)")
+    pc.add_argument("--model", help="the model its workers run on, an alias or full id on the install's list (default: the room's own)")
+    pc.add_argument("--effort", help="the thinking level its workers run at, one of low, medium, high, xhigh, max (default "
+                    "[workers], else the machine room's)")
     fl = sub.add_parser("files", help="backfill: every workbook and PDF in an owner room's inbox with no text beside it (NAME.sheet.txt, "
                         "NAME.pdf.txt), or an older one, gets it now, by code in this process, no model and no yerkd")
     fl.add_argument("action", choices=["backfill"])
