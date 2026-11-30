@@ -341,10 +341,10 @@ def kept_start(room_dir: Path, built: Path, sid: str, began: str = "", sizes: di
     else:
         text = built.read_text(errors="replace")
         try:
-            seen = dict(json.loads((room_dir / "rules-seen.json").read_text()).get("start", {}))
+            told = dict(json.loads((room_dir / "rules-seen.json").read_text()).get("start", {}))
         except (OSError, ValueError, AttributeError, TypeError):
-            seen = {}
-        texts = json.dumps({**seen, BUILT: time.time(), **({SIZES: sizes} if sizes is not None else {})})
+            told = {}
+        texts = json.dumps({**told, BUILT: time.time(), **({SIZES: sizes} if sizes is not None else {})})
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     if built.read_text(errors="replace") != text:
         write_private(built, text)

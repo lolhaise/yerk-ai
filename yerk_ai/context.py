@@ -775,8 +775,8 @@ def render_wire(room_name: str, w: dict[str, Any], appended: int, budgets: dict[
                                            else ""), fmt(n), fmt(cc[k]), word if n > cc[k] else "none sent" if k == "skills" else "")
              for k, n in parts.items()]          # each line as `yerk map` counts it (context.sent), the room's file as that start sent it
     if built is not None and was is not None:          # each part as the session was given it against the map's build now
-        differ = [row.format(f"  {p.name}", fmt(n), "", f"`yerk map` builds {fmt(p.size)} now") for p in built
-                  if (n := was.get(p.name)) is not None and n != p.size]
+        differ = [row.format(f"  {p.name}", fmt(had), "", f"`yerk map` builds {fmt(p.size)} now") for p in built
+                  if (had := was.get(p.name)) is not None and had != p.size]
         unknown = [p.name for p in built if was.get(p.name) is None]
         start[1:1] = [row.format("system prompt: Yerk AI's file", fmt(file), "", ""), *differ,
                       *([row.format("  as sent, not known", "", "", ", ".join(unknown))] if unknown else [])]
