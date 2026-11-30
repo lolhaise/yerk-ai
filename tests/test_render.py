@@ -5,10 +5,11 @@ either time; no LibreOffice on the machine, a LibreOffice that fails and one tha
 at once both finish, one after the other. One test renders a real two-page document, when LibreOffice is on this machine. A .tex goes
 to a fake latexmk, never to LibreOffice, run in the real sandbox (bubblewrap), where it finds only the document's folder,
 read-only, and no network; its program comes from the file; outside the work folder, with no latexmk or no sandbox
-nothing runs; a failed compile says TeX's first error and its line, and a step after TeX that fails its own line, never
-latexmk's closing advice; the box as composed lets in TeX's own folders and libpaper's paper table, read-only; a link at
-NAME.pdf is replaced, never written through; a hang is killed with its sandbox. Two tests compile a real two-page .tex,
-one by pdflatex and one by xelatex, whose last step looks up the paper, when TeX Live is on this machine. An
+nothing runs; a failed compile says TeX's first error and its line, and a step after TeX that fails its own line, the
+last said before latexmk's closing summary; the box as composed lets in TeX's own folders and libpaper's paper table,
+read-only; a link at NAME.pdf is replaced, never written through; a hang is killed with its sandbox. Two tests compile
+a real .tex when TeX Live is on this machine, a two-page one by pdflatex and one that loads fontspec by xelatex, whose
+last step looks up the paper. An
 .html or .htm goes to a fake Chromium, never to LibreOffice, run in the real sandbox, where it speaks the DevTools protocol
 on its fds 3 and 4 and finds only the page's folder, read-only, and no network; the Chromium is the setting, else the PATH
 names in order, else Playwright's newest shell before its full build; the box as composed holds no home, state or private
