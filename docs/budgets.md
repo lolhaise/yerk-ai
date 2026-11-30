@@ -971,7 +971,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-11-30: need-2026-11-30-143 raised it by 12, a lesson finding only the owner's keep settles filing no need, not folded to fit: shape.py 4 (store's "by keep", each lesson found whose every miss is its words', none its front matter's; store_findings ending a page's line whose every lesson a keep settles with the words that say so; the docstrings), doctor.py 4 (those lines kept out of the lesson need, the machine room's line opening with the need's own finding or saying the keep's line with no need; the docstring), words.py 4 (LESSON_YOURS, LESSONS_YOURS_LINE and their comment). No other size moved. 38,780: main's 38,768 plus 12.
 
-- `lines = 38780`
+2026-11-30: recover-each-row-2026-11-30 raised it by 67, each message a restart left open its own step, not folded to fit: channels/discord.py 66 (fault, an exception's type beside its text in a log line; recover's docstring, its card clean-up and redelivery each guarded, the second tries after the catch-up and a failed catch-up kept for on_ready; _reopen, one message's step, a watched channel's history read before its message is held; _again, the second try, the notice under the message and its end; on_ready's comment), words.py 1 (NOT_READ_BACK). No other size moved. 38,847: main's 38,780 plus 67.
+
+- `lines = 38847`
 
 ## Uncapped
 
