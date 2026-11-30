@@ -59,8 +59,8 @@ function readArgs(args) {
 // Per-engine cooldown after an explicit rate limit, so an engine that is out of quota is skipped
 // instead of being hit on every call: the server's retry-after when it gives one, else a default.
 const COOLDOWN_UNTIL = new Map();
-// Exa's limit is 10 a second for the whole team (exa.ai/docs, admin/billing#rate-limits), so a 429
-// without Retry-After benches it 10 s; You.com's free profile is a daily quota, so it sits out an hour.
+// Exa's rate limit is the account's own, set per account at Exa (exa.ai/docs, admin/billing#rate-limits): a 429
+// without Retry-After benches exa for the 10 s held below; You.com's free profile is a daily quota, so it sits out an hour.
 const DEFAULT_COOLDOWN_MS = { firecrawl: 10 * 60000, parallel: 60000, duckduckgo: 30 * 60000, "parallel-paid": 60000, exa: 10000, you: 60 * 60000 };
 // A keyed call refused for its key or its credit (401 bad key, 402 no credit or a key budget, 403) is
 // not retried on every search: that engine sits out 5 minutes while the next ones answer, then is tried again.

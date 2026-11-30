@@ -434,7 +434,8 @@ export async function searchParallelPaid(opts) {
 // publish date for then drop out. 200: { requestId, results: [{ title, url, publishedDate, author,
 // highlights[], summary?, text? }], costDollars { total }, searchTime }. Errors: { requestId, error,
 // tag } with 400 validation, 401 bad key, 402 out of credits or a key budget reached, 403 team
-// blocked, 429 over the team's 10 a second (Retry-After when present; admin/billing#rate-limits),
+// blocked, 429 over the account's own rate limit, which Exa sets per account (Retry-After when present, else
+// provider.js benches exa for the 10 s its DEFAULT_COOLDOWN_MS holds; admin/billing#rate-limits),
 // 503 over capacity. $7 per 1,000 auto searches, $10 free a month.
 const EXA_URL = "https://api.exa.ai/search";
 

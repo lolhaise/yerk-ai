@@ -282,7 +282,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
     @mcp.tool()
     async def settings(model: str = "", effort: str = "", account: str = "", *, ctx: Context) -> str:
         """The owner asks to change this room's model or thinking level, or the account it runs on ("put this room on
-        Opus at max thinking on account two"): `model` an alias or full id from the install's list, `effort` low,
+        Opus at max thinking on my other account"): `model` an alias or full id from the install's list, `effort` low,
         medium, high, xhigh or max, `account` an account's name (tried first, the others behind it); "default" for any
         goes back to the room's own. It applies from the next reply on, in the same conversation unless the line says
         a new session starts; with none it says what the room runs now. Say its `line`."""
