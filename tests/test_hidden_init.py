@@ -148,6 +148,12 @@ def test_a_module_planted_in_the_folder_or_named_by_a_python_variable_never_runs
     assert (p.returncode, mark.exists()) == (0, False)
 
 
+def test_the_inits_text_holds_no_dollar_sign_which_systemd_rewrites_in_a_commands_arguments():
+    """The service manager expands $$, $NAME and ${NAME} inside the arguments of a unit's command before it starts it, so a
+    dollar sign in the init's text would reach process 1 as other text, with no word said."""
+    assert "$" not in workers.INIT and "\0" not in workers.INIT
+
+
 def mains(launcher, unit, argv, env, cwd, out, err, cap, post):
     """The systemd-run command main's Systemd.start built for these, word for word."""
     return ["systemd-run", "--user", "--unit", unit, "--collect", "--quiet", "--working-directory", str(cwd),
