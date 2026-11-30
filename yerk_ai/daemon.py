@@ -29,8 +29,8 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
-from . import (beat, context, curate, deletes, deploy, doctor, due, emails, evidence, gates, github, hooks, inbox, jobs, location, logins, mcp_server, memory,
-               mentions, needs, paycards, pictures, pipeline, render, shape, status, taste, texts, transcribe, usage, voice_note, watch, workers)
+from . import (beat, context, curate, deletes, deploy, docs, doctor, due, emails, evidence, gates, github, hooks, inbox, jobs, location, logins, mcp_server,
+               memory, mentions, needs, paycards, pictures, pipeline, render, shape, status, taste, texts, transcribe, usage, voice_note, watch, workers)
 from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
 from .channels import page
 from .channels.page import Page
@@ -384,10 +384,11 @@ class Yerkd:
         """Read rules opening what Yerk keeps on its harness to an owner room's Read, Grep and Glob (need 124 of 2026-11-19: a
         room asked to check a worker's re-pinned docs sentences against the fetched page, today's doctor findings read first,
         had its Grep of both refused): the docs root (the Claude docs `yerk docs` fetches, the doctor's reports on the rules)
-        and the doctor's last run, doctor.json. A sealed room gets the fetched pages alone, of class shared, since a shape
-        report or a finding names other rooms' rules and files. Rules, never an --add-dir; never_read's denies still beat them."""
+        and the doctor's last run, doctor.json. A sealed room gets the fetched pages and Yerk's own docs alone (docs.own), of
+        class shared, since a shape report or a finding names other rooms' rules and files. Rules, never an --add-dir;
+        never_read's denies still beat them."""
         if self.reader(room).sealed:
-            return [f"Read(/{self.memory.docs}/claude/**)"]
+            return [f"Read(/{self.memory.docs}/claude/**)", f"Read(/{self.memory.docs}/{docs.YERK}/**)"]
         return [f"Read(/{self.memory.docs}/**)", f"Read(/{(self.state / doctor.LAST).resolve()})"]
 
     def owner(self, room: str) -> bool:
@@ -2362,6 +2363,7 @@ def main(argv: list[str] | None = None) -> int:
     claim(state)                                 # before the ledger opens: a second daemon writes nothing
     y = Yerkd(priv, state, port=a.port, idle_minutes=a.idle_minutes,
               only_account=from_dir(a.config_dir) if a.config_dir else None, log_dir=state / "logs")
+    log.info("%s", docs.start(state, priv))     # Yerk's own docs for every room, as this checkout has them (docs.own)
     (state / "logs").mkdir(exist_ok=True)
     asyncio.run(y.run_discord())
     return 0

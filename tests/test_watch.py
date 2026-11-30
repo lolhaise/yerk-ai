@@ -873,8 +873,8 @@ def test_a_file_it_posts_unasked_or_in_the_rooms_own_channel_is_saved_too_and_on
         reply = Msg(watched, 2104, "It would not attach.", author=HELPER, name="helper-bot", attachments=[Attachment("plan.pdf", fail=True)])
         reply.created_at = datetime.now(timezone.utc)
         await dc.on_message(reply)
-        async with asyncio.timeout(20):                             # the held message's turn, the reply its answer: waited for
-            while not room.got:
+        async with asyncio.timeout(20):                             # the held message's turn with the reply as its answer, then
+            while not room.got or dc.settling:                      # the reply's own SETTLE run out, so it is filed too: waited for
                 await asyncio.sleep(0.01)
     asyncio.run(run())
     assert (tmp_path / "inbox" / "2101" / "week.csv").read_bytes() == b"a,b\n1,2\n"

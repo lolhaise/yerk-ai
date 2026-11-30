@@ -863,8 +863,9 @@ how = [
   "Compile: `latexmk -norc -pdf -interaction=nonstopmode -halt-on-error -file-line-error -no-shell-escape -outdir=<a fresh build folder> NAME.tex` from the document's folder, reruns, cross-references and the bibliography included, run by the daemon off its loop; only a clean run's PDF is copied out beside the .tex, over any older NAME.pdf, a link left at that name replaced and never written through.",
   "Program: the file's own `% !TEX program =` line (pdflatex, xelatex or lualatex), else lualatex when it or a class or package file beside it runs Lua, xelatex when one loads fontspec, unicode-math or polyglossia, else pdflatex, the online editors' default.",
   "Sandbox: bubblewrap, as the live page's tests run: no network, no home, state or private folder, the document's folder read-only, a fresh build folder under the state folder's render/ the one thing writable and removed after, shell escape off; with no bwrap that starts nothing runs, and the room is told.",
+  "TeX's own files in the box: TeX's tree, /etc/texmf and /var/lib/texmf, and libpaper's paper size and paper table (/etc/papersize, /etc/paperspecs), all read-only; xdvipdfmx, XeLaTeX's last step, looks the paper up in that table, so without it no document for XeLaTeX (one that loads fontspec, unicode-math or polyglossia) would get its PDF.",
   "Work folder only: a .tex elsewhere in a room's folders is refused in words, since its folder is what the sandbox shows and a room's layer can be the private folder itself.",
-  "Errors: a failed run comes back as TeX's first error with its file and line (`NAME.tex:12: Undefined control sequence. (l.12 ...)`), never a path.",
+  "Errors: a failed run comes back as TeX's first error with its file and line (`NAME.tex:12: Undefined control sequence. (l.12 ...)`), never a path; when TeX's log holds none, as when a step after TeX fails, it is the last line said before latexmk's closing summary (`xdvipdfmx:fatal: ...`), latexmk's own lines and its advice to rerun passed over; with nothing else said before that summary, the run's last line.",
   "One at a time: with LibreOffice's conversions, across rooms; a run past 120 seconds is killed with its sandbox, and the room is told LaTeX did not finish.",
   "Count: pypdf counts the PDF's pages, as for any render.",
 ]
@@ -999,7 +1000,7 @@ asked_as = ["send the file again", "resend the file", "post the file again", "th
 
 [abilities.github-state]
 state = "built"
-what = "The github_state tool on Yerk's own MCP server: a branch or a pull request of Yerk's own GitHub repository, which is private, as GitHub has it now, so an owner's room asked whether a worker's branch was pushed, or whether its pull request is open, green or merged, reads it there instead of saying it cannot know; a room's web tools get a 404 from a private repository and no room holds a GitHub login, so the daemon reads it on the needs pipeline's token, which never reaches a room."
+what = "The github_state tool on Yerk's own MCP server: a branch or a pull request of Yerk's own GitHub repository as GitHub has it now, so an owner's room asked whether a worker's branch was pushed, or whether its pull request is open, green or merged, reads it there instead of saying it cannot know; no room holds a GitHub login, so the daemon reads it on the needs pipeline's token, which never reaches a room."
 how = [
   "Ask: a branch's name, or a pull request's number (12, #12, PR 12 or its address); the repository is Yerk's own, [needs] repo in yerkd.toml, else the checkout's origin, and no other.",
   "Read: GitHub's REST API with the token in a header, at most four calls a look: the branch's pull requests in every state (the newest five), the branch's head commit, and an open one's commit statuses; a 404, 401 or 403 on the repository itself is a token that does not reach it, said in words.",
@@ -1012,7 +1013,7 @@ provider = "GitHub (its REST API, on the pipeline's token)"
 needs = "a GitHub token at secrets/github.token in the private folder that reads Yerk's repository: its contents, pull requests and commit statuses (the needs pipeline's own token does)"
 price = "free: GitHub's REST API costs nothing on a token's own repositories, within its hourly rate limit"
 key = "make a fine-grained token on GitHub (Settings, Developer settings) for Yerk's repository with read access to its contents, pull requests and commit statuses (the pipeline's merge wants write too), and put it on the first line of secrets/github.token in the private folder, 0600; the next call reads it, no restart"
-free_path = "none for a private repository: without the token the tool names the file that turns it on and asks GitHub nothing"
+free_path = "none through this tool: without the token it names the file that turns it on and asks GitHub nothing"
 asked_as = ["has the branch reached github", "was the branch pushed", "is the pr merged", "is the pr green", "pull request state", "branch on github"]
 
 # need-2026-11-21-135: asked whether a worker's tests held on the box, a room's github_state on the pull request said only
@@ -1032,7 +1033,7 @@ provider = "GitHub (its REST API, on the pipeline's token)"
 needs = "the github-state token, and [needs] ci_log in yerkd.toml naming the box CI's folder of records (without it, GitHub's words for each red check alone)"
 price = "free: GitHub's REST API on a token's own repositories and a file read on the box"
 key = "the token as github-state says (yerk explain github-state), then [needs] ci_log = the folder the box's CI writes its record of each commit in, in yerkd.toml; read at the daemon's start"
-free_path = "none for a private repository: without the token github_state asks GitHub nothing"
+free_path = "none through this tool: without the token github_state asks GitHub nothing"
 asked_as = ["why is the check red", "why did the check fail", "why did the ci fail", "why is the ci red", "which tests failed on the box", "tests hold on the box", "box ci failed"]
 
 [abilities.assistant-files]
@@ -1810,7 +1811,7 @@ layer = 5
 
 [abilities.room-settings]
 state = "built"
-what = "The owner changes a room's model, thinking level and account from the room in plain words (\"put this room on Opus at max thinking on account three\"): the settings tool takes a model from the install's list (an alias or its full id), a level (low, medium, high, xhigh, max, or default) and an account by its accounts.toml name or its digit (or default), answers with one line, and the next reply runs on them in the same conversation, never mid-turn. The account is tried first, the room's order behind it; when the session cannot move to it, a new one starts with a recap and the line says so. Owner rooms only; any other room is told only the owner's rooms can change this. The choice is the daemon's own file under the state folder, over rooms.toml, which is never written, and it survives a restart; `yerk config get room NAME` shows the model and level and where each comes from. On Discord the same is /model (an account, a model or both, suggested to the owner as they type) and /effort, beside /new (a fresh session, memory kept), /stop (the running turn ends now, for good) and /status (the card): the owner's only, seen by the owner alone."
+what = "The owner changes a room's model, thinking level and account from the room in plain words (\"put this room on Opus at max thinking on account two\"): the settings tool takes a model from the install's list (an alias or its full id), a level (low, medium, high, xhigh, max, or default) and an account by its accounts.toml name or its digit (or default), answers with one line, and the next reply runs on them in the same conversation, never mid-turn. The account is tried first, the room's order behind it; when the session cannot move to it, a new one starts with a recap and the line says so. Owner rooms only; any other room is told only the owner's rooms can change this. The choice is the daemon's own file under the state folder, over rooms.toml, which is never written, and it survives a restart; `yerk config get room NAME` shows the model and level and where each comes from. On Discord the same is /model (an account, a model or both, suggested to the owner as they type) and /effort, beside /new (a fresh session, memory kept), /stop (the running turn ends now, for good) and /status (the card): the owner's only, seen by the owner alone."
 tier = "free"
 needs = "nothing; the model list is models.toml in the package (alias = full id), replaced whole by [models] in yerkd.toml"
 free_path = "this is the free path"
@@ -1861,6 +1862,16 @@ tier = "free"
 needs = "an owner room with Read, Grep or Glob in its tools; nothing to set"
 free_path = "this is the free path"
 asked_as = ["read your own code", "read the harness code", "check the code yourself", "check a worker's claim", "yerk's code"]
+
+# A room whose privacy is not owner, asked how Yerk is built and what each of its tools is for, found no Yerk docs in its own
+# folders and kept out of the checkout, which its rules open to owner rooms only.
+[abilities.yerk-docs]
+state = "built"
+what = "Answers on Yerk itself (what it is, how a part works or was built, what each tool is for) from Yerk's own docs in every room, a person's room too: at its start, which a deploy's restart is, yerkd copies the public docs of the checkout that runs (README.md, SECURITY.md, CONTRIBUTING.md, STYLE.md, CHANGELOG.md, every page of docs/ and each folder's README; only a page git keeps, never one inside the private or the state folder) byte for byte into docs/yerk/ in the state folder's docs root, each beside a sidecar of class shared, so every room's own recall finds them below the owner's notes and read_memory reads them, cited as docs/yerk/<the path in the checkout>:line, the checkout's own line; what a room is handed per message never holds them, and the mechanics say where they are. An owner room's Read, Grep and Glob reach them, a sealed room's beside the Claude docs; a room whose privacy is not owner reads them by recall and read_memory, its Read and Grep keep to its own folders, and the code itself stays an owner room's."
+tier = "free"
+needs = "nothing to set; yerkd copies them at its start"
+free_path = "this is the free path"
+asked_as = ["yerk's docs", "yerk's own docs", "the yerk docs", "how yerk works", "how yerk was built", "how yerk is built", "yerk's design", "what each tool is for", "what each of your tools does"]
 
 [abilities.worker-code]
 state = "built"

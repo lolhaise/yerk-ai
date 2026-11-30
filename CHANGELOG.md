@@ -40,11 +40,75 @@ files into pieces changes.
   hold's timer armed 0.3 s late (the two-message test), SETTLE run from when a message was made and not from its last
   edit (the card turned plain), SETTLE armed 0.3 s late (the unasked file), and a group left empty still starting a
   turn. Putting the unasked file's old 0.05 s sleep back went red in 8 of 40 runs under the load.
-- Measured on this branch under that load: each of the five 200 times (four runs of 50 each), none red; the whole
-  file 8 times, none red (60 were planned; this build's time ran out first). No test was changed for a red it met
-  under the load, and no code changed.
+- One thing main's form of the unasked-file test proved had gone with its last sleep, and is proved again. That sleep
+  ran past the reply's own SETTLE, so the reply was also filed after it had been the answer, and the closing asserts
+  covered that second pass: a file that could not be fetched is not fetched again, one missing row and no notice. The
+  rewrite stopped when the turn was there. Its last wait now waits for the turn and for that SETTLE to run out, 20 s at
+  most. A break that fetches a failed file again when its message is filed was red on main's form and green on the
+  rewrite; it is red again.
+- Measured on the tests as merged, under that load: each of the five 200 times (eight runs of 25 each), none red; the
+  whole file 60 times, none red. The same counts on one core beside three busy loops: none red. Main beside it, the
+  same night: under that load its five 40 times each, the unasked-file test red 4 times and the two-message test twice,
+  and its whole file 8 times, none red; on one core, none red in either. No test was changed for a red it met under
+  the load, and no code changed.
 
 **Upgrading:** nothing to do.
+
+### need-2026-11-29-142 (a LaTeX compile that fails after TeX says the failing step's own line)
+
+- A compile through `render` that fails with no error in TeX's own log, as when a step after TeX stops, now says the
+  last line said before latexmk's closing summary, latexmk's own lines passed over: a XeLaTeX document whose last step
+  stops comes back as `xdvipdfmx:fatal: ...`. Before, the room was told latexmk's closing advice to correct the files
+  and run it again, which ends every failed run and names no cause. When latexmk said nothing else before its summary,
+  the reason is the run's last line, as before; an error in TeX's log still comes first, with its file and line.
+- A new test composes the sandbox LaTeX runs in and checks that it lets in TeX's own folders and libpaper's paper size
+  and paper table (`/etc/papersize`, `/etc/paperspecs`) read-only, with no TeX Live needed, so the `/etc/paperspecs`
+  fix below holds on every machine the tests run on. `yerk explain latex` and the guide say what the sandbox lets in
+  and what a failed compile says.
+
+**Upgrading:** nothing to install or change beyond the new code. budgets.toml's `[code] lines` rises from 38,758 to
+38,768 for the failed step's words and the sandbox's docstring, with the dated reason; an install that keeps its own
+budgets.toml raises it the same.
+
+### public-not-private-2026-11-29 (texts a room is told that had gone stale are true again, and a XeLaTeX document compiles in a room's sandbox)
+
+- A room asked about Yerk AI's own repository answered that it is private, because the `github_state` tool's own
+  description gave that as the reason the tool exists; `yerk explain github-state`, `yerk explain red-checks` and the
+  guide said the same. The repository has been public since 2026-11-26. Each text now says what the tool does (it reads
+  GitHub on the daemon's own token, so a room needs no GitHub login and no web fetch for it) and states nothing about
+  the repository, so a change of that kind can no longer make a tool's description false. The tool itself is unchanged.
+- The `settings` tool's example sentence named "account three"; it names "account two", which the example layer has.
+- The guide said the abilities manifest holds 139 abilities (76 built, 63 described) when it held 145 (81 and 64). The
+  sentence is corrected, and `tests/test_abilities.py` now counts the manifest and fails when the guide's sentence
+  differs, or when one of the four abilities it names as described is built.
+- **Fixed: no XeLaTeX document compiled in a room's sandbox on a machine whose libpaper keeps its paper sizes in
+  `/etc/paperspecs` (libpaper 2).** The last step of the compile, `xdvipdfmx`, stopped with "Unrecognized paper format:
+  a4", and the room was told the compile failed; pdfLaTeX and LuaLaTeX documents were not affected. The sandbox now has
+  `/etc/paperspecs` read-only beside `/etc/papersize`. A new test compiles a real one-page `fontspec` document through a
+  room's render call wherever TeX Live and bubblewrap are installed.
+
+**Upgrading:** nothing to do.
+
+### need-2026-11-29-141 (every room reads Yerk's own docs, a room for other people too, so a question on how Yerk works is answered from its pages)
+
+- A room asked about Yerk itself (what it is, how a part works or was built, what each tool is for) answers from Yerk's
+  own docs in a room of any privacy. At its start, which a deploy's restart is, yerkd copies the public docs of the
+  checkout that runs (README.md, SECURITY.md, CONTRIBUTING.md, STYLE.md, CHANGELOG.md, every page of `docs/` and each
+  folder's README) byte for byte into `docs/yerk/` in the state folder's docs root, each marked shared, so every room's
+  own recall finds them, below your own notes, and `read_memory` reads them, cited as `docs/yerk/<path>:line` on the
+  checkout's own line. A page the checkout no longer has leaves the copy. Only a page git keeps is copied, and never one
+  inside the private or the state folder when the checkout holds either (a clone run on its example layer), so a scratch
+  file or a private note never reaches a room through the copy; nothing else of the checkout is copied.
+- What a room is handed with each message still never holds the docs, and a room for other people still keeps its Read
+  and Grep to its own folders and never reaches the code. An owner room's Read, Grep and Glob reach the copy, and a
+  sealed room's reach it beside the Claude docs.
+- The mechanics' docs line names `docs/yerk/` beside the Claude docs and the doctor's files, and `yerk explain
+  yerk-docs` says the rest.
+
+**Upgrading:** restart the daemon to make the first copy, about a megabyte of pages, which an install with a meaning
+search key embeds once. budgets.toml's `[session_start.appended] mechanics` rises from 8,900 to 9,000 and
+`[session_start] total` from 139,313 to 139,413 for the docs line's `docs/yerk/`, with the dated reason, and `[code]
+lines` to 38,758; an install that keeps its own budgets.toml raises them the same.
 
 ### false-reds-2026-11-29 (tests that could go red with nothing wrong in the code now stand on what the code does, never on a sleep, a poll's length or where the temp folder is)
 
