@@ -672,6 +672,59 @@ def test_the_wire_names_each_part_the_session_was_given_at_another_size_and_the_
     assert "Start text built" not in mapped(private, state)             # no bound session: no kept start to read
 
 
+def filed(name, body):
+    """A file's part as a start holds it: its text under the path it came from (context.cited)."""
+    return context.cited(Path(f"/layer/{name}"), body)
+
+
+def split(now, *texts):
+    """context.sent_parts for a start kept before its sizes were, holding `texts` in order."""
+    return context.sent_parts({"text": context.SEP.join(texts) + "\n", "sizes": None}, now)
+
+
+def test_a_start_kept_in_another_minute_or_before_the_dated_block_is_split_where_its_pack_opens():
+    """The live proof of map-reads-what-a-room-sends (2026-11-30): a start kept before its sizes were was split at the first
+    line each part has now. The recall pack's first line now is its dated block's, which holds the minute it was built and is
+    newer than those starts, so no kept pack was ever found and the part before it was given the pack's characters: a room's
+    rules read at five times their size, its pack as not known. The pack is found by the tag its dated block or its filed
+    items open with or by a file it cites now, whichever comes first and whatever the pack holds now; and a file in a kept
+    pack is the pack's."""
+    P, S, c = context.Part, context.SEP, context.chars
+    pack, loops = "[recall pack] Room example-room, the last 14 days, newest first.\n- a filed line", filed("open-loops.md", "- an open line")
+    now = [P("mechanics", "# Example mechanics\nhow it runs", 0, 0), P("persona", filed("persona.md", "who\n\nhow it sounds"), 0, 0),
+           P("pinned_memory", "", 0, 0), P("rules", filed("rules.md", "- a rule"), 0, 0),
+           P("recall_pack", S.join(["[due] Dated items on file as of 2026-11-30 14:35, overdue first.\n- a dated line", pack, loops]), 0, 0)]
+    then = ["# Example mechanics\nhow it ran", filed("persona.md", "who"), filed("rules.md", "- a rule\n- one since retired")]
+    known = {"mechanics": c(then[0]), "persona": c(then[1]), "pinned_memory": None, "rules": c(then[2])}
+    older = S.join([pack + "\n- an older line", loops])                                         # from before the dated block
+    dated = S.join(["[due] Dated items on file as of 2026-11-26 09:12, overdue first.\n- due then", older])      # another minute's
+    cited = S.join([pack, filed("loops-then.md", "- a file the pack cites no more")])           # still the pack's: it is the last part
+    for held in (older, dated, cited, loops):                                                   # the last: a pack that held its one file
+        assert split(now, *then, held) == {**known, "recall_pack": c(held)}
+    quiet = [*now[:4], P("recall_pack", S.join(["[due] As of 2026-11-30 14:35: nothing overdue or due.", loops]), 0, 0)]     # no filed items now
+    assert split(quiet, *then, older) == {**known, "recall_pack": c(older)}
+
+
+def test_a_kept_part_that_may_hold_another_parts_characters_is_not_known():
+    """The same proof's other half: a size is given only for a part whose stretch is its own. A part with text now that the
+    kept text does not hold by its first line (a file since moved, a pack under words with no tag) is not known, and neither
+    is the part found before it, which runs over it; a part with no text now that the start did hold (a pinned file since
+    emptied) is seen by its head, a file's that is none of the part's before it; a block of the part's own that opens like a
+    file's head is its own; and a file's part is never found by a block inside it."""
+    P, c = context.Part, context.chars
+    pack = "[recall pack] Room example-room.\n- a filed line"
+    words = "who\n\n[voice] how it sounds\n\n[from the owner] a line of theirs"
+    now = [P("mechanics", "# Example mechanics", 0, 0), P("persona", filed("persona.md", words), 0, 0),
+           P("pinned_memory", "", 0, 0), P("rules", filed("rules.md", "- a rule"), 0, 0), P("recall_pack", pack, 0, 0)]
+    m, p, r = now[0].text, now[1].text, now[3].text
+    known = {"mechanics": c(m), "persona": c(p), "pinned_memory": None, "rules": c(r), "recall_pack": c(pack)}
+    assert split(now, m, p, r, pack) == known                                                    # the same text: every part its own
+    assert split(now, m, p, filed("old-rules.md", "- a rule"), pack) == {**known, "persona": None, "rules": None}     # a file since moved
+    assert split(now, m, p, r, "Filed items, newest first:\n- a filed line") == {**known, "rules": None, "recall_pack": None}
+    assert split(now, m, p, filed("pinned.md", "- pinned then"), r, pack) == {**known, "persona": None}                # held then, empty now
+    assert split(now, m, filed("old-persona.md", words), r, pack) == {**known, "mechanics": None, "persona": None}
+
+
 def test_the_wire_view_splits_the_prompt_where_that_starts_file_began_and_leaves_the_first_message_out_of_the_total(tmp_path):
     """The audit (2026-10-24): `yerk map --wire` took today's file from a prompt recorded at the room's last start, so
     Claude Code's own prompt read -6,401 in a room whose layer had changed since, and its total added the first message's
