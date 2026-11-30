@@ -282,7 +282,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
     @mcp.tool()
     async def settings(model: str = "", effort: str = "", account: str = "", *, ctx: Context) -> str:
         """The owner asks to change this room's model or thinking level, or the account it runs on ("put this room on
-        Opus at max thinking on account three"): `model` an alias or full id from the install's list, `effort` low,
+        Opus at max thinking on account two"): `model` an alias or full id from the install's list, `effort` low,
         medium, high, xhigh or max, `account` an account's name (tried first, the others behind it); "default" for any
         goes back to the room's own. It applies from the next reply on, in the same conversation unless the line says
         a new session starts; with none it says what the room runs now. Say its `line`."""
@@ -411,8 +411,8 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
 
     @mcp.tool()
     async def github_state(branch_or_pr: str, *, ctx: Context) -> str:
-        """A branch or a pull request of Yerk's own repository as GitHub has it now, since that repository is private and no
-        room holds a GitHub login (a web fetch there gets a 404): `branch_or_pr` is a branch's name (a worker's) or a pull
+        """A branch or a pull request of Yerk's own repository as GitHub has it now, read on the daemon's own token, so a
+        room needs no GitHub login and no web fetch for it: `branch_or_pr` is a branch's name (a worker's) or a pull
         request's number. Returns the branch's head on GitHub (`github`), the same branch in Yerk's checkout against it
         (`here`: whether GitHub has its commit, how many commits each side lacks) and its pull requests: open, draft, merged
         or closed, and an open one's checks. Use it when asked whether a branch was pushed or its pull request is open,
