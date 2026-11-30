@@ -25,7 +25,7 @@ from typing import Any
 
 from .config import REPO, flag
 from .context import MECHANICS, layer_dir
-from . import lessons
+from . import lessons, words
 from .memory import EXAMPLE, FRONT, RULES, Settings, cite
 from .mentions import OLD
 
@@ -549,8 +549,9 @@ def store(m: Settings, limits: dict[str, Any], docs: Path | None = None, read: A
     listed as the owner's words kept whole, past the length. A lesson KEPT holds kept as it stands, on the owner's word, is named apart
     and the misses of the checks its row names are none while its words are the ones the owner kept (lessons.said_hash); changed since,
     they count again, and a check its row does not name counts, since the owner never kept that one. "to keep": each lesson
-    found with the checks a keep would hold, its words' misses; a front matter a room cannot read is none: no keep holds it."""
-    found, counted, seen = list[tuple[str, list[str]]](), list[str](), dict[Path, str]()   # seen: each day log read once
+    found with the checks a keep would hold, its words' misses; a front matter a room cannot read is none: no keep holds it. "by keep":
+    each lesson found whose every miss is its words', so a keep settles it whole and no build can, since no build writes the owner's word."""
+    found, counted, seen, alone = list[tuple[str, list[str]]](), list[str](), dict[Path, str](), list[str]()   # seen: each day log read once
     listed, named, unlifted, open_ = lessons.no_reason(m.root), list[str](), list[str](), lessons.no_exception(m.root)
     held, keeps, to_keep = lessons.kept(m.root), dict[str, list[str]](kept=[], changed=[]), list[tuple[str, list[str]]]()
     kept = {k: lessons.listed_for(m.root, k) for k in ("whole", "own", "uncited", "long")}    # the owner's words carried as they wrote them
@@ -582,18 +583,20 @@ def store(m: Settings, limits: dict[str, Any], docs: Path | None = None, read: A
             found.append((at, bad))
             if c and (mine := [k for k in bad if any(FRONT_MISS not in x for x in missed[k])]):   # a keep's: the words' misses
                 to_keep.append((at, mine))
+                alone += [at] * (mine == bad and not any(FRONT_MISS in x for k in bad for x in missed[k]))   # a keep settles all
     p, (most, size) = m.root / RULES, index_limits(docs)
     rows, have = (p.read_text(encoding="utf-8", errors="replace").splitlines(), p.stat().st_size) if p.is_file() else ([], 0)
     over = [f"{len(rows)} lines, past {most}"] * (len(rows) > most) + [f"{have:,} bytes, past {size:,}"] * (have > size)
     return {"lessons": found, "index": over, "size": [len(rows), have, most, size], "moved": pinned(docs, read), "style limits": counted,
             "read": list(read or EVERY), "listed": named, **({"unlifted": unlifted} if unlifted else {}), **{k: v for k, v in apart.items() if v},
-            **{k: v for k, v in keeps.items() if v}, **({"to keep": to_keep} if to_keep else {})}
+            **{k: v for k, v in keeps.items() if v}, **({"to keep": to_keep} if to_keep else {}), **({"by keep": alone} if alone else {})}
 
 
 def store_findings(r: dict[str, Any], limits: dict[str, Any], docs: Path | None = None, whole: bool = False) -> list[str]:
     """The doctor's daily lines for the store: a pin its page moved off, the index past code-memory's limits, and the lessons that
     miss the shape past lesson_findings (zero), a line per page whose checks they miss, the first named with its checks and the
-    sentence of that page its first check enforces. A style limit is counted in the report, never a line here. `whole`, an
+    sentence of that page its first check enforces; a page's line whose every lesson a keep settles ("by keep") ends with
+    words.LESSON_YOURS, and the doctor files no need for it. A style limit is counted in the report, never a line here. `whole`, an
     uncapped install: the index's size is a measurement, never a finding, said last as a line of its own (SIZED) from
     lessons.NEAR of a limit, since nothing of the owner's is trimmed to fit."""
     out = [f"docs moved: {slug} no longer says the sentence the {k} check enforces: \"{said}\"" for k, slug, said in r["moved"]]
@@ -606,8 +609,9 @@ def store_findings(r: dict[str, Any], limits: dict[str, Any], docs: Path | None 
                 on.setdefault(slug, []).append((at, [k for k in bad if PINS[pins_of(k)[0]][0] == slug]))
         for slug, rows in on.items():
             at, bad = rows[0]
+            yours = all(a in (r.get("by keep") or ()) for a, _ in rows)     # the owner's word settles each: no need, the line says so
             out.append(f"rule shape: {len(rows)} lesson{'s' * (len(rows) != 1)} out of {slug}'s shape, first {at}: "
-                       f"{', '.join(bad)}; {said(bad[0], docs)}")
+                       f"{', '.join(bad)}; {said(bad[0], docs)}" + f"; {words.LESSON_YOURS}" * yours)
     lines, have, most, size = r.get("size") or [0, 0, 1, 1]
     if whole and (lines >= lessons.NEAR * most or have >= lessons.NEAR * size):
         out.append(f"{SIZED} {RULES} is {lines} lines of {most} and {have:,} bytes of {size:,}, code-memory's limits for a capped "

@@ -7,6 +7,35 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-11-30
+
+### need-2026-11-30-143 (a lesson out of the shape that only the owner's keep settles files no need, and its line says whose word settles it)
+
+- The doctor's daily lesson run filed the lesson need for every lesson it found out of the Claude docs' lesson shape,
+  including one whose words were written by hand past the gate. Only the owner's word settles such a lesson: the keep
+  `yerk curate --rules` proposes for it, or a filing again with `remember` and its job, or a retire. A builder can do
+  none of these, and once the need before it was live, each morning's run started another builder that could not
+  settle it. Now a line of the run whose every lesson misses the shape only in its words ends with "your word settles
+  it, never a build: `yerk curate --rules` proposes a keep for each lesson". It files no need, and the machine room
+  hears it with no need's number.
+- A finding a build can fix still files its need, as before: a pinned sentence its page no longer holds, a model a room
+  runs with no prompting page, the index past code-memory's limits on a capped install, a lesson whose front matter a
+  room cannot read (no class first, or past 400 characters), and a rule line of a store not converted yet. A lesson
+  that misses both in its words and in its front matter is such a finding. When both kinds are found, the machine
+  room's line opens with the finding the need was filed for, never with one that no build settles.
+- A hand edit that deletes a caution whose reason no longer holds, as the Claude Fable 5.2 page asks, can take a never's
+  only exception with it (an until in the caution), leaving the never with its scope and reason and no exception. Such
+  a lesson is one of these: its keep names the absolute rule and both sentences of the 5.2 page, as before, and no need
+  is filed for it.
+- Tests only: the two tests that a hanging LibreOffice render or video download is killed with its process group now
+  count the fake's child as gone once it is a zombie. In a sandbox whose first process reaps no orphans, as a worker's
+  is, the killed child stays in the process table and `os.kill(pid, 0)` still finds it, so both were red there with
+  nothing wrong in the code. A kill that misses the group still turns the render test red.
+
+**Upgrading:** nothing to install or change beyond the new code. budgets.toml's `[code] lines` rises from 38,768 to
+38,780 for the lessons a keep settles and the line that says so, with the dated reason; an install that keeps its own
+budgets.toml raises it the same.
+
 ## 2026-11-29
 
 ### watch-sleeps-2026-11-29 (the last five watch tests that slept a fixed time and then looked now read each timer's own due time and wait for what has happened)

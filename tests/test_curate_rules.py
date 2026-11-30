@@ -561,6 +561,32 @@ def test_a_lesson_edited_by_hand_out_of_the_shape_is_proposed_kept_and_its_apply
     assert held.read_text() == "" and (priv / "rulebook.md").read_bytes() == book and doctor.store_read(priv, state, s)[0]["lessons"] == [(at, bad)]
 
 
+def test_a_never_a_hand_edit_left_with_no_exception_gets_its_keep_and_the_daily_run_files_no_need_for_it(converted):
+    """Need 143's wall, curate's side: on a store a Claude Fable 5.2 room loads, a lesson whose never kept its scope and lost
+    its exception to a hand edit gets a keep naming the absolute rule and both sentences of the 5.2 page, and the daily run
+    says the owner's word settles it and files no need, since no build writes that word."""
+    from yerk_ai import docs, doctor, needs, shape
+    priv, state, s = converted
+    rooms = (priv / "rooms.toml").read_text()
+    (priv / "rooms.toml").write_text(rooms.replace('rulebook = "rulebook.md"\n', 'rulebook = "rulebook.md"\nmodel = "claude-fable-5-2"\n', 1))
+    hand(s, "quote-a-day", "Quote a day only from its line in the day log, never from memory, since a remembered day reads as fact.")
+    r = doctor.store_read(priv, state, s)[0]
+    at = next(a for a, _ in r["lessons"] if "/quote-a-day.md:" in a)          # beside the fixture's own never, which 5.2 reads
+    assert dict(r["lessons"])[at] == ["absolute"] and sorted(r["by keep"]) == sorted(a for a, _ in r["lessons"])
+    keeps = [q for q in curate.rules(priv, state, s, False, NOW, post=lambda p: {"ok": True})["proposals"] if q["kind"] == "keep"]
+    [q] = [q for q in keeps if q["label"] == "quote a day"]
+    sentence = shape.said("absolute", docs.root(state))
+    assert q["checks"] == ["absolute"] and q["why"] == words.RULES_KEEP_WHY.format(checks=words.LESSON_NAMES["absolute"], sentence=sentence)
+    assert shape.PINS["built-up"][1] in sentence and shape.PINS["exception"][1] in sentence
+    posts: list[dict] = []
+    out = doctor.lessons(priv, state, s, NOW, post=posts.append)
+    assert len(out) == 1 and "out of prompting-fable-5-2's shape" in out[0] and out[0].endswith(f"; {words.LESSON_YOURS}")
+    assert needs.load(state) == [] and [p["machine"] for p in posts] == [
+        {"room": "example-ops", "text": words.LESSONS_YOURS_LINE.format(first=out[0], n=1, s=""), "key": f"doctor-lessons-{DAY}"}]
+    curate.apply(priv, state, DAY, ",".join(str(k["n"]) for k in keeps), now=NOW)          # the owner's word: kept, nothing to say
+    assert doctor.lessons(priv, state, s, NOW + 86400, post=posts.append) == [] and len(posts) == 1 and needs.load(state) == []
+
+
 def test_a_keep_proposed_before_a_hand_edits_the_lesson_again_is_refused_and_writes_nothing(converted):
     priv, state, s = converted
     hand(s, "quote-a-day", "Quote a day only from its line.")

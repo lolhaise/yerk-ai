@@ -213,10 +213,11 @@ def test_the_daily_run_counts_no_missing_reason_of_a_lesson_listed_with_none_on_
     assert len(out) == 1 and out[0].startswith("rule shape: 1 lesson out of") and "no reason" in out[0] and at in out[0]
 
 
-def test_a_lesson_edited_by_hand_files_the_need_until_kept_as_it_stands_and_again_once_its_words_change(tmp_path, monkeypatch):
+def test_a_lesson_edited_by_hand_is_found_until_kept_as_it_stands_and_again_once_its_words_change(tmp_path, monkeypatch):
     """Need 137's wall: words written by hand into a lesson after its filing, out of the shape, filed the lesson need every day
     with nothing to settle it. A row of KEPT holding their hash (the owner's apply of a keep) names it apart and files nothing;
-    words changed since count again; the file's own layout still counts; a filing through the gate or a retire takes it off."""
+    words changed since count again; the file's own layout still counts; a filing through the gate or a retire takes it off.
+    Need 143: the finding files no need, since only the owner's keep settles it, and its line says so."""
     from yerk_ai import doctor, lessons, needs
     monkeypatch.setattr(doctor, "rooms", lambda private: {"example-room": {}, "example-machine": {"role": "machine"}})
     private, state = tmp_path / "private", tmp_path / "state"
@@ -232,16 +233,17 @@ def test_a_lesson_edited_by_hand_files_the_need_until_kept_as_it_stands_and_agai
     out = doctor.lessons(private, state, m, 1000.0, post=posts.append)
     at = f"memory/rules/dates.md:{gated.front().count(chr(10)) + 1}"
     assert len(out) == 1 and out[0].startswith(f"rule shape: 1 lesson out of prompting-fable-5's shape, first {at}: no reason")
-    assert [n["ability"] for n in needs.load(state)] == [doctor.LESSON_NEED]
+    assert out[0].endswith(f"; {words.LESSON_YOURS}") and needs.load(state) == []          # the owner's word settles it, no build
+    assert [p["machine"]["text"] for p in posts] == [words.LESSONS_YOURS_LINE.format(first=out[0], n=1, s="")]
     (m.root / lessons.KEPT).write_text(f"dates\t2026-11-23\t{lessons.said_hash('Never guess a date.')}\tno reason\n")   # the keep applied
-    assert doctor.lessons(private, state, m, 1000.0 + 86400, post=posts.append) == [] and len(needs.load(state)[0]["asks"]) == 1
+    assert doctor.lessons(private, state, m, 1000.0 + 86400, post=posts.append) == [] and needs.load(state) == []
     assert (f"Listed as kept as it stands, on the owner's word, the misses kept no finding (rules-kept.tsv): 1 lesson, {at}."
             in (state / "docs" / "shape" / "lessons.md").read_text().splitlines())
     f.write_text(gated.front().replace("class: shared\n", "") + "Never guess a date.\n")              # the owner's words, its class gone
     assert shape.store(m, LIMITS, state / "docs")["lessons"] == [(at, ["summary"])]                   # a layout miss still counts
     f.write_text(gated.front() + "Never guess a date, ever.\n")                                       # by hand again
     out = doctor.lessons(private, state, m, 1000.0 + 2 * 86400, post=posts.append)
-    assert len(out) == 1 and at in out[0] and "no reason" in out[0] and len(needs.load(state)[0]["asks"]) == 2
+    assert len(out) == 1 and at in out[0] and "no reason" in out[0] and out[0].endswith(words.LESSON_YOURS) and needs.load(state) == []
     assert (f"Listed as kept on the owner's word and changed since, its misses found again (rules-kept.tsv): 1 lesson, {at}."
             in (state / "docs" / "shape" / "lessons.md").read_text().splitlines())
     lessons.put(m.root, gated)                                                       # filed again through the gate's writer
@@ -249,6 +251,55 @@ def test_a_lesson_edited_by_hand_files_the_need_until_kept_as_it_stands_and_agai
     (m.root / lessons.KEPT).write_text(f"dates\t2026-11-23\t{lessons.said_hash(gated.summary + ' ' + gated.body)}\t\n")
     lessons.drop(m.root, "dates", "2026-11-23")
     assert lessons.kept(m.root) == {} and (m.root / lessons.KEPT).read_text() == ""
+
+
+def test_a_never_a_hand_edit_left_with_no_exception_files_no_need_and_a_finding_a_build_fixes_beside_it_still_does(tmp_path, monkeypatch):
+    """Need 143's wall: a hand edit deleted a caution whose reason no longer held, as the Claude Fable 5.2 page asks, and with it
+    the until that was the lesson's exception, so its never stood with its scope and no exception. `yerk curate --rules` proposed
+    its keep, and the daily run filed the lesson need too, whose builder cannot write the owner's word; once the need before it was
+    live, each morning's run started a new one. Now its line says the owner's word settles it and it files no need, while a lesson
+    no keep can hold (a front matter a room cannot read) still files the need, and the machine room's line names that finding."""
+    from yerk_ai import doctor, lessons, needs
+    monkeypatch.setattr(doctor, "rooms", lambda private: {"example-room": {"model": "claude-fable-5-2"}, "example-machine": {"role": "machine"}})
+    private, state = tmp_path / "private", tmp_path / "state"
+    __import__("shutil").copytree(EXAMPLE_PRIVATE, private)
+    m = memory.settings(private, state)
+    docs_with(state, **every_pin())
+    (m.root / lessons.DIR).mkdir(parents=True)
+    garden = lessons.Lesson("water-the-garden", "water the garden", "Water the example garden from the rain barrel on a dry day, never from the tap.",
+                            "Until the barrel is fitted, skip the watering, since tap water costs more.")
+    lessons.put(m.root, garden)
+    posts: list[dict] = []
+    assert doctor.lessons(private, state, m, 1000.0, post=posts.append) == [] and needs.load(state) == []    # its until lifts it
+    words_now = "The barrel is fitted, so the garden is watered from it, since tap water costs more."
+    (m.root / lessons.DIR / "water-the-garden.md").write_text(f"{garden.front()}{garden.summary}\n{words_now}\n")   # by hand
+    at = f"memory/rules/water-the-garden.md:{garden.front().count(chr(10)) + 1}"
+    r = doctor.store_read(private, state, m)[0]
+    assert r["lessons"] == [(at, ["absolute"])] and r["to keep"] == [(at, ["absolute"])] and r["by keep"] == [at]
+    out = doctor.lessons(private, state, m, 1000.0, post=posts.append)
+    assert out == [f"rule shape: 1 lesson out of prompting-fable-5-2's shape, first {at}: absolute; "
+                   f"{shape.said('absolute', state / 'docs')}; {words.LESSON_YOURS}"]
+    assert needs.load(state) == [] and [p["machine"]["text"] for p in posts] == [words.LESSONS_YOURS_LINE.format(first=out[0], n=1, s="")]
+    assert f"- {out[0]}" in (state / "docs" / "shape" / "lessons.md").read_text().splitlines()
+    pages = lessons.Lesson("open-web-pages", "open web pages", "Open web pages with the example browser.", GOOD.split(". ", 1)[1])
+    lessons.put(m.root, pages)
+    (m.root / lessons.DIR / "open-web-pages.md").write_text(pages.text().replace("class: shared\n", ""))   # no class: a room cannot read it
+    layout = next(a for a, *_ in shape.rows_of(m) if "/open-web-pages.md" in a)
+    out = doctor.lessons(private, state, m, 1000.0 + 86400, post=posts.append)
+    assert len(out) == 2 and out[0].endswith(words.LESSON_YOURS) and not out[1].endswith(words.LESSON_YOURS)
+    assert out[1].startswith(f"rule shape: 1 lesson out of prompting-fable-5's shape, first {layout}: summary;")
+    [need] = needs.load(state)
+    assert need["ability"] == doctor.LESSON_NEED and [a["tried"] for a in need["asks"]] == [out[1]]
+    assert posts[-1]["machine"]["text"] == words.LESSONS_LINE.format(first=out[1], n=2, s="s", need=f"{need['day']} {need['n']}")
+    (m.root / lessons.KEPT).write_text(f"water-the-garden\t2026-01-02\t{lessons.said_hash(f'{garden.summary} {words_now}')}\tabsolute\n")
+    assert doctor.lessons(private, state, m, 1000.0 + 2 * 86400, dry=True) == [out[1]]          # kept: the layout alone is left
+    lessons.put(m.root, pages)                                                                   # its front matter written again
+    assert doctor.lessons(private, state, m, 1000.0 + 2 * 86400, dry=True) == [] and len(needs.load(state)[0]["asks"]) == 1
+    wide = lessons.Lesson("greet-a-guest", "greet a guest", "Greet a guest " + "by the example name " * 7 + "at the door.", "Since a name is a welcome.")
+    lessons.put(m.root, wide)
+    (m.root / lessons.DIR / "greet-a-guest.md").write_text(wide.text().replace("class: shared\n", ""))   # a long summary, no class
+    r, there = doctor.store_read(private, state, m)[0], next(a for a, *_ in shape.rows_of(m) if "/greet-a-guest.md" in a)
+    assert (there, ["summary"]) in r["to keep"] and there not in r.get("by keep", [])      # a keep holds its words, never its layout
 
 
 def test_an_uncapped_installs_daily_run_says_the_index_size_as_a_line_of_its_own_and_files_no_need_for_it(tmp_path, monkeypatch):

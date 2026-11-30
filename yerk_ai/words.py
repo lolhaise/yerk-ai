@@ -249,6 +249,10 @@ RULE_FIX = {"no why": "say what to do instead, or give it its reason with becaus
             "alarm": "say in words why it matters, since an alarm mark reads as urgency with no reason"}
 RULE_OFFENCE = "{name}: {said}; {fix}"
 LESSONS_LINE = "{first} ({n} finding{s}); need {need} builds the fix, `yerk curate --rules` proposes it"   # the doctor's daily lesson run
+# a lesson finding a keep settles whole (shape.store's "by keep"): its words are the owner's and no build writes their word, so the
+# line says whose it is and the daily run files no need, which would start a builder that cannot settle it
+LESSON_YOURS = "your word settles it, never a build: `yerk curate --rules` proposes a keep for each lesson"
+LESSONS_YOURS_LINE = "{first} ({n} finding{s})"
 RULE_SAME = ("not filed yet: each line in `older` is live and speaks about the same thing, and one left saying the old way keeps "
              "it alive in every room that loads it; call again with `older` settling each, `cite | superseded: why` or "
              "`cite | kept: why`, one clause")
