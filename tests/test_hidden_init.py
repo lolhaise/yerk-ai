@@ -163,6 +163,25 @@ def test_a_hidden_workers_command_is_the_inits_child_and_an_open_workers_unit_is
             assert lines[-1] == [*want[:cut], *(workers.init(argv) if behind else argv)], (setting, spec)
 
 
+def test_a_deploy_check_runs_behind_the_same_init_and_its_127_is_a_failed_check_never_no_wall(tmp_path, monkeypatch):
+    _, tree, private, state = made_up(tmp_path, monkeypatch)
+    ran = []
+    _, said = through([str(tmp_path / "not-there")])                    # the init's own line for a command it cannot start
+
+    def answer(code, err=""):
+        return lambda cmd, **_k: ran.append(cmd) or subprocess.CompletedProcess(cmd, code, "", err)
+    argv = [str(tmp_path / "not-there")]
+    r = workers.checked(argv, cwd=tree, tree=tree, private=private, state=state, timeout=60, run=answer(127, said))
+    assert ran[-1][ran[-1].index("--") + 1:] == workers.init(argv) and (r.args, r.returncode, r.stderr, r.limit) == (argv, 127, said, 0)
+    for code in (200, 226, 255):                                        # systemd's own codes: still no wall
+        with pytest.raises(workers.NoWall):
+            workers.checked(argv, cwd=tree, tree=tree, private=private, state=state, run=answer(code))
+    clock = iter([0.0, 60.0, 0.0, 59.0])                                 # a failure at the limit is the limit's, as before
+    late = workers.checked(argv, cwd=tree, tree=tree, private=private, state=state, timeout=60, run=answer(143), clock=lambda: next(clock))
+    soon = workers.checked(argv, cwd=tree, tree=tree, private=private, state=state, timeout=60, run=answer(1), clock=lambda: next(clock))
+    assert (late.returncode, late.limit, soon.returncode, soon.limit) == (143, 60, 1, 0)
+
+
 @pytest.mark.skipif(bool(why := no_real_unit()), reason=why or "-")
 def test_the_real_hidden_unit_reaps_an_orphan_and_its_stop_step_records_the_commands_own_code(tmp_path, monkeypatch):
     """The one real unit, built by Systemd.start's own code for a hidden spec on temp folders: its command orphans a grandchild,

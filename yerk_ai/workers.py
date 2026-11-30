@@ -689,7 +689,8 @@ def checked(argv: Sequence[str], cwd: Path, tree: Path, private: Path, state: Pa
     workers' memory ceiling (a check that ceiling ends is a failure, as before: systemd's result for it goes with the
     unit, --collect); a pytest run writes no cache and keeps its temp folders in the unit's /tmp. NoWall with systemd's words
     when no wall was built (no user bus, a property refused, no systemd-run, the unit's own start step failed: its codes are
-    200 and up), never a run outside it; a unit a fault or Ctrl-C left is stopped."""
+    200 and up), never a run outside it; a unit a fault or Ctrl-C left is stopped. The command is the child of INIT, process 1
+    of the unit's process list (PrivatePIDs, WALLS): its code comes back, and one it cannot start is 127, a failed check."""
     argv, cap = list(argv), max(1, int(timeout or CHECK_SECONDS))
     argv[3:3] = PYTEST_WALLED if argv[1:3] == ["-m", "pytest"] else ()
     unit = f"{CHECK_UNIT}{os.getpid()}-{next(_checks)}"
@@ -697,7 +698,7 @@ def checked(argv: Sequence[str], cwd: Path, tree: Path, private: Path, state: Pa
            "Yerk AI deploy check", f"--working-directory={os.path.abspath(cwd)}", "-p", f"RuntimeMaxSec={cap}", "-p",
            "TimeoutStopSec=10", "-p", f"MemoryMax={MEMORY_MAX}", "-p", "MemorySwapMax=0",
            *(x for p in check_props(tree, private, state, cwd, os.environ.get("YERK_DENYLIST_FILE", ""), reads) for x in ("-p", p)),
-           *(f"--setenv={k}={v}" for k, v in check_env(tree, private, state).items()), "--", *argv]
+           *(f"--setenv={k}={v}" for k, v in check_env(tree, private, state).items()), "--", *init(argv)]
     try:
         began = clock()
         p = run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=cap + 60)
