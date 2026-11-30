@@ -548,6 +548,8 @@ def test_an_excuse_for_another_shape_does_not(tmp_path):
     found = _excused(tmp_path, f"# flips-ok(now-words): {REASON}")
     assert [f.split(": ", 1)[1] for f in found] == ["an excuse that excuses nothing: now-words does not fire in the text under it",
                                                     'coming "Until the fix lands"']
+    found = _excused(tmp_path, f"# flips-ok(coming): {REASON}", text="Until the fix lands, it runs on account two.")
+    assert [f.split(": ", 1)[1] for f in found] == ['named-account "account two"']
 
 
 def test_an_excuse_above_a_text_that_fires_nothing_fails(tmp_path):
