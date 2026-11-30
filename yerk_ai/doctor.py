@@ -624,7 +624,8 @@ def lessons(private: Path, state: Path, m: memory.Settings, now: float, dry: boo
     a day. A green day writes the report and says nothing. The pages read follow the rooms (2026-11-09, Claude Fable 5.2): the
     ones every room reads and the prompting page of each model a room runs (shape.pages), and a model whose page `yerk docs
     refresh` does not fetch is a line and a need naming the page to add. A moved sentence, a model with no page and the store's
-    findings each file their own need; an uncapped install's index size is said as a line of its own and files none."""
+    findings each file their own need; an uncapped install's index size is said as a line of its own and files none, and so is a
+    lesson line a keep settles (words.LESSON_YOURS), since its words are the owner's and a builder cannot supply their word."""
     from . import needs
     limits, root = dict(budgets().get("shape") or {}), docs.root(state)
     r, conf, by = store_read(private, state, m)
@@ -640,13 +641,16 @@ def lessons(private: Path, state: Path, m: memory.Settings, now: float, dry: boo
     machine = next((n for n, c in rooms(private).items() if c.get("role") == "machine"), "")
     kinds = {PIN_NEED: [x for x in out if x.startswith("docs moved")], MODEL_NEED: [x for x in out if x.startswith("docs: no prompting")]}
     sized = [x for x in out if x.startswith(rule_shape.SIZED)]          # a measurement: said, never a need
-    kinds[LESSON_NEED] = [x for x in out if x not in kinds[PIN_NEED] + kinds[MODEL_NEED] + sized]
+    yours = [x for x in out if x.endswith(words.LESSON_YOURS)]          # a keep settles it: the owner's word, which no build supplies
+    kinds[LESSON_NEED] = [x for x in out if x not in kinds[PIN_NEED] + kinds[MODEL_NEED] + sized + yours]
     filed = [needs.file(m, state, machine or "doctor", f"doctor-lessons-{day}", now=now, tried=said[0], needed=need,
                         asked="the owner's order of 2026-11-09: every rule written the way the Claude docs say, never out of date")
              for need, said in kinds.items() if said][:1]
     if machine:
-        line = sized[0] if not filed else words.LESSONS_LINE.format(first=out[0], n=len(out), s="s" * (len(out) != 1),
-                                                                    need=f"{filed[0].get('day', day)} {filed[0].get('n', '')}".strip())
+        s = "s" * (len(out) != 1)
+        line = (words.LESSONS_LINE.format(first=next(x for x in out if x not in yours + sized), n=len(out), s=s,
+                                          need=f"{filed[0].get('day', day)} {filed[0].get('n', '')}".strip()) if filed
+                else words.LESSONS_YOURS_LINE.format(first=yours[0], n=len(out), s=s) if yours else sized[0])
         with suppress(OSError, ValueError):
             (post or (lambda p: jobs.post_control(state, p, 60)))({"machine": {"room": machine, "text": line, "key": f"doctor-lessons-{day}"}})
     return out
