@@ -7,8 +7,8 @@ backfill's rule alike), and the daemon refuses a line that holds one by its shap
 so no note keeps it. The index takes it as an inbox text kind (memindex.SEEN), in its room's class (memory.INBOXES: an owner room's private, a
 person room's its own); recall and read_memory show its lines behind memory.SEEN_MARK, never as anyone's words. The backfill is an owner room's
 only.
-`yerk pictures backfill ROOM` files the pictures sent before this: a Yerk worker per BATCH pictures on the room's own account,
-one at a time, one line to the machine room per batch; with `--root FOLDER`, the pictures under a folder the room lists in
+`yerk pictures backfill ROOM` files the pictures sent before this: a Yerk worker per BATCH pictures on the room's own account
+and model unless the command names others (RUNS_ON), one at a time, one line to the machine room per batch; with `--root FOLDER`, the pictures under a folder the room lists in
 rooms.toml (`read` or `also`), each sidecar beside its picture, indexed under that root as its other files are.
 `zoom` (the tool): Read shows a room a picture at most EDGE pixels on its long side, so the small print on a bigger one is
 lost; a part of it, as fractions of its width and height, is cut out and scaled by ffmpeg to EDGE on its long side (lanczos,
@@ -34,6 +34,7 @@ from .memindex import SEEN, SEEN_HEAD, SKIP_DIRS
 
 KINDS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic")     # a picture as Discord delivers it
 BATCH = 20                   # the pictures one backfill worker reads
+RUNS_ON = ("account", "model", "effort")    # what the backfill command may name its workers run on, each kept in its chain's job
 TEXT_MAX = 20_000            # the most of a picture's words one sidecar keeps
 NONE = "(no words on it)"
 SHOWS = "what it shows: "

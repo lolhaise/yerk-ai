@@ -9,6 +9,28 @@ files into pieces changes.
 
 ## 2026-11-30
 
+### backfill-on-an-account-2026-11-30 (`yerk pictures backfill` can name the account, the model and the thinking level its workers run on)
+
+- `yerk pictures backfill ROOM` reads the pictures a room holds with no sidecar through Yerk workers, a batch of 20 at a
+  time, and each batch ran on the room's own account and model. On an install where the owner talks in that room all
+  day, the backfill spent the allowance those conversations use, on the room's model, for work a small model can do.
+- It now takes `--account NAME`, `--model MODEL` and `--effort LEVEL`, each optional and each alone. `--model` takes an
+  alias or a full id on the install's list and runs on the account the room would use for that model; `--account` keeps
+  the room's own model; `--effort` keeps the account and the model. With none of them, everything is as before: the
+  room's own account and model, and the level every worker gets ([workers] effort, else the machine room's).
+- Every batch of the run goes on with what the first was given. A run a daemon before this change started goes on at
+  its next batch on the room's own account and model, as it began.
+- A name that is not there is refused, and nothing starts: an account off accounts.toml or a level that is none says so
+  with the list of accounts or levels, and a model off the install's list with the list as the room's own model command
+  gives it. The command exits 1, no worker row is made, nothing is posted in the machine room, and the same command with
+  a right name starts at once. A wrong name never runs the batch on the room's own account or model instead.
+- `--dry-run` lists and starts nothing whatever it names, and a person's room is refused as before. What a worker reads,
+  what a sidecar holds and where it is written are unchanged: a picture reaches the model only through the worker's own
+  Read, on whichever account and model it runs.
+
+**Upgrading:** nothing to install or change beyond the new code. budgets.toml's `[code] lines` rises from 38,969 to
+38,992.
+
 ### ability-names-missing-program-2026-11-30 (an ability whose program is not on the machine says which one, where it said "on")
 
 - An ability's state in `yerk abilities`, `yerk explain`, the "what can you do" answer and the paragraph a room gets when

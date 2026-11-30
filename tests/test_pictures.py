@@ -5,6 +5,7 @@ their mark, never as anyone's words; `yerk pictures backfill` files the older on
 2026-10-23). Every value here is a placeholder (decision 22)."""
 from __future__ import annotations
 
+import argparse
 import asyncio
 import json
 import os
@@ -416,6 +417,192 @@ def test_backfill_over_a_listed_root_runs_the_same_worker_path_with_no_room_fold
     assert {pictures.sidecar(p).stat().st_mode & 0o777 for p in pics} == {0o600}
     assert asyncio.run(y.control({"pictures": {"room": "example-room", "root": str(root)}})) == {
         "ok": True, "room": "example-room", "pictures": 0, "line": words.PICTURES_NONE.format(room="example-room", where=root)}
+
+
+MODELS = {"quick": "claude-quick-0-1", "deep": "claude-deep-0-2"}         # the install's list, made up
+OWN = ("one", "claude-fable-5-1", "low")       # a batch named nothing: the room's account and model, the machine room's level
+
+
+def machine(state: Path) -> tuple[Yerkd, Rec, Units]:
+    """An owner room, a person's room and the machine room the cards and lines go to (a model and a level of its own), systemd
+    recorded, MODELS the list. Account `one` is the room's own and rests for MODELS["deep"] alone: `two` is the one it would
+    use for that model."""
+    state.mkdir(exist_ok=True)
+    y = daemon(state, "example-room", "her-room")
+    y.room_confs["ops-room"] = {**y.room_confs["example-room"], "role": "machine", "id": "ops-room-id", "model": "claude-ops-0-3",
+                                "effort": OWN[2]}
+    y.daily.rooms["ops-room"] = ("ops-room-id", "private")
+    y.add_room("ops-room", ops := Rec())
+    y.workers.launcher = units = Units()
+    y.models.clear()
+    y.models.update(MODELS)
+    y.cooldowns.fail("one", "rate_limit", lambda r: 3600.0, model=MODELS["deep"])
+    return y, ops, units
+
+
+def ran(folder: Path) -> tuple[tuple[str, str, str], dict]:
+    """What a batch's worker runs on (account, model, level) and its job, from the worker.json the daemon wrote."""
+    spec = json.loads((folder / "worker.json").read_text())
+    return (spec["account"], spec["model"], spec["effort"]), spec["pictures"]
+
+
+def settle(y: Yerkd, folder: Path, filed: list[Path]) -> None:
+    """A batch's worker ends clean having filed `filed`, as its unit leaves it, and the daemon settles it (its hooks run)."""
+    for p in filed:
+        pictures.file("example-room", p, "EX-42", "a page", y.memory.tz)
+    (folder / "TASKS.md").write_text((folder / "TASKS.md").read_text().replace("- [ ]", "- [x]"))
+    (folder / "REPORT.md").write_text(f"{len(filed)} filed\n")
+    (folder / "exit.json").write_text(json.dumps({"result": "success", "code": "exited", "status": "0"}))
+    asyncio.run(y.workers.complete(folder.name))
+
+
+def test_the_backfill_command_sends_each_name_it_is_given_and_todays_payload_when_none(tmp_path, monkeypatch):
+    sent: list[dict] = []
+    monkeypatch.setattr(cli, "_control", lambda state, payload, timeout=60: sent.append(payload) or {"ok": True})
+    base = ["--private", str(EXAMPLE_PRIVATE), "--state", str(tmp_path)]
+    for named in ([], ["--account", "two", "--model", "deep", "--effort", "high"], ["--account", "two"], ["--model", " deep "],
+                  ["--effort", "high"], ["--limit", "3", "--effort", ""]):
+        assert cli.main(["pictures", "backfill", "example-room", *named, *base]) == 0
+    assert json.dumps(sent[0]) == '{"pictures": {"room": "example-room", "limit": 0}}'                  # as before, byte for byte
+    assert sent[1:] == [{"pictures": {"room": "example-room", "limit": 0, "account": "two", "model": "deep", "effort": "high"}},
+                        {"pictures": {"room": "example-room", "limit": 0, "account": "two"}},
+                        {"pictures": {"room": "example-room", "limit": 0, "model": "deep"}},
+                        {"pictures": {"room": "example-room", "limit": 0, "effort": "high"}},
+                        {"pictures": {"room": "example-room", "limit": 3}}]
+    sub = next(a for a in cli.parser()._actions if isinstance(a, argparse._SubParsersAction))
+    said = {a.dest: a.help for a in sub.choices["pictures"]._actions}
+    assert (said["account"], said["model"], said["effort"]) == (
+        "the account its workers run on (default: the one the room would use for the model)",
+        "the model its workers run on, an alias or full id on the install's list (default: the room's own)",
+        "the thinking level its workers run at, one of low, medium, high, xhigh, max (default [workers], else the machine room's)")
+    top = next(a.help for a in sub._choices_actions if a.dest == "pictures")
+    assert top.startswith("backfill: every picture in an owner room's inbox with no NAME.seen.txt gets one, read by Yerk workers on "
+                          "the room's own account and model unless it names others, 20 a batch,") and top.endswith("(needs a running yerkd)")
+
+
+def test_the_names_change_nothing_for_a_persons_room_or_a_dry_run(tmp_path, monkeypatch, capsys):
+    (priv := tmp_path / "private").mkdir()
+    (priv / "rooms.toml").write_text('[rooms.own-room]\nchannel = "console:own"\n\n'
+                                     '[rooms.her-room]\nchannel = "console:her"\nprivacy = "family"\npeople = [1001]\n')
+    state = tmp_path / "state"
+    pic = picture(state, "own-room", "m-1")
+    monkeypatch.setattr(cli, "_control", lambda *a, **k: (_ for _ in ()).throw(AssertionError("it started something")))
+    base, named = ["--private", str(priv), "--state", str(state)], ["--account", "two", "--model", "deep", "--effort", "high"]
+    assert cli.main(["pictures", "backfill", "her-room", "--account", "two", *base]) == 2
+    assert capsys.readouterr().err.strip() == words.PICTURES_PERSON.format(room="her-room")
+    assert cli.main(["pictures", "backfill", "own-room", "--dry-run", *named, *base]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        str(pictures.sidecar(pic)), "1 picture(s) in own-room with no sidecar, 1 batch(es) of 20; nothing started (--dry-run)"]
+    assert not pictures.sidecar(pic).exists()
+    y, ops, units = machine(tmp_path / "d")
+    picture(y.state, "her-room", "m-1")
+    assert asyncio.run(y.control({"pictures": {"room": "her-room", "account": "two"}})) == {
+        "ok": False, "error": words.PICTURES_PERSON.format(room="her-room")}
+    assert units.calls == [] and ops.lines == ops.cards == [] and y.ledger.workers() == []
+
+
+def test_a_backfill_given_an_account_a_model_and_a_level_runs_its_next_batch_on_the_same_three(tmp_path):
+    y, ops, units = machine(tmp_path)
+    pics = [picture(tmp_path, "example-room", f"m-{i:02}", at=1_760_000_000.0 + i) for i in range(25)]
+    r = asyncio.run(y.control({"pictures": {"room": "example-room", "account": "two", "model": "Deep", "effort": "max"}}))
+    given = {"account": "two", "model": MODELS["deep"], "effort": "max"}                  # an alias made its full id, as a job's
+    assert r["ok"] and (r["account"], r["model"], r["effort"]) == ("two", MODELS["deep"], "max")
+    assert ran(Path(r["staging"])) == (("two", MODELS["deep"], "max"), {
+        "room": "example-room", "n": 1, "of": 2, "rest": [[str(p) for p in pics[:20]], [str(p) for p in pics[20:]]], **given})
+    settle(y, Path(r["staging"]), pics[:20])
+    assert ops.lines == ["pictures backfill example-room: batch 1 of 2 finished clean, 20 of 20 filed; batch 2 started"]
+    assert len(units.calls) == 2 and ran(units.calls[1]["cwd"]) == (("two", MODELS["deep"], "max"), {
+        "room": "example-room", "n": 2, "of": 2, "rest": [[str(p) for p in pics[20:]]], **given})
+
+
+def test_each_name_alone_moves_its_own_value_only_and_none_starts_and_files_the_job_as_before(tmp_path):
+    for i, (named, runs, kept) in enumerate((
+            ({"account": "two"}, ("two", OWN[1], OWN[2]), {"account": "two"}),                  # the room's own model
+            ({"model": "deep"}, ("two", MODELS["deep"], OWN[2]), {"model": MODELS["deep"]}),     # the account the room uses for it
+            ({"model": MODELS["quick"]}, ("one", MODELS["quick"], OWN[2]), {"model": MODELS["quick"]}),   # a full id as it is
+            ({"effort": "max"}, ("one", OWN[1], "max"), {"effort": "max"}),
+            ({}, OWN, {}))):
+        y, ops, units = machine(tmp_path / str(i))
+        pic = picture(y.state, "example-room", "m-1")
+        assert (y.rooms["example-room"]._account(OWN[1]).name, y.rooms["example-room"]._account(MODELS["deep"]).name) == ("one", "two")
+        r = asyncio.run(y.control({"pictures": {"room": "example-room", **named}}))
+        assert r["ok"] and ran(Path(r["staging"])) == (runs, {"room": "example-room", "n": 1, "of": 1, "rest": [[str(pic)]], **kept})
+        assert list(ran(Path(r["staging"]))[1]) == ["room", "n", "of", "rest", *kept] and len(units.calls) == 1
+
+
+def test_a_job_an_older_daemon_wrote_with_none_of_the_three_goes_on_on_the_rooms_own_account_and_model(tmp_path):
+    y, ops, units = machine(tmp_path)
+    pics = [picture(tmp_path, "example-room", f"m-{i:02}", at=1_760_000_000.0 + i) for i in range(21)]
+    r = asyncio.run(y.control({"pictures": {"room": "example-room", "account": "two", "model": "deep", "effort": "max"}}))
+    assert ran(Path(r["staging"]))[0] == ("two", MODELS["deep"], "max")
+    spec = json.loads((d := Path(r["staging"]) / "worker.json").read_text())
+    spec["pictures"] = {k: v for k, v in spec["pictures"].items() if k not in ("account", "model", "effort")}   # as one wrote it
+    d.write_text(json.dumps(spec, indent=1))
+    settle(y, d.parent, pics[:20])
+    assert ops.lines == ["pictures backfill example-room: batch 1 of 2 finished clean, 20 of 20 filed; batch 2 started"]
+    assert ran(units.calls[1]["cwd"]) == (OWN, {"room": "example-room", "n": 2, "of": 2, "rest": [[str(pics[20])]]})
+
+
+def test_an_account_a_model_or_a_level_that_is_not_there_is_refused_with_the_list_and_nothing_starts_or_is_posted(
+        tmp_path, monkeypatch, capsys):
+    refused = {"account": "no account 'nosuch'; accounts: one, two",
+               "model": "not on the list: nosuch\nthe list: quick (Quick 0.1), deep (Deep 0.2)",
+               "effort": "no effort level 'nosuch'; levels: low, medium, high, xhigh, max"}
+    for kind, good in (("account", "two"), ("model", "deep"), ("effort", "high")):
+        error = refused[kind]
+        y, ops, units = machine(tmp_path / kind)
+        picture(y.state, "example-room", "m-1")
+        monkeypatch.setattr(cli, "_control", lambda state, payload, timeout=60, y=y: asyncio.run(y.control(payload)))
+        base = ["pictures", "backfill", "example-room", "--private", str(EXAMPLE_PRIVATE), "--state", str(y.state)]
+        assert cli.main([*base, f"--{kind}", "nosuch"]) == 1
+        out = json.loads(capsys.readouterr().out)
+        assert out["ok"] is False and out["error"] == error
+        assert y.ledger.workers() == [] and y.workers.live == {} and units.calls == [] and ops.lines == ops.cards == []
+        assert cli.main([*base, f"--{kind}", good]) == 0 and len(units.calls) == 1     # no chain was left: it starts at once
+        assert json.loads(capsys.readouterr().out)[kind] == MODELS.get(good, good)
+    assert asyncio.run(y.tool_settings("example-room", "nosuch", ""))["line"] == refused["model"]     # as the model command says it
+
+
+def test_a_run_of_three_batches_is_on_what_its_first_was_given_at_every_batch(tmp_path):
+    y, ops, units = machine(tmp_path)
+    pics = [picture(tmp_path, "example-room", f"m-{i:02}", at=1_760_000_000.0 + i) for i in range(45)]
+    r = asyncio.run(y.control({"pictures": {"room": "example-room", "account": "two", "model": "quick", "effort": "max"}}))
+    given = {"account": "two", "model": MODELS["quick"], "effort": "max"}          # none of the three is the room's own
+    settle(y, Path(r["staging"]), pics[:20])
+    settle(y, Path(units.calls[1]["cwd"]), pics[20:40])
+    assert ops.lines == ["pictures backfill example-room: batch 1 of 3 finished clean, 20 of 20 filed; batch 2 started",
+                         "pictures backfill example-room: batch 2 of 3 finished clean, 20 of 20 filed; batch 3 started"]
+    assert len(units.calls) == 3
+    for n, call in enumerate(units.calls, 1):          # the third is started by the second's end, from the second's own job
+        assert ran(Path(call["cwd"])) == (("two", MODELS["quick"], "max"), {
+            "room": "example-room", "n": n, "of": 3, "rest": [[str(p) for p in pics[a:a + 20]] for a in range(20 * (n - 1), 45, 20)],
+            **given})
+
+
+def test_a_name_given_alone_holds_at_the_next_batch_and_a_blank_one_names_nothing(tmp_path):
+    for i, (named, runs, kept) in enumerate((
+            ({"account": "two"}, ("two", OWN[1], OWN[2]), {"account": "two"}),
+            ({"model": "quick"}, ("one", MODELS["quick"], OWN[2]), {"model": MODELS["quick"]}),
+            ({"effort": "max"}, ("one", OWN[1], "max"), {"effort": "max"}),
+            ({"account": " ", "model": "", "effort": "  "}, OWN, {}))):          # as a hand-made request might send them
+        y, ops, units = machine(tmp_path / str(i))
+        pics = [picture(y.state, "example-room", f"m-{j:02}", at=1_760_000_000.0 + j) for j in range(21)]
+        r = asyncio.run(y.control({"pictures": {"room": "example-room", **named}}))
+        assert r["ok"] and ran(Path(r["staging"])) == (runs, {
+            "room": "example-room", "n": 1, "of": 2, "rest": [[str(p) for p in pics[:20]], [str(pics[20])]], **kept})
+        settle(y, Path(r["staging"]), pics[:20])
+        assert len(units.calls) == 2 and ran(Path(units.calls[1]["cwd"])) == (runs, {
+            "room": "example-room", "n": 2, "of": 2, "rest": [[str(pics[20])]], **kept})
+
+
+def test_a_named_account_that_rests_for_the_model_is_still_the_one_its_batch_runs_on(tmp_path):
+    y, ops, units = machine(tmp_path)
+    pic = picture(y.state, "example-room", "m-1")
+    assert y.rooms["example-room"]._account(MODELS["deep"]).name == "two"       # `one` rests for it: the room itself would move
+    r = asyncio.run(y.control({"pictures": {"room": "example-room", "account": "one", "model": "deep"}}))
+    assert r["ok"] and ran(Path(r["staging"])) == (("one", MODELS["deep"], OWN[2]), {
+        "room": "example-room", "n": 1, "of": 1, "rest": [[str(pic)]], "account": "one", "model": MODELS["deep"]})
+    assert len(units.calls) == 1          # it starts where it was told, and fails there if the account cannot run it: never moved
 
 
 def test_a_moved_rooms_own_saved_files_are_the_one_root_the_private_layer_lends(tmp_path, capsys):
