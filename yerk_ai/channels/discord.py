@@ -188,6 +188,11 @@ def shrunk(path: Path) -> str:
     return words.SHRUNK.format(w=dims[0], h=dims[1], edge=pictures.EDGE) if dims and max(dims) > pictures.EDGE else ""
 
 
+def fault(e: BaseException) -> str:
+    """An exception for a log line: its type, then its text where it has one (a timeout's is empty)."""
+    return f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
+
+
 def shown(user: Any) -> str:
     """A person's name as the server shows it: their display name, else their handle."""
     return str(getattr(user, "display_name", None) or getattr(user, "name", None) or words.A_PERSON)
@@ -829,7 +834,7 @@ class DiscordChannel:
             try:
                 await (self.recover if first else self.catch_up)(cid, room)
             except Exception as e:    # whatever one channel hits (a 403, a 404, the network) never stops the rest
-                log.warning("room %s: channel %s not recovered after the restart: %s", room.name, cid, e)
+                log.warning("room %s: channel %s not recovered after the restart: %s", room.name, cid, fault(e))
         if not first:
             return
         for hook in self.after_recover:

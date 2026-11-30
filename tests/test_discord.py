@@ -507,7 +507,7 @@ def test_a_channel_it_cannot_read_never_stops_the_other_rooms_recovery(tmp_path,
         run(d.on_ready())
     assert [(m.id, m.text) for m in second.got] == [("2", "sent while down")] and ran == ["reattach"]
     assert [r.getMessage() for r in caplog.records] == [f"room test-room: channel {ROOM_CH} not recovered after the "
-                                                        "restart: 403 Forbidden (error code: 50001): Missing Access"]
+                                                        "restart: Forbidden: 403 Forbidden (error code: 50001): Missing Access"]
 
 
 def test_a_network_error_in_one_channels_recovery_never_stops_the_other_rooms(tmp_path, caplog):
@@ -537,7 +537,22 @@ def test_a_network_error_in_one_channels_recovery_never_stops_the_other_rooms(tm
         run(d.on_ready())
     assert [(g.id, g.text) for g in second.got] == [("2", "sent while down")] and ran == ["reattach"]
     assert [r.getMessage() for r in caplog.records] == [f"room test-room: channel {ROOM_CH} not recovered after the "
-                                                        "restart: [Errno 101] Network is unreachable"]
+                                                        "restart: OSError: [Errno 101] Network is unreachable"]
+
+
+def test_a_timeout_with_no_text_is_named_by_its_type_in_the_warning(tmp_path, caplog):
+    """The warning on a channel not recovered once ended at its colon, a timeout's text being empty."""
+    client = Client()
+    del client.chans[ROOM_CH]
+
+    async def fetch_channel(cid):
+        raise asyncio.TimeoutError()
+    client.fetch_channel = fetch_channel
+    d = DiscordChannel("token", OWNER, [HOOK], Ledger(tmp_path / "l.sqlite"), client=client, state=tmp_path)
+    d.add_room(ROOM_CH, Room(tmp_path))
+    with caplog.at_level("WARNING", logger="yerk.discord"):
+        run(d.on_ready())
+    assert caplog.messages == [f"room test-room: channel {ROOM_CH} not recovered after the restart: TimeoutError"]
 
 
 def test_files_take_one_path_checked_with_the_id_recorded(dc, tmp_path, monkeypatch):
