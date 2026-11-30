@@ -969,7 +969,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-11-29: need-2026-11-29-142 raised it by 10, a failed step after TeX said in its own words, not folded to fit: render.py 10 (GAVE_UP and last_said, the last line said before latexmk's closing summary when TeX's log holds no error, latexmk's own lines passed over, else the run's last line; box's docstring naming libpaper 2's paper table, /etc/paperspecs, which box already lets in and without which xdvipdfmx, XeLaTeX's last step, knows no paper; the docstrings). No other size moved. 38,768: 38,758 plus 10.
 
-- `lines = 38768`
+2026-11-30: hidden-unit-init raised it by 56, an init at process 1 of a hidden worker's unit and of a deploy's check, not folded to fit: workers.py 56 (INIT, the init's text: the command its child with the environment it was given, every child that ends reaped, the command's own code back, 128 and the signal's number for a signal's end, 127 and one line for a command it cannot start, TERM, INT, HUP and QUIT passed on; init, run -I -S by the interpreter both units run already; Systemd.start putting it in front for a worker the home is hidden from, checked for every check; post writing a hidden worker's 137 with a kill for memory counted in an open unit's terms, signal, killed KILL; the comment over WALLS and the docstrings, Systemd.start's new). No other size moved. 38,824: 38,768 plus 56.
+
+- `lines = 38824`
 
 ## Uncapped
 
