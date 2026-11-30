@@ -732,20 +732,37 @@ def built_line(k: dict[str, Any], tz: Any) -> str:
     return f"Start text built {when}; a resumed or copied session keeps that text, so its recall pack holds nothing filed since."
 
 
+PACK_OPENS = ("[due]", "[recall pack]")       # how a recall pack's own blocks open (due.HEAD and FAR; memory.room_pack's head), whatever it holds now
+
+
 def sent_parts(k: dict[str, Any], parts: list[Part]) -> dict[str, int | None]:
     """Each appended part's characters in the session's kept start (`kept`): its SIZES; for a start kept before them, measured
-    in its text from the first line the part has now to the next part found (a part with no text now, or whose first line
-    is not there, None: not known)."""
+    in its text from the block that opens with the part's first line now (the recall pack: with the first there of PACK_OPENS
+    and the files it cites now, since its first line now is its dated block's, which holds a clock time and is newer than its
+    filed items') to the next part found. Not known (None), since another part's characters may be in it: a part with no text
+    now or not found; the part found before one with text now that is not found; a part before the pack whose stretch holds a
+    file's head (cited's) that none of its own blocks opens with (the pack is the last part: a file in it is its own, and the
+    daemon, which builds every kept start, gives it no file but the room's open commitments)."""
     if k.get("sizes") is not None:
         return {p.name: int(n) if isinstance(n := k["sizes"].get(p.name), int) else None for p in parts}
-    text, found = str(k.get("text") or ""), list[tuple[int, str]]()
-    for p in (p for p in parts if p.text):
-        head = p.text.split("\n", 1)[0]
-        if (at := 0 if text.startswith(head) else j + len(SEP) if (j := text.find(SEP + head)) >= 0 else -1) >= 0:
-            found.append((at, p.name))
-    found.sort()
-    ends = [i - chars(SEP) for i, _ in found[1:]] + [len(text.rstrip("\n"))]
-    got = {name: chars(text[i:end]) for (i, name), end in zip(found, ends)}
+    text, at, got = str(k.get("text") or ""), dict[str, int](), dict[str, int | None]()
+    own = {p.name: [b.split("\n", 1)[0] for b in p.text.split(SEP)] for p in parts if p.text}          # each block's first line
+
+    def where(h: str) -> int:                                 # where a block opening with h starts in the kept text; -1: nowhere
+        return 0 if text.startswith(h) else j + len(SEP) if (j := text.find(SEP + h)) >= 0 else -1
+
+    for name, heads in own.items():
+        tries = (*PACK_OPENS, *(h for h in heads if h.startswith("[from "))) if name == "recall_pack" else heads[:1]
+        if hits := [i for h in tries if (i := where(h)) >= 0]:
+            at[name] = min(hits)
+    found = sorted(at, key=lambda n: at[n])
+    for n, end in zip(found, [at[m] - len(SEP) for m in found[1:]] + [len(text.rstrip("\n"))]):
+        inner = (b.split("\n", 1)[0] for b in text[at[n]:end].split(SEP)[1:])
+        strange = n != "recall_pack" and any(o.startswith("[from ") and o not in own[n] for o in inner)
+        got[n] = None if strange else chars(text[at[n]:end])
+    for i, n in enumerate(names := list(own)):               # with text now and not found: the part found before it may hold it
+        if n not in at and (before := [m for m in names[:i] if m in at]):
+            got[before[-1]] = None
     return {p.name: got.get(p.name) for p in parts}
 
 

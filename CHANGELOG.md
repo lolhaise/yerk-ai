@@ -9,6 +9,17 @@ files into pieces changes.
 
 ## 2026-11-30
 
+### map-kept-parts-by-their-tags-2026-11-30 (`yerk map --wire` splits a kept start where each part opens)
+
+- `yerk map ROOM --wire` names each part the room's kept start holds at another size than the map builds now. For a start
+  kept before its sizes were, it looked for the first line each part has now. The recall pack's first line now is its dated
+  block's, which holds the minute it was built and is newer than those starts, so no kept pack was ever found and the part
+  before it was given the pack's characters: a room's `rules` read at five times their size, its pack as not known. The
+  pack is now found by the tag its blocks open with (`[due]` or `[recall pack]`) or by a file it cites, whichever comes
+  first, and a part whose stretch may hold another part's characters (the part before one that is not found, or one holding
+  another file's head) reads `as sent, not known` in place of a number. A start kept since sizes are kept is read as before,
+  and nothing a room is sent changes.
+
 ### map-reads-what-a-room-sends-2026-11-30 (`yerk map` and the morning diff say how old what they read as sent is, and build the recall pack the daemon builds)
 
 - Claude Code writes one request shape a session, at its first request, however many times the process restarts. `yerk

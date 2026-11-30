@@ -981,7 +981,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-11-30: map-reads-what-a-room-sends-2026-11-30 raised it by 232, the map and the morning diff reading what a room sends, not folded to fit: context.py 192 (newest_shape's stamp, version and newest version in its one read; Age, STALE, RESUMED, proven_since and age_line; earlier, the room's own other transcripts; at_lines, a never-run room's plug-in lines by its servers; sent's three returns; packs, the daemon's recall pack for any reader; kept, built_line and sent_parts, the kept start's day and sizes; render's and render_wire's lines and the parts named; violations' stale; news leaving built and sizes out; the docstrings), morning.py 13 (sizes' ages and the daemon's pack; an uncapped install's plain lines; the stale mark), cli.py 11 (the age and start lines, the pack, an earlier shape for --wire, the help), mcp_server.py 5 (room_servers out of room_config), daemon.py 4 (packs, which room_pack and due_pack call; the spec's sizes), engine.py 4 (RoomSpec.sizes; kept_start keeping BUILT and SIZES), words.py 2 (PAST_UNCAPPED, PART_UNCAPPED, STALE_MARK), config.py 1 (BUILT, SIZES and their comment). No other size moved. 39,224: main's 38,992 plus 232.
 
-- `lines = 39224`
+2026-11-30: map-kept-parts-by-their-tags-2026-11-30 raised it by 17, a kept start's recall pack found by the tags a pack's blocks open with or a file it cites, and no number for a part that may hold another's (the live proof of map-reads-what-a-room-sends), not folded to fit: context.py 17 (PACK_OPENS; sent_parts' search, its not-known rules and its docstring). No other size moved. 39,241: main's 39,224 plus 17.
+
+- `lines = 39241`
 
 ## Uncapped
 
