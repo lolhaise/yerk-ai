@@ -563,6 +563,48 @@ def test_an_account_a_model_or_a_level_that_is_not_there_is_refused_with_the_lis
     assert asyncio.run(y.tool_settings("example-room", "nosuch", ""))["line"] == refused["model"]     # as the model command says it
 
 
+def test_a_run_of_three_batches_is_on_what_its_first_was_given_at_every_batch(tmp_path):
+    y, ops, units = machine(tmp_path)
+    pics = [picture(tmp_path, "example-room", f"m-{i:02}", at=1_760_000_000.0 + i) for i in range(45)]
+    r = asyncio.run(y.control({"pictures": {"room": "example-room", "account": "two", "model": "quick", "effort": "max"}}))
+    given = {"account": "two", "model": MODELS["quick"], "effort": "max"}          # none of the three is the room's own
+    settle(y, Path(r["staging"]), pics[:20])
+    settle(y, Path(units.calls[1]["cwd"]), pics[20:40])
+    assert ops.lines == ["pictures backfill example-room: batch 1 of 3 finished clean, 20 of 20 filed; batch 2 started",
+                         "pictures backfill example-room: batch 2 of 3 finished clean, 20 of 20 filed; batch 3 started"]
+    assert len(units.calls) == 3
+    for n, call in enumerate(units.calls, 1):          # the third is started by the second's end, from the second's own job
+        assert ran(Path(call["cwd"])) == (("two", MODELS["quick"], "max"), {
+            "room": "example-room", "n": n, "of": 3, "rest": [[str(p) for p in pics[a:a + 20]] for a in range(20 * (n - 1), 45, 20)],
+            **given})
+
+
+def test_a_name_given_alone_holds_at_the_next_batch_and_a_blank_one_names_nothing(tmp_path):
+    for i, (named, runs, kept) in enumerate((
+            ({"account": "two"}, ("two", OWN[1], OWN[2]), {"account": "two"}),
+            ({"model": "quick"}, ("one", MODELS["quick"], OWN[2]), {"model": MODELS["quick"]}),
+            ({"effort": "max"}, ("one", OWN[1], "max"), {"effort": "max"}),
+            ({"account": " ", "model": "", "effort": "  "}, OWN, {}))):          # as a hand-made request might send them
+        y, ops, units = machine(tmp_path / str(i))
+        pics = [picture(y.state, "example-room", f"m-{j:02}", at=1_760_000_000.0 + j) for j in range(21)]
+        r = asyncio.run(y.control({"pictures": {"room": "example-room", **named}}))
+        assert r["ok"] and ran(Path(r["staging"])) == (runs, {
+            "room": "example-room", "n": 1, "of": 2, "rest": [[str(p) for p in pics[:20]], [str(pics[20])]], **kept})
+        settle(y, Path(r["staging"]), pics[:20])
+        assert len(units.calls) == 2 and ran(Path(units.calls[1]["cwd"])) == (runs, {
+            "room": "example-room", "n": 2, "of": 2, "rest": [[str(pics[20])]], **kept})
+
+
+def test_a_named_account_that_rests_for_the_model_is_still_the_one_its_batch_runs_on(tmp_path):
+    y, ops, units = machine(tmp_path)
+    pic = picture(y.state, "example-room", "m-1")
+    assert y.rooms["example-room"]._account(MODELS["deep"]).name == "two"       # `one` rests for it: the room itself would move
+    r = asyncio.run(y.control({"pictures": {"room": "example-room", "account": "one", "model": "deep"}}))
+    assert r["ok"] and ran(Path(r["staging"])) == (("one", MODELS["deep"], OWN[2]), {
+        "room": "example-room", "n": 1, "of": 1, "rest": [[str(pic)]], "account": "one", "model": MODELS["deep"]})
+    assert len(units.calls) == 1          # it starts where it was told, and fails there if the account cannot run it: never moved
+
+
 def test_a_moved_rooms_own_saved_files_are_the_one_root_the_private_layer_lends(tmp_path, capsys):
     """attachments-root (2026-10-24): `--root` takes <layer>/NAME-attachments, where `yerk room add NAME` saved the old chat's
     files, for the room NAME-on-yerk when its `also` lists it; never unlisted, never another room's from the same `also`,
