@@ -9,6 +9,28 @@ files into pieces changes.
 
 ## 2026-11-30
 
+### ability-names-missing-program-2026-11-30 (an ability whose program is not on the machine says which one, where it said "on")
+
+- An ability's state in `yerk abilities`, `yerk explain`, the "what can you do" answer and the paragraph a room gets when
+  a message names it read "on" as soon as its key was there, or always for a free one, whether or not the program its
+  code runs was installed. On a machine without TeX Live, `yerk explain latex` said "on", and a room asked to compile a
+  .tex said yes and then failed.
+- Now a built ability names under `programs` in abilities.toml the programs its code cannot work without, as the code
+  looks them up: latex latexmk, pdflatex and bwrap; render soffice or libreoffice; live-page bwrap; transcribe ffmpeg;
+  voice_note, video-file and discord-video ffmpeg and ffprobe; watch yt-dlp, ffmpeg and ffprobe. One that is missing
+  turns the state to 🟠 "ffmpeg not on this machine", naming each one missing (`soffice or libreoffice` when either
+  would do), and a key ability missing its key too says "needs <provider>; ffmpeg not on this machine".
+- The programs are looked up on the PATH the running yerkd has, since its children run them: inside the daemon its own;
+  from the command line the running daemon's environment, or its unit's `Environment=` from systemd when that cannot be
+  read (from a sandboxed shell); with no daemon running, the shell's own. Each is looked up, never run.
+- An ability whose program is found by more than a PATH lookup (page-picture's Chromium, the page opener of page-switch
+  and show) names none yet, and a described ability or an add-on is as before.
+- A test reads the code for every program it looks up by name, and fails on one that is in no ability's `programs` and
+  not on its short list of programs that belong to no ability, and on a listed one that nothing looks up.
+
+**Upgrading:** nothing to install or change beyond the new code. budgets.toml's `[code] lines` rises from 38,903 to
+38,966. On a box without one of those programs, the ability's line now says so: install it to have the ability.
+
 ### recover-each-row-2026-11-30 (a message a restart left unanswered that Discord does not give back is tried once more, then said in the room, and never stops the rest of its room's recovery)
 
 - At a start, each room's recovery reads back from Discord the messages a restart left unanswered and hands them to the
