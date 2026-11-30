@@ -7,8 +7,12 @@ and comes from the file, never from a guess (decision 16; the list itself, decis
 from __future__ import annotations
 
 import functools
+import json
 import logging
+import os
 import re
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +23,8 @@ log = logging.getLogger("yerk.abilities")
 SELF = "abilities"                  # "what can you do": its answer is every ability's name by state
 FROM = "email-name"                 # its answer says whether [gmail] name is set here (emails.here), never the name
 HOW = {"built": "How it works:", "described": "How it would be built:"}     # its `how` lines
+PROC = Path("/proc")                # where the running yerkd's own PATH is read; a test points it at its own
+DAEMON = (b"yerk_ai.daemon", b"yerkd")      # its program, as deploy.unit_of knows it from its command line
 
 
 _KEPT: dict[tuple[tuple[str, int, int] | None, ...], dict[str, dict[str, Any]]] = {}     # the last read, by its files' stamps
@@ -61,11 +67,62 @@ def key(name: str, s: Any) -> Path | None:
     return private / (github.TOKEN if name == "github" else Path("secrets") / f"{name}.key")
 
 
+_PATH: dict[tuple[tuple[str, int, int] | None, str], str | None] = {}     # the daemon's PATH, by yerkd.json's stamp
+
+
+def unit_env(state: Path) -> list[str]:
+    """The running yerkd's unit's Environment= from systemd's bus (deploy.unit_of finds the unit from its pid); [] with none."""
+    from . import deploy
+    try:
+        return deploy.Systemd(unit).env() if (unit := deploy.unit_of(state, PROC)) else []
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return []
+
+
+def daemon_path(state: Path | None) -> str | None:
+    """The PATH the running yerkd's children find their programs on: its own (/proc/<pid>/environ, the pid from yerkd.json),
+    else its unit's Environment= when that is refused (a sandboxed shell); None, this process's own, inside the daemon, with
+    no yerkd on `state`, or with neither readable. Kept by yerkd.json's stamp: a daemon keeps the PATH it started with."""
+    if state is None or (stamp := _stamp(f := state / "yerkd.json")) is None:
+        return None
+    if (stamp, str(PROC)) not in _PATH:
+        _PATH.clear()
+        _PATH[stamp, str(PROC)] = _path_of(f)
+    return _PATH[stamp, str(PROC)]
+
+
+def _path_of(f: Path) -> str | None:
+    try:
+        pid = int(json.loads(f.read_text())["pid"])
+        argv = (PROC / str(pid) / "cmdline").read_bytes().split(b"\0")
+    except (OSError, ValueError, KeyError, TypeError):
+        return None                                     # no yerkd runs on this state folder
+    if pid == os.getpid() or not any(a.rpartition(b"/")[2] in DAEMON for a in argv):
+        return None                                     # this is the daemon, or its pid is another program's by now
+    try:
+        env = (PROC / str(pid) / "environ").read_bytes().decode(errors="replace").split("\0")
+    except OSError:
+        env = unit_env(f.parent)
+        return next((e[5:] for e in reversed(env) if e.startswith("PATH=")), None)
+    return next((e[5:] for e in reversed(env) if e.startswith("PATH=")), os.defpath)    # no PATH: its children's default
+
+
+def absent(ab: dict[str, Any], s: Any) -> str:
+    """The programs an entry's `programs` names that the daemon's children would not find (a|b: either is enough), as its
+    state line names them, "" when none is missing; each looked up on the daemon's PATH (shutil.which), never run."""
+    if not ab.get("programs"):
+        return ""
+    path = daemon_path(getattr(s, "state", None))
+    gone = [" or ".join(alt) for alt in (str(x).split("|") for x in ab["programs"]) if not any(shutil.which(p, path=path) for p in alt)]
+    return ", ".join(gone[:-1]) + " and " + gone[-1] if len(gone) > 1 else "".join(gone)
+
+
 def state(name: str, ab: dict[str, Any], tab: dict[str, dict[str, Any]], s: Any) -> tuple[str, str]:
     """(mark, words): on; needs <provider>; runs on the free path (the ability that lifts it is off); known, not built
     (described only, decision 26); an add-on (a `repo` or an `install`) installed, missing a part, or not installed, as the
     install itself says (addons.missing). A key-tier one is on when every key its `keys` names is there (a|b: either),
-    each looked at, never read."""
+    each looked at, never read. A built one, no add-on, whose `programs` names one the daemon would not find says which
+    is not on this machine, after the key it lacks if it lacks one (absent)."""
     if "repo" in ab or "install" in ab:                 # an add-on: the install says; "described" is for one with no repo
         if (st := getattr(s, "state", None)) is None or not (st / addons.DIR / name / addons.MANIFEST).is_file():
             return words.ability("available", name=name)
@@ -73,9 +130,14 @@ def state(name: str, ab: dict[str, Any], tab: dict[str, dict[str, Any]], s: Any)
         return words.ability("broken", what=", ".join(miss)) if miss else words.ability("installed", version=ab.get("version", "?"))
     if ab.get("state", "built") == "described":
         return words.ability("described")
+    gone = absent(ab, s)
     if ab["tier"] in ("key", "paid"):
         ready = bool(ab.get("keys")) and all(any(has(key(k, s)) for k in str(x).split("|")) for x in ab["keys"])
-        return words.ability("on") if ready else words.ability("needs", provider=ab.get("provider", "a provider key"))
+        if not ready:
+            return words.ability("needs_program" if gone else "needs", provider=ab.get("provider", "a provider key"), programs=gone)
+        return words.ability("program", programs=gone) if gone else words.ability("on")
+    if gone:
+        return words.ability("program", programs=gone)
     if (up := str(ab.get("upgrade", ""))) and up in tab and state(up, tab[up], tab, s)[0] != words.DONE:
         return words.ability("free")
     return words.ability("on")

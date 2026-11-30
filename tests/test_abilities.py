@@ -2,8 +2,11 @@
 entry says built or described, every described one carries what, how, tier, needs, price, free path and why it is not built, none holds the
 shape of a piece of anyone's life (patterns, never names), `yerk abilities` stays one phone-width line per ability, `yerk explain` answers
 every described one from its entry, and a room that names one, or asks "what can you do", gets the manifest's answer whole within the
-recall cap, the size limit on the notes a message arrives with. The described entries are decision 26, the patterns rule decision 22."""
+recall cap, the size limit on the notes a message arrives with. The described entries are decision 26, the patterns rule decision 22.
+A built ability whose `programs` names one the running daemon would not find on its PATH says which is not on this machine, beside the
+key it lacks, in every line that carries its state."""
 import json
+import os
 import re
 import shutil
 import tomllib
@@ -872,3 +875,141 @@ def test_the_guide_counts_the_manifest_as_it_stands():
     assert all(core[k]["state"] == "described" for k in named), "the guide names these four as described: name another when one is built"
     assert f"watching a page, and {len(described) - len(named)} more." in guide
     assert f"its tier ({tier['free']} free, {tier['key']} need a provider key, {tier['paid']} are paid)" in guide and sum(tier.values()) == len(described)
+
+
+# an ability's `programs` (abilities.absent): each lookup goes through a folder the test makes, never the box's own PATH
+REAL_PATH = abilities.daemon_path       # the conftest's stand-in folder replaces it in every test; the daemon's tests put it back
+
+
+def standins(folder: Path, *names: str) -> str:
+    folder.mkdir(parents=True, exist_ok=True)
+    for n in names:
+        (folder / n).write_text("#!/bin/sh\nexit 0\n")
+        (folder / n).chmod(0o755)
+    return str(folder)
+
+
+def made(tier: str = "free", **more) -> dict:
+    return {"what": "Makes a made-up thing.", "tier": tier, "state": "built", "needs": "madeup-tool on the machine, and a made-up key",
+            "free_path": "none", **more}
+
+
+def said(ab: dict, s=None, name: str = "madeup-maker") -> tuple[str, str]:
+    return abilities.state(name, ab, {name: ab}, s or SimpleNamespace(private=None, state=None))
+
+
+def on_path(monkeypatch, folder: Path, *names: str) -> None:
+    monkeypatch.setattr(abilities, "daemon_path", lambda state, d=standins(folder, *names): d)
+
+
+def test_a_built_ability_names_the_program_not_on_this_machine_with_the_mark_a_missing_key_has(tmp_path, monkeypatch):
+    on_path(monkeypatch, tmp_path / "none")
+    mark, words_ = said(made(programs=["madeup-tool"]))
+    assert (mark, words_) == (words.ability("needs", provider="x")[0], "madeup-tool not on this machine") and mark != words.DONE
+    on_path(monkeypatch, tmp_path / "all", "madeup-tool")
+    assert said(made(programs=["madeup-tool"])) == words.ability("on")
+    on_path(monkeypatch, tmp_path / "one", "madeup-tool")
+    assert said(made(programs=["madeup-tool", "madeup-other", "madeup-third"]))[1] == "madeup-other and madeup-third not on this machine"
+
+
+def test_either_of_a_or_b_is_enough_and_neither_names_both_as_a_choice(tmp_path, monkeypatch):
+    either = made(programs=["madeup-a|madeup-b"])
+    for there in ("madeup-a", "madeup-b"):
+        on_path(monkeypatch, tmp_path / there, there)
+        assert said(either) == words.ability("on"), there
+        assert said(made(programs=["madeup-a", "madeup-b"]))[1] == f"{({'madeup-a', 'madeup-b'} - {there}).pop()} not on this machine"
+    on_path(monkeypatch, tmp_path / "none")
+    assert said(either) == (words.WORKING, "madeup-a or madeup-b not on this machine")
+
+
+def test_a_key_ability_names_the_key_first_then_the_program_and_each_alone(tmp_path, monkeypatch):
+    s = SimpleNamespace(private=tmp_path / "private", state=None)
+    ab = made("key", keys=["madeup"], provider="Madeup Co", programs=["madeup-tool"])
+    on_path(monkeypatch, tmp_path / "none")
+    assert said(ab, s) == (words.WORKING, "needs Madeup Co; madeup-tool not on this machine")
+    on_path(monkeypatch, tmp_path / "all", "madeup-tool")
+    assert said(ab, s) == words.ability("needs", provider="Madeup Co")
+    (tmp_path / "private" / "secrets").mkdir(parents=True)
+    (tmp_path / "private" / "secrets" / "madeup.key").write_text("x")
+    assert said(ab, s) == words.ability("on")
+    on_path(monkeypatch, tmp_path / "none")
+    assert said(ab, s) == (words.WORKING, "madeup-tool not on this machine")
+    assert said(dict(ab, tier="paid"), s) == (words.WORKING, "madeup-tool not on this machine")
+
+
+def test_a_described_ability_an_add_on_and_one_with_no_programs_answer_as_before(tmp_path, monkeypatch):
+    on_path(monkeypatch, tmp_path / "none")
+    assert said(made(state="described", programs=["madeup-tool"])) == words.ability("described")
+    assert said(made(repo="https://example.invalid/madeup.git", programs=["madeup-tool"])) == words.ability("available", name="madeup-maker")
+    assert said(made()) == words.ability("on")
+    assert said(made("key", keys=["madeup"], provider="Madeup Co")) == words.ability("needs", provider="Madeup Co")
+    s = SimpleNamespace(private=None, state=None)
+    none = {n: abilities.state(n, ab, TAB, s) for n, ab in TAB.items() if not ab.get("programs")}
+    on_path(monkeypatch, tmp_path / "all", *{p for ab in TAB.values() for x in ab.get("programs", []) for p in str(x).split("|")})
+    assert none == {n: abilities.state(n, ab, TAB, s) for n, ab in TAB.items() if not ab.get("programs")}
+
+
+def test_yerk_explain_and_the_rooms_paragraph_name_the_missing_program_and_still_fit(tmp_path, monkeypatch, capsys):
+    ab = made(programs=["madeup-tool"], asked_as=["madeup maker"])
+    tab = TAB | {"madeup-maker": ab}
+    monkeypatch.setattr(abilities, "manifest", lambda state=None: dict(tab))
+    on_path(monkeypatch, tmp_path / "none")
+    assert cli.main(["explain", "madeup-maker", "--private", str(EXAMPLE_PRIVATE), "--state", str(tmp_path)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == f"{words.WORKING} madeup-maker: madeup-tool not on this machine" and f"Needs: {ab['needs']}" in lines
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    cap = int(y.budgets["per_message"]["on_hit"]["recall"])
+    found = abilities.asked("can you be my madeup maker?", y.memory, tab)
+    assert [e["key"] for e in found] == ["madeup-maker"] and "(madeup-tool not on this machine)" in found[0]["text"]
+    assert hooks.render_recall(found, [], cap)
+    for name, x in TAB.items():         # every real one with all its programs gone still fits whole
+        if x.get("programs"):
+            assert "not on this machine" in abilities.brief(name, x, TAB, y.memory), name
+            assert hooks.render_recall([{"key": name, "text": abilities.brief(name, x, TAB, y.memory), "cite": "c"}], [], cap), name
+    monkeypatch.setattr(abilities, "has", lambda k: True)       # with its keys there, "what can you do" fits whole as well
+    found = [e for e in abilities.asked("so what can you do?", y.memory, TAB) if e["key"] == abilities.SELF]
+    assert "ffmpeg and ffprobe not on this machine (" in found[0]["text"] and hooks.render_recall(found, [], cap)
+
+
+def test_yerk_abilities_stays_one_phone_width_line_each_whatever_is_missing(tmp_path, monkeypatch, capsys):
+    on_path(monkeypatch, tmp_path / "none")
+    assert cli.main(["abilities", "--private", str(EXAMPLE_PRIVATE), "--state", str(tmp_path)]) == 0
+    shown = capsys.readouterr().out.splitlines()[:-1]
+    assert len(shown) == len(TAB) and all(words.width(x) <= words.PHONE for x in shown), shown
+    assert any(x.startswith(f"{words.WORKING} live-page: bwrap not on") for x in shown)
+
+
+def daemon(tmp_path: Path, name: str, pid: int, env: bytes | None, argv: bytes = b"python\0-m\0yerk_ai.daemon\0") -> SimpleNamespace:
+    """A stand-in running yerkd: its yerkd.json under a state folder of its own, its command line and environment (None: refused)
+    in a proc folder of its own."""
+    (st := tmp_path / name / "state").mkdir(parents=True)
+    (st / "yerkd.json").write_text(json.dumps({"pid": pid}))
+    (p := tmp_path / name / "proc" / str(pid)).mkdir(parents=True)
+    (p / "cmdline").write_bytes(argv)
+    (p / "environ").mkdir() if env is None else (p / "environ").write_bytes(env)
+    return SimpleNamespace(private=None, state=st, proc=tmp_path / name / "proc")
+
+
+def test_the_lookup_is_on_the_running_daemons_path_never_the_callers_while_one_runs(tmp_path, monkeypatch):
+    monkeypatch.setattr(abilities, "daemon_path", REAL_PATH)
+    has, lacks = standins(tmp_path / "has", "madeup-tool"), standins(tmp_path / "lacks")
+    ab, gone = made(programs=["madeup-tool"]), (words.WORKING, "madeup-tool not on this machine")
+
+    def at(s, caller):
+        monkeypatch.setenv("PATH", caller)
+        monkeypatch.setattr(abilities, "PROC", getattr(s, "proc", tmp_path / "no-proc"))
+        return said(ab, s)
+    assert at(daemon(tmp_path, "a", 424242, f"HOME=/x\0PATH={has}\0".encode()), lacks) == words.ability("on")
+    assert at(daemon(tmp_path, "b", 424242, f"PATH={lacks}\0".encode()), has) == gone
+    monkeypatch.setattr(os, "defpath", lacks)
+    assert at(daemon(tmp_path, "c", 424242, b"HOME=/x\0"), has) == gone              # no PATH: its children's default
+    alone = SimpleNamespace(private=None, state=tmp_path / "alone")
+    alone.state.mkdir()
+    assert at(alone, has) == words.ability("on") and at(alone, lacks) == gone        # no daemon: the caller's own
+    assert at(daemon(tmp_path, "d", 424242, f"PATH={lacks}\0".encode(), b"bash\0"), has) == words.ability("on")    # a pid reused
+    assert at(daemon(tmp_path, "e", os.getpid(), f"PATH={lacks}\0".encode()), has) == words.ability("on")         # the daemon itself
+    monkeypatch.setattr(abilities, "unit_env", lambda state: ["HOME=/x", f"PATH={has}"])     # its environment refused: its unit's
+    assert at(daemon(tmp_path, "f", 424242, None), lacks) == words.ability("on")
+    monkeypatch.setattr(abilities, "unit_env", lambda state: [])                              # no unit either: the caller's own
+    assert at(daemon(tmp_path, "g", 424242, None), lacks) == gone and at(daemon(tmp_path, "h", 424242, None), has) == words.ability("on")
+
