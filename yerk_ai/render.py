@@ -51,6 +51,7 @@ LOADS = r"\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\])?\s*\{[^}]*\b(?:%s)\b"
 WANTS = (("lualatex", re.compile(r"\\directlua\b|" + LOADS % "luacode")), ("xelatex", re.compile(LOADS % "fontspec|unicode-math|polyglossia")))
 FILE_LINE = re.compile(r"(?:\./)?([^:\s][^:]*\.(?:tex|cls|sty|bib|bbl|def|cfg|clo|ltx)):(\d+): (.+)")   # -file-line-error's
 LOG_READ = 5_000_000         # bytes of a TeX log read for its first error
+GAVE_UP = "Latexmk: Errors, so I did not complete making targets"   # latexmk's closing summary of a failed run, its advice after
 
 
 class Failed(Exception):
@@ -138,9 +139,10 @@ def walls(build: Path, doc: Path, path: str, there: tuple[str, ...] = (), own: P
 
 
 def box(tex: Path, doc: Path, build: Path) -> list[str] | None:
-    """The walls a TeX run goes in, with TeX's tree and TeX's own /etc and /var folders read-only: `tex` is the folder of
-    the TeX program's binary, and a TeX Live outside /usr (TinyTeX's ~/.TinyTeX, <its root>/bin/<arch>) has its root bound
-    read-only. None: no bwrap on the box, so nothing runs (a .tex can name any file: never bare)."""
+    """The walls a TeX run goes in, with TeX's tree, TeX's own /etc and /var folders and libpaper's paper size and table
+    (libpaper 2's /etc/paperspecs: xdvipdfmx, XeLaTeX's last step, knows no paper without it) read-only: `tex` is the folder
+    of the TeX program's binary, and a TeX Live outside /usr (TinyTeX's ~/.TinyTeX, <its root>/bin/<arch>) has its root
+    bound read-only. None: no bwrap on the box, so nothing runs (a .tex can name any file: never bare)."""
     root = tex.parents[1] if len(tex.parents) > 2 and (tex.parents[1] / "texmf-dist").is_dir() else tex
     return walls(build, doc, f"{tex}{os.pathsep}{os.defpath}", ("/etc/texmf", "/etc/papersize", "/etc/paperspecs", "/var/lib/texmf"), root)
 
@@ -160,10 +162,18 @@ def first_error(log: Path) -> str:
     return ""
 
 
+def last_said(said: str) -> str:
+    """A failed run's own words when TeX's log holds no error, as when a step after TeX fails (xdvipdfmx's `xdvipdfmx:fatal:
+    ...`, said nowhere else): the last line before latexmk's closing summary and advice (GAVE_UP on, the same each run),
+    latexmk's own lines passed over; else the run's last line; "" when it said nothing."""
+    before = [x.strip() for x in said.split(GAVE_UP)[0].splitlines() if x.strip() and not x.startswith("Latexmk:")] if GAVE_UP in said else []
+    return (before or [x.strip() for x in said.splitlines() if x.strip()] or [""])[-1]
+
+
 def compile_tex(prog: str, tex: Path, doc: Path, state: Path) -> float:
     """One latexmk run on `doc` in the sandbox (box), its build folder fresh under <state>/render/ and removed after whatever
     happens; only a clean run's PDF is copied out, a new file over any older NAME.pdf beside the .tex (a link left there is
-    replaced, never written through): the seconds it took, else Failed with TeX's first error and its line."""
+    replaced, never written through): the seconds it took, else Failed with TeX's first error and its line, or last_said's."""
     (root := state / "render").mkdir(mode=0o700, parents=True, exist_ok=True)
     build = Path(tempfile.mkdtemp(dir=root))              # 0700, a random name
     try:
@@ -185,7 +195,7 @@ def compile_tex(prog: str, tex: Path, doc: Path, state: Path) -> float:
             raise Failed(words.RENDER_NO_LATEX if "execvp" in said else words.RENDER_NO_TEX_BOX)
         pdf = build / f"{doc.stem}.pdf"
         if p.returncode or pdf.is_symlink() or not pdf.is_file():
-            why = first_error(build / f"{doc.stem}.log") or next((x.strip() for x in reversed(said.splitlines()) if x.strip()), "")
+            why = first_error(build / f"{doc.stem}.log") or last_said(said)
             raise Failed(words.RENDER_TEX_FAILED.format(engine=prog, name=doc.name, why=words.no_paths(why)[:200] or words.RENDER_NO_WHY))
         fd, tmp = tempfile.mkstemp(dir=doc.parent, prefix=f".{doc.stem}-", suffix=".pdf")
         with os.fdopen(fd, "wb") as out, pdf.open("rb") as src:

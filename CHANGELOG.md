@@ -9,6 +9,22 @@ files into pieces changes.
 
 ## 2026-11-29
 
+### need-2026-11-29-142 (a LaTeX compile that fails after TeX says the failing step's own line)
+
+- A compile through `render` that fails with no error in TeX's own log, as when a step after TeX stops, now says the
+  last line said before latexmk's closing summary, latexmk's own lines passed over: a XeLaTeX document whose last step
+  stops comes back as `xdvipdfmx:fatal: ...`. Before, the room was told latexmk's closing advice to correct the files
+  and run it again, which ends every failed run and names no cause. When latexmk said nothing else before its summary,
+  the reason is the run's last line, as before; an error in TeX's log still comes first, with its file and line.
+- A new test composes the sandbox LaTeX runs in and checks that it lets in TeX's own folders and libpaper's paper size
+  and paper table (`/etc/papersize`, `/etc/paperspecs`) read-only, with no TeX Live needed, so the `/etc/paperspecs`
+  fix below holds on every machine the tests run on. `yerk explain latex` and the guide say what the sandbox lets in
+  and what a failed compile says.
+
+**Upgrading:** nothing to install or change beyond the new code. budgets.toml's `[code] lines` rises from 38,758 to
+38,768 for the failed step's words and the sandbox's docstring, with the dated reason; an install that keeps its own
+budgets.toml raises it the same.
+
 ### public-not-private-2026-11-29 (texts a room is told that had gone stale are true again, and a XeLaTeX document compiles in a room's sandbox)
 
 - A room asked about Yerk AI's own repository answered that it is private, because the `github_state` tool's own

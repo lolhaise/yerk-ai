@@ -5,8 +5,11 @@ either time; no LibreOffice on the machine, a LibreOffice that fails and one tha
 at once both finish, one after the other. One test renders a real two-page document, when LibreOffice is on this machine. A .tex goes
 to a fake latexmk, never to LibreOffice, run in the real sandbox (bubblewrap), where it finds only the document's folder,
 read-only, and no network; its program comes from the file; outside the work folder, with no latexmk or no sandbox
-nothing runs; a failed compile says TeX's first error and its line; a link at NAME.pdf is replaced, never written
-through; a hang is killed with its sandbox. One test compiles a real two-page .tex, when TeX Live is on this machine. An
+nothing runs; a failed compile says TeX's first error and its line, and a step after TeX that fails its own line, the
+last said before latexmk's closing summary; the box as composed lets in TeX's own folders and libpaper's paper table,
+read-only; a link at NAME.pdf is replaced, never written through; a hang is killed with its sandbox. Two tests compile
+a real .tex when TeX Live is on this machine, a two-page one by pdflatex and one that loads fontspec by xelatex, whose
+last step looks up the paper. An
 .html or .htm goes to a fake Chromium, never to LibreOffice, run in the real sandbox, where it speaks the DevTools protocol
 on its fds 3 and 4 and finds only the page's folder, read-only, and no network; the Chromium is the setting, else the PATH
 names in order, else Playwright's newest shell before its full build; the box as composed holds no home, state or private
@@ -398,6 +401,41 @@ def test_a_failed_compile_says_texs_first_error_and_its_line_and_an_older_pdf_is
     assert ask(y, doc)["error"].endswith("resume.tex: Emergency stop.")
     (bin_ / "tex.json").write_text(json.dumps({"code": 12, "said": "Latexmk: Could not find file '/a/b/resume.tex'\n"}))
     assert ask(y, doc)["error"].endswith(": Latexmk: Could not find file 'resume.tex'")       # no log: its last line, no path
+
+
+CLOSING = ("Latexmk: Errors, so I did not complete making targets\nCollected error summary (may duplicate other messages):\n"
+           "  xdvipdfmx: Command for 'xdvipdfmx' gave return code 256\n\nLatexmk: Sometimes, the -f option can be used to get latexmk\n"
+           "  to try to force complete processing.\n  In some cases, it is best to clean out generated files before rerunning\n"
+           "  latexmk after you've corrected the files.\n")
+
+
+@BOXED
+def test_a_step_after_tex_that_fails_is_said_in_its_own_words_never_latexmks_closing_advice(tmp_path, monkeypatch):
+    said = ("Running 'xdvipdfmx -E -o \"/a/b/notes.pdf\" \"/a/b/notes.xdv\"'\n------------\n\n"
+            "xdvipdfmx:fatal: Unrecognized paper format: a4\n" + CLOSING)
+    y, work, bin_ = tex_room(tmp_path, monkeypatch, code=12, log="Output written on notes.xdv (1 page).\n", said=said)
+    (doc := work / "notes.tex").write_text("% !TEX program = xelatex\n" + TEX_DOC)
+    why = "xdvipdfmx:fatal: Unrecognized paper format: a4"                    # TeX's log holds no error: the step's own line
+    assert ask(y, doc) == {"ok": False, "error": words.RENDER_TEX_FAILED.format(engine="xelatex", name="notes.tex", why=why)}
+    assert not (work / "notes.pdf").exists() and list((tmp_path / "render").iterdir()) == []
+    assert render.last_said("Latexmk: Run number 1 of rule 'xdvipdfmx'\n" + CLOSING) == "latexmk after you've corrected the files."
+    assert render.last_said("") == "" and render.last_said("xdvipdfmx:fatal: placeholder\n\n") == "xdvipdfmx:fatal: placeholder"
+
+
+def test_the_tex_box_lets_in_texs_own_folders_and_libpapers_paper_table_read_only(tmp_path, monkeypatch):
+    (bin_ := tmp_path / "bin").mkdir()
+    (fake := bin_ / "bwrap").write_text("#!/bin/sh\nexit 1\n")                # composed only: never run
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_}{os.pathsep}{os.environ.get('PATH', os.defpath)}")
+    doc, build = tmp_path / "state" / "rooms" / "example-room" / "work" / "notes.tex", tmp_path / "state" / "render" / "abc"
+    args = render.box(Path("/usr/bin"), doc, build)
+    assert args is not None and args[0] == str(fake)
+    b = binds(args)
+    assert {"/etc/texmf", "/var/lib/texmf", "/etc/papersize", "/etc/paperspecs"} <= set(b["--ro-bind-try"])   # xdvipdfmx's sizes
+    assert b["--bind"] == [str(build)] and str(doc.parent) in b["--ro-bind"] and f"PATH=/usr/bin{os.pathsep}{os.defpath}" in b["env"]
+    (arch := tmp_path / "TinyTeX" / "bin" / "x86_64-linux").mkdir(parents=True)
+    (tmp_path / "TinyTeX" / "texmf-dist").mkdir()
+    assert str(tmp_path / "TinyTeX") in binds(render.box(arch, doc, build) or [])["--ro-bind"]   # a TeX Live outside /usr: its root
 
 
 @BOXED
