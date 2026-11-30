@@ -1391,6 +1391,78 @@ def test_the_exit_record_carries_the_units_kills_for_memory_and_a_count_it_canno
     assert sorted(record()) == ["code", "ended", "result", "status"]
 
 
+def stop_step(monkeypatch, folder, hidden, result, code, status, kills):
+    """The record a worker's stop step writes in `folder` when systemd tells it result, code and status with `kills` processes
+    of its unit killed for memory; a hidden worker's spec says so (Workers._launch) and its command ran behind workers.INIT."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "worker.json").write_text(json.dumps({"room": "r", **({"hidden": True} if hidden else {})}))
+    (folder / workers.EXIT).unlink(missing_ok=True)
+    for k, v in {"SERVICE_RESULT": result, "EXIT_CODE": code, "EXIT_STATUS": status}.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setattr(workers, "oom_kills", lambda: kills)
+    assert workers.post(folder) == 0
+    return {k: v for k, v in json.loads((folder / workers.EXIT).read_text()).items() if k != "ended"}
+
+
+# each end a worker meets: what an open unit's stop step is told on main (its command its main process), what a hidden one's
+# is told behind the init (measured in throwaway units: a stop and the cap end the command 143 there too, a signal's end is
+# 128 and its number), whether someone asked for the stop
+ENDS = {"finished clean": (("success", "exited", "0", 0), ("success", "exited", "0", 0), False),
+        "the command failed": (("exit-code", "exited", "1", 0), ("exit-code", "exited", "1", 0), False),
+        "a stop someone asked for": (("exit-code", "exited", "143", 0), ("exit-code", "exited", "143", 0), True),
+        "the time cap": (("timeout", "exited", "143", 0), ("timeout", "exited", "143", 0), False),
+        "a stop nobody asked for": (("exit-code", "exited", "143", 0), ("exit-code", "exited", "143", 0), False),
+        "killed for memory": (("signal", "killed", "KILL", 1), ("exit-code", "exited", "137", 1), False),
+        "a child killed for memory": (("success", "exited", "0", 2), ("success", "exited", "0", 2), False),
+        "could not start": (("exit-code", "exited", "203", 0), ("exit-code", "exited", "127", 0), False)}
+
+
+@pytest.mark.parametrize("how", list(ENDS))
+def test_a_hidden_workers_end_behind_the_init_settles_to_the_mark_and_words_an_open_units_did(setup, monkeypatch, how):
+    s, (main, behind, asked) = setup, ENDS[how]
+    seen = {}
+
+    async def go(wid, rec):
+        unlisted(s, wid, 30, exit={**rec, "ended": time.time()})
+        if asked:
+            s.ledger.worker_set(wid, stop_requested=time.time())
+        w = s.make({"r": Busy()})
+
+        async def hook(row, end):
+            seen[wid] = end
+            return True
+        w.hooks.append(hook)
+        await w.complete(wid)
+
+    def read(wid, hidden, told_as):
+        rec = stop_step(monkeypatch, s.tmp / "told" / wid, hidden, *told_as)
+        asyncio.run(go(wid, rec))
+        row, end = s.ledger.worker_get(wid), seen[wid]
+        card = next(t for k, t, _, _ in s.chan.settled if k == f"worker:{wid}").replace(wid, "ID").splitlines()
+        return rec, card, row["exit"], row["exit_detail"], workers.relay_text(row, end, 1500).splitlines()[0].replace(wid, "ID"), (
+            workers.cut_off(end), workers.for_memory(end), workers.oom_note(end))
+    was, now = read("mainab", False, main), read("hidden", True, behind)
+    assert now[1:3] == was[1:3] and now[4:] == was[4:], how                # the card, the state, the relay's line, the needs' road
+    assert now[3] == was[3] if how != "could not start" else (now[3], was[3]) == ("exit-code, exited 127", "exit-code, exited 203")
+    assert now[0] == (was[0] if how != "could not start" else {**was[0], "status": "127"})   # the record, in today's terms
+    assert was[5] == ((how == "a stop nobody asked for"), how == "killed for memory", W.OOM_LOST[True].format(n=2) * (how == "a child killed for memory"))
+
+
+def test_only_a_hidden_workers_137_with_a_kill_for_memory_counted_is_written_as_a_death_for_memory(tmp_path, monkeypatch):
+    """Behind the init a command the kernel killed ends 137; a command that itself ends 137 or 143 reads as main reads it, and an
+    open worker's record is main's byte for byte for every end."""
+    for told_as in (("exit-code", "exited", "137", 0), ("exit-code", "exited", "137", 3), ("exit-code", "exited", "143", 1),
+                    ("signal", "killed", "KILL", 1), ("timeout", "exited", "137", 1), ("success", "exited", "0", 1),
+                    ("exit-code", "exited", "137", None)):
+        plain = {"result": told_as[0], "code": told_as[1], "status": told_as[2], **({} if told_as[3] is None else {"oom_kill": told_as[3]})}
+        assert stop_step(monkeypatch, tmp_path / "open", False, *told_as) == plain
+        hidden = stop_step(monkeypatch, tmp_path / "hidden", True, *told_as)
+        memory = told_as[:3] == ("exit-code", "exited", "137") and bool(told_as[3])
+        assert hidden == ({**plain, "result": "signal", "code": "killed", "status": "KILL"} if memory else plain), told_as
+        end = workers.ending({"report": str(tmp_path / "none")}, hidden, "died", "")
+        assert workers.for_memory(end) == (hidden["status"] == "KILL" and bool(told_as[3])) and workers.cut_off(end) == (told_as[2] == "143")
+
+
 def launched_with(s, monkeypatch, conf):
     """The -p properties of a worker's unit on an install whose [workers] is `conf`: its settings, and the launcher Workers builds."""
     w = workers.Workers(s.ledger, workers.settings(s.tmp, conf), s.accounts, Cooldowns(None), {}, {}, {})

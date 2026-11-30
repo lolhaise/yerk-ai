@@ -120,8 +120,9 @@ DOORS = ((Path("/run"), "empty"), (Path(f"/run/user/{os.getuid()}"), "own"), (Pa
          (Path("/var/log"), "gone"), (Path("/dev/vsock"), "gone"), (Path("/dev/fuse"), "gone"), (Path("/dev/dxg"), "gone"))
 # what else a hidden unit may not do: sockets past FAMILIES (WSL's Windows side answers any process on the virtual machine's, the
 # drives' file server too, with no path and no bus involved), by the other ABI or by io_uring either; a setuid program's rights;
-# the owner's other processes (its list of them is its own, so none is seen, signalled or traced); the kernel's log, the cgroup
-# tree; a write anywhere but its own folders. Not PrivateDevices (it leaves no pseudo-terminal, and a suite opens them), nor
+# the owner's other processes (its list of them is its own, so none is seen, signalled or traced; process 1 of it is INIT, which
+# reaps every orphan, and the command its child); the kernel's log, the cgroup tree; a write anywhere but its own folders.
+# Not PrivateDevices (it leaves no pseudo-terminal, and a suite opens them), nor
 # RestrictNamespaces (a run in bubblewrap makes them; what it inherits stays locked). Not PrivateIPC: under a user manager the unit's stop step
 # cannot join its namespace ("Failed at step NAMESPACE"), so no exit.json is written and the worker never ends (seen 2026-11-24)
 FAMILIES, NO_CALLS = "AF_UNIX AF_INET AF_INET6 AF_NETLINK", "~io_uring_setup io_uring_enter io_uring_register"
@@ -334,6 +335,53 @@ def unit_line(*argv: str) -> str:
     return " ".join(shlex.quote(a).replace("%", "%%").replace("$", "$$") for a in argv)
 
 
+# process 1 of a unit with a process list of its own (PrivatePIDs, in WALLS): every orphan in the unit is handed to it, and a
+# command that is process 1 reaps none, so a grandchild its group's kill ended stayed a dead process answering signal 0. This
+# init starts the command as its child with the environment it was given (read before this interpreter set LC_CTYPE for a C
+# locale), the working folder, the three standard streams and the signals at their defaults; reaps every child that ends; and
+# ends with the command's code, 128 plus the signal's number when a signal ended it, 127 and one line on stderr (never one
+# NO_START matches) when it could not start it. TERM, INT, HUP and QUIT go on to the command: under KillMode=control-group a
+# stop's TERM reaches it from the group too, and the model's command in print mode takes the first and only logs a second
+# (its own bundled code), while a signal to process 1 alone still ends it. Run -I -S: no PYTHON* variable, no folder on the
+# path, no site-packages, nothing out of a folder the unit writes; only the standard library.
+INIT = """import os, signal, sys
+SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGQUIT)
+try:
+    with open("/proc/self/environ", "rb") as f:
+        env = dict(x.split(b"=", 1) for x in f.read().split(b"\\0") if b"=" in x)
+except OSError:
+    env = dict(os.environb)
+mask = signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
+pid = os.fork()
+if pid == 0:
+    try:
+        for s in (signal.SIGPIPE, signal.SIGXFSZ):
+            signal.signal(s, signal.SIG_DFL)
+        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+        os.execvpe(sys.argv[1], sys.argv[1:], env)
+    except BaseException as e:
+        os.write(2, ("yerk init: cannot start %r: %s\\n" % (sys.argv[1:2], e)).encode(errors="replace"))
+    os._exit(127)
+def on(n, _):
+    try:
+        os.kill(pid, n)
+    except OSError:
+        pass
+for s in SIGNALS:
+    signal.signal(s, on)
+signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+while True:
+    p, st = os.wait()
+    if p == pid:
+        os._exit(os.WEXITSTATUS(st) if os.WIFEXITED(st) else 128 + os.WTERMSIG(st))
+"""
+
+
+def init(argv: Sequence[str]) -> list[str]:
+    """argv behind INIT, run by this interpreter, which a hidden worker's unit and a deploy's check already run."""
+    return [sys.executable, "-I", "-S", "-c", INIT, *argv]
+
+
 class Systemd:
     """systemd-run --user: the unit outlives the daemon; --collect unloads it once it has ended
     (exit.json is the record). With the daemon's state folder, the unit sees it through systemd's own
@@ -537,6 +585,8 @@ class Systemd:
         return spec if isinstance(spec, dict) else {}
 
     def start(self, unit: str, argv: list[str], env: dict[str, str], cwd: Path, out: Path, err: Path, cap: float, post: list[str]) -> None:
+        """systemd-run for one worker: argv the unit's main process, or for a worker the home is hidden from (hides) the child of
+        INIT, process 1 of the unit's own process list (PrivatePIDs, WALLS), which reaps every orphan and ends as argv ends."""
         cmd = ["systemd-run", "--user", "--unit", unit, "--collect", "--quiet", "--working-directory", str(cwd),
                "--description", f"Yerk AI worker {unit.removeprefix(UNIT)}",
                "-p", f"RuntimeMaxSec={max(1, int(cap))}", "-p", f"StandardOutput=append:{out}",
@@ -544,7 +594,7 @@ class Systemd:
                "-p", "KillMode=control-group", "-p", "TimeoutStopSec=20",
                # past the ceiling the kernel kills the unit's biggest process, never the box's; the unit goes on without it
                "-p", f"MemoryMax={self.memory_max}", "-p", "MemorySwapMax=0", "-p", "OOMPolicy=continue", *self.sandbox(cwd, env),
-               *[f"--setenv={k}={v}" for k, v in env.items()], "--", *argv]
+               *[f"--setenv={k}={v}" for k, v in env.items()], "--", *(init(argv) if self.hides(self._spec(cwd)) else argv)]
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
         if p.returncode:
             raise OSError(f"systemd-run exited {p.returncode}: {p.stderr.strip()[:300]}")
@@ -685,11 +735,16 @@ def run(spec_path: Path) -> int:
 
 def post(folder: Path) -> int:
     """ExecStopPost: how the unit ended, as systemd tells it, and how many of its processes the kernel killed for memory
-    (oom_kills; left out when it cannot be read), in exit.json (written whole, then renamed)."""
+    (oom_kills; left out when it cannot be read), in exit.json (written whole, then renamed). A hidden worker's command ran
+    behind INIT (its spec says hidden: Workers._launch), which ends 137 where the kernel's KILL ended the command: with a kill
+    for memory counted, that end is written as systemd tells it of a main process killed for memory (signal, killed KILL), so
+    every reader of the record (for_memory, oom_note, cut_off, the ledger's detail) reads it as an open unit's."""
     rec: dict[str, Any] = {"result": os.environ.get("SERVICE_RESULT", ""), "code": os.environ.get("EXIT_CODE", ""),
                            "status": os.environ.get("EXIT_STATUS", ""), "ended": round(time.time(), 3)}
     if (n := oom_kills()) is not None:
         rec["oom_kill"] = n
+    if n and (rec["result"], rec["code"], rec["status"]) == ("exit-code", "exited", "137") and Systemd._spec(folder).get("hidden"):
+        rec.update(result="signal", code="killed", status="KILL")
     tmp = folder / f"{EXIT}.tmp"
     tmp.write_text(json.dumps(rec))
     os.replace(tmp, folder / EXIT)
