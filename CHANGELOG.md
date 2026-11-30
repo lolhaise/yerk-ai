@@ -9,6 +9,51 @@ files into pieces changes.
 
 ## 2026-11-29
 
+### watch-sleeps-2026-11-29 (the last five watch tests that slept a fixed time and then looked now read each timer's own due time and wait for what has happened)
+
+- Tests only: nothing Yerk AI does changes. Five tests of `tests/test_watch.py` slept a fixed 0.05 to 0.6 s around a
+  real timer of 0.1 to 0.5 s and then looked, so a box that stretched the sleep past the timer made them red with nothing
+  wrong in the code. The counts below are of runs in one CPU-quota group of 15% beside six busy loops, four runs at once.
+  On main, 40 runs of each:
+  `test_a_file_it_posts_unasked_or_in_the_rooms_own_channel_is_saved_too_and_one_that_will_not_come_is_never_a_notice`
+  failed 8 (all at its 'not saved yet' line: the watched message had settled and its file was there),
+  `test_two_watched_messages_inside_the_wait_come_as_one_turn_and_one_deleted_while_held_never_does` 4 (all at 'still
+  waiting': the turn was in), `test_the_card_deleted_with_no_reply_releases_the_message_within_card_gone` 1 (the hold had
+  released when it looked); `test_the_other_assistants_card_is_never_its_answer_however_long_it_sits_still` and
+  `test_a_card_is_never_filed_and_the_plain_message_after_it_is` none. None of the five had been red on the box's checks.
+- What each stands on now. A thing that has happened is waited for, 20 s at most; one that has not yet is read off the
+  timer that would make it happen (its due time, read between clock reads taken just before and just after the call
+  that set it) or off there being no such timer; the times are the messages' own stamps, with no pass of the loop
+  between the calls they order; a wait that must still be ahead when the code arms it has its stamp a second ahead. The
+  unasked file: its SETTLE wait is kept as the code arms it (the form the settle test above it uses) and read for the
+  message's own stamp plus SETTLE, its folder absent while it waits however long the own channel's file takes to land,
+  then run out by hand. The two messages inside the wait: stamped 0.05 s apart, the hold's
+  timer read for the newest one's stamp plus the wait, the turn waited for and never before that time, and the group
+  left empty by a delete closed at the delete with its timer cancelled and nothing queued in the room's order. The card
+  deleted with no reply: the hold still open and its timer read for CARD_GONE after the delete, with the delete's
+  earlier and later clock reads both. The card that sits still: stamped so it has sat still past both settles, and
+  neither judged nor filed, with no judging and no settling wait for it. The card turned plain: one settling wait, read
+  for that edit's own stamp plus SETTLE, then waited for and filed once.
+- After this no test of the file sleeps a real duration between two events and then asserts.
+- Each was checked against twelve breaks of the code it guards, each a line for a line in a scratch copy: every break
+  went red in the test that guards it. Main's form of these tests missed four of them, which are newly proven here: the
+  hold's timer armed 0.3 s late (the two-message test), SETTLE run from when a message was made and not from its last
+  edit (the card turned plain), SETTLE armed 0.3 s late (the unasked file), and a group left empty still starting a
+  turn. Putting the unasked file's old 0.05 s sleep back went red in 8 of 40 runs under the load.
+- One thing main's form of the unasked-file test proved had gone with its last sleep, and is proved again. That sleep
+  ran past the reply's own SETTLE, so the reply was also filed after it had been the answer, and the closing asserts
+  covered that second pass: a file that could not be fetched is not fetched again, one missing row and no notice. The
+  rewrite stopped when the turn was there. Its last wait now waits for the turn and for that SETTLE to run out, 20 s at
+  most. A break that fetches a failed file again when its message is filed was red on main's form and green on the
+  rewrite; it is red again.
+- Measured on the tests as merged, under that load: each of the five 200 times (eight runs of 25 each), none red; the
+  whole file 60 times, none red. The same counts on one core beside three busy loops: none red. Main beside it, the
+  same night: under that load its five 40 times each, the unasked-file test red 4 times and the two-message test twice,
+  and its whole file 8 times, none red; on one core, none red in either. No test was changed for a red it met under
+  the load, and no code changed.
+
+**Upgrading:** nothing to do.
+
 ### need-2026-11-29-142 (a LaTeX compile that fails after TeX says the failing step's own line)
 
 - A compile through `render` that fails with no error in TeX's own log, as when a step after TeX stops, now says the

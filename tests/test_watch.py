@@ -504,18 +504,25 @@ def test_two_watched_messages_inside_the_wait_come_as_one_turn_and_one_deleted_w
     assert dmod.WATCH_WAIT == 150.0 and dmod.Hold(Room(tmp_path)).wait == 150.0
 
     async def run():
-        for mid, text in ((1101, "first"), (1102, "second"), (1103, "third, never mind")):
-            await dc.on_message(Msg(watched, mid, text))
+        at = datetime.now(timezone.utc)
+        for n, (mid, text) in enumerate(((1101, "first"), (1102, "second"), (1103, "third, never mind"))):
+            m = Msg(watched, mid, text)                             # stamped 0.05 s apart, none slept for and no pass of the loop
+            m.created_at, before = at + timedelta(seconds=0.05 * n), clocks()   # between them: one group, its wait from the newest
+            await dc.on_message(m)
+        h, after = dc.held[ROOM], clocks()
         edited = Msg(watched, 1101, "first, edited")
-        edited.edited_at = datetime.now(timezone.utc)
+        edited.edited_at = at + timedelta(seconds=0.15)
         await dc.on_raw_message_edit(NS(channel_id=WATCHED, message=edited))
         await dc.on_raw_message_delete(NS(channel_id=WATCHED, message_id=1103))
-        await asyncio.sleep(0.15)
-        assert room.got == []                                       # still waiting
-        await asyncio.sleep(0.45)
+        assert room.got == [] and set(h.msgs) == {"1101", "1102"} and armed(h.timer, m.created_at.timestamp() + 0.3, before, after)   # still waiting
+        async with asyncio.timeout(20):                             # the wait ran out: the turn, waited for, 20 s at most
+            while not room.got:
+                await asyncio.sleep(0.01)
+        assert time.time() >= m.created_at.timestamp() + 0.3 - 0.01 and ROOM not in dc.held   # and never before it
         await dc.on_message(Msg(watched, 1104, "gone before it ran"))
+        h = dc.held[ROOM]
         await dc.on_raw_message_delete(NS(channel_id=WATCHED, message_id=1104))
-        await asyncio.sleep(0.5)
+        assert ROOM not in dc.held and h.timer.cancelled() and ROOM not in dc.order and len(room.got) == 1   # closed, nothing queued
     asyncio.run(run())
     late = "[Helper had not answered in #lounge within 0.3 s of the owner's message]"
     assert [(g.id, g.text) for g in room.got] == [("1101", f"{LINE}\nfirst, edited\nsecond\n{late}")]
@@ -596,15 +603,14 @@ def test_the_other_assistants_card_is_never_its_answer_however_long_it_sits_stil
 
     async def run():
         dc.loop = asyncio.get_running_loop()
-        await dc.on_message(Msg(watched, 1401, ASKED))
-        card = Msg(watched, 1402, f"{narration}\n{rows[0]}", author=HELPER, name="helper-bot")
-        card.created_at = datetime.now(timezone.utc)
+        m, card = Msg(watched, 1401, ASKED), Msg(watched, 1402, f"{narration}\n{rows[0]}", author=HELPER, name="helper-bot")
+        m.created_at = datetime.now(timezone.utc) - timedelta(seconds=0.5)   # by their own stamps, none slept for: the card made
+        card.created_at = m.created_at + timedelta(seconds=0.05)              # 0.05 s after the message, whole 0.05 s later, and
+        await dc.on_message(m)                                      # still since then for 0.4 s, past both settles
         await dc.on_message(card)
-        await asyncio.sleep(0.05)
-        card.content, card.edited_at = CARD, datetime.now(timezone.utc)
+        card.content, card.edited_at = CARD, card.created_at + timedelta(seconds=0.05)
         await dc.on_raw_message_edit(NS(channel_id=WATCHED, message=card))
-        await asyncio.sleep(0.4)
-        h = dc.held[ROOM]
+        h = dc.held[ROOM]                                           # neither judged nor filed at once, and no wait armed to do either
         assert room.got == [] and h.answer is None and h.judging == {} and set(h.cards) == {"1402"} and dc.settling == {}
     asyncio.run(run())
     assert lines(tmp_path) == [f"owner: {ASKED}"]
@@ -690,15 +696,21 @@ def test_the_card_deleted_with_no_reply_releases_the_message_within_card_gone(tm
 
     async def run():
         dc.loop = asyncio.get_running_loop()
-        await dc.on_message(Msg(watched, 1701, ASKED))
-        card = Msg(watched, 1702, CARD, author=HELPER, name="helper-bot")
-        card.created_at = datetime.now(timezone.utc)
+        m, card = Msg(watched, 1701, ASKED), Msg(watched, 1702, CARD, author=HELPER, name="helper-bot")
+        m.created_at = card.created_at = datetime.now(timezone.utc) - timedelta(seconds=0.1)   # 0.1 s before the delete: none
+        await dc.on_message(m)                                      # slept for, and no pass of the loop until the turn is waited for
         await dc.on_message(card)
-        await asyncio.sleep(0.1)
+        h = dc.held[ROOM]
+        assert set(h.cards) == {"1702"} and room.got == []          # the card up: the hold counts it
+        before = clocks()
         await dc.on_raw_message_delete(NS(channel_id=WATCHED, message_id=1702))
-        await asyncio.sleep(0.1)
-        assert room.got == [] and dc.held[ROOM].cards == {}
-        await asyncio.sleep(0.25)
+        after = clocks()
+        gone = [before[0] + dmod.CARD_GONE, after[0] + dmod.CARD_GONE]   # CARD_GONE from the delete, never the rest of the 5 s
+        assert dc.held[ROOM] is h and h.cards == {} and room.got == [] and all(armed(h.timer, t, before, after) for t in gone)
+        async with asyncio.timeout(20):                             # the turn: waited for, 20 s at most, and never before then
+            while not room.got:
+                await asyncio.sleep(0.01)
+        assert time.time() >= gone[0] - 0.01
     asyncio.run(run())
     assert [(g.id, g.text) for g in room.got] == [("1701", f"{LINE}\n{ASKED}\n[Helper had not answered in #lounge within 5 s of the owner's message]")]
     assert lines(tmp_path) == [f"owner: {ASKED}"] and dc.held == {}
@@ -717,11 +729,14 @@ def test_a_card_is_never_filed_and_the_plain_message_after_it_is(tmp_path, monke
         live.created_at = turned.created_at = now - timedelta(seconds=120)   # as old as the two below: one day; it settles from its edit
         for m in (live, turned):
             await dc.on_message(m)
-        await asyncio.sleep(0.05)
-        turned.content, turned.edited_at = "Done: v54 has it on page 2.", datetime.now(timezone.utc)
+        assert dc.settling == {} and lines(tmp_path) == []          # a card, however old: no settling wait, never filed
+        turned.content = "Done: v54 has it on page 2."              # the edit stamped a second ahead: however long the box holds
+        turned.edited_at, before = datetime.now(timezone.utc) + timedelta(seconds=1), clocks()   # this, SETTLE is ahead when armed
         await dc.on_raw_message_edit(NS(channel_id=WATCHED, message=turned))
-        await asyncio.sleep(0.3)
-        assert dc.settling == {}
+        assert list(dc.settling) == ["1802"] and armed(dc.settling["1802"], turned.edited_at.timestamp() + dmod.SETTLE, before, clocks())
+        async with asyncio.timeout(20):                             # SETTLE from that edit's own stamp; once it has run, filed:
+            while dc.settling:                                      # waited for, 20 s at most
+                await asyncio.sleep(0.01)
         old, after = Msg(watched, 1803, CARD, author=HELPER, name="helper-bot"), Msg(watched, 1804, REPLY, author=HELPER, name="helper-bot")
         old.created_at = after.created_at = now - timedelta(seconds=120)    # read from history after a restart: at once
         for m in (old, after):
@@ -833,21 +848,34 @@ def test_a_file_it_posts_unasked_or_in_the_rooms_own_channel_is_saved_too_and_on
     monkeypatch.setattr(dmod, "SETTLE", 0.2)
     dc, room, own, watched = watching(tmp_path)
 
+    def call_later(delay, fn, *args):        # SETTLE's waits as the code arms them, each at its own time and run out here by
+        when = asyncio.get_running_loop().time() + delay   # hand (the form above): none runs out while the other file is waited for
+        return NS(when=lambda: when, run=lambda: fn(*args), cancel=lambda: None)
+
     async def run():
-        dc.loop = asyncio.get_running_loop()
+        dc.loop = NS(call_later=call_later)
         unasked = Msg(watched, 2101, "The week's sheet.", author=HELPER, name="helper-bot", attachments=[Attachment("week.csv", b"a,b\n1,2\n")])
-        unasked.created_at = datetime.now(timezone.utc)
-        await dc.on_message(unasked)
+        unasked.created_at, before = datetime.now(timezone.utc) + timedelta(seconds=1), clocks()   # a second ahead: however long
+        await dc.on_message(unasked)                                # the box holds this, SETTLE is ahead when the code arms it
+        wait, saved = dc.settling["2101"], tmp_path / "inbox" / "2102" / "notes.txt"   # watched: not filed, so not saved, until
+        assert armed(wait, unasked.created_at.timestamp() + dmod.SETTLE, before, clocks()) and not (tmp_path / "inbox" / "2101").exists()
         await dc.on_message(Msg(own, 2102, "", author=HELPER, name="helper-bot", attachments=[Attachment("notes.txt", b"hello")]))
-        await asyncio.sleep(0.05)
-        assert (tmp_path / "inbox" / "2102" / "notes.txt").read_bytes() == b"hello"        # its own channel: as it lands
-        assert not (tmp_path / "inbox" / "2101").exists() and room.got == []               # watched: once it is filed
-        await asyncio.sleep(0.3)
+        async with asyncio.timeout(20):                             # its own channel: saved as it lands, waited for
+            while not saved.is_file():
+                await asyncio.sleep(0.01)
+        assert saved.read_bytes() == b"hello" and not (tmp_path / "inbox" / "2101").exists() and room.got == []   # not yet
+        wait.run()                                                  # SETTLE ran out with no edit or delete: filed, then saved
+        async with asyncio.timeout(20):
+            while not (tmp_path / "inbox" / "2101" / "week.csv").is_file() or dc.settling:
+                await asyncio.sleep(0.01)
+        dc.loop = asyncio.get_running_loop()
         await dc.on_message(Msg(watched, 2103, "and the plan"))
         reply = Msg(watched, 2104, "It would not attach.", author=HELPER, name="helper-bot", attachments=[Attachment("plan.pdf", fail=True)])
         reply.created_at = datetime.now(timezone.utc)
         await dc.on_message(reply)
-        await asyncio.sleep(0.4)
+        async with asyncio.timeout(20):                             # the held message's turn with the reply as its answer, then
+            while not room.got or dc.settling:                      # the reply's own SETTLE run out, so it is filed too: waited for
+                await asyncio.sleep(0.01)
     asyncio.run(run())
     assert (tmp_path / "inbox" / "2101" / "week.csv").read_bytes() == b"a,b\n1,2\n"
     assert [g.id for g in room.got] == ["2103"]
