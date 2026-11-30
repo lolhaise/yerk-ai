@@ -971,7 +971,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-11-30: need-2026-11-30-143 raised it by 12, a lesson finding only the owner's keep settles filing no need, not folded to fit: shape.py 4 (store's "by keep", each lesson found whose every miss is its words', none its front matter's; store_findings ending a page's line whose every lesson a keep settles with the words that say so; the docstrings), doctor.py 4 (those lines kept out of the lesson need, the machine room's line opening with the need's own finding or saying the keep's line with no need; the docstring), words.py 4 (LESSON_YOURS, LESSONS_YOURS_LINE and their comment). No other size moved. 38,780: main's 38,768 plus 12.
 
-- `lines = 38780`
+2026-11-30: hidden-unit-init raised it by 56, an init at process 1 of a hidden worker's unit and of a deploy's check, not folded to fit: workers.py 56 (INIT, the init's text: the command its child with the environment it was given, every child that ends reaped, the command's own code back, 128 and the signal's number for a signal's end, 127 and one line for a command it cannot start, TERM, INT, HUP and QUIT passed on; init, run -I -S by the interpreter both units run already; Systemd.start putting it in front for a worker the home is hidden from, checked for every check; post writing a hidden worker's 137 with a kill for memory counted in an open unit's terms, signal, killed KILL; the comment over WALLS and the docstrings, Systemd.start's new). No other size moved. 38,836: main's 38,780 plus 56.
+
+- `lines = 38836`
 
 ## Uncapped
 
