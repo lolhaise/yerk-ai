@@ -381,7 +381,8 @@ def test_the_map_counts_claude_codes_parts_as_the_room_last_sent_them(tmp_path, 
     out = capsys.readouterr().out
     assert f"Claude Code's parts as the room last sent them: {t}" in out
     assert re.search(r"^  mcp__hands__ +3,000 +12,639  ok, as sent$", out, re.M) and re.search(r"^  builtin_tools +6,000 +12,132  ok, as sent$", out, re.M)
-    start = context.session_start(private, rooms(private)["example-room"], b, rules=memory.settings(private, state).root / memory.RULES)
+    pack, due = context.packs(private, state, "example-room")          # the daemon's pack, as the map builds it
+    start = context.session_start(private, rooms(private)["example-room"], b, pack, memory.settings(private, state).root / memory.RULES, due=due)
     total = context.session_total(start, b) - sum(b["session_start"]["claude_code"].values()) + sum(sent.values())
     assert re.search(rf"^  total +{total:,} +{b['session_start']['total']:,}  ok$", out, re.M)
 

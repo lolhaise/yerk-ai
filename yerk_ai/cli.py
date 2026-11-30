@@ -24,7 +24,8 @@ def cmd_map(a: argparse.Namespace) -> int:
     from .config import load_toml
     conf = load_toml(priv / "yerkd.toml") if (priv / "yerkd.toml").is_file() else {}
     b, root = addons.with_lines(budgets(conf), state_dir(a.state)), memory.settings(priv, state_dir(a.state)).root
-    start, whole = context.session_start(priv, rs[a.room], b, rules=root / memory.RULES, room_name=a.room), context.uncapped(b)
+    pack, due = context.packs(priv, state_dir(a.state), a.room, conf=rs[a.room], budgets=b)      # the daemon's pack, as a start sends it
+    start, whole = context.session_start(priv, rs[a.room], b, pack, root / memory.RULES, a.room, due), context.uncapped(b)
     now = datetime.now(timezone.utc)
     msg = context.per_message(a.room, rs[a.room], "owner", now, now - timedelta(minutes=27), b,
                               location.part(location.settings(conf.get("location"), priv), rs[a.room], now))

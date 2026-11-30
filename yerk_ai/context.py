@@ -130,6 +130,40 @@ def recall_pack(base: Path, room: dict[str, Any], limit: int = 6000, pack: Pack 
     return SEP.join(texts), ", ".join(srcs)
 
 
+def packs(private: Path, state: Path, room: str, *, conf: dict[str, Any] | None = None, s: memory.Settings | None = None,
+          scoped: memory.Settings | None = None, owed: Callable[[], list[dict[str, str]]] | None = None,
+          retired: tuple[str, ...] | None = None, budgets: dict[str, Any] | None = None,
+          exclude: Callable[[], set[str]] | None = None, known: bool = False) -> tuple[Pack, Due]:
+    """The recall pack's two parts for `room` as the daemon builds them (session_start's `pack` and `due`): its filed items
+    (memory.room_pack, as its own id and class: a sealed or a person's room's holds no line of another room's) and what is due
+    (due.part, as its reader in its scope, its `also`). Each input the daemon's own when given (`known`: all of them), else read
+    from the private and state folders as the daemon reads them at its start, so `yerk map` and the morning diff build what a
+    session start sends. The ids of the turn in flight (`exclude`) only a running daemon has: a command passes none."""
+    from . import addons, due, gates
+    from .config import budgets as read_budgets, load_toml, room_id, rooms
+    if not known:
+        yerkd = load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
+        conf = rooms(private).get(room) if conf is None else conf
+        s = s or memory.settings(private, state, dict(yerkd.get("memory", {})))
+        scoped = scoped or (s.only(private, room, conf["also"]) if conf and "also" in conf else s)
+        owed = owed or due.Index(s.due).load
+        retired = gates.settings(yerkd.get("gates")).retired if retired is None else retired
+        budgets = budgets or addons.with_lines(read_budgets(yerkd), state)
+    assert s is not None and scoped is not None and owed is not None and retired is not None and budgets is not None
+    mem, own, have, marks, b = s, scoped, owed, retired, budgets
+    owner = conf is not None and str(conf.get("privacy", "owner")) == "owner"
+
+    def pack(left: int) -> tuple[str, str]:
+        text, _ = memory.room_pack(mem, room, left, exclude=exclude() if exclude else set(), rid=room_id(room, conf or {}),
+                                   owner=owner, retired=marks)
+        return text, str(mem.daily)
+
+    def owing(left: int) -> str:
+        key = NONE if uncapped(b) else int(b["session_start"]["recall_pack"]["due"])
+        return due.part(own, have(), memory.reader_of(room, conf), min(left, key), retired=marks)
+    return pack, owing
+
+
 def rules_text(room: dict[str, Any], rules: Path | None, topical: str | None = None, name: str | None = None) -> tuple[str, str]:
     """The install's rules file's live lines (memory.rule), a part of its own: no front matter or superseded line; with
     `topical`, an uncapped install's room name, after them under TOPICAL every live topic rule that room may have, whole.
