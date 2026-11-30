@@ -12,6 +12,9 @@
 # keys: a key-tier ability is on when each key named is in the private folder (openai: the install's OpenAI key file,
 # [memory] embeddings_key; github: the pipeline's token, secrets/github.token; any other NAME: secrets/NAME.key; "a|b":
 # either), looked at, never read.
+# programs: what a built ability's own code cannot work without, each by the name the code looks it up with on the PATH
+# ("a|b": either); one only some inputs need stays in `needs`. Its state names each one the running yerkd would not find
+# on its own PATH as not on this machine (looked up, never run). Not read for a described ability or an add-on.
 # An add-on (README "Add-ons") is an entry with `repo` (its git URL), `version`, `size` (its own ceiling, in lines of
 # code) and `install` (what `yerk add` does: its package and module, its mcp server and allow lines, its yerkd.toml
 # settings, its room_keys, units, budgets lines, words file and tests). Its state is read from what is installed:
@@ -792,6 +795,7 @@ keys = ["openai"]
 provider = "OpenAI, Groq for the second pass, Meta for the speakers, and Gemini for the tone"
 model = "whisper-1, then whisper-large-v3-turbo, and muse-voice-transcribe-1.0 for the speakers"
 needs = "ffmpeg on the machine; the install's OpenAI key (secrets/openai.key in the private folder, the one embeddings use); a Groq key at secrets/groq.key for the second pass, optional; a Meta key at secrets/meta.key for the speaker letters, optional; a Gemini key at secrets/gemini.key for the tone notes, optional"
+programs = ["ffmpeg"]
 price = "US$0.006 a minute on OpenAI (its pricing page) and US$0.04 an hour on Groq, 10 s billed at least per call (its speech-to-text page), both read 2026-10-21; US$0.18 an hour of audio on Meta's Muse, no least (its speech-to-text page, read 2026-09-27), about 1.2 times the recording since the windows overlap: a 7-minute voice note is about 6.8 US cents with all three, a 70-minute meeting about 72"
 key = "put each key on the first line of its own file in the private folder's secrets/, 0600: openai.key, and groq.key, meta.key and gemini.key, each optional; the next call reads it, no restart"
 free_path = "none: without the OpenAI key the room says the note could not be transcribed and answers from the message text"
@@ -832,6 +836,7 @@ keys = ["openai", "fish"]
 provider = "Fish Audio"
 model = "s2.1-pro-free; whisper-1 for the check"
 needs = "ffmpeg on the machine; a Fish Audio key at secrets/fish.key in the private folder; the install's OpenAI key (secrets/openai.key) for the check"
+programs = ["ffmpeg", "ffprobe"]
 price = "US$0 on Fish Audio s2.1-pro-free (its pricing page), read 2026-10-22, plus US$0.002 for the 20-second check on whisper-1: a 1,000-character note is about 0.2 US cents"
 key = "put the key on the first line of its own file in the private folder's secrets/, 0600: fish.key; the next call reads it, no restart"
 free_path = "a text reply"
@@ -852,6 +857,7 @@ how = [
 ]
 tier = "free"
 needs = "LibreOffice on the machine: `soffice` on PATH"
+programs = ["soffice|libreoffice"]
 price = "none"
 free_path = "none: without LibreOffice the room says so"
 asked_as = ["render to pdf", "docx to pdf", "how many pages", "does it fit on one page", "page count"]
@@ -871,6 +877,7 @@ how = [
 ]
 tier = "free"
 needs = "TeX Live on the machine, on the daemon's PATH: latexmk and pdflatex, with xelatex or lualatex for documents that ask for them (Debian or Ubuntu: `apt install latexmk texlive-latex-extra texlive-fonts-extra texlive-xetex texlive-luatex`); and bubblewrap (`bwrap`), which a room's shell sandbox needs anyway"
+programs = ["latexmk", "pdflatex", "bwrap"]
 price = "none"
 free_path = "none: without TeX Live or bubblewrap the room says so"
 asked_as = ["compile latex", "compile the latex", "compile my latex", "latex to pdf", "tex to pdf", "compile the tex", "overleaf", "pdflatex", "xelatex", "latex resume"]
@@ -912,6 +919,7 @@ tier = "key"
 keys = ["openai"]
 provider = "OpenAI for the transcript, with transcribe's Groq, Meta and Gemini keys if there"
 needs = "yt-dlp, ffmpeg and ffprobe on the machine, on the daemon's PATH; the OpenAI key for the transcript"
+programs = ["yt-dlp", "ffmpeg", "ffprobe"]
 price = "the download, the frames and a video's own captions are free; a video with no captions at transcribe's prices (yerk explain transcribe): a 1-minute reel is about 1 US cent with all three engines, a 10-minute video about 10"
 key = "the transcript runs on transcribe's keys, in the private folder's secrets/: openai.key, and groq.key, meta.key and gemini.key, each optional; the next call reads it, no restart"
 free_path = "the frames, and the words of any video that has captions, come without a key; without yt-dlp the room says so"
@@ -957,6 +965,7 @@ tier = "key"
 keys = ["openai"]
 provider = "OpenAI for the transcript, with transcribe's Groq, Meta and Gemini keys if there"
 needs = "ffmpeg and ffprobe on the machine, on the daemon's PATH; the OpenAI key for the transcript"
+programs = ["ffmpeg", "ffprobe"]
 price = "the frames are free; the transcript at transcribe's prices (yerk explain transcribe): a 1-minute clip is about 1 US cent with all three engines"
 key = "the transcript runs on transcribe's keys, in the private folder's secrets/: openai.key, and groq.key, meta.key and gemini.key, each optional; the next call reads it, no restart"
 free_path = "the frames come without a key; without one the room says the video's sound could not be transcribed"
@@ -976,6 +985,7 @@ tier = "key"
 keys = ["openai"]
 provider = "OpenAI for the transcript, with transcribe's Groq, Meta and Gemini keys if there"
 needs = "the Discord adapter, its bot able to read the channel (View Channel and Read Message History); ffmpeg and ffprobe on the machine; the OpenAI key for the transcript"
+programs = ["ffmpeg", "ffprobe"]
 price = "reading the message, the save and the frames are free; the transcript at transcribe's prices (yerk explain transcribe): a 1-minute clip is about 1 US cent with all three engines"
 key = "the transcript runs on transcribe's keys, in the private folder's secrets/: openai.key, and groq.key, meta.key and gemini.key, each optional; the next call reads it, no restart"
 free_path = "the frames come without a key; without one the room says the video's sound could not be transcribed"
@@ -2059,6 +2069,7 @@ how = [
 ]
 tier = "free"
 needs = "an owner room; bubblewrap (`bwrap`) on the box, with user namespaces allowed; a browser on the same machine (on Windows with WSL, Chrome reaches the box's local address); set `port` in yerkd.toml so the address stays the same across restarts"
+programs = ["bwrap"]
 price = "none"
 free_path = "this is the free path"
 asked_as = ["live page", "a page on my monitor", "a page that is a room", "coding practice page", "see my typing live", "draw on the page"]

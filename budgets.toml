@@ -2306,4 +2306,11 @@ secs = 60
 # _reopen, one message's step, a watched channel's history read before its message is held; _again, the second try,
 # the notice under the message and its end; on_ready's comment), words.py 1 (NOT_READ_BACK). No other size moved.
 # 38,903: main's 38,836 plus 67.
-lines = 38903
+# 2026-11-30: ability-names-missing-program-2026-11-30 raised it by 63, an ability's state reading the machine, not folded
+# to fit: abilities.py 62 (json, os, shutil and subprocess imported; PROC and DAEMON; unit_env, the unit's Environment=
+# when the daemon's own is refused; daemon_path and _path_of, the running yerkd's PATH kept by yerkd.json's stamp; absent,
+# an entry's programs not found; state's two new branches and its docstring), words.py 1 (ABILITY's program and
+# needs_program). No other size moved. 38,966: main's 38,903 plus 63. The same change, 3 more so the "what can you do" answer
+# still rides whole with no key and no program: state's `named` and its sentence, the census's sentence, words.py's
+# program_any. 38,969.
+lines = 38969
