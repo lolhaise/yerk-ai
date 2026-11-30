@@ -53,7 +53,7 @@ export const waitIn = (limit) => (limit ? Math.min(WAIT, Math.max(limit - 10000,
 export const newRef = (now = Date.now()) => `yerk_${now.toString(36)}_${crypto.randomBytes(8).toString("hex")}`;
 const madeAt = (ref) => parseInt(REF.exec(ref)?.[1] ?? "", 36);
 
-const usd = (n) => `US$${Math.round(n * 1000) % 10 ? n.toFixed(3) : n.toFixed(2)}`;
+export const usd = (n) => `US$${Math.round(n * 1000) % 10 ? n.toFixed(3) : n.toFixed(2)}`;
 const firstLine = (err) => String(err?.message || err).split("\n")[0].slice(0, 300);
 // The local calendar day, as search-plus names its you-daily line.
 export const dayStamp = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;

@@ -19,7 +19,7 @@ import { imageInfo } from "../lib/fetch/image.js";
 import { wallFromNavError } from "../lib/fetch/l3.js";
 import { _test as local, claimSlot, markLocalBlocked } from "../lib/fetch/local.js";
 import { flushPending, resolveSettings } from "../lib/fetch/util.js";
-import { REF, STANDING, dayStamp, findRun, newRef, waitIn } from "../lib/research.mjs";
+import { PRICE, REF, ROOM_EFFORTS, STANDING, dayStamp, findRun, newRef, usd, waitIn } from "../lib/research.mjs";
 import { buildExaBody, buildParallelPaidBody, buildYouCall, searchDuckDuckGo, searchFirecrawl, searchParallelFree } from "../lib/search/engines.js";
 import { resetCooldowns } from "../lib/search/provider.js";
 import { ENGINES, takeYouSlot } from "../lib/search/util.js";
@@ -1138,7 +1138,7 @@ test("the server lists five tools under the names the rooms call, and bad resear
   assert.deepEqual(TOOLS.map((t) => t.name), ["web_fetch", "web_search", "web_research", "web_research_result", "web_image"]);
   assert.deepEqual(TOOLS.map((t) => Object.keys(t.inputSchema.properties)), [["url", "max_chars"], ["query", "count", "freshness", "date_after", "date_before", "domain_filter", "country"], ["query", "effort", "schema", "system"], ["run_id"], ["url", "max_bytes"]]);
   const research = TOOLS.find((t) => t.name === "web_research");
-  assert.match(research.description, /a list, a dig across many pages, or a named thing to verify and enrich, with sources; a single fact or page is web_search or web_fetch\. About 10 cents a run at medium, up to 15 minutes/);
+  assert.match(research.description, /a list, a dig across many pages, or a named thing to verify and enrich, with sources; a single fact or page is web_search or web_fetch\. About US\$0\.10 a run at medium, up to 15 minutes/);
   assert.deepEqual(research.inputSchema.properties.effort.enum, ["minimal", "low", "medium", "high"]);
   const f = exaRuns({});
   try {
@@ -2024,6 +2024,28 @@ test("web_research's description says every room shares the daily cap web.json s
   const d = TOOLS.find((t) => t.name === "web_research").description;
   assert.match(d, /every room shares one daily cap, the one web\.json sets, else US\$2\./);
   assert.doesNotMatch(d, /one US\$2 daily cap/);
+});
+
+// web_research's two sentences with a price (its description's and its effort's) are research.mjs's PRICE as usd words it, the
+// table a run is booked at, never a price typed as a word (tests/test_told_texts.py fails on one): today's table gives the prices
+// written out below, and a table changed here changes both sentences of a fresh copy of the module.
+test("web_research's prices are research.mjs's PRICE as usd words them, and move when the table does", async () => {
+  const words = { minimal: "US$0.012", low: "US$0.025", medium: "US$0.10", high: "US$0.50" };
+  assert.deepEqual(ROOM_EFFORTS, Object.keys(words));
+  for (const e of ROOM_EFFORTS) assert.equal(usd(PRICE[e]), words[e]);
+  const research = TOOLS.find((t) => t.name === "web_research");
+  assert.match(research.description, /\. About US\$0\.10 a run at medium, up to 15 minutes; /);
+  assert.equal(research.inputSchema.properties.effort.description, "Fixed price a run: minimal US$0.012, low US$0.025, medium US$0.10 (default), high US$0.50.");
+  const was = { ...PRICE };
+  Object.assign(PRICE, { minimal: 0.015, low: 0.03, medium: 0.2, high: 0.75 });
+  try {
+    const again = (await import(`../lib/tools.mjs?price-table-${process.pid}`)).TOOLS.find((t) => t.name === "web_research");
+    assert.match(again.description, /\. About US\$0\.20 a run at medium, up to 15 minutes; /);
+    assert.equal(again.inputSchema.properties.effort.description, "Fixed price a run: minimal US$0.015, low US$0.03, medium US$0.20 (default), high US$0.75.");
+  } finally {
+    Object.assign(PRICE, was);
+  }
+  assert.deepEqual(PRICE, { minimal: 0.012, low: 0.025, medium: 0.1, high: 0.5, xhigh: 1 });
 });
 
 // ---- a crafted document costs what its bytes hold (the fix of 2026-11-11) ----------------------------------------------
