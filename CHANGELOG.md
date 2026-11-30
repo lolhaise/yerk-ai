@@ -9,6 +9,25 @@ files into pieces changes.
 
 ## 2026-11-29
 
+### public-not-private-2026-11-29 (texts a room is told that had gone stale are true again, and a XeLaTeX document compiles in a room's sandbox)
+
+- A room asked about Yerk AI's own repository answered that it is private, because the `github_state` tool's own
+  description gave that as the reason the tool exists; `yerk explain github-state`, `yerk explain red-checks` and the
+  guide said the same. The repository has been public since 2026-11-26. Each text now says what the tool does (it reads
+  GitHub on the daemon's own token, so a room needs no GitHub login and no web fetch for it) and states nothing about
+  the repository, so a change of that kind can no longer make a tool's description false. The tool itself is unchanged.
+- The `settings` tool's example sentence named "account three"; it names "account two", which the example layer has.
+- The guide said the abilities manifest holds 139 abilities (76 built, 63 described) when it held 145 (81 and 64). The
+  sentence is corrected, and `tests/test_abilities.py` now counts the manifest and fails when the guide's sentence
+  differs, or when one of the four abilities it names as described is built.
+- **Fixed: no XeLaTeX document compiled in a room's sandbox on a machine whose libpaper keeps its paper sizes in
+  `/etc/paperspecs` (libpaper 2).** The last step of the compile, `xdvipdfmx`, stopped with "Unrecognized paper format:
+  a4", and the room was told the compile failed; pdfLaTeX and LuaLaTeX documents were not affected. The sandbox now has
+  `/etc/paperspecs` read-only beside `/etc/papersize`. A new test compiles a real one-page `fontspec` document through a
+  room's render call wherever TeX Live and bubblewrap are installed.
+
+**Upgrading:** nothing to do.
+
 ### need-2026-11-29-141 (every room reads Yerk's own docs, a room for other people too, so a question on how Yerk works is answered from its pages)
 
 - A room asked about Yerk itself (what it is, how a part works or was built, what each tool is for) answers from Yerk's
