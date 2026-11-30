@@ -157,7 +157,7 @@ def test_checked_runs_one_command_in_a_unit_of_its_own_and_returns_what_subproce
     assert props == ["RuntimeMaxSec=120", "TimeoutStopSec=10", f"MemoryMax={workers.MEMORY_MAX}", "MemorySwapMax=0",
                      *workers.check_props(tree, private, state, tree)]
     assert [x.removeprefix("--setenv=") for x in cmd if x.startswith("--setenv=")] == [f"{a}={b}" for a, b in workers.check_env(tree, private, state).items()]
-    assert cmd[cmd.index("--") + 1:] == r.args and f"--working-directory={tree}" in cmd
+    assert cmd[cmd.index("--") + 1:] == workers.init(r.args) and f"--working-directory={tree}" in cmd   # behind the init (INIT)
     controls = [sys.executable, "-m", "yerk_ai.cli", "recall-bench", "--controls"]
     assert workers.checked(controls, cwd=tree, tree=tree, private=private, state=state, run=run).args == controls   # not pytest: as given
     assert ran[1][0][6] != ran[0][0][6] and f"RuntimeMaxSec={workers.CHECK_SECONDS}" in ran[1][0]

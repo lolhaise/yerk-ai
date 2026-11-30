@@ -33,9 +33,32 @@ files into pieces changes.
   once ended at its colon. No log line holds a message's words or its sender's name: the room, the channel's id, the
   message's id and the failure.
 
-**Upgrading:** nothing to install or change beyond the new code. budgets.toml's `[code] lines` rises from 38,780 to
-38,847 for each message's own step, the notice and the kind of failure in the log lines, with the dated reason; an
+**Upgrading:** nothing to install or change beyond the new code. budgets.toml's `[code] lines` rises from 38,836 to
+38,903 for each message's own step, the notice and the kind of failure in the log lines, with the dated reason; an
 install that keeps its own budgets.toml raises it the same.
+
+### hidden-unit-init-2026-11-30 (process 1 of a hidden worker's unit and of a deploy's check is an init, so a killed orphan is reaped)
+
+- A worker whose home is hidden runs in a unit with a process list of its own (`PrivatePIDs=yes`, in `workers.WALLS`),
+  so its command was process 1 there, the process every orphan is handed to, and it reaped none: a grandchild its
+  group's kill ended stayed a dead process that still answered signal 0. Two tests of the suite waited for exactly that
+  to be gone (a hung LibreOffice's and a hung download's whole group killed at the timeout), so inside such a unit the
+  suite could not pass until they were made to count a dead process nobody collected as killed. A deploy's check unit
+  had the same process 1: its pytest.
+- Now `workers.INIT`, a short text of the standard library run `-I -S` by the interpreter both units already run, is
+  process 1 of both. It starts the command as its child with the environment it was given, the working folder, the
+  three standard streams and the signals at their defaults; reaps every child that ends; and ends with the command's
+  own code, 128 plus the signal's number when a signal ended it, 127 and one line on stderr when it could not start it.
+  TERM, INT, HUP and QUIT go on to the command, so a signal to process 1 alone still ends it. A stop now ends a command
+  with no TERM handler of its own at once: as process 1 it ignored the stop's TERM until the stop's time limit.
+- What reads a worker's end reads it as before: a stop, the time cap and a shutdown end the command 143 behind the init as
+  they did; a command the kernel killed for memory ends the init 137, and the stop step writes that end (137 with a kill
+  for memory counted, in a hidden worker's unit only) as systemd tells an open unit's (`signal`, `killed`, `KILL`), so the
+  card, the ledger, a job's line and the needs pipeline hold it for memory as before. A command that itself ends 143 or
+  137 with no kill counted reads as it did. An open worker's unit and its record are unchanged.
+- A deploy's check: a command the init cannot start is a failed check (127), never "no wall"; systemd's own codes of 200
+  and up still are.
+- Upgrading: nothing to do. `budgets.toml` `[code] lines` rises by 56.
 
 ### need-2026-11-30-143 (a lesson out of the shape that only the owner's keep settles files no need, and its line says whose word settles it)
 

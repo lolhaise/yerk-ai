@@ -195,7 +195,7 @@ def test_the_walled_run_reaches_add_s_runner_as_one_systemd_run_of_its_command(i
     assert addons.add(str(HELLO), priv, state, run=(run := fake()), say=lambda _: None) == 0
     [cmd] = [c for c in run.ran if "pytest" in c]
     assert cmd[:2] == ["systemd-run", "--user"] and f"--working-directory={state / 'addons' / 'hello'}" in cmd
-    assert cmd[cmd.index("--") + 1:] == [*ITS_RUN[:3], *workers.PYTEST_WALLED, *ITS_RUN[3:]]
+    assert cmd[cmd.index("--") + 1:] == workers.init([*ITS_RUN[:3], *workers.PYTEST_WALLED, *ITS_RUN[3:]])   # behind the init (INIT)
     assert {f"--setenv=PYTHONPATH={REPO}", f"--setenv=YERK_PRIVATE={priv}", f"--setenv=YERK_STATE={state}"} <= set(cmd)
 
 
