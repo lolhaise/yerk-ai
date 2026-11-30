@@ -3,7 +3,9 @@ systemd has every timer it is asked about enabled: the doctor's timer check neve
 own fake). Every test's box is on no tailnet: the page's default address is never the box's own tailnet one (a test of it gives its
 own). Every test's box is no Windows PC: no page is placed on the owner's real screen by Windows' own PowerShell (a test of the placing
 gives its own stand-in). Every test's meter reading finds no bwrap: the example layer's first account is Claude Code's default folder,
-which on a box in use holds transcripts, and the box's own bwrap never runs over them (a test of the hiding gives its own stand-in)."""
+which on a box in use holds transcripts, and the box's own bwrap never runs over them (a test of the hiding gives its own stand-in).
+Every test's ability finds each program its `programs` names, a stand-in in a folder made once: no state line reads which programs the
+box has (a test of the lookup gives its own folder)."""
 import gc
 import os
 import subprocess
@@ -11,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from yerk_ai import doctor, usage
+from yerk_ai import abilities, doctor, usage
 from yerk_ai.channels import page
 
 
@@ -57,3 +59,18 @@ def no_windows(monkeypatch, tmp_path):
 @pytest.fixture(autouse=True)
 def no_bwrap(monkeypatch, tmp_path):
     monkeypatch.setattr(usage, "BWRAP", str(tmp_path / "no-bwrap"))
+
+
+@pytest.fixture(scope="session")
+def programs_here(tmp_path_factory):
+    """A folder with a stand-in executable for each program an entry's `programs` names (abilities.absent)."""
+    d = tmp_path_factory.mktemp("programs")
+    for name in {p for ab in abilities.manifest().values() for x in ab.get("programs", []) for p in str(x).split("|")}:
+        (d / name).write_text("#!/bin/sh\nexit 0\n")
+        (d / name).chmod(0o755)
+    return d
+
+
+@pytest.fixture(autouse=True)
+def every_program(monkeypatch, programs_here):
+    monkeypatch.setattr(abilities, "daemon_path", lambda state: str(programs_here))

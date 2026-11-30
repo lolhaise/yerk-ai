@@ -1026,7 +1026,9 @@ def needs(what: str, provider: str, ability: str, meanwhile: str) -> str:
 # abilities (yerk abilities, yerk explain)
 ABILITY = {"on": (DONE, "on"), "needs": (WORKING, "needs {provider}"), "free": (NOTHING, "runs on the free path"),
            "described": (NOTHING, "known, not built"), "installed": (DONE, "installed, version {version}"),
-           "available": (NOTHING, "not installed: yerk add {name}"), "broken": (NOT_DONE, "installed, missing {what}")}
+           "available": (NOTHING, "not installed: yerk add {name}"), "broken": (NOT_DONE, "installed, missing {what}"),
+           "program": (WORKING, "{programs} not on this machine"), "needs_program": (WORKING, "needs {provider}; {programs} not on this machine"),
+           "program_any": (WORKING, "a program not on this machine")}      # the census's group: every ability missing one, on one line
 
 
 def ability(state: str, **say: Any) -> tuple[str, str]:
