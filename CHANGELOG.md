@@ -9,6 +9,25 @@ files into pieces changes.
 
 ## 2026-11-29
 
+### need-2026-11-29-142 (a .tex for XeLaTeX compiles to its PDF in render's sandbox, and a failed step after TeX says its own line)
+
+- A .tex for XeLaTeX now compiles through `render` to a PDF beside it with its page count, in every room: any document
+  that loads fontspec, unicode-math or polyglossia, the custom-font resume templates among them, or names xelatex in its
+  `% !TEX program` line. Before, on a machine whose libpaper is version 2, its last step (xdvipdfmx) stopped on
+  "Unrecognized paper format", and no PDF came back: the sandbox LaTeX runs in let in `/etc/papersize` but not
+  `/etc/paperspecs`, where libpaper 2 keeps every paper's size, so the same file that compiled in a terminal failed
+  there. The sandbox now lets that file in, read-only, beside TeX's own folders; nothing else it shows changed.
+  pdflatex and lualatex never look the paper up and run as before.
+- A compile that fails with no error in TeX's own log, as when a step after TeX stops, now says that step's last line
+  (`xdvipdfmx:fatal: ...`), never latexmk's closing advice to correct the files and run it again, which ends every
+  failed run and named no cause.
+- With no TeX Live on the machine, render on a .tex still says so and runs nothing; `yerk explain latex` names the
+  packages to install.
+
+**Upgrading:** nothing to install or change beyond the new code. budgets.toml's `[code] lines` rises from 38,758 to
+38,768 for the sandbox's one path and the failed step's words, with the dated reason; an install that keeps its own
+budgets.toml raises it the same.
+
 ### need-2026-11-29-141 (every room reads Yerk's own docs, a room for other people too, so a question on how Yerk works is answered from its pages)
 
 - A room asked about Yerk itself (what it is, how a part works or was built, what each tool is for) answers from Yerk's

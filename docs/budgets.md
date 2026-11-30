@@ -967,7 +967,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-11-29: need-2026-11-29-141's fix raised it by 14, the copy kept to the pages git keeps and out of the private and state folders: docs.py 14 (tracked, the files git keeps in the checkout, read with git ls-files; own copying no page git does not keep and none inside the state or the private folder, which a clone run on its example layer holds, and a tree git does not keep no checkout; start handing own the private folder and saying a copy stopped by no git or a sidecar that is no text; the docstrings). No other size moved. 38,758: 38,744 plus 14.
 
-- `lines = 38758`
+2026-11-29: need-2026-11-29-142 raised it by 10, a .tex for XeLaTeX compiled in the TeX box and a failed step after TeX said in its own words, not folded to fit: render.py 10 (box letting in libpaper 2's paper table, /etc/paperspecs, without which xdvipdfmx, XeLaTeX's last step, knows no paper and every fontspec document failed; GAVE_UP and last_said, the last line said before latexmk's closing summary when TeX's log holds no error, never its advice to rerun; the docstrings). No other size moved. 38,768: 38,758 plus 10.
+
+- `lines = 38768`
 
 ## Uncapped
 
