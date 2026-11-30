@@ -4,7 +4,8 @@ shape of a piece of anyone's life (patterns, never names), `yerk abilities` stay
 every described one from its entry, and a room that names one, or asks "what can you do", gets the manifest's answer whole within the
 recall cap, the size limit on the notes a message arrives with. The described entries are decision 26, the patterns rule decision 22.
 A built ability whose `programs` names one the running daemon would not find on its PATH says which is not on this machine, beside the
-key it lacks, in every line that carries its state."""
+key it lacks, in every line that carries its state, and every program the code looks up by name is some ability's or listed with why."""
+import ast
 import json
 import os
 import re
@@ -1013,3 +1014,38 @@ def test_the_lookup_is_on_the_running_daemons_path_never_the_callers_while_one_r
     monkeypatch.setattr(abilities, "unit_env", lambda state: [])                              # no unit either: the caller's own
     assert at(daemon(tmp_path, "g", 424242, None), lacks) == gone and at(daemon(tmp_path, "h", 424242, None), has) == words.ability("on")
 
+
+# D4: every program the package looks up by a literal name is some ability's, or on this list with why
+NO_ABILITY = {
+    "trash": "a worker's delete goes to trash-cli when it is there (gates.find_trash), else it is refused: the gates work without it",
+    "gio": "gio's trash when trash-cli is not there, the same",
+    "uv": "`yerk add` uses uv's pip when it is there, else this Python's own; a worker's sandbox binds it when it is there",
+    "wslview": "the page opener (page-switch, show): a [page] open setting first, then the platform's own, more than a PATH lookup",
+    "xdg-open": "the same opener on a Linux desktop",
+}
+VIA = {"pdflatex": "render.py"}     # looked up through a variable: render.engine's default program, which(prog)
+
+
+def looked_up(sources: dict[str, str]) -> set[str]:
+    """Each program name a source looks up as shutil.which("NAME")."""
+    return {c.args[0].value for text in sources.values() for c in ast.walk(ast.parse(text)) if isinstance(c, ast.Call)
+            and isinstance(c.func, ast.Attribute) and c.func.attr == "which" and isinstance(c.func.value, ast.Name)
+            and c.func.value.id == "shutil" and c.args and isinstance(c.args[0], ast.Constant) and isinstance(c.args[0].value, str)}
+
+
+def drift(sources: dict[str, str], tab: dict) -> tuple[set[str], set[str]]:
+    """(looked up and in no list, in some `programs` and looked up by no source)."""
+    named = {p for ab in tab.values() for x in ab.get("programs", []) for p in str(x).split("|")}
+    seen = looked_up(sources)
+    via = {n for n, f in VIA.items() if f'"{n}"' in sources.get(f, "")}
+    return seen - named - set(NO_ABILITY), named - seen - via
+
+
+def test_every_program_the_code_looks_up_is_some_abilitys_or_listed_and_each_listed_one_is_looked_up():
+    pkg = Path(abilities.__file__).parent
+    sources = {str(f.relative_to(pkg)): f.read_text() for f in sorted(pkg.rglob("*.py"))}
+    assert drift(sources, TAB) == (set(), set())
+    assert set(NO_ABILITY) <= looked_up(sources), set(NO_ABILITY) - looked_up(sources)
+    planted = sources | {"madeup.py": 'import shutil\nexe = shutil.which("madeup-prog") or shutil.which(name)\n'}
+    assert drift(planted, TAB) == ({"madeup-prog"}, set())
+    assert drift(sources, TAB | {"madeup-maker": made(programs=["madeup-other|soffice"])}) == (set(), {"madeup-other"})
