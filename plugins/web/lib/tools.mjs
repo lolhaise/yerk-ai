@@ -16,7 +16,7 @@ import { runFetchPlus } from "./fetch/ladder.js";
 import { closeLocalBrowser } from "./fetch/local.js";
 import { oebbJourney, readJourney, SHAPE as OEBB_SHAPE } from "./fetch/oebb.js";
 import { flushPending, resolveSettings } from "./fetch/util.js";
-import { DAILY_USD, KEPT_DAYS, KEPT_DIR, formatRun, keptAnswers, research, researchResult, waitIn } from "./research.mjs";
+import { DAILY_USD, KEPT_DAYS, KEPT_DIR, PRICE as AGENT_PRICE, ROOM_EFFORTS, formatRun, keptAnswers, research, researchResult, usd as asUsd, waitIn } from "./research.mjs";
 import { paidDomainEntry } from "./search/engines.js";
 import { runSearchPlus } from "./search/provider.js";
 import { resolvePluginSettings } from "./search/util.js";
@@ -134,13 +134,14 @@ export const TOOLS = [
   },
   {
     name: "web_research",
+    // Its prices are research.mjs's PRICE as usd words them, the table a run is booked at, so a room is told the table's own numbers.
     description:
-      "Research the web through the Exa Agent: one job on Exa's side runs many searches, reads and checks the pages, and returns a cited answer, as JSON too when a schema is given, kept as a file in this room's work folder. Use it for a list, a dig across many pages, or a named thing to verify and enrich, with sources; a single fact or page is web_search or web_fetch. About 10 cents a run at medium, up to 15 minutes; every room shares one daily cap, the one web.json sets, else US$" + DAILY_USD + ". A run still going after about 3 minutes comes back as a run id for web_research_result.",
+      `Research the web through the Exa Agent: one job on Exa's side runs many searches, reads and checks the pages, and returns a cited answer, as JSON too when a schema is given, kept as a file in this room's work folder. Use it for a list, a dig across many pages, or a named thing to verify and enrich, with sources; a single fact or page is web_search or web_fetch. About ${asUsd(AGENT_PRICE.medium)} a run at medium, up to 15 minutes; every room shares one daily cap, the one web.json sets, else US$${DAILY_USD}. A run still going after about 3 minutes comes back as a run id for web_research_result.`,
     inputSchema: {
       type: "object",
       properties: {
         query: { type: "string", description: "The task in full: what to find, the criteria, what counts and what to leave out." },
-        effort: { type: "string", enum: ["minimal", "low", "medium", "high"], description: "Fixed price a run: minimal US$0.012, low US$0.025, medium US$0.10 (default), high US$0.50." },
+        effort: { type: "string", enum: ["minimal", "low", "medium", "high"], description: `Fixed price a run: ${ROOM_EFFORTS.map((e) => `${e} ${asUsd(AGENT_PRICE[e])}${e === "medium" ? " (default)" : ""}`).join(", ")}.` },
         schema: { type: "object", description: "A JSON Schema for a structured answer; make fields that may not be verifiable nullable." },
         system: { type: "string", description: "Rules for the run: which sources count, what to refuse, how to mark what it could not verify." },
       },

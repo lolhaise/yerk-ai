@@ -9,6 +9,23 @@ files into pieces changes.
 
 ## 2026-11-30
 
+### told-texts-no-flips-2026-11-30 (a test fails when a text a room is told states a fact that can flip)
+
+- Nothing changes for a person running Yerk AI unless they write the words a room is told: a tool's docstring in
+  `yerk_ai/mcp_server.py`, a tool's or a parameter's description in the web plug-in, `yerk_ai/mechanics.md`, or an
+  ability's `what`, `how`, `needs`, `free_path` or `why_not`. A sentence can outlive the fact it states, so
+  `tests/test_told_texts.py` reads all of them and fails on six shapes of a state of the world said as a word: who can see
+  a repository, "currently" and its kind, a build said as pending, "the only" and its kind, an account named by its
+  number, and an amount. Its message names the file, line, key, shape and words, then the three ways out: move the state
+  into a value the code reads when the text is used; give the sentence its day, an ISO date in the same sentence (not for
+  an account or an amount); or, when the sentence says what the code does and states nothing about the world, put
+  `# flips-ok(<shape>): <reason>` (`//` in the plug-in) on the line directly above it, the reason five words or more. An
+  amount passes only when the test's table ties it to the constant the code charges by (US$1 is the transcription
+  gate's), so a change of that constant fails until the sentences follow.
+- Rooms are told the same things with other words in two places: the settings tool's example asks for "my other account"
+  in place of an account by its number, and `web_research` says "About US$0.10 a run at medium". Its prices are read off
+  the table a run is booked at (`PRICE` in the plug-in's research.mjs), so a changed price changes what a room is told.
+
 ### map-kept-parts-by-their-tags-2026-11-30 (`yerk map --wire` splits a kept start where each part opens)
 
 - `yerk map ROOM --wire` names each part the room's kept start holds at another size than the map builds now. For a start
