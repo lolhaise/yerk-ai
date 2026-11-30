@@ -29,7 +29,7 @@ files into pieces changes.
   room's own reader in its own scope), where they used to read the layer's newest daily notes. The daemon's own pack goes
   through the same function. A command has no turn in flight, so it leaves no message out of the pack.
 - With the true pack an uncapped install's rooms are far past the total line, so on an uncapped install the morning diff
-  says a room or a Claude Code part past its line on a plain line (`uncapped, N past`, `> line, uncapped`) that is never a
+  says a room or a Claude Code part past its line on a plain line (`<size>, uncapped` for a room, `<size> > <line>` for a part: short, so a room's name fits) that is never a
   finding. A capped install's lines and findings are as before. The recall pack still makes no finding by itself, so the
   first morning after this change reads no part as grown.
 - A fresh session's kept start (`starts/<id>.json` in the room's state folder) also keeps when it was built and each

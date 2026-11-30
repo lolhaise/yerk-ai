@@ -568,6 +568,44 @@ def test_a_session_with_no_shape_row_is_read_at_an_earlier_session_of_its_room_n
     assert context.sent(private, state, "example-room", b)[1] == str(moved)
 
 
+def test_a_room_whose_name_holds_this_rooms_name_is_another_room(tmp_path, monkeypatch):
+    """The room's own folder is the one project_dir gives for its work folder, whole. A room whose name holds this room's
+    name has a folder whose name holds this folder's room too, and its newer transcript is never read as this room's."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    private, state, old = session(tmp_path, ONE_SESSION, sid="old")
+    _, _, copy = session(tmp_path, [("user", "2.1.301"), ("assistant", "2.1.301")], sid="copy")
+    os.utime(old, (AT, AT))
+    os.utime(copy, (AT + 60, AT + 60))
+    bind(state, "example-room", copy)
+    for i, name in enumerate(("example-room-annex", "an-example-room")):
+        other = session(tmp_path, ONE_SESSION, stamp="2026-11-20T10:00:00Z", room=name, sid=f"n{i}")[2]
+        os.utime(other, (AT + 120 + i, AT + 120 + i))                        # newer than both of this room's
+    assert context.earlier(private, state, "example-room") == [copy, old]
+    assert context.sent(private, state, "example-room", budgets())[1] == str(old)
+
+
+def test_an_uncapped_installs_stale_room_past_the_total_says_stale_on_its_plain_line(tmp_path, monkeypatch):
+    """The line an uncapped install prints for a room past the total is plain and no finding, and a stale room's keeps the
+    word: it is the line such an install reads every morning."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    private, state, t = session(tmp_path, [*ONE_SESSION, ("user", "2.1.316")])
+    bind(state, "example-room", t)
+    (private / "yerkd.toml").write_text('[memory]\ntimezone = "America/Toronto"\n[limits]\nuncapped = true\n')
+    rows = [json.loads(x) for x in t.read_text().splitlines()]
+    rows[1]["shape"]["tools"] = [entry("Bash", 200000)]                      # far past the total
+    t.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    from yerk_ai import morning, words
+    from yerk_ai.accounts import Cooldowns, load_accounts
+    from yerk_ai.ledger import Ledger
+    lines, stamp = morning.build(private, state, load_accounts(private / "accounts.toml"), Cooldowns(state / "cooldowns.json"),
+                                 Ledger(state / "ledger.sqlite"), {"started": 0, "units": []}, NOW.timestamp())
+    size, total = context.start_size(morning.sizes(private, state)["example-room"]), budgets()["session_start"]["total"]
+    assert size > total
+    want = words.named(f"{words.PLAIN} {words.PAST_UNCAPPED}{words.STALE_MARK}", "example-room", size=size)
+    assert want in lines and want.endswith(f": {size:,}, uncapped, stale") and want.startswith(f"{words.PLAIN} example-r")
+    assert not [k for k in stamp["findings"] if k.startswith("over ")]
+
+
 def test_a_room_that_never_ran_counts_a_plug_ins_line_only_for_a_server_it_has(tmp_path, monkeypatch):
     """No transcript anywhere: each part at its line, but a plug-in's (`mcp__...`) only for a room whose configuration gives
     it that server (mcp_server.room_servers, as its --mcp-config names them); 0 for one that has none."""

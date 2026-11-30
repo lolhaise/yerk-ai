@@ -1041,7 +1041,7 @@ def test_an_uncapped_installs_room_past_its_lines_is_said_plainly_and_a_capped_o
     size = context.start_size(morning.sizes(priv, state)["example-room"])
     quiet = context.start_size(morning.sizes(priv, state)["example-quiet"])
     lines, stamp = morning_of(priv, state, accounts, cool)
-    rooms_said = [x for x in lines if re.search(r": [\d,]+(, -?[\d,]+ left|, uncapped, [\d,]+ past| > [\d,]+(, uncapped)?)$", x)]
+    rooms_said = [x for x in lines if re.search(r": [\d,]+(, -?[\d,]+ left|, uncapped| > [\d,]+)$", x)]
     assert rooms_said == [W.named(f"{W.NOT_DONE} {W.PAYLOAD}", "example-room", size=size, left=total - size),
                           W.named(f"{W.NOT_DONE} {W.OVER_PART}", "example-room mcp__hands__", size=total, line=line),
                           W.named(f"{W.PLAIN} {W.PAYLOAD}", "example-quiet", size=quiet, left=total - quiet)]
@@ -1049,12 +1049,15 @@ def test_an_uncapped_installs_room_past_its_lines_is_said_plainly_and_a_capped_o
     (priv / "yerkd.toml").write_text("[limits]\nuncapped = true\n")
     size, quiet = (context.start_size(morning.sizes(priv, state)[r]) for r in ("example-room", "example-quiet"))
     lines, stamp = morning_of(priv, state, accounts, cool)
-    rooms_said = [x for x in lines if re.search(r": [\d,]+(, -?[\d,]+ left|, uncapped, [\d,]+ past| > [\d,]+(, uncapped)?)$", x)]
-    assert rooms_said == [W.named(f"{W.PLAIN} {W.PAST_UNCAPPED}", "example-room", size=size, past=size - total),
+    rooms_said = [x for x in lines if re.search(r": [\d,]+(, -?[\d,]+ left|, uncapped| > [\d,]+)$", x)]
+    assert rooms_said == [W.named(f"{W.PLAIN} {W.PAST_UNCAPPED}", "example-room", size=size),
                           W.named(f"{W.PLAIN} {W.PART_UNCAPPED}", "example-room mcp__hands__", size=total, line=line),
                           W.named(f"{W.PLAIN} {W.PAYLOAD}", "example-quiet", size=quiet, left=total - quiet)]
-    assert rooms_said[0].startswith(f"{W.PLAIN} exa") and rooms_said[0].endswith(f", uncapped, {size - total:,} past")   # its name cut to fit
-    assert rooms_said[1].endswith(f": {total:,} > {line:,}, uncapped")
+    assert rooms_said[0] == f"{W.PLAIN} example-room: {size:,}, uncapped"          # the room's whole name: the words are short
+    assert rooms_said[1].startswith(f"{W.PLAIN} example-room mcp") and rooms_said[1].endswith(f": {total:,} > {line:,}")
+    big = [W.named(f"{W.PLAIN} {W.PAST_UNCAPPED}{mark}", "a-fourteen-room", size=830_251) for mark in ("", W.STALE_MARK)]
+    assert big[0] == f"{W.PLAIN} a-fourteen-room: 830,251, uncapped"               # an install's real sizes keep the name whole,
+    assert big[1].startswith(f"{W.PLAIN} a-fourte") and big[1].endswith(": 830,251, uncapped, stale")   # and a stale one its word
     assert not [k for k in stamp["findings"] if k.startswith("over ")]
 
 
