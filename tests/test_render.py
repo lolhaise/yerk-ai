@@ -216,7 +216,9 @@ def test_a_libreoffice_that_hangs_is_killed_with_its_group_at_the_timeout(tmp_pa
     for _ in range(50):
         try:
             os.kill(kid, 0)
-        except ProcessLookupError:
+            if Path(f"/proc/{kid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z":   # killed, never reaped: an init
+                break                                # that reaps no orphan (a worker's sandbox) leaves it a zombie
+        except (ProcessLookupError, FileNotFoundError):
             break
         time.sleep(0.1)
     else:

@@ -969,7 +969,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-11-29: need-2026-11-29-142 raised it by 10, a failed step after TeX said in its own words, not folded to fit: render.py 10 (GAVE_UP and last_said, the last line said before latexmk's closing summary when TeX's log holds no error, latexmk's own lines passed over, else the run's last line; box's docstring naming libpaper 2's paper table, /etc/paperspecs, which box already lets in and without which xdvipdfmx, XeLaTeX's last step, knows no paper; the docstrings). No other size moved. 38,768: 38,758 plus 10.
 
-- `lines = 38768`
+2026-11-30: need-2026-11-30-143 raised it by 12, a lesson finding only the owner's keep settles filing no need, not folded to fit: shape.py 4 (store's "by keep", each lesson found whose every miss is its words', none its front matter's; store_findings ending a page's line whose every lesson a keep settles with the words that say so; the docstrings), doctor.py 4 (those lines kept out of the lesson need, the machine room's line opening with the need's own finding or saying the keep's line with no need; the docstring), words.py 4 (LESSON_YOURS, LESSONS_YOURS_LINE and their comment). No other size moved. 38,780: main's 38,768 plus 12.
+
+- `lines = 38780`
 
 ## Uncapped
 

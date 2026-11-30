@@ -1930,6 +1930,18 @@ free_path = "this is the free path"
 asked_as = ["lesson out of the shape", "lessons out of the shape", "keep a lesson as it stands", "lesson keeps", "rule out of the lesson shape"]
 command = "curate --rules"
 
+# need-2026-11-30-143: a hand edit took out a caution whose reason no longer held and with it a never's only exception, so the
+# doctor's daily run found the lesson out of the shape, `yerk curate --rules` proposed its keep, and the run filed the lesson need
+# as well, whose builder cannot write the owner's word; once the need before it was live, each morning's run started another.
+[abilities.lesson-owner-word]
+state = "built"
+what = "Sends a lesson out of the Claude docs' lesson shape to whoever can settle it: when every lesson on a line of the doctor's daily run misses the shape only in its words, which are the owner's, the line ends by saying the owner's word settles it, never a build, and that `yerk curate --rules` proposes a keep for each lesson, and the run files no need for it, since a builder cannot supply that word. The machine room hears the line without a need's number. A finding a build can fix still files the need and is the line the machine room hears first: a pinned sentence its page no longer holds, a model with no prompting page, the index past code-memory's limits, a lesson whose front matter a room cannot read, a rule line of a store not yet converted."
+tier = "free"
+needs = "nothing; it runs in the daily doctor (units/yerk-doctor.timer)"
+free_path = "this is the free path"
+asked_as = ["lesson need", "need for a lesson", "builder for a lesson", "no build settles"]
+command = "curate --rules"
+
 [abilities.web]
 state = "built"
 what = "Web reach for the rooms that attach it, as one plug-in outside the harness (plugins/web, an MCP server): web_fetch reads a page with a plain read from the machine first, then its own stealth browser and captcha solver when they are installed, then a paid cloud browser, names the wall when a page stays shut (a login, a captcha, a region) and remembers per site which step read it; web_search asks a paid engine first and keyless ones behind it; web_research runs one cited research job at a fixed price and keeps its answer as a file in the room's work folder; web_image saves one picture from a post or a page (a jpeg, png, gif or webp, read plainly from the machine first and by the paid cloud fetch only when a site refuses that) into the room's work folder, where the room's Read shows it; every paid call is a spend row, and the morning diff says the day's total."
