@@ -421,6 +421,35 @@ def test_a_server_tools_text_is_its_docstring_where_its_decorator_is(tmp_path):
     assert server_texts(server) == [Told("server", "pins", "Says what the pins hold.", (server, 2))]
 
 
+def test_a_function_under_another_decorator_is_no_tool_and_a_tool_is_named_by_its_decorator(tmp_path):
+    """Only what the server registers as a tool is told to a room: a route's handler or a helper has a docstring too."""
+    server = tmp_path / "mcp_server.py"
+    server.write_text('def build(mcp, app):\n'
+                      '    @app.route("/hook")\n'
+                      '    async def hook() -> str:\n'
+                      '        """Not told to a room."""\n'
+                      '\n'
+                      '    @staticmethod\n'
+                      '    def helper() -> str:\n'
+                      '        """Nor this."""\n'
+                      '\n'
+                      '    @mcp.tool(name="pins")\n'
+                      '    async def tool_pins() -> str:\n'
+                      '        """Says what the pins hold."""\n')
+    assert server_texts(server) == [Told("server", "pins", "Says what the pins hold.", (server, 10))]
+
+
+def test_a_comment_that_says_description_is_no_text(tmp_path):
+    """A description commented out is told to nobody, whatever it says."""
+    web = tmp_path / "tools.mjs"
+    web.write_text('const TOOLS = [{\n'
+                   '  name: "demo",\n'
+                   '  // description: "Currently a draft, until the tool lands.",\n'
+                   '  description: "Reads a page.",\n'
+                   '}];\n')
+    assert web_texts(web) == [Told("web", "demo", "Reads a page.", (web, 4))]
+
+
 # ---- D2: the shapes, from sentences written out by hand -------------------------------------------------------------------------------
 
 @pytest.mark.parametrize(("sentence", "shape"), [
@@ -478,6 +507,22 @@ def test_coming_skips_why_not_and_only_why_not(field):
     assert [s for s, _ in hits("It runs on account two until the tool lands.", "why_not")] == ["named-account"]
 
 
+def test_the_why_not_skip_is_the_manifests_field_and_no_other_text(tmp_path):
+    """A tool, or a tool's parameter, that happens to be named why_not is not the manifest's field: its sentence is read as any other."""
+    web = tmp_path / "tools.mjs"
+    web.write_text('const TOOLS = [{\n'
+                   '  name: "demo",\n'
+                   '  description: "Reads a page.",\n'
+                   '  inputSchema: { properties: {\n'
+                   '    why_not: { type: "string", description: "It refuses until the tool lands." },\n'
+                   '  } },\n'
+                   '}];\n')
+    assert [f.split(" ", 1)[1] for f in findings(web_texts(web))] == ['demo.why_not: coming "until the tool lands"']
+    server = tmp_path / "mcp_server.py"
+    server.write_text('def build(mcp):\n    @mcp.tool()\n    async def why_not() -> str:\n        """It refuses until the tool lands."""\n')
+    assert [f.split(" ", 1)[1] for f in findings(server_texts(server))] == ['why_not: coming "until the tool lands"']
+
+
 # ---- D3: a sentence that says its day ------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("sentence", [
@@ -498,6 +543,18 @@ def test_a_day_in_another_sentence_excuses_nothing():
 def test_a_day_excuses_no_amount_and_no_named_account():
     assert hits("On account three since 2026-03-14.") == [("named-account", "account three")]
     assert hits("About 10 cents a run, read 2026-03-14.") == [("amount", "10 cents")]
+
+
+def test_a_number_that_is_no_day_passes_nothing():
+    """A year alone, a size or a count is four digits and no day: only a whole ISO day tells a reader how old a sentence is."""
+    assert [s for s, _ in hits("The repository is private since 2026.")] == ["visibility"]
+    assert [s for s, _ in hits("A picture is shown at most 2000 px wide, and the probe is currently off.")] == ["now-words"]
+
+
+def test_a_day_in_one_line_of_a_list_passes_no_other_line():
+    """mechanics.md is one bullet a line and the lines end with no full stop: each line of a list and each heading is its own sentence."""
+    assert [s for s, _ in hits("- Read on 2026-03-14\n- It refuses until the tool lands")] == ["coming"]
+    assert [s for s, _ in hits("Read on 2026-03-14\n## The repository is private")] == ["visibility"]
 
 
 # ---- D4: an amount is one the code holds -----------------------------------------------------------------------------------------------
