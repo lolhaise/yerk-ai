@@ -66,7 +66,7 @@ from discord.http import handle_message_parameters
 
 from .. import addons, files as extracted, pictures, status, transcribe, watch, words
 from ..config import EFFORTS, uncapped
-from ..ledger import Ledger
+from ..ledger import OPEN, Ledger
 from ..lifted.loopguard import LoopGuard
 from ..lifted.split import split_message
 from ..memory import ASSISTANT
@@ -186,6 +186,11 @@ def shrunk(path: Path) -> str:
     off its header (pictures.size), and that zoom reads its small print; "" for any other file."""
     dims = pictures.size(path) if pictures.is_picture(path) else None
     return words.SHRUNK.format(w=dims[0], h=dims[1], edge=pictures.EDGE) if dims and max(dims) > pictures.EDGE else ""
+
+
+def fault(e: BaseException) -> str:
+    """An exception for a log line: its type, then its text where it has one (a timeout's is empty)."""
+    return f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
 
 
 def shown(user: Any) -> str:
@@ -828,8 +833,9 @@ class DiscordChannel:
         for cid, room in self.rooms.items():               # live turns; the catch-up on every ready (network drill 3)
             try:
                 await (self.recover if first else self.catch_up)(cid, room)
-            except Exception as e:    # whatever one channel hits (a 403, a 404, the network) never stops the rest
-                log.warning("room %s: channel %s not recovered after the restart: %s", room.name, cid, e)
+            except Exception as e:    # a channel not reached (a 403, a 404, the network) or its catch-up failed: the rest go
+                log.warning("room %s: channel %s not recovered after the restart: %s", room.name, cid, fault(e))   # on; a
+                # message that fails never reaches here: recover tries it twice, then says it in the room (_again)
         if not first:
             return
         for hook in self.after_recover:
@@ -975,43 +981,103 @@ class DiscordChannel:
             log.warning("discord: a slash command's second answer was not edited in, its first stays: %s", e)
 
     async def recover(self, cid: int, room: Room) -> None:
+        """What a restart left in channel `cid` of `room`, once per process (on_ready). In its own channel the old process's
+        cards are removed, then the replies a crash left unconfirmed redelivered: either failing is one log line, and the
+        rest still runs. Then each open message of the channel is its own step (_reopen): one deleted, or run twice already,
+        ends as it always has; one whose step raises anything else (a 5xx, a timeout, a save cut off) is tried once more
+        after the channel's catch-up, in the order it was met, and one that fails that too is said in the room and only then
+        ended, or left open for the next start when that notice cannot be posted (_again). The catch-up runs whatever a
+        message did. A channel not reached, a catch-up that failed (once the second tries ran) and a cancellation reach the
+        caller."""
         ch = self.client.get_channel(cid) or await self.client.fetch_channel(cid)
         if cid == self.names[room.name]:                   # its own: what a restart left there; a watched one is only read
-            mine = {str(m.id) for m in self.cards.values()}    # posted by this process: a turn begun before this ran
-            for c in self.ledger.cards_open(room.name):        # their turns ended with the old process
-                if c["kind"] == "worker" or c["message_id"] in mine:   # a worker outlives the daemon: its card stays
-                    continue
-                with contextlib.suppress(discord.HTTPException):
-                    await ch.get_partial_message(int(c["message_id"])).delete()
-                self.ledger.card_close(c["message_id"], "removed after a restart")
-            await self.redeliver(ch, room)
+            try:
+                mine = {str(m.id) for m in self.cards.values()}    # posted by this process: a turn begun before this ran
+                for c in self.ledger.cards_open(room.name):        # their turns ended with the old process
+                    if c["kind"] == "worker" or c["message_id"] in mine:   # a worker outlives the daemon: its card stays
+                        continue
+                    with contextlib.suppress(discord.HTTPException):
+                        await ch.get_partial_message(int(c["message_id"])).delete()
+                    self.ledger.card_close(c["message_id"], "removed after a restart")
+            except Exception as e:                         # the messages are still walked
+                log.warning("room %s: channel %s: old cards not removed after the restart: %s", room.name, cid, fault(e))
+            try:
+                await self.redeliver(ch, room)
+            except Exception as e:
+                log.warning("room %s: channel %s: replies a crash left not redelivered: %s", room.name, cid, fault(e))
+        again: list[str] = []
         for row in self.ledger.inbound_open(room.name):
             if row["channel"] != str(cid):                 # the other channel's, or a relay (workers.py's to redo)
                 continue
-            if (attempts := int(row["attempts"] or 0)) >= 2:
-                self.ledger.inbound_set(row["message_id"], state="abandoned", note="redelivered once already")
-                await self._post(room.name, f"{words.NOT_DONE} {words.NOT_RUN_AGAIN}", "notice", [row["message_id"]])
-                continue
             try:
-                m = await ch.fetch_message(int(row["message_id"]))
-            except discord.NotFound:
-                self.ledger.inbound_set(row["message_id"], state="abandoned", note="message deleted")
-                continue
-            extra = "\n[redelivered after a restart]" if attempts else ""
-            if sent := self.ledger.files_sent_for([str(row["message_id"])]):   # the cut-short turn's files: in the room already
-                extra += ("\n[already in the room from before the restart, not to be sent again: "
-                          + "; ".join(f"file {r['file']} (message {r['message_id']})" for r in sent) + "]")
-            if cid != self.names[room.name] and self.assistants:   # watched: held, its answer read from what came after it
-                self._hold(room, m, str(row["sender"]), extra, attempts, live=False)
-                async for x in ch.history(after=m, limit=50, oldest_first=True):
-                    if self.sender_of(x) is not None:  # the sender's next message: its own row, or no part of this group
-                        break
-                    if x.author.id in self.assistants:
-                        self._offer(room.name, x)
-                continue
-            files = await self.stage(room, m)
-            room.submit(Inbound(str(m.id), str(row["sender"]), self.inbound_text(room, m, files) + extra, attempt=attempts, files=files))
-        await self.catch_up(cid, room)                     # then what arrived while the daemon was down
+                await self._reopen(ch, cid, room, row)
+            except Exception as e:                         # never the rest's end: one more try after the catch-up
+                log.warning("room %s: message %s in channel %s not recovered, tried again after the catch-up: %s",
+                            room.name, row["message_id"], cid, fault(e))
+                again.append(str(row["message_id"]))
+        caught = None
+        try:
+            await self.catch_up(cid, room)                 # then what arrived while the daemon was down
+        except Exception as e:                             # the caller's to say, once the second tries have run
+            caught = e
+        for mid in again:                                  # in the order met: a short fault at the start heals unsaid
+            try:
+                await self._again(ch, cid, room, mid)
+            except Exception as e:
+                log.warning("room %s: message %s in channel %s left as it was: %s", room.name, mid, cid, fault(e))
+        if caught is not None:
+            raise caught
+
+    async def _reopen(self, ch: Any, cid: int, room: Room, row: dict[str, Any]) -> None:
+        """One open message of recover's: read back and handed to the room, or held when the channel is a watched one; ended
+        as abandoned when run twice already (its notice under it) or deleted. Whatever else it hits is raised, for recover."""
+        if (attempts := int(row["attempts"] or 0)) >= 2:
+            self.ledger.inbound_set(row["message_id"], state="abandoned", note="redelivered once already")
+            await self._post(room.name, f"{words.NOT_DONE} {words.NOT_RUN_AGAIN}", "notice", [row["message_id"]])
+            return
+        try:
+            m = await ch.fetch_message(int(row["message_id"]))
+        except discord.NotFound:
+            self.ledger.inbound_set(row["message_id"], state="abandoned", note="message deleted")
+            return
+        extra = "\n[redelivered after a restart]" if attempts else ""
+        if sent := self.ledger.files_sent_for([str(row["message_id"])]):   # the cut-short turn's files: in the room already
+            extra += ("\n[already in the room from before the restart, not to be sent again: "
+                      + "; ".join(f"file {r['file']} (message {r['message_id']})" for r in sent) + "]")
+        if cid != self.names[room.name] and self.assistants:   # watched: held, its answer read from what came after it
+            answers = []                                   # read whole first: a read cut off holds nothing
+            async for x in ch.history(after=m, limit=50, oldest_first=True):
+                if self.sender_of(x) is not None:      # the sender's next message: its own row, or no part of this group
+                    break
+                if x.author.id in self.assistants:
+                    answers.append(x)
+            self._hold(room, m, str(row["sender"]), extra, attempts, live=False)
+            for x in answers:
+                self._offer(room.name, x)
+            return
+        files = await self.stage(room, m)
+        room.submit(Inbound(str(m.id), str(row["sender"]), self.inbound_text(room, m, files) + extra, attempt=attempts, files=files))
+
+    async def _again(self, ch: Any, cid: int, room: Room, mid: str) -> None:
+        """recover's second try at a message whose first raised, unless it was ended meanwhile. One that raises again is said
+        in the room (words.NOT_READ_BACK, posted for it as the two-attempt notice is), then ended; when that notice cannot be
+        posted it stays open as it was, for the next start: never ended unsaid. Its attempts stay: they count turns started."""
+        if (row := self.ledger.inbound_get(mid)) is None or row["state"] not in OPEN:
+            return
+        try:
+            await self._reopen(ch, cid, room, row)
+            return
+        except Exception as e:
+            failed = e
+        try:
+            await self._post(room.name, f"{words.NOT_DONE} {words.NOT_READ_BACK}", "notice", [mid])
+        except Exception as e:
+            log.warning("room %s: message %s in channel %s left open for the next start, its notice not posted: %s (read: %s)",
+                        room.name, mid, cid, fault(e), fault(failed))
+            return
+        self.ledger.inbound_set(mid, state="abandoned", note=f"not read back after a restart ({type(failed).__name__})")
+        log.warning("room %s: message %s in channel %s not read back after the restart, said in the room and ended: %s",
+                    room.name, mid, cid, fault(failed))
 
     async def redeliver(self, ch: Any, room: Room) -> None:
         """Parts a crash left unconfirmed: posted once, labelled, unless the room already shows

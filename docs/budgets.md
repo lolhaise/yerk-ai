@@ -973,7 +973,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-11-30: hidden-unit-init raised it by 56, an init at process 1 of a hidden worker's unit and of a deploy's check, not folded to fit: workers.py 56 (INIT, the init's text: the command its child with the environment it was given, every child that ends reaped, the command's own code back, 128 and the signal's number for a signal's end, 127 and one line for a command it cannot start, TERM, INT, HUP and QUIT passed on; init, run -I -S by the interpreter both units run already; Systemd.start putting it in front for a worker the home is hidden from, checked for every check; post writing a hidden worker's 137 with a kill for memory counted in an open unit's terms, signal, killed KILL; the comment over WALLS and the docstrings, Systemd.start's new). No other size moved. 38,836: main's 38,780 plus 56.
 
-- `lines = 38836`
+2026-11-30: recover-each-row-2026-11-30 raised it by 67, each message a restart left open its own step, not folded to fit: channels/discord.py 66 (fault, an exception's type beside its text in a log line; recover's docstring, its card clean-up and redelivery each guarded, the second tries after the catch-up and a failed catch-up kept for on_ready; _reopen, one message's step, a watched channel's history read before its message is held; _again, the second try, the notice under the message and its end; on_ready's comment), words.py 1 (NOT_READ_BACK). No other size moved. 38,903: main's 38,836 plus 67.
+
+- `lines = 38903`
 
 ## Uncapped
 

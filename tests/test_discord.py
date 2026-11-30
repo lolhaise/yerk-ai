@@ -507,7 +507,7 @@ def test_a_channel_it_cannot_read_never_stops_the_other_rooms_recovery(tmp_path,
         run(d.on_ready())
     assert [(m.id, m.text) for m in second.got] == [("2", "sent while down")] and ran == ["reattach"]
     assert [r.getMessage() for r in caplog.records] == [f"room test-room: channel {ROOM_CH} not recovered after the "
-                                                        "restart: 403 Forbidden (error code: 50001): Missing Access"]
+                                                        "restart: Forbidden: 403 Forbidden (error code: 50001): Missing Access"]
 
 
 def test_a_network_error_in_one_channels_recovery_never_stops_the_other_rooms(tmp_path, caplog):
@@ -537,7 +537,223 @@ def test_a_network_error_in_one_channels_recovery_never_stops_the_other_rooms(tm
         run(d.on_ready())
     assert [(g.id, g.text) for g in second.got] == [("2", "sent while down")] and ran == ["reattach"]
     assert [r.getMessage() for r in caplog.records] == [f"room test-room: channel {ROOM_CH} not recovered after the "
-                                                        "restart: [Errno 101] Network is unreachable"]
+                                                        "restart: OSError: [Errno 101] Network is unreachable"]
+
+
+def opened(d, ch, *mids, attempts=0):
+    """Messages a restart left open in `ch`, each readable there; sent by a made-up person, in made-up words."""
+    for mid in mids:
+        d.ledger.inbound_add(str(mid), "test-room", str(ch.id), "Pat Placeholder", 5)
+        d.ledger.inbound_set(str(mid), state="received", attempts=attempts)
+        ch.old[mid] = Msg(ch, mid, f"the words of message {mid}")
+
+
+def flaky(ch, mid, *errors):
+    """Reading message `mid` in `ch` raises `errors` in turn, then reads it as before."""
+    read, left = ch.fetch_message, list(errors)
+
+    async def fetch_message(m):
+        if m == mid and left:
+            raise left.pop(0)
+        return await read(m)
+    ch.fetch_message = fetch_message
+
+
+def unsaid(caplog):
+    """No log line holds a message's words or its sender's name."""
+    return not any("the words of" in r.getMessage() or "Placeholder" in r.getMessage() for r in caplog.records)
+
+
+def test_a_message_whose_read_fails_once_is_tried_again_after_the_catch_up_with_nothing_said(dc, caplog):
+    """One open message's read back hits a dropped connection. The next one is still handed over and the
+    catch-up still runs; the failed one is then tried once more and handed over, unmarked, with no notice."""
+    d, client, room = dc
+    ch = client.chans[ROOM_CH]
+    opened(d, ch, 1, 2)
+    flaky(ch, 1, aiohttp.ServerDisconnectedError())
+    ch.past = [Msg(ch, 9, "sent while down")]
+    with caplog.at_level("DEBUG"):
+        run(d.recover(ROOM_CH, room))
+    assert [(m.id, m.text) for m in room.got] == [("2", "the words of message 2"), ("9", "sent while down"),
+                                                  ("1", "the words of message 1")]
+    assert ch.sent == [] and d.ledger.deliveries("test-room") == [] and d.ledger.inbound_get("1")["note"] is None
+    assert [r.getMessage() for r in caplog.records if r.levelname == "WARNING"] == [
+        f"room test-room: message 1 in channel {ROOM_CH} not recovered, tried again after the catch-up: "
+        "ServerDisconnectedError: Server disconnected"]
+    assert unsaid(caplog)
+
+
+def test_a_message_whose_read_fails_twice_is_said_in_the_room_for_it_then_ended(dc, caplog):
+    """A 503, then a timeout. One notice for that message, then it is ended with the type in its note; the others
+    are handed over and the catch-up runs."""
+    d, client, room = dc
+    ch = client.chans[ROOM_CH]
+    opened(d, ch, 1, 2)
+    flaky(ch, 1, discord.DiscordServerError(NS(status=503, reason="Service Unavailable"), "upstream"), asyncio.TimeoutError())
+    ch.past = [Msg(ch, 9, "sent while down")]
+    with caplog.at_level("DEBUG"):
+        run(d.recover(ROOM_CH, room))
+    assert [(m.id, m.text) for m in room.got] == [("2", "the words of message 2"), ("9", "sent while down")]
+    assert [m.content for m in ch.sent] == [f"{words.NOT_DONE} {words.NOT_READ_BACK}"]
+    assert [(r["kind"], r["inbound"], r["state"]) for r in d.ledger.deliveries("test-room")] == [("notice", "1", "sent")]
+    row = d.ledger.inbound_get("1")
+    assert (row["state"], row["note"]) == ("abandoned", "not read back after a restart (TimeoutError)")
+    assert [r.getMessage() for r in caplog.records if r.levelname == "WARNING"][-1] == (
+        f"room test-room: message 1 in channel {ROOM_CH} not read back after the restart, said in the room and ended: TimeoutError")
+    assert unsaid(caplog)
+    for mid in ("2", "9"):                                             # answered by the room
+        d.ledger.inbound_set(mid, state="answered")
+    run(d.recover(ROOM_CH, room))                                      # ended: the next start says nothing more
+    assert len(ch.sent) == 1 and len(room.got) == 2
+
+
+def test_a_message_whose_notice_cannot_be_posted_stays_open_for_the_next_start(dc, caplog):
+    """Read twice in vain and Discord refusing the notice too: nothing is ended unsaid. The message stays open as it
+    was, and the next start reads it back and hands it over."""
+    d, client, room = dc
+    ch = client.chans[ROOM_CH]
+    opened(d, ch, 1)
+    flaky(ch, 1, OSError(104, "Connection reset by peer"), OSError(104, "Connection reset by peer"))
+    ch.fail = [discord.HTTPException(NS(status=500, reason="Internal Server Error"), "down")]
+    with caplog.at_level("DEBUG"):
+        run(d.recover(ROOM_CH, room))
+    row = d.ledger.inbound_get("1")
+    assert (row["state"], row["note"], row["attempts"]) == ("received", None, 0) and ch.sent == [] and room.got == []
+    assert [r.getMessage() for r in caplog.records if r.levelname == "WARNING"][-1].startswith(
+        f"room test-room: message 1 in channel {ROOM_CH} left open for the next start, its notice not posted: HTTPException: ")
+    assert unsaid(caplog)
+    run(d.recover(ROOM_CH, room))                                      # the next start
+    assert [(m.id, m.text) for m in room.got] == [("1", "the words of message 1")] and ch.sent == []
+
+
+def test_a_timeout_with_no_text_is_named_by_its_type_in_the_warning(tmp_path, caplog):
+    """The warning on a channel not recovered once ended at its colon, a timeout's text being empty."""
+    client = Client()
+    del client.chans[ROOM_CH]
+
+    async def fetch_channel(cid):
+        raise asyncio.TimeoutError()
+    client.fetch_channel = fetch_channel
+    d = DiscordChannel("token", OWNER, [HOOK], Ledger(tmp_path / "l.sqlite"), client=client, state=tmp_path)
+    d.add_room(ROOM_CH, Room(tmp_path))
+    with caplog.at_level("WARNING", logger="yerk.discord"):
+        run(d.on_ready())
+    assert caplog.messages == [f"room test-room: channel {ROOM_CH} not recovered after the restart: TimeoutError"]
+
+
+def test_a_save_cut_off_in_a_way_stage_does_not_catch_takes_the_failed_reads_road(dc, caplog):
+    """A file Discord refuses is stage's to say; a payload cut short (no HTTPException, no OSError) is not, so it is the
+    message's step that fails: tried again after the catch-up, then said and ended. The next message is handed over."""
+    d, client, room = dc
+    ch = client.chans[ROOM_CH]
+    opened(d, ch, 1, 2)
+
+    class Cut(Attachment):
+        async def save(self, dest):
+            raise aiohttp.ClientPayloadError("Response payload is not completed")
+    ch.old[1].attachments = [Cut("photo.png")]
+    with caplog.at_level("DEBUG"):
+        run(d.recover(ROOM_CH, room))
+    assert [m.id for m in room.got] == ["2"] and [m.content for m in ch.sent] == [f"{words.NOT_DONE} {words.NOT_READ_BACK}"]
+    row = d.ledger.inbound_get("1")
+    assert (row["state"], row["note"]) == ("abandoned", "not read back after a restart (ClientPayloadError)")
+    assert unsaid(caplog)
+
+
+def test_old_cards_and_a_redelivery_that_fail_never_stop_the_messages_or_the_catch_up(dc, caplog, monkeypatch):
+    """The card clean-up and the redelivery before the messages each fail: one line each, the messages are still
+    walked and the catch-up still runs."""
+    d, client, room = dc
+    ch = client.chans[ROOM_CH]
+    opened(d, ch, 1)
+    ch.past = [Msg(ch, 9, "sent while down")]
+
+    def cards_open(room):
+        raise ValueError("bad card row")
+
+    async def redeliver(ch, room):
+        raise aiohttp.ClientConnectionError()
+    monkeypatch.setattr(d.ledger, "cards_open", cards_open)
+    monkeypatch.setattr(d, "redeliver", redeliver)
+    with caplog.at_level("WARNING", logger="yerk.discord"):
+        run(d.recover(ROOM_CH, room))
+    assert [(m.id, m.text) for m in room.got] == [("1", "the words of message 1"), ("9", "sent while down")]
+    assert caplog.messages == [f"room test-room: channel {ROOM_CH}: old cards not removed after the restart: ValueError: bad card row",
+                               f"room test-room: channel {ROOM_CH}: replies a crash left not redelivered: ClientConnectionError"]
+
+
+def test_a_catch_up_that_fails_still_lets_the_second_tries_run_then_reaches_the_caller(dc, monkeypatch):
+    """The catch-up's failure is on_ready's to say, as before, once the messages it left are tried again."""
+    d, client, room = dc
+    ch = client.chans[ROOM_CH]
+    opened(d, ch, 1)
+    flaky(ch, 1, aiohttp.ServerDisconnectedError())
+
+    async def catch_up(cid, room):
+        raise discord.Forbidden(NS(status=403, reason="Forbidden"), {"code": 50001, "message": "Missing Access"})
+    monkeypatch.setattr(d, "catch_up", catch_up)
+    with pytest.raises(discord.Forbidden):
+        run(d.recover(ROOM_CH, room))
+    assert [m.id for m in room.got] == ["1"] and ch.sent == []
+
+
+def test_a_message_ended_between_its_two_tries_is_left_as_it_was(dc, monkeypatch):
+    """The second try reads the message's row again: one ended meanwhile (here while the catch-up ran) is neither
+    handed over nor said nor ended a second time."""
+    d, client, room = dc
+    ch = client.chans[ROOM_CH]
+    opened(d, ch, 1)
+    flaky(ch, 1, aiohttp.ServerDisconnectedError())
+    caught = d.catch_up
+
+    async def catch_up(cid, room):
+        d.ledger.inbound_set("1", state="ignored", note="deleted by its sender before it ran")
+        await caught(cid, room)
+    monkeypatch.setattr(d, "catch_up", catch_up)
+    run(d.recover(ROOM_CH, room))
+    assert room.got == [] and ch.sent == [] and d.ledger.inbound_get("1")["note"] == "deleted by its sender before it ran"
+
+
+def test_a_deleted_message_and_one_run_twice_end_as_they_always_have(dc):
+    """Pinned: a message deleted is ended unsaid at its first read, never tried again; one run twice already is ended
+    with the two-attempt notice. Neither has the new notice."""
+    d, client, room = dc
+    ch = client.chans[ROOM_CH]
+    opened(d, ch, 1)
+    opened(d, ch, 2, attempts=2)
+    gone = discord.NotFound(NS(status=404, reason="Not Found"), {"code": 10008, "message": "Unknown Message"})
+    flaky(ch, 1, gone, gone)
+    run(d.recover(ROOM_CH, room))
+    assert [(r["state"], r["note"]) for r in map(d.ledger.inbound_get, ("1", "2"))] == [
+        ("abandoned", "message deleted"), ("abandoned", "redelivered once already")]
+    assert [m.content for m in ch.sent] == [f"{words.NOT_DONE} {words.NOT_RUN_AGAIN}"] and room.got == []
+
+
+def test_a_failed_read_is_no_attempt_and_the_restart_mark_follows_attempts_only(dc):
+    """attempts counts the turns a message started: a read that failed raises it nowhere. On its second try a message
+    with none on record goes unmarked, and one with an attempt already carries the mark as always."""
+    d, client, room = dc
+    ch = client.chans[ROOM_CH]
+    opened(d, ch, 1)
+    opened(d, ch, 2, attempts=1)
+    for mid in (1, 2):
+        flaky(ch, mid, aiohttp.ServerDisconnectedError())
+    run(d.recover(ROOM_CH, room))
+    assert [(m.id, m.text, m.attempt) for m in room.got] == [
+        ("1", "the words of message 1", 0), ("2", "the words of message 2\n[redelivered after a restart]", 1)]
+    assert [d.ledger.inbound_get(mid)["attempts"] for mid in ("1", "2")] == [0, 1]
+
+
+def test_a_cancellation_inside_a_messages_step_ends_the_recovery(dc):
+    """Only Exception is caught: the start's own cancel still ends the recovery, nothing tried again, nothing said."""
+    d, client, room = dc
+    ch = client.chans[ROOM_CH]
+    opened(d, ch, 1, 2)
+    flaky(ch, 1, asyncio.CancelledError())
+    ch.past = [Msg(ch, 9, "sent while down")]
+    with pytest.raises(asyncio.CancelledError):
+        run(d.recover(ROOM_CH, room))
+    assert room.got == [] and ch.sent == [] and [r["message_id"] for r in d.ledger.inbound_open("test-room")] == ["1", "2"]
 
 
 def test_files_take_one_path_checked_with_the_id_recorded(dc, tmp_path, monkeypatch):

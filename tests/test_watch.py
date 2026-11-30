@@ -422,6 +422,29 @@ def watching(tmp_path, conf=None):
     return dc, room, own, watched
 
 
+def test_a_watched_message_whose_later_history_cannot_be_read_is_held_by_nothing_and_said_in_the_rooms_own_channel(tmp_path):
+    """recover: a watched channel's open message is held only once what came after it was read. A read cut off at both of its
+    tries holds nothing, so the room is never handed a message it was just told was not answered, and the notice goes in the
+    room's own channel, since a watched one is only read."""
+    dc, room, own, watched = watching(tmp_path)
+    dc.ledger.inbound_add("801", ROOM, str(WATCHED), "owner", 5)
+    dc.ledger.inbound_set("801", state="received")
+    watched.old[801] = Msg(watched, 801, "message 801")
+    read = watched.history
+
+    async def cut_off(limit=100, after=None, **kw):
+        if limit == 50 and getattr(after, "id", None) == 801:        # recover's own read of what came after it, never the catch-up's
+            raise OSError("the read was cut off")
+        async for x in read(limit=limit, after=after, **kw):
+            yield x
+    watched.history = cut_off
+    asyncio.run(dc.recover(WATCHED, room))
+    row = dc.ledger.inbound_get("801")
+    assert dc.held == {} and room.got == [] and watched.writes == []
+    assert (row["state"], row["note"]) == ("abandoned", "not read back after a restart (OSError)")
+    assert [(r["kind"], r["inbound"], r["state"]) for r in dc.ledger.deliveries(ROOM)] == [("notice", "801", "sent")]
+
+
 def day_log(tmp_path):
     """The day log as one text: its days in date order (the file names), each day's lines in the order filed. A run across
     00:00 UTC files into two days, and a directory lists its files in no set order, so a glob alone may read the new day

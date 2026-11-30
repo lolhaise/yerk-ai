@@ -9,6 +9,34 @@ files into pieces changes.
 
 ## 2026-11-30
 
+### recover-each-row-2026-11-30 (a message a restart left unanswered that Discord does not give back is tried once more, then said in the room, and never stops the rest of its room's recovery)
+
+- At a start, each room's recovery reads back from Discord the messages a restart left unanswered and hands them to the
+  room again, then runs what arrived while yerkd was down. Only a deleted message was handled there: any other failure of
+  one read (a Discord server error, a timeout, a network fault while a file was saved) ended that room's recovery at that
+  message. The messages after it were neither run nor ended, what came in while yerkd was down was not run, nothing was
+  said in the room, and since a message's attempts count only the turns it started, the same message could stop the same
+  room at every start.
+- Now each message is its own step. One that fails is passed over for the moment, the rest are run and the channel's
+  catch-up runs; then it is tried once more, in the order the messages came. A short fault at the start heals this way
+  with nothing said, and the message runs as it would have, marked as run again only when a turn of it had started
+  before the restart. It runs after the newer messages and after what arrived while yerkd was down.
+- A message that fails that try too gets one notice in the room, posted for it as the two-attempt notice is: "not
+  answered: sent before a restart", then "could not be read back; send it again". Only then is it ended, the ledger's
+  note naming the kind of failure. When the notice cannot be posted either, the message stays open and the next start
+  tries it again, so none is ended without the room hearing of it. A message in a watched channel has its notice in the
+  room's own channel, since the watched one is only read.
+- A failure while removing the old process's cards or while posting the replies a crash left unconfirmed is now a log
+  line, and the messages are still walked. A channel that cannot be reached at all is as before: its room is passed over
+  with its warning and the others go on, and a catch-up that fails still gets that warning once the second tries ran.
+- The warnings name the kind of failure beside its text, "not recovered after the restart: TimeoutError" where the line
+  once ended at its colon. No log line holds a message's words or its sender's name: the room, the channel's id, the
+  message's id and the failure.
+
+**Upgrading:** nothing to install or change beyond the new code. budgets.toml's `[code] lines` rises from 38,836 to
+38,903 for each message's own step, the notice and the kind of failure in the log lines, with the dated reason; an
+install that keeps its own budgets.toml raises it the same.
+
 ### hidden-unit-init-2026-11-30 (process 1 of a hidden worker's unit and of a deploy's check is an init, so a killed orphan is reaped)
 
 - A worker whose home is hidden runs in a unit with a process list of its own (`PrivatePIDs=yes`, in `workers.WALLS`),

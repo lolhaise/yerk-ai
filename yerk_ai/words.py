@@ -429,6 +429,7 @@ def rest(until: float | None) -> str:
 # a notice: a short state line, then the reason on its own line (phone width, one look)
 NOT_SENT, NOT_SENT_AGAIN = "not sent: {name}\n{why}", "not resent: {name}\n{why}; ask again"
 NOT_FETCHED, NOT_RUN_AGAIN = "could not fetch {name}\nsend it again", "not answered: sent before a restart\nask again"
+NOT_READ_BACK = "not answered: sent before a restart\ncould not be read back; send it again"   # recover tried it twice
 SENT_AGAIN = "sent again after a restart"
 # the gates (gates.py): the room hears one notice, state first, and only when it must act or know
 HELD = "held: {what}\nsay {word} here to let it run once"
