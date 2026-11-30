@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 from . import __version__, context, lessons, memory, taste
@@ -33,8 +34,10 @@ def cmd_map(a: argparse.Namespace) -> int:
         rated = taste.render(taste.load(path), a.room, cap, whole=whole) if path else ""
         hit = [context.Part("taste", rated, cap, context.chars(rated), str(path) if path else f"no {taste.FILE} in the layer")]
     label = "the fake example layer" if priv == EXAMPLE_PRIVATE else str(priv)
-    sent, src = context.sent(priv, state_dir(a.state), a.room, b)        # Claude Code's parts as last sent, else at their line
-    print(context.render(a.room, label, start, msg, b, hit, sent, src))
+    sent, src, age = context.sent(priv, state_dir(a.state), a.room, b)   # Claude Code's parts as first sent, else at their line
+    tz = memory.settings(priv, state_dir(a.state)).tz                     # the install's zone
+    said = context.age_line(age, context.proven_since(state_dir(a.state), at) if (at := age.at) is not None else None, tz) if src else ""
+    print(context.render(a.room, label, start, msg, b, hit, sent, src, said))
     tier = [x.line for x in lessons.store(root) if x.body] if lessons.converted(root) else memory.live_rules(root / memory.TOPIC_RULES)
     mine, (seen, jobs) = [x for x in tier if (sc := memory.scope(x)) is None or a.room in sc], context.rode(state_dir(a.state), a.room)
     print(f"\nTopic rules ({lessons.DIR + '/, each lesson body' if lessons.converted(root) else memory.TOPIC_RULES}): {len(tier)}, {sum(context.chars(x) + 1 for x in tier):,} characters, {len(mine)} of them "
@@ -43,7 +46,7 @@ def cmd_map(a: argparse.Namespace) -> int:
     print(f"  on its last {seen} messages: " + (", ".join(f"{j} ({k})" for j, k in sorted(jobs.items(), key=lambda kv: -kv[1])) or "none rode"))
     if rs[a.room].get("watch"):
         print(f"\nWatches {rs[a.room]['watch']}: read as its own channel, never written to; it answers in {rs[a.room].get('channel')}.")
-    bad = context.violations(start, msg, b, sent, src)
+    bad = context.violations(start, msg, b, sent, src, age)
     for v in bad:
         print(("uncapped, past its line: " if whole else "OVER BUDGET: ") + v)
     if a.wire:
@@ -51,8 +54,11 @@ def cmd_map(a: argparse.Namespace) -> int:
             print(f"no transcript for room {a.room} (sessions.json in {state_dir(a.state)})", file=sys.stderr)
             return 2
         print()
-        print(context.render_wire(a.room, context.wire(t), context.chars(context.appended_file(start)), b,
-                                  str(rs[a.room].get("timezone", "UTC"))))
+        w = context.wire(t)
+        if src and src != str(t) and (old := context.newest_shape(Path(src))).get("shape"):     # this session has sent no shape yet:
+            w = {**w, **context.measured(old["shape"])}                                         # an earlier one's, as `sent` read it
+        print(context.render_wire(a.room, w, context.chars(context.appended_file(start)), b,
+                                  str(rs[a.room].get("timezone", "UTC")), said=said))
     return 1 if bad and not whole else 0
 
 

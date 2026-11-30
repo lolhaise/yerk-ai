@@ -32,15 +32,19 @@ STATIC = ("mechanics", "persona", "rulebook", "room_voice", "pinned_memory", "ru
                                                                                         # a finding: the recall pack moves daily
 
 
-def sizes(private: Path, state: Path) -> dict[str, dict[str, int]]:
+def sizes(private: Path, state: Path, ages: dict[str, context.Age] | None = None) -> dict[str, dict[str, int]]:
     """Each room's session-start parts in characters before any trim (`yerk map`'s raw numbers), so a
-    part past its budget still shows its growth; Claude Code's as the room last sent them (context.sent). The install's own
-    budgets and each room's name, so an uncapped install's converted store counts the lessons that room is sent, whole."""
+    part past its budget still shows its growth; Claude Code's as the room last sent them (context.sent, each room's Age put in
+    `ages` when given). The install's own budgets and each room's name, so an uncapped install's converted store counts the
+    lessons that room is sent, whole."""
     b = budgets(load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {})
-    rules = memory.settings(private, state).root / memory.RULES
-    return {name: {**context.sent(private, state, name, b)[0],
-                   **{p.name: p.raw for p in context.session_start(private, conf, b, rules=rules, room_name=name)}}
-            for name, conf in rooms(private).items()}
+    rules, out = memory.settings(private, state).root / memory.RULES, dict[str, dict[str, int]]()
+    for name, conf in rooms(private).items():
+        cc, _, age = context.sent(private, state, name, b)
+        if ages is not None:
+            ages[name] = age
+        out[name] = {**cc, **{p.name: p.raw for p in context.session_start(private, conf, b, rules=rules, room_name=name)}}
+    return out
 
 
 def calls(ledger: Ledger, since: float, until: float) -> list[tuple[str, str]]:
@@ -126,12 +130,20 @@ def build(private: Path, state: Path, accounts: list[Account], cooldowns: Cooldo
 
     def add(key: str, mark: str, text: str) -> None:
         rows.append((key, W.line(f"{mark} {text}")))
-    now_sizes, s = sizes(private, state), budgets()["session_start"]
+    ages: dict[str, context.Age] = {}
+    now_sizes, s = sizes(private, state, ages), budgets()["session_start"]
+    whole = uncapped(budgets(load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}))
     for room, parts in now_sizes.items():
         before, cc = last.get("sizes", {}).get(room), s["claude_code"]
         left = int(s["total"]) - (size := context.start_size(parts))       # the session start as sent and its gap to the line
-        rows.append(("" if left >= 0 else f"over {room}", W.named(f"{W.PLAIN if left >= 0 else W.NOT_DONE} {W.PAYLOAD}", room, size=size, left=left)))
-        rows += [(f"over {room} {k}", W.named(f"{W.NOT_DONE} {W.OVER_PART}", f"{room} {k}", size=parts[k], line=n))
+        stale = W.STALE_MARK if room in ages and ages[room].stale else ""      # still counted: left out, it would read clean
+        if whole and left < 0:              # an uncapped install's, every part sent whole: past its line, said, never a finding
+            rows.append(("", W.named(f"{W.PLAIN} {W.PAST_UNCAPPED}{stale}", room, size=size, past=-left)))
+        else:
+            rows.append(("" if left >= 0 else f"over {room}", W.named(f"{W.PLAIN if left >= 0 else W.NOT_DONE} {W.PAYLOAD}{stale}", room,
+                                                                       size=size, left=left)))
+        rows += [("", W.named(f"{W.PLAIN} {W.PART_UNCAPPED}", f"{room} {k}", size=parts[k], line=n)) if whole else
+                 (f"over {room} {k}", W.named(f"{W.NOT_DONE} {W.OVER_PART}", f"{room} {k}", size=parts[k], line=n))
                  for k, n in cc.items() if parts.get(k, 0) > n]
         for part in [*STATIC, *(k for k in cc if k in before)] if before else ():     # Claude Code's too, from its second diff
             if d := parts.get(part, 0) - before.get(part, 0):
