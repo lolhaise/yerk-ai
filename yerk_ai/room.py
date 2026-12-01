@@ -597,8 +597,9 @@ class Room:
         return None if self.pack is None or self.packed is self.rp else self.pack()
 
     def _pack_given(self, msg: Inbound, text: str) -> None:
-        """Under the lock, the pack written ahead of `msg`: kept for the session beside its kept start (<id>.pack, 0600, pruned
-        with it: engine.kept_start), given to the evidence and recorded as a first message's (hooks.record)."""
+        """Under the lock, before `msg` is written with the pack ahead of it: kept for the session beside its kept start (<id>.pack,
+        0600, pruned with it: engine.kept_start), given to the evidence and recorded as a first message's
+        (hooks.record). First, since the prompt hook takes the pack off the prompt by that file as soon as Claude Code reads it."""
         assert self.rp
         self.packed, self.pack_msg = self.rp, msg
         if text:
@@ -1228,13 +1229,13 @@ class Room:
                 if not halted:
                     self.pending.clear()
                     self.inflight, self.folds = [], []    # written now, with no turn read: none of these is a fold
+                    if pack is not None and resend:       # kept before the write: the prompt hook takes it off by that file
+                        self._pack_given(resend[0], pack)     # owed until Claude Code takes the message (_results)
                     for i, m in enumerate(resend):
                         self._write(m, first if i == 0 else None)
                         self.ledger.inbound_set(m.id, state="running", attempts=m.attempt + 1)
                     if tail:
                         tail[1].unlink(missing_ok=True)   # given once: a rerun of this message goes without it
-                    if pack is not None and resend:
-                        self._pack_given(resend[0], pack)     # owed until Claude Code takes the message (_results)
                     self.reading = True
             if halted:                            # it landed while the process started
                 self._end(resend, words.STOPPED, "/stop", "stopped")

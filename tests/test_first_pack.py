@@ -15,7 +15,7 @@ from yerk_ai import cli, context, hooks, morning
 from yerk_ai.accounts import Account
 from yerk_ai.config import EXAMPLE_PRIVATE, budgets, rooms
 from yerk_ai.daemon import Yerkd
-from yerk_ai.engine import SessionTable
+from yerk_ai.engine import RoomProcess, SessionTable
 from yerk_ai.room import Inbound
 
 FAKE = Path(__file__).with_name("fake_claude.py")
@@ -159,6 +159,25 @@ def test_a_fresh_sessions_first_message_carries_recap_then_pack_then_text_and_th
     rec = [json.loads(x) for x in (tmp_path / "rooms" / ROOM / "assembled.jsonl").read_text().splitlines()]
     assert [r["parts"] for r in rec if r["event"] == context.FIRST] == [{context.PACK: len(f"{PACK} {built[0]}")}]
     assert all(r["text"] == "" for r in rec if r["event"] == "session_start")
+    room.rp.close()
+
+
+def test_the_pack_is_kept_on_disk_before_the_first_message_is_written_to_the_process(y, tmp_path, monkeypatch):
+    """The prompt hook runs as soon as Claude Code reads the message and takes the pack off by the kept file: the stand-in
+    process, at the moment it is sent the first message, already finds that file, and the record and the evidence too."""
+    room = y.add_room(ROOM, Chan())
+    room.pack = lambda: PACK
+    found, send = [], RoomProcess.send
+
+    def sending(rp, text):
+        kept = context.kept_pack(tmp_path, ROOM, rp.session_id)
+        rec = tmp_path / "rooms" / ROOM / "assembled.jsonl"
+        found.append((text, kept, rec.is_file() and f'"{context.FIRST}"' in rec.read_text(), PACK in room.evidence.given))
+        return send(rp, text)
+    monkeypatch.setattr(RoomProcess, "send", sending)
+    say(y, room, "1", "hello there")
+    wait_idle(room)
+    assert found and found[0] == (f"{PACK}\n\nhello there", PACK, True, True)
     room.rp.close()
 
 
