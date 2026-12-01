@@ -82,7 +82,8 @@ def test_a_line_a_room_filed_never_comes_back_however_close_its_words(tmp_path):
 def test_a_summary_line_that_shares_the_words_and_does_not_name_the_subject_never_comes_back(tmp_path):
     y = daemon(tmp_path)
     card(y, "kettle-shed", "- Kettle shed: its boiler room door is open to guests", "- Kettle shed: the lodge boiler room door")
-    assert "older" not in remember(y, OPEN, "example lodge")
+    card(y, "example-lodge", "- Example lodge: boiler room door locked")                  # the one that names it
+    assert [x["cite"] for x in remember(y, OPEN, "example lodge")["older"]] == ["tree/facts/example-lodge.md:3"]
 
 
 def test_two_shared_rarer_words_link_a_line_one_does_not_and_the_subjects_own_never_count(tmp_path):
@@ -109,13 +110,15 @@ def test_a_word_more_lines_say_than_the_cut_is_no_rarer_word(tmp_path):
 
 
 def test_a_src_trailer_links_nothing(tmp_path):
-    """The replaced line and another share only the file names of their trailers: no link."""
+    """The replaced line and another share only the file names of their trailers: no link. A copy that shares two of its words
+    comes back."""
     y = daemon(tmp_path)
     card(y, "example-lodge", "- Example lodge: sauna heated by wood (src: daily/2026-01-05.md:3, lodge-notes.md:4)",
          "- Example lodge: lake path closed in winter (src: daily/2026-01-05.md:8, lodge-notes.md:2)")
+    card(y, "example-grounds", "- Example lodge: sauna wood stacked by the shed")
     r = remember(y, "Example lodge: sauna heated by the new stove.", "example lodge",
                  ("tree/facts/example-lodge.md:3 | sauna heated by wood",))
-    assert r["superseded"] == ["tree/facts/example-lodge.md:3"] and "older" not in r
+    assert r["superseded"] == ["tree/facts/example-lodge.md:3"] and [x["cite"] for x in r["older"]] == ["tree/facts/example-grounds.md:3"]
 
 
 def test_six_linked_lines_come_back_as_five_the_weakest_left_out_a_tie_by_cite(tmp_path):
@@ -160,6 +163,8 @@ def test_a_filing_with_no_subject_is_not_searched_and_answers_as_today(tmp_path)
         r = remember(y, f"Example lodge: boiler and chimney cleaned {about or 'today'}.", about)
         assert list(r) == ["ok", "cite", "superseded", "refused", "not_edited", "next"], r
     assert (y.memory.root / "facts" / "about-them.md").is_file()
+    r = remember(y, "Example lodge: boiler and chimney cleaned at noon.", "example lodge")       # the same words with a subject
+    assert [x["cite"] for x in r["older"]] == ["tree/facts/example-lodge.md:3"]
 
 
 def test_a_replaced_line_brings_back_its_copy_and_never_itself(tmp_path):
@@ -213,6 +218,19 @@ def test_a_second_call_of_the_same_turn_is_the_same_filing_whatever_it_replaces(
     assert grounds.read_text().splitlines()[3].endswith(f"[superseded by {other['cite']}]")
 
 
+def test_a_filing_made_again_names_a_read_only_line_once(tmp_path):
+    """A line this room may only read (the example layer's own folder, an `also` root) is named in superseded.tsv by the first
+    call's cite, one row, however many times the filing is made again."""
+    y = daemon(tmp_path)
+    first = remember(y, OPEN, "example lodge")
+    again = remember(y, OPEN, "example lodge", ("memory/pinned.md:5 | water every 5 days",))
+    rows = (y.memory.root / memory.LATER).read_text().splitlines()
+    assert again["cite"] == first["cite"] and [x.partition("\t")[2] for x in rows] == [first["cite"]]
+    before = files(y)
+    remember(y, OPEN, "example lodge", ("memory/pinned.md:5 | water every 5 days",))
+    assert files(y) == before
+
+
 def test_a_second_call_of_the_same_turn_writes_no_second_day_log_line(tmp_path):
     """The same in a day log: a person's words filed with `said` go there, never to a card."""
     y = daemon(tmp_path)
@@ -233,6 +251,8 @@ def test_a_filing_with_nothing_on_the_same_thing_answers_as_today(tmp_path):
     card(y, "example-lodge", "- Example lodge: the sauna faces the lake")
     r = remember(y, OPEN, "example lodge")
     assert list(r) == ["ok", "cite", "superseded", "refused", "not_edited", "next"]
+    r = remember(y, "Example lodge: the sauna faces the lake shore.", "example lodge")       # one on the same thing: it comes back
+    assert [x["cite"] for x in r["older"]] == ["tree/facts/example-lodge.md:3"]
 
 
 def test_a_long_line_comes_back_cut_at_the_item_length(tmp_path):
