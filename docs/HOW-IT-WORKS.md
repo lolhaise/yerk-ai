@@ -28,9 +28,9 @@ This page comes after [the README](../README.md) and before [the guide](GUIDE.md
 - **turn**: a room's work on one message, from the moment it starts to the reply.
 - **fold**: a message sent while a turn runs. It joins that turn, and the reply answers it too and says which message it answers.
 - **card**: the live progress message of a turn or a worker: what it is doing now, then one row per step saying what the step is for.
-- **session**: a room's ongoing Claude Code conversation. It starts with one file yerkd builds: how a room works, the persona, the rulebook, the room's voice, your pinned notes, the shared rules and the recall pack.
+- **session**: a room's ongoing Claude Code conversation. It starts with one file yerkd builds: how a room works, the persona, the rulebook, the room's voice, your pinned notes and the shared rules; the recall pack rides its first message.
 - **recall**: a search of your memory by keywords, and by meaning too where you add a provider key.
-- **recall pack**: the memory a session starts with: what is due, the room's last 14 days (what it was sent, decisions, drafts), newest first, and your open commitments.
+- **recall pack**: the memory a session's first message carries, built when it is written: what is due, the room's last 14 days (what it was sent, decisions, drafts), newest first, and your open commitments.
 - **compaction**: shortening a long session. yerkd sends Claude Code's own `/compact` between turns. Every line stays in the day log, and the recall pack comes back after it.
 - **hook**: a command Claude Code runs at a set moment, such as a message arriving, a tool call about to run or a turn ending. Each one passes the moment to yerkd.
 - **gate**: a rule in yerkd's code that checks a tool call before it runs. It lets the call run, turns a delete into a move to the trash, holds it for your yes, or refuses it.

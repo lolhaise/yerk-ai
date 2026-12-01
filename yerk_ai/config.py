@@ -146,7 +146,7 @@ ROOM_WORDS = {
     "mention_recall": "the people and things a message names, with their best lines, in its recall part (default true)",
     "model": "the model the room runs on, an alias or id from the install's model list; also what a turn runs on while every account is "
     "out of the one the settings tool put it on",
-    "open_loops": "the open commitments file, kept whole in the recall pack at a session start",
+    "open_loops": "the open commitments file, kept whole in the recall pack a session's first message carries",
     "page": "true: a live page for the room, a browser tab at the address `yerk room page NAME` prints, where the owner's typing, drawing and "
     "test runs reach the room as the owner's messages and its replies and the page tool render (default false; the page tool's open and "
     "off switch it with no restart, kept in the room's override over this)",
@@ -160,7 +160,7 @@ ROOM_WORDS = {
     "session, the room left free, and the copy becomes its session once compacted, at a turn's end (unset: budgets.toml [session]; 0: never)",
     "privacy": "owner (the default): the owner's room, which reads the whole memory; any other value walls the room: its own lines and the shared files only",
     "read": "folders the room may read besides its own, from its work folder; a room with people takes none, trusted or not",
-    "recall_days": "how many of the newest day logs the recall pack reads at a session start (default 2)",
+    "recall_days": "how many of the newest day logs the recall pack reads at a session's first message (default 2)",
     "role": "machine: the machine room, where the morning diff, the deploy card and the ops lines land",
     "rulebook": "the rulebook file, the session start's rulebook part",
     "sandbox": "[rooms.NAME.sandbox]: Claude Code's sandbox for the room's shell (default: Yerk AI's own when a shell tool is listed); a trusted "
