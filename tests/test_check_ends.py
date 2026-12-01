@@ -1,8 +1,9 @@
 """Checks what a deploy check's unit says of how it ended (workers.checked, workers.ended: the unit kept until its Result is
 read, then reset-failed, so none stays loaded), what the card says of it (deploy.step: the memory ceiling, a signal, a
 failure's stderr), and the interpreter a check starts on when its environment reaches it through a link the unit hides
-(workers.check_props, workers.links: uv's own python). Every path is made up under tmp_path; no test but the two marked
-starts a unit, and those skip where no user bus answers and inside a Yerk worker's unit."""
+(workers.check_props, workers.links: uv's own python). Every path of an install is made up under tmp_path (the system's
+/bin/sh and /usr/lib stand for a place no root hides); no test but the two marked starts a unit, and those skip where no
+user bus answers and inside a Yerk worker's unit."""
 import os
 import subprocess
 import sys
