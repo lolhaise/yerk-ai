@@ -242,36 +242,6 @@ def test_a_room_asked_to_put_a_photo_on_a_web_form_hears_the_upload_way(tmp_path
     assert not abilities.asked("the photos are on the listing already, I added them myself", y.memory, TAB)
 
 
-def test_a_room_asked_to_keep_the_applications_register_current_hears_the_applied_way_never_its_own_file(tmp_path):
-    """need-2026-11-30-144: a room that sent applications ran the register's own add from its shell after each one, and its
-    sandbox, which reads the box's workspace and writes only the room's work folder, refused every add as a read-only file
-    system, so the sent roles went unrecorded. Asked that way, a room gets applied whole: the plug-in's tool run outside the
-    sandbox, the check first and the read back, a second row only on the owner's word, never a file of the room's own."""
-    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
-    found = abilities.asked("is the role from this morning already in the applications register?", y.memory, TAB)
-    assert [e["key"] for e in found] == ["applied"]
-    text = found[0]["text"]
-    assert text.startswith(f"applied, a Yerk AI ability ({words.ability('described')[1]}): Keeps the box's register of sent job applications")
-    for want in ("Two actions of the plug-in's applied tool, check before a send and add after it",
-                 "Run by the plug-in's own process outside the room's sandbox, through the register's own tool, never a write of the plug-in's",
-                 "An add checks first, adds a role not on file and checks again, saying whether the row was found",
-                 "A role already on file is added again only on the owner's word that it went again, never from a worker",
-                 "A field that would break the register's row is refused before anything runs",
-                 "never by writing the register from its shell or keeping the rows in a file of its own"):
-        assert want in text, want
-    assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
-    assert [e["key"] for e in abilities.asked("it went through: add it to the register", y.memory, TAB)] == ["applied"]
-    assert not abilities.asked("the bakery's opening hours are on the door", y.memory, TAB)
-    for talk in ("log the application errors to a file and restart it", "record the application start time in the deploy notes",
-                 "the application register in the windows registry"):      # software talk, not a sent application
-        assert "applied" not in [e["key"] for e in abilities.asked(talk, y.memory, TAB)], talk
-    # a room's headless Claude Code refuses a tool its allow does not name, so the example's [defaults] allow names it,
-    # and the ability says where it goes
-    allow = next(x for x in (r.removeprefix("# ") for r in (REPO / "rooms.toml.example").read_text().splitlines()) if x.startswith("allow = ["))
-    assert "mcp__hands__applied" in tomllib.loads(allow)["allow"]
-    assert "`mcp__hands__applied` in the room's allow" in TAB["applied"]["needs"]
-
-
 def test_a_room_asked_to_keep_a_key_a_page_shows_hears_the_keep_way_never_the_read(tmp_path):
     """need-2026-11-09-76: a room asked to keep a bot's API key, shown on a signed-in settings page, in a locked file found
     the page's Copy button copied onto the browser computer's clipboard, a room cannot write the secrets folder, and

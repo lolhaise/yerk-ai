@@ -9,21 +9,18 @@ files into pieces changes.
 
 ## 2026-11-30
 
-### need-2026-11-30-144 (a sent job application added to the box's register from a room)
+### need-2026-11-30-144 (the browser plug-in gains a sixth tool: the session start's budget)
 
-- A room's shell reads the box's workspace and writes only its own work folder, so the register's own add, run from a
-  room after each send, met a read-only file system and the sent roles went unrecorded where the duplicate check looks.
-  The hands plug-in (its branch of the same name) gains a sixth tool, `applied`: `check` before a send and `add` after
-  one, run by the plug-in outside the room's sandbox through the register's own tool. An add checks first, adds a role
-  not on file and checks again, saying the row was found; a role on file is a second row only on the owner's word, never
-  from a worker, so a retried call adds none. `applied` in abilities.toml says so, and rooms.toml.example's `[defaults]
-  allow` names `mcp__hands__applied`, as the plug-in's attach recipe does.
+- The plug-in that drives the browser, kept outside this repository, gains a sixth tool, `applied` (its branch of the same
+  name): a room's shell reads the box's workspace and writes only its own work folder, so a file the box keeps there was
+  out of a room's reach to add to, and the plug-in's own process, outside the room's sandbox, now runs that file's own
+  tool. No code in this repository changes.
 - **Upgrading:** budgets.toml's `mcp__hands__` line rises by 1,102 to 13,741 and the session start's total to 140,515,
-  the new entry as a room sends it; an install that keeps its own budgets.toml raises both. A room calls the tool only
-  once its allow names it, since a room's headless process refuses any other: add `mcp__hands__applied` to `[defaults]
-  allow` in your rooms.toml beside the other `mcp__hands__` names (rooms.toml.example and the plug-in's attach recipe
-  have it), and to `worker_addons` too where a worker should add rows, then restart yerkd, which reads rooms.toml only
-  at its start.
+  the new entry as a room sends it; an install that keeps its own budgets.toml raises both. A room calls a plug-in's
+  tool only once its allow names it, since a room's headless process refuses any other: an install whose plug-in
+  carries the tool adds `mcp__hands__applied` to `[defaults] allow` in its rooms.toml beside the other `mcp__hands__`
+  names, and to `worker_addons` too where a worker should call it, then restarts yerkd, which reads rooms.toml only at
+  its start.
 
 ### told-texts-no-flips-2026-11-30 (a test fails when a text a room is told states a fact that can flip)
 
