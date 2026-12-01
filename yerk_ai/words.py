@@ -184,6 +184,8 @@ FILED_NEXT = ("Only the text after your last tool call reaches the room, and not
               "so the answer goes there, first and whole (the result, the numbers, what you found or decided), and the "
               "filing is {clause}.")
 FILED_NEAR = "a new card was started; if it is one of near's, file the fact again with about as that card's name and replaces naming the line just filed"
+FILED_OLDER = ("these lines on file are summaries no room filed and speak of the same thing; if this fact ends what one says, call again "
+               "with the same text and replaces naming that line as cite | its words; a line that still holds needs nothing")     # memory.older
 FILED_AT_MOST = "never said, since the answer stands alone for a reader who did not see the work"     # 2026-11-09: no narration
 DUE_SHAPE = "due is YYYY-MM-DD or YYYY-MM-DDTHH:MM, a day or a day and time in this install's zone, not \"{due}\""     # remember's dates
 RECALL_DAY = "{name} is YYYY-MM-DD, one real day, not \"{given}\""          # recall's range (memory.no_range)

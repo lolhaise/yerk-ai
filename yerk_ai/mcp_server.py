@@ -200,7 +200,9 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         or a thing on a day still to come (`due`), one line in plain words. `about`: for a fact, the person, place or thing it is about,
         by the name the owner uses (it names the fact file). `replaces`: for a correction, each old line as
         `cite | its words` (a hit's cite, then the old line's words); the one line from that cite through the
-        next 12 holding those words is marked superseded. Returns the new line's cite. `job`: when the owner
+        next 12 holding those words is marked superseded. A filed fact comes back with `older` when summary lines
+        on file speak of the same thing: if your fact ends what one says, call again with the same text and
+        `replaces` naming it; one that still holds needs nothing. Returns the new line's cite. `job`: when the owner
         says how a job is done from now on, or corrects how it was done, the job's short name ("open web pages",
         the rules' own name if it has one): `text` becomes its one rule in every room, the older one marked
         replaced. A rule is one lesson in the Claude docs' shape, LESSON_SHAPE; one that is not comes back with each

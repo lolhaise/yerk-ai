@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 140515`
+- `total = 140731`
 
 ## [session_start.claude_code]
 
@@ -168,9 +168,11 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-11-30, need-2026-11-30-144 (a room's shell could not add to a file the box keeps in its workspace, which a room's sandbox reads only): the hands plug-in gains a sixth tool, `applied` (that file's own tool, run by the plug-in outside the room's sandbox): its name, description and input schema. The entry as a room sends it is 1,102, so the line 12,639 to 13,741 (the plug-in's own count of its entries rose by 1,130, 12,506 to 13,636 bytes, which also counts the entry's annotations, never sent, and carries no space after a comma or a colon). Measured the hands-line way: each entry built from the plug-in's own list as a room's JSON holds it, plus Claude Code's own key (31 an entry), gives the five at main exactly as they stand (12,639) and 1,102 for applied at the plug-in's need-2026-11-30-144. No part could pay, the total rose by the 1,102 (to 140,515 on main's 139,413).
 
+2026-11-30, summary-lines-on-filing-2026-11-30: the `remember` tool's words gain one sentence after the one on `replaces` (a filed fact comes back with `older`, the summary lines on file on the same thing, and a room retires one by calling again with `replaces`): remember's description 3,561 to 3,775 characters as Claude Code counts them, its entry 4,542 to 4,758 (216 more, the sentence, its space and two line ends as JSON escapes), each measured on this tree before the sentence (its server file main 62f2b4f9's) and after it the same way, the entry's name, description and input schema as JSON (json.dumps, and compact the same 216), all 25 from 30,193 to 30,409; so about 32,299 on the 32,083 above. The line is that count, no part could pay, the total rose by the 216 (to 140,731 on main's 140,515).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 32083`
+- `yerk_tools = 32299`
 - `deferred_tool_names = 4380`
 - `mcp__hands__ = 13741`
 - `mcp__web-ladder__web_image = 913`
@@ -985,7 +987,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-11-30: map-kept-parts-by-their-tags-2026-11-30 raised it by 17, a kept start's recall pack found by the tags a pack's blocks open with or a file it cites, and no number for a part that may hold another's (the live proof of map-reads-what-a-room-sends), not folded to fit: context.py 17 (PACK_OPENS; sent_parts' search, its not-known rules and its docstring). No other size moved. 39,241: main's 39,224 plus 17.
 
-- `lines = 39241`
+2026-11-30: summary-lines-on-filing-2026-11-30 raised it by 85, a filed fact coming back with the summary lines on file on the same thing and a second call of the same turn being the same filing, not folded to fit: memory.py 77 (OLDER_SHARE, OLDER_FLOOR, OLDER_WORDS, OLDER_MOST, TAIL, line_words and older; remember's same-turn match in a card, its day-log key without the supersedes clause, a superseded.tsv row written once, the replaced lines' words, the search after the filing and its two keys; the docstrings), daemon.py 4 (the tally and its two log lines), mcp_server.py 2 (remember's sentence on `older`), words.py 2 (FILED_OLDER). No other size moved. 39,326: main's 39,241 plus 85.
+
+- `lines = 39326`
 
 ## Uncapped
 
