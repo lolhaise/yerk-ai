@@ -1068,11 +1068,13 @@ def test_the_first_morning_on_the_daemons_pack_reads_no_part_as_grown(tmp_path):
     from yerk_ai import memory as mem
     rules = mem.settings(priv, state).root / mem.RULES
     from yerk_ai.config import rooms
-    old = {n: {**context.sent(priv, state, n, budgets())[0], **{p.name: p.raw for p in context.session_start(priv, c, budgets(), rules=rules, room_name=n)}}
-           for n, c in rooms(priv).items()}                     # the morning before: the session start with no pack from the daemon
+    old = {n: {**context.sent(priv, state, n, budgets())[0], **{p.name: p.raw for p in context.session_start(priv, c, budgets(), rules=rules, room_name=n)},
+               "recall_pack": context.chars(context.recall_pack(context.layer_dir(priv, c), c, 6000)[0])}
+           for n, c in rooms(priv).items()}                     # the morning before: the pack a start part, from the layer's notes
     new = morning.sizes(priv, state)
-    assert all(old[n]["recall_pack"] != new[n]["recall_pack"] for n in old) and "recall_pack" not in morning.STATIC
-    assert all({k: v for k, v in old[n].items() if k != "recall_pack"} == {k: v for k, v in new[n].items() if k != "recall_pack"} for n in old)
+    assert all(old[n]["recall_pack"] != new[n][context.FIRST] and "recall_pack" not in new[n] for n in old)
+    assert not {"recall_pack", context.FIRST} & set(morning.STATIC)
+    assert all({k: v for k, v in old[n].items() if k != "recall_pack"} == {k: v for k, v in new[n].items() if k != context.FIRST} for n in old)
     lines, stamp = morning_of(priv, state, accounts, cool, NOW - 86400)
     (state / "morning").mkdir()
     (state / "morning" / "last.json").write_text(json.dumps({**stamp, "sizes": old}))
@@ -1102,11 +1104,8 @@ def owed(y, line, days=2):
 
 
 def daemons(y, room):
-    """The recall pack as the daemon's own session start builds it for `room`."""
-    from yerk_ai import memory as mem
-    parts = context.session_start(y.private, y.room_confs[room], y.budgets, lambda left: y.room_pack(room, left),
-                                  y.memory.root / mem.RULES, room, lambda left: y.due_pack(room, left))
-    return next(p for p in parts if p.name == "recall_pack")
+    """The recall pack as the daemon builds it for a first message in `room`."""
+    return context.first_pack(y.private, y.room_confs[room], y.budgets, lambda left: y.room_pack(room, left), lambda left: y.due_pack(room, left))
 
 
 def test_the_map_and_the_morning_build_the_pack_the_daemon_builds_never_the_layers_notes(tmp_path, capsys):
@@ -1127,7 +1126,7 @@ def test_the_map_and_the_morning_build_the_pack_the_daemon_builds_never_the_laye
     assert context.recall_pack(context.layer_dir(EXAMPLE_PRIVATE, conf), conf, 6000, pack, due) == \
         context.recall_pack(context.layer_dir(EXAMPLE_PRIVATE, conf), conf, 6000, lambda left: y.room_pack("example-room", left),
                             lambda left: y.due_pack("example-room", left))
-    assert morning.sizes(EXAMPLE_PRIVATE, tmp_path)["example-room"]["recall_pack"] == want.raw
+    assert morning.sizes(EXAMPLE_PRIVATE, tmp_path)["example-room"][context.FIRST] == want.raw
     assert cli.main(["map", "example-room", "--private", str(EXAMPLE_PRIVATE), "--state", str(tmp_path)]) == 0
     row = next(x for x in capsys.readouterr().out.splitlines() if x.startswith("  recall_pack "))
     assert re.fullmatch(rf"  recall_pack +{want.raw:,} +[\d,]+  ok  \[.*\]", row) and want.raw != context.chars(notes)

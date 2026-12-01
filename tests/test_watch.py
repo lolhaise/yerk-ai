@@ -100,6 +100,7 @@ def test_a_watched_channel_is_read_as_the_rooms_own_and_never_written_to(tmp_pat
     monkeypatch.setattr(d.workers, "begin", lambda loop: None)
     asyncio.run(d.run_discord())                      # yerkd's own wiring, from rooms.toml
     dc, room = d.link, d.rooms[ROOM]
+    room.pack = lambda: ""                            # its echoes are the watched lines' own: an empty first-message pack
     wired = dc.rooms.get(WATCHED) is room and dc.names == {ROOM: OWN}
     dc.rooms.setdefault(WATCHED, room)                # a tree with no `watch`: mapped by hand, so the proof shows its leaks
     loop = asyncio.new_event_loop()

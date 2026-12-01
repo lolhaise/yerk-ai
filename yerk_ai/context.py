@@ -2,7 +2,8 @@
 
 Session start, most stable first so the cached start of the prompt survives: Claude Code's own
 prompt, tools and skills, then one appended file holding the mechanics, persona, rulebook, room voice,
-pinned memory, the install's rules file and the recall pack. Per message: only parts with
+pinned memory and the install's rules file: nothing dated, since a resumed or copied session keeps its start for its life. The
+recall pack, the one dated part, rides a session's first message instead (first_pack), built when it is written. Per message: only parts with
 news: the clock line, the message metadata, in an owner room where the owner's phone last was (location.py), what
 changed in the rules, persona and voice since the session looked, and the topic rules the message names.
 """
@@ -32,7 +33,10 @@ from .mentions import OLD
 
 MECHANICS = Path(__file__).with_name("mechanics.md")
 CODE = "{code}"                    # mechanics.md's mark for the checkout that runs, its path wherever a room is handed the file
-APPENDED = ("mechanics", "persona", "rulebook", "room_voice", "pinned_memory", "rules", "recall_pack")
+APPENDED = ("mechanics", "persona", "rulebook", "room_voice", "pinned_memory", "rules")
+PACK = "recall_pack"               # a first message's pack: the one dated part, never the start's (first_pack)
+FIRST = "first_message"            # budgets.toml's table for it, and the morning stamp's key for the pack as built now
+PACK_KEPT = ".pack"                # <room>/starts/<id>.pack: the pack a session's first message carried, beside its kept start
 TAIL = ("rulebook", "rules")       # one rule a line, the newest last: past its size the newest lines go, never a middle one
 SEP = "\n\n"
 NEWS = "Rules changed since you last looked:"
@@ -134,7 +138,7 @@ def packs(private: Path, state: Path, room: str, *, conf: dict[str, Any] | None 
           scoped: memory.Settings | None = None, owed: Callable[[], list[dict[str, str]]] | None = None,
           retired: tuple[str, ...] | None = None, budgets: dict[str, Any] | None = None,
           exclude: Callable[[], set[str]] | None = None, known: bool = False) -> tuple[Pack, Due]:
-    """The recall pack's two parts for `room` as the daemon builds them (session_start's `pack` and `due`): its filed items
+    """The recall pack's two parts for `room` as the daemon builds them (first_pack's `pack` and `due`): its filed items
     (memory.room_pack, as its own id and class: a sealed or a person's room's holds no line of another room's) and what is due
     (due.part, as its reader in its scope, its `also`). Each input the daemon's own when given (`known`: all of them), else read
     from the private and state folders as the daemon reads them at its start, so `yerk map` and the morning diff build what a
@@ -159,7 +163,7 @@ def packs(private: Path, state: Path, room: str, *, conf: dict[str, Any] | None 
         return text, str(mem.daily)
 
     def owing(left: int) -> str:
-        key = NONE if uncapped(b) else int(b["session_start"]["recall_pack"]["due"])
+        key = NONE if uncapped(b) else int(b[FIRST]["due"])
         return due.part(own, have(), memory.reader_of(room, conf), min(left, key), retired=marks)
     return pack, owing
 
@@ -181,9 +185,10 @@ def rules_text(room: dict[str, Any], rules: Path | None, topical: str | None = N
     return "\n".join(x for x in (rules_part(rules, rules.read_text()), *([TOPICAL, *mine] if mine else [])) if x), str(rules.resolve())
 
 
-def session_start(private: Path, room: dict[str, Any], budgets: dict[str, Any], pack: Pack | None = None,
-                  rules: Path | None = None, room_name: str = "", due: Due | None = None) -> list[Part]:
-    """The appended parts, each fitted to its line; an uncapped install's each whole, the rules part with `room_name`'s topic rules."""
+def session_start(private: Path, room: dict[str, Any], budgets: dict[str, Any], rules: Path | None = None,
+                  room_name: str = "") -> list[Part]:
+    """The appended parts, each fitted to its line; an uncapped install's each whole, the rules part with `room_name`'s topic rules.
+    No recall pack: it rides the session's first message (first_pack)."""
     limits, whole = budgets["session_start"]["appended"], uncapped(budgets)
     base = layer_dir(private, room)
     voice = str(room.get("voice") or "")
@@ -195,13 +200,91 @@ def session_start(private: Path, room: dict[str, Any], budgets: dict[str, Any], 
         "room_voice": (cited(vpath, room_voice(vpath) or ""), str(vpath)) if vpath else ("", ""),
         "pinned_memory": _read(base, room.get("pinned_memory")),
         "rules": rules_text(room, rules, room_name if whole else None, room_name),
-        "recall_pack": recall_pack(base, room, NONE if whole else int(limits["recall_pack"]), pack, due),
     }
     parts = []
     for name in APPENDED:
         text, src = raw[name]
         parts.append(Part(name, text, int(limits[name]), chars(text), src) if whole else Part(name, *fit(name, text, int(limits[name]), src)))
     return parts
+
+
+def first_pack(private: Path, room: dict[str, Any], budgets: dict[str, Any], pack: Pack | None = None,
+               due: Due | None = None) -> Part:
+    """A first message's recall pack (recall_pack, from the daemon's two callables, `packs`): whole on an uncapped install,
+    fitted to its line ([first_message] recall_pack) on a capped one. The one builder: the room's first message, the re-add
+    after a compaction, `yerk map` and the morning diff."""
+    limit, base = int(budgets[FIRST][PACK]), layer_dir(private, room)
+    if uncapped(budgets):
+        text, src = recall_pack(base, room, NONE, pack, due)
+        return Part(PACK, text, limit, chars(text), src)
+    text, src = recall_pack(base, room, limit, pack, due)
+    return Part(PACK, *fit(PACK, text, limit, src))
+
+
+def room_budgets(private: Path, state: Path) -> dict[str, Any]:
+    """The install's budgets as the daemon reads them at its start: budgets.toml, yerkd.toml's lines, the add-ons' lines."""
+    from . import addons
+    from .config import budgets as read_budgets, load_toml
+    yerkd = load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
+    return addons.with_lines(read_budgets(yerkd), state)
+
+
+def first_pack_text(private: Path, state: Path, room: str) -> str:
+    """Room `room`'s first-message pack as text, built now from the private and state folders as the daemon builds it at a
+    first message's write (packs, first_pack), less the ids of a turn in flight, which only a running daemon has. Reads only."""
+    from .config import rooms
+    conf, b = rooms(private)[room], room_budgets(private, state)
+    return first_pack(private, conf, b, *packs(private, state, room, conf=conf, budgets=b)).text
+
+
+def packless(kept: Path) -> bool:
+    """Whether the kept start `kept` (<room>/starts/<id>.md) is one without a recall pack, by its .json alone: it holds SIZES
+    and SIZES has no PACK key. Every other one is an old start (no .json, one with no SIZES, or SIZES naming the pack), its
+    session given the pack in its start as before. The one answer to it: nothing else decides it."""
+    try:
+        meta = json.loads(kept.with_suffix(".json").read_text())
+    except (OSError, ValueError):
+        return False
+    return isinstance(meta, dict) and isinstance(meta.get(SIZES), dict) and PACK not in meta[SIZES]
+
+
+def kept_pack(state: Path, room: str, sid: str) -> str:
+    """The pack session `sid`'s first message carried (<room>/starts/<sid>.pack), "" for a session given none (an old one).
+    Exactly as written (Room._pack_given writes its UTF-8 bytes): no newline translation, so a pack holding a carriage return
+    still matches the prompt it rode (unpacked)."""
+    try:
+        return (state / "rooms" / room / STARTS / f"{sid}{PACK_KEPT}").read_bytes().decode("utf-8", "replace") if sid else ""
+    except OSError:
+        return ""
+
+
+def unpacked(prompt: str, pack: str) -> str:
+    """`prompt` with the first-message pack `pack` taken off, exactly or not at all: the pack whole, then SEP, at the prompt's
+    start or after SEP (Room's order: tail, recap, pack, the message's own text). A pack with nothing after it (a first message
+    whose own text is empty, its trailing blank lines dropped on the way to the hook) goes too when it is the whole prompt or
+    its end after SEP. By the text alone: a later message of the session that quotes the pack whole between blank lines, or
+    ends with it, loses that quote too. A recap and a tail stay; a prompt that only resembles the pack is returned whole."""
+    if not pack:
+        return prompt
+    if prompt.startswith(pack + SEP):
+        return prompt[len(pack) + len(SEP):]
+    at = prompt.find(SEP + pack + SEP)
+    if at >= 0:
+        return prompt[:at] + prompt[at + len(pack) + len(SEP):]
+    body, end = prompt.rstrip(), pack.rstrip()
+    if end and body == end:
+        return ""
+    return body[:-len(SEP + end)] if end and body.endswith(SEP + end) else prompt
+
+
+def pack_table(private: Path, state: Path, room: str) -> dict[str, Any]:
+    """What `yerk map`'s first-message table holds for `room`: the pack as built now (first_pack_text's), its size, its line,
+    its status (ok, empty, OVER sent trimmed, uncapped past its line) and its sources. Reads only."""
+    from .config import rooms
+    conf, b = rooms(private)[room], room_budgets(private, state)
+    p = first_pack(private, conf, b, *packs(private, state, room, conf=conf, budgets=b))
+    status = ("uncapped" if uncapped(b) else f"OVER, sent trimmed to {p.size:,}") if p.over else ("ok" if p.raw else "empty")
+    return {"part": p.name, "size": p.raw, "sent": p.size, "line": p.budget, "status": status, "sources": p.source}
 
 
 def mechanics(whole: bool = False) -> str:
@@ -379,14 +462,18 @@ def ceiling(text: str, cap: int, path: Path, tail: int = 0) -> str:
 
 def rode(state: Path, room: str, n: int = 20) -> tuple[int, dict[str, int]]:
     """The topic rules that rode on the room's last `n` messages (hooks.record's `topic_rules`), each with the messages it rode on,
-    and how many messages were read."""
-    path, got, jobs = state / "rooms" / room / "assembled.jsonl", list[dict[str, Any]](), dict[str, int]()
+    the first messages among them that carried the recall pack (hooks.record's FIRST kind), and how many messages were read."""
+    path, got, jobs, packs = state / "rooms" / room / "assembled.jsonl", list[dict[str, Any]](), dict[str, int](), list[float]()
     for x in path.read_text(errors="replace").splitlines() if path.is_file() else []:
-        with contextlib.suppress(ValueError, AttributeError):
+        with contextlib.suppress(ValueError, AttributeError, TypeError):
             got += [r] if (r := json.loads(x)).get("event") == "message" else []
+            packs += [float(r.get("t") or 0)] if r.get("event") == FIRST else []     # a first message's pack (Room), its own kind
     for r in got[-n:]:
         for j in r.get("topic_rules") or []:
             jobs[j] = jobs.get(j, 0) + 1
+    since = float(got[-n - 1].get("t") or 0) if len(got) > n else 0.0     # recorded at its write, just before its message's hook
+    if rode := sum(t > since for t in packs):
+        jobs["recall pack, first message"] = rode
     return len(got[-n:]), jobs
 
 
@@ -397,8 +484,8 @@ def session_total(parts: list[Part], budgets: dict[str, Any], sent: dict[str, in
 
 def start_size(sizes: dict[str, int]) -> int:
     """A session start from its parts' sizes by name (`yerk map`'s and the morning diff's): their sum and SEP between each
-    two of Yerk AI's that are there."""
-    return sum(sizes.values()) + chars(SEP) * max(sum(1 for k in APPENDED if sizes.get(k)) - 1, 0)
+    two of Yerk AI's that are there; the first message's pack (FIRST, the morning stamp's) is no start part and is left out."""
+    return sum(n for k, n in sizes.items() if k != FIRST) + chars(SEP) * max(sum(1 for k in APPENDED if sizes.get(k)) - 1, 0)
 
 
 def violations(start: list[Part], msg: list[Part], budgets: dict[str, Any], sent: dict[str, int] | None = None,
@@ -704,7 +791,8 @@ def sent(private: Path, state: Path, room: str, budgets: dict[str, Any]) -> tupl
 def kept(state: Path, room: str) -> dict[str, Any]:
     """The room's bound session's kept start (engine.kept_start): its text, when it was built (BUILT; for a session begun before
     the .json kept it, None and `upto`, the oldest kept file holding this text's time: built on or before it) and SIZES, each
-    appended part's characters in it (None when not kept); {} for a room with no bound session or no kept start."""
+    appended part's characters in it (None when not kept), and `packless` (whether it holds no pack, context.packless); {} for a
+    room with no bound session or no kept start."""
     try:
         sid = str((json.loads((state / "sessions.json").read_text()).get(room) or {}).get("session_id") or "")
         folder = state / "rooms" / room / STARTS
@@ -720,16 +808,17 @@ def kept(state: Path, room: str) -> dict[str, Any]:
     if built is None:
         with contextlib.suppress(OSError, ValueError):
             upto = min(f.stat().st_mtime for f in folder.glob("*.md") if f.read_text(errors="replace") == text)
-    return {"sid": sid, "text": text, "built": built, "upto": upto, "sizes": meta.get(SIZES) if isinstance(meta.get(SIZES), dict) else None}
+    return {"sid": sid, "text": text, "built": built, "upto": upto, "sizes": meta.get(SIZES) if isinstance(meta.get(SIZES), dict) else None,
+            "packless": packless(folder / f"{sid}.md")}
 
 
 def built_line(k: dict[str, Any], tz: Any) -> str:
     """`yerk map`'s one line on the room's start text (`kept`): the day it was built in the install's zone, and that a resumed
-    or copied session keeps it, so its recall pack holds nothing filed since; "" with no kept start."""
+    or copied session keeps it, so its recall pack holds nothing filed since (a start without one: none in it); "" with no kept start."""
     if not k or (t := k["built"] if k["built"] is not None else k["upto"]) is None:
         return ""
     when = ("" if k["built"] is not None else "on or before ") + datetime.fromtimestamp(t, tz).strftime("%a %Y-%m-%d")
-    return f"Start text built {when}; a resumed or copied session keeps that text, so its recall pack holds nothing filed since."
+    return f"Start text built {when}; a resumed or copied session keeps that text" + (". It holds no recall pack: the session's first message carried it." if k.get("packless") else ", so its recall pack holds nothing filed since.")
 
 
 PACK_OPENS = ("[due]", "[recall pack]")       # how a recall pack's own blocks open (due.HEAD and FAR; memory.room_pack's head), whatever it holds now
@@ -768,11 +857,12 @@ def sent_parts(k: dict[str, Any], parts: list[Part]) -> dict[str, int | None]:
 
 def render_wire(room_name: str, w: dict[str, Any], appended: int, budgets: dict[str, Any], tz: str = "UTC",
                 now: float | None = None, said: str = "", built: list[Part] | None = None,
-                was: dict[str, int | None] | None = None) -> str:
+                was: dict[str, int | None] | None = None, pack: tuple[int, int] | None = None) -> str:
     """The measured counterpart of `render`: the first message carries the session-start parts (`said`: their age_line; with the
     parts the map builds now (`built`) and `was`, each as the session's kept start holds it (sent_parts), each part that differs named with
     both numbers, else the file's two totals); each later one is read by part, Yerk AI's against their keys, and the week's five
-    largest named by the part that made them large."""
+    largest named by the part that made them large. `pack`, for a session on a start without a pack: the pack its first message
+    carried and the one built now."""
     tools, cc, word = w["tools"], budgets["session_start"]["claude_code"], "uncapped" if uncapped(budgets) else "OVER"
     parts, limit, file = claude_parts(w, cc), int(budgets["session_start"]["total"]), w["system"] - w["prompt"]
     msgs = w["messages"]
@@ -781,7 +871,7 @@ def render_wire(room_name: str, w: dict[str, Any], appended: int, budgets: dict[
     later = [sum(m["around"]) for m in late]
     folds = sorted(sum(m["around"]) for m in msgs if m["folded"])
     pm = budgets["per_message"]
-    keys = {**pm["parts"], **pm["on_hit"], "recall pack": budgets["session_start"]["appended"]["recall_pack"]}
+    keys = {**pm["parts"], **pm["on_hit"], "recall pack": budgets[FIRST][PACK]}
     over = {n: c for n, k in keys.items() if (c := sum(m["parts"].get(n, 0) > k for m in late))}
     total = w["system"] + sum(tools.values())
     row = "  {:<34}{:>9}{:>9}  {}"
@@ -802,7 +892,9 @@ def render_wire(room_name: str, w: dict[str, Any], appended: int, budgets: dict[
     L = [f"yerk map {room_name} --wire  (from the room's transcript: what Claude Code sent{skipped})", *([said] if said else []), "",
          f"{'Session start, as sent':<36}{'chars':>9}{'budget':>9}", *start,
          row.format("total", fmt(total), fmt(limit), "ok" if total <= limit else word),
-         row.format("first message's added blocks", fmt(first), "", "environment, account reminder, hook: no line, outside the total"), "",
+         row.format("first message's added blocks", fmt(first), "", "environment, account reminder, hook: no line, outside the total"),
+         *([row.format("first message's recall pack", fmt(pack[0]), fmt(budgets[FIRST][PACK]), f"`yerk map` builds {fmt(pack[1])} now")]
+           if pack is not None else []), "",
          f"{'Every later message, around its text':<36}{'chars':>9}{'budget':>9}"]
     if later:              # OVER is a part past its key; `typical` alone is a total the parts each under their keys can pass
         med, typ = later[len(later) // 2], pm["typical"]
@@ -834,6 +926,18 @@ def render_wire(room_name: str, w: dict[str, Any], appended: int, budgets: dict[
         L += [f"  {datetime.fromtimestamp(m['t'], ZoneInfo(tz)).strftime('%a %Y-%m-%d %H:%M'):<34}{fmt(sum(m['around'])):>9}  {made(m)}"
               for m in week]
     return "\n".join(L)
+
+
+def render_pack(t: dict[str, Any], part: Part | None = None) -> str:
+    """`yerk map`'s table of a first message's recall pack as built now (pack_table's `t`): its size, line, status and sources,
+    and with its `part` its dated blocks by size, as the start's parts are shown."""
+    row = "  {:<30}{:>9}{:>9}  {}"
+    L = ["", f"{'First message, as built now':<32}{'chars':>9}{'budget':>9}  status",
+         row.format(t["part"], fmt(t["size"]), fmt(t["line"] or 0), t["status"] + (f"  [{t['sources']}]" if t["sources"] else ""))]
+    sections = split_sections(part.text, chars) if part is not None and part.text else []
+    L += [f"      {sec[:26]:<26}{fmt(n):>9}" for sec, n in (sections[1:7] if len(sections) > 1 else [])]
+    return "\n".join([*L, "  a session's first message carries it whole (fitted to its line on a capped install), and each adopted copy's;"
+                      " never its start"])
 
 
 def made(m: dict[str, Any]) -> str:

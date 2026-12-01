@@ -18,6 +18,13 @@ from yerk_ai.daemon import Yerkd
 from yerk_ai.engine import RoomProcess, RoomSpec
 
 
+@pytest.fixture(autouse=True)
+def no_first_pack(monkeypatch):
+    """No recall pack on a session's first message in this file: each echo is the message's own, as when the pack sat in
+    the start (test_first_pack.py tests the ride)."""
+    monkeypatch.setattr("yerk_ai.daemon.Yerkd.first_pack", lambda self, room: "")
+
+
 @pytest.fixture
 def y(tmp_path, monkeypatch):
     monkeypatch.setenv("YERK_CLAUDE", str(FAKE))

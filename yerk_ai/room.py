@@ -69,7 +69,9 @@ from typing import Any, Callable, Protocol
 from . import memory, pictures, transcribe, watch, words
 from .accounts import Account, Cooldowns, pick
 from .card import Card
-from .config import fast_on, flag, override, pinned, write_private
+from .config import STARTS, fast_on, flag, override, pinned, write_private
+from .context import PACK, PACK_KEPT, kept_pack, packless
+from .hooks import record
 from .engine import FAST_MODELS, RoomProcess, RoomSpec, SessionTable, Turn, fast_reaches
 from .evidence import DOCUMENT, QUOTED, Evidence, pasted, people, quotes, read_any, sheet_written, shipped
 from .ledger import COMPACTED_IN_TURN, Ledger
@@ -202,7 +204,8 @@ class Room:
                  channel: Channel, state: Any, ledger: Ledger, failures: FailureTable, cooldowns: Cooldowns,
                  idle_seconds: float = 1800.0, turn_timeout: float = 900.0, log_dir: Any = None,
                  meters: Meters | None = None, compact: tuple[int, float, float, float] = (0, 0.0, 0.0, 0.0),
-                 precompact: float = 0.0, copy: tuple[int, int] = (12000, 30000), midturn: str = "off", focus: str = ""):
+                 precompact: float = 0.0, copy: tuple[int, int] = (12000, 30000), midturn: str = "off", focus: str = "",
+                 pack: Callable[[], str] | None = None):
         self.name, self.conf, self.spec, self.accounts, self.channel = name, conf, spec, accounts, channel
         self.state, self.ledger, self.failures, self.cooldowns = state, ledger, failures, cooldowns
         self.idle_seconds, self.turn_timeout, self.log_dir, self.meters = idle_seconds, turn_timeout, log_dir, meters
@@ -266,6 +269,9 @@ class Room:
         self.exited = threading.Event()           # clear while reap_idle or respec closes the process: _start waits for it,
         self.exited.set()                         # since the closing process holds its session's lock until it is gone
         self.cite: Callable[[str, float], str] | None = None   # a message's day-log cite (the daemon's), for a long tail
+        self.pack = pack                          # a first message's recall pack, built at its write (the daemon's first_pack)
+        self.packed: RoomProcess | None = None    # the process the pack was last written to: a rerun to it goes bare
+        self.pack_msg: Inbound | None = None      # the message that carried it, until Claude Code takes it (_results)
 
     def _ledger_call(self, call: dict[str, Any]) -> None:
         self.ledger.evidence(t=round(time.time(), 3), room=self.name, session_id=self.rp.session_id if self.rp else "",
@@ -388,7 +394,7 @@ class Room:
     def _fork_off(self, why: str = "a turn ended", at: int | None = None) -> None:
         """Under the lock, a turn ended in the copy's band (_ended): the room's session copied (--fork-session) and compacted
         off to the side, on the live process's own spec and account, so the copy's requests read the prompt cache the live
-        session warmed and its one hook (SessionStart compact: the recall pack added again) answers as the room's. One copy
+        session warmed and its one hook (SessionStart compact: the recall pack again, on an old start) answers as the room's. One copy
         per growth: none while one compacts or waits to be taken; never without a live process to copy from. A quiet room's
         idle compaction comes here too (idle_compact), `why` saying so in the line, and a turn mid-turn (_midturn), `at`
         the size its call started at, for the line, which else gives the last turn's end."""
@@ -472,6 +478,7 @@ class Room:
             write_private(path, json.dumps({"session_id": rp.session_id, "text": tail}))
         else:
             path.unlink(missing_ok=True)
+        self._owe_pack(rp.session_id)             # the copy's first message carries the pack, on a start without one
         if end := self.ran is not None and fast_reaches(self.ran):   # last, as the idle close: nothing that can fail
             self.rp = None                        # stands between this and the close (_took), and _start waits for it:
             self.exited.clear()                   # the copy holds its session's lock
@@ -562,6 +569,50 @@ class Room:
         """Under the lock, at a turn's end: the copy that compacted while it ran (`ready`), taken off it."""
         due, self.ready = self.ready, None
         return due
+
+    def _owe_pack(self, sid: str) -> None:
+        """Session `sid` is owed the recall pack ahead of its next message when its kept start is one without a pack
+        (context.packless): `pack-owed` in the room's folder names it, so a restart before that message keeps it owed, until
+        Claude Code has taken the message that carried it (_results). An old start's session is owed none."""
+        path = self.state / "rooms" / self.name / "pack-owed"
+        if sid and packless(self.state / "rooms" / self.name / STARTS / f"{sid}.md"):
+            write_private(path, json.dumps({"session_id": sid}))
+        else:
+            path.unlink(missing_ok=True)
+
+    def _pack_due(self) -> str | None:
+        """The recall pack for the live process's next first message, built now (the daemon's, the turn in flight's own lines
+        left out), while its session is owed one and the pack was not written to this process yet: a rerun to the same process
+        goes bare, a new process for the session writes it again while the mark stands. None when none is owed; a mark for
+        another session is stale (a fresh start, /new) and goes."""
+        assert self.rp
+        path, sid = self.state / "rooms" / self.name / "pack-owed", self.rp.session_id
+        try:
+            owed = str(json.loads(path.read_text()).get("session_id") or "")
+        except (OSError, ValueError, AttributeError):
+            return None
+        if owed != sid:
+            path.unlink(missing_ok=True)
+            return None
+        return None if self.pack is None or self.packed is self.rp else self.pack()
+
+    def _pack_given(self, msg: Inbound, text: str) -> None:
+        """Under the lock, before `msg` is written with the pack ahead of it: kept for the session beside its kept start (<id>.pack,
+        0600, pruned with it: engine.kept_start), its UTF-8 bytes exactly, given to the evidence and recorded as a first message's
+        (hooks.record). First, since the prompt hook takes the pack off the prompt by that file as soon as Claude Code reads it."""
+        assert self.rp
+        self.packed, self.pack_msg = self.rp, msg
+        if text:
+            write_private(self.state / "rooms" / self.name / STARTS / f"{self.rp.session_id}{PACK_KEPT}", text.encode("utf-8", "replace"))
+            self.evidence.give(text)
+            record(self.state, self.name, "first_message", self.rp.session_id, {PACK: memory.chars(text)}, text)
+
+    def _pack_taken(self, sid: str) -> None:
+        """Claude Code took the message that carried session `sid`'s pack (the room's proof of receipt): its mark goes."""
+        path = self.state / "rooms" / self.name / "pack-owed"
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            if str(json.loads(path.read_text()).get("session_id") or "") == sid:
+                path.unlink(missing_ok=True)
 
     def _tail_for(self, sid: str) -> tuple[str, Path] | None:
         """The tail a taken copy's first message carries (_take), for session `sid`; a file for another session is stale (a
@@ -998,14 +1049,22 @@ class Room:
         self.ran = spec
         rp = RoomProcess(spec, account, self.state, ledger=self.ledger, failures=self.failures, log=log_path,
                          meters=self.meters.seen if self.meters else None, evidence=self.evidence)
-        rp.start(fresh=fresh)
+        try:
+            rp.start(fresh=fresh)
+        finally:                                 # owed from the step that keeps the start: a start that fails after it (its
+            if rp.took_files:                    # session's lock still held, no process launched) must not lose the mark
+                self._owe_pack(rp.session_id)
+        took = rp.took_files                     # a fresh session, or one whose kept start was gone: on today's start files
         if lost := rp.fast_lost:                 # its /fast on got no result: a late one would be read as the next line's reply,
             rp.close()                           # so the room runs on a process launched as on main, without fast mode
             spec.fast = False
             rp = RoomProcess(spec, account, self.state, ledger=self.ledger, failures=self.failures, log=log_path,
                              meters=self.meters.seen if self.meters else None, evidence=self.evidence)
             rp.start(fresh=fresh)
+            took = rp.took_files or (took and not fresh)
         self.rp = rp
+        if took:                                  # owed the pack ahead of its first message when that start has none
+            self._owe_pack(rp.session_id)
         self.hooked = self.hooks_warned = False   # per process start: its first hook call proves the hooks alive; the notice went out
         self._fast_said(rp, words.FAST_NO_ANSWER if lost else "", at_start=True)
 
@@ -1145,6 +1204,7 @@ class Room:
         recap = self._take_fresh()                              # a refusal fallback last turn, or /new
         fresh, retried, emptied, compacted, reruns, hops, hop = bool(recap), False, False, False, 0, 0, None
         recap_sid = None                       # the session that already got the recap
+        kept_sid = None                        # the session whose kept pack the evidence was given
         resend = batch
         while True:
             if self.closing:                      # the daemon is stopping: no next run, no row, no notice (Room.shutdown)
@@ -1163,14 +1223,20 @@ class Room:
                 fresh = False
                 model = on = self.rp.spec.model if self.rp and not self.out_of else model   # the process's model is the truth: an override off the list was ignored
             assert self.rp
+            if self.rp.session_id != kept_sid:    # the pack the first message of the session this process runs carried
+                kept_sid = self.rp.session_id     # (none: an old session), never a session this turn replaced (a fresh start)
+                self.evidence.give(kept_pack(self.state, self.name, kept_sid))
             note = recap if self.rp.session_id != recap_sid else None   # a recap rides until a session has it
             tail = self._tail_for(self.rp.session_id)   # a taken copy's first message: what the live session said meanwhile
-            first = "\n\n".join(x for x in (tail[0] if tail else "", note or "") if x) or None
+            pack = self._pack_due()                     # and the recall pack, while its session is owed one, built now
+            first = "\n\n".join(x for x in (tail[0] if tail else "", note or "", pack or "") if x) or None
             with self.lock:                       # Room.stop sets `stopped` under this lock: it sees `reading`
                 halted = self.stopped             # and TERMs the process, or nothing is written here
                 if not halted:
                     self.pending.clear()
                     self.inflight, self.folds = [], []    # written now, with no turn read: none of these is a fold
+                    if pack is not None and resend:       # kept before the write: the prompt hook takes it off by that file
+                        self._pack_given(resend[0], pack)     # owed until Claude Code takes the message (_results)
                     for i, m in enumerate(resend):
                         self._write(m, first if i == 0 else None)
                         self.ledger.inbound_set(m.id, state="running", attempts=m.attempt + 1)
@@ -1292,6 +1358,9 @@ class Room:
                 n = max(covered_by(turn.replayed, [m.sent for m in self.pending]), len(turn.accepted)) or (1 if turn.outcome == "ok" else 0)
                 covered = [self.pending.popleft() for _ in range(min(n, len(self.pending)))]
                 self.folds = []                   # its Stop has run: a fold it did not take opens the next result
+                if self.pack_msg is not None and any(m is self.pack_msg for m in covered):   # Claude Code took the pack:
+                    self.pack_msg = None          # the session holds it, the mark goes
+                    self._pack_taken(self.rp.session_id)
             ids = [m.id for m in covered]
             turn_id = self.rp.record(turn, ids, hop=hop, recap=1 if recapped else None, turn_key=self.turn_key, out_of=self.out_of or None,
                                      note=COMPACTED_IN_TURN if turn.compacted is not None else None)   # the room card counts it

@@ -25,6 +25,13 @@ FAKE = Path(__file__).with_name("fake_claude.py")
 ROOM = "example-room"
 
 
+@pytest.fixture(autouse=True)
+def no_first_pack(monkeypatch):
+    """No recall pack on a session's first message in this file: each echo is the message's own, as when the pack sat in
+    the start (test_first_pack.py tests the ride)."""
+    monkeypatch.setattr("yerk_ai.daemon.Yerkd.first_pack", lambda self, room: "")
+
+
 class Chan:
     def __init__(self):
         self.replies = []

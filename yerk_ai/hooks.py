@@ -37,7 +37,7 @@ EVENTS = {      # what each event settings_for registers does (the daemon's _hoo
     "taste.jsonl the owner's rated replies (taste.py, capped at `taste`); every assembly goes to the room's assembled.jsonl, and a "
     "message that is the approval word from an approver approves the room's held action. An uncapped install ([limits] uncapped) "
     "holds no part to its line: past Claude Code's 10,000 the text is cut at a line and its last line names the file holding it whole",
-    "SessionStart": "re-adds the recall pack after a `compact` and lets the topic rules ride again (uncapped: the pack whole and "
+    "SessionStart": "re-adds the recall pack after a `compact` (not to a copy of a session whose first message carried it) and lets the topic rules ride again (uncapped: the pack whole and "
     "the topic rules the session start did not carry, each told once); after a `startup` or `clear` "
     "that replaced a session which had answered something, it posts the reset line",
     "PreToolUse": "runs the gates in order (gates.py): hardline, trash (a delete rewritten into the trash), restart, approval; a "
@@ -113,7 +113,8 @@ def user_prompt_submit(payload: dict[str, Any], state: Path, rooms: dict[str, di
         log.warning("hook: UserPromptSubmit for session %s matches no room binding; answered unbound", sid[:8] or "?")
         return dict(UNBOUND)
     prompt = str(payload.get("prompt", ""))
-    sender, prev = meta(room, prompt)
+    sender, prev = meta(room, prompt)                    # the message as written, its pack too: the room's own lookup
+    said_text = context.unpacked(prompt, context.kept_pack(state, room, sid))     # as the person wrote it: no pack searched
     now = now or datetime.now(timezone.utc)
     last = datetime.fromtimestamp(prev, timezone.utc) if prev else None
     parts = context.per_message(room, rooms[room], sender, now, last, budgets,      # (room, now) -> the place line, or ""
@@ -122,7 +123,7 @@ def user_prompt_submit(payload: dict[str, Any], state: Path, rooms: dict[str, di
         parts.append(context.Part("texting", block, None, context.chars(block)))
     whole = context.uncapped(budgets)      # [limits] uncapped: no part held to its line, the hook ceiling the one cut
     told, cap = news(room, sid) if news else "", int(budgets["per_message"]["on_hit"]["rules"])     # (room, session) -> the rules block
-    rode, jobs = ride(room, sid, prompt, (context.NONE if whole else cap) - context.chars(told) - 1) if ride else ("", [])   # the topic rules it names
+    rode, jobs = ride(room, sid, said_text, (context.NONE if whole else cap) - context.chars(told) - 1) if ride else ("", [])   # the topic rules it names
     if said := "\n".join(x for x in (told, rode) if x):
         parts.append(context.Part("rules", said, cap, context.chars(said)))
     names: list[dict[str, Any]] = []
@@ -132,7 +133,7 @@ def user_prompt_submit(payload: dict[str, Any], state: Path, rooms: dict[str, di
     took = None
     if recall:
         t0 = time.monotonic()
-        names, topics, past, absent = recall(room, prompt)
+        names, topics, past, absent = recall(room, said_text)
         cap = int(budgets["per_message"]["on_hit"]["recall"])
         rtext = render_recall(names, topics, context.NONE if whole else cap, past, absent)
         parts.append(context.Part("recall", rtext, cap, context.chars(rtext)))
@@ -141,7 +142,7 @@ def user_prompt_submit(payload: dict[str, Any], state: Path, rooms: dict[str, di
         parts.append(context.Part("taste", rated, int(budgets["per_message"]["on_hit"]["taste"]), context.chars(rated)))
     text, top = "\n".join(p.text for p in parts if p.text), int(budgets["hook"]["output_cap"])
     text = context.ceiling(text, top, state / "rooms" / room / "work" / WHOLE, context.APPROVAL) if whole else text[: top - 1]
-    record(state, room, "message", sid, {p.name: p.size for p in parts}, text, prompt_chars=context.chars(prompt),
+    record(state, room, "message", sid, {p.name: p.size for p in parts}, text, prompt_chars=context.chars(said_text),
            names=[e["key"] for e in names if e["key"]], deep=[e["cite"] for e in names if not e["key"]], topics=[h["cite"] for h in topics],
            past=[h["cite"] for h in past], absent=absent, recall_ms=took, topic_rules=jobs)
     return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text}}

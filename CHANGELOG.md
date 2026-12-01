@@ -9,6 +9,21 @@ files into pieces changes.
 
 ## 2026-12-01
 
+### pack-rides-the-first-message-2026-12-01 (the recall pack rides a session's first message, never its start)
+
+A room's start is kept for its session's life, so the recall pack (what is due, the room's filed items of the last 14 days,
+its open commitments) went stale in it: a session that ran two weeks carried the pack of the day it began, on every request.
+The start now holds six parts and nothing dated. The pack rides the first message of a fresh session and of each adopted
+copy, whole, built when that message is written; the room's folder says which session is owed one, so a restart before
+that message keeps it owed, and the mark goes when Claude Code has taken the message. The prompt hook reads the message
+without its pack. `yerk map` shows the start's six parts and a table of its own for the pack as built now; the morning diff
+keeps the pack under a key of its own, never a finding. `yerk room new ROOM` asks for a fresh session as /new does.
+
+**Upgrading:** a running room keeps its start, pack and all, until it starts fresh; `yerk room new ROOM` is how the owner's
+side asks for that. budgets.toml: the pack's line left `[session_start.appended]` for `[first_message]` (`recall_pack`, with
+`due` inside it), and the session start's `total` went down by the pack's 6,000; a copy you keep of budgets.toml takes the
+same lines.
+
 ### check-says-what-ended-it-2026-12-01 (a deploy's check says what ended it, and starts on uv's own Python)
 
 - A deploy check the memory ceiling ended says so in place of "failed": "the fast tests ran out of memory" (or an

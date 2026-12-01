@@ -34,7 +34,7 @@ from . import (beat, context, curate, deletes, deploy, docs, doctor, due, emails
 from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
 from .channels import page
 from .channels.page import Page
-from .config import (EFFORTS, REPO, SHELLS, account_and_model, account_named, added, assistants, budgets, discord_id, fast_on, flag, load_toml,
+from .config import (EFFORTS, REPO, SHELLS, STARTS, account_and_model, account_named, added, assistants, budgets, discord_id, fast_on, flag, load_toml,
                      models, override, people, pinned, private_dir, read_secret, room_id, room_settings, rooms, state_dir, table, trusted,
                      uncapped, write_private)
 from .engine import FAST_MODELS, RoomSpec, SessionTable, fast_probe
@@ -209,12 +209,10 @@ class Yerkd:
         (work := rdir / "work").mkdir(parents=True, exist_ok=True)
         layer = context.layer_dir(self.private, conf)
         self.rules_news(name)          # first, the look a new session starts with: a rule filed meanwhile is told twice, never lost
-        parts = context.session_start(self.private, conf, self.budgets, lambda left: self.room_pack(name, left), self.memory.root / memory.RULES, name,
-                                      lambda left: self.due_pack(name, left))
+        parts = context.session_start(self.private, conf, self.budgets, self.memory.root / memory.RULES, name)   # no pack: first_pack
         self.cut_said(name, parts)
         ctx = write_private(rdir / "context.md", context.appended_file(parts))      # the owner's lines: 0600, as every private file
-        hooks.record(self.state, name, "session_start", "", {p.name: p.size for p in parts},
-                     next((p.text for p in parts if p.name == "recall_pack"), ""), file=str(ctx))
+        hooks.record(self.state, name, "session_start", "", {p.name: p.size for p in parts}, "", file=str(ctx))
         token = secrets.token_hex(16)                      # this process's credential, bound with its session
         header = write_private(rdir / "hook-header", f"{mcp_server.HEADER}: {token}\n")    # curl reads it: never in an argv
         code = [*self.code_reads(), *self.worker_reads(name), *self.docs_reads(name)] if self.owner(name) else []   # the checkout that runs, each worker's folder, Yerk's docs: a claim checked there
@@ -444,7 +442,7 @@ class Yerkd:
                     compact=(self.window(name), float(s.get("idle_compact_at", 0)), 60 * float(s.get("idle_compact_after", 0)),
                              float(s.get("idle_compact_within", 0))), precompact=float(s.get("precompact_within", 0)),
                     copy=(int(s.get("copy_tail", 12000)), int(s.get("copy_room", 30000))), midturn=midturn,
-                    focus=focus if isinstance(focus, str) else "")
+                    focus=focus if isinstance(focus, str) else "", pack=lambda: self.first_pack(name))   # built at its write
         room.cite = self.day_cite                                # a long tail names its oldest exchanges by their lines
         self.rooms[name], self.channels[name] = room, channel
         if paged:
@@ -1697,19 +1695,27 @@ class Yerkd:
                              scoped=self.scoped.get(room, self.memory), owed=self.owed.load, retired=self.gates.retired,
                              budgets=self.budgets, exclude=lambda: r.current_ids() if (r := self.rooms.get(room)) else set(), known=True)
 
+    def first_pack(self, room: str) -> str:
+        """A first message's recall pack (context.first_pack) from this daemon's own inputs, the ids of the turn in flight left
+        out; a line of it dropped to fit its key said in the machine room as a session start's part is (cut_said)."""
+        part = context.first_pack(self.private, self.room_confs[room], self.budgets, lambda left: self.room_pack(room, left),
+                                  lambda left: self.due_pack(room, left))
+        self.cut_said(room, [part])
+        return part.text
+
     def compact_pack(self, room: str, sid: str = "") -> str:
-        """The recall pack as session start builds and fits it, for the re-add after a compaction; an uncapped install's whole,
-        then the topic rules its session start did not carry (context.topics), under Claude Code's hook ceiling (context.ceiling)."""
-        conf = self.room_confs[room]
-        limit = int(self.budgets["session_start"]["appended"]["recall_pack"])
+        """The re-add after a compaction: the recall pack as a first message's (context.first_pack), an uncapped install's whole,
+        then the topic rules its session start did not carry (context.topics), under Claude Code's hook ceiling (context.ceiling).
+        A copy off to the side of a session on a start without a pack (context.packless) gets no pack: its first message after
+        its adoption carries it whole (Room). The bound session's, and an old session's copy's, as before."""
+        conf, copy = self.room_confs[room], bool(sid) and self.sessions.by_session(sid) != room and \
+            context.packless(self.state / "rooms" / room / STARTS / f"{sid}.md")
+        text = "" if copy else context.first_pack(self.private, conf, self.budgets, lambda left: self.room_pack(room, left),
+                                                    lambda left: self.due_pack(room, left)).text
         if uncapped(self.budgets):
-            text = context.recall_pack(context.layer_dir(self.private, conf), conf, context.NONE, lambda left: self.room_pack(room, left),
-                                       lambda left: self.due_pack(room, left))[0]
             text = "\n\n".join(x for x in (text, self.rules_topic(room, sid, None, context.NONE)[0]) if x)
             return context.ceiling(text, int(self.budgets["hook"]["output_cap"]), self.state / "rooms" / room / "work" / "compact-whole.md")
-        text, src = context.recall_pack(context.layer_dir(self.private, conf), conf, limit, lambda left: self.room_pack(room, left),
-                                        lambda left: self.due_pack(room, left))
-        return context.fit("recall_pack", text, limit, src)[0]
+        return text
 
     def recall_for(self, room: str, prompt: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[str]]:
         """(names, topics, past, absent), each search decided by code (decision 42), read as the room's reader in its scope: names
@@ -2177,6 +2183,8 @@ class Yerkd:
                 return {"ok": False, "error": f"no machine room {name!r} runs here"}
             ids = await self.channels[name].send_text(name, str(req.get("text", "")), key=str(req.get("key") or "") or None)
             return {"ok": bool(ids), "message_ids": ids}
+        if "new" in payload:                            # `yerk room new ROOM`: /new's own (room_new)
+            return await self.room_new(str(payload["new"]))
         if payload.get("compact"):
             target = self.rooms.get(str(payload["compact"]))
             if target is None:

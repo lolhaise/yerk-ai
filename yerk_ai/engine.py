@@ -323,7 +323,7 @@ class Turn:
 KEEP_STARTS = 12                      # a room's kept start files, newest first: a session older than these starts from the files
 
 
-def kept_start(room_dir: Path, built: Path, sid: str, began: str = "", sizes: dict[str, int] | None = None) -> None:
+def kept_start(room_dir: Path, built: Path, sid: str, began: str = "", sizes: dict[str, int] | None = None) -> bool:
     """The start file a process is given (`built`, the room's context.md, which every reader of it then reads as sent). A
     session resumed, or copied for a compaction (`began`: its id, or the id it was copied from), is given the text it began
     with, kept in <room>/starts/<id>.md, so its system prompt never changes under it: Claude Fable 5.2's page, "Make these
@@ -332,10 +332,12 @@ def kept_start(room_dir: Path, built: Path, sid: str, began: str = "", sizes: di
     (context.news, from <id>.json, the texts it tells the start was built from). A fresh session, or one begun before its start
     was kept, takes the current files and keeps them under its id, its .json with BUILT (now) and SIZES (`sizes`, each appended
     part's characters in that text); a resumed or a copied one carries its .json over whole, so both stay those of the text it
-    is given. The oldest past KEEP_STARTS are removed."""
+    is given. The oldest past KEEP_STARTS are removed, each with its .json and its .pack (Room), never the one a copy is being
+    made from. True when the session took the current files (fresh, or its kept text gone), so its first message may owe a pack."""
     folder, mine = room_dir / STARTS, room_dir / STARTS / f"{sid}.md"
     src = folder / f"{began}.md" if began else None
-    if src is not None and src.is_file():
+    if not (took := src is None or not src.is_file()):
+        assert src is not None
         text, seen = src.read_text(errors="replace"), src.with_suffix(".json")
         texts = seen.read_text(errors="replace") if seen.is_file() else ""
     else:
@@ -353,8 +355,9 @@ def kept_start(room_dir: Path, built: Path, sid: str, began: str = "", sizes: di
         write_private(mine.with_suffix(".json"), texts)
     with contextlib.suppress(OSError):                  # a file another start of the room removed meanwhile: the next start prunes
         for old in sorted(folder.glob("*.md"), key=lambda p: p.stat().st_mtime, reverse=True)[KEEP_STARTS:]:
-            for gone in (old, old.with_suffix(".json")):
+            for gone in (old, old.with_suffix(".json"), old.with_suffix(".pack")) if old.stem != began else ():
                 gone.unlink(missing_ok=True)
+    return took
 
 
 class RoomProcess:
@@ -374,6 +377,7 @@ class RoomProcess:
         self.session_id = ""
         self.resume_arg: str | None = None
         self.fork_of: str | None = None        # a copy's (start(fork=True)): the session it was copied from, until adopt()
+        self.took_files = False                # its session took the current start files (kept_start): fresh, or its kept text gone
         self.lock: SessionLock | None = None
         self.room_dir = state / "rooms" / spec.room
         self.stderr_path = self.room_dir / "stderr.log"
@@ -431,7 +435,7 @@ class RoomProcess:
         (self.state / "locks").mkdir(parents=True, exist_ok=True)
         self.room_dir.mkdir(parents=True, exist_ok=True)
         if self.spec.context_file and self.spec.context_file.is_file():
-            kept_start(self.room_dir, self.spec.context_file, self.session_id, began, self.spec.sizes)
+            self.took_files = kept_start(self.room_dir, self.spec.context_file, self.session_id, began, self.spec.sizes)
         with contextlib.suppress(OSError):        # an --add-dir missing at start is dropped; 0700 as Claude Code's own
             self.projects.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.lock = SessionLock(self.state / "locks" / f"{self.session_id}.lock").acquire()

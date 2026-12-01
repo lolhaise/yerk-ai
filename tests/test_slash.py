@@ -29,6 +29,13 @@ ROOM, ROOM_CH, OTHER_CH, OWNER, STRANGER, PERSON = "example-room", 11, 22, 7, 8,
 MODELS = "models: opus (Opus 5.5), sonnet (Sonnet 5.5), haiku (Haiku 5.5), fable (Fable 5.2), fable51 (Fable 5.1)"   # bare /model's last line
 
 
+@pytest.fixture(autouse=True)
+def no_first_pack(monkeypatch):
+    """No recall pack on a session's first message in this file: each echo is the message's own, as when the pack sat in
+    the start (test_first_pack.py tests the ride)."""
+    monkeypatch.setattr("yerk_ai.daemon.Yerkd.first_pack", lambda self, room: "")
+
+
 class Chan:
     """The room's side of the adapter: what the room said, and the cards it kept."""
     def __init__(self):

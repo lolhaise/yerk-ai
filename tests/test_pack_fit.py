@@ -34,16 +34,15 @@ def items(s: memory.Settings, n: int) -> None:
 
 
 def pack_part(tmp_path, s: memory.Settings, key: int, loops: str | None = None) -> context.Part:
-    """The recall_pack part a session start sends with its key at `key`: the pack from `s`, then `loops` as the open loops."""
+    """The recall_pack part a first message carries with its key at `key`: the pack from `s`, then `loops` as the open loops."""
     if not (priv := tmp_path / "layer").exists():
         shutil.copytree(EXAMPLE_PRIVATE, priv)
     if loops:
         (priv / "memory" / "open-loops.md").write_text(loops)
     b = budgets()
-    b["session_start"]["appended"]["recall_pack"] = key
+    b[context.FIRST][context.PACK] = key
     conf = {**rooms(priv)[ROOM], "open_loops": "memory/open-loops.md" if loops else None}
-    return next(p for p in context.session_start(priv, conf, b, lambda left: (memory.room_pack(s, ROOM, left, NOW)[0], str(s.daily)))
-                if p.name == "recall_pack")
+    return context.first_pack(priv, conf, b, lambda left: (memory.room_pack(s, ROOM, left, NOW)[0], str(s.daily)))
 
 
 def test_a_pack_exactly_at_its_key_goes_whole_and_one_character_over_drops_its_oldest_items_whole(tmp_path):
@@ -113,12 +112,16 @@ def test_every_appended_part_fits_its_key_by_whole_lines_on_a_layer_past_every_k
     def pack(left: int) -> tuple[str, str]:
         return memory.room_pack(s, ROOM, left, NOW)[0], str(s.daily)
     b = budgets()
-    b["session_start"]["appended"] = {k: 10 ** 6 for k in context.APPENDED}
-    full = {p.name: p.text for p in context.session_start(priv, conf, b, pack, rules)}
-    assert all(full.values()) and set(full) == set(context.APPENDED)                     # every part has lines to lose
+
+    def parts(b: dict) -> list[context.Part]:              # the start's six and the first message's pack, each at its key
+        return [*context.session_start(priv, conf, b, rules), context.first_pack(priv, conf, {**b, context.FIRST: {
+            **b[context.FIRST], context.PACK: b["session_start"]["appended"][context.PACK]}}, pack)]
+    b["session_start"]["appended"] = {k: 10 ** 6 for k in (*context.APPENDED, context.PACK)}
+    full = {p.name: p.text for p in parts(b)}
+    assert all(full.values()) and set(full) == {*context.APPENDED, context.PACK}         # every part has lines to lose
     for share in (0.9, 0.5, 0.2, 0.05):
-        b["session_start"]["appended"] = {k: int(context.chars(full[k]) * share) for k in context.APPENDED}
-        for p in context.session_start(priv, conf, b, pack, rules):
+        b["session_start"]["appended"] = {k: int(context.chars(full[k]) * share) for k in (*context.APPENDED, context.PACK)}
+        for p in parts(b):
             src, sent = full[p.name].split("\n"), p.text.split("\n")
             assert p.size <= p.budget and (p.over or p.name == "recall_pack"), (p.name, share)   # the marker counted too
             assert p.name != "recall_pack" or p.over or (p.cut == () and MORE.format("")[1:] in p.text), share      # its oldest out
@@ -137,16 +140,14 @@ def test_the_machine_room_hears_of_a_real_drop_only_with_its_count_and_key_in_on
     today = datetime.now(y.memory.tz).date().isoformat()
     (y.memory.daily / f"{today}.md").write_text(f"# {today}\n\n" + "".join(
         f"- 00:{i // 60:02d}:{i % 60:02d} {ROOM} owner: example note {i} 🤔 [m:q{i}]\n" for i in range(400)))
-    y.spec_for(ROOM)
-    cap = y.budgets["session_start"]["appended"]["recall_pack"]
-    sent = (state / "rooms" / ROOM / "context.md").read_text()
+    cap = y.budgets[context.FIRST][context.PACK]
+    sent = y.first_pack(ROOM)                                                            # as a first message carries it
     assert "older items not shown" in sent and "[...trimmed" not in sent                 # its oldest out by construction
     assert machine_said(capsys) == []                                                    # the part fits: nothing said
     (priv / "memory" / "open-loops.md").write_text("# Open commitments (example, invented)\n\n" + "".join(
         f"- Example promise {i}: kept the example way. surface: on the {i % 28 + 1}th.\n" for i in range(200)))
-    y.spec_for(ROOM)
-    part = next(p for p in context.session_start(y.private, y.room_confs[ROOM], y.budgets, lambda left: y.room_pack(ROOM, left),
-                                                y.memory.root / memory.RULES) if p.name == "recall_pack")
+    y.first_pack(ROOM)
+    part = context.first_pack(y.private, y.room_confs[ROOM], y.budgets, lambda left: y.room_pack(ROOM, left))
     assert part.cut and all(x.startswith("- Example promise ") for x in part.cut)       # the owner's loops, whole
     assert machine_said(capsys) == [f"{words.WORKING} recall_pack: {len(part.cut)} lines dropped\nto fit its {cap:,} in {ROOM}"]
     assert context.chars(y.compact_pack(ROOM)) <= cap                                    # the re-add after a compaction fits alike
@@ -247,8 +248,8 @@ def test_thirty_open_items_give_twelve_lines_the_last_with_the_count_and_the_key
         assert context.chars(got) <= budget, budget
         rows = got.split("\n") if got else []
         assert not rows or rows[:-1] == lines[:len(rows) - 1] and rows[-1] == due.MORE.format(30 - (len(rows) - 2)) and len(rows) >= 3, budget
-    key = budgets()["session_start"]["recall_pack"]["due"]
-    assert context.chars(text) < key < budgets()["session_start"]["appended"]["recall_pack"]
+    key = budgets()[context.FIRST]["due"]
+    assert context.chars(text) < key < budgets()[context.FIRST][context.PACK]
     long = owed(s, *(f"{'Example thing 🤔 ' * 40}{i:02d} | {on(0)}T16:00 owes {'Example Roofers ' * 9}" for i in range(30)))
     got = due.part(s, long, None, key, NOW)
     assert context.chars(got) <= key and "…" in got and 3 <= len(got.split("\n")) <= 12 and got.endswith(due.MORE.format(30 - (len(got.split("\n")) - 2)))
@@ -257,12 +258,11 @@ def test_thirty_open_items_give_twelve_lines_the_last_with_the_count_and_the_key
 def with_due(tmp_path, s: memory.Settings, key: int, items_: list[dict], loops: str | None = None, most: int = 2400) -> tuple[context.Part, context.Part]:
     """The recall_pack part with no due callable, and with one."""
     b = budgets()
-    b["session_start"]["appended"]["recall_pack"] = key
+    b[context.FIRST][context.PACK] = key
     plain = pack_part(tmp_path, s, key, loops)
     conf = {**rooms(tmp_path / "layer")[ROOM], "open_loops": "memory/open-loops.md" if loops else None}
-    parts = context.session_start(tmp_path / "layer", conf, b, lambda left: (memory.room_pack(s, ROOM, left, NOW)[0], str(s.daily)),
-                                  due=lambda left: due.part(s, items_, None, min(left, most), NOW))
-    return plain, next(p for p in parts if p.name == "recall_pack")
+    return plain, context.first_pack(tmp_path / "layer", conf, b, lambda left: (memory.room_pack(s, ROOM, left, NOW)[0], str(s.daily)),
+                                     due=lambda left: due.part(s, items_, None, min(left, most), NOW))
 
 
 def test_the_due_part_and_the_open_loops_file_both_fit_inside_the_limit_and_the_room_still_gets_the_file(tmp_path):
@@ -308,9 +308,7 @@ def test_a_room_starts_and_compacts_with_what_is_due_and_an_uncapped_one_lifts_i
     (state := tmp_path / "state").mkdir()
     y = Yerkd(priv, state)
     y.add_room(ROOM, ConsoleChannel()).inflight = [Inbound("m-1", "owner", "a placeholder message")]
-    start = state / "rooms" / ROOM / "context.md"
-    y.spec_for(ROOM)
-    assert "[due]" not in start.read_text() and "[due]" not in y.compact_pack(ROOM)
+    assert "[due]" not in y.first_pack(ROOM) and "[due]" not in y.compact_pack(ROOM)
     today = datetime.now(y.memory.tz).date()
     for i in range(20):
         when = (today + timedelta(days=i % 5)).isoformat()                                 # a due its words name
@@ -319,8 +317,7 @@ def test_a_room_starts_and_compacts_with_what_is_due_and_an_uncapped_one_lifts_i
     back = (today - timedelta(days=3)).isoformat()
     r = asyncio.run(y.tool_remember(ROOM, f"I will bring the key by {back}", "", [], said="Dana", source="message m-9", due=back))
     due.Builder(y.memory).refresh(y.memory.scope.files())                                # yerk-index's pass
-    y.spec_for(ROOM)
-    part = next(p for p in start.read_text().split("\n\n") if p.startswith("[due] "))
+    part = next(p for p in y.first_pack(ROOM).split("\n\n") if p.startswith("[due] "))    # as a first message carries it
     rows = part.split("\n")
     assert context.chars(part) <= 2400 and 8 < len(rows) <= 12 and rows[-1].startswith("(1") and rows[-1].endswith(
         " more open, not shown; `recall` with `since` and `until` lists what is due in a range)")
@@ -329,7 +326,7 @@ def test_a_room_starts_and_compacts_with_what_is_due_and_an_uncapped_one_lifts_i
     asyncio.run(y.tool_remember(ROOM, "Dana brought the key.", "", [r["cite"]]))          # its outcome filed clears it
     due.Builder(y.memory).refresh(y.memory.scope.files())
     assert "I will bring the key" not in y.compact_pack(ROOM).split("\n\n")[0]
-    y.budgets["session_start"]["recall_pack"]["due"] = 700
+    y.budgets[context.FIRST]["due"] = 700
     small = y.due_pack(ROOM)
     assert 0 < context.chars(small) <= 700 and len(small.split("\n")) < 8
     y.budgets["limits"] = {"uncapped": True}

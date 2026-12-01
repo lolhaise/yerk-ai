@@ -510,8 +510,9 @@ class Run:
         t0 = time.monotonic()
         ch, before = self.message(ROOM, "hello from the offline run", 5000000001)
         other = self.gateway.chans[CHANNEL[QUIET]]
-        want = "echo: hello from the offline run"
-        got = self.wait(lambda: next((m for m in ch.sent[before:] if want in (m.edits[-1] if m.edits else m.content)), None))
+        want = "hello from the offline run"                # echoed last: a session's first message carries the recall pack ahead
+        got = self.wait(lambda: next((m for m in ch.sent[before:] if "echo: " in (t := m.edits[-1] if m.edits else m.content)
+                                      and t.rstrip().endswith(want)), None))
         row = (self.ledger("SELECT * FROM inbound WHERE message_id = ?", "5000000001") or [{}])[0]
         turn = (self.ledger("SELECT * FROM turns WHERE id = ?", row.get("turn_id") or -1) or [{}])[0]
         if got and not (row.get("state") == "answered" and turn):

@@ -1706,7 +1706,7 @@ def cite(s: Settings, path: Path) -> str:
     return path.name
 
 
-# the room's own log: the topic hit per message and the recall pack at session start (decision 20)
+# the room's own log: the topic hit per message and the recall pack a first message carries (decision 20)
 PEOPLE_ROLES = frozenset({"owner", "person", "test-webhook"})   # whose messages fill the pack; the webhook stands in for the owner
 DECIDED = re.compile(r"\b(?:decided|decision|agreed|settled on|going with|go with|draft(?:ed)?)\b", re.I)
 WINDOW_DAYS = 14

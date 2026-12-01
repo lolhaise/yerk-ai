@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 140731`
+- `total = 134731`
 
 ## [session_start.claude_code]
 
@@ -168,7 +168,7 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-11-30, need-2026-11-30-144 (a room's shell could not add to a file the box keeps in its workspace, which a room's sandbox reads only): the hands plug-in gains a sixth tool, `applied` (that file's own tool, run by the plug-in outside the room's sandbox): its name, description and input schema. The entry as a room sends it is 1,102, so the line 12,639 to 13,741 (the plug-in's own count of its entries rose by 1,130, 12,506 to 13,636 bytes, which also counts the entry's annotations, never sent, and carries no space after a comma or a colon). Measured the hands-line way: each entry built from the plug-in's own list as a room's JSON holds it, plus Claude Code's own key (31 an entry), gives the five at main exactly as they stand (12,639) and 1,102 for applied at the plug-in's need-2026-11-30-144. No part could pay, the total rose by the 1,102 (to 140,515 on main's 139,413).
 
-2026-11-30, summary-lines-on-filing-2026-11-30: the `remember` tool's words gain one sentence after the one on `replaces` (a filed fact comes back with `older`, the summary lines on file on the same thing, and a room retires one by calling again with `replaces`): remember's description 3,561 to 3,775 characters as Claude Code counts them, its entry 4,542 to 4,758 (216 more, the sentence, its space and two line ends as JSON escapes), each measured on this tree before the sentence (its server file main 62f2b4f9's) and after it the same way, the entry's name, description and input schema as JSON (json.dumps, and compact the same 216), all 25 from 30,193 to 30,409; so about 32,299 on the 32,083 above. The line is that count, no part could pay, the total rose by the 216 (to 140,731 on main's 140,515).
+2026-11-30, summary-lines-on-filing-2026-11-30: the `remember` tool's words gain one sentence after the one on `replaces` (a filed fact comes back with `older`, the summary lines on file on the same thing, and a room retires one by calling again with `replaces`): remember's description 3,561 to 3,775 characters as Claude Code counts them, its entry 4,542 to 4,758 (216 more, the sentence, its space and two line ends as JSON escapes), each measured on this tree before the sentence (its server file main 62f2b4f9's) and after it the same way, the entry's name, description and input schema as JSON (json.dumps, and compact the same 216), all 25 from 30,193 to 30,409; so about 32,299 on the 32,083 above. The line is that count, no part could pay, the total rose by the 216 (to 140,731 on main's 140,515). pack-rides-the-first-message-2026-12-01: the recall pack left the session start for the first message of a session (its own table, [first_message] below): a start is kept for its session's life, and the pack is the one dated part. The total went down by the pack's 6,000 (to 134,731 on main's 140,731).
 
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
@@ -242,12 +242,12 @@ Yerk AI's own parts, joined into the one file passed by --append-system-prompt-f
 - `room_voice = 5500`
 - `pinned_memory = 4000`
 - `rules = 16000`
+
+## [first_message]
+
+A session's first message (and each adopted copy's): the recall pack rides it, built when the message is written (context.first_pack), whole on an uncapped install and fitted to `recall_pack` on a capped one. It is no hook output, so the per-message cap does not hold it, and it is outside the session start's total. Inside the recall pack's own 6,000, so no part and no total moves: `due`, what is due in the room (due.part), the first lines of the pack. 2026-11-25, due-view-2026-11-25 (the owner's order, Wed Nov 25): at most 12 lines, their head and the line counting what is left out among them, so 2,400 is 12 lines of 200 characters, the most the part takes of the pack (the room's filed items have what it and the open commitments file leave); it is nothing when nothing is due, and a room whose open commitments file leaves less has fewer lines.
+
 - `recall_pack = 6000`
-
-## [session_start.recall_pack]
-
-Inside the recall pack's own 6,000, so no part and no total moves: `due`, what is due in the room (due.part), the first lines of the pack. 2026-11-25, due-view-2026-11-25 (the owner's order, Wed Nov 25): at most 12 lines, their head and the line counting what is left out among them, so 2,400 is 12 lines of 200 characters, the most the part takes of the pack (the room's filed items have what it and the open commitments file leave); it is nothing when nothing is due, and a room whose open commitments file leaves less has fewer lines.
-
 - `due = 2400`
 
 ## [per_message]
@@ -991,7 +991,13 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-01: check-says-what-ended-it-2026-12-01 raised it by 84, a deploy check's unit read for what ended it and reset (no --collect), the card saying the memory ceiling and a signal, and a check starting on an interpreter its environment reaches through a link the unit hides (uv's own python), not folded to fit: workers.py 61 (NO_EXEC; Ran.word; links; check_props' links on the interpreter's way, each only when the unit reads its target already; checked's read, reset and 203 words; ended; the docstrings), deploy.py 19 (step's memory and signal lines and its stderr reason; signalled; the docstring), words.py 4 (TESTS_MEMORY, OF_ADDON_MEMORY, MEMORY_LIMIT, TESTS_SIGNAL, OF_ADDON_SIGNAL, SIGNAL_NAMED). No other size moved. 39,410: main's 39,326 plus 84.
 
-- `lines = 39410`
+2026-12-01: pack-rides-the-first-message-2026-12-01 raised it by 177, the recall pack moved from the session start to a session's first message, not folded to fit: context.py (first_pack, packless, kept_pack, unpacked, pack_table, first_pack_text, room_budgets, render_pack, the wire's pack row, rode's count, the docstrings), room.py (the owed mark, the write, the receipt, the kept pack and the evidence), daemon.py (first_pack, compact_pack's copy, `yerk room new`'s control), engine.py (kept_start's answer and its .pack pruned), cli.py, morning.py, hooks.py. 39,587: main's 39,410 plus 177.
+
+2026-12-01: the same build raised it by 12 more, three faults closed, not folded to fit: unpacked takes off a pack with nothing after it and kept_pack reads the bytes as written (context.py), and the evidence is given the kept pack of the session the turn's process runs (room.py). 39,599: 39,587 plus 12.
+
+2026-12-01: and by 4 more for a fault a cold read saw: a session owed the pack is marked in the step that keeps its start, so a process start that fails after that step no longer loses the mark (room.py). 39,603: 39,599 plus 4.
+
+- `lines = 39603`
 
 ## Uncapped
 
