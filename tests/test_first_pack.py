@@ -137,6 +137,31 @@ def test_unpacked_takes_the_pack_off_exactly_and_leaves_a_recap_and_a_tail():
     assert context.unpacked(f"{PACK}\n\nhello", "") == f"{PACK}\n\nhello"
 
 
+def test_unpacked_takes_off_a_pack_with_nothing_after_it_and_not_one_that_only_resembles_it():
+    """A first message whose own text is empty ends with the pack, and its trailing blank lines may be dropped on the way."""
+    for prompt, left in ((PACK, ""), (f"{PACK}\n", ""), (f"{PACK}\n\n", ""), (f"a recap\n\n{PACK}", "a recap"),
+                         (f"a tail\n\na recap\n\n{PACK}\n", "a tail\n\na recap")):
+        assert context.unpacked(prompt, PACK) == left
+    for like in (PACK[:-1], f"{PACK}x", f"x{PACK}", f"a recap\n{PACK}", f"a recap\n\n{PACK[1:]}", f"a recap\n\n{PACK}x",
+                 f"a recap\n\n{PACK[:-1]}", f"a recap\n\nx{PACK}"):
+        assert context.unpacked(like, PACK) == like
+
+
+def test_a_pack_holding_a_carriage_return_is_kept_exactly_and_taken_off_the_prompt_it_rode(y, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_CLAUDE_STDIN", str(got := tmp_path / "stdin.jsonl"))
+    room = y.add_room(ROOM, Chan())
+    pack = "[recall pack] Filed items, newest first:\r\n- a line\r- another"
+    room.pack = lambda: pack
+    say(y, room, "1", "hello there")
+    wait_idle(room)
+    sent = [json.loads(x) for x in got.read_text().splitlines()]
+    kept = context.kept_pack(tmp_path, ROOM, bound(tmp_path))
+    assert kept == pack and sent[0] == f"{pack}\n\nhello there" and context.unpacked(sent[0], kept) == "hello there"
+    like = pack.replace("\r\n", "\n").replace("\r", "\n")          # what a reading with newline translation gives
+    assert context.unpacked(f"{like}\n\nhello there", kept) == f"{like}\n\nhello there"
+    room.rp.close()
+
+
 # D2: the ride, with the stand-in engine
 
 def test_a_fresh_sessions_first_message_carries_recap_then_pack_then_text_and_the_next_none(y, tmp_path):

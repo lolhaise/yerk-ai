@@ -598,12 +598,12 @@ class Room:
 
     def _pack_given(self, msg: Inbound, text: str) -> None:
         """Under the lock, before `msg` is written with the pack ahead of it: kept for the session beside its kept start (<id>.pack,
-        0600, pruned with it: engine.kept_start), given to the evidence and recorded as a first message's
+        0600, pruned with it: engine.kept_start), its UTF-8 bytes exactly, given to the evidence and recorded as a first message's
         (hooks.record). First, since the prompt hook takes the pack off the prompt by that file as soon as Claude Code reads it."""
         assert self.rp
         self.packed, self.pack_msg = self.rp, msg
         if text:
-            write_private(self.state / "rooms" / self.name / STARTS / f"{self.rp.session_id}{PACK_KEPT}", text)
+            write_private(self.state / "rooms" / self.name / STARTS / f"{self.rp.session_id}{PACK_KEPT}", text.encode("utf-8", "replace"))
             self.evidence.give(text)
             record(self.state, self.name, "first_message", self.rp.session_id, {PACK: memory.chars(text)}, text)
 

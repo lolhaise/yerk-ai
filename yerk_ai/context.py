@@ -249,23 +249,32 @@ def packless(kept: Path) -> bool:
 
 
 def kept_pack(state: Path, room: str, sid: str) -> str:
-    """The pack session `sid`'s first message carried (<room>/starts/<sid>.pack), "" for a session given none (an old one)."""
+    """The pack session `sid`'s first message carried (<room>/starts/<sid>.pack), "" for a session given none (an old one).
+    Exactly as written (Room._pack_given writes its UTF-8 bytes): no newline translation, so a pack holding a carriage return
+    still matches the prompt it rode (unpacked)."""
     try:
-        return (state / "rooms" / room / STARTS / f"{sid}{PACK_KEPT}").read_text(errors="replace") if sid else ""
+        return (state / "rooms" / room / STARTS / f"{sid}{PACK_KEPT}").read_bytes().decode("utf-8", "replace") if sid else ""
     except OSError:
         return ""
 
 
 def unpacked(prompt: str, pack: str) -> str:
     """`prompt` with the first-message pack `pack` taken off, exactly or not at all: the pack whole, then SEP, at the prompt's
-    start or after a tail or recap and SEP (Room's order: tail, recap, pack, the message's own text). A recap and a tail stay;
-    a prompt that only resembles it is returned whole."""
+    start or after a tail or recap and SEP (Room's order: tail, recap, pack, the message's own text). A pack with nothing
+    after it (a first message whose own text is empty, its trailing blank lines dropped on the way to the hook) goes too when
+    it is the whole prompt or all that follows a tail or recap and SEP, matched up to that trailing whitespace alone. A recap
+    and a tail stay; a prompt that only resembles it is returned whole."""
     if not pack:
         return prompt
     if prompt.startswith(pack + SEP):
         return prompt[len(pack) + len(SEP):]
     at = prompt.find(SEP + pack + SEP)
-    return prompt if at < 0 else prompt[:at] + prompt[at + len(pack) + len(SEP):]
+    if at >= 0:
+        return prompt[:at] + prompt[at + len(pack) + len(SEP):]
+    body, end = prompt.rstrip(), pack.rstrip()
+    if end and body == end:
+        return ""
+    return body[:-len(SEP + end)] if end and body.endswith(SEP + end) else prompt
 
 
 def pack_table(private: Path, state: Path, room: str) -> dict[str, Any]:
