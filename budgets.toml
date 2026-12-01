@@ -2353,4 +2353,11 @@ secs = 60
 # without the supersedes clause, a superseded.tsv row written once, the replaced lines' words, the search after the filing
 # and its two keys; the docstrings), daemon.py 4 (the tally and its two log lines), mcp_server.py 2 (remember's sentence on
 # `older`), words.py 2 (FILED_OLDER). No other size moved. 39,326: main's 39,241 plus 85.
-lines = 39326
+# 2026-12-01: check-says-what-ended-it-2026-12-01 raised it by 81, a deploy check's unit read for what ended it and reset
+# (no --collect), the card saying the memory ceiling and a signal, and a check starting on an interpreter its environment
+# reaches through a link the unit hides (uv's own python), not folded to fit: workers.py 58 (NO_EXEC; Ran.word; links;
+# check_props' links on the interpreter's way; checked's read, reset and 203 words; ended; the docstrings), deploy.py 19
+# (step's memory and signal lines and its stderr reason; signalled; the docstring), words.py 4 (TESTS_MEMORY,
+# OF_ADDON_MEMORY, MEMORY_LIMIT, TESTS_SIGNAL, OF_ADDON_SIGNAL, SIGNAL_NAMED). No other size moved. 39,407: main's 39,326
+# plus 81.
+lines = 39407

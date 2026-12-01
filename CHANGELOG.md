@@ -7,6 +7,30 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-12-01
+
+### check-says-what-ended-it-2026-12-01 (a deploy's check says what ended it, and starts on uv's own Python)
+
+- A deploy check the memory ceiling ended says so in place of "failed": "the fast tests ran out of memory" (or an
+  add-on's by its name) and "stopped at the memory ceiling, 4G", in the shape of a check past its time limit. The word
+  is systemd's own for the check's unit, never read from the check's output. A check a signal ended (a segfault in a
+  test) says "a signal ended the fast tests" and the signal by number and name, "signal 11, SIGSEGV". Both still ledger
+  "tests failed", so no reader of the deploys rows changes.
+- A failed check whose output holds no failing test's line gives the last line of its error output as the reason, each
+  path cut to its last name: a check that could not import says so where the card gave no reason.
+- A check's unit is no longer dropped by systemd the moment it ends (`--collect`): a check that ends 0 leaves nothing,
+  any other end has the unit's result read once and is then reset, and a check stopped by a fault or Ctrl-C is stopped
+  and reset, so no `yerk-deploy-check-*` unit stays loaded. A read or a reset that fails changes nothing else.
+- A check now starts from an environment on uv's own Python (what `uv sync` makes when uv picks its own interpreter):
+  the link uv keeps for each minor version (`cpython-3.13-<platform>`), which the venv's `python` goes through, is
+  brought back read-only by its own path, so the unit no longer answers 203 and the card no longer points at the
+  setting that takes the wall off. Only the links on the way to the interpreter come back, never one in or through a
+  `secrets/` folder. A 203 that still happens says the unit could not run its interpreter.
+- An environment whose packages are links out of its own folder (uv's symlink link mode) still cannot be read behind
+  the wall: the install's docs now say so beside `uv sync`.
+- **Upgrading:** budgets.toml's `[code] lines` rises by 81 to 39,407; an install that keeps its own budgets.toml raises
+  it.
+
 ## 2026-11-30
 
 ### summary-lines-on-filing-2026-11-30 (a filed fact comes back with the summary lines on the same thing)

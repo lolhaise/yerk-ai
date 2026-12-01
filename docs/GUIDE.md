@@ -32,6 +32,8 @@ uv run pytest
 uv run python tests/verify_daemon.py         # the real daemon, offline, driven from outside: one line a check (Checking a change, below)
 ```
 
+An environment whose packages are links out of its own folder (uv's symlink link mode, `UV_LINK_MODE=symlink`) cannot be read behind the wall a deploy's checks run behind, so a deploy's check fails there; what a plain `uv sync` makes is fine.
+
 - `--private DIR` or `YERK_PRIVATE` points at your private folder (default: the fake one in `examples/private/`).
 - `yerk map ROOM` reads Claude Code's parts at the session's first request (Claude Code writes one request shape a session) and says when: its date in the install's zone, the Claude Code version, the deploys proven since, and `stale` only when the transcript's newest row names another version. A session that has sent none yet is read at an earlier session of the same room; a room that never ran is read at its lines, a plug-in's only for a server its `mcp` table gives it. The recall pack is the one the daemon builds, and one line says the day the start text was built, which a resumed or copied session keeps. `--wire` names each part the session was given at another size than the map builds now. The morning diff reads the same way; on an uncapped install a room past its line is said on a plain line, never a finding.
 - `yerk map ROOM --wire` reads every later message by part, Yerk AI's (clock, metadata, place, rules, recall, taste, a compaction's recall pack) against their budgets.toml keys, which is where its OVER comes from, the reply header, attachment lines and the message's own text as reported and never cut, and Claude Code's own blocks by name, then lists the week's five largest by the part that made them large.

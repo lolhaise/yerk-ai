@@ -61,6 +61,8 @@ cp -r examples/private ~/yerk-private && chmod 700 ~/yerk-private && mkdir -m 70
 YERK_PRIVATE=~/yerk-private uv run yerkd  # once yerkd.toml (below) names the bot's token; one line says so until then
 ```
 
+An environment whose packages are links out of its own folder (uv's symlink link mode, `UV_LINK_MODE=symlink`) cannot be read behind the wall a deploy's checks run behind, so a deploy's check fails there; what a plain `uv sync` makes is fine.
+
 Between the last two, make the folder yours. The bot: make an application in Discord's Developer Portal, turn on its bot's Message Content intent (or it reads nothing) and copy its token; invite it to your server with the `bot` and `applications.commands` scopes and permissions `274878008384` (View Channels, Send Messages, Send Messages in Threads, Read Message History, Add Reactions, Attach Files); [docs/GUIDE.md](docs/GUIDE.md), The private folder, has the rest. The token goes in `~/yerk-private/secrets/discord.token`, 0600. An id comes from Discord's Developer Mode (User Settings, Advanced): right-click the channel and Copy Channel ID, your name and Copy User ID. A first room's `~/yerk-private/yerkd.toml` is only this:
 
 ```toml
