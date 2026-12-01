@@ -422,6 +422,25 @@ def test_an_old_session_resumed_is_given_its_kept_start_and_no_pack_on_any_messa
     room.rp.close()
 
 
+def test_a_mark_that_names_another_session_is_dropped_and_the_session_the_room_runs_gets_no_pack(y, tmp_path):
+    """A mark left for a session the room no longer runs is stale: the session its process runs, here one on an old start,
+    is written its message bare, and the mark goes. Honoured, it would hand an old session the pack a second time."""
+    room = y.add_room(ROOM, chan := Chan())
+    packed(room)
+    say(y, room, "1", "one")
+    wait_idle(room)
+    sid = bound(tmp_path)
+    room.reap_idle(force=True)
+    old_session(tmp_path, sid, OLD_JSONS[1])                                 # its kept start: one that holds the pack
+    (tmp_path / "rooms" / ROOM / "starts" / f"{sid}.pack").unlink()
+    owed = tmp_path / "rooms" / ROOM / "pack-owed"
+    owed.write_text(json.dumps({"session_id": "a-session-the-room-no-longer-runs"}))
+    say(y, room, "2", "two")
+    wait_idle(room)
+    assert echoed(chan, 1) == "two" and not owed.exists()
+    room.rp.close()
+
+
 # D5: the morning stamp and the start's size
 
 def test_the_morning_stamp_holds_the_pack_under_its_own_key_and_the_start_size_leaves_it_out(tmp_path):
@@ -432,6 +451,14 @@ def test_the_morning_stamp_holds_the_pack_under_its_own_key_and_the_start_size_l
     b = budgets()
     assert b["session_start"]["total"] == 134731 and context.PACK not in b["session_start"]["appended"]
     assert b[context.FIRST] == {context.PACK: 6000, "due": 2400} and b["per_message"]["cap"] == 6050
+
+
+def test_the_start_size_counts_every_part_of_a_start_and_leaves_out_the_first_messages_key_alone():
+    sizes = {"a_part_of_claude_codes": 3, "mechanics": 5, "persona": 7, "pinned_memory": 11, context.FIRST: 100}
+    assert context.start_size(sizes) == 3 + 5 + 7 + 11 + 2 * context.chars(context.SEP)    # three of Yerk AI's: two separators
+    for part in ("a_part_of_claude_codes", *context.APPENDED):               # each part counts, by its own name
+        assert context.start_size({**sizes, part: sizes.get(part, 0) + 1000}) >= context.start_size(sizes) + 1000, part
+    assert context.start_size({**sizes, context.FIRST: 5000}) == context.start_size(sizes)
 
 
 def test_the_map_has_a_table_of_its_own_for_the_first_messages_pack(tmp_path, capsys):
