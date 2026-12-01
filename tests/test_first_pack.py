@@ -226,6 +226,20 @@ def test_the_pack_is_built_at_the_write_and_owed_through_a_restart_before_the_fi
     room.rp.close()
 
 
+def test_a_line_filed_between_the_process_start_and_the_first_message_is_in_its_pack(y, tmp_path):
+    """The pack is built at the first message's write, never when the process starts and kept until then."""
+    room = y.add_room(ROOM, chan := Chan())
+    filed = ["- a line filed before the start"]
+    room.pack = lambda: "[recall pack] Filed items, newest first:\n" + "\n".join(reversed(filed))
+    room._start(room._account(""), fresh=True)
+    filed.append("- a line filed after the start")
+    say(y, room, "1", "hello")
+    wait_idle(room)
+    assert echoed(chan, 0) == ("[recall pack] Filed items, newest first:\n- a line filed after the start\n"
+                               "- a line filed before the start\n\nhello")
+    room.rp.close()
+
+
 def test_a_resumed_session_after_an_idle_close_gets_none(y, tmp_path):
     room = y.add_room(ROOM, chan := Chan())
     packed(room)
