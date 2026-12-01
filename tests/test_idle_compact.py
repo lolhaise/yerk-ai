@@ -722,6 +722,33 @@ def test_a_taken_copys_tail_waits_through_a_restart_and_rides_the_next_message_o
     room.rp.close()
 
 
+def test_a_taken_copys_first_message_carries_its_tail_then_the_recall_pack_then_its_text_and_the_next_none(y, tmp_path, gate):
+    """A copy of a session on a start without a pack, adopted: its first message is the tail, then the recall pack built at
+    its write, then the message's own text; the one after it carries neither."""
+    band(y)
+    room = y.add_room(ROOM, chan := Chan())
+    room.pack = lambda: "[recall pack] Filed items, newest first:\n- a line filed for the copy"
+    say(y, room, "1", "CONTEXT:195000 hello")
+    wait_idle(room)
+    copy = room.fork.session_id
+    say(y, room, "2", "CONTEXT:196000 SLOW still here")
+    until(lambda: room.reading)
+    gate.set()
+    until(lambda: room.ready is not None)
+    wait_idle(room)
+    assert room.rp.session_id == copy == bound(tmp_path)
+    say(y, room, "3", "CONTEXT:21000 after the copy")
+    wait_idle(room)
+    first = chan.replies[-1].removeprefix("echo: ")
+    pack = "\n\n[recall pack] Filed items, newest first:\n- a line filed for the copy\n\n"
+    assert first.startswith(TAIL_HEAD) and first.index("owner: CONTEXT:196000 SLOW still here") < first.index(pack)
+    assert first.endswith(pack + "CONTEXT:21000 after the copy") and first.count("[recall pack]") == 1
+    say(y, room, "4", "CONTEXT:22000 and once more")
+    wait_idle(room)
+    assert chan.replies[-1].removeprefix("echo: ") == "CONTEXT:22000 and once more"
+    room.rp.close()
+
+
 def test_a_turn_within_the_turn_end_line_still_compacts_the_live_session_and_a_band_of_0_never_copies(y, tmp_path):
     """Within idle_compact_within of the line nothing changes: the live session compacts at the turn's end, the room held (its
     own tests above). A band of 0, a room's own key, turns the copy off."""
