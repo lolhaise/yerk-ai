@@ -394,7 +394,7 @@ class Room:
     def _fork_off(self, why: str = "a turn ended", at: int | None = None) -> None:
         """Under the lock, a turn ended in the copy's band (_ended): the room's session copied (--fork-session) and compacted
         off to the side, on the live process's own spec and account, so the copy's requests read the prompt cache the live
-        session warmed and its one hook (SessionStart compact: the recall pack added again) answers as the room's. One copy
+        session warmed and its one hook (SessionStart compact: the recall pack again, on an old start) answers as the room's. One copy
         per growth: none while one compacts or waits to be taken; never without a live process to copy from. A quiet room's
         idle compaction comes here too (idle_compact), `why` saying so in the line, and a turn mid-turn (_midturn), `at`
         the size its call started at, for the line, which else gives the last turn's end."""
@@ -1049,7 +1049,11 @@ class Room:
         self.ran = spec
         rp = RoomProcess(spec, account, self.state, ledger=self.ledger, failures=self.failures, log=log_path,
                          meters=self.meters.seen if self.meters else None, evidence=self.evidence)
-        rp.start(fresh=fresh)
+        try:
+            rp.start(fresh=fresh)
+        finally:                                 # owed from the step that keeps the start: a start that fails after it (its
+            if rp.took_files:                    # session's lock still held, no process launched) must not lose the mark
+                self._owe_pack(rp.session_id)
         took = rp.took_files                     # a fresh session, or one whose kept start was gone: on today's start files
         if lost := rp.fast_lost:                 # its /fast on got no result: a late one would be read as the next line's reply,
             rp.close()                           # so the room runs on a process launched as on main, without fast mode

@@ -441,6 +441,54 @@ def test_a_mark_that_names_another_session_is_dropped_and_the_session_the_room_r
     room.rp.close()
 
 
+def test_a_start_that_fails_after_the_start_was_kept_leaves_the_session_owed(y, tmp_path, monkeypatch):
+    """A session whose kept text is gone takes the files of the day at its next process start. When that start then fails
+    (the session's lock still held by a closing process), the mark is written already: its next message carries the pack."""
+    from yerk_ai import engine
+    room = y.add_room(ROOM, chan := Chan())
+    room.pack = lambda: PACK
+    say(y, room, "1", "one")
+    wait_idle(room)
+    sid = bound(tmp_path)
+    room.reap_idle(force=True)
+    for f in (tmp_path / "rooms" / ROOM / "starts").glob(f"{sid}.*"):        # its kept text gone
+        f.unlink()
+    real, calls = engine.SessionLock.acquire, []
+
+    def acquire(lock):                                                       # the start fails once, after the start was kept
+        calls.append(1)
+        if len(calls) == 1:
+            raise engine.SessionBusy(lock.path.stem)
+        return real(lock)
+    monkeypatch.setattr(engine.SessionLock, "acquire", acquire)
+    say(y, room, "2", "two")
+    wait_idle(room)
+    owed = tmp_path / "rooms" / ROOM / "pack-owed"
+    assert len(calls) == 1 and json.loads(owed.read_text())["session_id"] == sid == bound(tmp_path)
+    say(y, room, "3", "three")
+    wait_idle(room)
+    assert chan.replies[-1] == f"echo: {PACK}\n\nthree" and not owed.exists()
+    room.rp.close()
+
+
+def test_the_start_a_copy_is_made_from_is_never_pruned_and_one_no_copy_names_is(tmp_path):
+    """More copies of a live session than starts are kept: its own start, its .json and its .pack stay, so it is never
+    given the files of the day, and a pack, a second time. A start nothing is copied from goes as before."""
+    from yerk_ai.engine import KEEP_STARTS, kept_start
+    built = tmp_path / "context.md"
+    built.write_text("a start\n")
+    kept_start(tmp_path, built, "an-old-one")
+    os.utime(tmp_path / "starts" / "an-old-one.md", (1000, 1000))
+    kept_start(tmp_path, built, "live", sizes={"persona": 8})
+    (tmp_path / "starts" / "live.pack").write_text("a pack")
+    os.utime(tmp_path / "starts" / "live.md", (2000, 2000))
+    for i in range(KEEP_STARTS + 1):
+        kept_start(tmp_path, built, f"copy{i:02d}", "live")
+    left = {p.name for p in (tmp_path / "starts").iterdir()}
+    assert {"live.md", "live.json", "live.pack"} <= left and "an-old-one.md" not in left
+    assert not kept_start(tmp_path, built, "live", "live")                   # resumed on its own kept text: nothing owed again
+
+
 # D5: the morning stamp and the start's size
 
 def test_the_morning_stamp_holds_the_pack_under_its_own_key_and_the_start_size_leaves_it_out(tmp_path):
@@ -459,6 +507,13 @@ def test_the_start_size_counts_every_part_of_a_start_and_leaves_out_the_first_me
     for part in ("a_part_of_claude_codes", *context.APPENDED):               # each part counts, by its own name
         assert context.start_size({**sizes, part: sizes.get(part, 0) + 1000}) >= context.start_size(sizes) + 1000, part
     assert context.start_size({**sizes, context.FIRST: 5000}) == context.start_size(sizes)
+
+
+def test_the_maps_line_on_a_start_says_one_without_a_pack_holds_none_and_an_old_one_as_before():
+    k = {"built": 1764000000.0, "upto": None, "packless": True}
+    new, old = context.built_line(k, None), context.built_line({**k, "packless": False}, None)
+    assert new.endswith("keeps that text. It holds no recall pack: the session's first message carried it.")
+    assert old.endswith("keeps that text, so its recall pack holds nothing filed since.") and new.split(";")[0] == old.split(";")[0]
 
 
 def test_the_map_has_a_table_of_its_own_for_the_first_messages_pack(tmp_path, capsys):

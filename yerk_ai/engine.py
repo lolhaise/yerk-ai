@@ -332,8 +332,8 @@ def kept_start(room_dir: Path, built: Path, sid: str, began: str = "", sizes: di
     (context.news, from <id>.json, the texts it tells the start was built from). A fresh session, or one begun before its start
     was kept, takes the current files and keeps them under its id, its .json with BUILT (now) and SIZES (`sizes`, each appended
     part's characters in that text); a resumed or a copied one carries its .json over whole, so both stay those of the text it
-    is given. The oldest past KEEP_STARTS are removed, each with its .json and the pack its first message carried (.pack,
-    Room). True when the session took the current files (fresh, or its kept text gone), so its first message may owe a pack."""
+    is given. The oldest past KEEP_STARTS are removed, each with its .json and its .pack (Room), never the one a copy is being
+    made from. True when the session took the current files (fresh, or its kept text gone), so its first message may owe a pack."""
     folder, mine = room_dir / STARTS, room_dir / STARTS / f"{sid}.md"
     src = folder / f"{began}.md" if began else None
     if not (took := src is None or not src.is_file()):
@@ -355,7 +355,7 @@ def kept_start(room_dir: Path, built: Path, sid: str, began: str = "", sizes: di
         write_private(mine.with_suffix(".json"), texts)
     with contextlib.suppress(OSError):                  # a file another start of the room removed meanwhile: the next start prunes
         for old in sorted(folder.glob("*.md"), key=lambda p: p.stat().st_mtime, reverse=True)[KEEP_STARTS:]:
-            for gone in (old, old.with_suffix(".json"), old.with_suffix(".pack")):
+            for gone in (old, old.with_suffix(".json"), old.with_suffix(".pack")) if old.stem != began else ():
                 gone.unlink(missing_ok=True)
     return took
 

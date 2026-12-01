@@ -30,4 +30,4 @@ Timeout 10 s. It writes the tamper row (who, what, when, the hashes before and a
 
 ## SessionStart
 
-Timeout 15 s, on startup, clear, compact. It re-adds the recall pack after a `compact` and lets the topic rules ride again (uncapped: the pack whole and the topic rules the session start did not carry, each told once); after a `startup` or `clear` that replaced a session which had answered something, it posts the reset line.
+Timeout 15 s, on startup, clear, compact. It re-adds the recall pack after a `compact` (not to a copy of a session whose first message carried it) and lets the topic rules ride again (uncapped: the pack whole and the topic rules the session start did not carry, each told once); after a `startup` or `clear` that replaced a session which had answered something, it posts the reset line.

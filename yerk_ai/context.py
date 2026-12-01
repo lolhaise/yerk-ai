@@ -138,7 +138,7 @@ def packs(private: Path, state: Path, room: str, *, conf: dict[str, Any] | None 
           scoped: memory.Settings | None = None, owed: Callable[[], list[dict[str, str]]] | None = None,
           retired: tuple[str, ...] | None = None, budgets: dict[str, Any] | None = None,
           exclude: Callable[[], set[str]] | None = None, known: bool = False) -> tuple[Pack, Due]:
-    """The recall pack's two parts for `room` as the daemon builds them (session_start's `pack` and `due`): its filed items
+    """The recall pack's two parts for `room` as the daemon builds them (first_pack's `pack` and `due`): its filed items
     (memory.room_pack, as its own id and class: a sealed or a person's room's holds no line of another room's) and what is due
     (due.part, as its reader in its scope, its `also`). Each input the daemon's own when given (`known`: all of them), else read
     from the private and state folders as the daemon reads them at its start, so `yerk map` and the morning diff build what a
@@ -260,10 +260,10 @@ def kept_pack(state: Path, room: str, sid: str) -> str:
 
 def unpacked(prompt: str, pack: str) -> str:
     """`prompt` with the first-message pack `pack` taken off, exactly or not at all: the pack whole, then SEP, at the prompt's
-    start or after a tail or recap and SEP (Room's order: tail, recap, pack, the message's own text). A pack with nothing
-    after it (a first message whose own text is empty, its trailing blank lines dropped on the way to the hook) goes too when
-    it is the whole prompt or all that follows a tail or recap and SEP, matched up to that trailing whitespace alone. A recap
-    and a tail stay; a prompt that only resembles it is returned whole."""
+    start or after SEP (Room's order: tail, recap, pack, the message's own text). A pack with nothing after it (a first message
+    whose own text is empty, its trailing blank lines dropped on the way to the hook) goes too when it is the whole prompt or
+    its end after SEP. By the text alone: a later message of the session that quotes the pack whole between blank lines, or
+    ends with it, loses that quote too. A recap and a tail stay; a prompt that only resembles the pack is returned whole."""
     if not pack:
         return prompt
     if prompt.startswith(pack + SEP):
@@ -814,11 +814,11 @@ def kept(state: Path, room: str) -> dict[str, Any]:
 
 def built_line(k: dict[str, Any], tz: Any) -> str:
     """`yerk map`'s one line on the room's start text (`kept`): the day it was built in the install's zone, and that a resumed
-    or copied session keeps it, so its recall pack holds nothing filed since; "" with no kept start."""
+    or copied session keeps it, so its recall pack holds nothing filed since (a start without one: none in it); "" with no kept start."""
     if not k or (t := k["built"] if k["built"] is not None else k["upto"]) is None:
         return ""
     when = ("" if k["built"] is not None else "on or before ") + datetime.fromtimestamp(t, tz).strftime("%a %Y-%m-%d")
-    return f"Start text built {when}; a resumed or copied session keeps that text, so its recall pack holds nothing filed since."
+    return f"Start text built {when}; a resumed or copied session keeps that text" + (". It holds no recall pack: the session's first message carried it." if k.get("packless") else ", so its recall pack holds nothing filed since.")
 
 
 PACK_OPENS = ("[due]", "[recall pack]")       # how a recall pack's own blocks open (due.HEAD and FAR; memory.room_pack's head), whatever it holds now
