@@ -583,8 +583,8 @@ def step(tree: Path, private: Path, state: Path, conf: dict[str, Any], go: Check
     would hide (workers.unseen) never starts: outcome "path hidden", the card naming its kind and the path's last part at
     most; one systemd ended at its time limit (workers.Ran's limit) is said so with the limit in place of "failed", one the
     memory ceiling ended (its word, oom-kill) with the ceiling, one a signal ended (its code, 128 plus the signal's number:
-    signalled) with the signal's number and name, each still the outcome "tests failed". A failure's reason is its first
-    FAILED line, else its stderr's last line (a check that could not import says so), paths cut to their last names. Returns
+    signalled) with the signal's number and name, each still the outcome "tests failed". A failure's reason is its first FAILED
+    line; a plain failure with none gives its stderr's last line (it could not import), paths cut to their last names. Returns
     the outcome a failure ledgers ("" when all held) and the card's lines; no wall to run behind runs nothing more."""
     W, walled = words, conf.get("wall", True) is not False
     behind = walled and go is None          # the wall itself, not a stand-in: a path it would hide is refused before a check starts
@@ -599,15 +599,15 @@ def step(tree: Path, private: Path, state: Path, conf: dict[str, Any], go: Check
                     return "path hidden", [what, W.line(f"{W.PLAIN} {W.HIDDEN}")]
                 if (t := go([sys.executable, "-m", "pytest", "-q", "-x", "--tb=line", *paths], cwd=cwd, tree=tree,
                             private=private, state=state, reads=reads)).returncode:
-                    why = [W.line(f"{W.PLAIN} {W.no_paths(x)}") for x in FAILED.findall(t.stdout)[:1]   # the first failure, in its
-                           or (t.stderr or "").strip().splitlines()[-1:]]       # words; else its stderr's last line (an import failed)
+                    why = [W.line(f"{W.PLAIN} {W.no_paths(x)}") for x in FAILED.findall(t.stdout)[:1]]   # the first failure, in its words
                     if n := getattr(t, "limit", 0):                 # systemd ended it at its time limit (workers.Ran): said so
                         said = W.OF_ADDON_STOPPED, W.TESTS_STOPPED, W.TIME_LIMIT.format(n=n)
                     elif getattr(t, "word", "") == "oom-kill":       # the memory ceiling (workers.Ran's word, systemd's own)
                         said = W.OF_ADDON_MEMORY, W.TESTS_MEMORY, W.MEMORY_LIMIT.format(size=workers.MEMORY_MAX)
                     elif sig := signalled(t.returncode):            # the init's 128 plus the number of the signal that ended it
                         said = W.OF_ADDON_SIGNAL, W.TESTS_SIGNAL, W.SIGNAL_NAMED.format(n=int(sig), name=sig.name)
-                    else:
+                    else:               # a plain failure with no failing test's line: its stderr's last line is the reason (an import failed)
+                        why = why or [W.line(f"{W.PLAIN} {W.no_paths(x)}") for x in (t.stderr or "").strip().splitlines()[-1:]]
                         return "tests failed", [W.line(f"{W.PLAIN} {W.OF_ADDON.format(name=name) if name else W.TESTS_FAILED}"), *why, *off]
                     stop = W.named(f"{W.PLAIN} {said[0]}", name) if name else W.line(f"{W.PLAIN} {said[1]}")
                     return "tests failed", [stop, W.line(f"{W.PLAIN} {said[2]}"), *why, *off]

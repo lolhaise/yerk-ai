@@ -44,6 +44,7 @@ def binds(props):
 
 def test_a_deploy_check_s_unit_hides_the_home_and_binds_back_read_only_what_the_check_reads(tmp_path, monkeypatch):
     home, tree, private, state = made_up(tmp_path, monkeypatch)
+    monkeypatch.setattr(workers, "links", lambda p: ([], []))          # the runner's own interpreter is not this test's: test_check_ends
     props = workers.check_props(tree, private, state, tree)
     assert props[:2] == ["PrivateUsers=yes", f"TemporaryFileSystem={home}:ro"]
     assert binds(props) == [str(tree), sys.prefix, sys.base_prefix, str(private), str(state)]     # each once, read-only

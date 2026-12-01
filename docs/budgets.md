@@ -989,9 +989,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-11-30: summary-lines-on-filing-2026-11-30 raised it by 85, a filed fact coming back with the summary lines on file on the same thing and a second call of the same turn being the same filing, not folded to fit: memory.py 77 (OLDER_SHARE, OLDER_FLOOR, OLDER_WORDS, OLDER_MOST, TAIL, line_words and older; remember's same-turn match in a card, its day-log key without the supersedes clause, a superseded.tsv row written once, the replaced lines' words, the search after the filing and its two keys; the docstrings), daemon.py 4 (the tally and its two log lines), mcp_server.py 2 (remember's sentence on `older`), words.py 2 (FILED_OLDER). No other size moved. 39,326: main's 39,241 plus 85.
 
-2026-12-01: check-says-what-ended-it-2026-12-01 raised it by 81, a deploy check's unit read for what ended it and reset (no --collect), the card saying the memory ceiling and a signal, and a check starting on an interpreter its environment reaches through a link the unit hides (uv's own python), not folded to fit: workers.py 58 (NO_EXEC; Ran.word; links; check_props' links on the interpreter's way; checked's read, reset and 203 words; ended; the docstrings), deploy.py 19 (step's memory and signal lines and its stderr reason; signalled; the docstring), words.py 4 (TESTS_MEMORY, OF_ADDON_MEMORY, MEMORY_LIMIT, TESTS_SIGNAL, OF_ADDON_SIGNAL, SIGNAL_NAMED). No other size moved. 39,407: main's 39,326 plus 81.
+2026-12-01: check-says-what-ended-it-2026-12-01 raised it by 84, a deploy check's unit read for what ended it and reset (no --collect), the card saying the memory ceiling and a signal, and a check starting on an interpreter its environment reaches through a link the unit hides (uv's own python), not folded to fit: workers.py 61 (NO_EXEC; Ran.word; links; check_props' links on the interpreter's way, each only when the unit reads its target already; checked's read, reset and 203 words; ended; the docstrings), deploy.py 19 (step's memory and signal lines and its stderr reason; signalled; the docstring), words.py 4 (TESTS_MEMORY, OF_ADDON_MEMORY, MEMORY_LIMIT, TESTS_SIGNAL, OF_ADDON_SIGNAL, SIGNAL_NAMED). No other size moved. 39,410: main's 39,326 plus 84.
 
-- `lines = 39407`
+- `lines = 39410`
 
 ## Uncapped
 

@@ -655,7 +655,8 @@ def check_props(tree: Path, private: Path, state: Path, cwd: Path, denylist: str
     read-only, each once (not inside another) when it is there and the unit hides it (a root, its own /tmp, a door), the tree, the
     interpreter (sys.prefix and sys.base_prefix, what it needs, found by running it), the private layer, the state
     folder and the folder the command runs in; then each link on the way from sys.executable to the file it ends at (links)
-    that the unit hides and none of those holds, by the link's own path, so its target is there under the name the link
+    that the unit hides, that none of those holds and whose target the unit reads already (it lies in one of those, or under
+    nothing the unit hides: a link above the tree would bring the tree's siblings in), by the link's own path, so its target is there under the name the link
     gives (uv's own python: a venv's bin/python goes through uv's cpython-3.13-<platform>, a link to the folder sys.base_prefix
     names, and without it the unit cannot run its interpreter: 203), none when that way is in or passes through a secrets/
     the unit keeps out; the private layer's secrets/ not there, or an empty read-only filesystem with one
@@ -671,9 +672,11 @@ def check_props(tree: Path, private: Path, state: Path, cwd: Path, denylist: str
             back.append(p)
     found, way = links(sys.executable)
     kept = {s for d in (priv, Path(os.path.abspath(state))) for s in (d / "secrets", Path(os.path.realpath(d / "secrets")))}
+    seen = [Path(os.path.realpath(q)) for q in back]                 # what the unit reads already, by where it really is
     if not any(w.is_relative_to(s) for w in way for s in kept):      # an interpreter reached through a secrets/ stays out
-        for p in found:
-            if not any(p.is_relative_to(q) for q in back) and p.exists() and any(p.is_relative_to(r) for r in hidden):
+        for p, to in ((p, Path(os.path.realpath(p))) for p in found):   # a link is a second name for its target, never a way in
+            if (not any(p.is_relative_to(q) for q in back) and p.exists() and any(p.is_relative_to(r) for r in hidden)
+                    and (any(to.is_relative_to(q) for q in seen) or not any(to.is_relative_to(os.path.realpath(r)) for r in hidden))):
                 back.append(p)
     deny = Path(os.path.abspath(denylist)) if denylist else None
     mine = bool(deny and deny.is_relative_to(priv / "secrets") and deny.is_file() and deny.resolve().is_relative_to(priv.resolve()))

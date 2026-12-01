@@ -184,7 +184,9 @@ def test_a_failure_with_no_failed_line_gives_its_stderr_s_last_line_with_no_path
     assert card(tmp_path / "b", monkeypatch, ran(1, "exit-code", WHY, err))[1] == [
         f"{words.PLAIN} the fast tests failed", f"{words.PLAIN} one is broken"]          # a FAILED line: main's card
     assert card(tmp_path / "c", monkeypatch, ran(1, "exit-code", "", ""))[1] == [f"{words.PLAIN} the fast tests failed"]
-    assert card(tmp_path / "d", monkeypatch, ran(1, "oom-kill", "", "first\nlast\n"))[1][2] == f"{words.PLAIN} last"
+    dump = "Fatal Python error: Segmentation fault\n\n<truncated rest of calls>\n"      # a fault's dump is no reason: what ended it is said
+    for n, end in enumerate((ran(1, "oom-kill", "", "first\nlast\n"), ran(139, "exit-code", "", dump), ran(143, "timeout", "", "late\n", limit=900))):
+        assert len(card(tmp_path / f"d{n}", monkeypatch, end)[1]) == 2 and card(tmp_path / f"e{n}", monkeypatch, end)[1][1] != f"{words.PLAIN} last"
 
 
 def test_each_new_line_fits_a_card_line_and_a_long_add_on_name_is_cut_never_the_fact():
@@ -266,6 +268,27 @@ def test_a_link_outside_every_hidden_root_in_or_through_a_secrets_folder_or_alre
     got = workers.check_props(tree, private, state, tree)
     monkeypatch.setattr(workers, "links", lambda p: ([], []))
     assert got == workers.check_props(tree, private, state, tree) and not [x for x in got if x == f"BindReadOnlyPaths={alias}"]
+
+
+def test_a_link_comes_back_only_when_the_unit_reads_its_target_already_never_as_a_way_in(tmp_path, monkeypatch):
+    """A folder link above the tree whose target the unit hides, held by nothing brought back, is not bound: its own path
+    would bring every sibling of the tree in under the link's name. A link to a place the unit never hid is: a second name."""
+    home, tree, private, state = made_up(tmp_path, monkeypatch)
+    disk = home / "disk" / "projects"                                 # hidden with the home; only its `yerk` comes back
+    (disk / "yerk" / "venv" / "bin").mkdir(parents=True)
+    (disk / "other").mkdir()
+    (disk / "yerk" / "venv" / "bin" / "python").write_text("")
+    (home / "projects").symlink_to(disk, target_is_directory=True)
+    named = home / "projects" / "yerk"                                # the install as its owner names it: through the link
+    monkeypatch.setattr(sys, "executable", str(named / "venv" / "bin" / "python"))
+    monkeypatch.setattr(sys, "prefix", str(named / "venv"))
+    props = workers.check_props(named, private, state, named)
+    assert workers.links(sys.executable)[0] == [home / "projects"]
+    assert f"BindReadOnlyPaths={named}" in props and not [x for x in props if x.split("=", 1)[-1] in (str(home / "projects"), str(disk))]
+    (out := home / "shells").symlink_to("/bin", target_is_directory=True)   # a link the unit hides, to a place it does not
+    monkeypatch.setattr(sys, "executable", str(out / "sh"))
+    more = workers.check_props(named, private, state, named)
+    assert [x for x in more if x not in props] == [f"BindReadOnlyPaths={out}"]
 
 
 def test_a_way_that_loops_or_cannot_be_read_has_no_links(tmp_path):
