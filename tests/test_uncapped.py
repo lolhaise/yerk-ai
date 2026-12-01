@@ -131,7 +131,8 @@ def test_uncapped_session_start_sends_every_part_whole_and_the_rooms_topic_rules
     start, row = got["start"], got["rows"][0]
     assert "[...trimmed" not in start and "persona line 23.11" in start and row["parts"]["persona"] > 11800
     assert TOPICS[2] in start and TOPICS[3] in start and TOPICS[4] not in start       # every room's two; another room's, never
-    assert start.index("- job 19:") < start.index(context.TOPICAL) < start.index(TOPICS[2]) < start.index("[from TMP/private/memory/open-loops.md]")
+    assert start.index("- job 19:") < start.index(context.TOPICAL) < start.index(TOPICS[2])
+    assert "[from TMP/private/memory/open-loops.md]" not in start                    # the pack rides the first message, never the start
     assert got["logs"] == []                                                         # nothing cut, nothing said
 
 
