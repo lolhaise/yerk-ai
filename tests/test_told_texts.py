@@ -3,7 +3,9 @@ has, what a vendor charges, what is not built yet) can flip after the text is wr
 text is used, never in the sentence. A test cannot know the world, since it runs on any machine, but it can know the shape of a
 sentence: this one reads every text a room is told and fails on six shapes of a state said as a word.
 
-The texts: the docstring of every tool of `yerk_ai/mcp_server.py`, read off its syntax tree; every `description:` of the web plug-in's
+The texts: every tool's text in `yerk_ai/mcp_server.py`, read off its syntax tree (the module constant its `description=` names,
+an f-string's `{...}` one placeholder word, else the docstring of its function, under the tool decorator or handed to it by a
+call); every `description:` of the web plug-in's
 tools and their parameters, read off `plugins/web/lib/tools.mjs`, where a template's `${...}` and any other joined operand is one
 placeholder word (a value the code reads is no word of the sentence); `yerk_ai/mechanics.md` whole; and the `what`, `how`, `needs`,
 `free_path` and `why_not` of every entry of `abilities.toml`.
@@ -11,7 +13,7 @@ placeholder word (a value the code reads is no word of the sentence); `yerk_ai/m
 A sentence that fires a shape has three ways out. Move the state into a value the code reads when the text is used. Give the
 sentence its day, an ISO day in the same sentence (visibility, now-words, coming and only-one only): a dated fact tells its reader how
 old it is. Or, when the sentence describes what the code does and states nothing about the world, excuse it on the line directly
-above the text (a server tool's: above its decorator) with `# flips-ok(<shape>): <reason>`, `// flips-ok(<shape>): <reason>` in the
+above the text (a server tool's: above its decorator, its call or its constant) with `# flips-ok(<shape>): <reason>`, `// flips-ok(<shape>): <reason>` in the
 plug-in, the reason five words or more; an excuse whose shape does not fire under it fails, and `mechanics.md` takes none. An amount
 passes only when AMOUNTS below ties it to the constant the code charges by and that constant still says it in those words."""
 import ast
@@ -24,7 +26,7 @@ from typing import NamedTuple
 
 import pytest
 
-from yerk_ai import transcribe
+from yerk_ai import mcp_server, transcribe
 
 REPO = Path(__file__).resolve().parent.parent
 SERVER = REPO / "yerk_ai" / "mcp_server.py"
@@ -39,7 +41,7 @@ class Told(NamedTuple):
     source: str  # server, web, mechanics or abilities
     key: str  # the tool's name, tool.parameter, the file's name, or ability.field
     text: str
-    where: tuple[Path, int]  # the file and the line the text starts on (a server tool's: its decorator's); its excuse is the line above
+    where: tuple[Path, int]  # the file and the line the text starts on (a server tool's: its decorator's, call's or constant's); its excuse is the line above
 
 
 # ---- the collector -------------------------------------------------------------------------------------------------------------------
@@ -49,14 +51,40 @@ def _is_tool(d: ast.expr) -> bool:
     return isinstance(f, ast.Attribute) and f.attr == "tool" and isinstance(f.value, ast.Name) and f.value.id == "mcp"
 
 
+def _said(node: ast.expr) -> str:
+    """A module constant's text: its strings, an f-string's `{...}` and any other operand it joins one placeholder word (VALUE)."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.JoinedStr):
+        return "".join(_said(v) if isinstance(v, ast.Constant) else VALUE for v in node.values)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _said(node.left) + _said(node.right)
+    return VALUE
+
+
 def server_texts(path: Path = SERVER) -> list[Told]:
-    out = []
-    for node in ast.walk(ast.parse(path.read_text())):
+    """Each tool's text, once: a `description=` naming a module constant, the constant's text at its first line; else the docstring
+    of a function under the tool decorator (at its decorator's line) or handed to it by a call, `mcp.tool(...)(fn)` (at the call's)."""
+    tree, out, said = ast.parse(path.read_text()), list[Told](), set[str]()
+    consts = {t.id: n for n in tree.body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)}
+    defs = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+
+    def add(calls: list[ast.Call], fn: ast.FunctionDef | ast.AsyncFunctionDef, line: int) -> None:
+        named = [str(k.value.value) for c in calls for k in c.keywords if k.arg == "name" and isinstance(k.value, ast.Constant)]
+        const = [k.value.id for c in calls for k in c.keywords if k.arg == "description" and isinstance(k.value, ast.Name) and k.value.id in consts]
+        if const and const[0] not in said:          # one text a tool, however many times its constant is registered
+            said.add(const[0])
+            out.append(Told("server", named[0] if named else fn.name, _said(consts[const[0]].value), (path, consts[const[0]].lineno)))
+        elif not const and (doc := ast.get_docstring(fn)) is not None:
+            out.append(Told("server", named[0] if named else fn.name, doc, (path, line)))
+    for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(map(_is_tool, node.decorator_list)):
-            if (doc := ast.get_docstring(node)) is not None:
-                calls = [d for d in node.decorator_list if _is_tool(d) and isinstance(d, ast.Call)]
-                named = [str(k.value.value) for c in calls for k in c.keywords if k.arg == "name" and isinstance(k.value, ast.Constant)]
-                out.append(Told("server", named[0] if named else node.name, doc, (path, min(d.lineno for d in node.decorator_list))))
+            add([d for d in node.decorator_list if _is_tool(d) and isinstance(d, ast.Call)], node, min(d.lineno for d in node.decorator_list))
+        elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Call) and _is_tool(node.func) and len(node.args) == 1
+              and isinstance(node.args[0], ast.Name)):            # mcp.tool(...)(fn): fn the nearest def of that name above the call
+            fns = [d for d in defs if d.name == node.args[0].id and d.lineno < node.lineno]
+            if fns:
+                add([node.func], max(fns, key=lambda d: d.lineno), node.lineno)
     return sorted(out, key=lambda t: t.where[1])
 
 
@@ -265,7 +293,7 @@ EXCUSE = re.compile(r"^\s*(?:#|//)\s*flips-ok\(([^)]*)\)\s*:\s*(.*?)\s*$")
 ADVICE = ("A text a room is told says what a thing does; a state of the world that can flip is no word of it. For each line above: "
           "move the state into a value the code reads when the text is used; or give the sentence its day, an ISO day (YYYY-MM-DD) in "
           "the same sentence (visibility, now-words, coming and only-one only); or, when the sentence describes what the code does and "
-          "states nothing about the world, excuse it on the line directly above the text (a server tool's: above its decorator) with "
+          "states nothing about the world, excuse it on the line directly above the text (a server tool's: above its decorator, its call or its constant) with "
           "`# flips-ok(<shape>): <reason>`, `// flips-ok(<shape>): <reason>` in the plug-in, the reason five words or more. For an "
           "amount: read it from the constant or table the code charges by, and name the constant in this test's AMOUNTS.")
 
@@ -356,7 +384,7 @@ def test_every_amount_in_amounts_is_its_constant_in_words():
 def test_the_collector_reads_every_text_a_room_is_told():
     texts = told()
     by = Counter(t.source for t in texts)
-    assert by["server"] >= 21 and by["web"] >= 21 and by["mechanics"] == 1, by
+    assert by["server"] >= 25 and by["web"] >= 21 and by["mechanics"] == 1, by
     whats = [a for a, e in tomllib.loads(ABILITIES.read_text())["abilities"].items() if "what" in e]
     assert whats and sorted(t.key for t in texts if t.key.endswith(".what")) == sorted(f"{a}.what" for a in whats)
     keys = {t.key for t in texts}
@@ -448,6 +476,73 @@ def test_a_comment_that_says_description_is_no_text(tmp_path):
                    '  description: "Reads a page.",\n'
                    '}];\n')
     assert web_texts(web) == [Told("web", "demo", "Reads a page.", (web, 4))]
+
+
+def test_the_collector_reads_the_tools_registered_by_a_call_and_by_a_constant():
+    """`remember` and `seen` are handed to the decorator by a call; `recall` and `read_memory` take a module constant, each
+    registered twice (a room's server and a worker's): four texts, each once, at the call's line or the constant's."""
+    lines, by = SERVER.read_text().splitlines(), {}
+    for t in server_texts():
+        by.setdefault(t.key, []).append(t)
+    assert all(len(by[k]) == 1 for k in ("remember", "seen", "recall", "read_memory")), by.keys()
+    assert lines[by["remember"][0].where[1] - 1].startswith("    mcp.tool(description=inspect.cleandoc(remember.__doc__")
+    assert lines[by["seen"][0].where[1] - 1].startswith("    mcp.tool(description=inspect.cleandoc(seen.__doc__")
+    assert by["remember"][0].text.startswith("File in memory now, before you write the answer") and "`older`" in by["remember"][0].text
+    assert lines[by["recall"][0].where[1] - 1].startswith("RECALL = (") and lines[by["read_memory"][0].where[1] - 1].startswith("READ_MEMORY = (")
+    assert by["recall"][0].text == mcp_server.RECALL
+    assert by["read_memory"][0].text.startswith(f"Exact lines of a memory file, `lines` of them (default {VALUE}; ask more")
+
+
+def test_a_tool_handed_to_the_decorator_by_a_call_is_read_at_the_calls_line(tmp_path):
+    server = tmp_path / "mcp_server.py"
+    server.write_text('BOARD = ("Reads the board, "\n'
+                      '         f"{MOST} pins at most.")\n'
+                      'def build(mcp):\n'
+                      '    async def pins() -> str:\n'
+                      '        """Says what the pins hold."""\n'
+                      '    mcp.tool(description=inspect.cleandoc(pins.__doc__ or ""))(pins)\n'
+                      '\n'
+                      '    @mcp.tool(description=BOARD)\n'
+                      '    async def board() -> str:\n'
+                      '        """Not what the room is told: the description is."""\n'
+                      '\n'
+                      'def worker(mcp):\n'
+                      '    async def board() -> str:\n'
+                      '        return ""\n'
+                      '    mcp.tool(description=BOARD)(board)\n'
+                      '    helper(pins)\n')
+    assert server_texts(server) == [Told("server", "board", f"Reads the board, {VALUE} pins at most.", (server, 1)),
+                                    Told("server", "pins", "Says what the pins hold.", (server, 6))]
+
+
+def test_an_excuse_above_a_calls_line_or_a_constants_passes_a_text_that_fires(tmp_path):
+    server = tmp_path / "mcp_server.py"
+    told = ('def build(mcp):\n'
+            '    async def pins() -> str:\n'
+            '        """It is currently off."""\n'
+            '{excuse}'
+            '    mcp.tool(description=inspect.cleandoc(pins.__doc__ or ""))(pins)\n')
+    server.write_text(told.format(excuse=""))
+    assert [f.split(" ", 1)[1] for f in findings(server_texts(server))] == ['pins: now-words "currently"']
+    server.write_text(told.format(excuse="    # flips-ok(now-words): the line says what the code does there\n"))
+    assert findings(server_texts(server)) == []
+    server.write_text('# flips-ok(coming): the sentence says what the code does\n'
+                      'BOARD = "It will be read."\n'
+                      'def build(mcp):\n'
+                      '    async def board() -> str:\n'
+                      '        return ""\n'
+                      '    mcp.tool(description=BOARD)(board)\n')
+    assert findings(server_texts(server)) == []
+    server.write_text(server.read_text().split("\n", 1)[1])
+    assert [f.split(" ", 1)[1] for f in findings(server_texts(server))] == ['board: coming "will be"']
+
+
+def test_a_flip_planted_in_remembers_docstring_is_found(tmp_path):
+    copy = tmp_path / "mcp_server.py"
+    src = SERVER.read_text()
+    assert src.count("`replaces`: for a correction") == 1 and not findings(server_texts(SERVER))
+    copy.write_text(src.replace("`replaces`: for a correction", "The repository is private. `replaces`: for a correction"))
+    assert [f.split(" ", 1)[1] for f in findings(server_texts(copy))] == ['remember: visibility "is private"']
 
 
 # ---- D2: the shapes, from sentences written out by hand -------------------------------------------------------------------------------

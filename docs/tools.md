@@ -67,7 +67,9 @@ File in memory now, before you write the answer, what you were just told: a new 
 or a thing on a day still to come (`due`), one line in plain words. `about`: for a fact, the person, place or thing it is about,
 by the name the owner uses (it names the fact file). `replaces`: for a correction, each old line as
 `cite | its words` (a hit's cite, then the old line's words); the one line from that cite through the
-next 12 holding those words is marked superseded. Returns the new line's cite. `job`: when the owner
+next 12 holding those words is marked superseded. A filed fact comes back with `older` when summary lines
+on file speak of the same thing: if your fact ends what one says, call again with the same text and
+`replaces` naming it; one that still holds needs nothing. Returns the new line's cite. `job`: when the owner
 says how a job is done from now on, or corrects how it was done, the job's short name ("open web pages",
 the rules' own name if it has one): `text` becomes its one rule in every room, the older one marked
 replaced. A rule is one lesson in the Claude docs' shape, Store one lesson per file with a one-line summary at the top. Record corrections and confirmed approaches alike, including why they mattered. Don't save what the repo or chat history already records; update an existing note rather than creating a duplicate; delete notes that turn out to be wrong. So a rule opens with a one-line summary, gives its reason, keeps its body brief and cites an example by its day-log line (<example>Landed, daily/YYYY-MM-DD.md:N</example>) in place of pasting it. Use plain words, and write in clear, understandable full sentences.; one that is not comes back with each

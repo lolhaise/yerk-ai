@@ -826,7 +826,8 @@ def until_mark(until: str, text: str, today: date, said: bool = False) -> tuple[
 
 def remember(s: Settings, log: DailyLog, room: str, mid: str, text: str, about: str = "",
              old: tuple[str, ...] = (), reader: Reader | None = None, who: str = "", source: str = "",
-             due: str = "", owes: str = "", until: str = "", now: datetime | None = None) -> dict[str, Any]:
+             due: str = "", owes: str = "", until: str = "", now: datetime | None = None,
+             tally: dict[str, int] | None = None) -> dict[str, Any]:
     """A fact, decision or correction into the install's own tree, with its room, message and time. An owner
     room's fact goes to facts/<about>.md, named by a key mention recall keys (private); anything else, or a fact
     with no such key or no folder inside the tree, to the room's day log as a `note` line of its class. Each line in
@@ -839,7 +840,10 @@ def remember(s: Settings, log: DailyLog, room: str, mid: str, text: str, about: 
     With `until`, the last day it holds, its words end with UNTIL's mark (until_mark), before any supersedes clause and due mark:
     from the day after, the readers of a line per message leave it out (ended), and the sweep blanks a card's. With neither, words
     that name a day still to come (days_named, today in the install's zone, or `now`'s day) gain `day` in the answer, after `cite`
-    (words.DAY_NAMED): the room is told, the line is filed as it would be without it, and nothing is dated but by the room."""
+    (words.DAY_NAMED): the room is told, the line is filed as it would be without it, and nothing is dated but by the room.
+    A call of the same turn (`mid`) with the same words, until, due mark, `about`, `who` and `source` as a line it filed is that
+    filing again, whatever `old` names: nothing new is written, its cite is the first's and `old` is marked by it (`tally` gains
+    `again`, the lines this call marked). After the filing, the summary lines on the same thing (older) come back as `older`."""
     body, about, who, source = one_line(text), about.strip(), one_line(who), one_line(source)
     if not body:
         return {"ok": False, "error": "nothing to remember: give the fact, decision or correction as text"}
@@ -857,7 +861,7 @@ def remember(s: Settings, log: DailyLog, room: str, mid: str, text: str, about: 
     if why:
         return {"ok": False, "error": why}
     rid, cls = log.rooms.get(room, (room, "private"))
-    owner, refused, olds = reader is None or reader.owner and not reader.sealed, [], {b: list[tuple[Path, int]]() for b in (True, False)}
+    owner, refused, olds, was = reader is None or reader.owner and not reader.sealed, [], {b: list[tuple[Path, int]]() for b in (True, False)}, []
     for c in old:
         c, _, said = (x.strip() for x in c.partition("|"))
         r, want = read(s, c, lines=READ_LINES + 1 if said else 1), set(memindex.WORD.findall(memindex.norm(said)))
@@ -873,6 +877,7 @@ def remember(s: Settings, log: DailyLog, room: str, mid: str, text: str, about: 
             refused.append(f"{c}: a lesson; file its job again with `job` to replace it, or `retire` it")
             continue
         olds[p.is_relative_to(s.root) and (owner or (ln is not None and (ln.cls, ln.rid) == (cls, rid)))].append((p, k))
+        was.append(line_words(line))                        # its words: what `older` finds the copies of a corrected line by
     edit, named = ([f"{cite(s, p)}:{k}" for p, k in olds[b]] for b in (True, False))
     note = body + end + (f" (supersedes {', '.join(edit + named)})" if edit or named else "")
     at = datetime.now(timezone.utc).astimezone(s.tz)
@@ -898,21 +903,27 @@ def remember(s: Settings, log: DailyLog, room: str, mid: str, text: str, about: 
     if card(path):
         with daily_lock(s.daily):                  # the one writers' lock, a fact file's too
             have = path.read_text().splitlines() if path.is_file() else [f"# {about}", ""]
-            n = next((i + 1 for i, x in enumerate(have) if x.startswith(f"- {note} (") and (m[1] if (m := TAGGED.search(GONE.sub("", x))) else "") == tag
-                      and not (tag and mentions.OLD in x)), 0)     # a retried call: its date too, and a dated line closed since is none
-            if not n:
+            again = re.compile(re.escape(f"- {body}{end}") + r"(?: \(supersedes [^()]*\))? \([\w.-]+(?:#\S+)?, \d{4}-\d\d-\d\d \d\d:\d\d:"
+                               r"\d\d[+-]\d\d:\d\d\)" + re.escape(f"{tag} [m:{mid}]"))    # this turn's filing, whatever it superseded
+            n = next((i + 1 for i, x in enumerate(have) if again.fullmatch(GONE.sub("", x)) and not (tag and mentions.OLD in x)), 0) or next((
+                i + 1 for i, x in enumerate(have) if x.startswith(f"- {note} (") and (m[1] if (m := TAGGED.search(GONE.sub("", x))) else "") == tag
+                and not (tag and mentions.OLD in x)), 0)     # a retried call: its date too, and a dated line closed since is none
+            if not (made := bool(n)):
                 src = f"{room if rid in ('', room) else f'{room}#{rid}'}, {at:%Y-%m-%d %H:%M:%S%:z}"
                 path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
                 write_private(path, "\n".join(have := have + [f"- {note} ({src}){tag} [m:{mid}]"]) + "\n")
                 n = len(have)
     else:
         line = f'{who}: "{body}" (from {source}){note[len(body):]}' if who else f"{about}: {note}" if about and not note.lower().startswith(about.lower()) else note
-        key = f"{mid}.{'d' if tag else 'n'}{hashlib.sha1(((line if who else note) + tag).encode()).hexdigest()[:8]}"     # one line per note, a retry once
-        log.capture(room, key, SAID if who else NOTE, line + tag, when=at)
+        same = (f"{about}\n" if about else "") + line[:len(line) - len(note) + len(body + end)] + tag    # never its supersedes clause
+        key = f"{mid}.{'d' if tag else 'n'}{hashlib.sha1(same.encode()).hexdigest()[:8]}"     # one line per filing of a turn, a retry once
+        made = not log.capture(room, key, SAID if who else NOTE, line + tag, when=at)
         path = s.daily / f"{at:%Y-%m-%d}.md"
         n = next((i + 1 for i, x in enumerate(path.read_text().splitlines()) if x.endswith(f"[m:{key}]")), 0)
     new, nc = f"{cite(s, path)}:{n}", (cls, rid) if path.parent == s.daily else ("private", "")    # the new line's class
-    taken, pairs = dict[str, str](), [(c if p.is_relative_to(s.root) else f"{p}:{k}", new) for (p, k), c in zip(olds[False], named)]
+    taken, pairs, known = dict[str, str](), [(c if p.is_relative_to(s.root) else f"{p}:{k}", new) for (p, k), c in zip(olds[False], named)], later(s)
+    pairs = [x for x in pairs if known.get(x[0]) != x[1]]            # a row already there (a filing made again) is not written twice
+    marked = len(pairs)
     for (p, k), c in zip(olds[True], edit):
         with daily_lock(s.daily):
             rows = p.read_text().splitlines(keepends=True)               # numbered as read() counts, each line's own end kept
@@ -921,7 +932,7 @@ def remember(s: Settings, log: DailyLog, room: str, mid: str, text: str, about: 
             if by and by[0] != new:         # another correction marked it first (F6)
                 taken[c] = f"{c}: already superseded" + (f" by {by[0]}" if BY.search(lines[k - 1]) else "")
             elif not by:                    # the mark goes before a day-log line's class and id
-                ln = parse_line(lines[k - 1])
+                ln, marked = parse_line(lines[k - 1]), marked + 1
                 oc, orid = (ln.cls, ln.rid) if ln and p.parent == s.daily.resolve() else file_class(p)
                 shown = oc not in ("room", "shared") or nc[0] == "shared" or nc == (oc, orid)    # no private cite on it (F1)
                 lines[k - 1] = mark(lines[k - 1], new if shown else "")
@@ -930,12 +941,19 @@ def remember(s: Settings, log: DailyLog, room: str, mid: str, text: str, about: 
     if pairs:
         with daily_lock(s.daily), os.fdopen(os.open(s.root / LATER, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a") as f:
             f.write("".join(f"{a}\t{b}\n" for a, b in pairs))
+    if made and tally is not None:
+        tally["again"] = marked
+    try:                     # the summary lines on the same thing, once the line is filed: a search that fails turns nothing back
+        found = older(s, reader, about, [body, *was], {new, *edit, *named, *(c.partition("|")[0].strip() for c in old)}, now)
+    except Exception as e:
+        logging.getLogger("yerk.memory").warning("remember: the search for older lines in %s failed: %s", room, type(e).__name__)
+        found = []
     coming = [] if tag or end else days_named(body, today)        # a coming day the words name, no date given: the room is told
     return {"ok": True, "cite": new, **({"day": words.DAY_NAMED.format(days=", ".join(coming))} if coming else {}),
             **({"due": due} if tag else {}), **({"owes": owes.strip()} if tag and owes.strip() else {}), **({"until": until} if end else {}),
             "superseded": [c for c in edit if c not in taken], "refused": refused, "not_edited":
             [*taken.values(), *(f"{c}: a read-only root or not this room's own line; the new line names it" for c in named)],
-            **({"near": near, "near_next": words.FILED_NEAR} if near else {})}
+            **({"near": near, "near_next": words.FILED_NEAR} if near else {}), **({"older": found, "older_next": words.FILED_OLDER} if found else {})}
 
 
 def retire(s: Settings, log: DailyLog, room: str, mid: str, at: str, why: str) -> dict[str, Any]:
@@ -1532,6 +1550,65 @@ def lines_on(s: Settings, what: str, reader: Reader | None = None, k: int = 8, e
                         "text": text if len(text) <= ITEM_CHARS else _cut(text, {_root(t): 1.0 for t in want}, ITEM_CHARS - 2)})
     out = [x for n, x in enumerate(out) if x["text"] not in {y["text"] for y in out[:n]}][:best]     # a snapshot's copy of a line: once
     return [x for x in out if not x["day"]] + sorted((x for x in out if x["day"]), key=lambda x: (x["day"], x["n"]), reverse=True)
+
+
+# the summary lines a filing is handed back (older): a fact file's bullets no room filed, which say how things are with no day of
+# their own and so go stale unseen. The code finds them; only the room retires one, with `replaces`
+OLDER_SHARE = 0.01     # a word more of the live bullets say than this share is no rarer word: a word most lines say names no one thing
+OLDER_FLOOR = 5        # and the cut is never under this many lines, so in a small tree a word a few lines say still names one thing
+OLDER_WORDS = 2        # the rarer words a line shares with a filing, the subject's own not counted: one shared word is chance
+OLDER_MOST = 5         # the lines handed back at most, the best first: a room asked to rule on many at every filing stops filing
+TAIL = re.compile(r"(?: \[(?:m|c):[^\]\s]+\]| \[(?:superseded|until |due )[^\]]*\]| \((?:src:|supersedes) [^()]*\)"
+                  r"| \([\w.-]+(?:#\S+)?, \d{4}-\d\d-\d\d \d\d:\d\d:\d\d[+-]\d\d:\d\d\))+\s*$")    # marks, stamps and cite lists at a line's end
+
+
+def line_words(raw: str) -> str:
+    """A line's words as `older` reads them: a day log's line its body, any other line its text less the leading dash, then less
+    what ends it that is no word of it (TAIL): an id, a class, a superseded, until or due mark, a filing's (room, time), a
+    supersedes clause and a card line's (src: ...), each a stamp or a cite list; a said line's (from ...) too."""
+    ln = parse_line(raw)
+    x = TAIL.sub("", ln.body if ln else raw.strip().removeprefix("- "))
+    return re.sub(r" \(from [^()]*\)$", "", x) if ln and ln.role == SAID else x
+
+
+def older(s: Settings, reader: Reader | None, about: str, texts: list[str], skip: set[str] | frozenset[str] = frozenset(),
+          now: datetime | None = None) -> list[dict[str, str]]:
+    """The summary lines on the same thing as a filing, the best first, each {cite, text}, the text cut as lines_on cuts one. It reads
+    and never writes. A summary line: a bullet of a file directly under the tree's facts/ that no room filed (FILED), live (no
+    superseded mark, not past its until, no cite LATER names), in a file the room ranks (recalled); a moved card's pointer is a
+    heading, no bullet. It is on the same thing when its words (line_words) hold every word of the subject, `about`'s folded words
+    less STOP (none: nothing is searched), and share OLDER_WORDS rarer words with one of `texts` (the new line's words, then each
+    replaced line's), the subject's own not counted: a word over two characters, not STOP nor all digits, that at most
+    max(OLDER_FLOOR, OLDER_SHARE of them) of the live bullets of those files say, filed ones too. Ranked by the shared words'
+    rarity, a line two texts find at its better, a tie by cite (its file, then its line); OLDER_MOST at most; no cite in `skip`."""
+    subject, folder = {t for t in mentions.tokens(about, True) if t not in memindex.STOP}, s.root.resolve() / "facts"
+    if not subject or not folder.is_dir() or folder.resolve() != folder:
+        return []
+    today, gone, lines = local_day(s, now), later(s), list[tuple[str, int, str, bool, set[str]]]()
+    for f in sorted(folder.glob("*.md")):
+        if f.is_symlink() or not f.is_file() or not recalled(s, reader, f, text := f.read_text(errors="replace")):
+            continue
+        name = cite(s, f)
+        lines += [(name, n, x, not FILED.match(x), set(mentions.tokens(line_words(x), True))) for n, x in enumerate(body_of(text), 1)
+                  if x.startswith("- ") and mentions.OLD not in x and not ended(x, today) and f"{name}:{n}" not in gone]
+    said: dict[str, int] = {}
+    for *_, ws in lines:                                 # once a line: how many of the live bullets say each word
+        for w in ws:
+            said[w] = said.get(w, 0) + 1
+    cut, best = max(OLDER_FLOOR, OLDER_SHARE * len(lines)), dict[tuple[str, int], tuple[float, set[str]]]()
+    for t in texts:
+        rare = {w for w in mentions.tokens(t, True) if len(w) > 2 and w not in memindex.STOP and not w.isdigit() and said.get(w, 0) <= cut}
+        for name, n, _, summary, ws in lines:
+            if summary and subject <= ws and len(shared := (rare - subject) & ws) >= OLDER_WORDS and f"{name}:{n}" not in skip:
+                weight = sum(memindex.rarity(len(lines), said[w]) for w in shared)
+                best[(name, n)] = max(best.get((name, n), (0.0, set())), (weight, shared), key=lambda x: x[0])
+    rows = {(name, n): x for name, n, x, *_ in lines}
+    out = []
+    for (name, n), (_, shared) in sorted(best.items(), key=lambda kv: (-kv[1][0], kv[0]))[:OLDER_MOST]:
+        text = rows[(name, n)].strip().removeprefix("- ")
+        out.append({"cite": f"{name}:{n}", "text": text if len(text) <= ITEM_CHARS else _cut(
+            text, {_root(w): 1.0 for w in subject | shared}, ITEM_CHARS - 2)})
+    return out
 
 
 def snippets(hits: list[dict[str, Any]], weights: dict[str, float], budget: int) -> list[dict[str, Any]]:

@@ -93,7 +93,7 @@ def test_a_correction_marks_every_old_line_in_yerks_tree_and_names_a_read_only_o
     assert not y.recall_for("example-room", "how often do we water the example plant?")[1]
     entries = [e["text"] for e in names(y).match("the example plant")]
     assert entries and all("every 5 days." not in t.split("(supersedes")[0] for t in entries)
-    again = remember(y, "example-room", "Example plant: water every 3 days.", "example plant", (old,))
+    again = remember(y, "example-room", "Example plant: water every 4 days.", "example plant", (old,))     # another correction
     assert again["superseded"] == [] and again["not_edited"] == [f"{old}: already superseded by {r['cite']}"]   # F6
     assert (y.memory.root / "facts" / "example-plant.md").read_text().count("[superseded by") == 1   # marked once
 
