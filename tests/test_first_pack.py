@@ -240,6 +240,21 @@ def test_a_line_filed_between_the_process_start_and_the_first_message_is_in_its_
     room.rp.close()
 
 
+def test_the_turn_in_flights_own_line_is_left_out_of_the_pack_its_first_message_carries(y, tmp_path):
+    """The daemon's pack (first_pack), built at the write less the ids of the turn in flight: the message's own line, filed as
+    it came in, is not in the pack it rides with; a line filed before it is."""
+    room = y.add_room(ROOM, Chan())
+    y.memory.daily.mkdir(parents=True, exist_ok=True)
+    for d in {time.strftime("%Y-%m-%d"), time.strftime("%Y-%m-%d", time.gmtime())}:
+        (y.memory.daily / f"{d}.md").write_text(f"# {d}\n\n- 00:00:01 {ROOM} owner: an example line filed before [m:e1]\n"
+                                                 f"- 00:00:02 {ROOM} owner: the example message in flight [m:t7]\n")
+    say(y, room, "t7", "the example message in flight")
+    wait_idle(room)
+    kept = context.kept_pack(tmp_path, ROOM, bound(tmp_path))
+    assert "an example line filed before" in kept and "the example message in flight" not in kept
+    room.rp.close()
+
+
 def test_a_resumed_session_after_an_idle_close_gets_none(y, tmp_path):
     room = y.add_room(ROOM, chan := Chan())
     packed(room)
