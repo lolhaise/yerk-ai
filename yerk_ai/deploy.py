@@ -600,7 +600,7 @@ def step(tree: Path, private: Path, state: Path, conf: dict[str, Any], go: Check
                 if (t := go([sys.executable, "-m", "pytest", "-q", "-x", "--tb=line", *paths], cwd=cwd, tree=tree,
                             private=private, state=state, reads=reads)).returncode:
                     why = [W.line(f"{W.PLAIN} {W.no_paths(x)}") for x in FAILED.findall(t.stdout)[:1]   # the first failure, in its
-                           or (t.stderr or "").strip().splitlines()[-1:]]       # words; else its stderr's last line (no import)
+                           or (t.stderr or "").strip().splitlines()[-1:]]       # words; else its stderr's last line (an import failed)
                     if n := getattr(t, "limit", 0):                 # systemd ended it at its time limit (workers.Ran): said so
                         said = W.OF_ADDON_STOPPED, W.TESTS_STOPPED, W.TIME_LIMIT.format(n=n)
                     elif getattr(t, "word", "") == "oom-kill":       # the memory ceiling (workers.Ran's word, systemd's own)
