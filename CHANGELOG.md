@@ -9,6 +9,19 @@ files into pieces changes.
 
 ## 2026-11-30
 
+### need-2026-11-30-144 (the browser plug-in gains a sixth tool: the session start's budget)
+
+- The plug-in that drives the browser, kept outside this repository, gains a sixth tool, `applied` (its branch of the same
+  name): a room's shell reads the box's workspace and writes only its own work folder, so a file the box keeps there was
+  out of a room's reach to add to, and the plug-in's own process, outside the room's sandbox, now runs that file's own
+  tool. No code in this repository changes.
+- **Upgrading:** budgets.toml's `mcp__hands__` line rises by 1,102 to 13,741 and the session start's total to 140,515,
+  the new entry as a room sends it; an install that keeps its own budgets.toml raises both. A room calls a plug-in's
+  tool only once its allow names it, since a room's headless process refuses any other: an install whose plug-in
+  carries the tool adds `mcp__hands__applied` to `[defaults] allow` in its rooms.toml beside the other `mcp__hands__`
+  names, and to `worker_addons` too where a worker should call it, then restarts yerkd, which reads rooms.toml only at
+  its start.
+
 ### told-texts-no-flips-2026-11-30 (a test fails when a text a room is told states a fact that can flip)
 
 - Nothing changes for a person running Yerk AI unless they write the words a room is told: a tool's docstring in

@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 139413`
+- `total = 140515`
 
 ## [session_start.claude_code]
 
@@ -166,11 +166,13 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-11-29, need-2026-11-29-141: the mechanics line rose by the 100 for Yerk's own docs in `docs/yerk/` (its line below); no part could pay, so the total rose by the 100 (to 139,413 on main's 139,313).
 
+2026-11-30, need-2026-11-30-144 (a room's shell could not add to a file the box keeps in its workspace, which a room's sandbox reads only): the hands plug-in gains a sixth tool, `applied` (that file's own tool, run by the plug-in outside the room's sandbox): its name, description and input schema. The entry as a room sends it is 1,102, so the line 12,639 to 13,741 (the plug-in's own count of its entries rose by 1,130, 12,506 to 13,636 bytes, which also counts the entry's annotations, never sent, and carries no space after a comma or a colon). Measured the hands-line way: each entry built from the plug-in's own list as a room's JSON holds it, plus Claude Code's own key (31 an entry), gives the five at main exactly as they stand (12,639) and 1,102 for applied at the plug-in's need-2026-11-30-144. No part could pay, the total rose by the 1,102 (to 140,515 on main's 139,413).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
 - `yerk_tools = 32083`
 - `deferred_tool_names = 4380`
-- `mcp__hands__ = 12639`
+- `mcp__hands__ = 13741`
 - `mcp__web-ladder__web_image = 913`
 - `skills = 0`
 
