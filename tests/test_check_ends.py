@@ -119,6 +119,8 @@ def test_the_word_is_never_read_from_the_check_s_output(tmp_path, monkeypatch):
     assert r.word == "exit-code"
     outcome, lines = deploy.step(tree, private, state, {"tests": ["tests/test_x.py"]}, go=lambda argv, **_k: r, check=held)
     assert (outcome, lines[0]) == ("tests failed", f"{words.PLAIN} the fast tests failed") and "memory" not in " ".join(lines)
+    ctl(monkeypatch, show=("", 1))                                  # the unit says nothing: the output's own words are still no word
+    assert check(tree, private, state, 1, "oom-kill\n", "Result=oom-kill\noom-kill\n")[0].word == ""
 
 
 def ran(code, word="", out="", err="", limit=0):
@@ -161,7 +163,8 @@ def test_a_signal_s_end_is_said_with_its_number_and_name(tmp_path, monkeypatch, 
 
 
 @pytest.mark.parametrize("end", [ran(128, "exit-code"), ran(128 + 65, "exit-code"), ran(127, "exit-code"), ran(9, "exit-code"),
-                                 ran(1, "exit-code", WHY), ran(1, "", WHY), subprocess.CompletedProcess(["p"], 1, WHY, "")])
+                                 ran(1, "exit-code", WHY), ran(1, "", WHY), subprocess.CompletedProcess(["p"], 1, WHY, ""),
+                                 ran(1, "timeout", WHY), ran(1, "signal")])   # a word that is not the ceiling's, with no limit by the clock
 def test_a_code_that_is_no_signal_s_and_a_plain_failure_read_as_on_main(tmp_path, monkeypatch, end):
     why = [f"{words.PLAIN} one is broken"] if end.stdout else []
     assert card(tmp_path, monkeypatch, end) == ("tests failed", [f"{words.PLAIN} the fast tests failed", *why])
@@ -289,6 +292,11 @@ def test_a_link_comes_back_only_when_the_unit_reads_its_target_already_never_as_
     monkeypatch.setattr(sys, "executable", str(out / "sh"))
     more = workers.check_props(named, private, state, named)
     assert [x for x in more if x not in props] == [f"BindReadOnlyPaths={out}"]
+    (home / "tools").mkdir()
+    for name in ("python", "beside"):                                 # two links to the same place: one is the interpreter
+        (home / "tools" / name).symlink_to("/bin/sh")
+    monkeypatch.setattr(sys, "executable", str(home / "tools" / "python"))
+    assert [x for x in workers.check_props(named, private, state, named) if x not in props] == [f"BindReadOnlyPaths={home / 'tools' / 'python'}"]
 
 
 def test_a_way_that_loops_or_cannot_be_read_has_no_links(tmp_path):
