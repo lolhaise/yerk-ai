@@ -295,3 +295,49 @@ def test_one_filings_search_over_five_thousand_bullets_takes_under_two_seconds(t
     took = time.perf_counter() - t
     print(f"older over 5,000 bullets in 250 files: {took:.3f} s")
     assert len(found) == memory.OLDER_MOST and took < 2.0
+
+
+# ---- the judging's own cases: each a thing the code does that no case above held it to ----------------------------------------------
+
+def test_a_dated_filing_a_longer_word_and_a_file_linked_into_the_folder_are_none_of_them_a_summary_line_on_the_subject(tmp_path):
+    y = daemon(tmp_path)
+    dated = ("- Example lodge: the boiler and the chimney are swept on the 9th "
+             "(example-room#discord:CHANNEL_ID, 2026-01-05 10:00:00-05:00) [due 2099-01-09] [m:m-0]")
+    card(y, "example-lodge", dated,                                          # a room filed it, with a day to come: its stamp says when
+         "- Example lodge: boiler and chimney work")                         # the one summary line
+    card(y, "example-lodgers", "- Example lodgers: boiler and chimney talk")       # a longer word that only holds the subject's
+    outside = tmp_path / "outside.md"
+    outside.write_text("# outside\n\n- Example lodge: boiler and chimney notes\n")
+    (y.memory.root / "facts" / "linked.md").symlink_to(outside)              # a file linked into the folder is not the tree's
+    r = remember(y, "Example lodge: the boiler and the chimney were cleaned.", "example lodge")
+    assert [x["cite"] for x in r["older"]] == ["tree/facts/example-lodge.md:4"]
+
+
+def test_a_stop_word_in_the_about_is_no_word_of_the_subject(tmp_path):
+    y = daemon(tmp_path)
+    card(y, "example-grounds", "- Example lodge: boiler and chimney work")   # a line that never says "the"
+    r = remember(y, "The example lodge: the boiler and the chimney were cleaned.", "the example lodge")
+    assert [x["cite"] for x in r["older"]] == ["tree/facts/example-grounds.md:3"]
+
+
+def test_a_two_letter_word_and_a_number_are_no_rarer_words(tmp_path):
+    y = daemon(tmp_path)
+    card(y, "example-lodge", "- Example lodge: boiler 1947 ok",              # one rarer word, then a number and a two-letter word
+         "- Example lodge: boiler and chimney work")
+    r = remember(y, "Example lodge: boiler 1947 and chimney ok, with a leak.", "example lodge")
+    assert [x["cite"] for x in r["older"]] == ["tree/facts/example-lodge.md:4"]
+
+
+def test_another_until_and_another_about_in_the_same_turn_are_each_another_filing(tmp_path):
+    y = daemon(tmp_path, ROOM, FAMILY)
+    text = "Example boiler: the stove room is shut."
+    first = asyncio.run(y.tool_remember(ROOM, text, "example boiler", [], "", "", "", "", "2099-12-10"))
+    other = asyncio.run(y.tool_remember(ROOM, text, "example boiler", [], "", "", "", "", "2099-12-20"))
+    assert first["ok"] and other["ok"] and first["cite"] != other["cite"]    # the same words until another day: another line
+    lines = (y.memory.root / "facts" / "example-boiler.md").read_text().splitlines()
+    assert sum("[until 2099-12-10]" in x for x in lines) == 1 and sum("[until 2099-12-20]" in x for x in lines) == 1
+    one = remember(y, text, "example boiler", room=FAMILY)                   # a day-log filing whose words open with its about
+    two = remember(y, text, "example", room=FAMILY)                          # and with this shorter about too: another filing
+    assert one["cite"].startswith("tree/daily/") and two["cite"].startswith("tree/daily/") and one["cite"] != two["cite"]
+    assert remember(y, text, "example boiler", room=FAMILY)["cite"] == one["cite"]      # each made again is itself
+    assert remember(y, text, "example", room=FAMILY)["cite"] == two["cite"]
