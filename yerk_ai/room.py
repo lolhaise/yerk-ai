@@ -1194,14 +1194,13 @@ class Room:
         ctx = self.state / "rooms" / self.name / "context.md"
         if ctx.is_file():
             self.evidence.give(ctx.read_text(errors="replace"))     # the session-start file was read too
-        bound = self.rp.session_id if self.rp else str((SessionTable(self.state / "sessions.json").get(self.name) or {}).get("session_id") or "")
-        self.evidence.give(kept_pack(self.state, self.name, bound))  # and the pack its first message carried (none: an old session)
         self._new_card(words.AFTER_FAILED if any(m.after for m in batch) else "", early)
         self.out_of, model = "", str(override(self.state, self.name).get("model") or self.conf.get("model") or "")   # the pinned model
         on, account = self._fall_back(model, a := self._account(model)) or (model, a)   # `on`: the model the turn runs on
         recap = self._take_fresh()                              # a refusal fallback last turn, or /new
         fresh, retried, emptied, compacted, reruns, hops, hop = bool(recap), False, False, False, 0, 0, None
         recap_sid = None                       # the session that already got the recap
+        kept_sid = None                        # the session whose kept pack the evidence was given
         resend = batch
         while True:
             if self.closing:                      # the daemon is stopping: no next run, no row, no notice (Room.shutdown)
@@ -1220,6 +1219,9 @@ class Room:
                 fresh = False
                 model = on = self.rp.spec.model if self.rp and not self.out_of else model   # the process's model is the truth: an override off the list was ignored
             assert self.rp
+            if self.rp.session_id != kept_sid:    # the pack the first message of the session this process runs carried
+                kept_sid = self.rp.session_id     # (none: an old session), never a session this turn replaced (a fresh start)
+                self.evidence.give(kept_pack(self.state, self.name, kept_sid))
             note = recap if self.rp.session_id != recap_sid else None   # a recap rides until a session has it
             tail = self._tail_for(self.rp.session_id)   # a taken copy's first message: what the live session said meanwhile
             pack = self._pack_due()                     # and the recall pack, while its session is owed one, built now

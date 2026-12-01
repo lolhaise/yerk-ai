@@ -322,6 +322,24 @@ def test_a_later_turn_is_given_the_kept_pack_and_an_old_session_nothing_more(y, 
     room.rp.close()
 
 
+def test_a_turn_that_starts_fresh_gives_the_evidence_the_new_sessions_pack_not_the_replaced_ones(y, tmp_path):
+    room = y.add_room(ROOM, Chan())
+    built = packed(room)
+    say(y, room, "1", "one")
+    wait_idle(room)
+    old, first = bound(tmp_path), f"{PACK} {built[0]}"
+    assert context.kept_pack(tmp_path, ROOM, old) == first
+    room.renew()                                                             # /new: the next turn starts a fresh session
+    say(y, room, "2", "two")
+    wait_idle(room)
+    assert bound(tmp_path) != old and context.kept_pack(tmp_path, ROOM, bound(tmp_path)) == f"{PACK} {built[0]}"
+    assert [g for g in room.evidence.given if g.startswith(PACK)] == [f"{PACK} {built[0]}"]
+    say(y, room, "3", "three")                                               # its next turn: its own kept pack, once
+    wait_idle(room)
+    assert [g for g in room.evidence.given if g.startswith(PACK)] == [f"{PACK} {built[0]}"]
+    room.rp.close()
+
+
 def test_a_kept_pack_goes_with_its_pruned_start(tmp_path):
     from yerk_ai.engine import KEEP_STARTS, kept_start
     built = tmp_path / "context.md"
