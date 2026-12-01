@@ -673,6 +673,35 @@ def test_the_wire_names_each_part_the_session_was_given_at_another_size_and_the_
     assert "Start text built" not in mapped(private, state)             # no bound session: no kept start to read
 
 
+def test_the_wire_shows_a_new_starts_kept_pack_beside_the_pack_built_now_and_reads_an_old_start_as_before(tmp_path, monkeypatch):
+    """A session on a start without a pack (its .json's sizes without the pack's key): `--wire` has a row of its own for the
+    pack its first message carried, its kept size beside the pack `yerk map` builds now, and the start's parts hold no pack.
+    An old start (sizes with the pack's key) has no such row: its pack is read in the start as before (sent_parts)."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    private, state, t = session(tmp_path, ONE_SESSION)
+    bind(state, "example-room", t)
+    b, conf = budgets(), rooms(private)["example-room"]
+    pack, due = context.packs(private, state, "example-room")
+    start = context.session_start(private, conf, b, memory.settings(private, state).root / memory.RULES, "example-room")
+    first = context.first_pack(private, conf, b, pack, due)
+    now = {p.name: p.size for p in start}
+    (starts := state / "rooms" / "example-room" / "starts").mkdir(parents=True)
+    (starts / "s1.md").write_text(context.appended_file(start))
+    (starts / "s1.json").write_text(json.dumps({"rules": "", "built": AT, "sizes": now}))
+    (starts / "s1.pack").write_text(kept := "[recall pack] Filed items, newest first:\n- the line its first message carried")
+    out = mapped(private, state, "--wire")
+    rows = [x for x in out.splitlines() if "first message's recall pack" in x]
+    name = "first message's recall pack"
+    assert rows == [f"  {name:<34}{context.chars(kept):>9,}{b[context.FIRST][context.PACK]:>9,}  `yerk map` builds {first.size:,} now"]
+    assert not [x for x in out.splitlines() if x.startswith("    ") and "`yerk map` builds" in x]   # its six parts as built
+    (starts / "s1.md").write_text(context.appended_file([*start, first]))     # an old start: the six parts and the pack
+    (starts / "s1.json").write_text(json.dumps({"rules": "", "built": AT, "sizes": {**now, "recall_pack": first.size + 500}}))
+    out = mapped(private, state, "--wire")
+    assert not [x for x in out.splitlines() if "first message's recall pack" in x]
+    named = [x for x in out.splitlines() if x.startswith("    ") and "`yerk map` builds" in x]
+    assert named == [f"    {'recall_pack':<32}{first.size + 500:>9,}{'':>9}  `yerk map` builds {first.size:,} now"]
+
+
 def filed(name, body):
     """A file's part as a start holds it: its text under the path it came from (context.cited)."""
     return context.cited(Path(f"/layer/{name}"), body)
