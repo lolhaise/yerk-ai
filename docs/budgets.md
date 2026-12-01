@@ -993,7 +993,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-01: pack-rides-the-first-message-2026-12-01 raised it by 177, the recall pack moved from the session start to a session's first message, not folded to fit: context.py (first_pack, packless, kept_pack, unpacked, pack_table, first_pack_text, room_budgets, render_pack, the wire's pack row, rode's count, the docstrings), room.py (the owed mark, the write, the receipt, the kept pack and the evidence), daemon.py (first_pack, compact_pack's copy, `yerk room new`'s control), engine.py (kept_start's answer and its .pack pruned), cli.py, morning.py, hooks.py. 39,587: main's 39,410 plus 177.
 
-- `lines = 39587`
+2026-12-01: the same build raised it by 12 more, three faults closed, not folded to fit: unpacked takes off a pack with nothing after it and kept_pack reads the bytes as written (context.py), and the evidence is given the kept pack of the session the turn's process runs (room.py). 39,599: 39,587 plus 12.
+
+- `lines = 39599`
 
 ## Uncapped
 
