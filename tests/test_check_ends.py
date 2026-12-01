@@ -4,7 +4,6 @@ failure's stderr), and the interpreter a check starts on when its environment re
 (workers.check_props, workers.links: uv's own python). Every path is made up under tmp_path; no test but the two marked
 starts a unit, and those skip where no user bus answers and inside a Yerk worker's unit."""
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
