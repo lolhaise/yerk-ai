@@ -44,6 +44,7 @@ def binds(props):
 
 def test_a_deploy_check_s_unit_hides_the_home_and_binds_back_read_only_what_the_check_reads(tmp_path, monkeypatch):
     home, tree, private, state = made_up(tmp_path, monkeypatch)
+    monkeypatch.setattr(workers, "links", lambda p: ([], []))          # the runner's own interpreter is not this test's: test_check_ends
     props = workers.check_props(tree, private, state, tree)
     assert props[:2] == ["PrivateUsers=yes", f"TemporaryFileSystem={home}:ro"]
     assert binds(props) == [str(tree), sys.prefix, sys.base_prefix, str(private), str(state)]     # each once, read-only
@@ -141,6 +142,7 @@ def test_a_recall_behind_the_wall_takes_the_deploy_s_word_for_the_index_s_pid_an
 def test_checked_runs_one_command_in_a_unit_of_its_own_and_returns_what_subprocess_run_does(tmp_path, monkeypatch):
     _, tree, private, state = made_up(tmp_path, monkeypatch)
     ran = []
+    monkeypatch.setattr(workers, "systemctl", lambda *a, **k: subprocess.CompletedProcess(a, 0, "exit-code\n", ""))
 
     def run(cmd, **k):
         ran.append((cmd, k))
@@ -149,8 +151,9 @@ def test_checked_runs_one_command_in_a_unit_of_its_own_and_returns_what_subproce
     r = workers.checked(argv, cwd=tree, tree=tree, private=private, state=state, timeout=120, run=run)
     assert (r.args, r.returncode, r.stdout, r.stderr) == ([*argv[:3], *workers.PYTEST_WALLED, *argv[3:]], 1, "1 failed\n", "a warning\n")
     cmd, k = ran[0]
-    assert cmd[:6] == ["systemd-run", "--user", "--wait", "--pipe", "--collect", "--quiet"] and k["stdin"] == subprocess.DEVNULL
-    unit = cmd[6].removeprefix("--unit=")
+    assert cmd[:6] == ["systemd-run", "--user", "--wait", "--pipe", "--quiet", cmd[5]] and k["stdin"] == subprocess.DEVNULL
+    assert "--collect" not in cmd[:cmd.index("--")]                     # the unit is kept until checked has read it (ended)
+    unit = cmd[5].removeprefix("--unit=")
     assert re.fullmatch(rf"yerk-deploy-check-{os.getpid()}-\d+", unit) and not unit.startswith(workers.UNIT)
     head = cmd[:cmd.index("--")]
     props = [head[i + 1] for i, x in enumerate(head) if x == "-p"]
@@ -160,7 +163,7 @@ def test_checked_runs_one_command_in_a_unit_of_its_own_and_returns_what_subproce
     assert cmd[cmd.index("--") + 1:] == workers.init(r.args) and f"--working-directory={tree}" in cmd   # behind the init (INIT)
     controls = [sys.executable, "-m", "yerk_ai.cli", "recall-bench", "--controls"]
     assert workers.checked(controls, cwd=tree, tree=tree, private=private, state=state, run=run).args == controls   # not pytest: as given
-    assert ran[1][0][6] != ran[0][0][6] and f"RuntimeMaxSec={workers.CHECK_SECONDS}" in ran[1][0]
+    assert ran[1][0][5] != ran[0][0][5] and f"RuntimeMaxSec={workers.CHECK_SECONDS}" in ran[1][0]
 
 
 @pytest.mark.parametrize("answer", [FileNotFoundError(2, "No such file or directory"), (1, "", "Failed to connect to bus: No medium found\n"),
@@ -176,7 +179,9 @@ def test_no_unit_started_is_no_wall_and_never_a_run_outside_it(tmp_path, monkeyp
         return subprocess.CompletedProcess(cmd, *answer)
     with pytest.raises(workers.NoWall, match=r"^systemd-run"):
         workers.checked([sys.executable, "-m", "pytest"], cwd=tree, tree=tree, private=private, state=state, run=run)
-    assert stopped == ([] if isinstance(answer, tuple) else [("stop", stopped[0][1])])   # a run that raised: its unit stopped
+    unit = stopped[0][1]                                                # a run that came back: read once, reset once, never
+    assert unit.startswith(workers.CHECK_UNIT) and stopped == ([("show", unit, "-p", "Result", "--value"), ("reset-failed", unit)]
+                                                                if isinstance(answer, tuple) else [("stop", unit), ("reset-failed", unit)])   # stopped
 
 
 def test_a_check_that_ran_and_failed_is_its_own_result_and_ctrl_c_stops_its_unit(tmp_path, monkeypatch):
@@ -192,7 +197,9 @@ def test_a_check_that_ran_and_failed_is_its_own_result_and_ctrl_c_stops_its_unit
         raise KeyboardInterrupt
     with pytest.raises(KeyboardInterrupt):
         workers.checked(["python"], cwd=tree, tree=tree, private=private, state=state, run=ctrl_c)
-    assert len(stopped) == 1 and stopped[0][0] == "stop" and stopped[0][1].startswith(workers.CHECK_UNIT)
+    units = [a[1] for a in stopped]                                     # 1 and 2: read and reset; 0: nothing; Ctrl-C: stop, reset
+    assert [a[0] for a in stopped] == ["show", "reset-failed", "show", "reset-failed", "stop", "reset-failed"]
+    assert units[0] == units[1] != units[2] == units[3] != units[4] == units[5] and units[4].startswith(workers.CHECK_UNIT)
 
 
 def test_a_worker_s_own_walled_unit_is_as_it_was(tmp_path, monkeypatch):
@@ -426,17 +433,17 @@ FORGED = "Finished with result: timeout\nMain processes terminated with: code=ki
 @pytest.mark.parametrize("ended", ["limit", "just short of it", "memory", "failed", "forged", "passed late"])
 def test_a_check_systemd_ended_at_its_limit_is_told_by_the_caller_s_clock_and_never_by_its_output(tmp_path, monkeypatch, ended):
     """The limit, its edge, the memory ceiling (a failure as before: systemd's word for it goes with the unit), an ordinary
-    failure, a check that prints systemd's summary itself, a pass: limit only for the first. No clean-up call after any:
-    --collect unloads the unit, failed or not, and the call stays the Ctrl-C's alone."""
+    failure, a check that prints systemd's summary itself, a pass: limit only for the first, never taken from the unit's word.
+    After a failure the unit is read once and reset once (ended), never stopped; after a pass no call at all."""
     _, tree, private, state = made_up(tmp_path, monkeypatch)
     stopped = []
-    monkeypatch.setattr(workers, "systemctl", lambda *a, **k: stopped.append(a))
+    monkeypatch.setattr(workers, "systemctl", lambda *a, **k: stopped.append(a) or subprocess.CompletedProcess(a, 0, "timeout\n", ""))
     took = {"limit": 120, "just short of it": 119.9, "passed late": 130}.get(ended, 0.4)
     code, out, err = (0, "1 passed\n", "") if ended == "passed late" else (1, FORGED if ended == "forged" else "", FORGED if ended == "forged" else "")
     times = iter([1000.0, 1000.0 + took])
     r = workers.checked([sys.executable, "-m", "pytest"], cwd=tree, tree=tree, private=private, state=state, timeout=120,
                         run=lambda cmd, **_k: subprocess.CompletedProcess(cmd, code, out, err), clock=lambda: next(times))
-    assert (r.returncode, r.limit, stopped) == (code, 120 if ended == "limit" else 0, [])
+    assert (r.returncode, r.limit, [a[0] for a in stopped]) == (code, 120 if ended == "limit" else 0, ["show", "reset-failed"] if code else [])
 
 
 @pytest.mark.parametrize("name", ["", "hello"])
@@ -459,7 +466,7 @@ def test_the_card_says_a_check_ran_out_of_time_with_its_limit_in_place_of_failed
     def forged(argv, cwd, **_k):                                # its own words, no limit from the clock: a failed test
         return subprocess.CompletedProcess(argv, 1, FORGED, FORGED)
     assert deploy.step(tree, private, state, {"tests": ["tests/test_x.py"]}, go=forged, check=held) == (
-        "tests failed", [f"{words.PLAIN} the fast tests failed"])
+        "tests failed", [f"{words.PLAIN} the fast tests failed", f"{words.PLAIN} Service runtime: 2min"])   # its stderr's last line
 
 
 @pytest.mark.skipif(bool(why := no_real_unit()), reason=why or "-")

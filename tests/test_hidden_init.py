@@ -188,6 +188,7 @@ def test_a_hidden_workers_command_is_the_inits_child_and_an_open_workers_unit_is
 def test_a_deploy_check_runs_behind_the_same_init_and_its_127_is_a_failed_check_never_no_wall(tmp_path, monkeypatch):
     _, tree, private, state = made_up(tmp_path, monkeypatch)
     ran = []
+    monkeypatch.setattr(workers, "systemctl", lambda *a, **k: subprocess.CompletedProcess(a, 1, "", ""))   # no real unit read or reset
     _, said = through([str(tmp_path / "not-there")])                    # the init's own line for a command it cannot start
 
     def answer(code, err=""):

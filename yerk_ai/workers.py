@@ -612,6 +612,7 @@ class Systemd:
 # its own, waited for, built from a hidden worker's parts, so a wall added to them is in it with no other change
 CHECK_SECONDS, PYTEST_WALLED = 900, ("-p", "no:cacheprovider", "--basetemp=/tmp/pytest")   # pytest writes only the unit's /tmp
 NO_START = re.compile(r"(?m)^(Failed to |Unknown assignment)")     # systemd-run's own words when no unit started
+NO_EXEC = "could not run its interpreter (203)"     # systemd's 203: the unit's command could not be executed (checked)
 _checks = iter(range(1, 1 << 62))
 
 
@@ -620,16 +621,45 @@ class NoWall(OSError):
 
 
 class Ran(subprocess.CompletedProcess[str]):
-    """What checked returns: subprocess.run's, and `limit`, the seconds of the time limit systemd ended the check at, by the
-    caller's own clock (0 when it ended on its own): never read from the check's output, which could carry systemd's words."""
-    limit = 0
+    """What checked returns: subprocess.run's; `limit`, the seconds of the time limit systemd ended the check at, by the
+    caller's own clock (0 when it ended on its own); and `word`, systemd's Result for a check that came back non-zero, read
+    from its unit (oom-kill when the memory ceiling ended it, timeout, exit-code, whatever else systemd says), "" when it
+    ended 0 or the word could not be read. Neither is ever read from the check's output, which could carry systemd's words."""
+    limit, word = 0, ""
+
+
+def links(path: str | Path) -> tuple[list[Path], list[Path]]:
+    """The way the kernel takes from `path` to the file it ends at: each link met on it by its own path (the links before it
+    followed: a folder on the way that is itself a link, and the file's own), and every path the way passes through. Both
+    empty when the way cannot be read or loops (more than 40 links, the kernel's own bound)."""
+    todo, at, found, way = list(Path(os.path.abspath(path)).parts[1:]), Path("/"), list[Path](), list[Path]()
+    try:
+        while todo:
+            part = todo.pop(0)
+            way.append(step := at.parent if part == ".." else at / part)
+            if not step.is_symlink():
+                at = step
+                continue
+            if len(found) == 40:
+                return [], []
+            found.append(step)
+            to = Path(os.readlink(step))
+            todo[:0], at = (list(to.parts[1:]), Path("/")) if to.is_absolute() else (list(to.parts), at)
+    except OSError:
+        return [], []
+    return found, way
 
 
 def check_props(tree: Path, private: Path, state: Path, cwd: Path, denylist: str = "", reads: Sequence[Path] = ()) -> list[str]:
     """A deploy check's unit (checked) from a hidden worker's parts: each root hidden as walled hides it (_roots); bound back
     read-only, each once (not inside another) when it is there and the unit hides it (a root, its own /tmp, a door), the tree, the
     interpreter (sys.prefix and sys.base_prefix, what it needs, found by running it), the private layer, the state
-    folder and the folder the command runs in; the private layer's secrets/ not there, or an empty read-only filesystem with one
+    folder and the folder the command runs in; then each link on the way from sys.executable to the file it ends at (links)
+    that the unit hides, that none of those holds and whose target the unit reads already (it lies in one of those, or under
+    nothing the unit hides: a link above the tree would bring the tree's siblings in), by the link's own path, so its target is there under the name the link
+    gives (uv's own python: a venv's bin/python goes through uv's cpython-3.13-<platform>, a link to the folder sys.base_prefix
+    names, and without it the unit cannot run its interpreter: 203), none when that way is in or passes through a secrets/
+    the unit keeps out; the private layer's secrets/ not there, or an empty read-only filesystem with one
     file back when `denylist` (the deploy's YERK_DENYLIST_FILE) is a file in it, never one outside the private layer; the state
     folder's own secrets/ (the install's secret, the workers') not there; each file of `reads` back read-only too, when it
     lies in none of those (so never one out of a secrets/): the one more thing its caller's check reads; then the
@@ -640,6 +670,14 @@ def check_props(tree: Path, private: Path, state: Path, cwd: Path, denylist: str
     for p in (Path(os.path.abspath(x)) for x in (tree, sys.prefix, sys.base_prefix, private, state, cwd)):
         if not any(p.is_relative_to(q) for q in back) and p.exists() and any(p.is_relative_to(r) for r in hidden):
             back.append(p)
+    found, way = links(sys.executable)
+    kept = {s for d in (priv, Path(os.path.abspath(state))) for s in (d / "secrets", Path(os.path.realpath(d / "secrets")))}
+    seen = [Path(os.path.realpath(q)) for q in back]                 # what the unit reads already, by where it really is
+    if not any(w.is_relative_to(s) for w in way for s in kept):      # an interpreter reached through a secrets/ stays out
+        for p, to in ((p, Path(os.path.realpath(p))) for p in found):   # a link is a second name for its target, never a way in
+            if (not any(p.is_relative_to(q) for q in back) and p.exists() and any(p.is_relative_to(r) for r in hidden)
+                    and (any(to.is_relative_to(q) for q in seen) or not any(to.is_relative_to(os.path.realpath(r)) for r in hidden))):
+                back.append(p)
     deny = Path(os.path.abspath(denylist)) if denylist else None
     mine = bool(deny and deny.is_relative_to(priv / "secrets") and deny.is_file() and deny.resolve().is_relative_to(priv.resolve()))
     more = [p for p in (Path(os.path.abspath(x)) for x in reads) if p.is_file() and not any(p.is_relative_to(q) for q in back)]
@@ -684,17 +722,20 @@ def checked(argv: Sequence[str], cwd: Path, tree: Path, private: Path, state: Pa
             clock: Callable[[], float] = time.monotonic) -> subprocess.CompletedProcess[str]:
     """One command of a deploy's checks behind the wall (check_props, check_env), waited for; what subprocess.run(...,
     capture_output=True, text=True) returns, so its caller reads it as before, with `limit` (Ran) set when systemd ended it at
-    its time limit: a failure that came back no sooner than the limit by `clock`, the caller's own. A unit of its own
-    (yerk-deploy-check-<pid>-<n>, never a worker's name) that systemd stops at `timeout` (CHECK_SECONDS when None), held to the
-    workers' memory ceiling (a check that ceiling ends is a failure, as before: systemd's result for it goes with the
-    unit, --collect); a pytest run writes no cache and keeps its temp folders in the unit's /tmp. NoWall with systemd's words
-    when no wall was built (no user bus, a property refused, no systemd-run, the unit's own start step failed: its codes are
-    200 and up), never a run outside it; a unit a fault or Ctrl-C left is stopped. The command is the child of INIT, process 1
-    of the unit's process list (PrivatePIDs, WALLS): its code comes back, and one it cannot start is 127, a failed check."""
+    its time limit: a failure that came back no sooner than the limit by `clock`, the caller's own; and `word` (Ran), the
+    unit's Result for a check that came back non-zero (ended): oom-kill when the workers' memory ceiling ended it. A unit of
+    its own (yerk-deploy-check-<pid>-<n>, never a worker's name) that systemd stops at `timeout` (CHECK_SECONDS when None),
+    held to that ceiling, and kept until it is read: a check that ends 0 leaves nothing, any other end is read once and
+    reset-failed once, a unit a fault or Ctrl-C left is stopped and reset-failed, so none stays loaded; a pytest run writes no
+    cache and keeps its temp folders in the unit's /tmp. NoWall with systemd's words when no wall was built (no user bus, a
+    property refused, no systemd-run, the unit's own start step failed: its codes are 200 and up; 203, its command could not
+    be executed, said as NO_EXEC), never a run outside it. The command is the child of INIT, process 1 of the unit's process
+    list (PrivatePIDs, WALLS): its code comes back (128 plus a signal's number when one ended it), and one it cannot start is
+    127, a failed check."""
     argv, cap = list(argv), max(1, int(timeout or CHECK_SECONDS))
     argv[3:3] = PYTEST_WALLED if argv[1:3] == ["-m", "pytest"] else ()
     unit = f"{CHECK_UNIT}{os.getpid()}-{next(_checks)}"
-    cmd = ["systemd-run", "--user", "--wait", "--pipe", "--collect", "--quiet", f"--unit={unit}", "--description",
+    cmd = ["systemd-run", "--user", "--wait", "--pipe", "--quiet", f"--unit={unit}", "--description",
            "Yerk AI deploy check", f"--working-directory={os.path.abspath(cwd)}", "-p", f"RuntimeMaxSec={cap}", "-p",
            "TimeoutStopSec=10", "-p", f"MemoryMax={MEMORY_MAX}", "-p", "MemorySwapMax=0",
            *(x for p in check_props(tree, private, state, cwd, os.environ.get("YERK_DENYLIST_FILE", ""), reads) for x in ("-p", p)),
@@ -705,14 +746,34 @@ def checked(argv: Sequence[str], cwd: Path, tree: Path, private: Path, state: Pa
     except BaseException as e:
         with contextlib.suppress(OSError, subprocess.SubprocessError):
             systemctl("stop", f"{unit}.service", timeout=30)
+        ended(unit, read=False)
         if isinstance(e, (OSError, subprocess.SubprocessError)):
             raise NoWall(f"systemd-run: {type(e).__name__}: {e}"[:300]) from e
         raise
+    spent = clock() - began if p.returncode else 0.0     # the caller's clock, read before anything else is asked
+    word = ended(unit) if p.returncode else ""          # a check that ends 0 leaves no unit: nothing to read or reset
     if p.returncode >= 200 or p.returncode and not p.stdout.strip() and NO_START.search(p.stderr):
-        raise NoWall(f"systemd-run exited {p.returncode}: {' '.join(p.stderr.split())[:300]}")
+        said = " ".join(p.stderr.split())[:300]
+        raise NoWall(NO_EXEC + (f": {said}" if said else "") if p.returncode == 203 else f"systemd-run exited {p.returncode}: {said}")
     r = Ran(argv, p.returncode, p.stdout, p.stderr)
-    r.limit = cap if p.returncode and clock() - began >= cap else 0     # RuntimeMaxSec ended it: it never ends sooner on its own
+    r.limit = cap if p.returncode and spent >= cap else 0     # RuntimeMaxSec ended it: it never ends sooner on its own
+    r.word = word
     return r
+
+
+def ended(unit: str, read: bool = True) -> str:
+    """A deploy check's unit (checked) once it has ended: its Result read (`read`), then the unit reset-failed, each once, so
+    no failed unit stays loaded. systemd's word, or "" when it cannot be read (no bus, a timeout, no systemctl) or reads
+    success, what systemd says of a unit it does not hold. Never raises: a read or a reset that fails changes nothing else."""
+    word = ""
+    if read:
+        with contextlib.suppress(Exception):
+            p = systemctl("show", f"{unit}.service", "-p", "Result", "--value", timeout=30)
+            said = "" if p.returncode else p.stdout.strip()
+            word = said if re.fullmatch(r"[a-z][a-z-]*", said) and said != "success" else ""
+    with contextlib.suppress(Exception):
+        systemctl("reset-failed", f"{unit}.service", timeout=30)
+    return word
 
 
 def run(spec_path: Path) -> int:
