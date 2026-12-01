@@ -1,0 +1,369 @@
+"""Checks that a room's recall pack rides the first message of a session, never its start. A start is kept for its session's
+life (engine.kept_start), so nothing dated lives in it: the pack is built when a fresh session's (or an adopted copy's) first
+message is written, rides ahead of that message's own text, is owed across a restart until Claude Code takes the message,
+and the prompt hook reads the message without it. An old session, whose kept start holds a pack, is left as it was. Every
+room and name here is the example layer's or made up; the stand-in engine (fake_claude.py) answers every turn."""
+import asyncio
+import json
+import os
+import time
+from pathlib import Path
+
+import pytest
+
+from yerk_ai import cli, context, hooks, morning
+from yerk_ai.accounts import Account
+from yerk_ai.config import EXAMPLE_PRIVATE, budgets, rooms
+from yerk_ai.daemon import Yerkd
+from yerk_ai.engine import SessionTable
+from yerk_ai.room import Inbound
+
+FAKE = Path(__file__).with_name("fake_claude.py")
+ROOM = "example-room"
+PACK = "[recall pack] Filed items, newest first:\n- an example line filed for the pack"
+# What main's kept_start wrote for a session begun before this change (an earlier version's .json, by hand): no sizes, and
+# sizes with the pack's key. Its text held the pack as the last part of the start.
+OLD_TEXT = "[from /example/persona.md]\nAn example persona.\n\n[recall pack] Filed items, newest first:\n- an old filed line\n"
+OLD_JSONS = ({"rules": "", "built": 1763300000.0}, {"rules": "", "built": 1763300000.0, "sizes": {"persona": 40, "recall_pack": 60}})
+
+
+class Chan:
+    def __init__(self):
+        self.replies = []
+
+    def open_card(self, room, text, kind="turn"):
+        pass
+
+    def progress(self, room, text):
+        pass
+
+    def reply(self, room, text, inbound, card=None, key=None):
+        self.replies.append(text)
+        return [f"m{len(self.replies)}"]
+
+    def notice(self, room, text, inbound, card=None, key=None):
+        self.replies.append(text)
+        return ["n1"]
+
+
+@pytest.fixture
+def y(tmp_path, monkeypatch):
+    monkeypatch.setenv("YERK_CLAUDE", str(FAKE))
+    monkeypatch.setenv("FAKE_CLAUDE_RECORD", str(tmp_path / "argv.jsonl"))
+    monkeypatch.setenv("FAKE_CLAUDE_MARK", str(tmp_path / "mark"))
+    d = Yerkd(EXAMPLE_PRIVATE, tmp_path, only_account=Account("one", tmp_path / "cfg1"))
+    d.budgets["session"]["precompact_within"] = 0
+    return d
+
+
+def say(y, room, mid, text):
+    y.ledger.inbound_add(mid, ROOM, "console", "owner", len(text))
+    return room.submit(Inbound(mid, "owner", text))
+
+
+def wait_idle(room, timeout=20):
+    end = time.time() + timeout
+    while (room.busy or room.queue) and time.time() < end:
+        time.sleep(0.05)
+    assert not room.busy
+
+
+def echoed(chan, i):
+    return chan.replies[i].removeprefix("echo: ")
+
+
+def bound(tmp_path):
+    return SessionTable(tmp_path / "sessions.json").get(ROOM)["session_id"]
+
+
+def packed(room, n=[0]):
+    """A pack callable that says when it was built: each call's text is new, so a test sees it was built at the write."""
+    def build():
+        n[0] += 1
+        return f"{PACK} {n[0]}"
+    room.pack = build
+    return n
+
+
+# D1: the start holds no pack; the one builder; a kept start new or old by its .json
+
+@pytest.mark.parametrize("uncap", [False, True])
+def test_the_start_is_six_parts_and_its_file_holds_no_pack_capped_or_not(uncap):
+    b = budgets()
+    b = {**b, "limits": {"uncapped": True}} if uncap else b
+    parts = context.session_start(EXAMPLE_PRIVATE, rooms(EXAMPLE_PRIVATE)[ROOM], b)
+    assert [p.name for p in parts] == list(context.APPENDED) and len(parts) == 6 and context.PACK not in context.APPENDED
+    text = context.appended_file(parts)
+    assert not any(f"\n\n{h}" in text or text.startswith(h) for h in context.PACK_OPENS)
+
+
+@pytest.mark.parametrize("uncap", [False, True])
+def test_the_one_pack_builder_gives_what_recall_pack_gave_whole_uncapped_and_fitted_capped(uncap):
+    conf, b = rooms(EXAMPLE_PRIVATE)[ROOM], budgets()
+    b = {**b, "limits": {"uncapped": True}} if uncap else b
+    long = "[recall pack] Filed items, newest first:\n" + "\n".join(f"- example line {i} " + "x" * 80 for i in range(200))
+    pack = lambda left: (long, "the day logs")          # noqa: E731
+    base = context.layer_dir(EXAMPLE_PRIVATE, conf)
+    got = context.first_pack(EXAMPLE_PRIVATE, conf, b, pack)
+    if uncap:
+        assert got.text == context.recall_pack(base, conf, context.NONE, pack)[0] and got.raw > 6000
+    else:
+        text, src = context.recall_pack(base, conf, 6000, pack)
+        assert got.text == context.fit(context.PACK, text, 6000, src)[0] and got.size <= 6000 < got.raw
+
+
+def test_a_kept_start_is_new_only_with_sizes_and_no_pack_key(tmp_path):
+    starts = tmp_path / "starts"
+    starts.mkdir()
+    md = starts / "s1.md"
+    md.write_text(OLD_TEXT)
+    assert not context.packless(md)                                          # no .json: old
+    for meta in OLD_JSONS:                                                   # no sizes; sizes with the key: old
+        md.with_suffix(".json").write_text(json.dumps(meta))
+        assert not context.packless(md)
+    md.with_suffix(".json").write_text(json.dumps({"rules": "", "built": 1.0, "sizes": {"persona": 40}}))
+    assert context.packless(md)                                              # sizes, no key: new
+    md.with_suffix(".json").write_text("not json")
+    assert not context.packless(md)
+
+
+# The pure function: the pack taken off exactly or not at all
+
+def test_unpacked_takes_the_pack_off_exactly_and_leaves_a_recap_and_a_tail():
+    assert context.unpacked(f"{PACK}\n\nhello", PACK) == "hello"
+    assert context.unpacked(f"a tail\n\na recap\n\n{PACK}\n\nhello", PACK) == "a tail\n\na recap\n\nhello"
+    for like in (f"{PACK}x\n\nhello", f"{PACK[:-1]}\n\nhello", f"{PACK}\nhello", "hello", f"say {PACK}\n\nhello"):
+        assert context.unpacked(like, PACK) == like
+    assert context.unpacked(f"{PACK}\n\nhello", "") == f"{PACK}\n\nhello"
+
+
+# D2: the ride, with the stand-in engine
+
+def test_a_fresh_sessions_first_message_carries_recap_then_pack_then_text_and_the_next_none(y, tmp_path):
+    room = y.add_room(ROOM, chan := Chan())
+    built = packed(room)
+    room.renew()                                                             # /new: a recap
+    say(y, room, "1", "hello there")
+    wait_idle(room)
+    first = echoed(chan, 0)
+    recap, pack, text = first.split("\n\n", 2)[0], first.split("\n\n")[1], first.split("\n\n")[-1]
+    assert first.index(context.PACK_OPENS[1]) > len(recap) and text == "hello there" and first.startswith("(Yerk AI: ")
+    assert f"{PACK} {built[0]}" in first and pack.startswith("[recall pack]")
+    sid = bound(tmp_path)
+    assert context.kept_pack(tmp_path, ROOM, sid) == f"{PACK} {built[0]}"
+    kept = tmp_path / "rooms" / ROOM / "starts" / f"{sid}.pack"
+    assert oct(kept.stat().st_mode & 0o777) == "0o600" and not (tmp_path / "rooms" / ROOM / "pack-owed").exists()
+    say(y, room, "2", "and again")
+    wait_idle(room)
+    assert echoed(chan, 1) == "and again"
+    rec = [json.loads(x) for x in (tmp_path / "rooms" / ROOM / "assembled.jsonl").read_text().splitlines()]
+    assert [r["parts"] for r in rec if r["event"] == context.FIRST] == [{context.PACK: len(f"{PACK} {built[0]}")}]
+    assert all(r["text"] == "" for r in rec if r["event"] == "session_start")
+    room.rp.close()
+
+
+def test_the_pack_is_built_at_the_write_and_owed_through_a_restart_before_the_first_message(y, tmp_path):
+    room = y.add_room(ROOM, Chan())
+    with room.lock:
+        pass
+    room._start(room._account(""), fresh=True)                               # the process starts: the mark is written
+    sid = room.rp.session_id
+    owed = tmp_path / "rooms" / ROOM / "pack-owed"
+    assert json.loads(owed.read_text())["session_id"] == sid
+    room.shutdown()
+    again = Yerkd(EXAMPLE_PRIVATE, tmp_path, only_account=Account("one", tmp_path / "cfg1"))
+    again.budgets["session"]["precompact_within"] = 0
+    room = again.add_room(ROOM, chan := Chan())
+    room.pack = lambda: "[recall pack] a line filed after the start"         # built now, at the write
+    say(again, room, "1", "after the restart")
+    wait_idle(room)
+    assert bound(tmp_path) == sid and echoed(chan, 0) == "[recall pack] a line filed after the start\n\nafter the restart"
+    assert not owed.exists()
+    room.rp.close()
+
+
+def test_a_resumed_session_after_an_idle_close_gets_none(y, tmp_path):
+    room = y.add_room(ROOM, chan := Chan())
+    packed(room)
+    say(y, room, "1", "one")
+    wait_idle(room)
+    assert room.reap_idle(force=True)
+    say(y, room, "2", "two")
+    wait_idle(room)
+    assert echoed(chan, 1) == "two" and context.PACK_OPENS[1] in echoed(chan, 0)
+    room.rp.close()
+
+
+def test_the_mark_goes_at_the_receipt_not_the_write_and_a_rerun_to_the_same_process_goes_bare(y, tmp_path, monkeypatch):
+    room = y.add_room(ROOM, chan := Chan())
+    packed(room)
+    taken = []
+    real = room._pack_taken
+    monkeypatch.setattr(room, "_pack_taken", lambda sid: (taken.append(sid), real(sid)))
+    room._start(room._account(""), fresh=True)
+    owed = tmp_path / "rooms" / ROOM / "pack-owed"
+    first = room._pack_due()
+    assert first and first.startswith(PACK)
+    with room.lock:
+        room._pack_given(Inbound("x", "owner", "hi"), first)
+    assert owed.exists() and room._pack_due() is None                        # written to this process: a rerun goes bare
+    room.packed = None                                                       # as a new process for the session: written again
+    assert room._pack_due() and owed.exists()
+    room.rp.close()
+    room.rp = None
+    say(y, room, "1", "taken")
+    wait_idle(room)
+    assert taken and not owed.exists() and context.PACK_OPENS[1] in echoed(chan, 0)
+    room.packed = None                                                       # once taken: never again
+    assert room._pack_due() is None
+    room.rp.close()
+
+
+def test_a_500000_character_pack_rides_through_the_write_the_receipt_and_the_hooks_lookup(y, tmp_path):
+    room = y.add_room(ROOM, chan := Chan())
+    big = "[recall pack] Filed items, newest first:\n" + "\n".join(f"- example line {i:06d} " + "y" * 60 for i in range(6500))
+    assert len(big) >= 500000
+    room.pack = lambda: big
+    say(y, room, "1", "the big one")
+    wait_idle(room)
+    sent = big + "\n\nthe big one"
+    assert echoed(chan, 0) == sent and not (tmp_path / "rooms" / ROOM / "pack-owed").exists()
+    assert room.meta_for(sent) == ("owner", None)
+    out = hooks.user_prompt_submit({"session_id": bound(tmp_path), "prompt": sent}, tmp_path, y.room_confs,
+                                   lambda r, p: room.meta_for(p), y.budgets, room=ROOM)
+    assert "from owner" in out["hookSpecificOutput"]["additionalContext"]
+    rec = json.loads((tmp_path / "rooms" / ROOM / "assembled.jsonl").read_text().splitlines()[-1])
+    assert rec["prompt_chars"] == len("the big one")
+    room.rp.close()
+
+
+# D2: the hook reads the message without its pack
+
+def test_the_hooks_recall_and_topic_rules_read_the_message_without_the_pack(tmp_path):
+    sid, asked, rode = "s-new", [], []
+    starts = tmp_path / "rooms" / ROOM / "starts"
+    starts.mkdir(parents=True)
+    pack = "[recall pack] Filed items, newest first:\n- Example Person asked about the example boiler"
+    (starts / f"{sid}.pack").write_text(pack)
+
+    def recall(room, prompt):
+        asked.append(prompt)
+        return [], [], [], []
+
+    def ride(room, s, prompt, left):
+        rode.append(prompt)
+        return ("", [])
+    for prompt, own in ((f"{pack}\n\nhello", "hello"), ("Example Person and the example boiler", "Example Person and the example boiler")):
+        hooks.user_prompt_submit({"session_id": sid, "prompt": prompt}, tmp_path, rooms(EXAMPLE_PRIVATE), lambda r, p: ("owner", None),
+                                 budgets(), recall=recall, room=ROOM, ride=ride)
+        rec = json.loads((tmp_path / "rooms" / ROOM / "assembled.jsonl").read_text().splitlines()[-1])
+        assert asked[-1] == own and rode[-1] == own and rec["prompt_chars"] == len(own)
+
+
+# D2: the evidence
+
+def test_a_later_turn_is_given_the_kept_pack_and_an_old_session_nothing_more(y, tmp_path):
+    room = y.add_room(ROOM, Chan())
+    packed(room)
+    say(y, room, "1", "one")
+    wait_idle(room)
+    say(y, room, "2", "two")
+    wait_idle(room)
+    assert any(g.startswith(PACK) for g in room.evidence.given)
+    sid = bound(tmp_path)
+    (tmp_path / "rooms" / ROOM / "starts" / f"{sid}.pack").unlink()     # as an old session: no kept pack
+    say(y, room, "3", "three")
+    wait_idle(room)
+    assert not any(g.startswith(PACK) for g in room.evidence.given)
+    room.rp.close()
+
+
+def test_a_kept_pack_goes_with_its_pruned_start(tmp_path):
+    from yerk_ai.engine import KEEP_STARTS, kept_start
+    built = tmp_path / "context.md"
+    built.write_text("a start\n")
+    for i in range(KEEP_STARTS + 1):
+        kept_start(tmp_path, built, f"s{i:02d}")
+        (tmp_path / "starts" / f"s{i:02d}.pack").write_text("a pack")
+        os.utime(tmp_path / "starts" / f"s{i:02d}.md", (1000 + i, 1000 + i))
+    kept_start(tmp_path, built, "s99")
+    assert not (tmp_path / "starts" / "s00.pack").exists() and (tmp_path / "starts" / "s12.pack").exists()
+
+
+# D3 and D4: the compaction hook; an old session as on main
+
+def old_session(tmp_path, sid, meta):
+    starts = tmp_path / "rooms" / ROOM / "starts"
+    starts.mkdir(parents=True, exist_ok=True)
+    (starts / f"{sid}.md").write_text(OLD_TEXT)
+    if meta is not None:
+        (starts / f"{sid}.json").write_text(json.dumps(meta))
+
+
+@pytest.mark.parametrize("meta", [None, *OLD_JSONS])
+def test_an_old_sessions_copy_and_the_bound_session_get_mains_answer_a_new_sessions_copy_none(y, tmp_path, meta):
+    y.add_room(ROOM, Chan())
+    want = context.first_pack(y.private, y.room_confs[ROOM], y.budgets, lambda left: y.room_pack(ROOM, left),
+                              lambda left: y.due_pack(ROOM, left)).text
+    assert want and y.compact_pack(ROOM, "") == want
+    old_session(tmp_path, "copy-old", meta)
+    assert y.compact_pack(ROOM, "copy-old") == want                         # an old session's copy: main's answer
+    old_session(tmp_path, "copy-new", {"rules": "", "built": 1.0, "sizes": {"persona": 40}})
+    assert y.compact_pack(ROOM, "copy-new") == ""                           # a new one's: none, its first message carries it
+    SessionTable(tmp_path / "sessions.json").bind(ROOM, "copy-new", "one", "t")
+    assert y.compact_pack(ROOM, "copy-new") == want                         # the bound session's: as on main
+
+
+@pytest.mark.parametrize("meta", [None, *OLD_JSONS])
+def test_an_old_session_resumed_is_given_its_kept_start_and_no_pack_on_any_message(y, tmp_path, meta):
+    room = y.add_room(ROOM, chan := Chan())
+    packed(room)
+    say(y, room, "1", "one")
+    wait_idle(room)
+    sid = bound(tmp_path)
+    room.reap_idle(force=True)
+    old_session(tmp_path, sid, meta)                                         # its kept start: an earlier version's
+    (tmp_path / "rooms" / ROOM / "starts" / f"{sid}.pack").unlink()
+    say(y, room, "2", "two")
+    wait_idle(room)
+    assert echoed(chan, 1) == "two" and (tmp_path / "rooms" / ROOM / "context.md").read_text() == OLD_TEXT
+    assert not (tmp_path / "rooms" / ROOM / "pack-owed").exists()
+    room.rp.close()
+
+
+# D5: the morning stamp and the start's size
+
+def test_the_morning_stamp_holds_the_pack_under_its_own_key_and_the_start_size_leaves_it_out(tmp_path):
+    got = morning.sizes(EXAMPLE_PRIVATE, tmp_path)[ROOM]
+    assert context.FIRST in got and context.PACK not in got and got[context.FIRST] > 0
+    assert context.start_size(got) == context.start_size({k: v for k, v in got.items() if k != context.FIRST})
+    assert context.FIRST not in morning.STATIC
+    b = budgets()
+    assert b["session_start"]["total"] == 134731 and context.PACK not in b["session_start"]["appended"]
+    assert b[context.FIRST] == {context.PACK: 6000, "due": 2400} and b["per_message"]["cap"] == 6050
+
+
+def test_the_map_has_a_table_of_its_own_for_the_first_messages_pack(tmp_path, capsys):
+    t = context.pack_table(EXAMPLE_PRIVATE, tmp_path, ROOM)
+    assert t["line"] == 6000 and t["status"] in ("ok", "empty") and t["size"] == len(context.first_pack_text(EXAMPLE_PRIVATE, tmp_path, ROOM))
+    assert cli.main(["map", ROOM, "--private", str(EXAMPLE_PRIVATE), "--state", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "First message, as built now" in out and out.index("Session start, in load order") < out.index("First message, as built now")
+
+
+# D6: yerk room new ROOM
+
+def test_yerk_room_new_reaches_room_new_and_a_name_that_is_no_room_is_refused(y, tmp_path):
+    room = y.add_room(ROOM, chan := Chan())
+    say(y, room, "1", "one")
+    wait_idle(room)
+    first = bound(tmp_path)
+    assert asyncio.run(y.control({"new": "no-such-room"}))["ok"] is False
+    out = asyncio.run(y.control({"new": ROOM}))
+    assert out["ok"] and (tmp_path / "rooms" / ROOM / "fresh-next").exists()
+    packed(room)
+    say(y, room, "2", "two")
+    wait_idle(room)
+    assert bound(tmp_path) != first and echoed(chan, 1).startswith("(Yerk AI: ") and context.PACK_OPENS[1] in echoed(chan, 1)
+    assert echoed(chan, 1).index(PACK) > 0 and echoed(chan, 1).endswith("\n\ntwo")
+    room.rp.close()

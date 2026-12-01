@@ -175,7 +175,7 @@ def test_the_rules_file_is_a_part_of_its_own_so_a_full_rulebook_never_pushes_a_r
     rules.write_text("".join(f"- job {i}: how job {i} is done in every room.\n" for i in range(120)))      # 5,300
     bad, start = build(private, "example-room", tmp_path / "state")
     part = {p.name: p for p in start}
-    assert list(part) == ["mechanics", "persona", "rulebook", "room_voice", "pinned_memory", "rules", "recall_pack"]
+    assert list(part) == ["mechanics", "persona", "rulebook", "room_voice", "pinned_memory", "rules"]     # the pack: a first message's
     assert bad == [] and not part["rulebook"].over and part["rules"].raw > 5000
     assert all(f"- job {i}: " in part["rules"].text for i in range(120)) and "[...trimmed" not in context.appended_file(start)
     rules.write_text(rules.read_text() * 4)                                                     # 21,200: past the part's own budget (x3 was 15,986 against 16,000)
@@ -346,7 +346,7 @@ def test_claude_codes_parts_as_the_rooms_send_them_fit_their_lines_and_what_is_l
     assert all(sent <= line for sent, line in rows.values()), out
     assert all(line <= sent * 1.02 for name, (sent, line) in rows.items() if name != "Yerk AI's tools"), rows
     s = b["session_start"]
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 140731
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 134731
 
 
 def room_sent(tmp_path, tools, file="# Yerk AI mechanics\n- an example line"):
@@ -382,8 +382,7 @@ def test_the_map_counts_claude_codes_parts_as_the_room_last_sent_them(tmp_path, 
     out = capsys.readouterr().out
     assert f"Claude Code's parts as the room last sent them: {t}" in out
     assert re.search(r"^  mcp__hands__ +3,000 +13,741  ok, as sent$", out, re.M) and re.search(r"^  builtin_tools +6,000 +12,132  ok, as sent$", out, re.M)
-    pack, due = context.packs(private, state, "example-room")          # the daemon's pack, as the map builds it
-    start = context.session_start(private, rooms(private)["example-room"], b, pack, memory.settings(private, state).root / memory.RULES, due=due)
+    start = context.session_start(private, rooms(private)["example-room"], b, memory.settings(private, state).root / memory.RULES)
     total = context.session_total(start, b) - sum(b["session_start"]["claude_code"].values()) + sum(sent.values())
     assert re.search(rf"^  total +{total:,} +{b['session_start']['total']:,}  ok$", out, re.M)
 
@@ -641,8 +640,9 @@ def test_the_wire_names_each_part_the_session_was_given_at_another_size_and_the_
     private, state, t = session(tmp_path, ONE_SESSION)
     bind(state, "example-room", t)
     b, conf = budgets(), rooms(private)["example-room"]
-    pack, due = context.packs(private, state, "example-room")
-    parts = context.session_start(private, conf, b, pack, memory.settings(private, state).root / memory.RULES, "example-room", due)
+    pack, due = context.packs(private, state, "example-room")       # an old start: the six parts and the pack, as one held it
+    parts = [*context.session_start(private, conf, b, memory.settings(private, state).root / memory.RULES, "example-room"),
+             context.first_pack(private, conf, b, pack, due)]
     now = {p.name: p.size for p in parts}
     (starts := state / "rooms" / "example-room" / "starts").mkdir(parents=True)
     (starts / "s1.md").write_text(context.appended_file(parts))
@@ -837,7 +837,7 @@ def test_the_rulebook_line_keeps_about_1000_over_the_largest_room_text_and_what_
     Yerk AI's tools (216, remember's sentence on `older`), no part could pay, to 140,731 (summary-lines-on-filing-2026-11-30)."""
     s = budgets()["session_start"]
     assert 900 <= s["appended"]["rulebook"] - LIVE_RULEBOOK <= 1400 and s["appended"]["rules"] == 16000
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 140731
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 134731
     private = tmp_path / "private"
     shutil.copytree(EXAMPLE_PRIVATE, private)
     (private / "rulebook.md").write_text("r" * (LIVE_RULEBOOK - 1) + "\n")

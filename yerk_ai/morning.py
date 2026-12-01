@@ -35,16 +35,18 @@ STATIC = ("mechanics", "persona", "rulebook", "room_voice", "pinned_memory", "ru
 def sizes(private: Path, state: Path, ages: dict[str, context.Age] | None = None) -> dict[str, dict[str, int]]:
     """Each room's session-start parts in characters before any trim (`yerk map`'s raw numbers), so a
     part past its budget still shows its growth; Claude Code's as the room last sent them (context.sent, each room's Age put in
-    `ages` when given), and the recall pack the daemon builds (context.packs), never the layer's notes in its place. The
-    install's own budgets and each room's name, so an uncapped install's converted store counts the lessons that room is sent, whole."""
+    `ages` when given); under context.FIRST, never a start part or a finding, the recall pack a first message carries as built
+    now (context.first_pack, from the daemon's context.packs), never the layer's notes in its place. The install's own budgets
+    and each room's name, so an uncapped install's converted store counts the lessons that room is sent, whole."""
     b = budgets(load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {})
     rules, out = memory.settings(private, state).root / memory.RULES, dict[str, dict[str, int]]()
     for name, conf in rooms(private).items():
         cc, _, age = context.sent(private, state, name, b)
         if ages is not None:
             ages[name] = age
-        pack, due = context.packs(private, state, name, conf=conf)        # the daemon's pack (its own budgets), as a start sends it
-        out[name] = {**cc, **{p.name: p.raw for p in context.session_start(private, conf, b, pack, rules, name, due)}}
+        pack, due = context.packs(private, state, name, conf=conf)        # the daemon's pack (its own budgets), as a first message carries it
+        out[name] = {**cc, **{p.name: p.raw for p in context.session_start(private, conf, b, rules, name)},
+                     context.FIRST: context.first_pack(private, conf, b, pack, due).raw}
     return out
 
 

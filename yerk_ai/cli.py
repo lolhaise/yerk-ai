@@ -24,8 +24,9 @@ def cmd_map(a: argparse.Namespace) -> int:
     from .config import load_toml
     conf = load_toml(priv / "yerkd.toml") if (priv / "yerkd.toml").is_file() else {}
     b, root = addons.with_lines(budgets(conf), state_dir(a.state)), memory.settings(priv, state_dir(a.state)).root
-    pack, due = context.packs(priv, state_dir(a.state), a.room, conf=rs[a.room], budgets=b)      # the daemon's pack, as a start sends it
-    start, whole = context.session_start(priv, rs[a.room], b, pack, root / memory.RULES, a.room, due), context.uncapped(b)
+    pack, due = context.packs(priv, state_dir(a.state), a.room, conf=rs[a.room], budgets=b)      # the daemon's pack, as a first message carries it
+    start, whole = context.session_start(priv, rs[a.room], b, root / memory.RULES, a.room), context.uncapped(b)
+    first = context.first_pack(priv, rs[a.room], b, pack, due)
     now = datetime.now(timezone.utc)
     msg = context.per_message(a.room, rs[a.room], "owner", now, now - timedelta(minutes=27), b,
                               location.part(location.settings(conf.get("location"), priv), rs[a.room], now))
@@ -40,6 +41,7 @@ def cmd_map(a: argparse.Namespace) -> int:
     said = context.age_line(age, context.proven_since(state_dir(a.state), at) if (at := age.at) is not None else None, tz) if src else ""
     k = context.kept(state_dir(a.state), a.room)                          # the start text the room's session was given
     print(context.render(a.room, label, start, msg, b, hit, sent, src, said, context.built_line(k, tz)))
+    print(context.render_pack(context.pack_table(priv, state_dir(a.state), a.room), first))
     tier = [x.line for x in lessons.store(root) if x.body] if lessons.converted(root) else memory.live_rules(root / memory.TOPIC_RULES)
     mine, (seen, jobs) = [x for x in tier if (sc := memory.scope(x)) is None or a.room in sc], context.rode(state_dir(a.state), a.room)
     print(f"\nTopic rules ({lessons.DIR + '/, each lesson body' if lessons.converted(root) else memory.TOPIC_RULES}): {len(tier)}, {sum(context.chars(x) + 1 for x in tier):,} characters, {len(mine)} of them "
@@ -59,9 +61,12 @@ def cmd_map(a: argparse.Namespace) -> int:
         w = context.wire(t)
         if src and src != str(t) and (old := context.newest_shape(Path(src))).get("shape"):     # this session has sent no shape yet:
             w = {**w, **context.measured(old["shape"])}                                         # an earlier one's, as `sent` read it
+        new = bool(k) and bool(k.get("packless"))         # its start holds no pack; an old one is read with the pack as before
+        built = start if new or not k else [*start, first]
         print(context.render_wire(a.room, w, context.chars(context.appended_file(start)), b,
-                                  str(rs[a.room].get("timezone", "UTC")), said=said, built=start if k else None,
-                                  was=context.sent_parts(k, start) if k else None))
+                                  str(rs[a.room].get("timezone", "UTC")), said=said, built=built if k else None,
+                                  was=context.sent_parts(k, built) if k else None,
+                                  pack=(context.chars(context.kept_pack(state_dir(a.state), a.room, k["sid"])), first.size) if new else None))
     return 1 if bad and not whole else 0
 
 
@@ -932,9 +937,9 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--private", help="private folder (default: $YERK_PRIVATE)")
     s.add_argument("--channel", help="the channel id, when rooms.toml has none yet")
     s.add_argument("--webhook", default="yerk-test-sender")
-    r = sub.add_parser("room", help="act on a running yerkd's room (close, compact), add one (a Discord chat moved in), or print "
-                       "the address of its live page (page)")
-    r.add_argument("action", choices=["close", "compact", "add", "page"])
+    r = sub.add_parser("room", help="act on a running yerkd's room (close, compact, new: its next message starts a fresh "
+                       "session, as /new), add one (a Discord chat moved in), or print the address of its live page (page)")
+    r.add_argument("action", choices=["close", "compact", "new", "add", "page"])
     r.add_argument("room", help="the room; add: NAME, for a room NAME-on-yerk")
     r.add_argument("--from", dest="source", default="", help="add: discord:<channel or thread id>, the chat that moves in")
     r.add_argument("--person", type=int, default=0, help="add: a person room, for this Discord user id, behind the wall")
