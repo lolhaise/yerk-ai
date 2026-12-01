@@ -21,6 +21,13 @@ MIDTURN = "a turn crossed the copy's band mid-turn"
 WOULD = "would have started a copy mid-turn"
 
 
+@pytest.fixture(autouse=True)
+def no_first_pack(monkeypatch):
+    """No recall pack on a session's first message in this file: each echo is the message's own, as when the pack sat in
+    the start (test_first_pack.py tests the ride)."""
+    monkeypatch.setattr("yerk_ai.daemon.Yerkd.first_pack", lambda self, room: "")
+
+
 @pytest.fixture
 def y(tmp_path, monkeypatch):
     """The example room with the copy's band on: 0.1 of its 250,000 window, so a call that starts from 192,000 up is in it."""

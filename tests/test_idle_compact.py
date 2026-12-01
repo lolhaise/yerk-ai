@@ -67,6 +67,7 @@ def y(tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_CLAUDE_MARK", str(tmp_path / "mark"))
     d = Yerkd(EXAMPLE_PRIVATE, tmp_path, only_account=Account("one", tmp_path / "cfg1"))
     d.budgets["session"]["precompact_within"] = 0       # the copy's band off but in its own tests (band), so these test one rule each
+    d.first_pack = lambda room: ""                      # no recall pack on a first message: each echo is the message's own
     return d
 
 
