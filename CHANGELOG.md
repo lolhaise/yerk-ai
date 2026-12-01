@@ -9,6 +9,23 @@ files into pieces changes.
 
 ## 2026-11-30
 
+### summary-lines-on-filing-2026-11-30 (a filed fact comes back with the summary lines on the same thing)
+
+- A room that files a fact with `remember` may be shown up to five older summary lines on the same thing, as `older` in
+  the answer: bullets of a fact file no room filed (a card line the night's curation wrote, a line written by hand or
+  brought in from another system), which say how things are with no date of their own, so one can go on saying a state
+  that has since flipped. A line comes back when it names every word of the filing's `about` and shares two rarer words
+  with the fact or with a line it corrects. Nothing is retired for it: the room retires a line by calling again in the
+  same turn with the same text and `replaces` naming it, and a line that still holds needs nothing. A filing with none
+  answers as before.
+- A second call of the same turn with the same words, `about`, `until` and date is the same filing, whatever it replaces:
+  no second line is written in a card or a day log, and the lines it names are marked by the first call's cite. The
+  daemon's log says how many lines a filing came back with and how many a second call marked, never a word or a cite.
+- The test of the texts a room is told also reads the four it missed: `remember` and `seen`, registered by a call, and
+  `recall` and `read_memory`, whose words are a constant.
+- **Upgrading:** budgets.toml's `yerk_tools` line rises by 216 to 32,299 and the session start's total to 140,731,
+  remember's text gaining one sentence; an install that keeps its own budgets.toml raises both.
+
 ### need-2026-11-30-144 (the browser plug-in gains a sixth tool: the session start's budget)
 
 - The plug-in that drives the browser, kept outside this repository, gains a sixth tool, `applied` (its branch of the same
