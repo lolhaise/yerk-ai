@@ -212,7 +212,7 @@ def test_summary_of_never_reads_the_last_reply_from_after_the_boundary(tmp_path)
     after = {**rows[1], "uuid": "00000000-0000-0000-0000-0000000000aa", "message": {**rows[1]["message"],
              "content": [{"type": "text", "text": "AFTER the boundary"}]}}
     moved_seg = json.loads(json.dumps(rows))
-    moved_seg[4]["compactMetadata"]["preservedSegment"]["headUuid"] = after["uuid"]
+    moved_seg[4]["compactMetadata"]["preservedSegment"].update(headUuid=after["uuid"], tailUuid=after["uuid"])   # named, but after it
     assert context.summary_of(rows_file(tmp_path, [*moved_seg, after], "a.jsonl")) == (SUMMARY, "")
     assert "AFTER" not in context.summary_of(rows_file(tmp_path, [*rows, after], "b.jsonl"))[1]
 
