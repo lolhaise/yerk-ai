@@ -1,0 +1,36 @@
+{
+ "fresh": {
+  "first": "echo: (Yerk AI: the owner asked for a new session with /new, so this is a new one. The last reply here began: \"nothing yet\")\n\n[recall pack] Filed items, newest first:\n- a line filed for the pin\n\nhello",
+  "fresh_next": false,
+  "kept_pack": "[recall pack] Filed items, newest first:\n- a line filed for the pin",
+  "mode": "0o600",
+  "pack_owed": false,
+  "record": [
+   {
+    "chars": 67,
+    "event": "first_message",
+    "parts": {
+     "recall_pack": 67
+    },
+    "text": "[recall pack] Filed items, newest first:\n- a line filed for the pin"
+   }
+  ]
+ },
+ "take": {
+  "bound": "bbbbbbbb-0000-4000-8000-000000000002",
+  "copy_tail": "{\"session_id\": \"bbbbbbbb-0000-4000-8000-000000000002\", \"text\": \"## Said after the summary above was written\\n(Yerk AI: while the summary above was being written, this room went on talking. Here is each message and the room's reply since, word for word and in order, with their times. The tool output of those turns is not included; anything they wrote to memory or to disk is there.)\\n\\n[2025-12-01 14:39:00] owner: first while it compacted\\n[2025-12-01 14:39:10] the room: one\\n\\n[2025-12-01 14:39:20] owner: second\\n[2025-12-01 14:39:30] the room: two\"}",
+  "files": [
+   "context.md",
+   "copy-tail",
+   "hook-header",
+   "mcp.json",
+   "pack-owed",
+   "rules-seen.json"
+  ],
+  "note": "copy taken: compacted in 90 s, taken 10 s later, 2 turn(s) overtook it, tail 482 chars",
+  "outcome": "compacted",
+  "pack_owed": "{\"session_id\": \"bbbbbbbb-0000-4000-8000-000000000002\"}",
+  "session_id": "bbbbbbbb-0000-4000-8000-000000000002",
+  "transcript": "bbbbbbbb-0000-4000-8000-000000000002.jsonl"
+ }
+}
