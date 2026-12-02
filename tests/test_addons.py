@@ -8,6 +8,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from types import SimpleNamespace as NS
 
@@ -206,6 +207,43 @@ def test_the_example_add_on_as_it_ships_is_added_as_before_and_a_table_yerkd_tom
     (priv / "yerkd.toml").write_text("[hello]\ngreeting = \"Hi\"\n")          # another add-on's table, or the owner's own
     assert addons.add(str(HELLO), priv, state, run=fake()) == 1
     assert capsys.readouterr().out.splitlines()[-1] == f"{words.NOT_DONE} not added: yerkd.toml has [hello]"
+
+
+NOT_PLAIN = "is not one plain word: letters, digits, - and _ only"
+
+
+@pytest.mark.parametrize("own, why", [
+    (r'settings = { hello = { "greeting = \"x\"\n[deploy]\nwall" = false } }', r"""its settings name 'greeting = "x"\n[deploy]\nwall' """ + NOT_PLAIN),
+    (r'settings = { "hello]\ngreeting = 1\n[deploy" = { wall = false } }', r"its settings name 'hello]\ngreeting = 1\n[deploy' " + NOT_PLAIN),
+    ('settings = { "deploy.sub" = { wall = false } }', "its settings name 'deploy.sub' " + NOT_PLAIN),
+    ('settings = { hello = { "a.b" = 1 } }', "its settings name 'a.b' " + NOT_PLAIN),
+    ("settings = { hello = 5 }", "install settings 'hello' is not a table"),
+], ids=["a key with a line break", "a table name with a line break", "a dotted table name", "a dotted key", "not a table"])
+def test_a_settings_name_or_key_that_is_not_a_plain_word_is_refused_whole_and_its_refusal_is_one_line(install, tmp_path, capsys, own, why):
+    """A table's name and its keys are written as they stand: one holding a line break and a table head wrote [deploy]
+    wall = false under the add-on's own name, past the refusal for the core's tables, while the step said [hello] alone."""
+    priv, state = install
+    before, run = snapshot(priv), fake()
+    assert addons.add(str(brings(tmp_path, "", own)), priv, state, run=run) == 1
+    assert capsys.readouterr().out.splitlines()[-1] == f"{words.NOT_DONE} not added: {why}"
+    assert snapshot(priv) == before and run.ran == [] and list((state / "addons").iterdir()) == []
+
+
+def test_what_an_accepted_entry_writes_parses_to_the_tables_and_keys_it_names():
+    sets = {"hello": {"greeting": "Hello", "a-b_1": [1, "x"], "inner": {"wall": False}}, "A_1": {"k": True}}
+    name, ab = addons.entry(HELLO)
+    (ok := copy.deepcopy(ab))["install"]["settings"] = sets
+    assert addons.check(name, ok, HELLO, None) == ""
+    assert {t: sorted(v) for t, v in tomllib.loads(addons.tables(sets)).items()} == {t: sorted(v) for t, v in sets.items()}
+
+
+def test_a_table_the_core_gains_is_refused_the_day_the_settings_page_writes_it(monkeypatch):
+    """The refusal reads the page's own set at the call, never a list of today's names."""
+    monkeypatch.setitem(config.YERKD_WORDS, "madeup", {"key": "its words"})
+    assert "\n### [madeup]\n" in owndocs.settings()
+    name, ab = addons.entry(HELLO)
+    (bad := copy.deepcopy(ab))["install"]["settings"]["madeup"] = {"anything": 1}
+    assert addons.check(name, bad, HELLO, None) == core("madeup") and addons.check(name, ab, HELLO, None) == ""
 
 
 def test_a_path_that_leaves_it_through_a_link_is_refused(install, tmp_path, capsys):
@@ -481,6 +519,11 @@ def test_failed_is_the_sentence_itself_with_stderr_s_paths_cut_whoever_says_it()
     r = workers.Ran(ITS_RUN, 1, "", "first line\nNo module named pytest.__main__ in /srv/made/up/site.py")
     assert addons.failed(r, True) == "its fast tests failed: No module named pytest.__main__ in site.py"
     assert addons.failed(subprocess.CompletedProcess(ITS_RUN, 1, " \n", ""), False) == "its fast tests failed: no output"
+
+
+def test_a_negative_code_that_is_no_signal_s_number_is_a_plain_failure_on_either_path():
+    assert addons.failed(subprocess.CompletedProcess(ITS_RUN, -200, "", ""), False) == "its fast tests failed: no output"
+    assert addons.failed(workers.Ran(ITS_RUN, -200, "", ""), True) == "its fast tests failed: no output"
 
 
 @pytest.mark.parametrize("code, said", [(-signal.SIGSEGV, sig(11, "SIGSEGV")), (-signal.SIGABRT, sig(6, "SIGABRT")), (139, FAILED + "no output")])

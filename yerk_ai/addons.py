@@ -87,8 +87,9 @@ def size(folder: Path) -> int:
 
 def check(name: str, ab: dict[str, Any], folder: Path, known: dict[str, Any] | None) -> str:
     """Why `yerk add` refuses this entry, "" for nothing: a name that is not one plain word, a field missing, an install key no
-    step reads or a table that is not one, a settings table of the core's own (owndocs.yerkd, the settings page's, whether
-    yerkd.toml holds it or not), a tool that is not its own server's, a budget line on a total, outside the parts or
+    step reads or a table that is not one, a settings table that is not a table, whose name or a key is not one plain word
+    (each is written as it stands, so the tables written are the tables named) or that is the core's own (owndocs.yerkd, the
+    settings page's, whether yerkd.toml holds it or not), a tool that is not its own server's, a budget line on a total, outside the parts or
     not a whole number, a version other than the registry's, a path outside it, a words file or tests not there, its code over its own ceiling."""
     ins = ab.get("install")
     if not NAME.fullmatch(name):
@@ -101,6 +102,10 @@ def check(name: str, ab: dict[str, Any], folder: Path, known: dict[str, Any] | N
         return f"install {bad[0]} is not a table"
     if known is not None and "install" not in known and "repo" not in known:
         return f"{name} is a core ability"
+    if bad := [t for t, v in ins.get("settings", {}).items() if not isinstance(v, dict)]:
+        return f"install settings {bad[0]!r} is not a table"
+    if bad := [k for t, v in ins.get("settings", {}).items() for k in (t, *v) if not NAME.fullmatch(str(k))]:   # tables() writes them raw
+        return f"its settings name {bad[0]!r} is not one plain word: letters, digits, - and _ only"
     if bad := [t for t in ins.get("settings", {}) if t in owndocs.yerkd()]:      # the settings page's tables, whole names
         return f"its table [{bad[0]}] is the core's own: an add-on brings its own tables, never one the core reads"
     if bad := [t for t in ins.get("allow", []) if not str(t).startswith(f"mcp__{name}__")]:

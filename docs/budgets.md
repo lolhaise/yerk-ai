@@ -999,7 +999,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-02: add-step-own-tables-2026-12-02 raised it by 33, `yerk add` refusing an add-on's table of the core's own and saying what ended its tests, not folded to fit: addons.py 25 (check's refusal; add's wall line on a failing plain run; failed, the card's order of limit, memory ceiling, signal and stderr's reason; the docstrings), owndocs.py 7 (yerkd, the settings page's yerkd.toml tables split out of settings so the refusal reads the same set), words.py 1 (ADD_TESTS_MEMORY, ADD_TESTS_SIGNAL). No other size moved. 39,636: main's 39,603 plus 33.
 
-- `lines = 39636`
+2026-12-02: and by 5 more for a way past that refusal its check found: a settings table's name and its keys are written as they stand, so one holding a line break and a table head wrote a table of the core's under the add-on's own name. check now refuses a settings entry that is not a table and a name or key that is not one plain word (addons.py). 39,641: 39,636 plus 5.
+
+- `lines = 39641`
 
 ## Uncapped
 
