@@ -1672,6 +1672,14 @@ class Yerkd:
         (self.state / "rooms" / room / "last-session").unlink(missing_ok=True)
         return {"ok": True, "line": words.NEW_NEXT}
 
+    async def room_freshen(self, room: str, back: bool = False) -> dict[str, Any]:
+        """`yerk room freshen ROOM`: the room's next compacted copy moves to a fresh session seeded with its summary
+        (Room.freshen); `back`: a moved room goes back to the session it was moved from (Room.back). One plain line."""
+        if room not in self.rooms:
+            return {"ok": False, "line": words.FRESHEN_NO_ROOM.format(room=room)}
+        ok, line = await asyncio.to_thread(self.rooms[room].back if back else self.rooms[room].freshen)
+        return {"ok": ok, "room": room, "line": line}
+
     async def room_stop(self, room: str) -> dict[str, Any]:
         """/stop: the running turn ends now and for good (Room.stop, L82); ok is False when none runs."""
         if room not in self.rooms:
@@ -2185,6 +2193,8 @@ class Yerkd:
             return {"ok": bool(ids), "message_ids": ids}
         if "new" in payload:                            # `yerk room new ROOM`: /new's own (room_new)
             return await self.room_new(str(payload["new"]))
+        if "freshen" in payload:                        # `yerk room freshen ROOM [--back]`: a move to a fresh session, or back
+            return await self.room_freshen(str(payload["freshen"]), bool(payload.get("back")))
         if payload.get("compact"):
             target = self.rooms.get(str(payload["compact"]))
             if target is None:
@@ -2276,6 +2286,7 @@ class Yerkd:
             for room in self.rooms.values():
                 await asyncio.to_thread(room.idle_compact)     # first: a room it holds is busy, so the reap leaves it open (a copy holds nothing)
                 await asyncio.to_thread(room.reap_idle)
+                await asyncio.to_thread(room.moved_sweep)      # a move past its days, or gone back: its record and copy go
             try:
                 await self.workers.reconcile()         # the backstop for a missed watch event
             except Exception:

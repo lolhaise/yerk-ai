@@ -108,6 +108,10 @@ def cmd_room(a: argparse.Namespace) -> int:
         from .channels.page import address
         print(address(state_dir(a.state), a.room, a.here))
         return 0
+    if a.action == "freshen":                   # one plain line back (Room.freshen, Room.back)
+        out = _control(a.state, {"freshen": a.room, **({"back": True} if a.back else {})}, 120)
+        print(out.get("line") or out.get("error") or json.dumps(out))
+        return 0 if out.get("ok") else 1
     out = _control(a.state, {a.action: a.room}, 900 if a.action == "compact" else 60)
     print(json.dumps(out))
     return 0 if out.get("ok") else 1
@@ -938,8 +942,9 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--channel", help="the channel id, when rooms.toml has none yet")
     s.add_argument("--webhook", default="yerk-test-sender")
     r = sub.add_parser("room", help="act on a running yerkd's room (close, compact, new: its next message starts a fresh "
-                       "session, as /new), add one (a Discord chat moved in), or print the address of its live page (page)")
-    r.add_argument("action", choices=["close", "compact", "new", "add", "page"])
+                       "session, as /new; freshen: its next copy moves to a fresh session seeded with its summary, --back "
+                       "undoes it), add one (a Discord chat moved in), or print the address of its live page (page)")
+    r.add_argument("action", choices=["close", "compact", "new", "freshen", "add", "page"])
     r.add_argument("room", help="the room; add: NAME, for a room NAME-on-yerk")
     r.add_argument("--from", dest="source", default="", help="add: discord:<channel or thread id>, the chat that moves in")
     r.add_argument("--person", type=int, default=0, help="add: a person room, for this Discord user id, behind the wall")
@@ -949,6 +954,7 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--dry-run", action="store_true", help="add: read and print; write and send nothing")
     r.add_argument("--here", action="store_true", help="page: the box's own 127.0.0.1 address, where [page] listen or address "
                    "names the host other screens reach")
+    r.add_argument("--back", action="store_true", help="freshen: back to the session the room was moved from")
     r.add_argument("--private", help="add: private folder (default: $YERK_PRIVATE, else the fake example layer)")
     r.add_argument("--state", help="state folder (default: $YERK_STATE, else ~/.local/state/yerk)")
     im = sub.add_parser("import", help="a chat's whole history into the day logs, no room made: discord:<channel or thread id>, "
