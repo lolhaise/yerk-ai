@@ -627,12 +627,11 @@ class Room:
         none, zeros for one that does not read."""
         try:
             held = json.loads((self.state / "rooms" / self.name / "freshen").read_text())
+            return {"asked": float(held.get("asked") or 0), "tries": int(held.get("tries") or 0), "last": float(held.get("last") or 0)}
         except OSError:
             return {}
-        except ValueError:
-            held = {}
-        held = held if isinstance(held, dict) else {}
-        return {"asked": float(held.get("asked") or 0), "tries": int(held.get("tries") or 0), "last": float(held.get("last") or 0)}
+        except (ArithmeticError, AttributeError, TypeError, ValueError):   # no object, or a value that is no number: never a raise
+            return {"asked": 0.0, "tries": 0, "last": 0.0}
 
     def _forcing(self, now: float) -> bool:
         """The mark may make a copy the room's own rules would not make now: fewer than MOVE_TRIES made for it, the last
@@ -750,7 +749,8 @@ class Room:
         """Session `sid` answered a turn (_results): a seed that names it (`to`) is owed no more, so seed.json goes, the move's
         `since` written first (_since); one that could not be written keeps the seed owed to the next answer."""
         if str(self._held_seed().get("to") or "") == sid and self._since():
-            (self.state / "rooms" / self.name / "seed.json").unlink(missing_ok=True)
+            with contextlib.suppress(OSError):    # one that cannot go now goes at the next answer: never a raise ahead of the reply
+                (self.state / "rooms" / self.name / "seed.json").unlink(missing_ok=True)
 
     def _since(self) -> bool:
         """moved.json's `since`, written once: the time the room left the session it moved from for good (its seeded session's
@@ -1225,7 +1225,7 @@ class Room:
         """`yerk room freshen ROOM --back`: a moved room goes back to the session it was moved from (moved.json), never
         mid-turn, and only while the move stands (no `back` in it, younger than MOVE_KEPT_DAYS). The room is held meanwhile:
         a copy in flight ends, the live process closes as respec closes it, the session table binds `from` with its
-        transcript, then seed.json and the fresh session's pack-owed and copy-tail go, a tail set aside for `from` is owed to it
+        transcript, then seed.json, a fresh start asked before it and the fresh session's pack-owed and copy-tail go, a tail set aside for `from` is owed to it
         again (back-tail), a standing ask goes, and last `back` is written. The answer says how many turns the room answered
         since the move (the ledger's, by room and time), since the old session does not hold them. The next message resumes
         the old session on its own kept start, as any resume does. A room asked to move and not moved: the ask is withdrawn."""
@@ -1256,6 +1256,7 @@ class Room:
             SessionTable(self.state / "sessions.json").bind(self.name, sid, str(rec.get("from_account") or ""),
                                                             transcript=str(rec.get("from_transcript") or ""))
             (folder / "seed.json").unlink(missing_ok=True)
+            self._take_fresh()                    # a fresh start asked before this (/new, a refusal's) goes too: the later ask wins
             for name in ("pack-owed", "copy-tail"):           # the fresh session's, where they name it
                 with contextlib.suppress(OSError, ValueError, AttributeError):
                     if to and str(json.loads((folder / name).read_text()).get("session_id") or "") == to:
@@ -1288,8 +1289,9 @@ class Room:
             rec = moved(self.state, self.name, now)
             if not rec or (rec.get("stands") and not self._unfinished(rec)):
                 return False
-            if (copy := str(rec.get("copy_transcript") or "")).endswith(".jsonl") and Path(copy).stem == str(rec.get("copy") or ""):
-                Path(copy).unlink(missing_ok=True)
+            bound = str((SessionTable(self.state / "sessions.json").get(self.name) or {}).get("session_id") or "")
+            if (copy := str(rec.get("copy_transcript") or "")).endswith(".jsonl") and bound != Path(copy).stem == str(rec.get("copy") or ""):
+                Path(copy).unlink(missing_ok=True)    # never the session the room is bound to (a failed move whose undoing failed too)
             (folder / "back-tail").unlink(missing_ok=True)  # a tail kept for a way back no longer there
             (folder / "moved.json").unlink(missing_ok=True)
         log.info("room %s: the move to session %s no longer stands (%s): its record and the copy's transcript removed", self.name,

@@ -2411,4 +2411,9 @@ secs = 60
 # the sweep's lock and seed; the docstrings), context.py 13 (summary_of's since, _stamp, moved's since and waiting seed,
 # built_line's second sentence), ledger.py 5 (answered_since), words.py 2 (BACK_WITHDRAWN, COMPACT_MOVING). No other size
 # moved. 40,166: 40,066 plus 100.
-lines = 40166
+# 2026-12-02: and by 2 more for what a second cold read of it found: the way back left a fresh start asked before it
+# (/new) standing, so the room's next message left the session it had just gone back to; a seed's file that could not
+# be removed at its answer raised ahead of the reply; a mark holding a value that is no number raised out of the
+# reaper's loop; and the sweep could remove the transcript of the session the room is bound to, after a failed move
+# whose undoing failed too (room.py: back, _seed_taken, _mark, moved_sweep). 40,168: 40,166 plus 2.
+lines = 40168

@@ -1325,6 +1325,61 @@ def test_a_move_that_died_between_its_two_writes_is_no_move(y, tmp_path):
     room.rp.close()
 
 
+def test_back_takes_a_fresh_start_asked_before_it_and_the_next_message_resumes_the_old_session(y, tmp_path):
+    room = old_room(y, tmp_path, chan := Chan())
+    old = bound(tmp_path)
+    moved_now(y, tmp_path, room)
+    room.renew()                                                    # /new while the seed waits, then the way back before any message
+    assert room.back()[0] and bound(tmp_path) == old
+    assert room.fresh_next is None and not (folder(tmp_path) / "fresh-next").exists()
+    say(y, room, "2", "after the way back")
+    wait_idle(room)
+    assert bound(tmp_path) == old and room.rp.resume_arg            # the old session resumed: no fresh one with a recap
+    assert chan.replies[-1] == "echo: after the way back" and json.loads((folder(tmp_path) / "moved.json").read_text())["back"] > 0
+    room.rp.close()
+
+
+def test_a_seed_that_cannot_be_removed_at_its_answer_costs_no_reply_and_goes_at_the_next(y, tmp_path, monkeypatch):
+    room = old_room(y, tmp_path, chan := Chan())
+    moved_now(y, tmp_path, room)
+    real, hit = Path.unlink, []
+
+    def unlink(self, missing_ok=False):
+        if self.name == "seed.json" and not hit:                    # once, at the first answer of the seeded session
+            hit.append(1)
+            raise PermissionError(13, "denied once")
+        return real(self, missing_ok=missing_ok)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    n = len(chan.replies)
+    say(y, room, "2", "the first message after the move")
+    wait_idle(room)
+    assert hit and len(chan.replies) == n + 1 and chan.replies[-1].startswith("echo: " + SEED_HEAD)
+    assert (y.ledger.inbound_get("2") or {}).get("state") == "answered" and (folder(tmp_path) / "seed.json").is_file()
+    say(y, room, "3", "the next")
+    wait_idle(room)
+    assert chan.replies[n + 1:] == ["echo: the next"] and not (folder(tmp_path) / "seed.json").exists()
+    room.rp.close()
+
+
+@pytest.mark.parametrize("text", ['{"tries": "x"}', '{"asked": [1], "tries": 1}', '{"tries": 1e999}', "[1, 2]", "7", "not json"])
+def test_a_mark_that_is_no_object_of_numbers_reads_as_zeros_and_never_raises(y, tmp_path, text):
+    room = y.add_room(ROOM, Chan())
+    folder(tmp_path).mkdir(parents=True, exist_ok=True)
+    (folder(tmp_path) / "freshen").write_text(text)
+    assert room._mark() == {"asked": 0.0, "tries": 0, "last": 0.0} and room._forcing(time.time()) is True
+
+
+def test_the_sweep_never_removes_the_transcript_of_the_session_the_room_is_bound_to(y, tmp_path):
+    room = old_room(y, tmp_path)
+    sid, f = bound(tmp_path), folder(tmp_path)
+    live = tmp_path / f"{sid}.jsonl"                                # as a failed move whose undoing failed too leaves it: the copy
+    live.write_text("{}\n")                                         # adopted, its record standing, and fifteen days gone
+    (f / "moved.json").write_text(json.dumps({"from": "a0", "from_transcript": "", "from_account": "one", "copy": sid,
+                                              "copy_transcript": str(live), "to": "", "at": time.time() - 15 * DAY}))
+    assert room.moved_sweep() and not (f / "moved.json").exists() and live.is_file()
+    room.rp.close()
+
+
 def test_the_sweep_leaves_a_finished_move_that_stands(y, tmp_path):
     room = old_room(y, tmp_path)
     seed = moved_now(y, tmp_path, room)

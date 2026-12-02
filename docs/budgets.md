@@ -1009,7 +1009,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-02: and by 100 more for what a cold read of it found, not folded to fit: a rate-limit hop on the seeded first message lost the summary, a failed write in the move posted a false notice, a quiet room lost its way back, a tail owed to the old session was dropped and an asked room copied at every turn's end. The seed is owed until its session answers, the move never raises, the way back's days run from that answer, the owed tail rides the seed and returns with --back, an ask makes at most three copies ten minutes apart, the summary is the copy's own, --back withdraws an ask and counts the room's turns since the move, yerk room compact waits for the move and the sweep takes the room's lock: room.py 80 (_mark, _forcing, _tried, _since, _unfinished; _move's writes in one try and its tail; back's withdrawal, mark and tail; the sweep's lock and seed; the docstrings), context.py 13 (summary_of's since, _stamp, moved's since and waiting seed, built_line's second sentence), ledger.py 5 (answered_since), words.py 2 (BACK_WITHDRAWN, COMPACT_MOVING). No other size moved. 40,166: 40,066 plus 100.
 
-- `lines = 40166`
+2026-12-02: and by 2 more for what a second cold read of it found: the way back left a fresh start asked before it (/new) standing, so the room's next message left the session it had just gone back to; a seed's file that could not be removed at its answer raised ahead of the reply; a mark holding a value that is no number raised out of the reaper's loop; and the sweep could remove the transcript of the session the room is bound to, after a failed move whose undoing failed too (room.py: back, _seed_taken, _mark, moved_sweep). 40,168: 40,166 plus 2.
+
+- `lines = 40168`
 
 ## Uncapped
 

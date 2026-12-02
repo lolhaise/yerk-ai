@@ -38,7 +38,8 @@ files into pieces changes.
   is never pruned and neither transcript is removed, by the daemon or by `yerk retention` under a shorter
   `[retention] transcripts`; after that the daemon removes the move's record and the copy's transcript. `yerk map ROOM`
   says the day the room moved and the way back's last day, or, before the new session has answered, that its 14 days
-  start then.
+  start then. A /new asked before `--back` goes with it, and the way back is one step: a second move replaces the first
+  one's.
 - A pack, or a summary, that Claude Code took before a daemon died and whose receipt the room never read is no longer
   written again to that session: its transcript holding it removes the mark instead.
 
