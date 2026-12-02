@@ -285,6 +285,34 @@ def test_carried_is_false_and_never_raises_on_a_row_in_a_shape_it_does_not_know(
     assert context.carried(path, text)
 
 
+def test_the_asks_numbers_are_the_decisions_three_copies_ten_minutes_apart():
+    assert (MOVE_TRIES, MOVE_RETRY_S) == (3, 600)           # as decided: a fourth forced copy, or two closer together, is a new decision
+
+
+def test_a_seed_whose_sessions_name_could_not_be_written_is_still_owed_after_that_session_answers(y, tmp_path, monkeypatch):
+    room = old_room(y, tmp_path, chan := Chan())
+    moved_now(y, tmp_path, room)
+    import yerk_ai.room as room_mod
+    real, failed = room_mod.write_private, []
+
+    def failing(path, data):
+        if Path(path).name == "seed.json" and not failed:              # the fresh session's name into it, once (_seed_to)
+            failed.append(1)
+            raise OSError("disk full once")
+        return real(path, data)
+    monkeypatch.setattr(room_mod, "write_private", failing)
+    say(y, room, "2", "answered with no seed")
+    wait_idle(room)
+    unnamed = bound(tmp_path)
+    assert failed and not chan.replies[-1].startswith("echo: " + SEED_HEAD)       # a session the seed does not name gets none
+    assert (folder(tmp_path) / "seed.json").is_file()                             # and its answer never ends the seed: still owed
+    say(y, room, "3", "seeded now")
+    wait_idle(room)
+    assert chan.replies[-1].startswith("echo: " + SEED_HEAD) and bound(tmp_path) != unnamed
+    assert not (folder(tmp_path) / "seed.json").exists()                          # gone at the answer of the session it names
+    room.rp.close()
+
+
 def test_each_refusal_says_why_and_writes_no_mark(y, tmp_path):
     room = y.add_room(ROOM, Chan())
     assert room.freshen() == (False, words.FRESHEN_NONE)
