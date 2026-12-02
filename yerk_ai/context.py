@@ -347,9 +347,9 @@ def summary_of(transcript: Path | None, since: float = 0.0) -> tuple[str, str]:
                     break
             else:
                 return said, ""
-    except OSError:
+            return said, SEP.join(t for r in rows if r.get("type") == "assistant" and (t := _texts((r.get("message") or {}).get("content"))))
+    except (OSError, AttributeError, TypeError):      # the file gone, or a row in a shape this does not know: no summary, never a raise
         return "", ""
-    return said, SEP.join(t for r in rows if r.get("type") == "assistant" and (t := _texts((r.get("message") or {}).get("content"))))
 
 
 def _stamp(row: dict[str, Any]) -> float:
@@ -397,7 +397,7 @@ def carried(transcript: Path | None, text: str) -> bool:
                 if any(n in raw for n in needles) and (row := _row(raw)).get("type") == "user" \
                         and text in _texts((row.get("message") or {}).get("content")):
                     return True
-    except OSError:
+    except (OSError, AttributeError, TypeError):      # the file gone, or a row in a shape this does not know: not carried
         return False
     return False
 

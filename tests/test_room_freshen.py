@@ -264,6 +264,27 @@ def test_carried_wants_the_whole_text_never_its_first_characters_alone(tmp_path)
     assert context.carried(path, text)
 
 
+def test_summary_of_gives_none_and_never_raises_on_rows_in_a_shape_it_does_not_know(tmp_path):
+    rows = fixture_rows()
+    at = next(i for i, r in enumerate(rows) if r.get("subtype") == "compact_boundary")
+    odd = {**rows[at], "compactMetadata": "not an object"}                  # the boundary's metadata another type
+    assert context.summary_of(rows_file(tmp_path, [*rows[:at], odd, *rows[at + 1:]], "a.jsonl")) == ("", "")
+    said = {**rows[5], "message": "not an object"}                          # the summary row's message another type
+    assert context.summary_of(rows_file(tmp_path, [*rows[:5], said, *rows[6:]], "b.jsonl")) == ("", "")
+    kept = {**rows[1], "message": ["not", "an", "object"]}                  # a row of the kept segment another type
+    assert context.summary_of(rows_file(tmp_path, [rows[0], kept, *rows[2:]], "c.jsonl")) == ("", "")
+    assert context.summary_of(rows_file(tmp_path, rows, "d.jsonl")) == (SUMMARY, LAST)                  # and the shape it knows, as ever
+
+
+def test_carried_is_false_and_never_raises_on_a_row_in_a_shape_it_does_not_know(tmp_path):
+    text = "[recall pack] Filed items, newest first:\n- a made-up line of a pack that a session's first message carried"
+    path = tmp_path / "session.jsonl"
+    path.write_text(json.dumps({"type": "user", "message": text}) + "\n")       # its message a string, not an object
+    assert not context.carried(path, text)
+    path.write_text(json.dumps({"type": "user", "message": {"role": "user", "content": text}}) + "\n")
+    assert context.carried(path, text)
+
+
 def test_each_refusal_says_why_and_writes_no_mark(y, tmp_path):
     room = y.add_room(ROOM, Chan())
     assert room.freshen() == (False, words.FRESHEN_NONE)
