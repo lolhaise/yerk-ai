@@ -2016,12 +2016,12 @@ class Yerkd:
                     (self.state / "rooms" / name / context.TOLD).unlink(missing_ok=True)    # each once (context.topics); a copy's leaves the record
                 return await asyncio.to_thread(hooks.session_start, payload, self.state, lambda r: self.compact_pack(r, sid), name)
             prev = self.was_reset(name, sid) if name and payload.get("source") in ("startup", "clear") else ""
-            if name and prev:                 # told only when the replaced session had answered something
-                lost = self.ledger.answered_in(prev)
-                self.ledger.gate(room=name, session_id=sid, turn="", gate="session", decision="reset" if lost else
+            if name and prev:                 # told only when the replaced session had answered something; never a room moved on purpose
+                lost, moving = self.ledger.answered_in(prev), (self.state / "rooms" / name / "seed.json").is_file()   # (freshen: its seed waits)
+                self.ledger.gate(room=name, session_id=sid, turn="", gate="session", decision="moved" if moving else "reset" if lost else
                                  "reset-quiet", tool="", rule=str(payload.get("source")),
                                  detail=f"a new session {sid[:8]} replaced {prev[:8]} ({lost} answered turn(s) in it)")
-                if lost:
+                if lost and not moving:
                     self.notify_later(name, f"{words.NOTHING} {words.RESET}")
             return {}
         if event == "ConfigChange":

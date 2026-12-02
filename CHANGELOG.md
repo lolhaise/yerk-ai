@@ -9,6 +9,14 @@ files into pieces changes.
 
 ## 2026-12-02
 
+### a-moved-room-posts-no-reset-notice-2026-12-02 (a room moved by `yerk room freshen` posts no new-session notice)
+
+- A room moved to a fresh session posted, at its first message there, the notice a lost session gets ("new session in
+  this room", "earlier messages are not in it", "memory carries on"). For a moved room that is false: its summary and its
+  last reply ride that first message. The notice is for a session lost, not one asked for, as with /new: a new session
+  that starts while the room's seed waits is recorded as `moved` in the gates ledger and nothing is posted, also at a
+  second move after `--back`. A session lost later, with no seed waiting, is told as before.
+
 ### a-room-moves-to-a-fresh-session-2026-12-02 (`yerk room freshen ROOM`: a room moves once to a fresh session, seeded with its summary)
 
 - A room whose session began with the recall pack in its start (before the pack moved to a session's first message) keeps
