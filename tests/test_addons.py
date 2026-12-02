@@ -2,7 +2,10 @@
 or a file:// git URL, each step a line, and `yerk remove` leaving the private folder byte-identical; an add-on over its own
 ceiling, an entry the checks refuse and its own failing test each refused whole; the state read from the install; its
 budget lines, rooms.toml keys and the attachment types it reads counted only while installed."""
+import copy
+import re
 import shutil
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -10,7 +13,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from yerk_ai import abilities, addons, cli, config, memory, shape, words, workers
+from yerk_ai import abilities, addons, cli, config, memory, owndocs, shape, words, workers
 from yerk_ai.channels.discord import message_text
 from yerk_ai.config import EXAMPLE_PRIVATE, REPO
 
@@ -129,6 +132,86 @@ def test_an_entry_the_checks_refuse_writes_nothing(install, tmp_path, capsys, ol
     before = snapshot(priv)
     assert addons.add(str(bad), priv, state, run=fake()) == 1
     assert capsys.readouterr().out.splitlines()[-1] == f"{words.NOT_DONE} not added: {why}" and snapshot(priv) == before
+
+
+OWN = 'settings = { hello = { greeting = "Hello" } }'       # the example add-on's own table
+
+
+def brings(tmp_path: Path, table: str, own: str = OWN) -> Path:
+    """A copy of the example add-on whose install.settings is `own` with `table` beside its own table."""
+    shutil.copytree(HELLO, src := tmp_path / "hello-src", ignore=shutil.ignore_patterns("__pycache__"))
+    assert OWN in (text := (src / "addon.toml").read_text())
+    (src / "addon.toml").write_text(text.replace(OWN, own[:-2] + (", " + table if table else "") + " }"))
+    return src
+
+
+def core(t: str) -> str:
+    return f"its table [{t}] is the core's own: an add-on brings its own tables, never one the core reads"
+
+
+@pytest.mark.parametrize("held", ["no yerkd.toml", "[deploy]\nquiet_seconds = 5\n"])
+@pytest.mark.parametrize("dry", [False, True])
+def test_an_add_on_bringing_the_core_s_deploy_table_is_refused_whole_whether_yerkd_toml_holds_it_or_not(install, tmp_path, capsys, held, dry):
+    """[deploy] wall = false from an add-on would run every later deploy's checks with no wall: refused before anything is
+    fetched into place, installed or written, in a dry run too."""
+    priv, state = install
+    if held != "no yerkd.toml":
+        (priv / "yerkd.toml").write_text(held)
+    before, run = snapshot(priv), fake()
+    assert addons.add(str(brings(tmp_path, "deploy = { wall = false }")), priv, state, dry=dry, run=run) == 1
+    assert capsys.readouterr().out.splitlines()[-1] == f"{words.NOT_DONE} not added: " + core("deploy")
+    assert snapshot(priv) == before and run.ran == [] and list((state / "addons").iterdir()) == [] and not addons.units_dir().exists()
+
+
+@pytest.mark.parametrize("table", ["texting = { mode = 'live' }", "presentation = { anything = 1 }", "jobs = { anything = 1 }"])
+def test_any_other_table_of_the_core_s_is_refused_the_same_way(install, tmp_path, capsys, table):
+    priv, state = install
+    before, run = snapshot(priv), fake()
+    assert addons.add(str(brings(tmp_path, table)), priv, state, run=run) == 1
+    assert capsys.readouterr().out.splitlines()[-1] == f"{words.NOT_DONE} not added: " + core(table.split(" =")[0])
+    assert snapshot(priv) == before and run.ran == [] and list((state / "addons").iterdir()) == []
+
+
+def test_the_core_s_tables_are_every_yerkd_toml_section_the_settings_page_writes_and_each_is_refused():
+    """Not a second list kept by hand: a section the core gains is refused the day the settings page writes it."""
+    page = owndocs.settings().split("\n## yerkd.toml\n")[1].split("\n## jobs.toml\n")[0]
+    written = re.findall(r"^### \[(.+)\]$", page, re.M)
+    assert set(written) == set(owndocs.yerkd()) and {*config.YERKD_WORDS, "presentation", "jobs"} == set(written)
+    name, ab = addons.entry(HELLO)
+    for t in written:
+        (bad := copy.deepcopy(ab))["install"]["settings"][t] = {"anything": 1}
+        assert addons.check(name, bad, HELLO, None) == core(t)
+    assert addons.check(name, ab, HELLO, None) == ""
+
+
+@pytest.mark.parametrize("table, own", [("deployer = { wall = false }", OWN), ("Deploy = { wall = false }", OWN),
+                                        ("", 'settings = { hello = { greeting = "Hello", deploy = { wall = false } } }')])
+def test_a_name_only_like_the_core_s_and_a_table_inside_its_own_are_its_own_and_added(install, tmp_path, monkeypatch, capsys, table, own):
+    """Names match whole and as written; a table inside the add-on's own table is the add-on's."""
+    priv, state = install
+    seen = walled(monkeypatch)
+    assert addons.add(str(brings(tmp_path, table, own)), priv, state, run=fake()) == 0
+    assert capsys.readouterr().out.splitlines()[-1].startswith(f"{words.DONE} added hello 0.1.0") and len(seen) == 1
+    got = config.load_toml(priv / "yerkd.toml")
+    assert "deploy" not in got and (got[table.split(" =")[0]] == {"wall": False} if table else "deploy" in got["hello"])
+
+
+def test_the_example_add_on_as_it_ships_is_added_as_before_and_a_table_yerkd_toml_holds_keeps_its_words(install, monkeypatch, capsys):
+    priv, state = install
+    walled(monkeypatch)
+    assert addons.add(str(HELLO), priv, state, run=fake()) == 0
+    assert capsys.readouterr().out.splitlines() == [f"{words.DONE} {x}" for x in (
+        f"fetched {HELLO}", f"checked hello 0.1.0: {addons.size(HELLO)} lines of code, its ceiling 40", "installed its package yerk-hello",
+        "wrote [defaults.mcp.hello] and 1 allow line(s) in rooms.toml", "wrote [hello] in yerkd.toml",
+        f"linked yerk-hello.service into {addons.units_dir()}",
+        "counted budget line(s) session_start.claude_code.deferred_tool_names +300 while it is installed",
+        "kept its words file yerk_hello/words.py under the style test", "ran its fast tests (tests)",
+        "added hello 0.1.0: the rooms get it at yerkd's next start")]
+    assert (priv / "yerkd.toml").read_text() == f"\n{addons.BEGIN.format(name='hello')}[hello]\ngreeting = \"Hello\"\n{addons.END.format(name='hello')}"
+    assert addons.remove("hello", priv, state, run=fake(), say=lambda _: None) == 0
+    (priv / "yerkd.toml").write_text("[hello]\ngreeting = \"Hi\"\n")          # another add-on's table, or the owner's own
+    assert addons.add(str(HELLO), priv, state, run=fake()) == 1
+    assert capsys.readouterr().out.splitlines()[-1] == f"{words.NOT_DONE} not added: yerkd.toml has [hello]"
 
 
 def test_a_path_that_leaves_it_through_a_link_is_refused(install, tmp_path, capsys):

@@ -97,15 +97,10 @@ def tools() -> str:
     return "\n".join(out).rstrip() + "\n"
 
 
-def settings() -> str:
+def yerkd() -> dict[str, dict[str, str]]:
+    """The yerkd.toml tables the settings page writes, each key in plain words: YERKD_WORDS', then those described where they
+    are read ([presentation], [jobs]). The core's own tables: `yerk add` refuses an add-on that brings one (addons.check)."""
     from . import jobs, memory, retention, words
-    out = head("Settings", "yerk_ai/config.py (ROOM_WORDS, DEFAULT_KEYS, YERKD_WORDS) and the tables beside the code that reads "
-               "them (words.SETTINGS, memory.described, jobs.CONF, jobs.KEYS, retention.DAYS and CAP)",
-               "Every key the loaders take from the private folder's rooms.toml, yerkd.toml and jobs.toml, in plain words with its "
-               "default. rooms.toml.example and yerkd.toml.example are commented copies with example values.")
-    para(out, "## rooms.toml", "One `[rooms.NAME]` table a room; `yerk doctor` names any other key as a typo.")
-    out += [f"- `{k}`: {w}" for k, w in sorted(ROOM_WORDS.items())]
-    para(out, "### [defaults]", f"Keys: {', '.join(DEFAULT_KEYS)}. " + " ".join(inspect.cleandoc(inherit.__doc__ or "").split()))
     found: dict[str, dict[str, str]] = {}
     for r in words.described(None) + memory.described(None):
         sec, key = r["key"].split(".", 1)
@@ -114,8 +109,20 @@ def settings() -> str:
     days = {**retention.DAYS, **retention.CAP}
     secs = {s: {**{k: w + (f" (default {days[k]})" if s == "retention" and k in days else "") for k, w in ks.items()}, **found.pop(s, {})}
             for s, ks in YERKD_WORDS.items()}
+    return {**secs, **found}
+
+
+def settings() -> str:
+    from . import jobs
+    out = head("Settings", "yerk_ai/config.py (ROOM_WORDS, DEFAULT_KEYS, YERKD_WORDS) and the tables beside the code that reads "
+               "them (words.SETTINGS, memory.described, jobs.CONF, jobs.KEYS, retention.DAYS and CAP)",
+               "Every key the loaders take from the private folder's rooms.toml, yerkd.toml and jobs.toml, in plain words with its "
+               "default. rooms.toml.example and yerkd.toml.example are commented copies with example values.")
+    para(out, "## rooms.toml", "One `[rooms.NAME]` table a room; `yerk doctor` names any other key as a typo.")
+    out += [f"- `{k}`: {w}" for k, w in sorted(ROOM_WORDS.items())]
+    para(out, "### [defaults]", f"Keys: {', '.join(DEFAULT_KEYS)}. " + " ".join(inspect.cleandoc(inherit.__doc__ or "").split()))
     para(out, "## yerkd.toml", "The daemon's settings, in the private folder beside rooms.toml, read when yerkd starts.")
-    for s, ks in {**secs, **found}.items():
+    for s, ks in yerkd().items():
         para(out, f"### [{s}]")
         out += [f"- `{k}`: {w}" for k, w in ks.items()]
     para(out, "## jobs.toml", "One `[jobs.NAME]` table a scheduled job; `yerk jobs sync` makes its systemd timer.")

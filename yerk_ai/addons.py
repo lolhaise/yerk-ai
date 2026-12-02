@@ -22,7 +22,7 @@ import tomllib
 from pathlib import Path
 from typing import Any, Callable
 
-from . import words
+from . import owndocs, words
 from .config import REPO, load_toml, rooms, table, toml_value, write_private
 
 DIR, MANIFEST = "addons", "addon.toml"
@@ -87,7 +87,8 @@ def size(folder: Path) -> int:
 
 def check(name: str, ab: dict[str, Any], folder: Path, known: dict[str, Any] | None) -> str:
     """Why `yerk add` refuses this entry, "" for nothing: a name that is not one plain word, a field missing, an install key no
-    step reads or a table that is not one, a tool that is not its own server's, a budget line on a total, outside the parts or
+    step reads or a table that is not one, a settings table of the core's own (owndocs.yerkd, the settings page's, whether
+    yerkd.toml holds it or not), a tool that is not its own server's, a budget line on a total, outside the parts or
     not a whole number, a version other than the registry's, a path outside it, a words file or tests not there, its code over its own ceiling."""
     ins = ab.get("install")
     if not NAME.fullmatch(name):
@@ -100,6 +101,8 @@ def check(name: str, ab: dict[str, Any], folder: Path, known: dict[str, Any] | N
         return f"install {bad[0]} is not a table"
     if known is not None and "install" not in known and "repo" not in known:
         return f"{name} is a core ability"
+    if bad := [t for t in ins.get("settings", {}) if t in owndocs.yerkd()]:      # the settings page's tables, whole names
+        return f"its table [{bad[0]}] is the core's own: an add-on brings its own tables, never one the core reads"
     if bad := [t for t in ins.get("allow", []) if not str(t).startswith(f"mcp__{name}__")]:
         return f"allow {bad[0]} is not a tool of its own server (mcp__{name}__...)"
     if bad := [f"{k} = {t}" for k, t in ins.get("reads", {}).items() if t not in ins.get("allow", [])]:
