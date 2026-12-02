@@ -172,6 +172,11 @@ def test_summary_of_reads_the_summary_as_written_and_the_last_reply_without_its_
     summary, last = context.summary_of(ROWS)
     assert summary == SUMMARY and summary.startswith("This session is being continued") and last == LAST
     assert context.summary_of(None) == ("", "") and context.summary_of(tmp_path / "none.jsonl") == ("", "")
+    rows = fixture_rows()
+    rows[0]["message"]["content"][0]["thinking"] = "the room's own thinking"
+    rows[1]["message"]["content"].insert(0, {"type": "thinking", "thinking": "more thinking", "signature": "x"})
+    rows[1]["message"]["content"].append({"type": "tool_use", "id": "t1", "name": "Read", "input": {"file_path": "x"}})
+    assert context.summary_of(rows_file(tmp_path, rows)) == (SUMMARY, LAST)
 
 
 def test_summary_of_reads_the_last_boundary_never_the_first(tmp_path):
@@ -354,11 +359,32 @@ def test_a_copy_with_no_summary_is_adopted_as_main_adopts_it_and_the_mark_stays(
     room.rp.close()
 
 
+def test_a_marked_room_whose_session_began_without_a_pack_is_adopted_and_the_mark_goes(y, tmp_path, caplog):
+    room = y.add_room(ROOM, Chan())
+    say(y, room, "1", "hello")
+    wait_idle(room)
+    (folder(tmp_path) / "freshen").write_text("1")                  # left from before its session started fresh
+    with caplog.at_level(logging.INFO, logger="yerk.room"):
+        assert room.idle_compact(asked=True)
+        until(lambda: forks(tmp_path) and room.fork is None and not (folder(tmp_path) / "freshen").exists())
+        until(lambda: any("compacted on a copy" in m for m in caplog.messages))
+    copy = forks(tmp_path)[0][forks(tmp_path)[0].index("--session-id") + 1]
+    assert bound(tmp_path) == copy and not (folder(tmp_path) / "seed.json").exists() and not (folder(tmp_path) / "moved.json").exists()
+    assert any("nothing to move" in m for m in caplog.messages)
+    room.rp.close()
+
+
 def test_a_moved_room_makes_no_copy_while_its_seed_waits(y, tmp_path):
     room = old_room(y, tmp_path)
     moved_now(y, tmp_path, room)
     room.grown = True
     assert not room.idle_compact(now=time.time() + IDLE) and not room.idle_compact(asked=True)
+    room._start(y.accounts[0])                                      # a live process to copy from
+    with room.lock:
+        room._fork_off("a turn mid-turn")
+    assert room.fork is None
+    room.rp.close()
+    room.rp = None
     assert room._stale(RoomProcess(room.spec(), y.accounts[0], tmp_path)) == "the next run starts a fresh session"
     with room.lock:
         assert room._ended() is False
@@ -446,6 +472,11 @@ def test_a_rerun_to_the_same_process_goes_bare_and_a_new_process_writes_it_again
     with room.lock:
         room._seed_given(Inbound("x", "owner", "t"), first[0], first[2])
     assert room._seed_due() is None                                 # the same process: bare
+    other = room.rp
+    room.rp = RoomProcess(room.spec(), y.accounts[0], tmp_path)
+    room.rp.session_id = "another-session"
+    assert room._seed_due() is None                                 # never a session seed.json does not name
+    room.rp = other
     sid = room.rp.session_id
     room.rp.close()
     room.rp = RoomProcess(room.spec(), y.accounts[0], tmp_path)     # a new process for that session, seed.json standing
@@ -633,6 +664,30 @@ def test_pair_the_mark_and_the_copys_start(y, tmp_path, monkeypatch):
     until(lambda: done and room.fork is None)
     assert (folder(tmp_path) / "freshen").is_file() and not (folder(tmp_path) / "seed.json").exists() and bound(tmp_path) == old
     again, r = restart(room, tmp_path)
+    reap(again, r, idle=IDLE)
+    until(lambda: (folder(tmp_path) / "seed.json").is_file())
+    until(lambda: not r.busy)
+    seeded_next(again, r, tmp_path)
+
+
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def test_pair_the_mark_and_seed_json(y, tmp_path, monkeypatch):
+    room = old_room(y, tmp_path)
+    old = room.rp.session_id
+    import yerk_ai.room as room_mod
+    real, done = room_mod.write_private, []
+
+    def failing(path, data):
+        if Path(path).name == "seed.json" and not done:
+            done.append(1)
+            raise OSError("disk full once")
+        return real(path, data)
+    monkeypatch.setattr(room_mod, "write_private", failing)
+    assert room.freshen()[0]
+    until(lambda: done and room.fork is None)
+    assert (folder(tmp_path) / "freshen").is_file() and not (folder(tmp_path) / "seed.json").exists() and bound(tmp_path) == old
+    again, r = restart(room, tmp_path)
+    r.grown = True
     reap(again, r, idle=IDLE)
     until(lambda: (folder(tmp_path) / "seed.json").is_file())
     until(lambda: not r.busy)
