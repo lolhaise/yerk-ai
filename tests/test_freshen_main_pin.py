@@ -59,7 +59,7 @@ def unmarked_take(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
     rp = RoomProcess(room.spec(), y.accounts[0], tmp_path, ledger=y.ledger)
     rp.session_id, rp.fork_of = COPY, ORIGIN
     rp.projects.mkdir(parents=True, exist_ok=True)
-    (rp.projects / f"{COPY}.jsonl").write_text("{}\n")
+    (rp.projects / f"{COPY}.jsonl").write_text((Path(__file__).with_name("fixtures") / "copy-rows.jsonl").read_text())   # a summary in it
     room.tail = [{"messages": [("1", "owner", T - 60, "first while it compacted")], "at": T - 50, "reply": "one", "ran": False},
                  {"messages": [("2", "owner", T - 40, "second")], "at": T - 30, "reply": "two", "ran": False}]
     room.overtook = 2

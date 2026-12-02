@@ -343,6 +343,19 @@ def test_a_marked_rooms_copy_is_moved_never_adopted_and_its_transcript_kept(y, t
     assert Path(seed["copy_transcript"]).is_file()                       # ended, never discarded
 
 
+def test_an_unmarked_rooms_copy_holding_a_summary_is_adopted_as_ever(y, tmp_path):
+    room = old_room(y, tmp_path)
+    with room.lock:
+        room._fork_off("a turn ended")
+    until(lambda: forks(tmp_path) and room.fork is None and room.rp is not None and bound(tmp_path) != y.ledger.rows(5)[-1]["session_id"])
+    copy = forks(tmp_path)[0][forks(tmp_path)[0].index("--session-id") + 1]
+    until(lambda: bound(tmp_path) == copy)
+    assert context.summary_of(Path(SessionTable(tmp_path / "sessions.json").get(ROOM)["transcript"]))[0] == SUMMARY
+    assert not (folder(tmp_path) / "seed.json").exists() and not (folder(tmp_path) / "moved.json").exists()
+    assert next(r for r in y.ledger.rows(5) if r["session_id"] == copy)["note"].startswith("copy taken:")
+    room.rp.close()
+
+
 def test_a_copy_with_no_summary_is_adopted_as_main_adopts_it_and_the_mark_stays(y, tmp_path, monkeypatch, caplog):
     rows = [r for r in fixture_rows() if not r.get("isCompactSummary")]
     monkeypatch.setenv("FAKE_CLAUDE_TRANSCRIPT", str(rows_file(tmp_path, rows)))
