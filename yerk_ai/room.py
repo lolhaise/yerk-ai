@@ -664,8 +664,10 @@ class Room:
     def _seed_to(self, sid: str) -> None:
         """A fresh session started while a seed waits: seed.json and moved.json name it (`to`), so a restart resumes it, owed."""
         folder = self.state / "rooms" / self.name
+        if not self._held_seed():
+            return
         (folder / "freshen").unlink(missing_ok=True)      # the move is made: a mark left by a failure between its writes goes
-        for name in ("seed.json", "moved.json") if self._held_seed() else ():
+        for name in ("seed.json", "moved.json"):
             with contextlib.suppress(OSError, ValueError):
                 if isinstance(rec := json.loads((folder / name).read_text()), dict):
                     write_private(folder / name, json.dumps({**rec, "to": sid}))

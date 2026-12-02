@@ -404,6 +404,16 @@ def test_a_moved_room_makes_no_copy_while_its_seed_waits(y, tmp_path):
     assert len(forks(tmp_path)) == 1
 
 
+def test_a_fresh_start_with_no_seed_leaves_the_mark_for_the_copys_take(y, tmp_path):
+    room = old_room(y, tmp_path)
+    (folder(tmp_path) / "freshen").write_text("1")
+    room.fresh_next = REFUSAL_RECAP                                 # a refusal fallback's fresh start, no move made
+    say(y, room, "2", "on a fresh session")
+    wait_idle(room)
+    assert (folder(tmp_path) / "freshen").is_file() and not (folder(tmp_path) / "seed.json").exists()
+    room.rp.close()
+
+
 def test_new_while_a_seed_or_the_mark_stands_removes_both(y, tmp_path):
     room = old_room(y, tmp_path)
     moved_now(y, tmp_path, room)
