@@ -476,6 +476,13 @@ def test_a_walled_run_says_what_ended_it_in_the_card_s_order(install, monkeypatc
     assert snapshot(priv) == before and not (state / "addons" / "hello").exists() and pips(run) == ["install", "uninstall"]
 
 
+def test_failed_is_the_sentence_itself_with_stderr_s_paths_cut_whoever_says_it():
+    """The "not added" line cuts paths again; failed() does not lean on it."""
+    r = workers.Ran(ITS_RUN, 1, "", "first line\nNo module named pytest.__main__ in /srv/made/up/site.py")
+    assert addons.failed(r, True) == "its fast tests failed: No module named pytest.__main__ in site.py"
+    assert addons.failed(subprocess.CompletedProcess(ITS_RUN, 1, " \n", ""), False) == "its fast tests failed: no output"
+
+
 @pytest.mark.parametrize("code, said", [(-signal.SIGSEGV, sig(11, "SIGSEGV")), (-signal.SIGABRT, sig(6, "SIGABRT")), (139, FAILED + "no output")])
 def test_a_plain_run_reads_a_signal_from_subprocess_s_negative_code_alone_and_says_it_ran_with_no_wall(install, monkeypatch, capsys, code, said):
     """No init stands in front of a plain run: its 139 is the tests' own code."""
