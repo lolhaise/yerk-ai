@@ -20,7 +20,7 @@ from yerk_ai.accounts import Account
 from yerk_ai.config import EXAMPLE_PRIVATE, budgets, rooms
 from yerk_ai.daemon import Yerkd
 from yerk_ai.engine import KEEP_STARTS, RoomProcess, SessionTable, kept_start
-from yerk_ai.room import REFUSAL_RECAP, SEED_HEAD, SEED_LAST, SEED_NO_LAST, TAIL_HEAD, Inbound, Room
+from yerk_ai.room import MOVE_RETRY_S, REFUSAL_RECAP, SEED_HEAD, SEED_LAST, SEED_NO_LAST, TAIL_HEAD, Inbound, Room
 
 FAKE = Path(__file__).with_name("fake_claude.py")
 ROWS = Path(__file__).with_name("fixtures") / "copy-rows.jsonl"
@@ -275,7 +275,7 @@ def test_each_refusal_says_why_and_writes_no_mark(y, tmp_path):
     assert room.freshen() == (False, words.FRESHEN_NEW)
     (folder(tmp_path) / "fresh-next").unlink()
     room.fresh_next = None
-    (folder(tmp_path) / "seed.json").write_text("{}")
+    (folder(tmp_path) / "seed.json").write_text(json.dumps({"from": "s"}))
     assert room.freshen() == (False, words.FRESHEN_SEED)
     (folder(tmp_path) / "seed.json").unlink()
     assert not (folder(tmp_path) / "freshen").exists()
@@ -288,7 +288,7 @@ def test_the_mark_is_private_and_a_second_ask_is_told_it_was_asked(y, tmp_path, 
     room = old_room(y, tmp_path)
     ok, line = room.freshen()
     mark = folder(tmp_path) / "freshen"
-    assert ok and line == words.FRESHEN_NOW and mode(mark) == 0o600 and abs(float(mark.read_text()) - time.time()) < 30
+    assert ok and line == words.FRESHEN_NOW and mode(mark) == 0o600 and abs(json.loads(mark.read_text())["asked"] - time.time()) < 30
     assert room.freshen() == (False, words.FRESHEN_ASKED)
     assert asyncio.run(y.room_freshen(ROOM))["line"] == words.FRESHEN_ASKED
     gate.set()
@@ -545,7 +545,7 @@ def test_a_rerun_to_the_same_process_goes_bare_and_a_new_process_writes_it_again
     first = room._seed_due()
     assert first is not None and first[0].startswith(SEED_HEAD) and first[1] == ""
     with room.lock:
-        room._seed_given(Inbound("x", "owner", "t"), first[0], first[2])
+        room._seed_given(first[0], first[2])
     assert room._seed_due() is None                                 # the same process: bare
     other = room.rp
     room.rp = RoomProcess(room.spec(), y.accounts[0], tmp_path)
@@ -752,10 +752,20 @@ def test_pair_the_mark_and_the_copys_start(y, tmp_path, monkeypatch):
     until(lambda: done and room.fork is None)
     assert (folder(tmp_path) / "freshen").is_file() and not (folder(tmp_path) / "seed.json").exists() and bound(tmp_path) == old
     again, r = restart(room, tmp_path)
+    reap(again, r, idle=IDLE)                                       # the failed copy was the ask's first try: the next waits
+    assert not (folder(tmp_path) / "seed.json").is_file() and json.loads((folder(tmp_path) / "freshen").read_text())["tries"] == 1
+    later(tmp_path)
     reap(again, r, idle=IDLE)
     until(lambda: (folder(tmp_path) / "seed.json").is_file())
     until(lambda: not r.busy)
     seeded_next(again, r, tmp_path)
+
+
+def later(tmp_path, s=MOVE_RETRY_S):
+    """The clock moved on `s` seconds for the mark: its last copy made that much earlier."""
+    mark = folder(tmp_path) / "freshen"
+    held = json.loads(mark.read_text())
+    mark.write_text(json.dumps({**held, "last": held["last"] - s}))
 
 
 @pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
@@ -772,10 +782,12 @@ def test_pair_the_mark_and_seed_json(y, tmp_path, monkeypatch):
         return real(path, data)
     monkeypatch.setattr(room_mod, "write_private", failing)
     assert room.freshen()[0]
-    until(lambda: done and room.fork is None)
-    assert (folder(tmp_path) / "freshen").is_file() and not (folder(tmp_path) / "seed.json").exists() and bound(tmp_path) == old
+    until(lambda: done and room.fork is None and bound(tmp_path) != old)   # not moved: the copy taken as ever, the mark kept
+    assert (folder(tmp_path) / "freshen").is_file() and not (folder(tmp_path) / "seed.json").exists()
+    assert not (folder(tmp_path) / "moved.json").exists() and room.rp.session_id == bound(tmp_path)
     again, r = restart(room, tmp_path)
     r.grown = True
+    later(tmp_path)
     reap(again, r, idle=IDLE)
     until(lambda: (folder(tmp_path) / "seed.json").is_file())
     until(lambda: not r.busy)
@@ -800,7 +812,8 @@ def test_pair_the_way_back_is_written_before_the_seed_and_goes_again_when_the_se
     until(lambda: "seed.json" in wrote and room.fork is None)
     assert wrote.index("moved.json") < wrote.index("seed.json")     # a death between the two leaves a record, never a move with no way back
     assert not (folder(tmp_path) / "moved.json").exists() and not (folder(tmp_path) / "seed.json").exists()    # not moved: no record stands
-    assert (folder(tmp_path) / "freshen").is_file() and bound(tmp_path) == old and not context.moved(tmp_path, ROOM)
+    assert (folder(tmp_path) / "freshen").is_file() and not context.moved(tmp_path, ROOM)
+    until(lambda: bound(tmp_path) != old and room.rp is not None and room.rp.session_id == bound(tmp_path))   # taken as ever
 
 
 @pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
@@ -893,8 +906,11 @@ def test_the_maps_start_line_says_the_move_its_way_back_and_its_last_day():
     at = 1764600000.0
     k = {"built": at, "upto": None, "packless": True}
     plain = context.built_line(k, timezone.utc)
-    rec = {"at": at, "stands": True, "until": at + 14 * DAY}
+    rec = {"at": at, "since": at + DAY, "stands": True, "until": at + 15 * DAY}
     day = lambda x: datetime.fromtimestamp(x, timezone.utc).strftime("%a %Y-%m-%d")     # noqa: E731
     assert context.built_line(k, timezone.utc, rec, ROOM) == plain + (
-        f" The room moved to a new session on {day(at)}; the way back is `yerk room freshen {ROOM} --back`, until {day(at + 14 * DAY - 1)}.")
+        f" The room moved to a new session on {day(at)}; the way back is `yerk room freshen {ROOM} --back`, until {day(at + 15 * DAY - 1)}.")
+    assert context.built_line(k, timezone.utc, {**rec, "since": None}, ROOM) == plain + (
+        f" The room moved to a new session on {day(at)}; the way back is `yerk room freshen {ROOM} --back`, for 14 days from the new "
+        "session's first answer.")
     assert context.built_line(k, timezone.utc, {**rec, "stands": False}, ROOM) == plain == context.built_line(k, timezone.utc, {}, ROOM)

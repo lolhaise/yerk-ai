@@ -192,6 +192,7 @@ SEED_HEAD = ("(Yerk AI: this room was moved to a new session so that its standin
 SEED_LAST = "## The room's last reply before the summary, word for word"
 SEED_NO_LAST = "(Yerk AI: the summary's last line speaks of messages kept after it. They are not in this session.)"
 MOVE_WHY = "asked to move to a new session"   # yerk room freshen's copy, in the copy's line
+MOVE_TRIES, MOVE_RETRY_S = 3, 600               # the copies an ask makes at most (the command's own try the first), so far apart
 MIDTURN = ("off", "log", "on")            # [session] precompact_midturn: a copy started mid-turn (Room._midturn); off by default
 
 
@@ -280,7 +281,6 @@ class Room:
         self.packed: RoomProcess | None = None    # the process the pack was last written to: a rerun to it goes bare
         self.pack_msg: Inbound | None = None      # the message that carried it, until Claude Code takes it (_results)
         self.seeded: RoomProcess | None = None    # the process a moved room's seed was last written to: a rerun to it goes bare
-        self.seed_msg: Inbound | None = None      # the message that carried it, until Claude Code takes it (_results)
 
     def _ledger_call(self, call: dict[str, Any]) -> None:
         self.ledger.evidence(t=round(time.time(), 3), room=self.name, session_id=self.rp.session_id if self.rp else "",
@@ -302,6 +302,8 @@ class Room:
         with self.lock:
             if self.busy:
                 return "busy"
+            if self._seeding():                   # the session --back returns to is left as it is
+                return words.COMPACT_MOVING
             self.busy = self.shortening = True
         t = self._compact_held("asked")
         return "ok" if t.outcome in ("ok", "empty", "compacted") else t.outcome
@@ -315,18 +317,19 @@ class Room:
         (_take), so nobody waits on it (seen live: held 150 s on its own session, a message 66 s
         in waited 84 s). With none alive to copy, a room whose next process runs with fast mode (usage credits) waits for a
         turn, and any other starts its process first, the room held for that start only (_idle_start).
-        A room asked to move (`freshen`, yerk room freshen) copies whatever its session's size or its window, once per growth
-        as any other; `asked`: the command's own try, now, however short the room's quiet. Never while a seed waits (seed.json)."""
+        A room asked to move (`freshen`, yerk room freshen) copies whatever its session's size or its window while the ask may
+        make a copy (_forcing), once per growth as any other; `asked`: the command's own try, now, however short the room's
+        quiet. Never while a seed waits (seed.json)."""
         now = time.time() if now is None else now
         fresh = self.fresh_next or (self.state / "rooms" / self.name / "fresh-next").is_file() or self._seeding()
-        marked = self._marked()
+        forced = self._forcing(now)
         with self.lock:
+            sized = bool(self.window and self.compact_at and self.context >= self.compact_at * self.window)
             if (self.busy or self.queue or self.closing or fresh or not (self.grown or asked) or self.fork
-                    or (not asked and now - self.last_active < self.compact_after)
-                    or (not marked and (not self.window or not self.compact_at or self.context < self.compact_at * self.window))):
+                    or (not asked and now - self.last_active < self.compact_after) or not (sized or forced)):
                 return False
             self.grown, idle, fast = False, (now - self.last_active) / 60, self._fast_next()
-            why = MOVE_WHY if marked else f"idle {idle:.0f} min{' with fast mode on' if fast else ''}"
+            why = f"idle {idle:.0f} min{' with fast mode on' if fast else ''}" if sized and not asked else MOVE_WHY
             if copy := fast or bool(self.rp and self.rp.alive()):
                 self._fork_off(why)
                 started = self.fork is not None
@@ -384,14 +387,11 @@ class Room:
         if (self.closing or self.stopped or self.fresh_next or (self.state / "rooms" / self.name / "fresh-next").is_file()
                 or self._seeding()):
             return False
-        if self._marked():                        # yerk room freshen: a copy now, whatever the session's size (_move)
-            self._fork_off(MOVE_WHY)
-            return False
-        if not self.grown or not self.window:
-            return False
-        if not self.compact_within or self.context < line - self.compact_within * self.window:
-            if self.precompact_within and self.context >= line - self.precompact_within * self.window:
+        if not self.grown or not self.window or not self.compact_within or self.context < line - self.compact_within * self.window:
+            if self.grown and self.window and self.precompact_within and self.context >= line - self.precompact_within * self.window:
                 self._fork_off()
+            elif self._forcing(time.time()):     # yerk room freshen: a copy now, whatever the session's size (_move)
+                self._fork_off(MOVE_WHY)
             return False
         if self.fork is not None and line - self.context >= self.copy_room:
             log.info("room %s: a turn ended at %d of its %d tokens, Claude Code's line %d; a copy is compacting and a turn "
@@ -428,6 +428,8 @@ class Room:
         log.info("room %s: %s at %d of its %d tokens, %d under Claude Code's line, compacting a copy", self.name, why,
                  n, self.window, self.window - RESERVE - n)
         threading.Thread(target=self._precompact, args=(rp, self.runs), name=f"precompact-{self.name}", daemon=True).start()
+        if why == MOVE_WHY:                       # a copy the ask made: the mark counts it, with its time (_forcing)
+            self._tried(self.forked)
 
     def _precompact(self, rp: RoomProcess, runs: int) -> None:
         """The copy's /compact, the room free meanwhile: a turn that starts runs on the live session and the copy goes on.
@@ -620,9 +622,34 @@ class Room:
         """`yerk room freshen ROOM` stands (<room>/freshen): the room's next compacted copy is moved, not adopted (_move)."""
         return (self.state / "rooms" / self.name / "freshen").is_file()
 
+    def _mark(self) -> dict[str, Any]:
+        """The mark as read: the ask's time (`asked`), the copies made for it (`tries`) and the last one's time (`last`); {} with
+        none, zeros for one that does not read."""
+        try:
+            held = json.loads((self.state / "rooms" / self.name / "freshen").read_text())
+        except OSError:
+            return {}
+        except ValueError:
+            held = {}
+        held = held if isinstance(held, dict) else {}
+        return {"asked": float(held.get("asked") or 0), "tries": int(held.get("tries") or 0), "last": float(held.get("last") or 0)}
+
+    def _forcing(self, now: float) -> bool:
+        """The mark may make a copy the room's own rules would not make now: fewer than MOVE_TRIES made for it, the last
+        MOVE_RETRY_S or more before `now`. Past that it stands and forces nothing: the room copies by its own rules."""
+        return bool(mark := self._mark()) and mark["tries"] < MOVE_TRIES and now - mark["last"] >= MOVE_RETRY_S
+
+    def _tried(self, at: float | None) -> None:
+        """Under the lock, a copy made for the ask (_fork_off, MOVE_WHY): the mark counts it, with its time."""
+        if mark := self._mark():
+            try:
+                write_private(self.state / "rooms" / self.name / "freshen", json.dumps({**mark, "tries": mark["tries"] + 1, "last": at}))
+            except OSError as e:
+                log.warning("room %s: the mark could not count the copy made for the move (%s)", self.name, e)
+
     def _seeding(self) -> bool:
-        """A moved room's seed waits for its fresh session (<room>/seed.json): no copy is made, as with fresh-next."""
-        return (self.state / "rooms" / self.name / "seed.json").is_file()
+        """A moved room's seed waits for its fresh session (<room>/seed.json, one that reads): no copy is made, as with fresh-next."""
+        return bool(self._held_seed())
 
     def _held_seed(self) -> dict[str, Any]:
         """seed.json as read, {} with none."""
@@ -645,23 +672,32 @@ class Room:
             log.info("room %s: asked to move, but session %s began on a start without a pack: nothing to move, the copy is taken", self.name, sid)
             return None
         copied = rp.copied()
-        summary, last = summary_of(copied)
+        summary, last = summary_of(copied, since=started)    # this copy's own compaction, never an older one in its file
         if not summary:
             log.info("room %s: asked to move, but the copy %s holds no summary to seed a new session with: taken as ever, the move "
                      "waits for the next copy", self.name, rp.session_id)
             return None
-        tail, turns, now = self._tail(), self.overtook, time.time()
-        self.tail, self.overtook, self.midturn_of = [], 0, ""
-        write_private(folder / "moved.json", json.dumps({"from": sid, "from_transcript": origin if origin.endswith(".jsonl") else
-                                                         str(rp.projects / f"{sid}.jsonl"), "from_account": rp.account.name,
-                                                         "copy": rp.session_id, "copy_transcript": str(copied), "to": "", "at": now}))
+        tail, turns, now, wrote = self._tail(), self.overtook, time.time(), []
+        with contextlib.suppress(OSError, ValueError, AttributeError):    # a tail still owed to the session it moves from, first
+            if str((owed := json.loads((folder / "copy-tail").read_text())).get("session_id")) == sid and owed.get("text"):
+                tail = "\n\n".join(x for x in (str(owed["text"]), tail) if x)
         try:                                      # the way back first: a death between the two leaves a record the next copy's
-            write_private(folder / "seed.json", json.dumps({"from": sid, "copy": rp.session_id, "copy_transcript": str(copied),
-                                                            "summary": summary, "last_reply": last, "tail": tail, "made": now}))
-        except BaseException:                     # move writes again, never a move with no way back; not moved: no record stands
-            (folder / "moved.json").unlink(missing_ok=True)
-            raise
-        (folder / "freshen").unlink(missing_ok=True)
+            for name, rec in (("moved.json", {"from": sid, "from_transcript": origin if origin.endswith(".jsonl") else   # move
+                                              str(rp.projects / f"{sid}.jsonl"), "from_account": rp.account.name,       # writes
+                                              "copy": rp.session_id, "copy_transcript": str(copied), "to": "", "at": now}),
+                              ("seed.json", {"from": sid, "copy": rp.session_id, "copy_transcript": str(copied),
+                                             "summary": summary, "last_reply": last, "tail": tail, "made": now})):
+                write_private(folder / name, json.dumps(rec))
+                wrote.append(name)
+            (folder / "freshen").unlink(missing_ok=True)
+        except OSError as e:                      # never raised out of a take: not moved, no file of it left, the copy taken
+            for name in wrote:                    # as ever and the mark kept for a later copy (_forcing)
+                with contextlib.suppress(OSError):
+                    (folder / name).unlink(missing_ok=True)
+            log.warning("room %s: asked to move, but the move could not be written (%s): the copy %s is taken as ever, the mark "
+                        "stands", self.name, e, rp.session_id)
+            return None
+        self.tail, self.overtook, self.midturn_of = [], 0, ""
         old, self.rp, self.ready = self.rp, None, None
         before, self.context, self.grown, self.last_active = self.context, 0, False, now
         if old:                                   # last, as the idle close: the room stays bound to the old session, whose
@@ -696,26 +732,41 @@ class Room:
         if not held or str(held.get("to") or "") != self.rp.session_id or self.seeded is self.rp:
             return None
         if self._carried(kept_seed(self.state, self.name, self.rp.session_id)):
-            self._seed_taken(self.rp.session_id)  # taken before a daemon death, its receipt never read: not twice
-            return None
+            return None                           # the session holds it already (a death, a failed turn): never twice
         summary, last, tail = str(held.get("summary") or ""), str(held.get("last_reply") or ""), str(held.get("tail") or "")
         text = "\n\n".join([SEED_HEAD, summary, *([SEED_LAST, last] if last else [SEED_NO_LAST])])
         return text, tail, {"summary": memory.chars(summary), "last_reply": memory.chars(last), "tail": memory.chars(tail)}
 
-    def _seed_given(self, msg: Inbound, text: str, sizes: dict[str, int]) -> None:
-        """Under the lock, before `msg` is written with the seed ahead of it: kept for the session beside its kept start (<id>.seed,
+    def _seed_given(self, text: str, sizes: dict[str, int]) -> None:
+        """Under the lock, before a message is written with the seed ahead of it: kept for the session beside its kept start (<id>.seed,
         0600, pruned with it), its UTF-8 bytes exactly, so the prompt hook takes it off; recorded as an event of its own, sizes
         only. Never given to the evidence: a compaction's summary is not today's."""
         assert self.rp
-        self.seeded, self.seed_msg = self.rp, msg
+        self.seeded = self.rp
         write_private(self.state / "rooms" / self.name / STARTS / f"{self.rp.session_id}{SEED_KEPT}", text.encode("utf-8", "replace"))
         record(self.state, self.name, "seed", self.rp.session_id, sizes, "")
 
     def _seed_taken(self, sid: str) -> None:
-        """Claude Code took the message that carried session `sid`'s seed (the room's proof of receipt): seed.json goes."""
-        path = self.state / "rooms" / self.name / "seed.json"
-        if str(self._held_seed().get("to") or "") == sid:
-            path.unlink(missing_ok=True)
+        """Session `sid` answered a turn (_results): a seed that names it (`to`) is owed no more, so seed.json goes, the move's
+        `since` written first (_since); one that could not be written keeps the seed owed to the next answer."""
+        if str(self._held_seed().get("to") or "") == sid and self._since():
+            (self.state / "rooms" / self.name / "seed.json").unlink(missing_ok=True)
+
+    def _since(self) -> bool:
+        """moved.json's `since`, written once: the time the room left the session it moved from for good (its seeded session's
+        first answer, or /new while the seed waits), from which the way back's days run (context.moved). False: not written."""
+        path = self.state / "rooms" / self.name / "moved.json"
+        try:
+            rec = json.loads(path.read_text())
+        except (OSError, ValueError):
+            return True                           # no record that reads: nothing to date
+        if isinstance(rec, dict) and not rec.get("since") and not rec.get("back"):
+            try:
+                write_private(path, json.dumps({**rec, "since": time.time()}))
+            except OSError as e:
+                log.warning("room %s: the move's record could not take the time it left its old session (%s)", self.name, e)
+                return False
+        return True
 
     def _owe_pack(self, sid: str) -> None:
         """Session `sid` is owed the recall pack ahead of its next message when its kept start is one without a pack
@@ -777,14 +828,18 @@ class Room:
 
     def _tail_for(self, sid: str) -> tuple[str, Path] | None:
         """The tail a taken copy's first message carries (_take), for session `sid`; a file for another session is stale (a
-        fresh start, /new) and goes."""
+        fresh start, /new) and goes, but one owed to the session a standing move left, set aside for its way back (back-tail)."""
         path = self.state / "rooms" / self.name / "copy-tail"
         try:
             held = json.loads(path.read_text())
         except (OSError, ValueError):
             return None
         if str(held.get("session_id")) != sid or not held.get("text"):
-            path.unlink(missing_ok=True)
+            rec = moved(self.state, self.name)    # owed to the session a standing move left: kept for its way back (back)
+            if held.get("text") and rec.get("stands") and str(held.get("session_id")) == str(rec.get("from") or ""):
+                path.replace(path.with_name("back-tail"))
+            else:
+                path.unlink(missing_ok=True)
             return None
         return str(held["text"]), path
 
@@ -1136,6 +1191,8 @@ class Room:
             self._drop_fork("/new: the next run starts a fresh session")
             self.fresh_next = NEW_RECAP.format(last=self.last_reply or "nothing yet")
             (self.state / "rooms" / self.name).mkdir(parents=True, exist_ok=True)
+            if self._seeding():                   # the room leaves its old session here: the way back's days run from now
+                self._since()
             for asked in ("freshen", "seed.json"):           # the owner asked for a clean session: no move, no seed
                 (self.state / "rooms" / self.name / asked).unlink(missing_ok=True)
             write_private(self.state / "rooms" / self.name / "fresh-next", self.fresh_next)
@@ -1152,11 +1209,12 @@ class Room:
         with self.lock:
             why = next((w for w, hit in ((words.FRESHEN_NONE, not sid), (words.FRESHEN_PACKLESS, bool(sid) and packless(folder / STARTS / f"{sid}.md")),
                                          (words.FRESHEN_NEW, bool(self.fresh_next) or (folder / "fresh-next").is_file()),
-                                         (words.FRESHEN_SEED, self._seeding()), (words.FRESHEN_ASKED, self._marked())) if hit), "")
+                                         (words.FRESHEN_SEED, self._seeding()),
+                                         (words.FRESHEN_ASKED, self._mark().get("tries", MOVE_TRIES) < MOVE_TRIES)) if hit), "")
             if why:
                 return False, why
-            folder.mkdir(parents=True, exist_ok=True)
-            write_private(folder / "freshen", f"{time.time():.3f}\n")
+            folder.mkdir(parents=True, exist_ok=True)       # a mark whose tries are spent starts its count again
+            write_private(folder / "freshen", json.dumps({"asked": time.time(), "tries": 0, "last": 0}))
             inflight = self.fork is not None or self.ready is not None
         log.info("room %s: asked to move to a new session at its next copy (%s)", self.name, "the copy in flight" if inflight else "now, or as its turn ends")
         if inflight:
@@ -1167,11 +1225,17 @@ class Room:
         """`yerk room freshen ROOM --back`: a moved room goes back to the session it was moved from (moved.json), never
         mid-turn, and only while the move stands (no `back` in it, younger than MOVE_KEPT_DAYS). The room is held meanwhile:
         a copy in flight ends, the live process closes as respec closes it, the session table binds `from` with its
-        transcript, then seed.json and the fresh session's pack-owed and copy-tail go, and last `back` is written. The answer
-        says how many turns the fresh session answered (the ledger's), since the old session does not hold them. The next
-        message resumes the old session on its own kept start, as any resume does."""
+        transcript, then seed.json and the fresh session's pack-owed and copy-tail go, a tail set aside for `from` is owed to it
+        again (back-tail), a standing ask goes, and last `back` is written. The answer says how many turns the room answered
+        since the move (the ledger's, by room and time), since the old session does not hold them. The next message resumes
+        the old session on its own kept start, as any resume does. A room asked to move and not moved: the ask is withdrawn."""
+        folder = self.state / "rooms" / self.name
         with self.lock:
-            rec = moved(self.state, self.name, now)
+            rec = {} if self._unfinished(rec := moved(self.state, self.name, now)) else rec
+            if self._marked() and not rec.get("stands"):    # asked and not moved: the ask is withdrawn
+                (folder / "freshen").unlink(missing_ok=True)
+                log.info("room %s: the ask to move is withdrawn (yerk room freshen --back)", self.name)
+                return True, words.BACK_WITHDRAWN
             why = next((w for w, hit in ((words.BACK_BUSY, self.busy), (words.BACK_NONE, not rec),
                                          (words.BACK_ALREADY, bool(rec.get("back"))),
                                          (words.BACK_OLD.format(days=MOVE_KEPT_DAYS), not rec.get("stands"))) if hit), "")
@@ -1188,7 +1252,7 @@ class Room:
                     rp.close()
                 finally:
                     self.exited.set()
-            folder, sid, to = self.state / "rooms" / self.name, str(rec["from"]), str(rec.get("to") or "")
+            sid, to = str(rec["from"]), str(rec.get("to") or "")
             SessionTable(self.state / "sessions.json").bind(self.name, sid, str(rec.get("from_account") or ""),
                                                             transcript=str(rec.get("from_transcript") or ""))
             (folder / "seed.json").unlink(missing_ok=True)
@@ -1196,10 +1260,13 @@ class Room:
                 with contextlib.suppress(OSError, ValueError, AttributeError):
                     if to and str(json.loads((folder / name).read_text()).get("session_id") or "") == to:
                         (folder / name).unlink(missing_ok=True)
+            if (folder / "back-tail").is_file():  # a tail owed to that session's next message when it moved: owed again
+                (folder / "back-tail").replace(folder / "copy-tail")
+            (folder / "freshen").unlink(missing_ok=True)    # an ask standing beside the move goes with it
             write_private(folder / "moved.json", json.dumps({**{k: v for k, v in rec.items() if k not in ("stands", "until")}, "back": time.time()}))
-            n, self.context = self.ledger.answered_in(to) if to else 0, self.ledger.last_context(sid)
-            log.info("room %s: back on session %s, moved from on %s; the new session %s answered %d turn(s)", self.name, sid,
-                     time.strftime("%Y-%m-%d", time.localtime(float(rec.get("at") or 0))), to or "(none started)", n)
+            n, self.context = self.ledger.answered_since(self.name, float(rec.get("at") or 0)), self.ledger.last_context(sid)
+            log.info("room %s: back on session %s, moved from on %s; the room answered %d turn(s) since the move", self.name, sid,
+                     time.strftime("%Y-%m-%d", time.localtime(float(rec.get("at") or 0))), n)
             return True, words.BACK_DONE.format(n=n)
         finally:
             with self.lock:
@@ -1210,16 +1277,31 @@ class Room:
 
     def moved_sweep(self, now: float | None = None) -> bool:
         """The reaper's minute: a move that no longer stands (gone back, or MOVE_KEPT_DAYS old) loses its record and the copy's
-        transcript; while it stands nothing of ours removes either transcript. True when something went."""
-        rec = moved(self.state, self.name, now)
-        if not rec or rec.get("stands"):
-            return False
-        if (copy := str(rec.get("copy_transcript") or "")).endswith(".jsonl") and Path(copy).stem == str(rec.get("copy") or ""):
-            Path(copy).unlink(missing_ok=True)
-        (self.state / "rooms" / self.name / "moved.json").unlink(missing_ok=True)
+        transcript; while it stands nothing of ours removes either transcript. True when something went. A move that died
+        between its two writes (_unfinished) goes the same way, and a seed.json that does not read, with a warning. Under the
+        room's lock, so a move written meanwhile is never the one removed."""
+        folder = self.state / "rooms" / self.name
+        with self.lock:
+            if (folder / "seed.json").is_file() and not self._seeding():
+                (folder / "seed.json").unlink(missing_ok=True)
+                log.warning("room %s: seed.json does not read as a seed: removed, no move waits on it", self.name)
+            rec = moved(self.state, self.name, now)
+            if not rec or (rec.get("stands") and not self._unfinished(rec)):
+                return False
+            if (copy := str(rec.get("copy_transcript") or "")).endswith(".jsonl") and Path(copy).stem == str(rec.get("copy") or ""):
+                Path(copy).unlink(missing_ok=True)
+            (folder / "back-tail").unlink(missing_ok=True)  # a tail kept for a way back no longer there
+            (folder / "moved.json").unlink(missing_ok=True)
         log.info("room %s: the move to session %s no longer stands (%s): its record and the copy's transcript removed", self.name,
                  rec.get("to") or "(none)", "gone back" if rec.get("back") else f"{MOVE_KEPT_DAYS} days")
         return True
+
+    def _unfinished(self, rec: dict[str, Any]) -> bool:
+        """A way-back record a move left when it died between its two writes (_move): no session named (`to`), no `since`, no
+        seed.json beside it and the session table still on `from`. Not a move: --back and the reaper treat it as none."""
+        bound = str((SessionTable(self.state / "sessions.json").get(self.name) or {}).get("session_id") or "")
+        return bool(rec) and not rec.get("to") and not rec.get("since") and bound == str(rec.get("from") or "") \
+            and not (self.state / "rooms" / self.name / "seed.json").is_file()
 
     def _take_fresh(self) -> str | None:
         """The recap the next run starts a fresh session with (a refusal fallback's, or /new's, from its file
@@ -1484,7 +1566,7 @@ class Room:
                     self.pending.clear()
                     self.inflight, self.folds = [], []    # written now, with no turn read: none of these is a fold
                     if seed is not None and resend:       # kept before the write too, and owed as the pack is
-                        self._seed_given(resend[0], seed[0], seed[2])
+                        self._seed_given(seed[0], seed[2])
                     if pack is not None and resend:       # kept before the write: the prompt hook takes it off by that file
                         self._pack_given(resend[0], pack)     # owed until Claude Code takes the message (_results)
                     for i, m in enumerate(resend):
@@ -1611,9 +1693,6 @@ class Room:
                 if self.pack_msg is not None and any(m is self.pack_msg for m in covered):   # Claude Code took the pack:
                     self.pack_msg = None          # the session holds it, the mark goes
                     self._pack_taken(self.rp.session_id)
-                if self.seed_msg is not None and any(m is self.seed_msg for m in covered):   # and the seed: seed.json goes
-                    self.seed_msg = None
-                    self._seed_taken(self.rp.session_id)
             ids = [m.id for m in covered]
             turn_id = self.rp.record(turn, ids, hop=hop, recap=1 if recapped else None, turn_key=self.turn_key, out_of=self.out_of or None,
                                      note=COMPACTED_IN_TURN if turn.compacted is not None else None)   # the room card counts it
@@ -1621,6 +1700,7 @@ class Room:
                 return "failed", turn
             self.cooldowns.clear(account.name, model=self.rp.spec.model)
             self.answered.add(self.rp.session_id)
+            self._seed_taken(self.rp.session_id)  # a moved room's seed answered on its session: owed no more
             why = next((f[11:] for f in turn.flags if f.startswith("hook_error:")), "")   # Claude Code said a hook failed
             if why and not self.hooked and not self.hooks_warned:    # and none reached the daemon: the gates and the
                 self.hooks_warned = True          # per-message context are off; said once per process, never per turn

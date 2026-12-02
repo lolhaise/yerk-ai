@@ -329,6 +329,11 @@ class Ledger:
         r = self._select("SELECT count(*) AS n FROM turns WHERE session_id = ? AND outcome = 'ok'", (session_id,))
         return int(r[0]["n"])
 
+    def answered_since(self, room: str, since: float) -> int:
+        """Turns a room answered that started at `since` or after, whatever their session (a moved room's way back)."""
+        r = self._select("SELECT count(*) AS n FROM turns WHERE room = ? AND started >= ? AND outcome = 'ok'", (room, since))
+        return int(r[0]["n"])
+
     def landed(self, turn_key: str) -> int:
         """Parts already in the room under a turn's key (its reply parts, its sends). Read by key range (`key:` up to
         `key;`, `key-s` up to `key-t`), so it costs what the turn posted, never every sent row there is (a LIKE on the key

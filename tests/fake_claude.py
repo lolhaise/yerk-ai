@@ -77,7 +77,8 @@ message and a success result echoing the text. Variations:
   FAKE_CLAUDE_STREAM_NO_RESULT, one more line after it with FAKE_CLAUDE_STREAM_AFTER
 - FAKE_CLAUDE_TRANSCRIPT=<rows file>: the session's transcript is written where 2.1.321 writes it (projects/<its working
   folder's name>/<id>.jsonl under the config folder): each line taken as a user row, and at a /compact the rows file's lines
-  ({sid} the session id), as a copy's compaction leaves its boundary, its summary and the segment it kept (fixtures/copy-rows.jsonl)
+  ({sid} the session id, {now} the time as Claude Code stamps a row), as a copy's compaction leaves its boundary, its summary and
+  the segment it kept (fixtures/copy-rows.jsonl)
 Records argv, the config folder, the working folder and the environment's names (never values) to FAKE_CLAUDE_RECORD.
 """
 import json
@@ -271,7 +272,8 @@ def answer(text):
             out({"type": "system", "subtype": "status", "status": None, "compact_result": "failed", "compact_error": "fake", "session_id": sid})
             return result("Error during compaction: fake", error=True)
         if os.environ.get("FAKE_CLAUDE_TRANSCRIPT"):
-            transcribed(Path(os.environ["FAKE_CLAUDE_TRANSCRIPT"]).read_text().replace("{sid}", sid))
+            transcribed(Path(os.environ["FAKE_CLAUDE_TRANSCRIPT"]).read_text().replace("{sid}", sid).replace(
+                "{now}", time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()) + f".{int(time.time() * 1000) % 1000:03d}Z"))
         out({"type": "system", "subtype": "compact_boundary", "session_id": sid, "uuid": str(uuid.uuid4()),
              "compact_metadata": {"trigger": "manual", "post_tokens": int(os.environ.get("FAKE_CLAUDE_POST") or 20000)}})
         return result("")                 # 2.1.304 answers /compact with no text (the live ledger's rows 513, 514)

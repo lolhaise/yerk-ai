@@ -304,11 +304,12 @@ def _texts(content: Any) -> str:
         if isinstance(content, list) else ""
 
 
-def summary_of(transcript: Path | None) -> tuple[str, str]:
+def summary_of(transcript: Path | None, since: float = 0.0) -> tuple[str, str]:
     """A compacted copy's summary and the room's last reply before it, from the copy's transcript: the LAST compact_boundary
     row's summary (the first row after it whose isCompactSummary is true, its message's text as written) and the text blocks
     of the assistant rows of the segment the boundary kept verbatim (compactMetadata's preservedSegment, headUuid to tailUuid
-    in the file's order, before the boundary), joined by a blank line. ("", "") with no boundary or no summary row;
+    in the file's order, before the boundary), joined by a blank line. ("", "") with no boundary or no summary row, and with
+    `since` when that boundary's own `timestamp` is before it or does not read (a copy's file holds its origin's older ones);
     (summary, "") when the segment is not named or its rows are not found. One pass over the file in bytes, a line parsed only
     when it holds a boundary's or a summary's key; the segment's rows are looked for among the SEGMENT_ROWS lines and the
     SEGMENT_BYTES before the last boundary, read a second time from their offsets, its head the newest row of that id there.
@@ -328,7 +329,7 @@ def summary_of(transcript: Path | None) -> tuple[str, str]:
                 elif want and b"isCompactSummary" in raw and (row := _row(raw)).get("isCompactSummary") is True:
                     summary, want = row, False
                 window.append(start)
-            if summary is None or not (said := _texts((summary.get("message") or {}).get("content"))):
+            if summary is None or not (said := _texts((summary.get("message") or {}).get("content"))) or (since and _stamp(boundary) < since):
                 return "", ""
             seg = (boundary.get("compactMetadata") or {}).get("preservedSegment") or {}
             head, tail = str(seg.get("headUuid") or ""), str(seg.get("tailUuid") or "")
@@ -351,6 +352,13 @@ def summary_of(transcript: Path | None) -> tuple[str, str]:
     return said, SEP.join(t for r in rows if r.get("type") == "assistant" and (t := _texts((r.get("message") or {}).get("content"))))
 
 
+def _stamp(row: dict[str, Any]) -> float:
+    """A transcript row's `timestamp` (ISO 8601, as Claude Code writes it) in seconds; 0.0 when it does not read."""
+    with contextlib.suppress(TypeError, ValueError):
+        return datetime.fromisoformat(str(row.get("timestamp"))).timestamp()
+    return 0.0
+
+
 def kept_seed(state: Path, room: str, sid: str) -> str:
     """The seed session `sid`'s first message carried (<room>/starts/<sid>.seed), "" for a session given none: a moved room's
     fresh session only. Exactly as written (Room._seed_given writes its UTF-8 bytes), as kept_pack reads a pack."""
@@ -361,16 +369,19 @@ def kept_seed(state: Path, room: str, sid: str) -> str:
 
 
 def moved(state: Path, room: str, now: float | None = None) -> dict[str, Any]:
-    """Room `room`'s way-back record (<room>/moved.json, Room._move) as read, with `stands`: no `back` in it and younger than
-    MOVE_KEPT_DAYS, and `until`, the time it stops standing. {} with none, or one that is no JSON object. Reads only."""
+    """Room `room`'s way-back record (<room>/moved.json, Room._move) as read, with `stands`: no `back` in it, and its seed
+    still waiting beside it (seed.json) or younger than MOVE_KEPT_DAYS from `since` (the room left its old session for good;
+    the take's `at` while none is written), and `until`, the time its days end. {} with none, or one that is no JSON object.
+    Reads only."""
     try:
         rec = json.loads((state / "rooms" / room / "moved.json").read_text())
     except (OSError, ValueError):
         return {}
     if not isinstance(rec, dict):
         return {}
-    now, until = time.time() if now is None else now, float(rec.get("at") or 0) + MOVE_KEPT_DAYS * 86400
-    return {**rec, "stands": not rec.get("back") and now < until, "until": until}
+    now, until = time.time() if now is None else now, float(rec.get("since") or rec.get("at") or 0) + MOVE_KEPT_DAYS * 86400
+    waits = (state / "rooms" / room / "seed.json").is_file()
+    return {**rec, "stands": not rec.get("back") and (waits or now < until), "until": until}
 
 
 def carried(transcript: Path | None, text: str) -> bool:
@@ -929,13 +940,15 @@ def kept(state: Path, room: str) -> dict[str, Any]:
 def built_line(k: dict[str, Any], tz: Any, move: dict[str, Any] | None = None, room: str = "") -> str:
     """`yerk map`'s one line on the room's start text (`kept`): the day it was built in the install's zone, and that a resumed
     or copied session keeps it, so its recall pack holds nothing filed since (a start without one: none in it); "" with no kept start.
-    `move`: the room's standing move (moved), one sentence more: the day it moved, its way back and that way's last day."""
+    `move`: the room's standing move (moved), one sentence more: the day it moved, its way back and that way's last day, or,
+    while its new session has not answered yet (no `since`), that its days run from that answer."""
     if not k or (t := k["built"] if k["built"] is not None else k["upto"]) is None:
         return ""
     when = ("" if k["built"] is not None else "on or before ") + datetime.fromtimestamp(t, tz).strftime("%a %Y-%m-%d")
     day = lambda x: datetime.fromtimestamp(x, tz).strftime("%a %Y-%m-%d")      # noqa: E731
     moved_to = (f" The room moved to a new session on {day(float(move.get('at') or 0))}; the way back is `yerk room freshen {room} "
-                f"--back`, until {day(float(move['until']) - 1)}." if move and move.get("stands") else "")
+                f"--back`, " + (f"until {day(float(move['until']) - 1)}." if move.get("since") else
+                                f"for {MOVE_KEPT_DAYS} days from the new session's first answer.") if move and move.get("stands") else "")
     return f"Start text built {when}; a resumed or copied session keeps that text" + (". It holds no recall pack: the session's first message carried it." if k.get("packless") else ", so its recall pack holds nothing filed since.") + moved_to
 
 
