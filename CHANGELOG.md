@@ -9,6 +9,15 @@ files into pieces changes.
 
 ## 2026-12-02
 
+### a-sign-in-prompt-tries-the-free-browser-first-2026-12-02 (a page read as a sign-in wall tries the machine's own browser before the paid one)
+
+- `web_fetch`: a page the plain fetch read as a sign-in wall went straight to the paid browser, past the machine's own
+  two. amazon.ca's product pages read that way (the product's own page, with a thin article and "Sign in to continue" in
+  a widget, no password field), so each was a paid read with proxy data, and no login was saved anywhere. A sign-in
+  verdict now goes on to the free browser like any other wall. Where that meets the wall too, the paid ladder starts at
+  its browser as before, since a fetch cannot sign in. A host whose saved browser profile holds a login you made can
+  still go straight there: list it in the plug-in's `l3FirstHosts`.
+
 ### a-room-moves-to-a-fresh-session-2026-12-02 (`yerk room freshen ROOM`: a room moves once to a fresh session, seeded with its summary)
 
 - A room whose session began with the recall pack in its start (before the pack moved to a session's first message) keeps

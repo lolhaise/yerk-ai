@@ -463,10 +463,64 @@ test("a Bookings page whose guest view went on to Microsoft's sign-in is named s
   assert.match(p.text, /Next move: Ask the page's owner for the share link of a public meeting type, or for the open times in words\./);
   assert.doesNotMatch(p.text, /fetch-plus context/);
   assert.equal(r.seen.urls.length, 0, "no paid rung ran");
-  const other = await runFetchPlus({ url: "https://portal.example/reports" }, {}, {}, r.deps); // any other login wall reads as before
+  const other = await runFetchPlus({ url: "https://portal.example/reports" }, {}, {}, r.deps); // any other login wall is named as before
   assert.equal(other.extractor, "fetch-plus:failed:login");
   assert.doesNotMatch(other.text, /Bookings page/);
-  assert.deepEqual(r.f2Args.map((a) => a.guest), [true], "no guest step for another page");
+  assert.deepEqual(r.f2Args.map((a) => a.guest), [true, false], "no guest step for another page, which the free browser reads too since 2026-12-02");
+});
+
+// ---- a login verdict tries the free browser first (2026-12-02) ---------------------------------------------------------
+// amazon.ca's product pages, as a plain fetch holds them: the product's name, a short article, thousands of characters of
+// page around it and "Sign in to continue" in a widget, with no password field anywhere. F1 reads that as a login wall,
+// and until this day a login wall went straight to the paid browser: 24 paid reads in two days, no login anywhere.
+const PRODUCT = page("Waiting room bench, black, 150 cm", `<div id="nav">${Array.from({ length: 300 }, (_, i) => `<a href="/s?k=${i}">Related item ${i}</a> `).join("")}</div><article><h1>Waiting room bench, black, 150 cm</h1><p>${"A bench for a clinic or a lobby, with steel legs and a padded seat. ".repeat(9)}</p></article><div id="buybox"><span>$189.99</span> <button>Add to cart</button> <span>Purchase options and add-ons</span> <span>Sign in to continue</span></div>`);
+const RENDERED = `Waiting room bench, black, 150 cm\n$189.99\nAdd to cart\n${"Seats four. Steel legs. Ships in two boxes. ".repeat(60)}`;
+let loginRuns = 0;
+function loginRig({ f1 = PRODUCT, f2 = "ok", overrides = {} } = {}) {
+  const state = path.join(TMP, `state-login-${++loginRuns}`);
+  const r = rig({ f1, overrides: { stateDir: state, ...overrides } });
+  let f1Calls = 0;
+  const plain = r.deps.localFetchImpl;
+  r.deps.localFetchImpl = async (...a) => (f1Calls++, plain(...a));
+  r.deps.localBrowserRung = async (a) => {
+    r.seen.f2++;
+    if (f2 === "ok") return { rung: "F2", ok: true, status: 200, finalUrl: a.url, ctype: "text/html", ex: { title: "Waiting room bench", content: RENDERED, visibleText: RENDERED, articleChars: RENDERED.length }, outcome: "ok", verdict: "ok", ms: 0 };
+    return { rung: "F2", ok: false, wall: f2.split(":")[0] === "login" ? "login" : "captcha_unsolved", verdict: f2.split(":")[0], outcome: f2, status: 200, ms: 0, next: "BB" };
+  };
+  return { ...r, state, f1Calls: () => f1Calls, row: () => JSON.parse(fs.readFileSync(path.join(state, "calls.jsonl"), "utf8").trim().split("\n").at(-1)) };
+}
+
+test("a login verdict from the plain fetch tries the free browser first: a product page with a sign-in prompt is read free", async () => {
+  const r = loginRig();
+  const f1 = await localFetchRung({ url: "https://shop.example/dp/B0", settings: resolveSettings({}, { stateDir: r.state }), extractMode: "markdown", timeoutMs: 5000, fetchImpl: async () => html(PRODUCT) });
+  assert.equal(f1.outcome, "login:phrase", "the fixture reads as amazon.ca's product pages did: a thin article and the prompt");
+  assert.equal(f1.next, "F2");
+  const p = await runFetchPlus({ url: "https://shop.example/dp/B0" }, {}, {}, r.deps);
+  assert.equal(r.seen.f2, 1);
+  assert.equal(r.seen.urls.length, 0, `a paid rung ran: ${r.seen.urls.join(", ")}`);
+  assert.match(p.text, /Seats four\. Steel legs\./);
+  assert.equal(r.row().rungs, "F1:login:phrase,F2:ok");
+});
+
+test("a login wall the free browser meets too starts Browserbase at its browser: the fetch rungs L1 and L2 are skipped", async () => {
+  for (const f2 of ["login:phrase", "challenge:recaptcha"]) {
+    const r = loginRig({ f1: SIGNIN_PAGE, f2 });
+    const p = await runFetchPlus({ url: "https://members.example/account" }, {}, {}, r.deps);
+    assert.equal(r.seen.f2, 1, f2);
+    assert.equal(r.seen.fetch, 0, `${f2}: Browserbase Fetch was called: ${r.seen.urls.join(", ")}`);
+    assert.match(p.extractor, /^fetch-plus:failed:/, f2);
+    assert.match(r.row().rungs, new RegExp(`^F1:login:[a-z-]+,F2:${f2}`), f2);
+  }
+});
+
+test("the roads past the free browser are as they were: a host in l3FirstHosts skips the free rungs, and with no free browser a login wall goes to L3", async () => {
+  const first = loginRig({ f1: SIGNIN_PAGE, overrides: { l3FirstHosts: ["saved.example"] } });
+  await runFetchPlus({ url: "https://www.saved.example/account" }, {}, {}, first.deps);
+  assert.deepEqual([first.f1Calls(), first.seen.f2, first.seen.fetch], [0, 0, 0], "a host whose context holds a login the owner made: straight to L3");
+  const none = loginRig({ f1: SIGNIN_PAGE, overrides: { localBrowserEnabled: false } });
+  const p = await runFetchPlus({ url: "https://members.example/account" }, {}, {}, none.deps);
+  assert.deepEqual([none.f1Calls(), none.seen.f2, none.seen.fetch], [1, 0, 0]);
+  assert.equal(p.extractor, "fetch-plus:failed:login");
 });
 
 // ---- the off-site landing guard (OpenClaw's fetch-plus, 2026-11-08) -----------------------------------------------
