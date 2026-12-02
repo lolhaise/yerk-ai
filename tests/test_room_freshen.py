@@ -1189,6 +1189,8 @@ def test_back_never_counts_a_turn_that_began_before_the_move(y, tmp_path, gate):
     gate.set()
     until(lambda: (folder(tmp_path) / "seed.json").is_file())
     wait_idle(room)
+    at = json.loads((folder(tmp_path) / "moved.json").read_text())["at"]
+    y.ledger.db.execute("UPDATE turns SET ended = ? WHERE inbound = '2'", (at + 1,))   # its row's end after the move's time
     say(y, room, "3", "after the move")
     wait_idle(room)
     assert room.back() == (True, BACK_N.format(n=1))
@@ -1300,20 +1302,29 @@ def test_a_seed_json_that_does_not_read_holds_nothing_and_the_sweep_removes_it(y
         room.rp.close()
 
 
-def test_the_sweep_reads_and_removes_under_the_rooms_lock(y, tmp_path):
+def test_the_sweep_reads_and_removes_under_the_rooms_lock(y, tmp_path, monkeypatch):
+    import yerk_ai.room as room_mod
     room = y.add_room(ROOM, Chan())
     f = folder(tmp_path)
     f.mkdir(parents=True, exist_ok=True)
     (f / "moved.json").write_text(json.dumps({"from": "a", "to": "b", "at": time.time(), "back": time.time()}))
-    room.lock.acquire()
-    sweep = threading.Thread(target=room.moved_sweep)
-    sweep.start()
-    time.sleep(0.3)
-    second = {"from": "b", "to": "", "at": time.time(), "copy": "c", "copy_transcript": ""}   # a second move, written meanwhile
-    (f / "moved.json").write_text(json.dumps(second))
-    (f / "seed.json").write_text(json.dumps({"from": "b"}))
-    room.lock.release()
-    sweep.join(5)
+    second = {"from": "b", "to": "", "at": time.time(), "copy": "c", "copy_transcript": ""}
+    real = room_mod.moved
+
+    def write_second():
+        with room.lock:                                             # a second move writes under the room's lock, as _move does
+            (f / "moved.json").write_text(json.dumps(second))
+            (f / "seed.json").write_text(json.dumps({"from": "b"}))
+
+    def spy(*a, **k):                                               # between the sweep's read and its removal
+        rec = real(*a, **k)
+        writer = threading.Thread(target=write_second)
+        writer.start()
+        writer.join(0.3)
+        return rec
+    monkeypatch.setattr(room_mod, "moved", spy)
+    assert room.moved_sweep()
+    until(lambda: (f / "moved.json").is_file())
     assert json.loads((f / "moved.json").read_text()) == second
 
 
@@ -1341,7 +1352,9 @@ def test_since_is_written_at_the_first_answer_once_and_the_days_run_from_it(y, t
     assert since > rec["at"]
     say(y, room, "3", "second answer")
     wait_idle(room)
-    assert json.loads((folder(tmp_path) / "moved.json").read_text())["since"] == since
+    path = folder(tmp_path) / "moved.json"
+    assert json.loads(path.read_text())["since"] == since
+    path.write_text(json.dumps({**json.loads(path.read_text()), "at": since - 5 * DAY}))   # taken five days before that answer
     assert context.moved(tmp_path, ROOM, since + 14 * DAY - 1)["stands"]
     assert not context.moved(tmp_path, ROOM, since + 14 * DAY)["stands"]
     room.rp.close()
