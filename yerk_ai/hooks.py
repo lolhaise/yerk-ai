@@ -114,7 +114,8 @@ def user_prompt_submit(payload: dict[str, Any], state: Path, rooms: dict[str, di
         return dict(UNBOUND)
     prompt = str(payload.get("prompt", ""))
     sender, prev = meta(room, prompt)                    # the message as written, its pack too: the room's own lookup
-    said_text = context.unpacked(prompt, context.kept_pack(state, room, sid))     # as the person wrote it: no pack searched
+    said_text = context.unpacked(prompt, context.kept_pack(state, room, sid),     # as the person wrote it: no pack searched,
+                                 context.kept_seed(state, room, sid))            # nor a moved room's seed (a tail and a recap are)
     now = now or datetime.now(timezone.utc)
     last = datetime.fromtimestamp(prev, timezone.utc) if prev else None
     parts = context.per_message(room, rooms[room], sender, now, last, budgets,      # (room, now) -> the place line, or ""
