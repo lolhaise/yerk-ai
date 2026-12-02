@@ -862,9 +862,7 @@ class Yerkd:
             return words.TEXT_OWNER_ROOMS
         if not texts.transport(self.imessage()):
             return words.TEXT_NO_SETUP
-        if not texts.handle(to):
-            return words.TEXT_NO_HANDLE.format(given=words.line(words.no_paths(to), 60))
-        return "" if text.strip() else words.TEXT_EMPTY
+        return texts.refusal(to) or ("" if text.strip() else words.TEXT_EMPTY)    # a number or an address each, a group two
 
     async def tool_text(self, room: str, to: str, text: str) -> dict[str, Any]:
         """The `text` tool: one text in the owner's name from the Mac (texts.send), from an owner's room only, and only
@@ -879,7 +877,7 @@ class Yerkd:
         how = "sent" if r["ok"] else "maybe sent" if r["maybe_sent"] else "failed"
         rp = self.rooms[room].rp
         self.ledger.gate(room=room, session_id=rp.session_id if rp else "", turn=self.rooms[room].turn_key, gate="text", decision=how,
-                         tool=texts.TOOL, rule="text-out", detail=f"to {texts.handle(to)}, {len(text)} characters, {r.get('guid') or r.get('error')}"[:300])
+                         tool=texts.TOOL, rule="text-out", detail=f"to {texts.who(to)}, {len(text)} characters, {r.get('guid') or r.get('error')}"[:300])
         log.info("text: %s, %s, %d characters", room, how, len(text))
         return r
 

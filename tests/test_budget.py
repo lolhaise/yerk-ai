@@ -346,7 +346,7 @@ def test_claude_codes_parts_as_the_rooms_send_them_fit_their_lines_and_what_is_l
     assert all(sent <= line for sent, line in rows.values()), out
     assert all(line <= sent * 1.02 for name, (sent, line) in rows.items() if name != "Yerk AI's tools"), rows
     s = b["session_start"]
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 134731
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 134852
 
 
 def room_sent(tmp_path, tools, file="# Yerk AI mechanics\n- an example line"):
@@ -863,10 +863,12 @@ def test_the_rulebook_line_keeps_about_1000_over_the_largest_room_text_and_what_
     room sends it), no part could pay, to 139,313 (need-2026-11-29-140); then the mechanics line (100, the docs line's
     `docs/yerk/`, Yerk's own docs for every room), no part could pay, to 139,413 (need-2026-11-29-141); then the hands line
     (1,102, the plug-in's sixth tool, `applied`, as a room sends it), no part could pay, to 140,515 (need-2026-11-30-144); then
-    Yerk AI's tools (216, remember's sentence on `older`), no part could pay, to 140,731 (summary-lines-on-filing-2026-11-30)."""
+    Yerk AI's tools (216, remember's sentence on `older`), no part could pay, to 140,731 (summary-lines-on-filing-2026-11-30); then
+    the pack's 6,000 off the start, to 134,731 (pack-rides-the-first-message-2026-12-01); then Yerk AI's tools (121, the `text`
+    tool's words on a group chat the owner already has), no part could pay, to 134,852 (need-2026-12-02-145)."""
     s = budgets()["session_start"]
     assert 900 <= s["appended"]["rulebook"] - LIVE_RULEBOOK <= 1400 and s["appended"]["rules"] == 16000
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 134731
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 134852
     private = tmp_path / "private"
     shutil.copytree(EXAMPLE_PRIVATE, private)
     (private / "rulebook.md").write_text("r" * (LIVE_RULEBOOK - 1) + "\n")

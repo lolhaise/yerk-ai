@@ -288,10 +288,11 @@ anything. The same ability filed again is counted on the open one.
 ## text
 
 ```text
-Texts one person as the owner when the owner asks you to: an iMessage, else an SMS, from the owner's Mac. `to` is
-their phone number or email address, never a name (recall it from the owner's texts, or ask); `text` the message
-exactly as it should arrive. It is held for the owner to read first: once they say the word, call it again the same
-and it goes once. A result with `maybe_sent` may have gone out: say so, and never send it again unasked.
+Texts as the owner when the owner asks you to: an iMessage, else an SMS, from the owner's Mac. `to` is one
+person's phone number or email address, never a name (recall it from the owner's texts, or ask); for a group chat
+the owner already has, those of everyone in it but the owner, comma-separated, and it goes into that chat. `text`
+the message exactly as it should arrive. It is held for the owner to read first: once they say the word, call it
+again the same and it goes once. A result with `maybe_sent` may have gone out: say so, and never send it again unasked.
 ```
 
 - `to`: string, required

@@ -9,6 +9,21 @@ files into pieces changes.
 
 ## 2026-12-02
 
+### need-2026-12-02-145 (a text into a group chat you already have)
+
+- The `text` tool posts into a group chat you already have. A room names everyone in it but you, their numbers or
+  addresses comma-separated, and the text is held with its first line "to: the group chat with" those people. On your
+  word the Mac's bridge lists your chats and the text goes, by that chat's id and in its own service, into the one with
+  exactly those people: a number in any spelling, an address in any case, your own handles never counted, and of two
+  chats with the same people the one written in last, which reaches the same people. Before, `to` took one number or
+  address, so a group chat could not be named at all.
+- Never a new group and never a chat with one person more or less: with no such chat, or a list of chats the bridge did
+  not give, nothing is sent and the room is told why. A part that is not a number or an address, or one person named
+  twice, is refused before you are asked.
+- **Upgrading:** budgets.toml's `yerk_tools` line rises by 121 to 32,420 and the session start's total to 134,852, the
+  `text` tool's words gaining the group chat, and `[code] lines` by 69 to 40,237; an install that keeps its own
+  budgets.toml raises all three.
+
 ### a-sign-in-prompt-tries-the-free-browser-first-2026-12-02 (a page read as a sign-in wall tries the machine's own browser before the paid one)
 
 - `web_fetch`: a page the plain fetch read as a sign-in wall went straight to the paid browser, past the machine's own

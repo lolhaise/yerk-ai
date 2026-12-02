@@ -608,6 +608,10 @@ TEXT_NOT_RELEASED = "not sent: a text goes only as the call the owner was shown 
 TEXT_NOT_SENT, TEXT_NO_WHY = "not sent: {why}", "the Mac gave no reason"
 TEXT_AWAY = "the Mac's bridge did not answer (the Mac asleep or away, or the bridge not running)"
 TEXT_MAYBE = "it may have gone out, and the Mac never confirmed it: tell the owner to check Messages, and never send it again unasked"
+TEXT_GROUP, TEXT_GROUP_TWO = "the group chat with {people}", "a group chat is named by two or more people, comma-separated"
+TEXT_NO_CHATS = "the Mac's bridge did not list the owner's chats, so the group chat was not found"
+TEXT_NO_GROUP = ("the owner has no group chat with exactly these people in it besides the owner (each number with its country "
+                 "code, as the owner's texts show it), and a text never starts a new group")
 # texting (texting/): the machine room hears the bridge go and come back; the report room the texts too old to answer
 TEXTING_AWAY = "texting: the Mac's bridge is away\nno answer for 5 minutes; texts wait there and are read when it is back"
 TEXTING_BACK = "texting: the Mac's bridge is back\nwhat came meanwhile is read"
