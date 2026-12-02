@@ -9,6 +9,29 @@ files into pieces changes.
 
 ## 2026-12-02
 
+### a-room-moves-to-a-fresh-session-2026-12-02 (`yerk room freshen ROOM`: a room moves once to a fresh session, seeded with its summary)
+
+- A room whose session began with the recall pack in its start (before the pack moved to a session's first message) keeps
+  that start, and that day's pack, for good: every request sends it, and no compaction cures it, since a copy carries the
+  old start over. `yerk room freshen ROOM` asks for one room that its next compaction on a copy is not taken: the copy's
+  summary and the room's last reply before it ride the first message of a fresh session on today's start, with what was
+  said meanwhile, a recap when due and the recall pack, ahead of the message's own text. That first request is written
+  whole once, with nothing read from the cache. Nothing moves until the command names a room.
+- The copy compacts at once when the room is quiet, else as its running turn ends, whatever its size; the ask survives a
+  restart. One plain line answers; it refuses, saying why, a room with no session, one whose session began without the
+  pack ("nothing to freshen"), one with /new or a move pending, and a second ask. A copy with no summary in its transcript
+  is taken as before and the ask waits for the next copy; /new drops the ask and a waiting summary.
+- The ledger row of a move keeps the outcome `compacted`, its note `copy moved:` with the compaction's seconds, the
+  summary's characters, the turns that overtook it and the tail's characters. The prompt hook searches the message
+  without the summary block, as it does without the pack.
+- `yerk room freshen ROOM --back`, for 14 days and never mid-turn, binds the room to the session it was moved from and
+  says how many turns the new session answered, which the old one does not hold. Meanwhile the old session's kept start
+  is never pruned and neither transcript is removed, by the daemon or by `yerk retention` under a shorter
+  `[retention] transcripts`; after that the daemon removes the move's record and the copy's transcript. `yerk map ROOM`
+  says the day the room moved and the way back's last day.
+- A pack, or a summary, that Claude Code took before a daemon died and whose receipt the room never read is no longer
+  written again to that session: its transcript holding it removes the mark instead.
+
 ### add-step-own-tables-2026-12-02 (`yerk add` refuses a table of the core's and says what ended its tests)
 
 - An add-on whose entry brings a table the core reads from yerkd.toml (`[deploy]`, `[texting]`, `[gates]`, any table
