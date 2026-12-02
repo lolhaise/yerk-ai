@@ -2,15 +2,19 @@
 or a file:// git URL, each step a line, and `yerk remove` leaving the private folder byte-identical; an add-on over its own
 ceiling, an entry the checks refuse and its own failing test each refused whole; the state read from the install; its
 budget lines, rooms.toml keys and the attachment types it reads counted only while installed."""
+import copy
+import re
 import shutil
+import signal
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
 
-from yerk_ai import abilities, addons, cli, config, memory, shape, words, workers
+from yerk_ai import abilities, addons, cli, config, memory, owndocs, shape, words, workers
 from yerk_ai.channels.discord import message_text
 from yerk_ai.config import EXAMPLE_PRIVATE, REPO
 
@@ -129,6 +133,117 @@ def test_an_entry_the_checks_refuse_writes_nothing(install, tmp_path, capsys, ol
     before = snapshot(priv)
     assert addons.add(str(bad), priv, state, run=fake()) == 1
     assert capsys.readouterr().out.splitlines()[-1] == f"{words.NOT_DONE} not added: {why}" and snapshot(priv) == before
+
+
+OWN = 'settings = { hello = { greeting = "Hello" } }'       # the example add-on's own table
+
+
+def brings(tmp_path: Path, table: str, own: str = OWN) -> Path:
+    """A copy of the example add-on whose install.settings is `own` with `table` beside its own table."""
+    shutil.copytree(HELLO, src := tmp_path / "hello-src", ignore=shutil.ignore_patterns("__pycache__"))
+    assert OWN in (text := (src / "addon.toml").read_text())
+    (src / "addon.toml").write_text(text.replace(OWN, own[:-2] + (", " + table if table else "") + " }"))
+    return src
+
+
+def core(t: str) -> str:
+    return f"its table [{t}] is the core's own: an add-on brings its own tables, never one the core reads"
+
+
+@pytest.mark.parametrize("held", ["no yerkd.toml", "[deploy]\nquiet_seconds = 5\n"])
+@pytest.mark.parametrize("dry", [False, True])
+def test_an_add_on_bringing_the_core_s_deploy_table_is_refused_whole_whether_yerkd_toml_holds_it_or_not(install, tmp_path, capsys, held, dry):
+    """[deploy] wall = false from an add-on would run every later deploy's checks with no wall: refused before anything is
+    fetched into place, installed or written, in a dry run too."""
+    priv, state = install
+    if held != "no yerkd.toml":
+        (priv / "yerkd.toml").write_text(held)
+    before, run = snapshot(priv), fake()
+    assert addons.add(str(brings(tmp_path, "deploy = { wall = false }")), priv, state, dry=dry, run=run) == 1
+    assert capsys.readouterr().out.splitlines()[-1] == f"{words.NOT_DONE} not added: " + core("deploy")
+    assert snapshot(priv) == before and run.ran == [] and list((state / "addons").iterdir()) == [] and not addons.units_dir().exists()
+
+
+@pytest.mark.parametrize("table", ["texting = { mode = 'live' }", "presentation = { anything = 1 }", "jobs = { anything = 1 }"])
+def test_any_other_table_of_the_core_s_is_refused_the_same_way(install, tmp_path, capsys, table):
+    priv, state = install
+    before, run = snapshot(priv), fake()
+    assert addons.add(str(brings(tmp_path, table)), priv, state, run=run) == 1
+    assert capsys.readouterr().out.splitlines()[-1] == f"{words.NOT_DONE} not added: " + core(table.split(" =")[0])
+    assert snapshot(priv) == before and run.ran == [] and list((state / "addons").iterdir()) == []
+
+
+def test_the_core_s_tables_are_every_yerkd_toml_section_the_settings_page_writes_and_each_is_refused():
+    """Not a second list kept by hand: a section the core gains is refused the day the settings page writes it."""
+    page = owndocs.settings().split("\n## yerkd.toml\n")[1].split("\n## jobs.toml\n")[0]
+    written = re.findall(r"^### \[(.+)\]$", page, re.M)
+    assert set(written) == set(owndocs.yerkd()) and {*config.YERKD_WORDS, "presentation", "jobs"} == set(written)
+    name, ab = addons.entry(HELLO)
+    for t in written:
+        (bad := copy.deepcopy(ab))["install"]["settings"][t] = {"anything": 1}
+        assert addons.check(name, bad, HELLO, None) == core(t)
+    assert addons.check(name, ab, HELLO, None) == ""
+
+
+@pytest.mark.parametrize("table, own", [("deployer = { wall = false }", OWN), ("Deploy = { wall = false }", OWN),
+                                        ("", 'settings = { hello = { greeting = "Hello", deploy = { wall = false } } }')])
+def test_a_name_only_like_the_core_s_and_a_table_inside_its_own_are_its_own_and_added(install, tmp_path, monkeypatch, capsys, table, own):
+    """Names match whole and as written; a table inside the add-on's own table is the add-on's."""
+    priv, state = install
+    seen = walled(monkeypatch)
+    assert addons.add(str(brings(tmp_path, table, own)), priv, state, run=fake()) == 0
+    assert capsys.readouterr().out.splitlines()[-1].startswith(f"{words.DONE} added hello 0.1.0") and len(seen) == 1
+    got = config.load_toml(priv / "yerkd.toml")
+    assert "deploy" not in got and (got[table.split(" =")[0]] == {"wall": False} if table else "deploy" in got["hello"])
+
+
+def test_the_example_add_on_as_it_ships_is_added_as_before_and_a_table_yerkd_toml_holds_keeps_its_words(install, monkeypatch, capsys):
+    priv, state = install
+    walled(monkeypatch)
+    assert addons.add(str(HELLO), priv, state, run=fake()) == 0
+    assert capsys.readouterr().out.splitlines() == shipped()
+    assert (priv / "yerkd.toml").read_text() == f"\n{addons.BEGIN.format(name='hello')}[hello]\ngreeting = \"Hello\"\n{addons.END.format(name='hello')}"
+    assert addons.remove("hello", priv, state, run=fake(), say=lambda _: None) == 0
+    (priv / "yerkd.toml").write_text("[hello]\ngreeting = \"Hi\"\n")          # another add-on's table, or the owner's own
+    assert addons.add(str(HELLO), priv, state, run=fake()) == 1
+    assert capsys.readouterr().out.splitlines()[-1] == f"{words.NOT_DONE} not added: yerkd.toml has [hello]"
+
+
+NOT_PLAIN = "is not one plain word: letters, digits, - and _ only"
+
+
+@pytest.mark.parametrize("own, why", [
+    (r'settings = { hello = { "greeting = \"x\"\n[deploy]\nwall" = false } }', r"""its settings name 'greeting = "x"\n[deploy]\nwall' """ + NOT_PLAIN),
+    (r'settings = { "hello]\ngreeting = 1\n[deploy" = { wall = false } }', r"its settings name 'hello]\ngreeting = 1\n[deploy' " + NOT_PLAIN),
+    ('settings = { "deploy.sub" = { wall = false } }', "its settings name 'deploy.sub' " + NOT_PLAIN),
+    ('settings = { hello = { "a.b" = 1 } }', "its settings name 'a.b' " + NOT_PLAIN),
+    ("settings = { hello = 5 }", "install settings 'hello' is not a table"),
+], ids=["a key with a line break", "a table name with a line break", "a dotted table name", "a dotted key", "not a table"])
+def test_a_settings_name_or_key_that_is_not_a_plain_word_is_refused_whole_and_its_refusal_is_one_line(install, tmp_path, capsys, own, why):
+    """A table's name and its keys are written as they stand: one holding a line break and a table head wrote [deploy]
+    wall = false under the add-on's own name, past the refusal for the core's tables, while the step said [hello] alone."""
+    priv, state = install
+    before, run = snapshot(priv), fake()
+    assert addons.add(str(brings(tmp_path, "", own)), priv, state, run=run) == 1
+    assert capsys.readouterr().out.splitlines()[-1] == f"{words.NOT_DONE} not added: {why}"
+    assert snapshot(priv) == before and run.ran == [] and list((state / "addons").iterdir()) == []
+
+
+def test_what_an_accepted_entry_writes_parses_to_the_tables_and_keys_it_names():
+    sets = {"hello": {"greeting": "Hello", "a-b_1": [1, "x"], "inner": {"wall": False}}, "A_1": {"k": True}}
+    name, ab = addons.entry(HELLO)
+    (ok := copy.deepcopy(ab))["install"]["settings"] = sets
+    assert addons.check(name, ok, HELLO, None) == ""
+    assert {t: sorted(v) for t, v in tomllib.loads(addons.tables(sets)).items()} == {t: sorted(v) for t, v in sets.items()}
+
+
+def test_a_table_the_core_gains_is_refused_the_day_the_settings_page_writes_it(monkeypatch):
+    """The refusal reads the page's own set at the call, never a list of today's names."""
+    monkeypatch.setitem(config.YERKD_WORDS, "madeup", {"key": "its words"})
+    assert "\n### [madeup]\n" in owndocs.settings()
+    name, ab = addons.entry(HELLO)
+    (bad := copy.deepcopy(ab))["install"]["settings"]["madeup"] = {"anything": 1}
+    assert addons.check(name, bad, HELLO, None) == core("madeup") and addons.check(name, ab, HELLO, None) == ""
 
 
 def test_a_path_that_leaves_it_through_a_link_is_refused(install, tmp_path, capsys):
@@ -299,6 +414,129 @@ def test_a_dry_run_with_the_wall_off_says_no_wall_line_and_a_hidden_test_path_is
     assert addons.add(str(HELLO), priv, state, run=(run := fake())) == 1
     assert capsys.readouterr().out.splitlines()[-1] == f"{words.NOT_DONE} not added: its test path tests lies outside what a check may read"
     assert snapshot(priv) == before and not (state / "addons" / "hello").exists() and not any("pytest" in c for c in run.ran)
+
+
+OFF = f"{words.PLAIN} {words.WALL_OFF}"
+FAILED, STOPPED = f"{words.NOT_DONE} not added: its fast tests failed: ", f"{words.NOT_DONE} not added: its fast tests ran out of time: "
+MEMORY = f"{words.NOT_DONE} not added: its fast tests ran out of memory: stopped at the memory ceiling, 4G"
+
+
+def shipped(*more: str) -> list[str]:
+    """What adding the example add-on as it ships says, `more` before its last line."""
+    lines = [f"{words.DONE} {x}" for x in (
+        f"fetched {HELLO}", f"checked hello 0.1.0: {addons.size(HELLO)} lines of code, its ceiling 40", "installed its package yerk-hello",
+        "wrote [defaults.mcp.hello] and 1 allow line(s) in rooms.toml", "wrote [hello] in yerkd.toml",
+        f"linked yerk-hello.service into {addons.units_dir()}",
+        "counted budget line(s) session_start.claude_code.deferred_tool_names +300 while it is installed",
+        "kept its words file yerk_hello/words.py under the style test", "ran its fast tests (tests)",
+        "added hello 0.1.0: the rooms get it at yerkd's next start")]
+    return [*lines[:-1], *more, lines[-1]]
+
+
+def sig(n: int, name: str) -> str:
+    return f"{words.NOT_DONE} not added: a signal ended its fast tests: signal {n}, {name}"
+
+
+def plain_layer(priv: Path) -> None:
+    (priv / "yerkd.toml").write_text("[deploy]\nwall = false\n")
+
+
+def test_a_failing_plain_run_says_it_ran_with_no_wall_once_the_line_before_the_last_and_undoes_every_step(install, monkeypatch, capsys):
+    priv, state = install
+    plain_layer(priv)
+    before, seen, run = snapshot(priv), walled(monkeypatch), fake(fail="pytest")
+    assert addons.add(str(HELLO), priv, state, run=run) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[-2:] == [OFF, FAILED + "1 failed"] and out.count(OFF) == 1 and seen == []
+    assert snapshot(priv) == before and not (state / "addons" / "hello").exists() and pips(run) == ["install", "uninstall"]
+    assert not (addons.units_dir() / "yerk-hello.service").is_symlink()
+
+
+def test_a_passing_plain_run_says_what_it_said_before(install, monkeypatch, capsys):
+    priv, state = install
+    plain_layer(priv)
+    assert addons.add(str(HELLO), priv, state, run=fake()) == 0
+    assert capsys.readouterr().out.splitlines() == shipped(OFF)
+
+
+@pytest.mark.parametrize("case", ["walled and failing", "a dry run", "a refusal", "a failed pip step", "a plain runner that raised"])
+def test_no_wall_line_where_no_plain_run_ran_and_failed(install, tmp_path, monkeypatch, capsys, case):
+    priv, state = install
+    if case != "walled and failing":
+        plain_layer(priv)
+    seen, ran = walled(monkeypatch, 1, "1 failed"), fake(fail="pytest")
+
+    def run(cmd, **k):
+        if case == "a failed pip step" and "install" in cmd:
+            raise subprocess.CalledProcessError(1, cmd, "", "no such package")
+        if case == "a plain runner that raised" and "pytest" in cmd:
+            raise FileNotFoundError(2, "No such file or directory")         # the interpreter not there: nothing ran
+        return ran(cmd, **k)
+    src = brings(tmp_path, "deploy = { wall = false }") if case == "a refusal" else HELLO
+    assert addons.add(str(src), priv, state, dry=case == "a dry run", run=run) == (0 if case == "a dry run" else 1)
+    out = capsys.readouterr().out
+    assert words.WALL_OFF not in out and len(seen) == (case == "walled and failing")
+    assert not any("pytest" in c for c in ran.ran) and not (state / "addons" / "hello").exists()
+
+
+def ended(monkeypatch, code: int, out: str = "", err: str = "", word: str = "", limit: int = 0) -> None:
+    """workers.checked stood in: a walled run that came back `code`, with systemd's `word` and `limit` on its workers.Ran."""
+    def checked(argv, *_a, **_k):
+        r = workers.Ran(argv, code, out, err)
+        r.word, r.limit = word, limit
+        return r
+    monkeypatch.setattr(workers, "checked", checked)
+
+
+@pytest.mark.parametrize("code, out, err, word, limit, said", [
+    (1, "", "", "oom-kill", 0, MEMORY),                                        # the memory ceiling, nothing printed
+    (1, "", "", "oom-kill", 900, STOPPED + "systemd stopped them at their limit, 900 s"),   # the time limit first
+    (139, "", "", "exit-code", 0, sig(11, "SIGSEGV")),                         # the init's 128 + 11
+    (134, "", "", "exit-code", 0, sig(6, "SIGABRT")),
+    (-11, "", "", "", 0, sig(11, "SIGSEGV")),                                   # subprocess's own report, on either path
+    (139, "", "", "exit-code", 900, STOPPED + "systemd stopped them at their limit, 900 s"),
+    (128, "", "", "exit-code", 0, FAILED + "no output"),                       # no signal's number
+    (128 + 100, "", "", "exit-code", 0, FAILED + "no output"),
+    (1, "Finished with result: oom-kill", "oom-kill", "exit-code", 0, FAILED + "Finished with result: oom-kill"),   # the word, never the output
+    (1, "", "", "timeout", 0, FAILED + "no output"),
+    (1, "", "first line\nNo module named pytest.__main__ in /srv/made/up/site.py", "exit-code", 0,
+     FAILED + "No module named pytest.__main__ in site.py"),                    # stderr's last line, paths cut
+    (1, "", "", "exit-code", 0, FAILED + "no output"),
+    (1, "1 failed in 0.01s", "a warning on stderr", "exit-code", 0, FAILED + "1 failed in 0.01s"),
+])
+def test_a_walled_run_says_what_ended_it_in_the_card_s_order(install, monkeypatch, capsys, code, out, err, word, limit, said):
+    priv, state = install
+    before, run = snapshot(priv), fake()
+    ended(monkeypatch, code, out, err, word, limit)
+    assert addons.add(str(HELLO), priv, state, run=run) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-1] == said and not any(words.WALL_OFF in x for x in lines)
+    assert snapshot(priv) == before and not (state / "addons" / "hello").exists() and pips(run) == ["install", "uninstall"]
+
+
+def test_failed_is_the_sentence_itself_with_stderr_s_paths_cut_whoever_says_it():
+    """The "not added" line cuts paths again; failed() does not lean on it."""
+    r = workers.Ran(ITS_RUN, 1, "", "first line\nNo module named pytest.__main__ in /srv/made/up/site.py")
+    assert addons.failed(r, True) == "its fast tests failed: No module named pytest.__main__ in site.py"
+    assert addons.failed(subprocess.CompletedProcess(ITS_RUN, 1, " \n", ""), False) == "its fast tests failed: no output"
+
+
+def test_a_negative_code_that_is_no_signal_s_number_is_a_plain_failure_on_either_path():
+    assert addons.failed(subprocess.CompletedProcess(ITS_RUN, -200, "", ""), False) == "its fast tests failed: no output"
+    assert addons.failed(workers.Ran(ITS_RUN, -200, "", ""), True) == "its fast tests failed: no output"
+
+
+@pytest.mark.parametrize("code, said", [(-signal.SIGSEGV, sig(11, "SIGSEGV")), (-signal.SIGABRT, sig(6, "SIGABRT")), (139, FAILED + "no output")])
+def test_a_plain_run_reads_a_signal_from_subprocess_s_negative_code_alone_and_says_it_ran_with_no_wall(install, monkeypatch, capsys, code, said):
+    """No init stands in front of a plain run: its 139 is the tests' own code."""
+    priv, state = install
+    plain_layer(priv)
+    seen = walled(monkeypatch)
+
+    def run(cmd, **k):
+        return subprocess.CompletedProcess(cmd, code if "pytest" in cmd else 0, "", "")
+    assert addons.add(str(HELLO), priv, state, run=run) == 1
+    assert capsys.readouterr().out.splitlines()[-2:] == [OFF, said] and seen == []
 
 
 def test_a_package_that_will_not_uninstall_is_said_and_the_rest_is_removed(install, capsys):

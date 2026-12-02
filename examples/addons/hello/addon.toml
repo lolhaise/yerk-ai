@@ -19,7 +19,7 @@ package = "yerk-hello"
 module = "yerk_hello"
 mcp = { type = "stdio", command = "python", args = ["-m", "yerk_hello", "--private", "{private}", "--room", "{room}"] }
 allow = ["mcp__hello__hello"]
-settings = { hello = { greeting = "Hello" } }
+settings = { hello = { greeting = "Hello" } }     # its own tables only: one the core reads ([deploy] and the rest) is refused
 room_keys = ["hello_name"]
 units = ["units/yerk-hello.service"]
 budgets = { "session_start.claude_code.deferred_tool_names" = 300 }
