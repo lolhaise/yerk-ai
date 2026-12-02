@@ -432,6 +432,7 @@ def rest(until: float | None) -> str:
 NOT_SENT, NOT_SENT_AGAIN = "not sent: {name}\n{why}", "not resent: {name}\n{why}; ask again"
 NOT_FETCHED, NOT_RUN_AGAIN = "could not fetch {name}\nsend it again", "not answered: sent before a restart\nask again"
 NOT_READ_BACK = "not answered: sent before a restart\ncould not be read back; send it again"   # recover tried it twice
+NOT_TAKEN = "not answered: it failed on the way in\nsend it again"   # take raised past the message's files (discord.py)
 SENT_AGAIN = "sent again after a restart"
 # the gates (gates.py): the room hears one notice, state first, and only when it must act or know
 HELD = "held: {what}\nsay {word} here to let it run once"

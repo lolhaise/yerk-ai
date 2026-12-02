@@ -1011,7 +1011,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-02: and by 2 more for what a second cold read of it found: the way back left a fresh start asked before it (/new) standing, so the room's next message left the session it had just gone back to; a seed's file that could not be removed at its answer raised ahead of the reply; a mark holding a value that is no number raised out of the reaper's loop; and the sweep could remove the transcript of the session the room is bound to, after a failed move whose undoing failed too (room.py: back, _seed_taken, _mark, moved_sweep). 40,168: 40,166 plus 2.
 
-- `lines = 40168`
+2026-12-02: a-cut-off-download-never-eats-the-message-2026-12-02 raised it by 22, a file's download cut off fetched once more and nothing raised while a message is taken leaving it unrun in silence (a message with five pictures was lost to one payload ended short), not folded to fit: channels/discord.py 21 (CUT, unfetched, stage's second fetch, take's three guards, the day's log), words.py 1 (NOT_TAKEN). No other size moved. 40,190: 40,168 plus 22.
+
+- `lines = 40190`
 
 ## Uncapped
 
