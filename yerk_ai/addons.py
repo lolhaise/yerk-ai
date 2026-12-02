@@ -203,9 +203,11 @@ def reads(state: Path | None) -> dict[str, str]:
 
 
 def add(source: str, private: Path, state: Path, dry: bool = False, run: Run = subprocess.run, say: Callable[[str], Any] = print) -> int:
-    """`yerk add SOURCE [--dry-run]`: 0 added (or, dry, it would be), 1 refused, or its tests failed, ran out of time or did
-    not run behind the deploy's wall (tested: a folder or test path the wall would hide, no wall to run behind), nothing
-    kept; 2 no such add-on. `run` runs git, pip and, behind the wall, the tests' one systemd-run (its stand-in in a test)."""
+    """`yerk add SOURCE [--dry-run]`: 0 added (or, dry, it would be), 1 refused (check: a table of the core's own among them),
+    or its tests failed, ran out of time or they did not run behind the deploy's wall
+    (tested: a folder or test path the wall would hide, no wall to run behind), nothing kept; 2 no such add-on. Tests that
+    ran plain ([deploy] wall = false) say so in one line, passed or failed, the failure's line before the last. `run` runs
+    git, pip and, behind the wall, the tests' one systemd-run (its stand-in in a test)."""
     W, reg = words, dict(load_toml(table("abilities.toml"))["abilities"])
     src = str(reg[source]["repo"]) if source in reg and reg[source].get("repo") else source
     if not Path(src).expanduser().is_dir() and not re.match(r"^(\w+://|git@)", src):
@@ -252,6 +254,7 @@ def add(source: str, private: Path, state: Path, dry: bool = False, run: Run = s
         if not dry:
             act()
         say(W.step(W.ADD_STEP, key, dry, **f))
+    ran: subprocess.CompletedProcess[str] | None = None        # what the tests' run returned: they ran (never in a dry run)
     try:
         if ins.get("package"):
             do("package", lambda: run(pip("install", str(folder)), check=True, capture_output=True, text=True), package=ins["package"])
@@ -267,13 +270,15 @@ def add(source: str, private: Path, state: Path, dry: bool = False, run: Run = s
         if ins.get("budgets"):
             do("budgets", lines=", ".join(f"{k} +{n:,}" for k, n in ins["budgets"].items()))
         do("words", words=ins["words"])
-        if not dry and (t := tested([str(x) for x in ins["tests"]], folder, private, state, walled, run)).returncode:
-            raise RuntimeError(W.ADD_TESTS_STOPPED.format(n=n) if (n := getattr(t, "limit", 0)) else
-                               W.ADD_TESTS_FAILED.format(said=W.no_paths((t.stdout.strip().splitlines() or ["no output"])[-1])))
+        if not dry and (ran := tested([str(x) for x in ins["tests"]], folder, private, state, walled, run)).returncode:
+            raise RuntimeError(W.ADD_TESTS_STOPPED.format(n=n) if (n := getattr(ran, "limit", 0)) else
+                               W.ADD_TESTS_FAILED.format(said=W.no_paths((ran.stdout.strip().splitlines() or ["no output"])[-1])))
         say(W.step(W.ADD_STEP, "tests", dry, said=", ".join(ins["tests"])))
         if not dry and not walled:
             say(f"{W.PLAIN} {W.WALL_OFF}")
     except (OSError, subprocess.SubprocessError, RuntimeError, ValueError, TypeError, KeyError) as e:   # any step's: each undone
+        if ran is not None and ran.returncode and not walled:      # they ran plain and failed: said, as a pass and the card say it
+            say(f"{W.PLAIN} {W.WALL_OFF}")
         say(f"{W.NOT_DONE} " + W.NOT_ADDED.format(why=W.no_paths(str(e))))
         remove(name, private, state, say=lambda _: None, run=run)
         return 1

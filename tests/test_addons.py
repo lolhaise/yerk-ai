@@ -5,7 +5,6 @@ budget lines, rooms.toml keys and the attachment types it reads counted only whi
 import copy
 import re
 import shutil
-import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -200,13 +199,7 @@ def test_the_example_add_on_as_it_ships_is_added_as_before_and_a_table_yerkd_tom
     priv, state = install
     walled(monkeypatch)
     assert addons.add(str(HELLO), priv, state, run=fake()) == 0
-    assert capsys.readouterr().out.splitlines() == [f"{words.DONE} {x}" for x in (
-        f"fetched {HELLO}", f"checked hello 0.1.0: {addons.size(HELLO)} lines of code, its ceiling 40", "installed its package yerk-hello",
-        "wrote [defaults.mcp.hello] and 1 allow line(s) in rooms.toml", "wrote [hello] in yerkd.toml",
-        f"linked yerk-hello.service into {addons.units_dir()}",
-        "counted budget line(s) session_start.claude_code.deferred_tool_names +300 while it is installed",
-        "kept its words file yerk_hello/words.py under the style test", "ran its fast tests (tests)",
-        "added hello 0.1.0: the rooms get it at yerkd's next start")]
+    assert capsys.readouterr().out.splitlines() == shipped()
     assert (priv / "yerkd.toml").read_text() == f"\n{addons.BEGIN.format(name='hello')}[hello]\ngreeting = \"Hello\"\n{addons.END.format(name='hello')}"
     assert addons.remove("hello", priv, state, run=fake(), say=lambda _: None) == 0
     (priv / "yerkd.toml").write_text("[hello]\ngreeting = \"Hi\"\n")          # another add-on's table, or the owner's own
@@ -382,6 +375,64 @@ def test_a_dry_run_with_the_wall_off_says_no_wall_line_and_a_hidden_test_path_is
     assert addons.add(str(HELLO), priv, state, run=(run := fake())) == 1
     assert capsys.readouterr().out.splitlines()[-1] == f"{words.NOT_DONE} not added: its test path tests lies outside what a check may read"
     assert snapshot(priv) == before and not (state / "addons" / "hello").exists() and not any("pytest" in c for c in run.ran)
+
+
+OFF = f"{words.PLAIN} {words.WALL_OFF}"
+FAILED = f"{words.NOT_DONE} not added: its fast tests failed: "
+
+
+def shipped(*more: str) -> list[str]:
+    """What adding the example add-on as it ships says, `more` before its last line."""
+    lines = [f"{words.DONE} {x}" for x in (
+        f"fetched {HELLO}", f"checked hello 0.1.0: {addons.size(HELLO)} lines of code, its ceiling 40", "installed its package yerk-hello",
+        "wrote [defaults.mcp.hello] and 1 allow line(s) in rooms.toml", "wrote [hello] in yerkd.toml",
+        f"linked yerk-hello.service into {addons.units_dir()}",
+        "counted budget line(s) session_start.claude_code.deferred_tool_names +300 while it is installed",
+        "kept its words file yerk_hello/words.py under the style test", "ran its fast tests (tests)",
+        "added hello 0.1.0: the rooms get it at yerkd's next start")]
+    return [*lines[:-1], *more, lines[-1]]
+
+
+def plain_layer(priv: Path) -> None:
+    (priv / "yerkd.toml").write_text("[deploy]\nwall = false\n")
+
+
+def test_a_failing_plain_run_says_it_ran_with_no_wall_once_the_line_before_the_last_and_undoes_every_step(install, monkeypatch, capsys):
+    priv, state = install
+    plain_layer(priv)
+    before, seen, run = snapshot(priv), walled(monkeypatch), fake(fail="pytest")
+    assert addons.add(str(HELLO), priv, state, run=run) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[-2:] == [OFF, FAILED + "1 failed"] and out.count(OFF) == 1 and seen == []
+    assert snapshot(priv) == before and not (state / "addons" / "hello").exists() and pips(run) == ["install", "uninstall"]
+    assert not (addons.units_dir() / "yerk-hello.service").is_symlink()
+
+
+def test_a_passing_plain_run_says_what_it_said_before(install, monkeypatch, capsys):
+    priv, state = install
+    plain_layer(priv)
+    assert addons.add(str(HELLO), priv, state, run=fake()) == 0
+    assert capsys.readouterr().out.splitlines() == shipped(OFF)
+
+
+@pytest.mark.parametrize("case", ["walled and failing", "a dry run", "a refusal", "a failed pip step", "a plain runner that raised"])
+def test_no_wall_line_where_no_plain_run_ran_and_failed(install, tmp_path, monkeypatch, capsys, case):
+    priv, state = install
+    if case != "walled and failing":
+        plain_layer(priv)
+    seen, ran = walled(monkeypatch, 1, "1 failed"), fake(fail="pytest")
+
+    def run(cmd, **k):
+        if case == "a failed pip step" and "install" in cmd:
+            raise subprocess.CalledProcessError(1, cmd, "", "no such package")
+        if case == "a plain runner that raised" and "pytest" in cmd:
+            raise FileNotFoundError(2, "No such file or directory")         # the interpreter not there: nothing ran
+        return ran(cmd, **k)
+    src = brings(tmp_path, "deploy = { wall = false }") if case == "a refusal" else HELLO
+    assert addons.add(str(src), priv, state, dry=case == "a dry run", run=run) == (0 if case == "a dry run" else 1)
+    out = capsys.readouterr().out
+    assert words.WALL_OFF not in out and len(seen) == (case == "walled and failing")
+    assert not any("pytest" in c for c in ran.ran) and not (state / "addons" / "hello").exists()
 
 
 def test_a_package_that_will_not_uninstall_is_said_and_the_rest_is_removed(install, capsys):
