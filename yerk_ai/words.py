@@ -1405,6 +1405,25 @@ WATCHED = "{room} answers in <#{own}>, not here"     # a channel a room watches:
 NEW_NEXT = "new session from the next message\nmemory stays"
 STOPPED = "stopped with /stop"                       # the stopped turn's card
 STOP_DONE, NOTHING_TO_STOP = "stopped the running turn", "nothing is running here"
+# yerk room freshen ROOM (Room.freshen): one plain line back, a refusal saying why
+FRESHEN_NONE = "no session is bound to this room: its next message starts a new session already"
+FRESHEN_PACKLESS = "this room's session began on a start without the recall pack: nothing to freshen"
+FRESHEN_NEW = "a /new is pending: the next message starts a new session already"
+FRESHEN_SEED = "a move is pending: the next message starts the new session"
+FRESHEN_ASKED = "asked already: the room moves at its next copy"
+FRESHEN_NOW = "a copy compacts now; once it is done, the next message starts a new session seeded with its summary"
+FRESHEN_LATER = ("a copy compacts as a turn ends; then the next message starts a new session seeded with its summary "
+                 "(the ask is kept across a restart)")
+FRESHEN_COPYING = "the copy compacting now is moved once it is done; the next message after that starts a new session"
+FRESHEN_NO_ROOM = "no room named {room}"
+# yerk room freshen ROOM --back (Room.back)
+BACK_BUSY = "a turn is running: ask again when it ends"
+BACK_NONE = "this room has not moved: there is no session to go back to"
+BACK_ALREADY = "this room went back already"
+BACK_OLD = "the move is {days} days old or more: its way back is gone"
+BACK_DONE = "back on the session it was moved from; the room answered {n} turn(s) since the move, which that session does not hold"
+BACK_WITHDRAWN = "the ask is withdrawn: the room stays on its session"
+COMPACT_MOVING = "a move is pending: the next message starts the new session, so nothing was compacted"
 NOT_RUN = "that did not run\nthe daemon's log says why"
 
 

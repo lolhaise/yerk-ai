@@ -15,6 +15,7 @@ import hashlib
 import json
 import re
 import sys
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -37,6 +38,9 @@ APPENDED = ("mechanics", "persona", "rulebook", "room_voice", "pinned_memory", "
 PACK = "recall_pack"               # a first message's pack: the one dated part, never the start's (first_pack)
 FIRST = "first_message"            # budgets.toml's table for it, and the morning stamp's key for the pack as built now
 PACK_KEPT = ".pack"                # <room>/starts/<id>.pack: the pack a session's first message carried, beside its kept start
+SEED_KEPT = ".seed"                # <room>/starts/<id>.seed: the seed a moved room's first message carried, beside it too
+MOVE_KEPT_DAYS = 14                # a move's way back (<room>/moved.json, `yerk room freshen ROOM --back`) stands this many days
+SEGMENT_ROWS, SEGMENT_BYTES = 2000, 16 << 20   # how far before its boundary summary_of looks for the kept last reply's rows
 TAIL = ("rulebook", "rules")       # one rule a line, the newest last: past its size the newest lines go, never a middle one
 SEP = "\n\n"
 NEWS = "Rules changed since you last looked:"
@@ -258,12 +262,18 @@ def kept_pack(state: Path, room: str, sid: str) -> str:
         return ""
 
 
-def unpacked(prompt: str, pack: str) -> str:
+def unpacked(prompt: str, pack: str, seed: str = "") -> str:
     """`prompt` with the first-message pack `pack` taken off, exactly or not at all: the pack whole, then SEP, at the prompt's
-    start or after SEP (Room's order: tail, recap, pack, the message's own text). A pack with nothing after it (a first message
+    start or after SEP (Room's order: seed, tail, recap, pack, the message's own text). A pack with nothing after it (a first message
     whose own text is empty, its trailing blank lines dropped on the way to the hook) goes too when it is the whole prompt or
     its end after SEP. By the text alone: a later message of the session that quotes the pack whole between blank lines, or
-    ends with it, loses that quote too. A recap and a tail stay; a prompt that only resembles the pack is returned whole."""
+    ends with it, loses that quote too. A recap and a tail stay; a prompt that only resembles the pack is returned whole.
+    `seed`: a moved room's (kept_seed), taken off the same way first, at the prompt's start only (whole, then SEP, or the
+    whole prompt)."""
+    if seed and prompt.startswith(seed + SEP):
+        prompt = prompt[len(seed) + len(SEP):]
+    elif seed and seed.rstrip() and prompt.rstrip() == seed.rstrip():
+        return ""
     if not pack:
         return prompt
     if prompt.startswith(pack + SEP):
@@ -275,6 +285,121 @@ def unpacked(prompt: str, pack: str) -> str:
     if end and body == end:
         return ""
     return body[:-len(SEP + end)] if end and body.endswith(SEP + end) else prompt
+
+
+def _row(raw: bytes) -> dict[str, Any]:
+    """One transcript line as a row, {} for a line that is no JSON object (a torn last line)."""
+    try:
+        row = json.loads(raw)
+    except ValueError:
+        return {}
+    return row if isinstance(row, dict) else {}
+
+
+def _texts(content: Any) -> str:
+    """A message's text: the string it is, or its text blocks joined by a blank line (thinking and tool blocks left out)."""
+    if isinstance(content, str):
+        return content
+    return SEP.join(str(b.get("text") or "") for b in content if isinstance(b, dict) and b.get("type") == "text") \
+        if isinstance(content, list) else ""
+
+
+def summary_of(transcript: Path | None, since: float = 0.0) -> tuple[str, str]:
+    """A compacted copy's summary and the room's last reply before it, from the copy's transcript: the LAST compact_boundary
+    row's summary (the first row after it whose isCompactSummary is true, its message's text as written) and the text blocks
+    of the assistant rows of the segment the boundary kept verbatim (compactMetadata's preservedSegment, headUuid to tailUuid
+    in the file's order, before the boundary), joined by a blank line. ("", "") with no boundary or no summary row, and with
+    `since` when that boundary's own `timestamp` is before it or does not read (a copy's file holds its origin's older ones);
+    (summary, "") when the segment is not named or its rows are not found. One pass over the file in bytes, a line parsed only
+    when it holds a boundary's or a summary's key; the segment's rows are looked for among the SEGMENT_ROWS lines and the
+    SEGMENT_BYTES before the last boundary, read a second time from their offsets, its head the newest row of that id there.
+    Reads only."""
+    if transcript is None:
+        return "", ""
+    boundary: dict[str, Any] = {}
+    window: collections.deque[int] = collections.deque(maxlen=SEGMENT_ROWS)   # the start of each of the last lines read
+    before: list[int] = []                                                     # ... as they stood at the last boundary
+    summary, at, want = None, 0, False
+    try:
+        with open(transcript, "rb") as f:
+            for raw in f:
+                start, at = at, at + len(raw)
+                if b"compact_boundary" in raw and (row := _row(raw)).get("type") == "system" and row.get("subtype") == "compact_boundary":
+                    boundary, before, summary, want = row, [*window, start], None, True
+                elif want and b"isCompactSummary" in raw and (row := _row(raw)).get("isCompactSummary") is True:
+                    summary, want = row, False
+                window.append(start)
+            if summary is None or not (said := _texts((summary.get("message") or {}).get("content"))) or (since and _stamp(boundary) < since):
+                return "", ""
+            seg = (boundary.get("compactMetadata") or {}).get("preservedSegment") or {}
+            head, tail = str(seg.get("headUuid") or ""), str(seg.get("tailUuid") or "")
+            if not head or not tail or len(before) < 2:
+                return said, ""
+            end = before[-1]                                  # the boundary's own offset
+            first = next((o for o in before[:-1] if end - o <= SEGMENT_BYTES), end)
+            f.seek(first)
+            near = [_row(raw) for raw in f.read(end - first).splitlines()]
+            newest = next((i for i in range(len(near) - 1, -1, -1) if near[i].get("uuid") == head), None)
+            rows = []
+            for row in near[newest:] if newest is not None else ():
+                rows.append(row)
+                if row.get("uuid") == tail:
+                    break
+            else:
+                return said, ""
+            return said, SEP.join(t for r in rows if r.get("type") == "assistant" and (t := _texts((r.get("message") or {}).get("content"))))
+    except (OSError, AttributeError, TypeError):      # the file gone, or a row in a shape this does not know: no summary, never a raise
+        return "", ""
+
+
+def _stamp(row: dict[str, Any]) -> float:
+    """A transcript row's `timestamp` (ISO 8601, as Claude Code writes it) in seconds; 0.0 when it does not read."""
+    with contextlib.suppress(TypeError, ValueError):
+        return datetime.fromisoformat(str(row.get("timestamp"))).timestamp()
+    return 0.0
+
+
+def kept_seed(state: Path, room: str, sid: str) -> str:
+    """The seed session `sid`'s first message carried (<room>/starts/<sid>.seed), "" for a session given none: a moved room's
+    fresh session only. Exactly as written (Room._seed_given writes its UTF-8 bytes), as kept_pack reads a pack."""
+    try:
+        return (state / "rooms" / room / STARTS / f"{sid}{SEED_KEPT}").read_bytes().decode("utf-8", "replace") if sid else ""
+    except OSError:
+        return ""
+
+
+def moved(state: Path, room: str, now: float | None = None) -> dict[str, Any]:
+    """Room `room`'s way-back record (<room>/moved.json, Room._move) as read, with `stands`: no `back` in it, and its seed
+    still waiting beside it (seed.json) or younger than MOVE_KEPT_DAYS from `since` (the room left its old session for good;
+    the take's `at` while none is written), and `until`, the time its days end. {} with none, or one that is no JSON object.
+    Reads only."""
+    try:
+        rec = json.loads((state / "rooms" / room / "moved.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(rec, dict):
+        return {}
+    now, until = time.time() if now is None else now, float(rec.get("since") or rec.get("at") or 0) + MOVE_KEPT_DAYS * 86400
+    waits = (state / "rooms" / room / "seed.json").is_file()
+    return {**rec, "stands": not rec.get("back") and (waits or now < until), "until": until}
+
+
+def carried(transcript: Path | None, text: str) -> bool:
+    """Whether a user row of `transcript` holds `text` exactly: a kept pack or seed Claude Code took before the room read its
+    receipt (a daemon that died in between), so it is not written again. A line is parsed only when it holds the text's first
+    characters as JSON writes them. False with no transcript or no text. Reads only."""
+    if transcript is None or not text:
+        return False
+    needles = {json.dumps(text[:64], ensure_ascii=a)[1:-1].encode() for a in (False, True)}
+    try:
+        with open(transcript, "rb") as f:
+            for raw in f:
+                if any(n in raw for n in needles) and (row := _row(raw)).get("type") == "user" \
+                        and text in _texts((row.get("message") or {}).get("content")):
+                    return True
+    except (OSError, AttributeError, TypeError):      # the file gone, or a row in a shape this does not know: not carried
+        return False
+    return False
 
 
 def pack_table(private: Path, state: Path, room: str) -> dict[str, Any]:
@@ -812,13 +937,19 @@ def kept(state: Path, room: str) -> dict[str, Any]:
             "packless": packless(folder / f"{sid}.md")}
 
 
-def built_line(k: dict[str, Any], tz: Any) -> str:
+def built_line(k: dict[str, Any], tz: Any, move: dict[str, Any] | None = None, room: str = "") -> str:
     """`yerk map`'s one line on the room's start text (`kept`): the day it was built in the install's zone, and that a resumed
-    or copied session keeps it, so its recall pack holds nothing filed since (a start without one: none in it); "" with no kept start."""
+    or copied session keeps it, so its recall pack holds nothing filed since (a start without one: none in it); "" with no kept start.
+    `move`: the room's standing move (moved), one sentence more: the day it moved, its way back and that way's last day, or,
+    while its new session has not answered yet (no `since`), that its days run from that answer."""
     if not k or (t := k["built"] if k["built"] is not None else k["upto"]) is None:
         return ""
     when = ("" if k["built"] is not None else "on or before ") + datetime.fromtimestamp(t, tz).strftime("%a %Y-%m-%d")
-    return f"Start text built {when}; a resumed or copied session keeps that text" + (". It holds no recall pack: the session's first message carried it." if k.get("packless") else ", so its recall pack holds nothing filed since.")
+    day = lambda x: datetime.fromtimestamp(x, tz).strftime("%a %Y-%m-%d")      # noqa: E731
+    moved_to = (f" The room moved to a new session on {day(float(move.get('at') or 0))}; the way back is `yerk room freshen {room} "
+                f"--back`, " + (f"until {day(float(move['until']) - 1)}." if move.get("since") else
+                                f"for {MOVE_KEPT_DAYS} days from the new session's first answer.") if move and move.get("stands") else "")
+    return f"Start text built {when}; a resumed or copied session keeps that text" + (". It holds no recall pack: the session's first message carried it." if k.get("packless") else ", so its recall pack holds nothing filed since.") + moved_to
 
 
 PACK_OPENS = ("[due]", "[recall pack]")       # how a recall pack's own blocks open (due.HEAD and FAR; memory.room_pack's head), whatever it holds now

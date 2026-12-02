@@ -137,6 +137,20 @@ def test_a_transcript_written_in_the_last_24_hours_stays_whatever_the_setting(tm
     assert fresh.exists() and (project(projects, state, "room-a") / f"{OLD}.jsonl").exists()
 
 
+def test_a_standing_moves_two_transcripts_stay_past_their_days_and_go_once_it_stands_no_more(tmp_path):
+    priv, state, projects, led = layer(tmp_path, "[retention]\ntranscripts = 1\n")
+    old = put(project(projects, state, "room-a") / f"{OLD}.jsonl", days=3)          # the session a room was moved from
+    copy = put(project(projects, state, "room-a") / "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee.jsonl", days=3)   # the copy its seed's summary names
+    rec = state / "rooms" / "room-a" / "moved.json"
+    rec.parent.mkdir(parents=True, exist_ok=True)
+    rec.write_text(json.dumps({"from": OLD, "copy": "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee", "at": NOW - DAY}))
+    retention.run(priv, state, now=NOW)
+    assert old.exists() and copy.exists()                                           # the move stands: neither is swept
+    rec.write_text(json.dumps({"from": OLD, "copy": "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee", "at": NOW - 15 * DAY}))
+    retention.run(priv, state, now=NOW)
+    assert not old.exists() and not copy.exists()                                   # it stands no more: both go by their days
+
+
 def test_an_attachment_never_moves_and_its_size_is_said(tmp_path, capsys):
     priv, state, projects, led = layer(tmp_path, "[retention]\nlogs = 1\nassembled = 1\ntranscripts = 1\nworkers = 1\ntrash = 1\n")
     photo = state / "rooms" / "room-a" / "work" / "inbox" / "m1" / "photo.png"

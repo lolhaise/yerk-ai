@@ -4,8 +4,9 @@ and assembled log (rooms/<room>/assembled.jsonl, after the parts it rolled to, i
 <name>.<day of their last write>.jsonl.gz beside them, a day's file kept `logs` or `assembled` days (read() reads them back
 in order); a
 Yerk room's Claude Code transcripts are kept `transcripts` days after the session's last write, and never one
-whose session sessions.json binds, one written in the last 24 hours, or any of a room with a turn in flight or
-waiting; rows of the timing tables (TIMED: no reader looks back past a day) are kept `ledger` days and the WAL
+whose session sessions.json binds, one a room's standing move names (moving: `yerk room freshen ROOM --back` goes
+back to the one, the other is the copy the seed's summary names), one written in the last 24 hours, or any of a room with
+a turn in flight or waiting; rows of the timing tables (TIMED: no reader looks back past a day) are kept `ledger` days and the WAL
 is checkpointed; a job run's folder (jobs/<name>/<stamp>/) is kept `jobs` days after it ended, and while the ledger
 marks it undelivered whatever its age (the daemon's restart sweep reads it); a finished worker's folder and its project
 folder are kept `workers` days, its pytest temp trees (a folder named pytest-of-*, anywhere in it) `pytest` days, what its run
@@ -145,6 +146,13 @@ def scratch(room: Path) -> list[tuple[Path, os.stat_result]]:
     return sorted(((p, p.lstat()) for p in found + [t for t in tops if t.is_symlink() or t.is_file()]), key=lambda x: x[1].st_mtime)
 
 
+def moving(state: Path, rooms: list[Path], now: float) -> set[str]:
+    """The sessions a room's standing move names (context.moved: no `back`, younger than its days): the one it was moved from
+    and the copy whose transcript its seed's summary names. A [retention] transcripts under those days would sweep them."""
+    from .context import moved
+    return {str(m[k]) for r in rooms if (m := moved(state, r.name, now)).get("stands") for k in ("from", "copy") if m.get(k)}
+
+
 def in_flight(state: Path, ledger: Ledger, rooms: list[str]) -> set[str]:
     """Rooms with a turn running or waiting: yerkd's /status (every room when it runs and does not answer), and the
     ledger's open rows."""
@@ -202,6 +210,7 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
                     move(kind, p, str(p.relative_to(state)))
         table = state / "sessions.json"                   # unreadable: the sweep fails, it never guesses that none is bound
         bound = {str(r.get("session_id")) for r in json.loads(table.read_text()).values()} if table.exists() else set()
+        bound |= moving(state, rooms, now)
         accounts = load_accounts(private / "accounts.toml") if (private / "accounts.toml").is_file() else []
         projects = sorted({(a.config_dir / "projects").resolve() for a in accounts})    # accounts that share one, once
         for folder in (r for r in rooms if r.name not in flight):

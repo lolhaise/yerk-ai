@@ -75,6 +75,10 @@ message and a success result echoing the text. Variations:
   FAKE_CLAUDE_FAIL_TOKENS (the check's calls share one folder), gets a usage-limit error result; with
   --output-format stream-json (a photo shown), two stream lines first and that answer as the last line, none with
   FAKE_CLAUDE_STREAM_NO_RESULT, one more line after it with FAKE_CLAUDE_STREAM_AFTER
+- FAKE_CLAUDE_TRANSCRIPT=<rows file>: the session's transcript is written where 2.1.321 writes it (projects/<its working
+  folder's name>/<id>.jsonl under the config folder): each line taken as a user row, and at a /compact the rows file's lines
+  ({sid} the session id, {now} the time as Claude Code stamps a row), as a copy's compaction leaves its boundary, its summary and
+  the segment it kept (fixtures/copy-rows.jsonl)
 Records argv, the config folder, the working folder and the environment's names (never values) to FAKE_CLAUDE_RECORD.
 """
 import json
@@ -91,6 +95,26 @@ cfg = os.environ.get("CLAUDE_CONFIG_DIR", "")
 if rec:
     with open(rec, "a") as f:
         f.write(json.dumps({"argv": argv, "config_dir": cfg, "cwd": os.getcwd(), "env_keys": sorted(os.environ)}) + "\n")
+
+
+def project_dir(cwd):
+    """engine.project_dir's rule, as Claude Code names a working folder's transcripts folder."""
+    units, h, tail = memoryview(str(cwd).encode("utf-16", "surrogatepass")[2:]).cast("H"), 0, ""
+    for u in units:
+        h = (h * 31 + u) % 2 ** 32
+    name, h = "".join(chr(u) if chr(u).isascii() and chr(u).isalnum() else "-" for u in units), min(h, 2 ** 32 - h)
+    while h or not tail:
+        h, tail = h // 36, "0123456789abcdefghijklmnopqrstuvwxyz"[h % 36] + tail
+    return name if len(name) <= 200 else f"{name[:200]}-{tail}"
+
+
+def transcribed(text):
+    """FAKE_CLAUDE_TRANSCRIPT: `text` appended to the session's transcript (a user line's own row, or a compaction's rows)."""
+    if os.environ.get("FAKE_CLAUDE_TRANSCRIPT") and cfg:
+        folder = Path(cfg) / "projects" / project_dir(os.getcwd())
+        folder.mkdir(parents=True, exist_ok=True)
+        with open(folder / f"{sid}.jsonl", "a") as f:
+            f.write(text)
 
 
 def listed(var):
@@ -247,6 +271,9 @@ def answer(text):
         if os.environ.get("FAKE_CLAUDE_COMPACT_FAIL"):
             out({"type": "system", "subtype": "status", "status": None, "compact_result": "failed", "compact_error": "fake", "session_id": sid})
             return result("Error during compaction: fake", error=True)
+        if os.environ.get("FAKE_CLAUDE_TRANSCRIPT"):
+            transcribed(Path(os.environ["FAKE_CLAUDE_TRANSCRIPT"]).read_text().replace("{sid}", sid).replace(
+                "{now}", time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(now := time.time())) + f".{int(now * 1000) % 1000:03d}Z"))
         out({"type": "system", "subtype": "compact_boundary", "session_id": sid, "uuid": str(uuid.uuid4()),
              "compact_metadata": {"trigger": "manual", "post_tokens": int(os.environ.get("FAKE_CLAUDE_POST") or 20000)}})
         return result("")                 # 2.1.304 answers /compact with no text (the live ledger's rows 513, 514)
@@ -363,6 +390,8 @@ while True:
         control(line, msg)
         continue
     text = msg["message"]["content"]
+    if not text.split()[:1] == ["/compact"]:
+        transcribed(json.dumps({"type": "user", "message": {"role": "user", "content": text}, "uuid": str(uuid.uuid4())}) + "\n")
     if os.environ.get("FAKE_CLAUDE_STDIN"):
         with open(os.environ["FAKE_CLAUDE_STDIN"], "a") as f:
             f.write(json.dumps(text) + "\n")

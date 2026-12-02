@@ -30,9 +30,9 @@ find or make a Discord room's test webhook (URL to a 0600 file)
 
 ### yerk room ACTION ROOM
 
-act on a running yerkd's room (close, compact, new: its next message starts a fresh session, as /new), add one (a Discord chat moved in), or print the address of its live page (page)
+act on a running yerkd's room (close, compact, new: its next message starts a fresh session, as /new; freshen: its next copy moves to a fresh session seeded with its summary, --back undoes it), add one (a Discord chat moved in), or print the address of its live page (page)
 
-- `ACTION`: one of close, compact, new, add, page
+- `ACTION`: one of close, compact, new, freshen, add, page
 - `ROOM`: the room; add: NAME, for a room NAME-on-yerk
 - `--from SOURCE`: add: discord:<channel or thread id>, the chat that moves in
 - `--person PERSON`: add: a person room, for this Discord user id, behind the wall
@@ -41,6 +41,7 @@ act on a running yerkd's room (close, compact, new: its next message starts a fr
 - `--like LIKE`: add: the room it is made like (default: the last of its kind in rooms.toml)
 - `--dry-run`: add: read and print; write and send nothing
 - `--here`: page: the box's own 127.0.0.1 address, where [page] listen or address names the host other screens reach
+- `--back`: freshen: back to the session the room was moved from
 - `--private PRIVATE`: add: private folder (default: $YERK_PRIVATE, else the fake example layer)
 - `--state STATE`: state folder (default: $YERK_STATE, else ~/.local/state/yerk)
 
