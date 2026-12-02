@@ -405,6 +405,24 @@ def test_a_moved_room_makes_no_copy_while_its_seed_waits(y, tmp_path):
     assert len(forks(tmp_path)) == 1
 
 
+def test_a_start_on_the_old_session_waits_for_the_moved_rooms_old_process_to_let_its_lock_go(y, tmp_path, monkeypatch):
+    room, real, closing = old_room(y, tmp_path), RoomProcess.close, threading.Event()
+    old = room.rp
+
+    def slow(self):
+        if self is old:
+            closing.set()
+            time.sleep(0.5)                                             # a process that takes its time to exit
+        return real(self)
+    monkeypatch.setattr(RoomProcess, "close", slow)
+    moved_now(y, tmp_path, room)
+    until(closing.is_set)
+    assert bound(tmp_path) == old.session_id and not room.exited.is_set()      # still the room's session: its lock is held
+    room._start(y.accounts[0])                                          # as `--back` then a message would: it waits, never SessionBusy
+    assert room.rp.session_id == old.session_id and room.exited.is_set()
+    room.rp.close()
+
+
 def test_a_fresh_start_with_no_seed_leaves_the_mark_for_the_copys_take(y, tmp_path):
     room = old_room(y, tmp_path)
     (folder(tmp_path) / "freshen").write_text("1")

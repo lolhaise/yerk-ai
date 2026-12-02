@@ -524,7 +524,7 @@ class Room:
                          self.name, took, moved_with, Path(origin).stem if origin.endswith(".jsonl") else origin, rp.session_id, turns, tail)
             finally:
                 if old and old is not rp:
-                    threading.Thread(target=old.close, name=f"precompact-old-{self.name}", daemon=True).start()
+                    threading.Thread(target=self._old_gone, args=(old,), name=f"precompact-old-{self.name}", daemon=True).start()
                 threading.Thread(target=rp.retire, name=f"precompact-end-{self.name}", daemon=True).start()
             return
         try:
@@ -542,6 +542,14 @@ class Room:
                 finally:
                     self.exited.set()
                 log.info("room %s: the copy runs without fast mode, so it is closed; the next message resumes it with fast mode", self.name)
+
+    def _old_gone(self, old: RoomProcess) -> None:
+        """A moved room's old process closed off the room's path, then `exited` set: the session table still names its session
+        (a restart, `--back`), so a start waits for the lock it holds (_move, _start)."""
+        try:
+            old.close()
+        finally:
+            self.exited.set()
 
     def _dropped(self, rp: RoomProcess, t: Turn | None, started: float, why: str) -> None:
         """A copy the room did not take: ended, its transcript copy removed, the line and (when its /compact ran, the daemon
@@ -652,6 +660,8 @@ class Room:
         (folder / "freshen").unlink(missing_ok=True)
         old, self.rp, self.ready = self.rp, None, None
         before, self.context, self.grown, self.last_active = self.context, 0, False, now
+        if old:                                   # last, as the idle close: the room stays bound to the old session, whose
+            self.exited.clear()                   # lock its closing process holds, and a start waits for it (_took, _start)
         return rp, t, started, old, before, turns, len(tail), False, memory.chars(summary)
 
     def _seed_fresh(self) -> bool:

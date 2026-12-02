@@ -1003,7 +1003,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-02: a-room-moves-to-a-fresh-session-2026-12-02 raised it by 411, `yerk room freshen ROOM` moving one room once to a fresh session seeded with its copy's summary, and its way back, not folded to fit: room.py 239 (SEED_HEAD, SEED_LAST, SEED_NO_LAST, MOVE_WHY; freshen, back, moved_sweep; _marked, _seeding, _held_seed, _move, _seed_fresh, _seed_to, _seed_due, _seed_given, _seed_taken, _carried; the mark in idle_compact and _ended, no copy while a seed waits in _fork_off and _stale, the moved row in _took, the seed in _turn and _results, /new's removal; the docstrings), context.py 118 (SEED_KEPT, MOVE_KEPT_DAYS, SEGMENT_ROWS, SEGMENT_BYTES; summary_of, kept_seed, moved, carried, _row, _texts; unpacked's seed; built_line's move), words.py 17 (FRESHEN_*, BACK_*), daemon.py 11 (room_freshen, its control, the reaper's sweep), retention.py 9 (moving), engine.py 9 (retire; kept_start's held start and .seed), cli.py 7 (the freshen action, --back, its line; the map's move), hooks.py 1 (the seed off the prompt). No other size moved. 40,052: main's 39,641 plus 411.
 
-- `lines = 40052`
+2026-12-02: and by 10 more for a fault its judging found: a moved room stays bound to its old session while that session's process closes off the room's path, so a start on it (the way back, then a message) could find its lock still held. _move clears `exited` as the idle close does and the closing thread sets it (_old_gone), so that start waits (room.py). 40,062: 40,052 plus 10.
+
+- `lines = 40062`
 
 ## Uncapped
 

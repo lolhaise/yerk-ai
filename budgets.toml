@@ -2394,4 +2394,8 @@ secs = 60
 # reaper's sweep), retention.py 9 (moving), engine.py 9 (retire; kept_start's held start and .seed), cli.py 7 (the freshen
 # action, --back, its line; the map's move), hooks.py 1 (the seed off the prompt). No other size moved. 40,052: main's 39,641
 # plus 411.
-lines = 40052
+# 2026-12-02: and by 10 more for a fault its judging found: a moved room stays bound to its old session while that session's
+# process closes off the room's path, so a start on it (the way back, then a message) could find its lock still held. _move
+# clears `exited` as the idle close does and the closing thread sets it (_old_gone), so that start waits (room.py). 40,062:
+# 40,052 plus 10.
+lines = 40062
