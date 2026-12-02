@@ -7,6 +7,26 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-12-02
+
+### add-step-own-tables-2026-12-02 (`yerk add` refuses a table of the core's and says what ended its tests)
+
+- An add-on whose entry brings a table the core reads from yerkd.toml (`[deploy]`, `[texting]`, `[gates]`, any table
+  the settings page lists) is refused whole, before anything is installed or written and in a dry run too, whether
+  yerkd.toml holds that table or not: "its table [deploy] is the core's own: an add-on brings its own tables, never one
+  the core reads". Before, an add-on could write `deploy = { wall = false }` into a yerkd.toml with no `[deploy]` and
+  every later deploy ran its checks with no wall. The set is the settings page's own, so a table the core gains later is
+  refused the day it is documented. A table yerkd.toml holds that is not the core's keeps its words
+  ("yerkd.toml has [NAME]").
+- With `[deploy] wall = false`, an add whose tests ran plain and failed now says "tests ran with no wall: [deploy] wall"
+  too, the line before the last, as a passing one and the deploy's card do.
+- An add whose tests the memory ceiling ended says "its fast tests ran out of memory: stopped at the memory ceiling, 4G",
+  and one a signal ended "a signal ended its fast tests: signal 11, SIGSEGV", in the deploy card's words and order (the
+  time limit first). One that printed nothing on stdout gives the last line of its error output, paths cut, in place of
+  "no output".
+- **Upgrading:** budgets.toml's `[code] lines` rises by 33 to 39,636; an install that keeps its own budgets.toml raises
+  it. An add-on already installed is not read again; one that wrote a table of the core's is taken out with `yerk remove`.
+
 ## 2026-12-01
 
 ### pack-rides-the-first-message-2026-12-01 (the recall pack rides a session's first message, never its start)

@@ -2376,4 +2376,9 @@ secs = 60
 # session the turn's process runs (room.py). 39,599: 39,587 plus 12.
 # 2026-12-01: and by 4 more for a fault a cold read saw: a session owed the pack is marked in the step that keeps its start,
 # so a process start that fails after that step no longer loses the mark (room.py). 39,603: 39,599 plus 4.
-lines = 39603
+# 2026-12-02: add-step-own-tables-2026-12-02 raised it by 33, `yerk add` refusing an add-on's table of the core's own and
+# saying what ended its tests, not folded to fit: addons.py 25 (check's refusal; add's wall line on a failing plain run;
+# failed, the card's order of limit, memory ceiling, signal and stderr's reason; the docstrings), owndocs.py 7 (yerkd, the
+# settings page's yerkd.toml tables split out of settings so the refusal reads the same set), words.py 1 (ADD_TESTS_MEMORY,
+# ADD_TESTS_SIGNAL). No other size moved. 39,636: main's 39,603 plus 33.
+lines = 39636
