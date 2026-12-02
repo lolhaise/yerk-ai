@@ -926,13 +926,17 @@ def kept(state: Path, room: str) -> dict[str, Any]:
             "packless": packless(folder / f"{sid}.md")}
 
 
-def built_line(k: dict[str, Any], tz: Any) -> str:
+def built_line(k: dict[str, Any], tz: Any, move: dict[str, Any] | None = None, room: str = "") -> str:
     """`yerk map`'s one line on the room's start text (`kept`): the day it was built in the install's zone, and that a resumed
-    or copied session keeps it, so its recall pack holds nothing filed since (a start without one: none in it); "" with no kept start."""
+    or copied session keeps it, so its recall pack holds nothing filed since (a start without one: none in it); "" with no kept start.
+    `move`: the room's standing move (moved), one sentence more: the day it moved, its way back and that way's last day."""
     if not k or (t := k["built"] if k["built"] is not None else k["upto"]) is None:
         return ""
     when = ("" if k["built"] is not None else "on or before ") + datetime.fromtimestamp(t, tz).strftime("%a %Y-%m-%d")
-    return f"Start text built {when}; a resumed or copied session keeps that text" + (". It holds no recall pack: the session's first message carried it." if k.get("packless") else ", so its recall pack holds nothing filed since.")
+    day = lambda x: datetime.fromtimestamp(x, tz).strftime("%a %Y-%m-%d")      # noqa: E731
+    moved_to = (f" The room moved to a new session on {day(float(move.get('at') or 0))}; the way back is `yerk room freshen {room} "
+                f"--back`, until {day(float(move['until']) - 1)}." if move and move.get("stands") else "")
+    return f"Start text built {when}; a resumed or copied session keeps that text" + (". It holds no recall pack: the session's first message carried it." if k.get("packless") else ", so its recall pack holds nothing filed since.") + moved_to
 
 
 PACK_OPENS = ("[due]", "[recall pack]")       # how a recall pack's own blocks open (due.HEAD and FAR; memory.room_pack's head), whatever it holds now

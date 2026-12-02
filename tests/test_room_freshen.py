@@ -720,3 +720,17 @@ def test_pair_backs_bind_and_back(y, tmp_path, monkeypatch):
     wait_idle(r)
     assert r.rp.session_id == old and chan.replies[-1] == "echo: resumed"
     assert r.back()[0] and bound(tmp_path) == old
+
+
+# D6: the map says it
+
+def test_the_maps_start_line_says_the_move_its_way_back_and_its_last_day():
+    from datetime import datetime, timezone
+    at = 1764600000.0
+    k = {"built": at, "upto": None, "packless": True}
+    plain = context.built_line(k, timezone.utc)
+    rec = {"at": at, "stands": True, "until": at + 14 * DAY}
+    day = lambda x: datetime.fromtimestamp(x, timezone.utc).strftime("%a %Y-%m-%d")     # noqa: E731
+    assert context.built_line(k, timezone.utc, rec, ROOM) == plain + (
+        f" The room moved to a new session on {day(at)}; the way back is `yerk room freshen {ROOM} --back`, until {day(at + 14 * DAY - 1)}.")
+    assert context.built_line(k, timezone.utc, {**rec, "stands": False}, ROOM) == plain == context.built_line(k, timezone.utc, {}, ROOM)

@@ -40,7 +40,8 @@ def cmd_map(a: argparse.Namespace) -> int:
     tz = memory.settings(priv, state_dir(a.state)).tz                     # the install's zone
     said = context.age_line(age, context.proven_since(state_dir(a.state), at) if (at := age.at) is not None else None, tz) if src else ""
     k = context.kept(state_dir(a.state), a.room)                          # the start text the room's session was given
-    print(context.render(a.room, label, start, msg, b, hit, sent, src, said, context.built_line(k, tz)))
+    print(context.render(a.room, label, start, msg, b, hit, sent, src, said,
+                         context.built_line(k, tz, context.moved(state_dir(a.state), a.room), a.room)))
     print(context.render_pack(context.pack_table(priv, state_dir(a.state), a.room), first))
     tier = [x.line for x in lessons.store(root) if x.body] if lessons.converted(root) else memory.live_rules(root / memory.TOPIC_RULES)
     mine, (seen, jobs) = [x for x in tier if (sc := memory.scope(x)) is None or a.room in sc], context.rode(state_dir(a.state), a.room)
