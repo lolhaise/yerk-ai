@@ -679,7 +679,7 @@ def test_pair_the_kept_seed_and_the_write(y, tmp_path, monkeypatch):
 
 
 def test_pair_the_receipt_and_seed_jsons_removal(y, tmp_path, monkeypatch):
-    room = old_room(y, tmp_path, chan := Chan())
+    room = old_room(y, tmp_path)
     moved_now(y, tmp_path, room)
     done = once(monkeypatch, Room, "_seed_taken")
     say(y, room, "2", "taken, not marked")

@@ -338,9 +338,9 @@ def summary_of(transcript: Path | None) -> tuple[str, str]:
             first = next((o for o in before[:-1] if end - o <= SEGMENT_BYTES), end)
             f.seek(first)
             near = [_row(raw) for raw in f.read(end - first).splitlines()]
-            at = next((i for i in range(len(near) - 1, -1, -1) if near[i].get("uuid") == head), None)   # the newest
+            newest = next((i for i in range(len(near) - 1, -1, -1) if near[i].get("uuid") == head), None)
             rows = []
-            for row in near[at:] if at is not None else ():
+            for row in near[newest:] if newest is not None else ():
                 rows.append(row)
                 if row.get("uuid") == tail:
                     break

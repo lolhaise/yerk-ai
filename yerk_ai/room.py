@@ -1449,7 +1449,7 @@ class Room:
                 if old:
                     old.close()
                 self._start(account, fresh=fresh)
-                if fresh:                         # a seed waiting rides this session's first message: seed.json names it
+                if fresh and self.rp:             # a seed waiting rides this session's first message: seed.json names it
                     self._seed_to(self.rp.session_id)
                 fresh = False
                 model = on = self.rp.spec.model if self.rp and not self.out_of else model   # the process's model is the truth: an override off the list was ignored
