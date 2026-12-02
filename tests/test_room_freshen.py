@@ -390,7 +390,7 @@ def test_a_marked_room_whose_session_began_without_a_pack_is_adopted_and_the_mar
 def test_a_moved_room_makes_no_copy_while_its_seed_waits(y, tmp_path):
     room = old_room(y, tmp_path)
     moved_now(y, tmp_path, room)
-    room.grown = True
+    room.grown, room.context = True, room.window              # past every line: only the waiting seed holds it back
     assert not room.idle_compact(now=time.time() + IDLE) and not room.idle_compact(asked=True)
     room._start(y.accounts[0])                                      # a live process to copy from
     with room.lock:
