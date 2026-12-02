@@ -198,6 +198,14 @@ def test_summary_of_takes_only_a_summary_row_and_none_is_no_summary(tmp_path):
     assert context.summary_of(rows_file(tmp_path, [*rows[:5], blocks], "d.jsonl")) == ("one\n\ntwo", LAST)
 
 
+def test_summary_of_gives_none_when_the_last_boundary_has_no_summary_whatever_an_earlier_one_had(tmp_path):
+    rows = fixture_rows()
+    boundary = next(r for r in rows if r.get("subtype") == "compact_boundary")
+    after = {"type": "user", "message": {"role": "user", "content": "a message after it"}, "uuid": "made-up-after"}
+    assert context.summary_of(rows_file(tmp_path, [*rows, boundary], "a.jsonl")) == ("", "")           # the newest compaction's summary
+    assert context.summary_of(rows_file(tmp_path, [*rows, boundary, after], "b.jsonl")) == ("", "")    # or none: never an older one
+
+
 def test_summary_of_gives_no_last_reply_when_the_segment_is_not_named_or_not_found(tmp_path):
     rows = fixture_rows()
     unnamed = json.loads(json.dumps(rows))
@@ -245,6 +253,16 @@ def test_kept_seed_moved_and_carried_read_what_was_written(tmp_path):
 
 
 # D1: the command
+
+def test_carried_wants_the_whole_text_never_its_first_characters_alone(tmp_path):
+    text = "[recall pack] Filed items, newest first:\n- a made-up line that every pack of this room opens with\n- and the line only this one holds"
+    row = lambda said: json.dumps({"type": "user", "message": {"role": "user", "content": said}}) + "\n"      # noqa: E731
+    path = tmp_path / "session.jsonl"
+    path.write_text(row(text[:80] + "\n- a line of an older pack"))                                    # the same opening, another pack
+    assert len(text) > 80 and not context.carried(path, text)
+    path.write_text(row(text[:80] + "\n- a line of an older pack") + row("a seed\n\n" + text + "\n\nthe message"))
+    assert context.carried(path, text)
+
 
 def test_each_refusal_says_why_and_writes_no_mark(y, tmp_path):
     room = y.add_room(ROOM, Chan())
@@ -354,6 +372,21 @@ def test_an_unmarked_rooms_copy_holding_a_summary_is_adopted_as_ever(y, tmp_path
     assert context.summary_of(Path(SessionTable(tmp_path / "sessions.json").get(ROOM)["transcript"]))[0] == SUMMARY
     assert not (folder(tmp_path) / "seed.json").exists() and not (folder(tmp_path) / "moved.json").exists()
     assert next(r for r in y.ledger.rows(5) if r["session_id"] == copy)["note"].startswith("copy taken:")
+    room.rp.close()
+
+
+def test_a_mark_in_another_rooms_folder_moves_no_room_but_that_one(y, tmp_path):
+    room = old_room(y, tmp_path)
+    other = folder(tmp_path).parent / "another-room"
+    other.mkdir(parents=True, exist_ok=True)
+    (other / "freshen").write_text("1.0\n")                             # another room was asked to move; this one never was
+    assert not room._marked()
+    with room.lock:
+        room._fork_off("a turn ended")
+    until(lambda: forks(tmp_path) and room.fork is None and room.rp is not None and bound(tmp_path) != y.ledger.rows(5)[-1]["session_id"])
+    copy = forks(tmp_path)[0][forks(tmp_path)[0].index("--session-id") + 1]
+    until(lambda: bound(tmp_path) == copy)                              # adopted as ever, its summary in it or not
+    assert not (folder(tmp_path) / "seed.json").exists() and not (folder(tmp_path) / "moved.json").exists() and (other / "freshen").is_file()
     room.rp.close()
 
 
