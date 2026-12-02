@@ -20,7 +20,7 @@ from yerk_ai.accounts import Account
 from yerk_ai.config import EXAMPLE_PRIVATE, budgets, rooms
 from yerk_ai.daemon import Yerkd
 from yerk_ai.engine import KEEP_STARTS, RoomProcess, SessionTable, kept_start
-from yerk_ai.room import MOVE_RETRY_S, REFUSAL_RECAP, SEED_HEAD, SEED_LAST, SEED_NO_LAST, TAIL_HEAD, Inbound, Room
+from yerk_ai.room import MOVE_RETRY_S, MOVE_TRIES, RESERVE, RESUME_RECAP, REFUSAL_RECAP, SEED_HEAD, SEED_LAST, SEED_NO_LAST, TAIL_HEAD, Inbound, Room
 
 FAKE = Path(__file__).with_name("fake_claude.py")
 ROWS = Path(__file__).with_name("fixtures") / "copy-rows.jsonl"
@@ -914,3 +914,501 @@ def test_the_maps_start_line_says_the_move_its_way_back_and_its_last_day():
         f" The room moved to a new session on {day(at)}; the way back is `yerk room freshen {ROOM} --back`, for 14 days from the new "
         "session's first answer.")
     assert context.built_line(k, timezone.utc, {**rec, "stands": False}, ROOM) == plain == context.built_line(k, timezone.utc, {}, ROOM)
+
+
+# the finish: what a cold read found, closed
+
+def write_fails(monkeypatch, name, err=OSError):
+    """room.write_private fails once for the file `name`; the list says it did."""
+    import yerk_ai.room as room_mod
+    real, done = room_mod.write_private, []
+
+    def failing(path, data):
+        if Path(path).name == name and not done:
+            done.append(1)
+            raise err("disk full once")
+        return real(path, data)
+    monkeypatch.setattr(room_mod, "write_private", failing)
+    return done
+
+
+def settled(room):
+    until(lambda: room.fork is None and room.ready is None and not room.busy)
+
+
+def no_summary(monkeypatch):
+    import yerk_ai.room as room_mod
+    monkeypatch.setattr(room_mod, "summary_of", lambda p, since=0.0: ("", ""))
+
+
+def test_a_hop_on_the_seeded_first_message_seeds_the_session_it_lands_on(y, tmp_path, monkeypatch):
+    room = old_room(y, tmp_path, chan := Chan())
+    moved_now(y, tmp_path, room)
+    room.accounts.append(Account("two", tmp_path / "cfg2"))
+    monkeypatch.setenv("FAKE_CLAUDE_FAIL_DIRS", str(tmp_path / "cfg1"))     # account one rate limited on this turn
+    say(y, room, "2", "first after the move")
+    wait_idle(room)
+    last = chan.replies[-1]
+    assert last.startswith("echo: " + "\n\n".join([SEED_HEAD, SUMMARY, SEED_LAST, LAST])) and last.endswith(f"{PACK}\n\nfirst after the move")
+    assert not (folder(tmp_path) / "seed.json").exists() and (folder(tmp_path) / "starts" / f"{bound(tmp_path)}.seed").is_file()
+    assert json.loads((folder(tmp_path) / "moved.json").read_text())["to"] == bound(tmp_path) == room.rp.session_id
+    assert room.rp.account.name == "two"
+    room.rp.close()
+
+
+def test_seed_json_stands_past_the_receipt_and_goes_at_the_answer(y, tmp_path, monkeypatch):
+    room = old_room(y, tmp_path, Chan())
+    moved_now(y, tmp_path, room)
+    seen, real = [], RoomProcess.record
+
+    def record(self, turn, inbound=None, **k):
+        if inbound:                               # the receipt is read: the turn's row, before its outcome is acted on
+            seen.append((folder(tmp_path) / "seed.json").is_file())
+        return real(self, turn, inbound, **k)
+    monkeypatch.setattr(RoomProcess, "record", record)
+    say(y, room, "2", "seeded")
+    wait_idle(room)
+    assert seen == [True] and not (folder(tmp_path) / "seed.json").exists()
+    room.rp.close()
+
+
+def test_a_failed_first_turn_keeps_the_seed_owed_and_the_next_answer_never_writes_it_twice(y, tmp_path, monkeypatch):
+    room = old_room(y, tmp_path, chan := Chan())
+    moved_now(y, tmp_path, room)
+    monkeypatch.setenv("FAKE_CLAUDE_FAIL_DIRS", str(tmp_path / "cfg1"))     # the only account rate limited: the turn fails
+    say(y, room, "2", "fails")
+    until(lambda: (y.ledger.inbound_get("2") or {}).get("state") == "failed")
+    wait_idle(room)
+    to = json.loads((folder(tmp_path) / "seed.json").read_text())["to"]
+    assert to == bound(tmp_path)
+    monkeypatch.delenv("FAKE_CLAUDE_FAIL_DIRS")
+    y.cooldowns.clear("one")
+    say(y, room, "3", "answered")
+    wait_idle(room)
+    assert room.rp.session_id == to and chan.replies[-1] == "echo: answered"
+    assert not (folder(tmp_path) / "seed.json").exists()
+    transcript = next((tmp_path / "cfg1" / "projects").glob(f"*/{to}.jsonl")).read_text()
+    assert transcript.count(json.dumps(SEED_HEAD)[1:40]) == 1
+    room.rp.close()
+
+
+def test_a_fresh_retry_of_a_seeded_session_is_seeded_with_its_recap(y, tmp_path, monkeypatch):
+    room = old_room(y, tmp_path, chan := Chan())
+    moved_now(y, tmp_path, room)
+    monkeypatch.setenv("FAKE_CLAUDE_FAIL_DIRS", str(tmp_path / "cfg1"))
+    say(y, room, "2", "fails")
+    until(lambda: (y.ledger.inbound_get("2") or {}).get("state") == "failed")
+    wait_idle(room)
+    lost = bound(tmp_path)
+    monkeypatch.delenv("FAKE_CLAUDE_FAIL_DIRS")
+    y.cooldowns.clear("one")
+    monkeypatch.setenv("FAKE_CLAUDE_MISSING", "1")                           # that session cannot be resumed
+    recap = RESUME_RECAP.format(last=room.last_reply)
+    say(y, room, "3", "retried fresh")
+    wait_idle(room)
+    assert bound(tmp_path) != lost and chan.replies[-1] == "echo: " + "\n\n".join([SEED_HEAD, SUMMARY, SEED_LAST, LAST, recap, PACK,
+                                                                                    "retried fresh"])
+    assert not (folder(tmp_path) / "seed.json").exists() and json.loads((folder(tmp_path) / "moved.json").read_text())["to"] == bound(tmp_path)
+    room.rp.close()
+
+
+def test_a_tail_owed_to_the_old_session_rides_the_seed_ahead_of_the_new_one_and_waits_for_the_way_back(y, tmp_path, gate):
+    room = old_room(y, tmp_path, chan := Chan())
+    old = room.rp.session_id
+    owed = f"{TAIL_HEAD}\n\n[2026-01-01 00:00:00] owner: OWED-LINE\n[2026-01-01 00:00:01] the room: owed reply"
+    assert room.freshen()[0]
+    say(y, room, "2", "SLOW said while it compacted")
+    until(lambda: room.reading)                                     # written: a tail owed to the old session now waits beside
+    (folder(tmp_path) / "copy-tail").write_text(json.dumps({"session_id": old, "text": owed}))   # the copy's new one
+    gate.set()
+    until(lambda: (folder(tmp_path) / "seed.json").is_file())
+    wait_idle(room)
+    tail = json.loads((folder(tmp_path) / "seed.json").read_text())["tail"]
+    new = tail.removeprefix(owed + "\n\n")
+    assert new != tail and new.startswith(TAIL_HEAD) and "SLOW said while it compacted" in new and "OWED-LINE" not in new
+    say(y, room, "3", "first after the move")
+    wait_idle(room)
+    assert chan.replies[-1] == "echo: " + "\n\n".join([SEED_HEAD, SUMMARY, SEED_LAST, LAST, owed, new, PACK, "first after the move"])
+    assert (folder(tmp_path) / "back-tail").is_file() and not (folder(tmp_path) / "copy-tail").exists()
+    assert room.back()[0]
+    assert (folder(tmp_path) / "copy-tail").is_file() and not (folder(tmp_path) / "back-tail").exists()
+    say(y, room, "4", "back on the old one")
+    wait_idle(room)
+    assert room.rp.session_id == old and chan.replies[-1] == f"echo: {owed}\n\nback on the old one"
+    say(y, room, "5", "once only")
+    wait_idle(room)
+    assert chan.replies[-1] == "echo: once only"
+    assert not (folder(tmp_path) / "copy-tail").exists() and not (folder(tmp_path) / "back-tail").exists()
+    room.rp.close()
+
+
+def test_a_tail_of_another_session_stays_out_of_the_seed_and_goes_as_ever(y, tmp_path):
+    room = old_room(y, tmp_path, chan := Chan())
+    (folder(tmp_path) / "copy-tail").write_text(json.dumps({"session_id": "another-session", "text": "NOT-OURS"}))
+    seed = moved_now(y, tmp_path, room)
+    assert seed["tail"] == ""
+    say(y, room, "2", "first after the move")
+    wait_idle(room)
+    assert chan.replies[-1] == "echo: " + "\n\n".join([SEED_HEAD, SUMMARY, SEED_LAST, LAST, PACK, "first after the move"])
+    assert not (folder(tmp_path) / "copy-tail").exists() and not (folder(tmp_path) / "back-tail").exists()
+    room.rp.close()
+
+
+def test_the_sweep_removes_a_tail_kept_for_a_way_back_no_longer_there(y, tmp_path):
+    room = y.add_room(ROOM, Chan())
+    folder(tmp_path).mkdir(parents=True, exist_ok=True)
+    (folder(tmp_path) / "moved.json").write_text(json.dumps({"from": "a", "to": "b", "at": time.time(), "back": time.time()}))
+    (folder(tmp_path) / "back-tail").write_text(json.dumps({"session_id": "a", "text": "t"}))
+    assert room.moved_sweep() and not (folder(tmp_path) / "back-tail").exists() and not (folder(tmp_path) / "moved.json").exists()
+
+
+def test_an_ask_makes_one_copy_in_ten_minutes_three_at_most_and_the_rooms_own_copy_is_moved_after(y, tmp_path, monkeypatch):
+    no_summary(monkeypatch)
+    room = old_room(y, tmp_path)
+    assert room.freshen() == (True, words.FRESHEN_NOW)
+    until(lambda: len(forks(tmp_path)) == 1)
+    settled(room)
+    for i in range(5):                                              # five short turns inside ten minutes: no copy more
+        say(y, room, f"a{i}", f"turn {i}")
+        wait_idle(room)
+        settled(room)
+    assert len(forks(tmp_path)) == 1
+    for i in range(4):                                              # the clock past ten minutes each time: two more, never a fourth
+        later(tmp_path)
+        say(y, room, f"b{i}", f"later turn {i}")
+        wait_idle(room)
+        settled(room)
+    mark = json.loads((folder(tmp_path) / "freshen").read_text())
+    assert len(forks(tmp_path)) == MOVE_TRIES == mark["tries"] and not (folder(tmp_path) / "seed.json").exists()
+    import yerk_ai.room as room_mod
+    monkeypatch.setattr(room_mod, "summary_of", context.summary_of)
+    room.window, room.precompact_within = 1_000_000, 1.0             # the room's own copy band, as its size makes it
+    say(y, room, "c", "a turn in the band CONTEXT:30000")
+    wait_idle(room)
+    until(lambda: (folder(tmp_path) / "seed.json").is_file())
+    assert len(forks(tmp_path)) == MOVE_TRIES + 1 and not (folder(tmp_path) / "freshen").exists()
+    settled(room)
+
+
+def test_a_second_ask_counts_again_once_the_tries_are_spent_and_is_told_it_was_asked_before(y, tmp_path, monkeypatch):
+    no_summary(monkeypatch)
+    room = old_room(y, tmp_path)
+    assert room.freshen() == (True, words.FRESHEN_NOW)
+    until(lambda: len(forks(tmp_path)) == 1)
+    settled(room)
+    assert room.freshen() == (False, words.FRESHEN_ASKED)
+    mark = folder(tmp_path) / "freshen"
+    mark.write_text(json.dumps({**json.loads(mark.read_text()), "tries": MOVE_TRIES, "last": time.time()}))
+    assert room.freshen() == (True, words.FRESHEN_NOW)
+    until(lambda: len(forks(tmp_path)) == 2)
+    settled(room)
+    assert json.loads(mark.read_text())["tries"] == 1 and mode(mark) == 0o600
+
+
+def test_a_marked_room_at_its_line_gets_the_held_compaction_never_the_marks_copy(y, tmp_path, monkeypatch):
+    room = old_room(y, tmp_path)
+    (folder(tmp_path) / "freshen").write_text(json.dumps({"asked": time.time(), "tries": 0, "last": 0}))
+    held = []
+    monkeypatch.setattr(Room, "_idle_compact", lambda self, why="idle": held.append(why))
+    room.window, room.compact_within, room.grown = 1_000_000, 0.1, True
+    room.context = room.window - RESERVE - 1000
+    with room.lock:
+        assert room._ended() is True
+    until(lambda: held)
+    assert held == ["end-of-turn"] and room.fork is None and json.loads((folder(tmp_path) / "freshen").read_text())["tries"] == 0
+    room.shortening = False
+    room.rp.close()
+
+
+@pytest.mark.parametrize("name", ["seed.json", "moved.json"])
+def test_a_failed_move_write_at_a_turns_end_posts_nothing_and_the_copy_is_taken(y, tmp_path, gate, monkeypatch, name):
+    room = old_room(y, tmp_path, chan := Chan())
+    old = room.rp.session_id
+    done = write_fails(monkeypatch, name)
+    assert room.freshen()[0]
+    say(y, room, "2", "SLOW a turn while the copy compacts")
+    until(lambda: room.reading)
+    gate.set()
+    until(lambda: done and bound(tmp_path) != old)
+    settled(room)
+    assert chan.replies[1:] == ["echo: SLOW a turn while the copy compacts"]
+    assert y.ledger.inbound_get("2")["state"] == "answered" and room.rp.session_id == bound(tmp_path)
+    assert (folder(tmp_path) / "freshen").is_file()
+    assert not (folder(tmp_path) / "seed.json").exists() and not (folder(tmp_path) / "moved.json").exists()
+    room.rp.close()
+
+
+@pytest.mark.parametrize("name", ["seed.json", "moved.json"])
+def test_a_failed_move_write_on_the_idle_road_takes_the_copy_and_frees_nothing_it_holds(y, tmp_path, monkeypatch, name):
+    room = old_room(y, tmp_path, chan := Chan())
+    old = room.rp.session_id
+    done = write_fails(monkeypatch, name)
+    assert room.freshen() == (True, words.FRESHEN_NOW)
+    until(lambda: done and bound(tmp_path) != old and room.rp is not None and room.rp.session_id == bound(tmp_path))
+    assert room.fork is None and room.rp.alive() and chan.replies[1:] == []
+    assert (folder(tmp_path) / "freshen").is_file()
+    assert not (folder(tmp_path) / "seed.json").exists() and not (folder(tmp_path) / "moved.json").exists()
+    until(lambda: unheld(tmp_path / "locks" / f"{old}.lock"))      # the old process closed: nothing left running
+    room.rp.close()
+
+
+BACK_N = "back on the session it was moved from; the room answered {n} turn(s) since the move, which that session does not hold"
+
+
+def test_back_counts_the_rooms_turns_since_the_move_whatever_their_session(y, tmp_path):
+    assert words.BACK_DONE == BACK_N
+    room = old_room(y, tmp_path)
+    moved_now(y, tmp_path, room)
+    say(y, room, "2", "seeded")
+    wait_idle(room)
+    to = room.rp.session_id
+    with room.lock:                                                 # the fresh session's own copy, taken as ever (a compacted row)
+        room._fork_off("a turn ended")
+    until(lambda: bound(tmp_path) != to and room.fork is None)
+    for i in ("3", "4", "5"):
+        say(y, room, i, f"turn {i}")
+        wait_idle(room)
+    assert room.back() == (True, BACK_N.format(n=4))
+
+
+def test_back_counts_the_turns_after_a_new_that_came_before_the_fresh_session(y, tmp_path):
+    room = old_room(y, tmp_path)
+    moved_now(y, tmp_path, room)
+    room.renew()
+    for i in ("2", "3", "4"):
+        say(y, room, i, f"turn {i}")
+        wait_idle(room)
+    assert room.back() == (True, BACK_N.format(n=3))
+
+
+def test_back_never_counts_a_turn_that_began_before_the_move(y, tmp_path, gate):
+    room = old_room(y, tmp_path)
+    assert room.freshen()[0]
+    say(y, room, "2", "SLOW began before the move, ended after it")
+    until(lambda: room.reading)
+    gate.set()
+    until(lambda: (folder(tmp_path) / "seed.json").is_file())
+    wait_idle(room)
+    say(y, room, "3", "after the move")
+    wait_idle(room)
+    assert room.back() == (True, BACK_N.format(n=1))
+
+
+def test_compact_now_is_refused_while_a_seed_waits_and_runs_with_none(y, tmp_path):
+    room = old_room(y, tmp_path)
+    old = room.rp.session_id
+    moved_now(y, tmp_path, room)
+    started, rows = len((tmp_path / "argv.jsonl").read_text().splitlines()), len(y.ledger.rows(100))
+    out = asyncio.run(y.control({"compact": ROOM}))
+    assert out == {"ok": False, "room": ROOM, "compact": words.COMPACT_MOVING}
+    assert words.COMPACT_MOVING == "a move is pending: the next message starts the new session, so nothing was compacted"
+    assert len((tmp_path / "argv.jsonl").read_text().splitlines()) == started and len(y.ledger.rows(100)) == rows
+    assert room.rp is None and not room.busy and bound(tmp_path) == old and (folder(tmp_path) / "seed.json").is_file()
+    say(y, room, "2", "seeded")
+    wait_idle(room)
+    assert room.compact_now() == "ok"
+    room.rp.close()
+
+
+def test_summary_of_since_reads_only_a_boundary_stamped_at_or_after_it(tmp_path):
+    from datetime import datetime, timezone
+    at, rows = 1764600000.0, fixture_rows()
+    assert rows[4]["subtype"] == "compact_boundary"
+    rows[4]["timestamp"] = datetime.fromtimestamp(at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    path = rows_file(tmp_path, rows)
+    assert context.summary_of(path, since=at + 0.001) == ("", "")
+    assert context.summary_of(path, since=at) == (SUMMARY, LAST) == context.summary_of(path)
+    for stamp in (None, "not a time"):
+        rows[4]["timestamp"] = stamp
+        path = rows_file(tmp_path, rows)
+        assert context.summary_of(path, since=at) == ("", "") and context.summary_of(path) == (SUMMARY, LAST)
+
+
+def test_a_marked_rooms_copy_holding_only_an_old_boundary_is_taken_as_ever_and_the_mark_stands(y, tmp_path, monkeypatch):
+    rows = fixture_rows()
+    rows[4]["timestamp"] = "2026-01-01T00:00:00.000Z"                # the origin's boundary: the copy's own never written
+    monkeypatch.setenv("FAKE_CLAUDE_TRANSCRIPT", str(rows_file(tmp_path, rows)))
+    room = old_room(y, tmp_path)
+    old = room.rp.session_id
+    assert room.freshen()[0]
+    until(lambda: bound(tmp_path) != old and room.fork is None)
+    assert (folder(tmp_path) / "freshen").is_file() and not (folder(tmp_path) / "seed.json").exists()
+    assert not (folder(tmp_path) / "moved.json").exists() and room.rp.session_id == bound(tmp_path)
+    room.rp.close()
+
+
+def test_back_withdraws_an_ask_not_yet_moved_and_says_none_with_no_ask(y, tmp_path):
+    room = old_room(y, tmp_path)
+    mark = folder(tmp_path) / "freshen"
+    mark.write_text(json.dumps({"asked": time.time(), "tries": MOVE_TRIES, "last": time.time()}))
+    assert asyncio.run(y.room_freshen(ROOM, True)) == {"ok": True, "room": ROOM, "line": words.BACK_WITHDRAWN}
+    assert words.BACK_WITHDRAWN == "the ask is withdrawn: the room stays on its session" and not mark.exists()
+    assert room.back() == (False, words.BACK_NONE)
+    room.rp.close()
+
+
+def test_back_on_a_moved_room_removes_a_standing_mark(y, tmp_path):
+    room = old_room(y, tmp_path)
+    moved_now(y, tmp_path, room)
+    say(y, room, "2", "on the new one")
+    wait_idle(room)
+    (folder(tmp_path) / "freshen").write_text(json.dumps({"asked": time.time(), "tries": 0, "last": 0}))
+    assert room.back() == (True, BACK_N.format(n=1)) and not (folder(tmp_path) / "freshen").exists()
+
+
+def test_a_move_that_died_between_its_two_writes_is_no_move(y, tmp_path):
+    room = old_room(y, tmp_path)
+    sid, f = bound(tmp_path), folder(tmp_path)
+    copy = tmp_path / "c0.jsonl"
+    copy.write_text("{}\n")
+    (f / "freshen").write_text(json.dumps({"asked": time.time(), "tries": 1, "last": time.time()}))
+    (f / "moved.json").write_text(json.dumps({"from": sid, "from_transcript": "", "from_account": "one", "copy": "c0",
+                                              "copy_transcript": str(copy), "to": "", "at": time.time()}))
+    assert room.back() == (True, words.BACK_WITHDRAWN) and not (f / "freshen").exists()
+    assert room.back() == (False, words.BACK_NONE)
+    assert room.moved_sweep() and not (f / "moved.json").exists() and not copy.exists()
+    with room.lock:                                                 # the room's next copy: taken as ever, never moved
+        room._fork_off()
+    until(lambda: bound(tmp_path) != sid and room.fork is None)
+    assert not (f / "seed.json").exists() and not (f / "moved.json").exists()
+    room.rp.close()
+
+
+def test_the_sweep_leaves_a_finished_move_that_stands(y, tmp_path):
+    room = old_room(y, tmp_path)
+    seed = moved_now(y, tmp_path, room)
+    assert not room.moved_sweep() and (folder(tmp_path) / "moved.json").is_file() and Path(seed["copy_transcript"]).is_file()
+    room.rp = None
+
+
+def test_a_seed_json_that_does_not_read_holds_nothing_and_the_sweep_removes_it(y, tmp_path, caplog):
+    room = old_room(y, tmp_path)
+    (folder(tmp_path) / "seed.json").write_text('{"from": "s", "summ')
+    assert not room._seeding()
+    with room.lock:
+        room._fork_off()
+    assert room.fork is not None                                    # a copy is made as if none waited
+    settled(room)
+    (folder(tmp_path) / "seed.json").write_text('{"from": "s", "summ')
+    assert room.freshen() != (False, words.FRESHEN_SEED)
+    settled(room)
+    (folder(tmp_path) / "seed.json").write_text("[]")
+    with caplog.at_level(logging.WARNING, logger="yerk.room"):
+        room.moved_sweep()
+    assert not (folder(tmp_path) / "seed.json").exists() and "seed.json does not read as a seed" in caplog.text
+    if room.rp:
+        room.rp.close()
+
+
+def test_the_sweep_reads_and_removes_under_the_rooms_lock(y, tmp_path):
+    room = y.add_room(ROOM, Chan())
+    f = folder(tmp_path)
+    f.mkdir(parents=True, exist_ok=True)
+    (f / "moved.json").write_text(json.dumps({"from": "a", "to": "b", "at": time.time(), "back": time.time()}))
+    room.lock.acquire()
+    sweep = threading.Thread(target=room.moved_sweep)
+    sweep.start()
+    time.sleep(0.3)
+    second = {"from": "b", "to": "", "at": time.time(), "copy": "c", "copy_transcript": ""}   # a second move, written meanwhile
+    (f / "moved.json").write_text(json.dumps(second))
+    (f / "seed.json").write_text(json.dumps({"from": "b"}))
+    room.lock.release()
+    sweep.join(5)
+    assert json.loads((f / "moved.json").read_text()) == second
+
+
+def test_a_room_quiet_for_fifteen_days_after_its_take_keeps_its_way_back(y, tmp_path):
+    room = old_room(y, tmp_path, chan := Chan())
+    old = room.rp.session_id
+    seed = moved_now(y, tmp_path, room)
+    later_on = time.time() + 15 * DAY
+    assert not room.moved_sweep(now=later_on) and context.moved(tmp_path, ROOM, later_on)["stands"]
+    assert Path(seed["copy_transcript"]).is_file() and (folder(tmp_path) / "starts" / f"{old}.md").is_file()
+    say(y, room, "2", "back after two weeks")
+    wait_idle(room)
+    assert chan.replies[-1].startswith("echo: " + SEED_HEAD)
+    assert room.back() == (True, BACK_N.format(n=1)) and bound(tmp_path) == old
+
+
+def test_since_is_written_at_the_first_answer_once_and_the_days_run_from_it(y, tmp_path):
+    room = old_room(y, tmp_path)
+    moved_now(y, tmp_path, room)
+    rec = json.loads((folder(tmp_path) / "moved.json").read_text())
+    assert "since" not in rec and context.moved(tmp_path, ROOM, rec["at"] + 15 * DAY)["stands"]
+    say(y, room, "2", "first answer")
+    wait_idle(room)
+    since = json.loads((folder(tmp_path) / "moved.json").read_text())["since"]
+    assert since > rec["at"]
+    say(y, room, "3", "second answer")
+    wait_idle(room)
+    assert json.loads((folder(tmp_path) / "moved.json").read_text())["since"] == since
+    assert context.moved(tmp_path, ROOM, since + 14 * DAY - 1)["stands"]
+    assert not context.moved(tmp_path, ROOM, since + 14 * DAY)["stands"]
+    room.rp.close()
+
+
+def test_new_while_the_seed_waits_writes_since(y, tmp_path):
+    room = old_room(y, tmp_path)
+    moved_now(y, tmp_path, room)
+    asked = time.time()
+    room.renew()
+    since = json.loads((folder(tmp_path) / "moved.json").read_text())["since"]
+    assert since >= asked and not (folder(tmp_path) / "seed.json").exists()
+    assert context.moved(tmp_path, ROOM, since + 14 * DAY - 1)["stands"] and not context.moved(tmp_path, ROOM, since + 14 * DAY)["stands"]
+    room.rp = None
+
+
+def test_pair_since_and_seed_jsons_removal(y, tmp_path, monkeypatch):
+    room = old_room(y, tmp_path)
+    moved_now(y, tmp_path, room)
+    done = once(monkeypatch, Path, "unlink", lambda self, **k: self.name == "seed.json")
+    say(y, room, "2", "answered, the seed still on file")
+    until(lambda: done and (y.ledger.inbound_get("2") or {}).get("state") == "failed")
+    wait_idle(room)
+    since, to = json.loads((folder(tmp_path) / "moved.json").read_text())["since"], json.loads((folder(tmp_path) / "seed.json").read_text())["to"]
+    assert bound(tmp_path) == to
+    again, r = restart(room, tmp_path, chan := Chan())
+    say(again, r, "3", "after the restart")
+    wait_idle(r)
+    assert r.rp.session_id == to and chan.replies[-1] == "echo: after the restart"      # carried already: never twice
+    assert not (folder(tmp_path) / "seed.json").exists() and json.loads((folder(tmp_path) / "moved.json").read_text())["since"] == since
+    r.rp.close()
+
+
+def test_pair_the_seeds_tail_and_the_back_tail_set_aside(y, tmp_path, monkeypatch):
+    room = old_room(y, tmp_path)
+    owed = f"{TAIL_HEAD}\n\n[2026-01-01 00:00:00] owner: OWED-LINE"
+    (folder(tmp_path) / "copy-tail").write_text(json.dumps({"session_id": room.rp.session_id, "text": owed}))
+    assert moved_now(y, tmp_path, room)["tail"] == owed
+    done = once(monkeypatch, Path, "replace", lambda self, target: Path(target).name == "back-tail")
+    say(y, room, "2", "lost to the failure")
+    until(lambda: done and (y.ledger.inbound_get("2") or {}).get("state") == "failed")
+    wait_idle(room)
+    assert (folder(tmp_path) / "copy-tail").is_file() and not (folder(tmp_path) / "back-tail").exists()
+    again, r = restart(room, tmp_path, chan := Chan())
+    say(again, r, "3", "after the restart")
+    wait_idle(r)
+    assert chan.replies[-1].startswith("echo: " + SEED_HEAD) and chan.replies[-1].count("OWED-LINE") == 1
+    assert (folder(tmp_path) / "back-tail").is_file() and not (folder(tmp_path) / "copy-tail").exists()
+    r.rp.close()
+
+
+def test_pair_backs_bind_and_the_tails_return(y, tmp_path, monkeypatch):
+    room = old_room(y, tmp_path)
+    old = room.rp.session_id
+    owed = f"{TAIL_HEAD}\n\n[2026-01-01 00:00:00] owner: OWED-LINE"
+    (folder(tmp_path) / "copy-tail").write_text(json.dumps({"session_id": old, "text": owed}))
+    moved_now(y, tmp_path, room)
+    say(y, room, "2", "on the new one")
+    wait_idle(room)
+    done = once(monkeypatch, Path, "replace", lambda self, target: self.name == "back-tail")
+    with pytest.raises(RuntimeError):
+        room.back()
+    assert done and bound(tmp_path) == old and (folder(tmp_path) / "back-tail").is_file()
+    assert not json.loads((folder(tmp_path) / "moved.json").read_text()).get("back")
+    again, r = restart(room, tmp_path, chan := Chan())
+    assert r.back()[0] and (folder(tmp_path) / "copy-tail").is_file() and not (folder(tmp_path) / "back-tail").exists()
+    say(again, r, "3", "back")
+    wait_idle(r)
+    assert r.rp.session_id == old and chan.replies[-1] == f"echo: {owed}\n\nback"
+    r.rp.close()

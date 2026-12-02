@@ -273,7 +273,7 @@ def answer(text):
             return result("Error during compaction: fake", error=True)
         if os.environ.get("FAKE_CLAUDE_TRANSCRIPT"):
             transcribed(Path(os.environ["FAKE_CLAUDE_TRANSCRIPT"]).read_text().replace("{sid}", sid).replace(
-                "{now}", time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()) + f".{int(time.time() * 1000) % 1000:03d}Z"))
+                "{now}", time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(now := time.time())) + f".{int(now * 1000) % 1000:03d}Z"))
         out({"type": "system", "subtype": "compact_boundary", "session_id": sid, "uuid": str(uuid.uuid4()),
              "compact_metadata": {"trigger": "manual", "post_tokens": int(os.environ.get("FAKE_CLAUDE_POST") or 20000)}})
         return result("")                 # 2.1.304 answers /compact with no text (the live ledger's rows 513, 514)
