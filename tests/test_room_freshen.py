@@ -6,6 +6,7 @@ it are read out of the copy's transcript (context.summary_of) and ride the first
 start, with the tail and the pack. The old session stays on disk and `--back` goes back to it. The stand-in writes a copy's
 transcript from fixtures/copy-rows.jsonl (real keys and order, every text made up) when FAKE_CLAUDE_TRANSCRIPT names it."""
 import asyncio
+import fcntl
 import json
 import logging
 import threading
@@ -651,10 +652,23 @@ def test_retention_keeps_both_transcripts_a_standing_move_names(tmp_path):
 
 def restart(room, tmp_path, chan=None):
     room.shutdown()
-    again = daemon(tmp_path)
+    until(lambda: unheld(tmp_path / "locks" / f"{bound(tmp_path)}.lock"))   # a daemon's death frees its session's lock at once;
+    again = daemon(tmp_path)                      # here the old room's thread may still be closing a failed turn's process
     r = again.add_room(ROOM, chan or Chan())
     r.pack = lambda: PACK
     return again, r
+
+
+def unheld(lock: Path) -> bool:
+    """No process holds this session's lock (none was ever taken: there is no file)."""
+    if not lock.is_file():
+        return True
+    with open(lock, "rb") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+    return True
 
 
 def seeded_next(again, r, tmp_path, text="after the restart"):
