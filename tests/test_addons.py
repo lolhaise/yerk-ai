@@ -5,6 +5,7 @@ budget lines, rooms.toml keys and the attachment types it reads counted only whi
 import copy
 import re
 import shutil
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -378,7 +379,8 @@ def test_a_dry_run_with_the_wall_off_says_no_wall_line_and_a_hidden_test_path_is
 
 
 OFF = f"{words.PLAIN} {words.WALL_OFF}"
-FAILED = f"{words.NOT_DONE} not added: its fast tests failed: "
+FAILED, STOPPED = f"{words.NOT_DONE} not added: its fast tests failed: ", f"{words.NOT_DONE} not added: its fast tests ran out of time: "
+MEMORY = f"{words.NOT_DONE} not added: its fast tests ran out of memory: stopped at the memory ceiling, 4G"
 
 
 def shipped(*more: str) -> list[str]:
@@ -391,6 +393,10 @@ def shipped(*more: str) -> list[str]:
         "kept its words file yerk_hello/words.py under the style test", "ran its fast tests (tests)",
         "added hello 0.1.0: the rooms get it at yerkd's next start")]
     return [*lines[:-1], *more, lines[-1]]
+
+
+def sig(n: int, name: str) -> str:
+    return f"{words.NOT_DONE} not added: a signal ended its fast tests: signal {n}, {name}"
 
 
 def plain_layer(priv: Path) -> None:
@@ -433,6 +439,54 @@ def test_no_wall_line_where_no_plain_run_ran_and_failed(install, tmp_path, monke
     out = capsys.readouterr().out
     assert words.WALL_OFF not in out and len(seen) == (case == "walled and failing")
     assert not any("pytest" in c for c in ran.ran) and not (state / "addons" / "hello").exists()
+
+
+def ended(monkeypatch, code: int, out: str = "", err: str = "", word: str = "", limit: int = 0) -> None:
+    """workers.checked stood in: a walled run that came back `code`, with systemd's `word` and `limit` on its workers.Ran."""
+    def checked(argv, *_a, **_k):
+        r = workers.Ran(argv, code, out, err)
+        r.word, r.limit = word, limit
+        return r
+    monkeypatch.setattr(workers, "checked", checked)
+
+
+@pytest.mark.parametrize("code, out, err, word, limit, said", [
+    (1, "", "", "oom-kill", 0, MEMORY),                                        # the memory ceiling, nothing printed
+    (1, "", "", "oom-kill", 900, STOPPED + "systemd stopped them at their limit, 900 s"),   # the time limit first
+    (139, "", "", "exit-code", 0, sig(11, "SIGSEGV")),                         # the init's 128 + 11
+    (134, "", "", "exit-code", 0, sig(6, "SIGABRT")),
+    (-11, "", "", "", 0, sig(11, "SIGSEGV")),                                   # subprocess's own report, on either path
+    (139, "", "", "exit-code", 900, STOPPED + "systemd stopped them at their limit, 900 s"),
+    (128, "", "", "exit-code", 0, FAILED + "no output"),                       # no signal's number
+    (128 + 100, "", "", "exit-code", 0, FAILED + "no output"),
+    (1, "Finished with result: oom-kill", "oom-kill", "exit-code", 0, FAILED + "Finished with result: oom-kill"),   # the word, never the output
+    (1, "", "", "timeout", 0, FAILED + "no output"),
+    (1, "", "first line\nNo module named pytest.__main__ in /srv/made/up/site.py", "exit-code", 0,
+     FAILED + "No module named pytest.__main__ in site.py"),                    # stderr's last line, paths cut
+    (1, "", "", "exit-code", 0, FAILED + "no output"),
+    (1, "1 failed in 0.01s", "a warning on stderr", "exit-code", 0, FAILED + "1 failed in 0.01s"),
+])
+def test_a_walled_run_says_what_ended_it_in_the_card_s_order(install, monkeypatch, capsys, code, out, err, word, limit, said):
+    priv, state = install
+    before, run = snapshot(priv), fake()
+    ended(monkeypatch, code, out, err, word, limit)
+    assert addons.add(str(HELLO), priv, state, run=run) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-1] == said and not any(words.WALL_OFF in x for x in lines)
+    assert snapshot(priv) == before and not (state / "addons" / "hello").exists() and pips(run) == ["install", "uninstall"]
+
+
+@pytest.mark.parametrize("code, said", [(-signal.SIGSEGV, sig(11, "SIGSEGV")), (-signal.SIGABRT, sig(6, "SIGABRT")), (139, FAILED + "no output")])
+def test_a_plain_run_reads_a_signal_from_subprocess_s_negative_code_alone_and_says_it_ran_with_no_wall(install, monkeypatch, capsys, code, said):
+    """No init stands in front of a plain run: its 139 is the tests' own code."""
+    priv, state = install
+    plain_layer(priv)
+    seen = walled(monkeypatch)
+
+    def run(cmd, **k):
+        return subprocess.CompletedProcess(cmd, code if "pytest" in cmd else 0, "", "")
+    assert addons.add(str(HELLO), priv, state, run=run) == 1
+    assert capsys.readouterr().out.splitlines()[-2:] == [OFF, said] and seen == []
 
 
 def test_a_package_that_will_not_uninstall_is_said_and_the_rest_is_removed(install, capsys):

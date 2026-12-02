@@ -1052,6 +1052,7 @@ NOT_ADDED, ADD_TESTS_FAILED, ADD_DRY = "not added: {why}", "its fast tests faile
 ADD_NO_WALL = "its fast tests did not run, no wall to run them behind ([deploy] wall): {said}"     # addons.tested
 ADD_HIDDEN_FOLDER, ADD_HIDDEN_PATH = "its folder lies outside what a check may read", "its test path {path} lies outside what a check may read"
 ADD_TESTS_STOPPED = "its fast tests ran out of time: systemd stopped them at their limit, {n} s"       # workers.Ran
+ADD_TESTS_MEMORY, ADD_TESTS_SIGNAL = "its fast tests ran out of memory: {said}", "a signal ended its fast tests: {said}"   # addons.failed
 ADDED, REMOVED, NOT_REMOVED = "added {name} {version}: the rooms get it at yerkd's next start", "removed {name}", "not removed: no add-on {name} is installed"
 ADDONS, NO_ADDONS, OF_ADDON = "add-ons: {names}", "none installed", "the fast tests of add-on {name} failed"
 NOT_UNINSTALLED = "not uninstalled: its package {package}; the rest is removed"

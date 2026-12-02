@@ -204,7 +204,7 @@ def reads(state: Path | None) -> dict[str, str]:
 
 def add(source: str, private: Path, state: Path, dry: bool = False, run: Run = subprocess.run, say: Callable[[str], Any] = print) -> int:
     """`yerk add SOURCE [--dry-run]`: 0 added (or, dry, it would be), 1 refused (check: a table of the core's own among them),
-    or its tests failed, ran out of time or they did not run behind the deploy's wall
+    or its tests failed, ran out of time or memory, a signal ended them (failed) or they did not run behind the deploy's wall
     (tested: a folder or test path the wall would hide, no wall to run behind), nothing kept; 2 no such add-on. Tests that
     ran plain ([deploy] wall = false) say so in one line, passed or failed, the failure's line before the last. `run` runs
     git, pip and, behind the wall, the tests' one systemd-run (its stand-in in a test)."""
@@ -271,8 +271,7 @@ def add(source: str, private: Path, state: Path, dry: bool = False, run: Run = s
             do("budgets", lines=", ".join(f"{k} +{n:,}" for k, n in ins["budgets"].items()))
         do("words", words=ins["words"])
         if not dry and (ran := tested([str(x) for x in ins["tests"]], folder, private, state, walled, run)).returncode:
-            raise RuntimeError(W.ADD_TESTS_STOPPED.format(n=n) if (n := getattr(ran, "limit", 0)) else
-                               W.ADD_TESTS_FAILED.format(said=W.no_paths((ran.stdout.strip().splitlines() or ["no output"])[-1])))
+            raise RuntimeError(failed(ran, walled))
         say(W.step(W.ADD_STEP, "tests", dry, said=", ".join(ins["tests"])))
         if not dry and not walled:
             say(f"{W.PLAIN} {W.WALL_OFF}")
@@ -288,11 +287,29 @@ def add(source: str, private: Path, state: Path, dry: bool = False, run: Run = s
     return 0
 
 
+def failed(t: "subprocess.CompletedProcess[str]", walled: bool) -> str:
+    """Why an add-on's fast tests failed, in the deploy card's order (deploy.step): systemd's time limit (workers.Ran's limit),
+    the memory ceiling (Ran's word oom-kill, never read from the output), a signal (subprocess's own negative code; behind the
+    wall also the init's 128 plus its number, deploy.signalled's rule: a plain 139 is the tests' own code), else stdout's last
+    line, or with none stderr's last (it could not import), paths cut."""
+    from . import deploy, workers                                    # deploy imports this module
+    W, code = words, t.returncode
+    if n := getattr(t, "limit", 0):
+        return W.ADD_TESTS_STOPPED.format(n=n)
+    if getattr(t, "word", "") == "oom-kill":
+        return W.ADD_TESTS_MEMORY.format(said=W.MEMORY_LIMIT.format(size=workers.MEMORY_MAX))
+    if sig := deploy.signalled(128 - code if code < 0 else code if walled else 0):     # subprocess's -n read as the init's 128 + n
+        return W.ADD_TESTS_SIGNAL.format(said=W.SIGNAL_NAMED.format(n=int(sig), name=sig.name))
+    said = (t.stdout or "").strip().splitlines() or (t.stderr or "").strip().splitlines() or ["no output"]
+    return W.ADD_TESTS_FAILED.format(said=W.no_paths(said[-1]))
+
+
 def tested(paths: list[str], folder: Path, private: Path, state: Path, walled: bool, run: Run) -> "subprocess.CompletedProcess[str]":
     """An add-on's fast tests in its folder, as a deploy runs them (deploy.step): behind the wall (workers.checked, the tree
     this checkout, the layer and the state folder `yerk add` was given; `run` its stand-in) unless [deploy] wall = false, then
-    plain as a child of whoever adds. A folder or test path the wall would hide (workers.unseen) and no wall to run behind
-    are each an error that says so, never a run outside it."""
+    plain as a child of whoever adds, its result subprocess's (a signal's end a negative code). A folder or test path the
+    wall would hide (workers.unseen) and no wall to run behind are each an error that says so, never a run outside it; the
+    walled result is workers.Ran, whose limit and word `failed` reads."""
     from . import workers
     argv = [sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "--tb=line", *paths]
     if not walled:
