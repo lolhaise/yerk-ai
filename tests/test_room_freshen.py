@@ -733,7 +733,7 @@ def test_pair_the_session_tables_bind_and_to(y, tmp_path, monkeypatch):
     moved_now(y, tmp_path, room)
     done = once(monkeypatch, Room, "_seed_to")
     say(y, room, "2", "lost to the failure")
-    until(lambda: done)
+    until(lambda: done and (y.ledger.inbound_get("2") or {}).get("state") == "failed")   # the crashed turn's rows closed
     wait_idle(room)
     lost = bound(tmp_path)
     assert json.loads((folder(tmp_path) / "seed.json").read_text()).get("to", "") == ""
@@ -747,7 +747,7 @@ def test_pair_the_kept_seed_and_the_write(y, tmp_path, monkeypatch):
     moved_now(y, tmp_path, room)
     done = once(monkeypatch, Room, "_write")
     say(y, room, "2", "never written")
-    until(lambda: done)
+    until(lambda: done and (y.ledger.inbound_get("2") or {}).get("state") == "failed")
     wait_idle(room)
     to = json.loads((folder(tmp_path) / "seed.json").read_text())["to"]
     assert (folder(tmp_path) / "starts" / f"{to}.seed").is_file() and bound(tmp_path) == to
@@ -761,7 +761,7 @@ def test_pair_the_receipt_and_seed_jsons_removal(y, tmp_path, monkeypatch):
     moved_now(y, tmp_path, room)
     done = once(monkeypatch, Room, "_seed_taken")
     say(y, room, "2", "taken, not marked")
-    until(lambda: done)
+    until(lambda: done and (y.ledger.inbound_get("2") or {}).get("state") == "failed")
     wait_idle(room)                                   # the receipt read, the daemon gone before seed.json went
     to = json.loads((folder(tmp_path) / "seed.json").read_text())["to"]
     assert (folder(tmp_path) / "starts" / f"{to}.seed").is_file() and bound(tmp_path) == to
