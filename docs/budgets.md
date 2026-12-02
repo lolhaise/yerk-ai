@@ -1005,7 +1005,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-02: and by 10 more for a fault its judging found: a moved room stays bound to its old session while that session's process closes off the room's path, so a start on it (the way back, then a message) could find its lock still held. _move clears `exited` as the idle close does and the closing thread sets it (_old_gone), so that start waits (room.py). 40,062: 40,052 plus 10.
 
-- `lines = 40062`
+2026-12-02: and by 4 more for the gap its builder named: _move wrote the seed and then the way-back record, so a process that died between the two left a move with no way back. The record is written first and removed again when the seed's write fails, so the worst a death leaves is a record the next copy's move writes again (room.py). 40,066: 40,062 plus 4.
+
+- `lines = 40066`
 
 ## Uncapped
 

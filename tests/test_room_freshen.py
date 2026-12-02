@@ -750,6 +750,27 @@ def test_pair_the_mark_and_seed_json(y, tmp_path, monkeypatch):
 
 
 @pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def test_pair_the_way_back_is_written_before_the_seed_and_goes_again_when_the_seeds_write_fails(y, tmp_path, monkeypatch):
+    room = old_room(y, tmp_path)
+    old = room.rp.session_id
+    import yerk_ai.room as room_mod
+    real, wrote, fail = room_mod.write_private, [], [1]
+
+    def spy(path, data):
+        wrote.append(Path(path).name)
+        if Path(path).name == "seed.json" and fail:
+            fail.pop()
+            raise OSError("disk full once")
+        return real(path, data)
+    monkeypatch.setattr(room_mod, "write_private", spy)
+    assert room.freshen()[0]
+    until(lambda: "seed.json" in wrote and room.fork is None)
+    assert wrote.index("moved.json") < wrote.index("seed.json")     # a death between the two leaves a record, never a move with no way back
+    assert not (folder(tmp_path) / "moved.json").exists() and not (folder(tmp_path) / "seed.json").exists()    # not moved: no record stands
+    assert (folder(tmp_path) / "freshen").is_file() and bound(tmp_path) == old and not context.moved(tmp_path, ROOM)
+
+
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
 def test_pair_seed_json_and_the_copys_end(y, tmp_path, monkeypatch):
     room = old_room(y, tmp_path)
     done = once(monkeypatch, RoomProcess, "retire")

@@ -635,7 +635,7 @@ class Room:
         """Under the lock, a compacted copy of a room asked to move (`freshen`) whose session began on a start with the pack in
         it: nothing is adopted. The copy's summary and the room's last reply before it (context.summary_of, from the copy's
         transcript) and the tail are kept for a fresh session's first message (seed.json, whose standing makes the next run
-        fresh: _seed_fresh), the way back beside it (moved.json), then the mark goes. The session table still names the old
+        fresh: _seed_fresh), the way back written before it (moved.json), then the mark goes. The session table still names the old
         session, so a restart here resumes nothing new. None: taken as ever, when the copy holds no summary (the mark kept for
         the next copy) or when the session it copies took a start without a pack since (nothing to move: the mark goes)."""
         folder, origin = self.state / "rooms" / self.name, str(rp.fork_of or "")
@@ -652,11 +652,15 @@ class Room:
             return None
         tail, turns, now = self._tail(), self.overtook, time.time()
         self.tail, self.overtook, self.midturn_of = [], 0, ""
-        write_private(folder / "seed.json", json.dumps({"from": sid, "copy": rp.session_id, "copy_transcript": str(copied),
-                                                        "summary": summary, "last_reply": last, "tail": tail, "made": now}))
         write_private(folder / "moved.json", json.dumps({"from": sid, "from_transcript": origin if origin.endswith(".jsonl") else
                                                          str(rp.projects / f"{sid}.jsonl"), "from_account": rp.account.name,
                                                          "copy": rp.session_id, "copy_transcript": str(copied), "to": "", "at": now}))
+        try:                                      # the way back first: a death between the two leaves a record the next copy's
+            write_private(folder / "seed.json", json.dumps({"from": sid, "copy": rp.session_id, "copy_transcript": str(copied),
+                                                            "summary": summary, "last_reply": last, "tail": tail, "made": now}))
+        except BaseException:                     # move writes again, never a move with no way back; not moved: no record stands
+            (folder / "moved.json").unlink(missing_ok=True)
+            raise
         (folder / "freshen").unlink(missing_ok=True)
         old, self.rp, self.ready = self.rp, None, None
         before, self.context, self.grown, self.last_active = self.context, 0, False, now
