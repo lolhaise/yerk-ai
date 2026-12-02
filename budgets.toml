@@ -2401,4 +2401,14 @@ secs = 60
 # 2026-12-02: and by 4 more for the gap its builder named: _move wrote the seed and then the way-back record, so a process
 # that died between the two left a move with no way back. The record is written first and removed again when the seed's
 # write fails, so the worst a death leaves is a record the next copy's move writes again (room.py). 40,066: 40,062 plus 4.
-lines = 40066
+# 2026-12-02: and by 100 more for what a cold read of it found, not folded to fit: a rate-limit hop on the seeded first
+# message lost the summary, a failed write in the move posted a false notice, a quiet room lost its way back, a tail owed
+# to the old session was dropped and an asked room copied at every turn's end. The seed is owed until its session answers,
+# the move never raises, the way back's days run from that answer, the owed tail rides the seed and returns with --back, an
+# ask makes at most three copies ten minutes apart, the summary is the copy's own, --back withdraws an ask and counts the
+# room's turns since the move, yerk room compact waits for the move and the sweep takes the room's lock: room.py 80
+# (_mark, _forcing, _tried, _since, _unfinished; _move's writes in one try and its tail; back's withdrawal, mark and tail;
+# the sweep's lock and seed; the docstrings), context.py 13 (summary_of's since, _stamp, moved's since and waiting seed,
+# built_line's second sentence), ledger.py 5 (answered_since), words.py 2 (BACK_WITHDRAWN, COMPACT_MOVING). No other size
+# moved. 40,166: 40,066 plus 100.
+lines = 40166
