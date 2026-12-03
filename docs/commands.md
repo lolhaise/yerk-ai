@@ -186,6 +186,12 @@ add a one-shot or a recurring job, remove one, or list them (the room's `schedul
 - `--private PRIVATE`: private folder (default: $YERK_PRIVATE, else the fake example layer)
 - `--state STATE`: state folder (default: $YERK_STATE, else ~/.local/state/yerk)
 
+### yerk web-watch QUESTION
+
+a watch's line: one yes or no question asked of the web by the web plug-in's watch.mjs under node, one paid search a run and no model, nothing printed until the answer is yes at or above its line, one line then and no search after (exit 6 with no node on the PATH or no such file)
+
+- `QUESTION`: the question in quotes, then any of --query TEXT, --site HOST (repeat for each), --days N (a page with no publish date passes any date filter), --line P (above 0.5 and below 1, default 0.9) and --show (the reading once, by hand, nothing kept), each handed on untouched; --help for more
+
 ### yerk recall-bench
 
 the fixed question set against the memory index: top six and top one hit rates (exit 5 when a control misses, 2 no question set, 1 failure, 3 timeout, 4 a drop budgets.toml [recall] does not name)

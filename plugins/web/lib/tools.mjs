@@ -9,7 +9,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { readKey, readSettings, scrub, section, spend, where, workOf } from "./common.mjs";
+import { PRICE, readKey, readSettings, scrub, section, spend, where, workOf } from "./common.mjs";
 import { KINDS, readDocument } from "./fetch/document.js";
 import { IMAGE_CAP, IMAGE_TYPES, imageInfo, imageWall, runImage } from "./fetch/image.js";
 import { runFetchPlus } from "./fetch/ladder.js";
@@ -66,14 +66,8 @@ export const ENFORCED = {
   duckduckgo: (k) => k === "freshness", // searchDuckDuckGo
 };
 
-// List prices for the spend rows, US$ (October 2026: Browserbase's Developer plan, Exa's and Parallel's pricing pages).
-// A call whose answer carries its bill (Exa's costDollars) books the bill. Browserbase's plan includes 1,000 Fetch
-// calls, 100 browser hours and 1 GB of proxy traffic a month, so its rows are list prices, not the month's bill.
-// Parallel's basic mode is not on the page that was read; it books at advanced's price, the dearer.
-export const PRICE = {
-  fetch: 0.001, fetchProxied: 0.004, browserHour: 0.12, proxyGb: 12,
-  exa: 0.007, parallel: { turbo: 0.001, fast: 0.001, basic: 0.005, advanced: 0.005 },
-};
+// The list prices for the spend rows live in common.mjs (PRICE), which the web watch reads without this file's packages.
+export { PRICE };
 
 // One row per Browserbase call a read paid for.
 export function fetchRows(paid = []) {

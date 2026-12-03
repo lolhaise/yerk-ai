@@ -1023,7 +1023,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-03, a-watch-asks-the-web-2026-12-03: `yerk due`'s help names the lines at an hour on a day now past under their head, which the last build added and its help still left out: cli.py 1 (the help wraps onto a third line). No other size moved, nothing folded to fit. 40,270: main's 40,269 plus 1.
 
-- `lines = 40270`
+2026-12-03, a-watch-asks-the-web-2026-12-03: `yerk web-watch`, a watch's line that runs the web plug-in's own watch (plugins/web/watch.mjs, which holds every rule) under node and hands on its arguments, output and exit code: cli.py 17 (its parser 6, cmd_web_watch 9 and its two blank lines). Not folded to fit. 40,287: 40,270 plus 17.
+
+- `lines = 40287`
 
 ## Uncapped
 
