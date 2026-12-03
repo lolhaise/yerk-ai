@@ -8,7 +8,7 @@
 # The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and
 # Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 [session_start]
-total = 134852
+total = 135084
 
 # Load order, most stable first, so the cached start of the prompt survives.
 # The first parts are Claude Code's own (its default prompt, the built-in tools
@@ -455,10 +455,17 @@ total = 134852
 # and input schema as JSON (json.dumps, and compact the same 121), all 25 from 30,409 to 30,530; so about 32,420 on the
 # 32,299 above. The line is that count, no part could pay, the total rose by the 121 (to 134,852 on main's 134,731). The
 # hands plug-in's tool entries do not change.
+# 2026-12-03, an-hour-is-over-with-its-day-2026-12-02: the `remember` tool's words gain one sentence after the one on a
+# minute of the room's own choosing (a line with an hour is a thing at that hour, over when its day ends, so a thing still
+# owed after its day is filed by its day alone, its hour in the words): remember's description 3,775 to 4,005 characters as
+# Claude Code counts them, its entry 4,758 to 4,990 (232 more, the sentence, its space and two line ends as JSON escapes),
+# each measured on main cf92c515 and on this tree the same way, the entry's name, description and input schema as compact
+# JSON, all 25 from 30,530 to 30,762; so about 32,652 on the 32,420 above. The line is that count, no other line was
+# lowered to pay for it, the total rose by the 232 (to 135,084 on main's 134,852).
 [session_start.claude_code]
 claude_code_prompt = 10966
 builtin_tools = 12132
-yerk_tools = 32420
+yerk_tools = 32652
 deferred_tool_names = 4380
 mcp__hands__ = 13741
 mcp__web-ladder__web_image = 913

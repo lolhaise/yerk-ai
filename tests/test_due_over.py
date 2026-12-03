@@ -179,3 +179,17 @@ def test_a_range_past_today_still_returns_an_over_line_due_inside_it_which_the_p
     assert found["due"] == ["- 2019-03-11 10:00: Example hall (memory/facts/example-dates.md:3)", "- 2019-03-13: Example visit (memory/facts/example-dates.md:4)"]
     assert due.part(y.memory, items_, y.reader(ROOM), 10 ** 6, WEST_NOW).split("\n") == [
         due.HEAD.format(at="2019-03-12 20:00", days=7), "- 2019-03-13: Example visit (memory/facts/example-dates.md:4)"]
+
+
+# D6: the tool's words, which tell a room which of the two forms to file
+D6 = ("A line with an hour is a thing at that hour: it is over when its day ends and is not shown as overdue after it, so a thing still owed "
+      "after its day (a deadline, a step, an answer) is filed by its day alone, its hour in the words.")
+
+
+def test_the_remember_tool_says_a_line_with_an_hour_is_over_when_its_day_ends_right_after_a_minute_is_never_chosen(tmp_path, monkeypatch):
+    from yerk_ai import mcp_server
+    y = yerkd(tmp_path, monkeypatch)
+    said = " ".join(str(next(t for t in asyncio.run(mcp_server.build(y, y.port, y.hook).list_tools()) if t.name == "remember").description).split())
+    assert ("A time goes in only when the words give the hour (a meeting's, a booking's): a thing with a day and no hour is filed by its day, "
+            "and a minute of your own choosing is never one. " + D6 + " What might happen then (a call someone may make) is not a thing due: "
+            "it stays in the line's words.") in said and said.count(D6) == 1
