@@ -45,7 +45,7 @@ function stubFetch(reply) {
   const real = globalThis.fetch;
   const seen = [];
   globalThis.fetch = async (url, init = {}) => {
-    seen.push({ url: String(url), body: JSON.parse(init.body) });
+    seen.push({ url: String(url), key: init.headers?.["x-api-key"], body: JSON.parse(init.body) });
     return new Response(JSON.stringify(reply), { status: 200, headers: { "content-type": "application/json" } });
   };
   return { seen, restore: () => (globalThis.fetch = real) };
@@ -218,7 +218,7 @@ test("Seen on: hosts lower-cased, each once and at most three; an underscore, an
   const long = `${"a".repeat(50)}.example.com`;
   const results = [
     result("https://Bad_Host.example.com/x"), result("http://203.0.113.7/launch"), result(`https://${long}/x`), result("news.example.com/2026/launch"),
-    result("https://NEWS.Example.COM/Launch?id=Mixed"), result("https://news.example.com/again"), result("https://user@blog.example.org:8443/b"),
+    result("https://NEWS.Example.COM/Launch?id=Mixed"), result("https://user@blog.example.org:8443/b"), result("https://blog.example.org/again"),
     result("https://www.example.net/c"), result("https://fourth.example.com/d"), result("https://fifth.example.com/e"),
   ];
   assert.equal(long.length, 62);
@@ -348,4 +348,20 @@ test("watch.mjs run by node on a copy of its own files, no package beside it and
   const p = spawnSync(process.execPath, [path.join(tree, "watch.mjs"), Q], { cwd: inst.dir, env: { PATH: process.env.PATH, ...inst.env }, encoding: "utf8" });
   assert.deepEqual([p.status, p.stdout, p.stderr], [5, "", "web-watch: no Exa key (secrets/exa.key is not in the private folder), so nothing was searched.\n"]);
   assert.equal(fs.existsSync(path.join(tree, "node_modules")), false);
+});
+
+test("with no stand-in the search is searchExa itself: one POST to Exa with the question and the key, and the reading it answers", async () => {
+  const inst = install();
+  const f = stubFetch({ ...EXA_REPLY, decisions: { answers: { yes: { type: "noul", noul: 0.93 } } } });
+  let r;
+  try {
+    r = await webWatch([Q, "--site", "news.example.com"], { env: inst.env, now: WHEN });
+  } finally {
+    f.restore();
+  }
+  assert.deepEqual([r.code, r.err, r.out], [0, "", spokeLine("news.example.com", "0.93")]);
+  assert.deepEqual(f.seen.map((x) => [x.url, x.key]), [["https://api.exa.ai/search", FAKE_EXA]]);
+  const { query, numResults, includeDomains, decisions } = f.seen[0].body;
+  assert.deepEqual({ query, numResults, includeDomains, decisions }, { query: Q, numResults: 8, includeDomains: ["news.example.com"], decisions: { questions: { yes: { type: "noul", instructions: Q } } } });
+  assert.deepEqual(booked(inst), [{ room: "example-room", tool: "web_watch", engine: "exa", usd: 0.007, note: "billed" }]);
 });
