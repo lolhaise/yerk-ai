@@ -68,7 +68,7 @@ def test_yerk_web_watchs_help_is_in_docs_commands_md_as_yerk_docs_own_writes_it(
              "and no model, nothing printed until the answer is yes at or above its line, one line then and no search after (exit 6 "
              "with no node on the PATH or no such file)\n\n"
              "- `QUESTION`: the question in quotes, then any of --query TEXT, --site HOST (repeat for each), --days N (a page with no "
-             "publish date passes any date filter), --line P (above 0.5 and below 1, default 0.9) and --show (the reading once, by "
+             "publish date is left out), --line P (above 0.5 and below 1, default 0.9) and --show (the reading once, by "
              "hand, nothing kept), each handed on untouched; --help for more\n")
     assert block in owndocs.commands()
     assert block in (REPO / "docs" / "commands.md").read_text()

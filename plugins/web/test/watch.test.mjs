@@ -129,7 +129,10 @@ const THREE = [result("https://news.example.com/a"), result("https://blog.exampl
 const reading = (noul, results = THREE, cost = 0.0071) => ({ results, ...(cost === null ? {} : { costDollars: cost }), decisions: { answers: { yes: { type: "noul", noul } } } });
 
 // One run with the search stood in: it counts its calls and keeps what it was asked; a reply that is an Error is thrown.
-async function run(inst, args, reply, { env = inst.env, now = WHEN } = {}) {
+// --show is a run by hand: no watch folder and no job in its environment, unless a test hands one in.
+const byHand = (inst) => Object.fromEntries(Object.entries(inst.env).filter(([k]) => k !== "YERK_WATCH_STATE" && k !== "YERK_JOB"));
+
+async function run(inst, args, reply, { env = args.includes("--show") ? byHand(inst) : inst.env, now = WHEN } = {}) {
   const s = { calls: 0, asked: [] };
   const search = async (opts) => {
     s.calls++;
@@ -295,6 +298,14 @@ test("--show prints the reading under the line and over it, whole, keeps no stat
   assert.equal((await run(inst, [Q, "--show"], reading(0.1), { env: bare })).code, 0);
 });
 
+test("--show in a watch's own run is refused with its one line: no search, no state file, no row", async () => {
+  const inst = install();
+  const r = await run(inst, ["--show", Q], reading(0.99), { env: inst.env });
+  assert.deepEqual([r.code, r.out, r.calls], [2, "", 0]);
+  assert.equal(r.err, "web-watch: --show is a run by hand and this is a watch's own run (YERK_WATCH_STATE is set): take --show out of the job's line; nothing was searched.\n");
+  assert.deepEqual([fs.readdirSync(inst.watch), booked(inst)], [[], []]);
+});
+
 test("with no watch folder and no --show it exits 2 with no search; a state file holding { is said once and the run keeps a good one", async () => {
   const inst = install();
   const { YERK_WATCH_STATE, ...bare } = inst.env;
@@ -320,6 +331,7 @@ test("each argument on both sides of its edge: a refusal exits 2 naming it, with
     [[Q, "--days", "0"], "--days takes a whole number from 1 to 365"], [[Q, "--days", "1"], null], [[Q, "--days", "365"], null],
     [[Q, "--days", "366"], "--days takes a whole number from 1 to 365"], [[Q, "--days", "1.5"], "--days takes a whole number from 1 to 365"],
     [[Q, "--site", "news.example.com"], null], [[Q, "--site", "the example news site"], '--site takes a host name such as news.example.com, not "the example news site"'],
+    [[Q, "--site", "my-news.example.com"], null], [[Q, "--site", "-news.example.com"], '--site takes a host name such as news.example.com, not "-news.example.com"'],
     [[Q, "--query", "ab"], "--query must be 3 to 300 characters, and it is 2"], [[Q, "--query", "abc"], null],
     [[Q, "--loud"], "--loud is not an argument it takes (yerk web-watch --help)"], [[Q, Q2], "one question only, in quotes; the words to search with go in --query"],
     [[Q, "--line"], "--line needs a value"], [[Q, "--line", "0.8", "--line", "0.7"], "--line was given twice"],
@@ -366,6 +378,40 @@ test("with no stand-in the search is searchExa itself: one POST to Exa with the 
   assert.deepEqual(booked(inst), [{ room: "example-room", tool: "web_watch", engine: "exa", usd: 0.007, note: "billed" }]);
 });
 
+test("a host of 60 characters is named and one of 61 is left out", async () => {
+  const h60 = `${"a".repeat(56)}.com`;
+  const h61 = `${"a".repeat(57)}.com`;
+  assert.deepEqual([h60.length, h61.length], [60, 61]);
+  const r = await run(install(), [Q], reading(0.95, [result(`https://${h61}/x`), result(`https://${h60}/y`)]));
+  assert.equal(r.out, spokeLine(h60, "0.95"));
+});
+
+test("with --query the search uses its words and the engine is still asked the question", async () => {
+  const r = await run(install(), [Q, "--query", "example launch news"], reading(0.2));
+  assert.deepEqual([r.code, r.calls, r.asked[0].query, r.asked[0].decisions], [0, 1, "example launch news", { questions: { yes: { type: "noul", instructions: Q } } }]);
+});
+
+test("--show with no key exits 5 and with a refusal exits 3, and neither run writes a file", async () => {
+  const keyless = install({ key: null });
+  const a = await run(keyless, [Q, "--show"], reading(0.99));
+  assert.deepEqual([a.code, a.out, a.calls], [5, "", 0]);
+  const inst = install();
+  const b = await run(inst, [Q, "--show"], { results: THREE, costDollars: 0.0071, decisions: { answers: { yes: { type: "refusal" } } } });
+  assert.deepEqual([b.code, b.out, b.calls], [3, "", 1]);
+  assert.deepEqual([fs.readdirSync(keyless.watch), fs.readdirSync(inst.watch)], [[], []]);
+});
+
+test("a watch's run with no job name, or with one that is no job's name, exits 2 with no search", async () => {
+  const inst = install();
+  const { YERK_JOB, ...nameless } = inst.env;
+  for (const env of [nameless, { ...inst.env, YERK_JOB: "Not A Job" }]) {
+    const r = await run(inst, [Q], reading(0.99), { env });
+    assert.deepEqual([r.code, r.out, r.calls], [2, "", 0]);
+    assert.equal(r.err, 'web-watch: this command is a watch\'s line (a script job with deliver "tell", which sets YERK_WATCH_STATE and YERK_JOB) or is run by hand with --show; nothing was searched.\n');
+  }
+  assert.deepEqual(fs.readdirSync(inst.watch), []);
+});
+
 test("--help, or -h, prints the usage whole whatever else is given, exits 0 and makes no search", async () => {
   const usage = [
     "yerk web-watch QUESTION [--query TEXT] [--site HOST]... [--days N] [--line P] [--show]",
@@ -374,9 +420,9 @@ test("--help, or -h, prints the usage whole whatever else is given, exits 0 and 
     "or above the line, then one line, and never searches for that question again.",
     "  --query TEXT  the words to search with, 3 to 300 characters (default: the question)",
     "  --site HOST   keep the search to this host; repeat for each",
-    "  --days N      only pages published in the last N days, 1 to 365; a page with no publish date passes any date filter",
+    "  --days N      only pages with a publish date in the last N days, 1 to 365; a page with no publish date is left out",
     "  --line P      the reading at or above which it speaks, above 0.5 and below 1, two decimals kept (default 0.9)",
-    "  --show        by hand: print the reading whatever it is and keep nothing; never in a job's line",
+    "  --show        by hand: print the reading whatever it is and keep nothing; refused in a watch's own run",
     "  --private, --state, --room  the folders and the room, else YERK_PRIVATE, YERK_STATE and YERK_ROOM",
     "Exit: 0 silent or spoke, 2 an argument or not a watch, 3 the engine would not answer, 4 the search failed, 5 no Exa key.",
     "",

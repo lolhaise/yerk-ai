@@ -1073,7 +1073,7 @@ def parser() -> argparse.ArgumentParser:
                         "by the web plug-in's watch.mjs under node, one paid search a run and no model, nothing printed until the answer "
                         "is yes at or above its line, one line then and no search after (exit 6 with no node on the PATH or no such file)")
     ww.add_argument("args", nargs=argparse.REMAINDER, metavar="QUESTION", help="the question in quotes, then any of --query TEXT, --site "
-                    "HOST (repeat for each), --days N (a page with no publish date passes any date filter), --line P (above 0.5 and "
+                    "HOST (repeat for each), --days N (a page with no publish date is left out), --line P (above 0.5 and "
                     "below 1, default 0.9) and --show (the reading once, by hand, nothing kept), each handed on untouched; --help for more")
     rb = sub.add_parser("recall-bench", help="the fixed question set against the memory index: top six and top one "
                         "hit rates (exit 5 when a control misses, 2 no question set, 1 failure, 3 timeout, 4 a drop budgets.toml [recall] does not name)")

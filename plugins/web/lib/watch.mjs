@@ -28,14 +28,15 @@ or no question of 10 to 300 characters, about its own results, and no model. It 
 or above the line, then one line, and never searches for that question again.
   --query TEXT  the words to search with, 3 to 300 characters (default: the question)
   --site HOST   keep the search to this host; repeat for each
-  --days N      only pages published in the last N days, 1 to 365; a page with no publish date passes any date filter
+  --days N      only pages with a publish date in the last N days, 1 to 365; a page with no publish date is left out
   --line P      the reading at or above which it speaks, above 0.5 and below 1, two decimals kept (default 0.9)
-  --show        by hand: print the reading whatever it is and keep nothing; never in a job's line
+  --show        by hand: print the reading whatever it is and keep nothing; refused in a watch's own run
   --private, --state, --room  the folders and the room, else YERK_PRIVATE, YERK_STATE and YERK_ROOM
 Exit: 0 silent or spoke, 2 an argument or not a watch, 3 the engine would not answer, 4 the search failed, 5 no Exa key.
 `;
 export const NOT_A_WATCH = 'web-watch: this command is a watch\'s line (a script job with deliver "tell", which sets YERK_WATCH_STATE and YERK_JOB) or is run by hand with --show; nothing was searched.';
 export const REFUSED = "web-watch: the search engine would not read the question as a yes or no one (no reading from 0 to 1); reword it as a yes or no question.";
+export const SHOW_IN_A_WATCH = "web-watch: --show is a run by hand and this is a watch's own run (YERK_WATCH_STATE is set): take --show out of the job's line; nothing was searched.";
 
 const chars = (s) => [...s].length;
 const clean = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
@@ -72,7 +73,7 @@ export function parseArgs(argv) {
   const sites = [];
   for (const s of o.sites) {
     const host = exaDomainEntry(s);
-    if (!host || !HOST.test(host)) return bad(`--site takes a host name such as news.example.com, not ${JSON.stringify(s.slice(0, 40))}`);
+    if (!host || !HOST.test(host) || host.startsWith("-")) return bad(`--site takes a host name such as news.example.com, not ${JSON.stringify(s.slice(0, 40))}`);
     sites.push(host);
   }
   const days = "days" in o ? (/^\d+$/.test(o.days) ? Number(o.days) : NaN) : null;
@@ -134,6 +135,7 @@ export async function webWatch(args = [], { at, deps = {}, env = process.env, no
   const p = parseArgs(args);
   if (p.help) return { code: 0, out: USAGE, err: "" };
   if (p.bad) return { code: 2, out: "", err: `${p.bad}\n` };
+  if (p.show && env.YERK_WATCH_STATE) return { code: 2, out: "", err: `${SHOW_IN_A_WATCH}\n` }; // a job's line with --show would wake its room at every run
   const job = String(env.YERK_JOB ?? "");
   if (!p.show && !(env.YERK_WATCH_STATE && JOB.test(job))) return { code: 2, out: "", err: `${NOT_A_WATCH}\n` };
   at ??= where(p.at, env);
