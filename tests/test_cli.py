@@ -123,7 +123,7 @@ def test_due_lists_an_owner_rooms_view_overdue_first_then_within_the_days_and_ev
     got = json.loads(due_said(capsys, "--json", *where)[1])
     assert got["open"] == 5 and [x["text"] for x in got["items"]] == [f"{t} Due {day[n]}." for t, n in (
         ("Owner item overdue.", -3), ("Owner item soon.", 2), ("Sealed item soon.", 3), ("Her item soon.", 4))]
-    assert set(got["items"][0]) == {"date", "time", "owes", "text", "role", "filed", "cite", "class", "room", "overdue"}
+    assert set(got["items"][0]) == {"date", "time", "owes", "text", "role", "filed", "cite", "class", "room", "overdue", "over"}
     assert [x["overdue"] for x in got["items"]] == [True, False, False, False] and got["items"][1]["owes"] == "Dana"
     assert memory.read(y.memory, got["items"][0]["cite"], lines=1)["text"].endswith(f"Owner item overdue. Due {day[-3]}. [due {day[-3]}] [c:private] [m:m-example-room.d"
                                                                                 + memory.read(y.memory, got["items"][0]["cite"], lines=1)["text"][-9:])
