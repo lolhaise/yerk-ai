@@ -115,16 +115,16 @@ def same(h: Any) -> str:
 
 
 def chat_for(listed: Any, people: list[str]) -> dict[str, Any] | None:
-    """The group chat with exactly `people` besides the owner (whose own handles, the account a chat is sent from and the
-    one last used in it, are never counted either side), from the bridge's chats.list answer; of several, the one written
-    in last, since each reaches the same people. None for none, and a text never starts a group."""
+    """The group chat whose listed people are exactly `people`, from the bridge's chats.list answer (the owner's handles,
+    a chat's account and the one last used in it, are dropped from `people` unless that chat lists one as a person); of
+    several, the one written in last, since each reaches the same people. None for none, and a text never starts a group."""
     rows, want = listed.get("chats") if isinstance(listed, dict) else None, {same(p) for p in people}
     found: list[dict[str, Any]] = []
     for c in rows if isinstance(rows, list) else []:
         them = c.get("participants") if isinstance(c, dict) and c.get("is_group") is True and type(c.get("id")) is int else None
         if isinstance(them, list) and all(isinstance(x, str) for x in them):
             own = {k for f in ("account_login", "last_addressed_handle") if (k := same(c.get(f)))}
-            if (have := {same(x) for x in them} - own) and have == want - own:
+            if (have := {same(x) for x in them}) and have == want - (own - have):    # a chat's people as listed, none dropped
                 found.append(c)
     return max(found, key=lambda c: str(c.get("last_message_at") or ""), default=None)
 

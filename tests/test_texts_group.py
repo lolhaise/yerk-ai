@@ -153,3 +153,39 @@ def test_a_group_text_that_did_not_go_is_told_apart_from_one_that_may_have(tmp_p
     assert send("ok", f"{A}, Kettle Person") == (no(words.TEXT_NO_HANDLE.format(given="Kettle Person")), [])   # never one-to-one
     monkeypatch.setattr(texts, "HELLO", 0.3)
     assert send("hush") == (no(words.TEXT_NO_CHATS), listed)                     # a list that never came: nothing sent
+
+
+def test_a_chat_that_names_one_of_its_own_people_as_its_last_used_handle_never_takes_a_text_for_the_rest():
+    """The bridge lists a chat's other people only, and a chat's account and last-used handle are its routing notes. A
+    chat with a person MORE whose last-used handle was that person's lost them on its own side, and so took a text held
+    for the rest: someone the owner was never shown read it. A chat's listed people are counted as listed. Named whole it
+    is still that chat's, and the owner's own handle is still dropped from the people named unless the chat lists it."""
+    more = {"id": 9, "is_group": True, "participants": [A, B, C], "account_login": f"E:{OWN}", "last_addressed_handle": C,
+            "last_message_at": "2001-02-01T00:00:00Z"}                           # written in after every chat of CHATS
+    assert texts.chat_for({"chats": [more]}, [A, B]) is None
+    assert texts.chat_for({"chats": [more, *CHATS]}, [A, B])["id"] == 8          # the chat of exactly the two, though older
+    assert texts.chat_for({"chats": [more, *CHATS]}, [A, B, C])["id"] == 9 and texts.chat_for({"chats": [more]}, [A, B, C, OWN])["id"] == 9
+    mine = {"id": 4, "is_group": True, "participants": [A, B, "+15550009999"], "last_addressed_handle": "+15550009999"}
+    assert texts.chat_for({"chats": [mine]}, [A, B]) is None and texts.chat_for({"chats": [mine]}, [A, B, "+15550009999"])["id"] == 4
+
+
+def test_a_chat_with_a_person_fewer_never_takes_the_text_and_the_one_written_in_last_wins_wherever_it_is_listed():
+    """One person FEWER is another chat, as one more is: a text held for three never goes to the two of them, though
+    their chat was written in later. And of two chats with exactly the people, the one written in last takes it, not
+    the one the bridge happens to list first."""
+    two = {"id": 2, "is_group": True, "participants": [A, B], "last_message_at": "2001-03-01T00:00:00Z"}
+    three = {"id": 5, "is_group": True, "participants": [A, B, C], "last_message_at": "2001-01-01T00:00:00Z"}
+    assert texts.chat_for({"chats": [two, three]}, [A, B, C])["id"] == 5 and texts.chat_for({"chats": [two]}, [A, B, C]) is None
+    assert texts.chat_for({"chats": [three, {**three, "id": 52, "last_message_at": "2001-06-01T00:00:00Z"}]}, [A, B, C])["id"] == 52
+
+
+def test_the_chats_are_asked_for_as_texting_s_link_asks_and_a_list_past_a_megabyte_is_still_read(tmp_path):
+    """The group chat is looked for among as many chats as texting's own link lists, and the list is one line: one past
+    a megabyte, where the bridge's reader once stopped, is read whole and the chat at its end found."""
+    from yerk_ai.texting import link
+    assert texts.CHATS == link.CHATS >= 1000
+    many = [{"id": 1000 + i, "guid": f"iMessage;-;{'9' * 300}{i}", "is_group": False, "participants": [f"+1555{i:07d}"],
+             "last_message_at": "2001-02-01T00:00:00Z"} for i in range(4000)]
+    conf, log = bridge(tmp_path, "ok", [*many, *CHATS])
+    assert len(json.dumps(many)) > 1024 * 1024
+    assert asyncio.run(texts.send(conf, f"{A}, {B}", WORDS))["ok"] and asked(log)[-1] == ("send", {"chat_id": 8, "text": WORDS})
