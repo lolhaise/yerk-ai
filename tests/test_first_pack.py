@@ -497,7 +497,7 @@ def test_the_morning_stamp_holds_the_pack_under_its_own_key_and_the_start_size_l
     assert context.start_size(got) == context.start_size({k: v for k, v in got.items() if k != context.FIRST})
     assert context.FIRST not in morning.STATIC
     b = budgets()
-    assert b["session_start"]["total"] == 134852 and context.PACK not in b["session_start"]["appended"]
+    assert b["session_start"]["total"] == 135084 and context.PACK not in b["session_start"]["appended"]
     assert b[context.FIRST] == {context.PACK: 6000, "due": 2400} and b["per_message"]["cap"] == 6050
 
 

@@ -781,7 +781,8 @@ def texting_replay(a: argparse.Namespace, priv: Any, conf: dict[str, Any]) -> in
 
 def cmd_due(a: argparse.Namespace) -> int:
     """`yerk due`: the open dated items (due.py) as yerk-index last listed them, the ones `--room` may recall, with no room an owner
-    room's view: overdue first, then due within --days; --all every open one. Read-only. Exit 2 with no such room, or no list that reads."""
+    room's view: overdue first, then over (due.over), then due within --days; --all every open one. Read-only. Exit 2 with no such room,
+    or no list that reads."""
     from . import due
     priv, now = private_dir(a.private), datetime.now(timezone.utc)
     s, rd = memory.settings(priv, state_dir(a.state)), None
@@ -800,8 +801,9 @@ def cmd_due(a: argparse.Namespace) -> int:
         print(json.dumps({"items": [{k: v for k, v in x.items() if k not in ("path", "raw")} for x in shown], "open": len(every)}, indent=1))
         return 0
     soon = [x for x in shown if not x["overdue"] and due.near(x, s, a.days, now)]
-    for head, rows in (("overdue:", [x for x in shown if x["overdue"]]), (f"due in the next {a.days} days:", soon),
-                       ("later:", [x for x in shown if not x["overdue"] and x not in soon])):
+    for head, rows in (("overdue:", [x for x in shown if x["overdue"] and not x["over"]]),
+                       ("at an hour, on a day now past (no room is shown these):", [x for x in shown if x["over"]]),
+                       (f"due in the next {a.days} days:", soon), ("later:", [x for x in shown if not x["overdue"] and x not in soon])):
         if rows:
             print("\n".join([head, *(due.line(x, whole=True) for x in rows)]))
     if not shown:

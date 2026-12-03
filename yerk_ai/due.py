@@ -132,13 +132,19 @@ class Index:
         return self.items
 
 
+def over(x: dict[str, Any], today: date) -> bool:
+    """An item at an hour that no one owes (a meeting, a booking), its day before `today`, the install's: it has taken place, so the
+    part shows it through its own day and not after. A line by its day alone, or with `owes`, is never over: it is still owed."""
+    return bool(x["time"]) and not x["owes"] and x["date"] < today.isoformat()
+
+
 def listed(s: memory.Settings, items: list[dict[str, str]], reader: memory.Reader | None = None,
            now: datetime | None = None) -> list[dict[str, Any]]:
-    """The open items `recall` may return to `reader` (memory.recalled, its own rule), each with `overdue`: overdue first, the oldest
-    on top, then by date, the soonest on top. A day is overdue once it is over, a day and time once that minute is."""
+    """The open items `recall` may return to `reader` (memory.recalled, its own rule), each with `overdue` and `over` (over): overdue
+    first, the oldest on top, then by date, the soonest on top. A day is overdue once it is over, a day and time once that minute is."""
     at = (now or datetime.now(timezone.utc)).astimezone(s.tz)
     stamp = (at.date().isoformat(), f"{at:%H:%M}")
-    out = [{**x, "overdue": (x["date"], x["time"] or "24:00") < stamp} for x in items
+    out = [{**x, "overdue": (x["date"], x["time"] or "24:00") < stamp, "over": over(x, at.date())} for x in items
            if kept(x["date"], at.date()) and memory.recalled(s, reader, Path(x["path"]), x["raw"])]
     return sorted(out, key=lambda x: (not x["overdue"], x["date"], x["time"], x["cite"]))
 
@@ -188,9 +194,9 @@ def part(s: memory.Settings, items: list[dict[str, str]], reader: memory.Reader 
     """The recall pack's due part: the open items `reader` may read and may be shown unasked (unasked) that are overdue or due in the next AHEAD days, a line each under
     a head, at most LINES lines and `budget` characters as Claude Code counts them, whole lines only, so the farthest go; with more
     open than shown, the last line says how many. With none near and some further out, FAR's one line, which says how many; "" when
-    nothing is open, when that line does not fit, or when not even the head and one item fit."""
+    nothing is open, when that line does not fit, or when not even the head and one item fit. An over item is in no line and no count."""
     now = now or datetime.now(timezone.utc)
-    every, at = [x for x in listed(s, items, reader, now) if unasked(x, reader)], f"{now.astimezone(s.tz):%Y-%m-%d %H:%M}"
+    every, at = [x for x in listed(s, items, reader, now) if unasked(x, reader) and not x["over"]], f"{now.astimezone(s.tz):%Y-%m-%d %H:%M}"
     out = [HEAD.format(at=at, days=AHEAD)]
     used = memory.chars(out[0])
     for x in (x for x in every if near(x, s, now=now)):
