@@ -9,6 +9,18 @@ files into pieces changes.
 
 ## 2026-12-02
 
+### a-cut-off-download-never-eats-the-message-2026-12-02 (a file whose download breaks off no longer loses the message it came with)
+
+- A message with files: when one file's download from Discord was cut off part way, the message was never handed to
+  its room. No turn, no card and no notice, only the reaction on it, until the next restart ran it. A download cut off
+  or timed out is now fetched once more. If that fails too it is a missing file like any other: the room says
+  `could not fetch NAME`, and the message runs with the files that did arrive.
+- Nothing that goes wrong while a message is taken leaves it unanswered without a word. A reaction or typing signal
+  that cannot be posted no longer holds the message. A fault in saving its files runs it with each file named as not
+  fetched. Anything else is said under the message (`not answered: it failed on the way in`, `send it again`) and the
+  message is ended; when that notice cannot be posted either, the next start runs the message.
+- The day's log failing to take a message's line no longer stops the message.
+
 ### a-sign-in-prompt-tries-the-free-browser-first-2026-12-02 (a page read as a sign-in wall tries the machine's own browser before the paid one)
 
 - `web_fetch`: a page the plain fetch read as a sign-in wall went straight to the paid browser, past the machine's own
