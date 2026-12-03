@@ -1067,7 +1067,8 @@ def parser() -> argparse.ArgumentParser:
     rb.add_argument("--controls", action="store_true", help="the controls alone, as `yerk deploy` holds them: one JSON line, "
                     "nothing written (exit 2 when one misses)")
     du = sub.add_parser("due", help="what is due: the open items filed with a date that a room may recall (no room: an owner room's "
-                        "view), overdue first, then within --days, each with its cite; read-only (exit 2 with no such room or no list)")
+                        "view), overdue first, then lines at an hour on a day now past under a head of their own, then within --days, "
+                        "each with its cite; read-only (exit 2 with no such room or no list)")
     du.add_argument("--room", help="what this room may read (default: an owner room's view)")
     du.add_argument("--days", type=int, default=7, help="how many days ahead (default 7)")
     du.add_argument("--all", action="store_true", help="every open one, whatever its date")

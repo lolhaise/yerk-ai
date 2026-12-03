@@ -1021,7 +1021,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-03, an-hour-is-over-with-its-day-2026-12-02: a line at an hour with no `owes` is over once the install's day it was on has ended, and the part a room starts with neither shows it nor counts it: due.py 6 (over, its docstring and its two blank lines), cli.py 2 (`yerk due`'s head for those lines, and its docstring's line), mcp_server.py 2 (the `remember` tool's sentence as its docstring wraps it). No other size moved, nothing folded to fit. 40,269: main's 40,259 plus 10.
 
-- `lines = 40269`
+2026-12-03, a-watch-asks-the-web-2026-12-03: `yerk due`'s help names the lines at an hour on a day now past under their head, which the last build added and its help still left out: cli.py 1 (the help wraps onto a third line). No other size moved, nothing folded to fit. 40,270: main's 40,269 plus 1.
+
+- `lines = 40270`
 
 ## Uncapped
 

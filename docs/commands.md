@@ -199,7 +199,7 @@ the fixed question set against the memory index: top six and top one hit rates (
 
 ### yerk due
 
-what is due: the open items filed with a date that a room may recall (no room: an owner room's view), overdue first, then within --days, each with its cite; read-only (exit 2 with no such room or no list)
+what is due: the open items filed with a date that a room may recall (no room: an owner room's view), overdue first, then lines at an hour on a day now past under a head of their own, then within --days, each with its cite; read-only (exit 2 with no such room or no list)
 
 - `--room ROOM`: what this room may read (default: an owner room's view)
 - `--days DAYS`: how many days ahead (default 7)
