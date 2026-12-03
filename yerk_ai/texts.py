@@ -1,13 +1,15 @@
 """Sends one text for the text tool, an iMessage or else an SMS, in your name from your Mac, to one person by their phone
-number or email address. Plain ssh holds no grant to drive Messages, so the Mac's bridge does it (a small app
-there that holds Messages' grants and serves imsg's JSON-RPC on a socket), reached as the iMessage rooms reached it
-(docs/STATUS.md, Layer 8a): ssh to [imessage] `host`, then socat to its `socket` there, or `command` whole, else (reach)
-the Mac and its bridge's socket as an owner room's add-on names them together in its mac.json. Each text is a
-connection of its own: a `status` first, whose answer (any answer, an old bridge's unknown-method error too) says the
-bridge is there, then one `send` of `to`, `text` and `service`, then the connection closes. So a text that did not go is
-told apart from one that may have: no answer to the status, or an error to the send, is not sent; no answer to the send,
-or the bridge's own "may have completed" (-32001), may have gone, and nothing here ever sends it again. The gate shows
-the owner the text first (gates.py, the text-out rule), and the daemon sends only a call that gate released.
+number or email address, or into a group chat you already have. Plain ssh holds no grant to drive Messages, so the Mac's
+bridge does it (a small app there that holds Messages' grants and serves imsg's JSON-RPC on a socket), reached as the
+iMessage rooms reached it (docs/STATUS.md, Layer 8a): ssh to [imessage] `host`, then socat to its `socket` there, or
+`command` whole, else (reach) the Mac and its bridge's socket as an owner room's add-on names them together in its
+mac.json. Each text is a connection of its own: a `status` first, whose answer (any answer, an old bridge's unknown-method
+error too) says the bridge is there, then one `send` of `to`, `text` and `service`, then the connection closes. A group
+chat is named by everyone in it but you, comma-separated (group): between the two the bridge lists your chats, and the
+text goes by `chat_id` into the one with exactly those people (chat_for), never to a new group. So a text that did not go
+is told apart from one that may have: no answer to the status, or an error to the send, is not sent; no answer to the
+send, or the bridge's own "may have completed" (-32001), may have gone, and nothing here ever sends it again. The gate
+shows the owner the text first (gates.py, the text-out rule), and the daemon sends only a call that gate released.
 """
 from __future__ import annotations
 
@@ -25,7 +27,8 @@ from .channels import page
 TOOL = "mcp__yerk__text"
 HELLO = 20.0                 # seconds the status waits: the ssh connect and the bridge's first answer
 SEND = 60.0                  # seconds a send waits on Messages itself ([imessage] send_timeout)
-LINE = 1024 * 1024           # the longest line read from the bridge
+LINE = 16 * 1024 * 1024      # the longest line read from the bridge: a list of chats (texting's bridge reads as long)
+CHATS = 1000                 # the chats listed where a group chat is looked for (as many as texting's link lists)
 MAYBE = -32001               # imsg: the operation may have completed or remains in flight
 PHONE, EMAIL = re.compile(r"\+?[\d\s().-]+"), re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 SOCKET = "imessage_socket"   # the Mac's bridge socket in an add-on's mac.json, beside its ssh: a whole path, nothing a shell reads
@@ -72,17 +75,64 @@ def transport(conf: dict[str, Any]) -> list[str]:
 
 def handle(to: str) -> str:
     """A person as Messages takes them: a phone number by its digits and a leading +, an email address as given; "" for
-    anything else (a name, a group), which the room must look up first."""
+    anything else (a name, which the room must look up first, or a group chat's people, which group takes)."""
     t = to.strip()
     if PHONE.fullmatch(t) and 5 <= len(digits := re.sub(r"\D", "", t)) <= 15:
         return ("+" if t.startswith("+") else "") + digits
     return t if EMAIL.fullmatch(t) else ""
 
 
+def named(to: str) -> list[str]:
+    """Each person `to` names, as written: one, or for a group chat each of its comma-separated parts (an empty one dropped)."""
+    return [p.strip() for p in to.split(",") if p.strip()] if "," in to else [to]
+
+
+def group(to: str) -> list[str]:
+    """The people of the group chat `to` names, each as handle() makes it, no one twice, in the order given; [] when `to`
+    names one person (no comma), whose text goes one-to-one as ever, or holds a part that is no number or address."""
+    hs = [handle(p) for p in named(to)] if "," in to else []
+    return list(dict.fromkeys(hs)) if all(hs) else []
+
+
+def refusal(to: str) -> str:
+    """Why `to` names no one a text can go to, "" when it does: each part a phone number or an email address, and a group
+    chat two or more people."""
+    if bad := [p for p in named(to) if not handle(p)]:
+        return words.TEXT_NO_HANDLE.format(given=words.line(words.no_paths(bad[0]), 60))
+    return words.TEXT_GROUP_TWO if "," in to and len(group(to)) < 2 else ""
+
+
+def who(to: str) -> str:
+    """Who a text to `to` reaches, as the send has it: one handle, or the group chat with its people."""
+    return words.TEXT_GROUP.format(people=", ".join(g)) if (g := group(to)) else handle(to)
+
+
+def same(h: Any) -> str:
+    """A handle as two spellings of one person compare: a number by its digits, an address lowercased, "" for neither; the
+    E: or P: a chat's own account is written with is dropped first."""
+    t = handle(re.sub(r"^[EP]:", "", str(h or "").strip(), flags=re.I))
+    return t.lower() if "@" in t else t.lstrip("+")
+
+
+def chat_for(listed: Any, people: list[str]) -> dict[str, Any] | None:
+    """The group chat whose listed people are exactly `people`, from the bridge's chats.list answer (the owner's handles,
+    a chat's account and the one last used in it, are dropped from `people` unless that chat lists one as a person); of
+    several, the one written in last, since each reaches the same people. None for none, and a text never starts a group."""
+    rows, want = listed.get("chats") if isinstance(listed, dict) else None, {same(p) for p in people}
+    found: list[dict[str, Any]] = []
+    for c in rows if isinstance(rows, list) else []:
+        them = c.get("participants") if isinstance(c, dict) and c.get("is_group") is True and type(c.get("id")) is int else None
+        if isinstance(them, list) and all(isinstance(x, str) for x in them):
+            own = {k for f in ("account_login", "last_addressed_handle") if (k := same(c.get(f)))}
+            if (have := {same(x) for x in them}) and have == want - (own - have):    # a chat's people as listed, none dropped
+                found.append(c)
+    return max(found, key=lambda c: str(c.get("last_message_at") or ""), default=None)
+
+
 def preview(ti: dict[str, Any]) -> str:
-    """A held text as the owner reads it before the word: its first line who it goes to exactly as the send has it (handle,
+    """A held text as the owner reads it before the word: its first line who it goes to exactly as the send has it (who,
     one line), never as the room wrote it or as no_paths would cut a path-shaped address to its name; then its words."""
-    return f"to: {handle(str(ti.get('to') or ''))}\n{ti.get('text') or ''}"
+    return f"to: {who(str(ti.get('to') or ''))}\n{ti.get('text') or ''}"
 
 
 async def ask(proc: asyncio.subprocess.Process, rid: int, method: str, params: dict[str, Any], wait: float) -> dict[str, Any] | None:
@@ -102,23 +152,39 @@ async def ask(proc: asyncio.subprocess.Process, rid: int, method: str, params: d
     return None
 
 
+async def into(proc: asyncio.subprocess.Process, people: list[str]) -> tuple[dict[str, Any] | None, str]:
+    """The group chat of `people` as the bridge lists it on this connection (chat_for), and why none ("" with one)."""
+    listed = await ask(proc, 2, "chats.list", {"limit": CHATS}, HELLO)
+    if not listed or not isinstance(listed.get("result"), dict):
+        return None, words.TEXT_NO_CHATS
+    chat = chat_for(listed["result"], people)
+    return chat, "" if chat else words.TEXT_NO_GROUP
+
+
 async def send(conf: dict[str, Any], to: str, text: str) -> dict[str, Any]:
     """One text to `to`: {"ok": True, "to", "guid"} once the bridge answered the send, else {"ok": False, "error",
-    "maybe_sent"}, true when it may have gone out."""
+    "maybe_sent"}, true when it may have gone out. A group chat's text goes by its chat's id, with no service: the
+    chat's own."""
     def no(why: str) -> dict[str, Any]:
         return {"ok": False, "maybe_sent": False, "error": words.TEXT_NOT_SENT.format(why=why)}
     if not (argv := transport(conf)):
         return no(words.TEXT_NO_SETUP)
+    if bad := refusal(to):                              # a group's part that is no handle never goes one-to-one
+        return no(bad)
     try:
         proc = await asyncio.create_subprocess_exec(*argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
                                                     stderr=asyncio.subprocess.DEVNULL, limit=LINE)
     except OSError as e:
         return no(e.strerror or type(e).__name__)
-    params = {"to": handle(to), "text": text, "service": str(conf.get("service", "auto")),
-              **({"transport": str(conf["send_transport"])} if conf.get("send_transport") else {})}
+    way = {"transport": str(conf["send_transport"])} if conf.get("send_transport") else {}
+    params, why, answer = {"to": handle(to), "text": text, "service": str(conf.get("service", "auto")), **way}, "", None
     try:
         hello = await ask(proc, 1, "status", {}, HELLO)
-        answer = await ask(proc, 2, "send", params, float(conf.get("send_timeout", SEND))) if hello else None
+        if hello and (people := group(to)):            # into the group chat with exactly them, else nothing is sent
+            chat, why = await into(proc, people)
+            params = {"chat_id": chat["id"], "text": text, **way} if chat else params
+        if hello and not why:
+            answer = await ask(proc, 3, "send", params, float(conf.get("send_timeout", SEND)))
     finally:
         with contextlib.suppress(OSError, RuntimeError):
             if proc.stdin is not None:
@@ -126,8 +192,8 @@ async def send(conf: dict[str, Any], to: str, text: str) -> dict[str, Any]:
         with contextlib.suppress(ProcessLookupError):
             proc.kill()
         await proc.wait()
-    if hello is None:                                   # the send was never written
-        return no(words.TEXT_AWAY)
+    if hello is None or why:                            # the send was never written
+        return no(why or words.TEXT_AWAY)
     err = answer.get("error") if answer else None
     code = err.get("code") if isinstance(err, dict) else None
     if answer is None or code == MAYBE:
@@ -135,4 +201,4 @@ async def send(conf: dict[str, Any], to: str, text: str) -> dict[str, Any]:
     if err is not None:
         return no(words.TEXT_WHY.get(code, words.TEXT_NO_WHY) if isinstance(code, int) else words.TEXT_NO_WHY)
     got = answer.get("result")
-    return {"ok": True, "to": params["to"], "guid": str(got.get("guid") or "") if isinstance(got, dict) else ""}
+    return {"ok": True, "to": who(to), "guid": str(got.get("guid") or "") if isinstance(got, dict) else ""}

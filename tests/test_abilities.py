@@ -603,6 +603,19 @@ def test_a_room_asked_for_the_words_of_a_text_the_owner_sent_hears_the_blank_tex
     assert not abilities.asked("she sent the photo again", y.memory, TAB)
 
 
+def test_a_room_asked_to_text_a_group_chat_hears_the_group_way(tmp_path):
+    """need-2026-12-02-145: a room asked to post the owner's words into a group chat they already have had a text tool that
+    took one number or address. Asked that way, a room gets the text entry whole, with the group chat named by its people
+    and never a new group (a key of its own would add a name to the census under the recall cap)."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    found = abilities.asked("can you tell the group chat the picnic moved indoors?", y.memory, TAB)
+    assert [e["key"] for e in found] == ["text"]
+    text = found[0]["text"]
+    assert "or into a group chat the owner already has, named by everyone in it but the owner" in text and "Into a group chat" in text
+    assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+    assert not abilities.asked("the group photo came out well", y.memory, TAB)
+
+
 def test_a_room_asked_to_type_into_a_field_it_focused_hears_the_type_way_and_the_web_component_form(tmp_path):
     """need-2026-11-09-74: a room asked to run a quote on a form drawn inside a web component saw the form only in a shot:
     the browser's read and its list of fields stopped at the page's footer, and a click by position focused the form's

@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 134731`
+- `total = 134852`
 
 ## [session_start.claude_code]
 
@@ -170,9 +170,11 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-11-30, summary-lines-on-filing-2026-11-30: the `remember` tool's words gain one sentence after the one on `replaces` (a filed fact comes back with `older`, the summary lines on file on the same thing, and a room retires one by calling again with `replaces`): remember's description 3,561 to 3,775 characters as Claude Code counts them, its entry 4,542 to 4,758 (216 more, the sentence, its space and two line ends as JSON escapes), each measured on this tree before the sentence (its server file main 62f2b4f9's) and after it the same way, the entry's name, description and input schema as JSON (json.dumps, and compact the same 216), all 25 from 30,193 to 30,409; so about 32,299 on the 32,083 above. The line is that count, no part could pay, the total rose by the 216 (to 140,731 on main's 140,515). pack-rides-the-first-message-2026-12-01: the recall pack left the session start for the first message of a session (its own table, [first_message] below): a start is kept for its session's life, and the pack is the one dated part. The total went down by the pack's 6,000 (to 134,731 on main's 140,731).
 
+2026-12-02, need-2026-12-02-145 (a room asked to post the owner's words into a group chat they already have had a `text` tool that took one number or address): the `text` tool's words on such a chat (`to` naming everyone in it but the owner, comma-separated, the text going into that chat): text's description 447 to 567 characters as Claude Code counts them, its entry 677 to 798 (121 more), each measured on main bb4c0883 and on this tree the same way, the entry's name, description and input schema as JSON (json.dumps, and compact the same 121), all 25 from 30,409 to 30,530; so about 32,420 on the 32,299 above. The line is that count, no part could pay, the total rose by the 121 (to 134,852 on main's 134,731). The hands plug-in's tool entries do not change.
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 32299`
+- `yerk_tools = 32420`
 - `deferred_tool_names = 4380`
 - `mcp__hands__ = 13741`
 - `mcp__web-ladder__web_image = 913`
@@ -1013,7 +1015,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-02: a-cut-off-download-never-eats-the-message-2026-12-02 raised it by 22, a file's download cut off fetched once more and nothing raised while a message is taken leaving it unrun in silence (a message with five pictures was lost to one payload ended short), not folded to fit: channels/discord.py 21 (CUT, unfetched, stage's second fetch, take's three guards, the day's log), words.py 1 (NOT_TAKEN). No other size moved. 40,190: 40,168 plus 22.
 
-- `lines = 40190`
+2026-12-02: need-2026-12-02-145 raised it by 69, a text into a group chat the owner already has (a room asked to post the owner's words into one had a text tool that took one number or address), not folded to fit: texts.py 66 (named, group, refusal and who, the group's people as the gate refuses, shows and the send has them; same and chat_for, the one chat the bridge lists with exactly those people, the owner's own handles never counted, the newest of several; into, the list asked on the send's own connection; send's chat id with no service and its refusal before a process starts; CHATS; the docstrings), words.py 4 (TEXT_GROUP, TEXT_GROUP_TWO, TEXT_NO_CHATS, TEXT_NO_GROUP), mcp_server.py 1 (the text tool's words), daemon.py less 2 (text_refusal's check is texts.refusal). No other size moved. 40,259: main's 40,190 plus 69.
+
+- `lines = 40259`
 
 ## Uncapped
 
