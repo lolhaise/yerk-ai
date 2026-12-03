@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 135084`
+- `total = 135383`
 
 ## [session_start.claude_code]
 
@@ -174,9 +174,11 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-03, an-hour-is-over-with-its-day-2026-12-02: the `remember` tool's words gain one sentence after the one on a minute of the room's own choosing (a line with an hour is a thing at that hour, over when its day ends, so a thing still owed after its day is filed by its day alone, its hour in the words): remember's description 3,775 to 4,005 characters as Claude Code counts them, its entry 4,758 to 4,990 (232 more, the sentence, its space and two line ends as JSON escapes), each measured on main cf92c515 and on this tree the same way, the entry's name, description and input schema as compact JSON, all 25 from 30,530 to 30,762; so about 32,652 on the 32,420 above. The line is that count, no other line was lowered to pay for it, the total rose by the 232 (to 135,084 on main's 134,852).
 
+2026-12-03, a-watch-asks-the-web-2026-12-03: the `schedule` tool's words gain one sentence after the one on a watch's `wakes` (a thing the web will say plainly one day is a `yerk web-watch` watch, one paid search a run and no model, told once, so never an agent job): schedule's description 1,899 to 2,191 characters as Claude Code counts them, its entry 2,921 to 3,220 (299 more, the sentence, its space, three line ends and four quotes as JSON escapes), each measured on main a2c84385 and on this tree the same way, the entry's name, description and input schema as compact JSON, all 25 from 30,737 to 31,036; so about 32,951 on the 32,652 above. The line is that count, no other line was lowered to pay for it, the total rose by the 299 (to 135,383 on main's 135,084).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 32652`
+- `yerk_tools = 32951`
 - `deferred_tool_names = 4380`
 - `mcp__hands__ = 13741`
 - `mcp__web-ladder__web_image = 913`
@@ -1025,7 +1027,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-03, a-watch-asks-the-web-2026-12-03: `yerk web-watch`, a watch's line that runs the web plug-in's own watch (plugins/web/watch.mjs, which holds every rule) under node and hands on its arguments, output and exit code: cli.py 17 (its parser 6, cmd_web_watch 9 and its two blank lines). Not folded to fit. 40,287: 40,270 plus 17.
 
-- `lines = 40287`
+2026-12-03, a-watch-asks-the-web-2026-12-03: the `schedule` tool's sentence on a web watch, as its docstring wraps it: mcp_server.py 3. Not folded to fit. 40,290: 40,287 plus 3.
+
+- `lines = 40290`
 
 ## Uncapped
 

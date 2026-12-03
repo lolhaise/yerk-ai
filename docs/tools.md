@@ -152,7 +152,10 @@ workers those, never send, text or email, so a light timed check needing your to
 line to run (no model call, its output posted as is, exit 0 with no output posts nothing, a failure alerts the ops room). Any room
 adds, lists and removes its own notes; an agent or script job runs as the owner, so only the owner's
 rooms set one. `deliver` "announce" (default), "silent" (run and ledger, never post) or, for a script, "tell" (a watch:
-this room is told its output when there is any, at most `wakes` turns an hour, default 6). Returns the
+this room is told its output when there is any, at most `wakes` turns an hour, default 6). A thing the web will say plainly one
+day ("tell me when X is announced") is such a watch, its line `yerk web-watch "Has X been announced?"`: each run is one paid
+search and no model, this room is told once when the answer turns yes and it then stops searching, so that is never an agent
+job. Returns the
 next fire time read back from systemd. "remove": by `name`. "stop": by `name`, its run going now; the timer stays.
 "list": the jobs this room may see.
 <example>"remind me Saturday at 10 to call the clinic": action "add", kind "note", name

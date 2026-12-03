@@ -4,12 +4,14 @@ its environment, its stdout and its exit code untouched; with no node it says so
 docs/commands.md's. A stand-in node, a temp tree, no network and no model."""
 from __future__ import annotations
 
+import asyncio
 import shutil
 
 import pytest
 
-from yerk_ai import cli, owndocs
-from yerk_ai.config import REPO
+from yerk_ai import cli, mcp_server, owndocs
+from yerk_ai.config import EXAMPLE_PRIVATE, REPO
+from yerk_ai.daemon import Yerkd
 
 ARGS = ["--show", "Has the example company shipped its widget?", "--site", "news.example.com", "-h", "--line=0.8",
         "--query", "example widget  shipped", "--days", "30", "--help", "--"]
@@ -62,3 +64,17 @@ def test_yerk_web_watchs_help_is_in_docs_commands_md_as_yerk_docs_own_writes_it(
              "hand, nothing kept), each handed on untouched; --help for more\n")
     assert block in owndocs.commands()
     assert block in (REPO / "docs" / "commands.md").read_text()
+
+
+# D8: the one place a room learns to pick this over a worker
+WATCH_CLAUSE = "this room is told its output when there is any, at most `wakes` turns an hour, default 6)."
+WEB_WATCH = ('A thing the web will say plainly one day ("tell me when X is announced") is such a watch, its line `yerk web-watch "Has X '
+             'been announced?"`: each run is one paid search and no model, this room is told once when the answer turns yes and it then '
+             'stops searching, so that is never an agent job.')
+
+
+def test_the_schedule_tool_says_a_thing_the_web_will_say_is_a_web_watch_right_after_its_words_on_a_watch(tmp_path):
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    tools = asyncio.run(mcp_server.build(y, y.port, y.hook).list_tools())
+    said = " ".join(str(next(t for t in tools if t.name == "schedule").description).split())
+    assert f"{WATCH_CLAUSE} {WEB_WATCH} Returns the next fire time read back from systemd." in said and said.count(WEB_WATCH) == 1
