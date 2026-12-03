@@ -47,6 +47,20 @@ def test_a_line_at_an_hour_with_no_owes_is_over_once_its_day_has_ended_and_no_ot
     assert due.over(items_[0], at.astimezone(s.tz).date()) is over
 
 
+def test_a_line_filed_by_its_day_alone_is_never_over_whatever_clock_time_its_words_hold(tmp_path):
+    """The form the tool's words give for a thing still owed after its day: its day in the mark, its hour in the words. The rule reads
+    the mark and never the words."""
+    s = tree(tmp_path)
+    items_ = owed(s, f"Example bid, in by 17:00 | {on(-1)}", f"Example counter opens 9:30, file the form | {on(-2)}",
+                  f"Example answer by 12:00 | {on(-1)} owes {OWES}", f"Example meeting | {on(-1)}T17:00")
+    assert [(x["text"], x["time"], x["overdue"], x["over"]) for x in due.listed(s, items_, None, NOW)] == [
+        ("Example counter opens 9:30, file the form", "", True, False), ("Example bid, in by 17:00", "", True, False),
+        ("Example answer by 12:00", "", True, False), ("Example meeting", "17:00", True, True)]
+    assert due.part(s, items_, None, 10 ** 6, NOW).split("\n") == [
+        HEAD, f"- {on(-2)}: Example counter opens 9:30, file the form {CITE.format(4)}", f"- {on(-1)}: Example bid, in by 17:00 {CITE.format(3)}",
+        f"- {on(-1)}, waiting on Example Roofers: Example answer by 12:00 {CITE.format(5)}"]
+
+
 def test_an_over_line_keeps_its_fourteen_days_on_the_list_and_leaves_it_on_the_fifteenth_as_every_dated_line_does(tmp_path):
     s = tree(tmp_path)
     items_ = owed(s, f"Fourteen days past | {on(-14)}T10:00", f"Fifteen days past | {on(-15)}T10:00", f"Thirteen days past | {on(-13)}T10:00")
