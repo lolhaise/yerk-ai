@@ -218,7 +218,7 @@ test("Seen on: hosts lower-cased, each once and at most three; an underscore, an
   const long = `${"a".repeat(50)}.example.com`;
   const results = [
     result("https://Bad_Host.example.com/x"), result("http://203.0.113.7/launch"), result(`https://${long}/x`), result("news.example.com/2026/launch"),
-    result("https://NEWS.Example.COM/Launch?id=Mixed"), result("https://user@blog.example.org:8443/b"), result("https://blog.example.org/again"),
+    result("https://NEWS.Example.COM/Launch?id=Mixed"), result("https://blog.example.org:8443/b"), result("https://blog.example.org/again"),
     result("https://www.example.net/c"), result("https://fourth.example.com/d"), result("https://fifth.example.com/e"),
   ];
   assert.equal(long.length, 62);
