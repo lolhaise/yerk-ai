@@ -9,6 +9,14 @@ files into pieces changes.
 
 ## 2026-12-02
 
+### a-moved-room-posts-no-reset-notice-2026-12-02 (a room moved by `yerk room freshen` posts no new-session notice)
+
+- A room moved to a fresh session posted, at its first message there, the notice a lost session gets ("new session in
+  this room", "earlier messages are not in it", "memory carries on"). For a moved room that is false: its summary and its
+  last reply ride that first message. The notice is for a session lost, not one asked for, as with /new: a new session
+  that starts while the room's seed waits is recorded as `moved` in the gates ledger and nothing is posted, also at a
+  second move after `--back`. A session lost later, with no seed waiting, is told as before.
+
 ### need-2026-12-02-145 (a text into a group chat you already have)
 
 - The `text` tool posts into a group chat you already have. A room names everyone in it but you, their numbers or

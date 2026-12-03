@@ -624,6 +624,45 @@ def test_session_start_posts_a_reset_line_only_when_a_new_session_replaced_one(t
         "UserPromptSubmit", "Stop", "PreToolUse", "PostToolUse", "PostToolUseFailure", "ConfigChange", "SessionStart"}
 
 
+def test_session_start_posts_no_reset_line_for_a_room_moved_on_purpose(tmp_path):
+    """yerk room freshen: a new session that starts while the room's seed waits (seed.json) is the move's, not a session lost. The
+    row says moved and nothing is posted, also at a second move after a way back, whose mark still names the session the room went
+    back from; with the seed taken, a later new session is a session lost again, though the move's record (moved.json) still stands."""
+    y, room, ch = setup(tmp_path)
+    folder = tmp_path / "rooms" / "example-room"
+    folder.mkdir(parents=True, exist_ok=True)
+    seed = json.dumps({"from": "s1", "copy": "c1", "summary": "what was said", "last_reply": "", "tail": "", "made": 1.0})
+
+    def start(sid, source="startup"):
+        call(y, {"hook_event_name": "SessionStart", "source": source, "session_id": sid, "cwd": str(folder / "work")})
+
+    def record(**more):                                                       # the way back's record, as the room keeps it 14 days
+        (folder / "moved.json").write_text(json.dumps({"from": "s1", "copy": "c1", "to": "", "at": 1.0, **more}))
+
+    start("s1")
+    y.ledger.record(room="example-room", session_id="s1", outcome="ok")
+    record()
+    (folder / "seed.json").write_text(seed)                                   # the move is made: its seed waits
+    assert room._seeding()                                                    # as the room itself reads it
+    start("s2")                                                               # the fresh session it seeds; s1 had answered
+    assert ch.notes == []
+    y.ledger.record(room="example-room", session_id="s2", outcome="ok")
+    (folder / "seed.json").unlink()                                           # taken at s2's first answer
+    record(to="s2", since=2.0)
+    start("s1", "resume")                                                     # the way back: a resume leaves the mark on s2
+    record(at=3.0)
+    (folder / "seed.json").write_text(seed)                                   # a second move
+    start("s3")
+    assert ch.notes == []
+    y.ledger.record(room="example-room", session_id="s3", outcome="ok")
+    (folder / "seed.json").unlink()
+    record(at=3.0, to="s3", since=4.0)                                        # the move stands, its seed taken
+    start("s4")                                                               # no seed waits: a session lost, told as ever
+    assert ch.notes == [f"{words.NOTHING} {words.RESET}"]
+    assert [(r["gate"], r["decision"]) for r in reversed(y.ledger.rows(5, "gates"))] == [
+        ("session", "moved"), ("session", "moved"), ("session", "reset")]
+
+
 def test_post_tool_use_adds_each_calls_time_and_failure_to_the_evidence_ledger(tmp_path):
     y, room, ch = setup(tmp_path)
     human_turn(room)
