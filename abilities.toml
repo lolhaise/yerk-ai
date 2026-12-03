@@ -186,13 +186,17 @@ why_not = "After the rooms move."
 asked_as = ["stock price", "stock prices", "my stocks", "my portfolio", "stock alert"]
 upgrade = "jobs"
 
+# need-2026-12-02-145: a room asked to post the owner's words into a group chat they already have had a text tool that took
+# one number or address. The group chat is the same tool's, so it is this entry's: a key of its own would add its name to
+# the "what can you do" census (abilities.census), which must ride whole under the recall cap.
 [abilities.text]
 state = "built"
-what = "Two tools on Yerk's own MCP server for the owner's Messages on their own Mac: text sends one, texts reads their recent ones. Sending: a room the owner asks to text someone sends one text in the owner's name, an iMessage or else an SMS, to that person's phone number or email address, held in the room with its words and who it goes to shown as they will read and sent once on the owner's approval word; an edit is a new preview. Reading: a room asked whether someone has texted, or what a text said (the owner's own sent ones too, whose words Messages often keeps only in its rich copy), reads the recent texts newest first and never sends; the Mac sleeps when its lid is shut on battery, so they are kept as a private copy on the box, refreshed whenever the Mac is awake, and a room asked while the Mac sleeps answers from the last copy and says that copy's time. The daemon does both, since a room's shell has no network and plain ssh holds no grant to drive Messages."
+what = "Two tools on Yerk's own MCP server for the owner's Messages on their own Mac: text sends one, texts reads their recent ones. Sending: a room the owner asks to text someone sends one text in the owner's name, an iMessage or else an SMS, to that person's phone number or email address, or into a group chat the owner already has, named by everyone in it but the owner, held in the room with its words and who it goes to shown as they will read and sent once on the owner's approval word; an edit is a new preview. Reading: a room asked whether someone has texted, or what a text said (the owner's own sent ones too, whose words Messages often keeps only in its rich copy), reads the recent texts newest first and never sends; the Mac sleeps when its lid is shut on battery, so they are kept as a private copy on the box, refreshed whenever the Mac is awake, and a room asked while the Mac sleeps answers from the last copy and says that copy's time. The daemon does both, since a room's shell has no network and plain ssh holds no grant to drive Messages."
 how = [
   "Preview first: the text-out gate holds each send and shows the room its words and who it goes to, never its JSON; the owner's approval word releases that exact call once, whatever folder the room's shell is in when it calls again, and the daemon sends only a call the gate released, so a rule turned off or a hook that failed open sends nothing.",
-  "Before the ask: a person's room, an install with no Mac set up, a name in place of a number or an address, or an empty text is refused at the gate, so the owner is never asked to approve a text that could not go.",
+  "Before the ask: a person's room, an install with no Mac set up, a name in place of a number or an address, a group chat named by fewer than two people, or an empty text is refused at the gate, so the owner is never asked to approve a text that could not go.",
   "The way to the Mac: ssh to [imessage] host, then socat to the socket of the Mac's bridge, a small app there that holds Messages' grants and serves imsg's JSON-RPC; a status first, then one send of the number or address, the text and the service (auto by default: iMessage where the person has it, else SMS through the phone), on a connection of its own.",
+  "Into a group chat: `to` names everyone in it but the owner, comma-separated, and the preview says the group chat with those people; on the word the bridge lists the owner's chats on the same connection and the text goes by that chat's id, in the chat's own service, into the one with exactly those people (a number in any spelling, an address in any case, the owner's own handles never counted; of several with the same people, the one written in last, since each reaches them); none is not sent, since a text never starts a new group or reaches a chat with a person more or less.",
   "Named once: with no [imessage] way in yerkd.toml, the Mac and its bridge's socket are the ones an owner room's add-on names together in its mac.json (ssh and imessage_socket, the hands plug-in's), the Mac texts and the page already reach, read only from a file of the owner's no other user writes and none under the state folder, and the socket only as a whole path of plain characters, since it rides ssh to the Mac's shell; a person's room's add-on is never read.",
   "Told apart: no answer to the status, or an error to the send, is not sent; no answer to the send, or the bridge's own may-have-completed answer, may have gone out, and the room says so and never sends it again unasked.",
   "Reading: a read-only sqlite of the Mac's Messages database over plain ssh (no Messages grant, unlike the send), the newest messages of who, when, which way and the words, from an owner's room only; it never writes, installs, deletes or sends.",
@@ -206,7 +210,8 @@ price = "none"
 free_path = "this is the free path"
 asked_as = ["text her for me", "text him for me", "text them for me", "send a text for me", "send an imessage", "text from my phone",
             "did she text me back", "has he texted me", "check my texts", "read my texts", "any new texts", "did i get a text",
-            "what did i text", "words of my text", "my sent texts", "the text i sent"]
+            "what did i text", "words of my text", "my sent texts", "the text i sent", "group chat", "text the group", "group text",
+            "send it to the group"]
 
 [abilities.delete-outside]
 state = "built"

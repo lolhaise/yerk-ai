@@ -364,9 +364,9 @@ export async function localFetchRung({ url, settings, extractMode, signal, timeo
   const ms = Date.now() - t0;
   if (judged.verdict === "ok" || (answers?.page && judged.verdict === "thin")) return { rung: "F1", ok: true, status, finalUrl, ctype, ex, ms, outcome: "ok", ...(answers ? { answers: { note: answers.note, outcome: answers.outcome } } : {}) };
   const outcome = `${judged.verdict}${judged.why ? `:${judged.why}` : ""}`;
-  // A 404 or 410 from this machine is the site's answer, as it was at L1. A login wall needs the saved
-  // login that lives in the Browserbase context, so it goes straight to L3.
-  const next = judged.verdict === "not_found" ? "stop" : judged.verdict === "login" ? "L3" : "F2";
+  // A 404 or 410 from this machine is the site's answer, as it was at L1. A login verdict goes on to the free
+  // browser like any other wall (2026-12-02): a plain fetch reads a product page with a sign-in prompt as one.
+  const next = judged.verdict === "not_found" ? "stop" : "F2";
   const partial = ex?.content && String(ex.content).trim() && judged.verdict === "thin" ? { status, finalUrl, ctype, ex } : undefined;
   // finalUrl on a failed read too (2026-11-08): where the HTTP redirect chain ended is the site's own answer, and
   // the ladder's off-site landing guard admits that domain for the browser rungs that follow.

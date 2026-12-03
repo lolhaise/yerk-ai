@@ -514,9 +514,11 @@ export async function runFetchPlus(args, ctx, executionContext = {}, deps = {}) 
       if (f1.next === "stop") return fail(pickWall(attempts));
     }
     let f2;
-    if (f1?.next === "L3") {
-      bbFrom = "L3"; // a login wall: the saved login lives in the site's Browserbase context
-    } else if (settings.localBrowserEnabled && (deps.localBrowserRung || localBrowserPresent(settings)) && cool?.skip !== "F12" && !memSkipF2 && left() > 20000) {
+    // A login verdict (2026-12-02) tries the free browser first, as any other wall does. Until then it went straight
+    // to L3, "the saved login lives in the site's Browserbase context": amazon.ca's product pages (15,000 chars of
+    // page, a thin article, "Sign in to continue" in a widget) read as a wall at F1, and each was a paid read with
+    // no login anywhere. A host whose context holds a login the owner made belongs in l3FirstHosts.
+    if (settings.localBrowserEnabled && (deps.localBrowserRung || localBrowserPresent(settings)) && cool?.skip !== "F12" && !memSkipF2 && left() > 20000) {
       f2 = guard(guestGate(await (deps.localBrowserRung || localBrowserRung)({ url, settings, extractMode, signal, budgetMs: Math.min(settings.localBrowserMaxSeconds * 1000, left() - 15000), guest: bookings })));
       attempts.push(f2);
       if (f2.ok) {
@@ -546,6 +548,8 @@ export async function runFetchPlus(args, ctx, executionContext = {}, deps = {}) 
       if (!hopeless && !f3.skipped && f2 && challengeKind(f2) && challengeKind(f2) === challengeKind(f3)) capHopeless(challengeKind(f3));
     }
     if (f2 && isLocalBlock(f2)) markLocalBlocked(settings, hostLc, f2.outcome, "all");
+    // Past the free browser a page F1 read as a login wall starts Browserbase at its browser, as before: a fetch cannot sign in.
+    if (f1?.verdict === "login") bbFrom = "L3";
   }
 
   if (!creds.apiKey) return fail("no_key");

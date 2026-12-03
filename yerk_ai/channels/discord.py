@@ -100,6 +100,7 @@ CARD_STEPS = re.compile(re.escape(words.SUB + words.STEP_N.format(n="")) + r"\d+
 ANSWER_MAX = 2500     # characters of the answer the room reads, its whitespace folded
 SAID = (discord.MessageType.default, discord.MessageType.reply)   # what a person types; the rest are Discord's lines
 LOST = (aiohttp.ClientError, OSError, asyncio.TimeoutError)        # a post that died on the connection, taken or not
+CUT = (aiohttp.ClientError, asyncio.TimeoutError)                  # a file's download cut off or timed out: once more (stage)
 
 
 class DeliveryFailed(RuntimeError):
@@ -191,6 +192,12 @@ def shrunk(path: Path) -> str:
 def fault(e: BaseException) -> str:
     """An exception for a log line: its type, then its text where it has one (a timeout's is empty)."""
     return f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
+
+
+def unfetched(m: Any, e: BaseException) -> list[dict[str, Any]]:
+    """Each file of message `m` as one not fetched, and why: what its turn is handed when the staging itself raised."""
+    return [{"name": a.filename, "size": int(a.size or 0), "type": file_type(a.filename, getattr(a, "content_type", None)),
+             "ok": False, "error": f"{type(e).__name__}: {str(e)[:120]}"} for a in getattr(m, "attachments", []) or []]
 
 
 def shown(user: Any) -> str:
@@ -460,10 +467,7 @@ class DiscordChannel:
                     return await self.stage(room, m, say=False)
                 except Exception as e:            # a record, never a reason to hold the turn it answers; the turn
                     log.exception("room %s: the files of %s's message %s not saved", room.name, getattr(m.author, "name", "?"), mid)
-                    return [{"name": a.filename, "size": int(a.size or 0),   # still gets each file by name, and why
-                             "type": file_type(a.filename, getattr(a, "content_type", None)),
-                             "ok": False, "error": f"{type(e).__name__}: {str(e)[:120]}"}
-                            for a in getattr(m, "attachments", []) or []]
+                    return unfetched(m, e)        # still gets each file by name, and why
             got = self.kept[mid] = asyncio.ensure_future(keep())
             while len(self.kept) > 200:
                 self.kept.pop(next(iter(self.kept)))
@@ -475,8 +479,8 @@ class DiscordChannel:
             return
         try:
             self.capture(room, mid, role, text, files or [], when=when, edited=edited, who=who)
-        except OSError as e:
-            log.warning("room %s: message %s not filed in the day's log: %s", room, mid, e)
+        except Exception as e:                    # a record, never a reason to lose the message it files (on_message)
+            log.warning("room %s: message %s not filed in the day's log: %s", room, mid, fault(e))
 
     async def take(self, room: Room, m: Any, live: bool = True) -> None:
         """`live` False: read from history (catch_up), whose reader starts a held message's wait once it has read on."""
@@ -517,12 +521,24 @@ class DiscordChannel:
         ahead, mine = self.order.get(room.name), asyncio.get_running_loop().create_future()
         self.order[room.name] = mine              # in the room in the order taken: staging waits on a file's text, and the
         try:                                      # message sent after it must not overtake it
-            await self._typing_begin(room.name, await self._channel(room.name))   # its own channel, never the watched one
-            await self._react(m.channel.id, m.id, ACK)
-            files = await self.stage(room, m)
+            try:                                  # "heard you" is a signal, never a reason to hold the message
+                await self._typing_begin(room.name, await self._channel(room.name))   # its own channel, never the watched one
+                await self._react(m.channel.id, m.id, ACK)
+            except Exception as e:
+                log.warning("room %s: message %s taken with no typing signal or reaction: %s", room.name, m.id, fault(e))
+            try:
+                files = await self.stage(room, m)
+            except Exception as e:                # the staging's own fault, no file's: it runs, each file named as not fetched
+                log.warning("room %s: the files of message %s not staged, it runs without them: %s", room.name, m.id, fault(e))
+                files = unfetched(m, e)
             if ahead is not None:
                 await asyncio.shield(ahead)
             room.submit(Inbound(str(m.id), sender, self.inbound_text(room, m, files), files=files))
+        except Exception as e:                    # never unrun in silence: said under it, then ended, as _again ends one
+            log.warning("room %s: message %s not taken: %s", room.name, m.id, fault(e))
+            with contextlib.suppress(Exception):  # its notice not posted: open for the next start (recover), never ended unsaid
+                await self._post(room.name, f"{words.NOT_DONE} {words.NOT_TAKEN}", "notice", [str(m.id)])
+                self.ledger.inbound_set(str(m.id), state="abandoned", note=f"not taken ({type(e).__name__})")
         finally:
             mine.set_result(None)
             if self.order.get(room.name) is mine:
@@ -732,7 +748,8 @@ class DiscordChannel:
 
     async def stage(self, room: Room, m: Any, say: bool = True) -> list[dict[str, Any]]:
         """Each attachment saved under the room's inbox with its own name, a ledger row each; a
-        visible notice for any that cannot be fetched (`say` False, another assistant's: none, _keep)."""
+        visible notice for any that cannot be fetched (`say` False, another assistant's: none, _keep). A download cut off or
+        timed out (CUT) is fetched once more before it is one of those."""
         files: list[dict[str, Any]] = []
         texts: list[tuple[dict[str, Any], asyncio.Task[Path | None]]] = []    # each workbook's or PDF's text, read side by side
         for a in getattr(m, "attachments", []) or []:
@@ -740,14 +757,18 @@ class DiscordChannel:
             try:
                 dest = room.inbox(str(m.id)) / (name if all(safe_name(x["name"]) != name for x in files) else f"{len(files)}-{name}")   # a name twice: 1-image.png
                 if not dest.is_file() or dest.stat().st_size != f["size"]:
-                    await a.save(dest)
+                    try:
+                        await a.save(dest)
+                    except CUT as e:              # cut off or timed out on the way down: once more, then a miss as below
+                        log.warning("room %s: a file of message %s not fetched, tried once more: %s", room.name, m.id, fault(e))
+                        await a.save(dest)
                 f.update(ok=True, path=str(dest), size=dest.stat().st_size)
                 self.ledger.attachment(message_id=str(m.id), room=room.name, name=a.filename, size=f["size"],
                                        type=f["type"], path=str(dest), state="staged")
                 if extracted.kind(dest) and str(getattr(room, "conf", {}).get("privacy", "owner")) == "owner":   # a person's: never
                     texts.append((f, asyncio.ensure_future(extracted.beside(room.name, dest, self.daemon.memory.tz if self.daemon else None,
                                                                             bool(self.daemon) and uncapped(self.daemon.budgets)))))
-            except (discord.HTTPException, OSError) as e:
+            except (discord.HTTPException, OSError, *CUT) as e:
                 f.update(ok=False, error=f"{type(e).__name__}: {str(e)[:120]}")
                 self.ledger.attachment(message_id=str(m.id), room=room.name, name=a.filename, size=f["size"],
                                        type=f["type"], state="missing", error=f["error"])

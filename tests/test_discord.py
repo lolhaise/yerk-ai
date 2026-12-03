@@ -3,6 +3,7 @@ against a fake client. The cases: who is answered, the ledger before anything ru
 the split reply, keyed delivery and the crash redelivery, the one file path, attachment staging."""
 import asyncio
 import os
+import sqlite3
 import threading
 from types import SimpleNamespace as NS
 
@@ -113,6 +114,20 @@ class Attachment:
     async def save(self, dest):
         if self.fail:
             raise OSError("cdn said no")
+        dest.write_bytes(self.data)
+
+
+class Cut(Attachment):
+    """A file whose download is cut off `cuts` times, then lands. The live error is a payload ended short: no
+    HTTPException and no OSError."""
+    def __init__(self, filename, data=b"x", cuts=1, error=None):
+        super().__init__(filename, data)
+        self.cuts, self.tries, self.error = cuts, 0, error or aiohttp.ClientPayloadError("Response payload is not completed")
+
+    async def save(self, dest):
+        self.tries += 1
+        if self.tries <= self.cuts:
+            raise self.error
         dest.write_bytes(self.data)
 
 
@@ -641,23 +656,38 @@ def test_a_timeout_with_no_text_is_named_by_its_type_in_the_warning(tmp_path, ca
     assert caplog.messages == [f"room test-room: channel {ROOM_CH} not recovered after the restart: TimeoutError"]
 
 
-def test_a_save_cut_off_in_a_way_stage_does_not_catch_takes_the_failed_reads_road(dc, caplog):
-    """A file Discord refuses is stage's to say; a payload cut short (no HTTPException, no OSError) is not, so it is the
+def test_a_fault_of_staging_that_stage_does_not_catch_takes_the_failed_reads_road(dc, caplog):
+    """A file Discord refuses, and one whose download is cut off, are stage's to say; what stage does not catch is the
     message's step that fails: tried again after the catch-up, then said and ended. The next message is handed over."""
     d, client, room = dc
     ch = client.chans[ROOM_CH]
     opened(d, ch, 1, 2)
 
-    class Cut(Attachment):
+    class Odd(Attachment):
         async def save(self, dest):
-            raise aiohttp.ClientPayloadError("Response payload is not completed")
-    ch.old[1].attachments = [Cut("photo.png")]
+            raise RuntimeError("no fault stage knows")
+    ch.old[1].attachments = [Odd("photo.png")]
     with caplog.at_level("DEBUG"):
         run(d.recover(ROOM_CH, room))
     assert [m.id for m in room.got] == ["2"] and [m.content for m in ch.sent] == [f"{words.NOT_DONE} {words.NOT_READ_BACK}"]
     row = d.ledger.inbound_get("1")
-    assert (row["state"], row["note"]) == ("abandoned", "not read back after a restart (ClientPayloadError)")
+    assert (row["state"], row["note"]) == ("abandoned", "not read back after a restart (RuntimeError)")
     assert unsaid(caplog)
+
+
+def test_a_save_cut_off_at_a_restart_is_a_missing_file_and_the_message_is_handed_over(dc, caplog):
+    """The restart's road through the same staging: a payload cut short on both fetches was the message's end (said as not
+    read back). It is a missing file with its own notice, and the message is handed to the room with the next one."""
+    d, client, room = dc
+    ch = client.chans[ROOM_CH]
+    opened(d, ch, 1, 2)
+    ch.old[1].attachments = [cut := Cut("photo.png", cuts=9)]
+    with caplog.at_level("DEBUG"):
+        run(d.recover(ROOM_CH, room))
+    assert [m.id for m in room.got] == ["1", "2"] and cut.tries == 2 and [f["ok"] for f in room.got[0].files] == [False]
+    assert [m.content for m in ch.sent] == [f"{words.NOT_DONE} {words.NOT_FETCHED.format(name='photo.png')}"]
+    row = d.ledger.inbound_get("1")
+    assert (row["state"], row["note"]) == ("received", None) and unsaid(caplog)
 
 
 def test_old_cards_and_a_redelivery_that_fail_never_stop_the_messages_or_the_catch_up(dc, caplog, monkeypatch):
@@ -791,6 +821,161 @@ def test_attachments_are_staged_and_a_missing_one_is_said_out_loud(dc):
     rows = d.ledger._select("SELECT * FROM attachments WHERE message_id = ? ORDER BY id", ("5",))
     assert [(r["name"], r["state"], r["size"]) for r in rows] == [("photo one.png", "staged", 24), ("bad.pdf", "missing", 1)]
     assert ch.sent[0].content == f"{words.NOT_DONE} could not fetch bad.pdf\nsend it again"
+
+
+@pytest.mark.parametrize("error", [aiohttp.ClientPayloadError("Response payload is not completed"), asyncio.TimeoutError(),
+                                   aiohttp.ServerDisconnectedError()])
+def test_a_download_cut_off_once_is_fetched_once_more_and_nothing_is_said(dc, error):
+    """The live shape: five pictures in one message, the third's payload ended short after 30 s. That error is no
+    HTTPException and no OSError, so it left stage, take and on_message: no turn, no notice, the row left `received`. A
+    download cut off or timed out is fetched once more; landing then, the message runs with every file and no notice."""
+    d, client, room = dc
+    ch = client.chans[ROOM_CH]
+    files = [Attachment("one.png", b"1" * 10), Attachment("two.png", b"2" * 20), Cut("three.png", b"3" * 30, error=error),
+             Attachment("four.png", b"4" * 40), Attachment("five.png", b"5" * 50)]
+    run(d.on_message(Msg(ch, 5, "look", attachments=files)))
+    [got] = room.got
+    assert [f["ok"] for f in got.files] == [True] * 5 and files[2].tries == 2 and ch.sent == []
+    assert (room.tmp / "inbox" / "5" / "three.png").read_bytes() == b"3" * 30
+    rows = d.ledger._select("SELECT * FROM attachments WHERE message_id = ? ORDER BY id", ("5",))
+    assert [(r["name"], r["state"]) for r in rows] == [(f"{n}.png", "staged") for n in ("one", "two", "three", "four", "five")]
+
+
+def test_a_download_cut_off_twice_is_a_missing_file_and_the_message_still_runs(dc):
+    """Cut off on the second fetch too: a missing file like any other, with its ledger row and its notice, and the message
+    runs with the files that did land. Fetched twice, never a third time."""
+    d, client, room = dc
+    ch = client.chans[ROOM_CH]
+    files = [Attachment("one.png", b"1" * 10), Cut("three.png", b"3" * 30, cuts=9), Attachment("five.png", b"5" * 50)]
+    run(d.on_message(Msg(ch, 5, "look", attachments=files)))
+    [got] = room.got
+    assert [f["ok"] for f in got.files] == [True, False, True] and files[1].tries == 2
+    assert "three.png: could not be fetched (ClientPayloadError: Response payload is not completed)" in got.text
+    assert f"saved at {room.tmp / 'inbox' / '5' / 'five.png'}" in got.text
+    rows = d.ledger._select("SELECT * FROM attachments WHERE message_id = ? ORDER BY id", ("5",))
+    assert [(r["name"], r["state"]) for r in rows] == [("one.png", "staged"), ("three.png", "missing"), ("five.png", "staged")]
+    assert [m.content for m in ch.sent] == [f"{words.NOT_DONE} {words.NOT_FETCHED.format(name='three.png')}"]
+
+
+@pytest.mark.parametrize("error", [discord.NotFound(NS(status=404, reason="Not Found"), "asset not found"),
+                                   OSError(28, "No space left on device")])
+def test_a_file_discord_refuses_or_the_disk_cannot_take_is_not_fetched_again(dc, error):
+    """Only a download cut off or timed out is fetched once more. Discord's own answer is not asked again, and a disk that
+    cannot take the file is not handed it twice: a missing file at once, as before."""
+    d, client, room = dc
+    ch = client.chans[ROOM_CH]
+    files = [Cut("bad.pdf", cuts=9, error=error), Attachment("one.png", b"1" * 10)]
+    run(d.on_message(Msg(ch, 5, "look", attachments=files)))
+    [got] = room.got
+    assert [f["ok"] for f in got.files] == [False, True] and files[0].tries == 1
+    assert [m.content for m in ch.sent] == [f"{words.NOT_DONE} {words.NOT_FETCHED.format(name='bad.pdf')}"]
+
+
+def test_a_fault_of_the_staging_itself_never_loses_the_message(dc, caplog, monkeypatch):
+    """stage raising what is no file's fault to say (here the ledger refusing the file's row): the message still runs, each
+    file named as not fetched with why, one log line carries the fault's class, and the next message is not held."""
+    d, client, room = dc
+    ch = client.chans[ROOM_CH]
+
+    def attachment(**row):
+        raise sqlite3.OperationalError("database or disk is full")
+    monkeypatch.setattr(d.ledger, "attachment", attachment)
+    with caplog.at_level("WARNING", logger="yerk.discord"):
+        run(d.on_message(Msg(ch, 5, "the words of message 5", attachments=[Attachment("photo.png", b"p" * 12)])))
+        run(d.on_message(Msg(ch, 6, "after it")))
+    assert [m.id for m in room.got] == ["5", "6"] and [f["ok"] for f in room.got[0].files] == [False] and ch.sent == []
+    assert "photo.png: could not be fetched (OperationalError: database or disk is full)" in room.got[0].text
+    assert caplog.messages == ["room test-room: the files of message 5 not staged, it runs without them: "
+                               "OperationalError: database or disk is full"] and unsaid(caplog)
+
+
+def test_a_reaction_that_dies_on_the_connection_never_holds_the_message(dc, caplog, monkeypatch):
+    """The "heard you" reaction is a signal. Its post dying on the connection is no HTTPException, so it left _react, take
+    and on_message with the message unrun and nothing said. The message runs, with one log line."""
+    d, client, room = dc
+    ch = client.chans[ROOM_CH]
+
+    async def add_reaction(self, e):
+        raise aiohttp.ServerDisconnectedError()
+    monkeypatch.setattr(Partial, "add_reaction", add_reaction)
+    with caplog.at_level("WARNING", logger="yerk.discord"):
+        run(d.on_message(Msg(ch, 5, "the words of message 5")))
+    assert [m.id for m in room.got] == ["5"] and ch.sent == [] and ch.reactions == []
+    assert caplog.messages == ["room test-room: message 5 taken with no typing signal or reaction: "
+                               "ServerDisconnectedError: Server disconnected"] and unsaid(caplog)
+
+
+def test_a_message_whose_handing_over_raises_is_said_in_the_room_and_ended(dc, caplog):
+    """Anything raised past the files (here the room's own submit): said under the message and ended, as a restart's
+    failed read is, and the next message is not held behind it. Its notice refused too: it stays open as it was for the
+    next start, never ended unsaid."""
+    d, client, room = dc
+    ch = client.chans[ROOM_CH]
+    handed = room.submit
+
+    def submit(m):
+        if m.id != "6":
+            raise RuntimeError("can't start new thread")
+        return handed(m)
+    room.submit = submit
+    with caplog.at_level("WARNING", logger="yerk.discord"):
+        run(d.on_message(Msg(ch, 5, "the words of message 5")))
+        run(d.on_message(Msg(ch, 6, "after it")))
+    assert [m.id for m in room.got] == ["6"] and [m.content for m in ch.sent] == [f"{words.NOT_DONE} {words.NOT_TAKEN}"]
+    assert [(r["kind"], r["inbound"], r["state"]) for r in d.ledger.deliveries("test-room")] == [("notice", "5", "sent")]
+    row = d.ledger.inbound_get("5")
+    assert (row["state"], row["note"]) == ("abandoned", "not taken (RuntimeError)")
+    assert caplog.messages == ["room test-room: message 5 not taken: RuntimeError: can't start new thread"] and unsaid(caplog)
+    ch.fail = [discord.HTTPException(NS(status=500, reason="Internal Server Error"), "down")]
+    run(d.on_message(Msg(ch, 7, "the words of message 7")))
+    row = d.ledger.inbound_get("7")
+    assert (row["state"], row["note"]) == ("received", None) and len(ch.sent) == 1 and [m.id for m in room.got] == ["6"]
+    assert d.order == {}                                               # the room's order chain is let go either way
+
+
+@pytest.mark.parametrize("at", ["the reaction", "the download"])
+def test_a_take_cancelled_part_way_says_nothing_and_stays_open(dc, monkeypatch, at):
+    """The daemon stopping while a message is taken (its reaction posting, a file coming down) cancels the take, and no
+    guard of take's reads that as a fault: nothing is posted, the row stays open for the next start to hand over, and
+    the room's order chain is let go."""
+    d, client, room = dc
+    ch = client.chans[ROOM_CH]
+
+    class Slow(Attachment):
+        async def save(self, dest):
+            await asyncio.sleep(30)
+
+    async def add_reaction(self, e):
+        await asyncio.sleep(30)
+    if at == "the reaction":
+        monkeypatch.setattr(Partial, "add_reaction", add_reaction)
+
+    async def stopped():
+        taking = asyncio.ensure_future(d.on_message(Msg(ch, 5, "the words of message 5", attachments=[Slow("photo.png")])))
+        await asyncio.sleep(0.05)
+        taking.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await taking
+    run(stopped())
+    row = d.ledger.inbound_get("5")
+    assert (row["state"], row["note"]) == ("received", None) and room.got == [] and ch.sent == [] and d.order == {}
+
+
+def test_a_days_log_that_raises_never_loses_the_message(tmp_path, caplog):
+    """The day's log is a record: its write raising what is no OSError left on_message before the message was taken, with
+    no ledger row. The message is taken and runs, with one log line."""
+    client = Client()
+
+    def capture(room, mid, role, text, files, when=None, edited=False, who=""):
+        raise ValueError("surrogates not allowed")
+    d = DiscordChannel("token", OWNER, [HOOK], Ledger(tmp_path / "l.sqlite"), client=client, state=tmp_path, capture=capture)
+    room = Room(tmp_path)
+    d.add_room(ROOM_CH, room)
+    with caplog.at_level("WARNING", logger="yerk.discord"):
+        run(d.on_message(Msg(client.chans[ROOM_CH], 5, "the words of message 5")))
+    assert [m.id for m in room.got] == ["5"] and d.ledger.inbound_get("5")["state"] == "received"
+    assert caplog.messages == ["room test-room: message 5 not filed in the day's log: ValueError: surrogates not allowed"]
+    assert unsaid(caplog)
 
 
 def test_two_attachments_with_one_name_in_one_message_are_both_staged(dc):

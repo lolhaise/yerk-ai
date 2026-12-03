@@ -17,6 +17,42 @@ files into pieces changes.
   that starts while the room's seed waits is recorded as `moved` in the gates ledger and nothing is posted, also at a
   second move after `--back`. A session lost later, with no seed waiting, is told as before.
 
+### need-2026-12-02-145 (a text into a group chat you already have)
+
+- The `text` tool posts into a group chat you already have. A room names everyone in it but you, their numbers or
+  addresses comma-separated, and the text is held with its first line "to: the group chat with" those people. On your
+  word the Mac's bridge lists your chats and the text goes, by that chat's id and in its own service, into the one with
+  exactly those people: a number in any spelling, an address in any case, your own handles never counted, and of two
+  chats with the same people the one written in last, which reaches the same people. Before, `to` took one number or
+  address, so a group chat could not be named at all.
+- Never a new group and never a chat with one person more or less: with no such chat, or a list of chats the bridge did
+  not give, nothing is sent and the room is told why. A part that is not a number or an address, or one person named
+  twice, is refused before you are asked.
+- **Upgrading:** budgets.toml's `yerk_tools` line rises by 121 to 32,420 and the session start's total to 134,852, the
+  `text` tool's words gaining the group chat, and `[code] lines` by 69 to 40,259; an install that keeps its own
+  budgets.toml raises all three.
+
+### a-cut-off-download-never-eats-the-message-2026-12-02 (a file whose download breaks off no longer loses the message it came with)
+
+- A message with files: when one file's download from Discord was cut off part way, the message was never handed to
+  its room. No turn, no card and no notice, only the reaction on it, until the next restart ran it. A download cut off
+  or timed out is now fetched once more. If that fails too it is a missing file like any other: the room says
+  `could not fetch NAME`, and the message runs with the files that did arrive.
+- Nothing that goes wrong while a message is taken leaves it unanswered without a word. A reaction or typing signal
+  that cannot be posted no longer holds the message. A fault in saving its files runs it with each file named as not
+  fetched. Anything else is said under the message (`not answered: it failed on the way in`, `send it again`) and the
+  message is ended; when that notice cannot be posted either, the next start runs the message.
+- The day's log failing to take a message's line no longer stops the message.
+
+### a-sign-in-prompt-tries-the-free-browser-first-2026-12-02 (a page read as a sign-in wall tries the machine's own browser before the paid one)
+
+- `web_fetch`: a page the plain fetch read as a sign-in wall went straight to the paid browser, past the machine's own
+  two. amazon.ca's product pages read that way (the product's own page, with a thin article and "Sign in to continue" in
+  a widget, no password field), so each was a paid read with proxy data, and no login was saved anywhere. A sign-in
+  verdict now goes on to the free browser like any other wall. Where that meets the wall too, the paid ladder starts at
+  its browser as before, since a fetch cannot sign in. A host whose saved browser profile holds a login you made can
+  still go straight there: list it in the plug-in's `l3FirstHosts`.
+
 ### a-room-moves-to-a-fresh-session-2026-12-02 (`yerk room freshen ROOM`: a room moves once to a fresh session, seeded with its summary)
 
 - A room whose session began with the recall pack in its start (before the pack moved to a session's first message) keeps

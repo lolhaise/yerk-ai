@@ -432,6 +432,7 @@ def rest(until: float | None) -> str:
 NOT_SENT, NOT_SENT_AGAIN = "not sent: {name}\n{why}", "not resent: {name}\n{why}; ask again"
 NOT_FETCHED, NOT_RUN_AGAIN = "could not fetch {name}\nsend it again", "not answered: sent before a restart\nask again"
 NOT_READ_BACK = "not answered: sent before a restart\ncould not be read back; send it again"   # recover tried it twice
+NOT_TAKEN = "not answered: it failed on the way in\nsend it again"   # take raised past the message's files (discord.py)
 SENT_AGAIN = "sent again after a restart"
 # the gates (gates.py): the room hears one notice, state first, and only when it must act or know
 HELD = "held: {what}\nsay {word} here to let it run once"
@@ -608,6 +609,10 @@ TEXT_NOT_RELEASED = "not sent: a text goes only as the call the owner was shown 
 TEXT_NOT_SENT, TEXT_NO_WHY = "not sent: {why}", "the Mac gave no reason"
 TEXT_AWAY = "the Mac's bridge did not answer (the Mac asleep or away, or the bridge not running)"
 TEXT_MAYBE = "it may have gone out, and the Mac never confirmed it: tell the owner to check Messages, and never send it again unasked"
+TEXT_GROUP, TEXT_GROUP_TWO = "the group chat with {people}", "a group chat is named by two or more people, comma-separated"
+TEXT_NO_CHATS = "the Mac's bridge did not list the owner's chats, so the group chat was not found"
+TEXT_NO_GROUP = ("the owner has no group chat with exactly these people in it besides the owner (each number with its country "
+                 "code, as the owner's texts show it), and a text never starts a new group")
 # texting (texting/): the machine room hears the bridge go and come back; the report room the texts too old to answer
 TEXTING_AWAY = "texting: the Mac's bridge is away\nno answer for 5 minutes; texts wait there and are read when it is back"
 TEXTING_BACK = "texting: the Mac's bridge is back\nwhat came meanwhile is read"
