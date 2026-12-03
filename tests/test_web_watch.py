@@ -44,6 +44,14 @@ def test_yerk_web_watch_with_no_node_on_the_path_says_so_in_one_line_and_exits_6
     assert capfd.readouterr() == ("", "web-watch: no node on the PATH, so nothing was searched\n")
 
 
+def test_yerk_web_watch_with_no_watch_mjs_beside_the_package_says_which_file_in_one_line_and_exits_6(tmp_path, monkeypatch, capfd):
+    bin_ = stand_in(tmp_path, "echo ran\nexit 0\n")
+    monkeypatch.setenv("PATH", f"{bin_}:/usr/bin:/bin")
+    monkeypatch.setattr(cli, "__file__", str(tmp_path / "yerk_ai" / "cli.py"))
+    assert cli.main(["web-watch", "Has the example company shipped its widget?"]) == 6
+    assert capfd.readouterr() == ("", f"web-watch: no {tmp_path / 'plugins' / 'web' / 'watch.mjs'}, so nothing was searched\n")
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="no node on this PATH")
 def test_yerk_web_watch_runs_the_plug_ins_own_watch_which_with_no_key_exits_5_and_searches_nothing(tmp_path, monkeypatch, capfd):
     for k, v in {"YERK_PRIVATE": tmp_path / "private", "YERK_STATE": tmp_path / "state", "YERK_WATCH_STATE": tmp_path / "watch"}.items():

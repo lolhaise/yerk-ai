@@ -365,3 +365,26 @@ test("with no stand-in the search is searchExa itself: one POST to Exa with the 
   assert.deepEqual({ query, numResults, includeDomains, decisions }, { query: Q, numResults: 8, includeDomains: ["news.example.com"], decisions: { questions: { yes: { type: "noul", instructions: Q } } } });
   assert.deepEqual(booked(inst), [{ room: "example-room", tool: "web_watch", engine: "exa", usd: 0.007, note: "billed" }]);
 });
+
+test("--help, or -h, prints the usage whole whatever else is given, exits 0 and makes no search", async () => {
+  const usage = [
+    "yerk web-watch QUESTION [--query TEXT] [--site HOST]... [--days N] [--line P] [--show]",
+    'A watch\'s line (a script job with deliver = "tell"): each run is one paid Exa search that asks the engine QUESTION, a yes',
+    "or no question of 10 to 300 characters, about its own results, and no model. It prints nothing until the reading is yes at",
+    "or above the line, then one line, and never searches for that question again.",
+    "  --query TEXT  the words to search with, 3 to 300 characters (default: the question)",
+    "  --site HOST   keep the search to this host; repeat for each",
+    "  --days N      only pages published in the last N days, 1 to 365; a page with no publish date passes any date filter",
+    "  --line P      the reading at or above which it speaks, above 0.5 and below 1, two decimals kept (default 0.9)",
+    "  --show        by hand: print the reading whatever it is and keep nothing; never in a job's line",
+    "  --private, --state, --room  the folders and the room, else YERK_PRIVATE, YERK_STATE and YERK_ROOM",
+    "Exit: 0 silent or spoke, 2 an argument or not a watch, 3 the engine would not answer, 4 the search failed, 5 no Exa key.",
+    "",
+  ].join("\n");
+  for (const args of [["--help"], [Q, "-h"], ["-h", "--line", "7"]]) {
+    const inst = install();
+    const r = await run(inst, args, reading(0.99));
+    assert.deepEqual([r.code, r.out, r.err, r.calls], [0, usage, "", 0], args.join(" "));
+    assert.deepEqual([fs.readdirSync(inst.watch), booked(inst)], [[], []]);
+  }
+});
