@@ -1,17 +1,24 @@
 """Checks that a line filed with an hour and no `owes` (a meeting, a booking) is over once the install's day it was on has ended: `listed`
 says so beside `overdue` (due.over, the one rule), and the part a room starts with neither shows it nor counts it. A line filed by its day
-alone, and any line with `owes`, is never over: it stays overdue until its outcome is filed, as before. Every name, line and day is made
-up; every clock is stopped."""
+alone, and any line with `owes`, is never over: it stays overdue until its outcome is filed, as before. `yerk due` lists an over line
+under a head of its own, and a `recall` range past today still returns it. Every name, line and day is made up; every clock is stopped
+but `yerk due`'s, which reads the day it runs on, as its own tests do."""
 from __future__ import annotations
 
+import asyncio
+import json
+import re
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
 
+from test_cli import due_layer, due_said
 from test_pack_fit import on, owed
 from test_recall import NOW, day, tree
+from test_recall_due import ROOM, ask, dated, yerkd
+from test_recall_due import NOW as WEST_NOW, on as west_on
 from yerk_ai import due
 
 UTC = timezone.utc
@@ -124,3 +131,51 @@ def test_with_every_near_line_over_the_part_is_the_far_line_counting_the_two_fur
     assert due.part(s, owed(s, f"Example meeting | {on(-1)}T10:00", f"Example booking | {on(-3)}T18:30", f"Example library | {on(8)}",
                             f"Example renewal | {on(40)}"), None, 10 ** 6, NOW) == FAR_TWO
     assert due.part(s, owed(s, f"Example meeting | {on(-1)}T10:00", f"Example booking | {on(-3)}T18:30"), None, 10 ** 6, NOW) == ""
+
+
+# D4: `yerk due` lists them under a head of their own
+OVER_HEAD = "at an hour, on a day now past (no room is shown these):"
+
+
+def test_yerk_due_lists_an_over_line_under_its_own_head_between_overdue_and_the_coming_days_and_json_marks_it(tmp_path, capsys):
+    y, today, where = due_layer(tmp_path)
+    before = due_said(capsys, *where)[1]
+    d = {n: (today + timedelta(days=n)).isoformat() for n in (-3, -1, 2, 3, 4, 8)}
+    assert asyncio.run(y.tool_remember("example-room", f"Owner meeting at 10:00 on {d[-1]}.", "", [], due=f"{d[-1]}T10:00"))["ok"]
+    due.Builder(y.memory).refresh(y.memory.scope.files())
+
+    def rows(*flags: str) -> list[str]:
+        return [re.sub(r"\(memory/daily/\d{4}-\d\d-\d\d\.md:\d+\)$", "(cite)", x) for x in due_said(capsys, *flags, *where)[1].splitlines()]
+    said = ["overdue:", f"- {d[-3]}: Owner item overdue. Due {d[-3]}. (cite)", "at an hour, on a day now past (no room is shown these):",
+            f"- {d[-1]} 10:00: Owner meeting at 10:00 on {d[-1]}. (cite)", "due in the next 7 days:",
+            f"- {d[2]}, waiting on Dana: Owner item soon. Due {d[2]}. (cite)", f"- {d[3]}: Sealed item soon. Due {d[3]}. (cite)",
+            f"- {d[4]}, waiting on Riley: Her item soon. Due {d[4]}. (cite)"]
+    assert rows() == [*said, "(1 more open: yerk due --all)"] and OVER_HEAD == said[2]
+    assert rows("--room", "example-room") == rows() and rows("--all") == [*said, "later:", f"- {d[8]}: Owner item eight days out. Due {d[8]}. (cite)"]
+    assert [x for x in rows() if x not in said[2:4]] == [re.sub(r"\(memory/daily/[^()]+\)$", "(cite)", x) for x in before.splitlines()]
+    got = json.loads(due_said(capsys, "--json", *where)[1])
+    assert [(x["text"], x["overdue"], x["over"]) for x in got["items"]] == [
+        (f"Owner item overdue. Due {d[-3]}.", True, False), (f"Owner meeting at 10:00 on {d[-1]}.", True, True),
+        (f"Owner item soon. Due {d[2]}.", False, False), (f"Sealed item soon. Due {d[3]}.", False, False), (f"Her item soon. Due {d[4]}.", False, False)]
+    assert got["open"] == 6 and [x["over"] for x in json.loads(due_said(capsys, "--json", "--all", *where)[1])["items"]] == [False, True] + [False] * 4
+
+
+def test_yerk_due_with_only_over_lines_shows_their_head_alone_and_with_none_prints_no_such_head(tmp_path, capsys):
+    y, today, where = due_layer(tmp_path)
+    assert OVER_HEAD not in due_said(capsys, "--all", *where)[1]
+    met = {"date": (today - timedelta(days=2)).isoformat(), "time": "09:00", "owes": "", "text": "x", "role": "note", "filed": "", "cite": "a.md:1",
+           "class": "private", "room": "", "path": str(y.memory.root / "facts" / "a.md"), "raw": "- x"}
+    y.memory.due.write_text(json.dumps({"items": [met]}))
+    assert due_said(capsys, *where)[:2] == (0, f"{OVER_HEAD}\n- {met['date']} 09:00: x (a.md:1)\n")
+
+
+# D5: a range a room asks for still returns them
+def test_a_range_past_today_still_returns_an_over_line_due_inside_it_which_the_part_leaves_out(tmp_path, monkeypatch):
+    y = yerkd(tmp_path, monkeypatch)
+    items_ = dated(y, f"Example hall | {west_on(-1)}T10:00", f"Example visit | {west_on(1)}")
+    found = ask(y, west_on(-1), west_on(1))
+    assert found["due_line"] == ("Due from 2019-03-11 until 2019-03-13, every open dated line this room may read, the soonest first (2). A "
+                                 "thing filed with no `due` is not among them.")
+    assert found["due"] == ["- 2019-03-11 10:00: Example hall (memory/facts/example-dates.md:3)", "- 2019-03-13: Example visit (memory/facts/example-dates.md:4)"]
+    assert due.part(y.memory, items_, y.reader(ROOM), 10 ** 6, WEST_NOW).split("\n") == [
+        due.HEAD.format(at="2019-03-12 20:00", days=7), "- 2019-03-13: Example visit (memory/facts/example-dates.md:4)"]
