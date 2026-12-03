@@ -186,6 +186,12 @@ add a one-shot or a recurring job, remove one, or list them (the room's `schedul
 - `--private PRIVATE`: private folder (default: $YERK_PRIVATE, else the fake example layer)
 - `--state STATE`: state folder (default: $YERK_STATE, else ~/.local/state/yerk)
 
+### yerk web-watch QUESTION
+
+a watch's line: one yes or no question asked of the web by the web plug-in's watch.mjs under node, one paid search a run and no model, nothing printed until the answer is yes at or above its line, one line then and no search after (exit 6 with no node on the PATH or no such file)
+
+- `QUESTION`: the question in quotes, then any of --query TEXT, --site HOST (repeat for each), --days N (a page with no publish date is left out), --line P (above 0.5 and below 1, default 0.9) and --show (the reading once, by hand, nothing kept), each handed on untouched; --help for more
+
 ### yerk recall-bench
 
 the fixed question set against the memory index: top six and top one hit rates (exit 5 when a control misses, 2 no question set, 1 failure, 3 timeout, 4 a drop budgets.toml [recall] does not name)
@@ -199,7 +205,7 @@ the fixed question set against the memory index: top six and top one hit rates (
 
 ### yerk due
 
-what is due: the open items filed with a date that a room may recall (no room: an owner room's view), overdue first, then within --days, each with its cite; read-only (exit 2 with no such room or no list)
+what is due: the open items filed with a date that a room may recall (no room: an owner room's view), overdue first, then lines at an hour on a day now past under a head of their own, then within --days, each with its cite; read-only (exit 2 with no such room or no list)
 
 - `--room ROOM`: what this room may read (default: an owner room's view)
 - `--days DAYS`: how many days ahead (default 7)

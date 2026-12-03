@@ -4,7 +4,7 @@ yerk-web, the add-on that gives a room the web: five tools on one MCP server, wr
 
 ## The code: lib/
 
-- `lib/common.mjs`: shared helpers: where the install lives, keys, settings, locks and rate limits.
+- `lib/common.mjs`: shared helpers: where the install lives, keys, settings, locks, rate limits and the list prices a paid call is booked at.
 - `lib/fetch/`: the fetch ladder, which tries free reads from this machine first and paid ones after, until a page reads as real:
   - `browserbase.js`: a small client for Browserbase, the paid remote-browser service.
   - `commons.js`: reads a House of Commons written question's answer, which loads only after the page opens.
@@ -26,12 +26,22 @@ yerk-web, the add-on that gives a room the web: five tools on one MCP server, wr
   - `video.js`: the YouTube leg: when to add videos, and the transcript excerpts it adds.
 - `lib/tools.mjs`: the five tools, as the model is handed them.
 - `lib/untrusted.mjs`: wraps every page and search result in markers, so the model reads it as a record, never an order.
+- `lib/watch.mjs`: the web watch's rules, below; it imports only `common.mjs` and the search engines, so it needs no package.
 
 ## The server and its package
 
 - `package-lock.json`: npm's lock file: the exact versions of the dependencies.
 - `package.json`: the npm package file: its name, its three dependencies and its test command (`npm test`).
 - `server.mjs`: starts the plug-in as one MCP server, the way a room's Claude Code attaches it.
+- `watch.mjs`: the web watch's command line, which `yerk web-watch` runs under node.
+
+## The web watch: watch.mjs
+
+- What it asks: one yes or no question, the line of a script job with `deliver = "tell"` (`yerk web-watch "QUESTION"`). Each run is one Exa search, 8 results, that also asks Exa the question about its own results in the same call (`decisions`, a reading of yes from 0 to 1), and no model; never the other engines, which answer no question. `--query`, `--site`, `--days` and `--line` (above 0.5 and below 1, default 0.9) shape it; `--show` prints the reading once by hand and keeps nothing.
+- What it prints: nothing under its line; at or above it, one line with the reading and at most three of the results' host names, never a title, a snippet or a path, and from then on nothing, with no search.
+- Its exit codes: 0 silent or spoke, 2 an argument or not a watch, 3 the engine would not answer the question, 4 the search failed, 5 no Exa key; each failure is one line on stderr.
+- Its state file: one a question in the job's own `$YERK_WATCH_STATE`, `web-watch-<12 hex>.json`, named by the question, the query, the sites and the days (not the line), 0600: the question, the line, the last reading and its time, and when it spoke.
+- Its spend: every call Exa answered, a refusal too, is one `web_watch` row in the ledger, at the bill Exa's answer carries, else the list price.
 
 ## The tests: test/
 
@@ -41,5 +51,6 @@ yerk-web, the add-on that gives a room the web: five tools on one MCP server, wr
 - `test/live.test.mjs`: the one test against the live web, skipped unless `YERK_WEB_LIVE=1` is set.
 - `test/oebb.test.mjs`: reading an ÖBB journey, against a fake ÖBB.
 - `test/tools.test.mjs`: the five tools, on recorded pages, with no live state.
+- `test/watch.test.mjs`: the web watch and the question it adds to the Exa call, with a stand-in search.
 
 Every test but the live one runs with no network.

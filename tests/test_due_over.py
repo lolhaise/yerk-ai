@@ -207,3 +207,19 @@ def test_the_remember_tool_says_a_line_with_an_hour_is_over_when_its_day_ends_ri
     assert ("A time goes in only when the words give the hour (a meeting's, a booking's): a thing with a day and no hour is filed by its day, "
             "and a minute of your own choosing is never one. " + D6 + " What might happen then (a call someone may make) is not a thing due: "
             "it stays in the line's words.") in said and said.count(D6) == 1
+
+
+# BUILD 24's papers: the two sentences that still described the due list as it was before an hour could be over
+def test_the_open_loops_entry_and_yerk_dues_help_say_the_over_lines_whole():
+    import argparse
+
+    from yerk_ai import abilities, cli
+    start = [x for x in abilities.manifest()["open-loops"]["how"] if x.startswith("At a session start:")]
+    assert start == ["At a session start: the open items the room may recall, less another room's own lines, any line marked do-not-surface "
+                     "and any line at an hour with no `owes` whose day has ended, overdue first, then the next 7 days, at most 12 lines of "
+                     "the recall pack, the last one saying how many more are open."]
+    sub = next(a for a in cli.parser()._actions if isinstance(a, argparse._SubParsersAction))
+    assert {c.dest: str(c.help) for c in sub._choices_actions}["due"] == (
+        "what is due: the open items filed with a date that a room may recall (no room: an owner room's view), overdue first, then lines "
+        "at an hour on a day now past under a head of their own, then within --days, each with its cite; read-only (exit 2 with no such "
+        "room or no list)")

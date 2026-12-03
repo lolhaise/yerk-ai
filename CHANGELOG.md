@@ -9,6 +9,26 @@ files into pieces changes.
 
 ## 2026-12-03
 
+### a-watch-asks-the-web-2026-12-03 (a room can be told once when the web says a thing has happened)
+
+- A room can be told when the web says a thing has happened without a worker run each time it checks: a watch (a script
+  job with `deliver = "tell"`) whose line is `yerk web-watch "Has X been announced?"` makes one web search a run and no
+  model call, and prints nothing until the search engine reads the answer to that question as yes at or above its line
+  (`--line`, 0.9 unless given). The `schedule` tool's words now tell rooms to set such a thing up this way, never as an
+  agent job.
+- A check costs one Exa search, about 0.7 US cents, booked in the ledger as `web_watch`, and nothing once the watch has
+  spoken. It needs the web plug-in's Exa key and node on the daemon's PATH (`yerk explain web-watch`).
+- The room is told once: one line with the reading, the question and at most three site names, never a page's own words,
+  saying it is a search engine's reading and not a fact, so the room looks before it repeats it. The watch then never
+  searches for that question again, and its job can be removed. A failure (no key, a failed search, a question the
+  engine will not read as yes or no) alerts the ops room as any script job's does. `--show` prints the reading once by
+  hand.
+- The open-loops ability's line on a session start and `yerk due`'s help now say what the last change made the due list
+  do with a line at an hour on a day now past.
+- **Upgrading:** budgets.toml's `yerk_tools` line rises by 299 to 32,951 and the session start's total to 135,383, the
+  `schedule` tool's words gaining that sentence, and `[code] lines` by 21 to 40,290; an install that keeps its own
+  budgets.toml raises all three.
+
 ### an-hour-is-over-with-its-day-2026-12-02 (a meeting or a booking leaves a room's due list when its day ends)
 
 - A meeting, an appointment or a booking filed with its hour (`due` with a time and no `owes`) no longer sits at the top

@@ -346,7 +346,8 @@ def test_claude_codes_parts_as_the_rooms_send_them_fit_their_lines_and_what_is_l
     assert all(sent <= line for sent, line in rows.values()), out
     assert all(line <= sent * 1.02 for name, (sent, line) in rows.items() if name != "Yerk AI's tools"), rows
     s = b["session_start"]
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 135084
+    # 2026-12-03, a-watch-asks-the-web-2026-12-03: 135,084 to 135,383, the `schedule` tool's sentence on a web watch (299 as sent)
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 135383
 
 
 def room_sent(tmp_path, tools, file="# Yerk AI mechanics\n- an example line"):
@@ -866,10 +867,12 @@ def test_the_rulebook_line_keeps_about_1000_over_the_largest_room_text_and_what_
     Yerk AI's tools (216, remember's sentence on `older`), no part could pay, to 140,731 (summary-lines-on-filing-2026-11-30); then
     the pack's 6,000 off the start, to 134,731 (pack-rides-the-first-message-2026-12-01); then Yerk AI's tools (121, the `text`
     tool's words on a group chat the owner already has), no part could pay, to 134,852 (need-2026-12-02-145); then Yerk AI's
-    tools (232, remember's sentence on a line with an hour), no other line lowered, to 135,084 (an-hour-is-over-with-its-day-2026-12-02)."""
+    tools (232, remember's sentence on a line with an hour), no other line lowered, to 135,084 (an-hour-is-over-with-its-day-2026-12-02);
+    then Yerk AI's tools (299, the `schedule` tool's sentence on a web watch), no other line lowered, to 135,383
+    (a-watch-asks-the-web-2026-12-03)."""
     s = budgets()["session_start"]
     assert 900 <= s["appended"]["rulebook"] - LIVE_RULEBOOK <= 1400 and s["appended"]["rules"] == 16000
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 135084
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 135383
     private = tmp_path / "private"
     shutil.copytree(EXAMPLE_PRIVATE, private)
     (private / "rulebook.md").write_text("r" * (LIVE_RULEBOOK - 1) + "\n")

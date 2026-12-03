@@ -301,6 +301,17 @@ def cmd_jobs(a: argparse.Namespace) -> int:
     return 1 if bad else 0
 
 
+def cmd_web_watch(a: argparse.Namespace) -> int:
+    """The web plug-in's watch (plugins/web/watch.mjs beside the package, which holds every rule) under the node on the PATH:
+    the same arguments and environment, its stdout and stderr untouched, its exit code; 6, said, with no node or no file."""
+    import shutil
+    script = Path(__file__).resolve().parent.parent / "plugins" / "web" / "watch.mjs"
+    if not (node := shutil.which("node")) or not script.is_file():
+        print(f"web-watch: {'no node on the PATH' if not node else f'no {script}'}, so nothing was searched", file=sys.stderr)
+        return 6
+    return subprocess.run([node, str(script), *a.args], check=False).returncode
+
+
 def cmd_schedule(a: argparse.Namespace) -> int:
     """add, remove, list: the same three actions as the room's `schedule` tool, on the jobs file and
     the timers, with or without a running daemon. The zone defaults to the room's."""
@@ -1058,6 +1069,12 @@ def parser() -> argparse.ArgumentParser:
     sc.add_argument("--addon", action="append", default=[], help="add: agent jobs, one of the room's own add-on tools the worker gets "
                     "too, a tool or a server's name (repeat for each), beside the room's worker_addons")
     sc.add_argument("--json", action="store_true")
+    ww = sub.add_parser("web-watch", prefix_chars="\0", add_help=False, help="a watch's line: one yes or no question asked of the web "
+                        "by the web plug-in's watch.mjs under node, one paid search a run and no model, nothing printed until the answer "
+                        "is yes at or above its line, one line then and no search after (exit 6 with no node on the PATH or no such file)")
+    ww.add_argument("args", nargs=argparse.REMAINDER, metavar="QUESTION", help="the question in quotes, then any of --query TEXT, --site "
+                    "HOST (repeat for each), --days N (a page with no publish date is left out), --line P (above 0.5 and "
+                    "below 1, default 0.9) and --show (the reading once, by hand, nothing kept), each handed on untouched; --help for more")
     rb = sub.add_parser("recall-bench", help="the fixed question set against the memory index: top six and top one "
                         "hit rates (exit 5 when a control misses, 2 no question set, 1 failure, 3 timeout, 4 a drop budgets.toml [recall] does not name)")
     rb.add_argument("--questions", help="the recall kind's question file (default: [memory] bench, else <private>/evals/recall-questions"
@@ -1067,7 +1084,8 @@ def parser() -> argparse.ArgumentParser:
     rb.add_argument("--controls", action="store_true", help="the controls alone, as `yerk deploy` holds them: one JSON line, "
                     "nothing written (exit 2 when one misses)")
     du = sub.add_parser("due", help="what is due: the open items filed with a date that a room may recall (no room: an owner room's "
-                        "view), overdue first, then within --days, each with its cite; read-only (exit 2 with no such room or no list)")
+                        "view), overdue first, then lines at an hour on a day now past under a head of their own, then within --days, "
+                        "each with its cite; read-only (exit 2 with no such room or no list)")
     du.add_argument("--room", help="what this room may read (default: an owner room's view)")
     du.add_argument("--days", type=int, default=7, help="how many days ahead (default 7)")
     du.add_argument("--all", action="store_true", help="every open one, whatever its date")
@@ -1203,7 +1221,7 @@ def parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     a = parser().parse_args(argv)
     return int({"map": cmd_map, "setup-room": cmd_setup_room, "room": cmd_room, "import": cmd_room, "worker": cmd_worker, "pictures": cmd_pictures, "files": cmd_files,
-                "jobs": cmd_jobs, "schedule": cmd_schedule, "accounts": cmd_accounts, "status": cmd_status, "morning": cmd_morning,
+                "jobs": cmd_jobs, "schedule": cmd_schedule, "web-watch": cmd_web_watch, "accounts": cmd_accounts, "status": cmd_status, "morning": cmd_morning,
                 "recall-bench": cmd_recall_bench, "due": cmd_due, "cards": cmd_cards, "bench": cmd_bench, "eval": cmd_eval, "abilities": cmd_abilities, "explain": cmd_explain, "config": cmd_config,
                 "add": cmd_add, "remove": cmd_add,
                 "deploy": cmd_deploy, "retention": cmd_retention, "backup": cmd_backup, "restore": cmd_restore, "location": cmd_location,

@@ -1,8 +1,8 @@
-// yerk-web's shared reads and writes, used by tools.mjs, research.mjs and the fetch and search code: where the install
+// yerk-web's shared reads and writes, used by tools.mjs, research.mjs, watch.mjs and the fetch and search code: where the install
 // lives, the keys from the private folder's secrets (read on every call, kept in this process's memory only and never
 // written to a file, a log, a tool result or the environment: the search code spawns children for YouTube), the
 // optional settings file, a lock for the small state files every room's process shares, the per-minute window those
-// processes book together, and the spend row each paid call leaves in Yerk's ledger.
+// processes book together, and the spend row each paid call leaves in Yerk's ledger at its list price or its bill.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -144,6 +144,16 @@ export function takeWindow(file, { key = "", perMinute = 0, perKey = 0, now = Da
 }
 
 // ---- spend: one row per paid call in Yerk's ledger ------------------------------------------------
+// List prices for the spend rows, US$ (October 2026: Browserbase's Developer plan, Exa's and Parallel's pricing pages).
+// A call whose answer carries its bill (Exa's costDollars) books the bill. Browserbase's plan includes 1,000 Fetch
+// calls, 100 browser hours and 1 GB of proxy traffic a month, so its rows are list prices, not the month's bill.
+// Parallel's basic mode is not on the page that was read; it books at advanced's price, the dearer. Here, not in
+// tools.mjs, so the web watch (watch.mjs) books at the same price without importing the fetch code's packages.
+export const PRICE = {
+  fetch: 0.001, fetchProxied: 0.004, browserHour: 0.12, proxyGb: 12,
+  exa: 0.007, parallel: { turbo: 0.001, fast: 0.001, basic: 0.005, advanced: 0.005 },
+};
+
 // <state>/ledger.sqlite, table spend (t, room, tool, engine, usd, note), made by the harness's own schema
 // (yerk_ai/ledger.py), so the morning diff carries the day's spend (DECISIONS 32). usd is what the provider billed when
 // its answer says, else the call's list price. A ledger that cannot take the rows (none at this state folder, a harness

@@ -437,7 +437,12 @@ export async function searchParallelPaid(opts) {
 // blocked, 429 over the account's own rate limit, which Exa sets per account (Retry-After when present, else
 // provider.js benches exa for the 10 s its DEFAULT_COOLDOWN_MS holds; admin/billing#rate-limits),
 // 503 over capacity. $7 per 1,000 auto searches, $10 free a month.
+// A question about the results, read 2026-12-03 (the web watch, watch.mjs): `decisions` { questions: { NAME: { type
+// "noul", instructions } } } in the body, `decisions` { answers: { NAME: { type "noul", noul } } } in the reply, noul the
+// probability of yes from 0 to 1, or { type "refusal" } with no number; the same price as the search alone.
 const EXA_URL = "https://api.exa.ai/search";
+
+const isPlain = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 
 // Plain hostnames, hostname/path prefixes and *.wildcards pass as given (Exa takes all three); scheme,
 // query, fragment and trailing slash are stripped; anything else is dropped. A bare extension (.gov)
@@ -460,6 +465,7 @@ export function buildExaBody(opts, now = new Date()) {
   if (after) body.startPublishedDate = `${after}T00:00:00.000Z`;
   if (/^\d{4}-\d{2}-\d{2}$/.test(opts.dateBefore ?? "")) body.endPublishedDate = `${opts.dateBefore}T00:00:00.000Z`;
   if (opts.country) body.userLocation = opts.country.toUpperCase();
+  if (isPlain(opts.decisions)) body.decisions = opts.decisions;
   return body;
 }
 
@@ -503,7 +509,11 @@ export async function searchExa(opts) {
   }
   if (!Array.isArray(payload?.results)) throw new EngineError("exa", "protocol", "exa reply has no results array");
   const cost = Number(payload?.costDollars?.total);
-  return { results: mapExaResults(payload.results, opts.count, opts.snippetChars), ...(Number.isFinite(cost) ? { costDollars: cost } : {}) };
+  return {
+    results: mapExaResults(payload.results, opts.count, opts.snippetChars),
+    ...(Number.isFinite(cost) ? { costDollars: cost } : {}),
+    ...(isPlain(payload.decisions) ? { decisions: payload.decisions } : {}),
+  };
 }
 
 // ---- You.com keyless MCP (free profile, 100 searches a day): the shoot-out's adapter ----
