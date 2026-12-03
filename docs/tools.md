@@ -88,7 +88,9 @@ only a line filed with `due` is in front of you at a session start from a week b
 coming up". `owes`, with it: who owes it to the owner, empty when the owner does. Give a day only when the words give
 one or the clock line lets you work it out, and write that day in the line ("Monday, so Nov 30"): a `due` whose day the
 line does not name is refused. A time goes in only when the words give the hour (a meeting's, a booking's): a thing with
-a day and no hour is filed by its day, and a minute of your own choosing is never one. What might happen then (a call
+a day and no hour is filed by its day, and a minute of your own choosing is never one. A line with an hour is a thing at
+that hour: it is over when its day ends and is not shown as overdue after it, so a thing still owed after its day (a
+deadline, a step, an answer) is filed by its day alone, its hour in the words. What might happen then (a call
 someone may make) is not a thing due: it stays in the line's words. Your own plan to act at a set time is a `schedule`
 job. Clear a thing by filing its outcome with `replaces` naming its line.
 `until`: the last day (YYYY-MM-DD) a state holds (away, an offer, a hold), never on a history ("worked there until ...");

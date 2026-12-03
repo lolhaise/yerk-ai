@@ -7,6 +7,25 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-12-03
+
+### an-hour-is-over-with-its-day-2026-12-02 (a meeting or a booking leaves a room's due list when its day ends)
+
+- A meeting, an appointment or a booking filed with its hour (`due` with a time and no `owes`) no longer sits at the top
+  of the list of what is due that a room starts with for two weeks after it took place: a room is shown it through its
+  own day and not after, so the things still to come are no longer pushed off that list's end. The rule is read off the
+  line's own form: no room has to do anything, and nothing on file changes.
+- `yerk due` lists such lines under a head of their own, "at an hour, on a day now past (no room is shown these):",
+  between "overdue:" and the coming days, and `--json` marks each item `over`, so how many finished things sit unclosed
+  is one read. A `recall` whose range reaches past today still returns them, and each stays listed for its 14 days, as
+  every dated line does, until its outcome is filed or the days pass.
+- A thing filed by its day alone, and anything with `owes`, stays overdue until its outcome is filed, as before. The
+  `remember` tool's words now say which form to file: a thing still owed after its day (a deadline, a step, an answer)
+  is filed by its day alone, its hour in the words.
+- **Upgrading:** budgets.toml's `yerk_tools` line rises by 232 to 32,652 and the session start's total to 135,084, the
+  `remember` tool's words gaining that sentence, and `[code] lines` by 10 to 40,269; an install that keeps its own
+  budgets.toml raises all three.
+
 ## 2026-12-02
 
 ### a-moved-room-posts-no-reset-notice-2026-12-02 (a room moved by `yerk room freshen` posts no new-session notice)

@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 134852`
+- `total = 135084`
 
 ## [session_start.claude_code]
 
@@ -172,9 +172,11 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-02, need-2026-12-02-145 (a room asked to post the owner's words into a group chat they already have had a `text` tool that took one number or address): the `text` tool's words on such a chat (`to` naming everyone in it but the owner, comma-separated, the text going into that chat): text's description 447 to 567 characters as Claude Code counts them, its entry 677 to 798 (121 more), each measured on main bb4c0883 and on this tree the same way, the entry's name, description and input schema as JSON (json.dumps, and compact the same 121), all 25 from 30,409 to 30,530; so about 32,420 on the 32,299 above. The line is that count, no part could pay, the total rose by the 121 (to 134,852 on main's 134,731). The hands plug-in's tool entries do not change.
 
+2026-12-03, an-hour-is-over-with-its-day-2026-12-02: the `remember` tool's words gain one sentence after the one on a minute of the room's own choosing (a line with an hour is a thing at that hour, over when its day ends, so a thing still owed after its day is filed by its day alone, its hour in the words): remember's description 3,775 to 4,005 characters as Claude Code counts them, its entry 4,758 to 4,990 (232 more, the sentence, its space and two line ends as JSON escapes), each measured on main cf92c515 and on this tree the same way, the entry's name, description and input schema as compact JSON, all 25 from 30,530 to 30,762; so about 32,652 on the 32,420 above. The line is that count, no other line was lowered to pay for it, the total rose by the 232 (to 135,084 on main's 134,852).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 32420`
+- `yerk_tools = 32652`
 - `deferred_tool_names = 4380`
 - `mcp__hands__ = 13741`
 - `mcp__web-ladder__web_image = 913`
@@ -1017,7 +1019,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-02: need-2026-12-02-145 raised it by 69, a text into a group chat the owner already has (a room asked to post the owner's words into one had a text tool that took one number or address), not folded to fit: texts.py 66 (named, group, refusal and who, the group's people as the gate refuses, shows and the send has them; same and chat_for, the one chat the bridge lists with exactly those people, the owner's own handles never counted, the newest of several; into, the list asked on the send's own connection; send's chat id with no service and its refusal before a process starts; CHATS; the docstrings), words.py 4 (TEXT_GROUP, TEXT_GROUP_TWO, TEXT_NO_CHATS, TEXT_NO_GROUP), mcp_server.py 1 (the text tool's words), daemon.py less 2 (text_refusal's check is texts.refusal). No other size moved. 40,259: main's 40,190 plus 69.
 
-- `lines = 40259`
+2026-12-03, an-hour-is-over-with-its-day-2026-12-02: a line at an hour with no `owes` is over once the install's day it was on has ended, and the part a room starts with neither shows it nor counts it: due.py 6 (over, its docstring and its two blank lines), cli.py 2 (`yerk due`'s head for those lines, and its docstring's line), mcp_server.py 2 (the `remember` tool's sentence as its docstring wraps it). No other size moved, nothing folded to fit. 40,269: main's 40,259 plus 10.
+
+- `lines = 40269`
 
 ## Uncapped
 

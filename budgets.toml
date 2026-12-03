@@ -2442,4 +2442,9 @@ secs = 60
 # CHATS; the docstrings), words.py 4 (TEXT_GROUP, TEXT_GROUP_TWO, TEXT_NO_CHATS, TEXT_NO_GROUP), mcp_server.py 1 (the
 # text tool's words), daemon.py less 2 (text_refusal's check is texts.refusal). No other size moved. 40,259: main's
 # 40,190 plus 69.
-lines = 40259
+# 2026-12-03, an-hour-is-over-with-its-day-2026-12-02: a line at an hour with no `owes` is over once the install's day it
+# was on has ended, and the part a room starts with neither shows it nor counts it: due.py 6 (over, its docstring and its
+# two blank lines), cli.py 2 (`yerk due`'s head for those lines, and its docstring's line), mcp_server.py 2 (the
+# `remember` tool's sentence as its docstring wraps it). No other size moved, nothing folded to fit. 40,269: main's
+# 40,259 plus 10.
+lines = 40269
