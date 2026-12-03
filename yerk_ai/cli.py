@@ -304,9 +304,9 @@ def cmd_jobs(a: argparse.Namespace) -> int:
 def cmd_web_watch(a: argparse.Namespace) -> int:
     """The web plug-in's watch (plugins/web/watch.mjs beside the package, which holds every rule) under the node on the PATH:
     the same arguments and environment, its stdout and stderr untouched, its exit code; 6, said, with no node or no file."""
-    from shutil import which
+    import shutil
     script = Path(__file__).resolve().parent.parent / "plugins" / "web" / "watch.mjs"
-    if not (node := which("node")) or not script.is_file():
+    if not (node := shutil.which("node")) or not script.is_file():
         print(f"web-watch: {'no node on the PATH' if not node else f'no {script}'}, so nothing was searched", file=sys.stderr)
         return 6
     return subprocess.run([node, str(script), *a.args], check=False).returncode

@@ -9,7 +9,7 @@ import shutil
 
 import pytest
 
-from yerk_ai import cli, mcp_server, owndocs
+from yerk_ai import abilities, cli, mcp_server, owndocs
 from yerk_ai.config import EXAMPLE_PRIVATE, REPO
 from yerk_ai.daemon import Yerkd
 
@@ -78,3 +78,18 @@ def test_the_schedule_tool_says_a_thing_the_web_will_say_is_a_web_watch_right_af
     tools = asyncio.run(mcp_server.build(y, y.port, y.hook).list_tools())
     said = " ".join(str(next(t for t in tools if t.name == "schedule").description).split())
     assert f"{WATCH_CLAUSE} {WEB_WATCH} Returns the next fire time read back from systemd." in said and said.count(WEB_WATCH) == 1
+
+
+# D9: the ability, found by its own phrases; a page's changes and a mailbox stay their own described abilities
+def test_the_web_watch_ability_is_found_by_its_own_phrases_and_watch_this_page_and_watch_my_email_still_find_theirs(tmp_path, capsys):
+    y, tab = Yerkd(EXAMPLE_PRIVATE, tmp_path), abilities.manifest()
+    assert tab["web-watch"]["state"] == "built" and tab["web-watch"]["asked_as"] == [
+        "tell me when it is announced", "let me know when it launches", "watch the web for"]
+    for phrase in tab["web-watch"]["asked_as"]:
+        found = [e["key"] for e in abilities.asked(f"hey, {phrase}?", y.memory, tab)]
+        assert "web-watch" in found and not {"page-watch", "mail-watch"} & set(found), (phrase, found)
+    for phrase, name in (("watch this page", "page-watch"), ("watch my email", "mail-watch")):
+        found = [e["key"] for e in abilities.asked(f"hey, {phrase}?", y.memory, tab)]
+        assert name in found and "web-watch" not in found and tab[name]["state"] == "described", (phrase, found)
+    assert cli.main(["explain", "web-watch", "--private", str(EXAMPLE_PRIVATE), "--state", str(tmp_path)]) == 0
+    assert capsys.readouterr().out.splitlines()[1] == tab["web-watch"]["what"]

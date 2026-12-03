@@ -1971,6 +1971,24 @@ key = "each key in its own file in the private folder's secrets/, 0600: exa.key 
 free_path = "a plain read and the machine's own browsers for pages, You.com's and Parallel's keyless engines for search; research needs its key"
 asked_as = ["web reach", "blocked page", "bot wall", "captcha page", "page will not load", "search api", "paid search", "search provider", "deep research", "research agent", "web research", "exa agent", "verify and enrich"]
 
+[abilities.web-watch]
+state = "built"
+what = "A watch that asks the web one yes or no question and tells its room once: a script job with deliver \"tell\" whose line is `yerk web-watch \"QUESTION\"` makes one paid search a run and no model call, prints nothing until the search engine reads the answer as yes at or above its line, then prints one line with the reading and at most three site names, never a page's own words, and stops searching. It is a search engine's reading and not a fact, so the room looks before it tells anyone."
+how = [
+  "The search: `yerk web-watch` runs the web plug-in's watch (plugins/web/watch.mjs) under node, which asks Exa the question about its own results in the same call, a reading of yes from 0 to 1; never the other engines, which answer no question.",
+  "The line: --line, above 0.5 and below 1, 0.9 unless given; --query, --site and --days shape the search; --show prints the reading once by hand and keeps nothing. Each question keeps one state file in the watch's own folder, so once it has spoken no run searches or books again.",
+  "A failure is one line and an exit code the ops room is alerted with: 2 an argument, 3 a question the engine will not answer (reword it), 4 a failed search, 5 no key; every call the engine answered is one `web_watch` spend row.",
+]
+tier = "key"
+keys = ["exa"]
+provider = "Exa"
+needs = "the web plug-in with its Exa key (secrets/exa.key in the private folder), the jobs ability (a script job with deliver \"tell\"), and node 22.13 or newer on the daemon's PATH"
+programs = ["node"]
+price = "one search a run, about 0.7 US cents on Exa (December 2026), paid to it; nothing once it has spoken"
+key = "the web plug-in's own exa.key, on the first line of its file in the private folder's secrets/, 0600; the next run reads it, no restart"
+free_path = "an agent job with the question in its brief, a worker run each time the timer fires"
+asked_as = ["tell me when it is announced", "let me know when it launches", "watch the web for"]
+
 [abilities.bookings-guest]
 state = "built"
 what = "Reads a Microsoft Bookings page (Bookings with me) the way a guest sees it, with no sign-in: web_fetch adds the anonymous flag every share link Microsoft makes carries when a link lacks it, so no rung lands on Microsoft's sign-in, and the machine's own browser clicks Continue as guest on the page's sign-in-or-guest screen and reads the meeting types and open times that click brings; a page still on that screen, or whose guest view goes on to a sign-in, is named so, with the next move, never as a login to save, and no paid rung runs for it."
