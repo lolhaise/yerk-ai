@@ -2423,12 +2423,16 @@ secs = 60
 # be removed at its answer raised ahead of the reply; a mark holding a value that is no number raised out of the
 # reaper's loop; and the sweep could remove the transcript of the session the room is bound to, after a failed move
 # whose undoing failed too (room.py: back, _seed_taken, _mark, moved_sweep). 40,168: 40,166 plus 2.
+# 2026-12-02: a-cut-off-download-never-eats-the-message-2026-12-02 raised it by 22, a file's download cut off fetched
+# once more and nothing raised while a message is taken leaving it unrun in silence (a message with five pictures was
+# lost to one payload ended short), not folded to fit: channels/discord.py 21 (CUT, unfetched, stage's second fetch,
+# take's three guards, the day's log), words.py 1 (NOT_TAKEN). No other size moved. 40,190: 40,168 plus 22.
 # 2026-12-02: need-2026-12-02-145 raised it by 69, a text into a group chat the owner already has (a room asked to post the
 # owner's words into one had a text tool that took one number or address), not folded to fit: texts.py 66 (named, group,
 # refusal and who, the group's people as the gate refuses, shows and the send has them; same and chat_for, the one chat
 # the bridge lists with exactly those people, the owner's own handles never counted, the newest of several; into, the
 # list asked on the send's own connection; send's chat id with no service and its refusal before a process starts;
 # CHATS; the docstrings), words.py 4 (TEXT_GROUP, TEXT_GROUP_TWO, TEXT_NO_CHATS, TEXT_NO_GROUP), mcp_server.py 1 (the
-# text tool's words), daemon.py less 2 (text_refusal's check is texts.refusal). No other size moved. 40,237: main's
-# 40,168 plus 69.
-lines = 40237
+# text tool's words), daemon.py less 2 (text_refusal's check is texts.refusal). No other size moved. 40,259: main's
+# 40,190 plus 69.
+lines = 40259
