@@ -1037,7 +1037,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-04, a-mail-watch-2026-12-04: the `schedule` tool's sentence on a mail watch, as its docstring wraps it: mcp_server.py 3. Not folded to fit. 40,620: 40,617 plus 3.
 
-- `lines = 40620`
+2026-12-04, a-mail-watch-2026-12-04: [gmail] host, the mail server `yerk import gmail` read from and `yerk mail-watch` reads from, was read and never listed: config.py 1 (its line in the [gmail] keys docs/settings.md is written from). Not folded to fit. 40,621: 40,620 plus 1.
+
+- `lines = 40621`
 
 ## Uncapped
 

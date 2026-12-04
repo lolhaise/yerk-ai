@@ -7,6 +7,27 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-12-04
+
+### a-mail-watch-2026-12-04 (a room that emailed someone for you is told when the answer lands)
+
+- A room that sent an email in your name can be told when the answer lands, within minutes and with no model run while
+  it waits: a watch (a script job with `deliver = "tell"`) whose line is `yerk mail-watch` reads the headers of new mail
+  in your Gmail's inbox and spam box each run, and prints nothing until a mail answers an email that room sent. The
+  `schedule` tool's words now tell rooms to wait for an answer this way, never with a timed look at the inbox later.
+- `--from` (an address, or a domain written as `@example.com`) and `--subject` name other mail to be told of; `--show`
+  prints what matches in the last two days once, by hand, and keeps nothing. It costs nothing: no model and no paid call.
+- The watch reads headers only, over the login the `email` tool sends with, and never changes the mailbox: nothing is
+  marked read, moved or deleted, and no mail's body is fetched.
+- What the room is told holds no word of the sender's (no name, address, subject or text), only where the mail is and
+  what it answers, so the room reads the mail with its mail reader before it repeats any of it. Each mail is told once.
+  A failure (no Gmail login, a refused one, the ledger unread) alerts the ops room as any script job's does; a mail
+  server out of reach alerts from the third run in a row.
+- `[gmail] host`, the mail server `yerk import gmail` already read from, is now listed in docs/settings.md.
+- **Upgrading:** budgets.toml's `yerk_tools` line rises by 367 to 33,318 and the session start's total to 135,750, the
+  `schedule` tool's words gaining that sentence, and `[code] lines` by 331 to 40,621; an install that keeps its own
+  budgets.toml raises all three.
+
 ## 2026-12-03
 
 ### a-watch-asks-the-web-2026-12-03 (a room can be told once when the web says a thing has happened)

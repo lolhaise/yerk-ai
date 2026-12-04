@@ -155,6 +155,7 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 - `name`: the name an email goes out under beside the address, as your own Gmail sends mail (default none: the bare address, which `yerk doctor` names each day)
 - `smtp_host`: the mail server the `email` tool sends through (default smtp.gmail.com)
 - `smtp_port`: that server's port (default 465)
+- `host`: the mail server `yerk import gmail` and `yerk mail-watch` read from (default imap.gmail.com)
 
 ### [imessage]
 

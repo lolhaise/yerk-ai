@@ -602,3 +602,14 @@ def test_the_mail_watch_ability_is_built_and_found_by_its_own_phrases_and_the_pa
         assert "web-watch" in found and "mail-watch" not in found, (phrase, found)
     assert cli.main(["explain", "mail-watch", "--private", str(EXAMPLE_PRIVATE), "--state", str(tmp_path)]) == 0
     assert capsys.readouterr().out.splitlines()[1] == ab["what"]
+
+
+# D11: the papers
+def test_the_guide_says_a_mail_watch_needs_no_script_and_settings_list_the_server_it_reads():
+    assert ("prints one line then and stops searching; `--show` prints the reading once by hand. A watch on the owner's mail needs no "
+            "script either: `yerk mail-watch` reads the inbox's headers each run with no model, prints nothing until an email answers "
+            "one its room sent (or matches a `--from` or a `--subject` on its line), prints one line then that says where the mail is "
+            "and never a word its sender wrote, and tells of each mail once; `--show` prints what matches now by hand and keeps "
+            "nothing.\n") in (REPO / "docs" / "GUIDE.md").read_text()
+    assert ("- `smtp_port`: that server's port (default 465)\n- `host`: the mail server `yerk import gmail` and `yerk mail-watch` read "
+            "from (default imap.gmail.com)\n\n### [imessage]\n") in (REPO / "docs" / "settings.md").read_text()
