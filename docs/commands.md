@@ -192,6 +192,12 @@ a watch's line: one yes or no question asked of the web by the web plug-in's wat
 
 - `QUESTION`: the question in quotes, then any of --query TEXT, --site HOST (repeat for each), --days N (a page with no publish date is left out), --line P (above 0.5 and below 1, default 0.9) and --show (the reading once, by hand, nothing kept), each handed on untouched; --help for more
 
+### yerk mail-watch ARGS
+
+a watch's line: the headers of the owner's new mail read with no model, nothing printed until an email answers one this room sent (or matches a --from or a --subject), one line then that says where the mail is and never a word its sender wrote, each mail told once (exit 2 an argument, 3 the ledger unread, 4 the third failed read in a row, 5 no Gmail login or a refused one)
+
+- `ARGS`: any of --from ADDRESS or @DOMAIN, --subject WORDS (3 to 80 characters), each repeated as needed, --answers (answers too, beside them), --days N (1 to 60, default 14: how long a sent email waits for its answer), --room NAME (default $YERK_ROOM) and --show (the last two days, by hand, nothing kept)
+
 ### yerk recall-bench
 
 the fixed question set against the memory index: top six and top one hit rates (exit 5 when a control misses, 2 no question set, 1 failure, 3 timeout, 4 a drop budgets.toml [recall] does not name)

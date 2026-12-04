@@ -1029,7 +1029,11 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-03, a-watch-asks-the-web-2026-12-03: the `schedule` tool's sentence on a web watch, as its docstring wraps it: mcp_server.py 3. Not folded to fit. 40,290: 40,287 plus 3.
 
-- `lines = 40290`
+2026-12-04, a-mail-watch-2026-12-04: a send's gate row text moves out of the daemon into emails.py as one function, its reader beside it so the two cannot drift (the mail watch reads a room's sent Message-IDs from it): emails.py 16 (the pattern, receipt, receipt_read and their blank lines), daemon.py 1 fewer (the call in place of the two-line text). Not folded to fit. 40,305: 40,290 plus 15.
+
+2026-12-04, a-mail-watch-2026-12-04: `yerk mail-watch`, a watch's line that tells its room once when an email it sent is answered, or when mail a --from or a --subject names lands: mailwatch.py 293, a new module (its arguments, the ledger's sent ids, one read-only IMAP connection that asks for seven header fields with BODY.PEEK, the rules, the line in its own words, its state file and its failures with their exit codes), cli.py 19 (its parser 8, cmd_mail_watch 9 and its two blank lines). Not folded to fit. 40,617: 40,305 plus 312.
+
+- `lines = 40617`
 
 ## Uncapped
 
