@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 import test_emails as te
-from yerk_ai import cli, emails, mailwatch, mcp_server, owndocs, words
+from yerk_ai import abilities, cli, emails, mailwatch, mcp_server, owndocs, words
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
 from yerk_ai.ledger import Ledger
@@ -578,3 +578,27 @@ def test_the_schedule_tool_says_an_email_waiting_for_its_answer_is_a_mail_watch_
     said = " ".join(str(next(t for t in tools if t.name == "schedule").description).split())
     assert f"it then stops searching, so that is never an agent job. {MAIL_WATCH} Returns the next fire time read back from systemd." in said
     assert said.count(MAIL_WATCH) == 1
+
+
+# D9: the ability, built, found by its own phrases; a page's changes and the web keep theirs
+def test_the_mail_watch_ability_is_built_and_found_by_its_own_phrases_and_the_page_and_web_watches_keep_theirs(tmp_path, capsys):
+    y, tab = Yerkd(EXAMPLE_PRIVATE, tmp_path), abilities.manifest()
+    ab = tab["mail-watch"]
+    assert ab["state"] == "built" and ab["tier"] == "free" and ab["price"] == "none" and "why_not" not in ab and "upgrade" not in ab
+    assert ab["what"] == ("A watch on the owner's mail that tells its room once when an email the room sent is answered, or when mail from "
+                          "a named sender or with named words in its subject lands: a script job with deliver \"tell\" whose line is `yerk "
+                          "mail-watch` reads the headers of new mail each run with no model and for no money, prints nothing until a mail "
+                          "matches, then prints one line that says where each mail is and never a word its sender wrote, and tells of "
+                          "each mail once.")
+    assert ab["asked_as"] == ["watch my email", "tell me when an email", "email alert", "mail alert", "tell me when they reply",
+                              "when they answer my email"]
+    for phrase in ab["asked_as"]:
+        found = [e["key"] for e in abilities.asked(f"hey, {phrase}?", y.memory, tab)]
+        assert "mail-watch" in found and not {"page-watch", "web-watch"} & set(found), (phrase, found)
+    found = [e["key"] for e in abilities.asked("hey, watch this page?", y.memory, tab)]
+    assert "page-watch" in found and "mail-watch" not in found and tab["page-watch"]["state"] == "described"
+    for phrase in tab["web-watch"]["asked_as"]:
+        found = [e["key"] for e in abilities.asked(f"hey, {phrase}?", y.memory, tab)]
+        assert "web-watch" in found and "mail-watch" not in found, (phrase, found)
+    assert cli.main(["explain", "mail-watch", "--private", str(EXAMPLE_PRIVATE), "--state", str(tmp_path)]) == 0
+    assert capsys.readouterr().out.splitlines()[1] == ab["what"]
