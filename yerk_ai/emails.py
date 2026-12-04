@@ -210,3 +210,19 @@ def send(g: dict[str, Any], priv: Path, c: dict[str, Any], parts: list[Part]) ->
             s.quit()
     return {"ok": True, "from": str(msg["From"]), "to": [t.strip() for t in c["to"]], "id": str(msg["Message-ID"]), "files": [p.name for p in parts],
             **({"refused": sorted(refused)} if refused else {})}
+
+
+RECEIPT = re.compile(r"to (.*), \d+ characters, \d+ file\(s\), (<[^<>\s]+@[^<>\s]+>)", re.S)
+
+
+def receipt(c: dict[str, Any], r: dict[str, Any]) -> str:
+    """A send's gate row `detail`, the daemon's: who it went to as the room typed them, the words' length, the files' count,
+    then the Message-ID of an email Gmail took or the error's words, cut at 300 characters. `receipt_read` is its reader."""
+    return f"to {', '.join(c['to'])}, {len(c['text'])} characters, {len(c['files'])} file(s), {r.get('id') or r.get('error')}"[:300]
+
+
+def receipt_read(detail: str) -> tuple[list[str], str] | None:
+    """A receipt's addresses as the room typed them and the Message-ID it ends with, whole; None for one that ends in an
+    error's words or was cut before its id."""
+    m = RECEIPT.fullmatch(detail)
+    return ([t.strip() for t in m.group(1).split(",")], m.group(2)) if m else None

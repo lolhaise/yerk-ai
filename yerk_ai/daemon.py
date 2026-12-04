@@ -906,8 +906,7 @@ class Yerkd:
         r = await asyncio.to_thread(emails.send, dict(self.conf.get("gmail") or {}), self.private, c, parts)
         how, rp = "sent" if r["ok"] else "maybe sent" if r["maybe_sent"] else "failed", self.rooms[room].rp
         self.ledger.gate(room=room, session_id=rp.session_id if rp else "", turn=self.rooms[room].turn_key, gate="email", decision=how,
-                         tool=emails.TOOL, rule="email-out", detail=f"to {', '.join(c['to'])}, {len(c['text'])} characters, "
-                         f"{len(c['files'])} file(s), {r.get('id') or r.get('error')}"[:300])
+                         tool=emails.TOOL, rule="email-out", detail=emails.receipt(c, r))
         log.info("email: %s, %s, %d address(es), %d file(s)", room, how, len(c["to"]), len(c["files"]))
         return r
 

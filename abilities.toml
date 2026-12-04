@@ -284,19 +284,18 @@ asked_as = ["in spam", "to spam", "in people's spam", "in their spam", "in his s
             "sender name"]
 
 [abilities.mail-watch]
-state = "described"
-what = "Wakes Yerk when an email that matters lands, by rules in the private folder, and stays quiet otherwise."
+state = "built"
+what = "A watch on the owner's mail that tells its room once when an email the room sent is answered, or when mail from a named sender or with named words in its subject lands: a script job with deliver \"tell\" whose line is `yerk mail-watch` reads the headers of new mail each run with no model and for no money, prints nothing until a mail matches, then prints one line that says where each mail is and never a word its sender wrote, and tells of each mail once."
 how = [
-  "A script job with deliver = tell and a room: it reads new mail against sender and subject rules in the private folder, the mail it has seen kept in its YERK_WATCH_STATE folder.",
-  "A match is printed and the room tells it in its own voice, at most `wakes` turns an hour; no match prints nothing, so nothing wakes and no model runs.",
+  "The read: one connection a run to the mail server [gmail] names, with the email tool's own login; INBOX and the spam box opened read only, and of the mail new since the last run only its arrival time and seven header fields (BODY.PEEK): no body, and nothing marked, moved or deleted. An answer names in its In-Reply-To or References the Message-ID of an email the room sent, read from the email tool's gate rows of the last --days (default 14); --from (an address or @domain) and --subject name other mail, matched here and never by the server's search.",
+  "The line: one a run, at most five mails oldest first, each as what it is (an answer to the email sent to whom and when, or a match for a rule), its box, its UID and its arrival time, never its sender's name, address, subject or words, so the room reads the mail with its mail reader before it acts on it; a first run keeps old matches of a rule quiet, and --show prints the last two days by hand and keeps nothing.",
+  "A failure is one line and an exit code the ops room is alerted with: 2 an argument, 3 the ledger unread, 5 no Gmail login set up or a refused one; a mail server not reached or a step that failed exits 0 the first and the second time in a row and 4 from the third, until a read resets it.",
 ]
 tier = "free"
-needs = "the email ability and the jobs ability"
+needs = "the email ability's own Gmail setup ([gmail] user and password_file), the jobs ability (a script job with deliver \"tell\"); reading the mail itself is the room's mail reader, a plug-in's tool"
 price = "none"
 free_path = "this is the free path"
-why_not = "After the rooms move."
-asked_as = ["watch my email", "tell me when an email", "email alert", "mail alert"]
-upgrade = "jobs"
+asked_as = ["watch my email", "tell me when an email", "email alert", "mail alert", "tell me when they reply", "when they answer my email"]
 
 [abilities.outreach]
 state = "described"

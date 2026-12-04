@@ -312,6 +312,17 @@ def cmd_web_watch(a: argparse.Namespace) -> int:
     return subprocess.run([node, str(script), *a.args], check=False).returncode
 
 
+def cmd_mail_watch(a: argparse.Namespace) -> int:
+    """The mail watch (mailwatch.py, which holds every rule) on the folders and the variables a job's run sets: its line to
+    stdout, its trouble to stderr, its exit code."""
+    import os
+    from . import mailwatch
+    code, out, err = mailwatch.run(a.args, private_dir(None), state_dir(None), os.environ.get("YERK_ROOM", ""), os.environ, time.time())
+    sys.stdout.write(out)
+    sys.stderr.write(err)
+    return code
+
+
 def cmd_schedule(a: argparse.Namespace) -> int:
     """add, remove, list: the same three actions as the room's `schedule` tool, on the jobs file and
     the timers, with or without a running daemon. The zone defaults to the room's."""
@@ -1075,6 +1086,14 @@ def parser() -> argparse.ArgumentParser:
     ww.add_argument("args", nargs=argparse.REMAINDER, metavar="QUESTION", help="the question in quotes, then any of --query TEXT, --site "
                     "HOST (repeat for each), --days N (a page with no publish date is left out), --line P (above 0.5 and "
                     "below 1, default 0.9) and --show (the reading once, by hand, nothing kept), each handed on untouched; --help for more")
+    mw = sub.add_parser("mail-watch", prefix_chars="\0", add_help=False, help="a watch's line: the headers of the owner's new mail read "
+                        "with no model, nothing printed until an email answers one this room sent (or matches a --from or a --subject), "
+                        "one line then that says where the mail is and never a word its sender wrote, each mail told once (exit 2 an "
+                        "argument, 3 the ledger unread, 4 the third failed read in a row, 5 no Gmail login or a refused one)")
+    mw.add_argument("args", nargs=argparse.REMAINDER, metavar="ARGS", help="any of --from ADDRESS or @DOMAIN, --subject WORDS (3 to 80 "
+                    "characters), each repeated as needed, --answers (answers too, beside them), --days N (1 to 60, default 14: how "
+                    "long a sent email waits for its answer), --room NAME (default $YERK_ROOM) and --show (the last two days, by hand, "
+                    "nothing kept)")
     rb = sub.add_parser("recall-bench", help="the fixed question set against the memory index: top six and top one "
                         "hit rates (exit 5 when a control misses, 2 no question set, 1 failure, 3 timeout, 4 a drop budgets.toml [recall] does not name)")
     rb.add_argument("--questions", help="the recall kind's question file (default: [memory] bench, else <private>/evals/recall-questions"
@@ -1221,7 +1240,7 @@ def parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     a = parser().parse_args(argv)
     return int({"map": cmd_map, "setup-room": cmd_setup_room, "room": cmd_room, "import": cmd_room, "worker": cmd_worker, "pictures": cmd_pictures, "files": cmd_files,
-                "jobs": cmd_jobs, "schedule": cmd_schedule, "web-watch": cmd_web_watch, "accounts": cmd_accounts, "status": cmd_status, "morning": cmd_morning,
+                "jobs": cmd_jobs, "schedule": cmd_schedule, "web-watch": cmd_web_watch, "mail-watch": cmd_mail_watch, "accounts": cmd_accounts, "status": cmd_status, "morning": cmd_morning,
                 "recall-bench": cmd_recall_bench, "due": cmd_due, "cards": cmd_cards, "bench": cmd_bench, "eval": cmd_eval, "abilities": cmd_abilities, "explain": cmd_explain, "config": cmd_config,
                 "add": cmd_add, "remove": cmd_add,
                 "deploy": cmd_deploy, "retention": cmd_retention, "backup": cmd_backup, "restore": cmd_restore, "location": cmd_location,
