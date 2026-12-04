@@ -24,13 +24,17 @@ files into pieces changes.
   branch GitHub holds whole reads no log, and nothing more is asked of GitHub.
 - The `held-branch` entry in abilities.toml says how, so a room asked why a branch is not on GitHub, or whether the
   sync held it back, answers from it.
-- The tests: 3 new in tests/test_github_state.py (the wall the room met, a branch ahead of GitHub with no word on why,
+- The tests: 4 new in tests/test_github_state.py (the wall the room met, a branch ahead of GitHub with no word on why,
   is now the sync's hold with its commit, class and since when, asked by name and by pull request number, other
   repositories' runs and lines that are no JSON skipped and nothing written; each other state, a class that is no
-  class's name never said; and the log's ends: no setting, no file, a folder, no run of the repository, a branch GitHub
-  holds whole or only behind it, a run known by the repository's name, a long log read from its end) and 1 in
-  tests/test_abilities.py; tests/fixtures/uncapped-capped-assembly.json is retaken, the recall part's 2,500 holding
-  one more of the room's own lines on the topic in both of its messages.
+  class's name never said; the log's ends: no setting, no file, a folder, no run of the repository, a branch GitHub
+  holds whole or only behind it, a run known by the repository's name, a long log read from its end; and what the
+  deeper check broke with no test failing: a run that held only other branches, one named as this branch and a
+  character more, a class with anything behind it, a line that is JSON and no object, a run that pushed and then left
+  the branch diverged, a run known by the checkout's path alone, a failed run's words past the width, a log that
+  cannot be read, a head amended later, and a branch GitHub has never had) and 1 in tests/test_abilities.py;
+  tests/fixtures/uncapped-capped-assembly.json is retaken, the recall part's 2,500 holding one more of the room's own
+  lines on the topic in both of its messages.
 - Tests only: nothing Yerk AI does changes. The two tests of tests/test_texting_link.py that take the link down and
   bring it back now wait until it counts itself connected again, not only until it has taken the row the stub bridge
   kept for it (box-ci red on py3.13 at this branch's head d1c182a). The link takes that row inside its connect, at
