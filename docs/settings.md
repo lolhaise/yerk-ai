@@ -205,6 +205,7 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 - `repo`: the GitHub OWNER/NAME of the pipeline's PRs (default: from the daemon tree's origin)
 - `pr_check`: the install's PR checker every need worker runs before its last commit (default: the suite, ruff, mypy)
 - `ci_log`: the folder the box's CI keeps its record of each commit it tests in, <full sha>.txt: github_state reads a red head's failing tests and the lines that say what failed there (default none: GitHub's words for each check)
+- `sync_log`: the file the box's GitHub sync logs each run to, a JSON line a repository: github_state reads why a branch the checkout holds commits of has not reached GitHub there (default none: its counts alone)
 - `sensitive`: what a need's change may not touch and still merge on the cold read alone: a path, a folder/ or plugin:NAME; one touched holds the need for a deeper check, a person merges (default pipeline.SENSITIVE, replaced whole; [] none, the pipeline's road as before)
 
 ### [curate]

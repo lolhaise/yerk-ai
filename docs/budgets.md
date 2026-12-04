@@ -274,7 +274,9 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-11-27, tab-hold-2026-11-27: 5,950 to 6,050, the recall part's 100 below.
 
-- `cap = 6050`
+2026-12-04, need-2026-12-04-146: 6,050 to 6,150, the recall part's 100 below.
+
+- `cap = 6150`
 
 ## [per_message.parts]
 
@@ -305,7 +307,9 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-11-27, tab-hold-2026-11-27: 2,400. The answer to "what can you do" sat 7 characters under 2,300 on main de452db (2,293 as the recall part renders it); tab-hold's name (the owner takes one browser tab for a step only a person can do there) takes it 3 over, 2,303, and the census rides whole or not at all; so 100 more again, room for about nine names. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 100.
 
-- `recall = 2400`
+2026-12-04, need-2026-12-04-146: 2,500. On a fresh install (no key, none of the programs) the answer to "what can you do" sat 2 characters under 2,400 on main d14dad78 (2,398 as the recall part renders it); held-branch's name (why a branch of Yerk's repository has not reached GitHub, from the box's GitHub sync's own log) takes it 11 over, 2,411, and the census rides whole or not at all; so 100 more again, room for about seven names. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 100.
+
+- `recall = 2500`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 
@@ -1029,7 +1033,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-03, a-watch-asks-the-web-2026-12-03: the `schedule` tool's sentence on a web watch, as its docstring wraps it: mcp_server.py 3. Not folded to fit. 40,290: 40,287 plus 3.
 
-- `lines = 40290`
+2026-12-04, need-2026-12-04-146: github_state says why a branch of Yerk's repository has not reached GitHub, from the box's GitHub sync's own log (a room asked why a worker's branch held more commits than GitHub saw it ahead and could not tell whether the sync held it back or had not run since: the log sits in the box's own folder, where the room's Glob was refused, and the room has no shell), not folded to fit: github.py 88 (runs, the repository's runs from the log's newest bytes, 20; synced, the state, a failed run's words and the hold with its commit, classes and since when, 28; did, what one run did with the branch, its classes through CLASS, 10; ahead, only while the checkout holds commits GitHub lacks, 9; stamp, 8; committed, the head's commit time, 7; TAIL, HELD and CLASS, 3; look's sync, 2; the module's clause, 1), words.py 15 (GITHUB_SYNC, GITHUB_HELD_WHY, the three lines on a log not read and their comment, 13; GITHUB_NEXT's sync, 2), config.py 2 (the setting's words), daemon.py 1 ([needs] sync_log read beside ci_log and handed to look, its docstring's sentence). 40,396: main's 40,290 plus 106.
+
+- `lines = 40396`
 
 ## Uncapped
 

@@ -4,12 +4,15 @@ so a branch or a pull request of a private repository is read on the daemon's to
 branch against the checkout and the pull requests' states and checks. The wall a room met (its web fetch of a private repository's pull
 requests came back 404, with no GitHub login in any room) is now the daemon's token, and with none one line names the file that turns it
 on and nothing is sent; a token that does not reach the repository, a pull request that is not there, another repository's address, a
-name that is no branch and a person's room are each said in words. The card, the allow list and the abilities entry name it."""
+name that is no branch and a person's room are each said in words. A branch the checkout holds commits of that GitHub lacks is read in
+the box's GitHub sync's own log too: held back and why, not run since its head, failed, diverged or pushed. The card, the allow list and
+the abilities entry name it."""
 from __future__ import annotations
 
 import asyncio
 import io
 import json
+import os
 import shutil
 import subprocess
 import urllib.error
@@ -321,3 +324,141 @@ def test_the_card_row_the_allow_list_and_the_abilitys_state_with_and_without_the
     (y.private / "secrets").mkdir(mode=0o700)
     (y.private / github.TOKEN).write_text(TOKEN + "\n")
     assert abilities.state("github-state", tab["github-state"], tab, y.memory) == words.ability("on")
+
+
+def dated(tree: Path, *stamps: str) -> list[str]:
+    """More commits on need-example-1 in the test's checkout, each committed at its stamp, so the box sync's runs are read
+    against when the branch's head was made; their shas."""
+    for i, at in enumerate(stamps):
+        subprocess.run(["git", "-C", str(tree), "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "user.name=Example",
+                        "-c", "user.email=nobody", "commit", "-q", "--allow-empty", "-m", f"dated step {i + 1}"],
+                       env={**os.environ, "GIT_AUTHOR_DATE": at, "GIT_COMMITTER_DATE": at}, check=True, capture_output=True)
+    return git(tree, "rev-list", "--reverse", f"HEAD~{len(stamps)}..HEAD").split()
+
+
+def run(at: str, tree: Path | None = None, result: str = "noop", **more: Any) -> dict[str, Any]:
+    """One run of the box's GitHub sync over one repository, in its log's own shape: Yerk's (its checkout `tree`, its name)
+    or, with no tree, another repository the same sync keeps."""
+    return {"ts": f"2027-01-15T{at}:00+00:00", "name": "example-repo" if tree else "example-other",
+            "path": str(tree) if tree else "/srv/example-other", "branches_pushed": [], "tags_pushed": [], "ahead_before": 0,
+            "result": result, "pr_opened": [], "pr_skipped": [], "diverged": [], "blocked": [], "passes": 1, "duration_ms": 900,
+            "error": None, "stale": False, "behind": [], **more}
+
+
+def held(tree: Path, at: str, sha: str, why: str = "email", **more: Any) -> dict[str, Any]:
+    """A run that held need-example-1 back at `sha` for the gate's classes `why`, as the sync logs one."""
+    return {**run(at, tree, "blocked", blocked=[f"need-example-1@{sha[:12]}: {why}"],
+                  error=f"public-gate held back need-example-1@{sha[:12]}: {why}"), **more}
+
+
+def sync_log(tmp_path: Path, *lines: dict[str, Any] | str) -> Path:
+    """The box sync's log ([needs] sync_log): a JSON object a line, appended a repository a run; a str is a line as it is."""
+    (log := tmp_path / "box" / "sync.jsonl").parent.mkdir(exist_ok=True)
+    log.write_text("".join((x if isinstance(x, str) else json.dumps(x)) + "\n" for x in lines))
+    return log
+
+
+OK_STATUS = {"state": "success", "statuses": [{"context": "tests", "state": "success", "description": "42 passed"}]}
+
+
+def test_the_wall_the_room_met_a_branch_ahead_of_github_says_whether_the_box_sync_held_it_back_why_and_since_when(tmp_path, monkeypatch):
+    """The wall a room met: asked why a worker's branch had more commits than GitHub held, github_state showed it ahead of
+    GitHub, and whether the box's GitHub sync had held it back or simply had not run since was in the sync's own log, in
+    the box's own folder, where the room's Glob was refused. Now with [needs] sync_log naming that log the daemon reads it
+    for the room: the sync's newest run held the branch back at the commit it names, for the class its public gate found,
+    said with what the class means and never the words it found, and has held it on every run since the first hold after
+    the push; another repository's runs, a line that is no JSON and another branch's hold are not it. Asked by the pull
+    request's number the same is said. GitHub is asked nothing more, and nothing is written, the log included."""
+    tree, _ = checkout(tmp_path, monkeypatch, commits=0)
+    shas = dated(tree, "2027-01-15T06:00:00+00:00", "2027-01-15T06:30:00+00:00", "2027-01-15T07:10:00+00:00")
+    log = sync_log(tmp_path, run("06:01", tree, "ok", branches_pushed=["need-example-1"], ahead_before=1), run("06:01"),
+                   "not a line of the sync's", held(tree, "06:31", shas[1]), run("06:50", tree),
+                   held(tree, "07:11", shas[2]), run("07:39"), "{\"ts\": \"2027-01-15T07:4",
+                   held(tree, "07:40", shas[2], blocked=[f"need-example-1@{shas[2][:12]}: email", f"need-example-2@{'c' * 12}: ident"]),
+                   run("07:41"))
+    before = log.read_bytes()
+    y = room(tmp_path)
+    y.conf["needs"] = {"repo": REPO, "sync_log": str(log)}
+    got = gh(monkeypatch, {PULLS: [], BRANCH: branch(shas[0])})
+    r = ask(y, "need-example-1")
+    assert r["here"] == {"head": shas[2][:7], "same_as_github": False, "not_on_github": 2, "only_on_github": 0}
+    assert r["sync"] == {"last_run": "20 min ago", "state": words.GITHUB_SYNC["held"],
+                         "held": {"at": shas[2][:7], "why": ["email (an address shaped like an email)"], "since": "89 min ago"}}
+    assert [q.full_url.removeprefix(github.API) for q in got] == [PULLS, BRANCH]
+    gh(monkeypatch, {f"/repos/{REPO}/pulls/12": pull(12, shas[0]), f"/repos/{REPO}/commits/{shas[0]}/status": OK_STATUS})
+    by_number = ask(y, "PR 12")
+    assert by_number["here"] == r["here"] and by_number["sync"] == r["sync"]
+    assert "sync, only while the checkout holds commits GitHub lacks" in words.GITHUB_NEXT and "never the words" in words.GITHUB_NEXT
+    assert log.read_bytes() == before and git(tree, "for-each-ref", "--format=%(refname)") == "refs/heads/main\nrefs/heads/need-example-1"
+
+
+def test_a_sync_that_has_not_run_since_the_head_failed_diverged_pushed_or_named_the_branch_nowhere_says_which(tmp_path, monkeypatch):
+    """The other answers, each the first that holds: no run since the branch's head was committed here is "not run yet",
+    with the older hold still said (the room can tell held from not run); a newest run that failed says so in its own words,
+    a path in them as its name; a newest run that left the branch diverged says so, with its words only when they name this
+    branch; one that pushed it says pushed; one after the head that named it nowhere says so. A hold's classes are said
+    one each, a known one with what it means, another as its name, and one that is no class's name is not said at all."""
+    tree, _ = checkout(tmp_path, monkeypatch, commits=0)
+    shas = dated(tree, "2027-01-15T06:00:00+00:00", "2027-01-15T07:30:00+00:00")
+    y = room(tmp_path)
+    gh(monkeypatch, {PULLS: [], BRANCH: branch(shas[0])})
+
+    def said(*lines: dict[str, Any] | str) -> dict[str, Any]:
+        y.conf["needs"] = {"repo": REPO, "sync_log": str(sync_log(tmp_path, *lines))}
+        return ask(y, "need-example-1")["sync"]
+    older = held(tree, "06:05", shas[0], why="ident, denylist, example-class, Not A Class!")
+    assert said(older, run("07:20", tree)) == {
+        "last_run": "40 min ago", "state": words.GITHUB_SYNC["waiting"],
+        "held": {"at": shas[0][:7], "since": "1 h 55 min ago", "why": [
+            "ident (an author or committer not the repository's own identity)", "denylist (a word on the owner's private list)",
+            "example-class"]}}
+    fail = run("07:45", tree, "error", error="git fetch --quiet rc=128: fatal: could not read /srv/example/checkout/.git/config")
+    assert said(older, fail) == {"last_run": "15 min ago", "state": words.GITHUB_SYNC["failed"], "held": said(older, fail)["held"],
+                                 "said": "git fetch --quiet rc=128: fatal: could not read config"}
+    apart = "need-example-1: non-fast-forward: origin has commits this branch lacks"
+    assert said(run("07:45", tree, "diverged", diverged=["need-example-1"], error=apart)) == {
+        "last_run": "15 min ago", "state": words.GITHUB_SYNC["diverged"], "said": apart}
+    assert said(run("07:45", tree, "diverged", diverged=["need-example-1"], error="need-example-3: [remote rejected]")) == {
+        "last_run": "15 min ago", "state": words.GITHUB_SYNC["diverged"]}
+    assert said(older, run("07:45", tree, "ok", branches_pushed=["need-example-1"])) == {
+        "last_run": "15 min ago", "state": words.GITHUB_SYNC["pushed"]}
+    assert said(run("07:45", tree, "ok", branches_pushed=["need-example-2"])) == {
+        "last_run": "15 min ago", "state": words.GITHUB_SYNC["unnamed"]}
+    assert said(held(tree, "07:45", shas[1], why="pre-cut history")) == {
+        "last_run": "15 min ago", "state": words.GITHUB_SYNC["held"],
+        "held": {"at": shas[1][:7], "why": ["pre-cut history"], "since": "15 min ago"}}
+
+
+def test_the_logs_ends_say_so_and_a_branch_github_has_whole_or_only_behind_reads_no_log(tmp_path, monkeypatch):
+    """No log named, a log that is not there, a folder, a log with no run of Yerk's repository: each is one line, the first
+    naming the setting for the owner. A branch GitHub holds whole, or one only behind GitHub, says nothing of the sync and
+    opens no log. A run is Yerk's by its checkout's path or the repository's name; a long log is read from its end only,
+    so a hold past the read is not said and the line the read cut is skipped."""
+    tree, _ = checkout(tmp_path, monkeypatch, commits=0)
+    shas = dated(tree, "2027-01-15T06:00:00+00:00", "2027-01-15T06:30:00+00:00")
+    y = room(tmp_path)
+    gh(monkeypatch, {PULLS: [], BRANCH: branch(shas[0])})
+    assert ask(y, "need-example-1")["sync"] == words.GITHUB_NO_SYNC and "[needs] sync_log in yerkd.toml" in words.GITHUB_NO_SYNC
+    for where in (tmp_path / "no-such.jsonl", tmp_path):
+        y.conf["needs"] = {"repo": REPO, "sync_log": str(where)}
+        assert ask(y, "need-example-1")["sync"] == words.GITHUB_SYNC_UNREAD
+    y.conf["needs"] = {"repo": REPO, "sync_log": str(sync_log(tmp_path, run("07:00"), run("07:10", result="error", error="x")))}
+    assert ask(y, "need-example-1")["sync"] == words.GITHUB_SYNC_NONE
+    opened: list[Path] = []
+    monkeypatch.setattr(github, "runs", lambda log, tree, repo, real=github.runs: opened.append(log) or real(log, tree, repo))
+    gh(monkeypatch, {PULLS: [], BRANCH: branch(shas[1])})
+    assert "sync" not in ask(y, "need-example-1")                             # the same commit as GitHub's
+    git(tree, "update-ref", "refs/heads/need-example-1", shas[0])
+    assert "sync" not in ask(y, "need-example-1") and opened == []            # only behind GitHub
+    git(tree, "update-ref", "refs/heads/need-example-1", shas[1])
+    gh(monkeypatch, {PULLS: [], BRANCH: branch(shas[0])})
+    elsewhere = {**held(tree, "07:50", shas[1], why="ask"), "path": "/srv/another-checkout"}       # Yerk's by its name
+    log = sync_log(tmp_path, held(tree, "06:31", shas[1], why="denylist"), run("06:40", tree), elsewhere)
+    y.conf["needs"] = {"repo": REPO, "sync_log": str(log)}
+    whole = ask(y, "need-example-1")["sync"]                     # a run that names the branch nowhere leaves the holds unbroken
+    assert whole == {"last_run": "10 min ago", "state": words.GITHUB_SYNC["held"],
+                     "held": {"at": shas[1][:7], "why": ["ask (words quoted from the need's own ask)"], "since": "89 min ago"}}
+    monkeypatch.setattr(github, "TAIL", len(json.dumps(elsewhere)) + 20)                            # the last line and a cut one
+    assert ask(y, "need-example-1")["sync"] == {**whole, "held": {**whole["held"], "since": "10 min ago"}}
+    monkeypatch.setattr(github, "TAIL", len(json.dumps(elsewhere)) - 5)                             # only a cut line
+    assert ask(y, "need-example-1")["sync"] == words.GITHUB_SYNC_NONE

@@ -7,6 +7,35 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-12-04
+
+### need-2026-12-04-146 (why a branch has not reached GitHub)
+
+- A room asked why a worker's branch has not reached GitHub can now say whether the box's GitHub sync held it back, and
+  why. `github_state` used to show only that Yerk's checkout held commits GitHub lacked: the sync, which pushes each
+  commit to GitHub, keeps its own log in the box's own folder, where no room reads, so a room could not tell a branch
+  held back from a sync that had not run yet. Now, while the checkout holds commits of the branch that GitHub lacks and
+  `[needs] sync_log` names that log (a JSON line for each repository on each run), the answer has `sync`: when the sync
+  last ran and what it did with the branch. Held back, with the commit it held, each class the box's public gate found
+  there (with what it means where that is known: an address shaped like an email, an author or committer not the
+  repository's own identity, a word on the owner's private list, words quoted from the need's own ask; never the words
+  it found) and since when the runs have held it; not run since the branch's head was committed; its newest run failed,
+  in its own words; diverged and left for a person; pushed; or named nowhere. It reads the log's newest lines only, a
+  branch GitHub holds whole reads no log, and nothing more is asked of GitHub.
+- The `held-branch` entry in abilities.toml says how, so a room asked why a branch is not on GitHub, or whether the
+  sync held it back, answers from it.
+- The tests: 3 new in tests/test_github_state.py (the wall the room met, a branch ahead of GitHub with no word on why,
+  is now the sync's hold with its commit, class and since when, asked by name and by pull request number, other
+  repositories' runs and lines that are no JSON skipped and nothing written; each other state, a class that is no
+  class's name never said; and the log's ends: no setting, no file, a folder, no run of the repository, a branch GitHub
+  holds whole or only behind it, a run known by the repository's name, a long log read from its end) and 1 in
+  tests/test_abilities.py.
+- **Upgrading**: yerkd.toml takes `[needs] sync_log = "<file>"`, the file your box's GitHub sync appends a line to for
+  each repository on each run, read at the daemon's start; without it `sync` is one line naming the setting.
+  budgets.toml: `[code] lines` 40,290 to 40,396, and the per-message recall line 2,400 to 2,500 with its cap 6,050 to
+  6,150 (on a fresh install "what can you do" came to 2,411 with this entry's name, and it rides whole or not at all),
+  each with its dated note; an install that keeps its own budgets.toml raises them the same way.
+
 ## 2026-12-03
 
 ### a-watch-asks-the-web-2026-12-03 (a room can be told once when the web says a thing has happened)

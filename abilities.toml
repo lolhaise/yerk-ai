@@ -1051,6 +1051,26 @@ key = "the token as github-state says (yerk explain github-state), then [needs] 
 free_path = "none through this tool: without the token github_state asks GitHub nothing"
 asked_as = ["why is the check red", "why did the check fail", "why did the ci fail", "why is the ci red", "which tests failed on the box", "tests hold on the box", "box ci failed"]
 
+# need-2026-12-04-146: asked why a worker's branch had more commits than GitHub held, a room saw it ahead in github_state
+# and could not tell whether the box's GitHub sync held it back or had not run since: the sync's log sits in the box's own
+# folder, where a room's Glob was refused, and the room has no shell.
+[abilities.held-branch]
+state = "built"
+what = "Says why a branch of Yerk's own repository has not reached GitHub: when Yerk's checkout holds commits of it that GitHub lacks, the github_state tool reads the box's GitHub sync's own log, so an owner's room asked why a worker's branch is not on GitHub says whether the sync held it back (at which commit, for which class its public gate found, never the words it found, and since when), has not run since the branch's head was committed, failed, or left it for a person, with no shell and no read outside its folders."
+how = [
+  "Where: [needs] sync_log in yerkd.toml names the file the box's sync appends a JSON line to for each repository on each run; the daemon reads its newest lines only, a file read and no call, a run Yerk's by the checkout's path or the repository's name.",
+  "What: the first that holds of: no run since the branch's head was committed here (not run yet), what the newest run did with the branch (held back, diverged or pushed), that run failed (in its own words), or it named the branch nowhere; and while the newest run naming the branch held it, the commit held, each class with what it means where that is known, and since when the runs have held it.",
+  "Missing: no file named, a file that cannot be read and a log with no run of the repository each come back as one line, the first naming the setting for the owner; a branch GitHub holds whole, or only behind it, reads no log.",
+]
+tier = "key"
+keys = ["github"]
+provider = "GitHub (its REST API, on the pipeline's token)"
+needs = "the github-state token, and [needs] sync_log in yerkd.toml naming the box's GitHub sync's log (without it, the branch's counts against GitHub alone)"
+price = "free: GitHub's REST API on a token's own repositories and a file read on the box"
+key = "the token as github-state says (yerk explain github-state), then [needs] sync_log = the file the box's GitHub sync logs each run to, in yerkd.toml; read at the daemon's start"
+free_path = "none through this tool: without the token github_state asks GitHub nothing"
+asked_as = ["held the branch back", "held back the branch", "hold the branch back", "branch held back", "branch not on github", "why was the branch not pushed", "github sync", "sync held"]
+
 [abilities.assistant-files]
 state = "built"
 what = "A file another assistant attaches where a room reads (the channel it watches or its own, an assistant `[watch] assistants` lists in yerkd.toml) is saved in the room's work/inbox/<message id>/ as a person's file is, so the room opens it when asked, where before it had the file's name and size in the day log and no copy: the answer a held message waits for has its files saved before that turn and named under it with where each was saved (an owner room's PDF or workbook with its text beside it) or why it could not be fetched, any other message has them saved as it is filed, once a message, a ledger row a file and never a notice in the room."

@@ -690,6 +690,27 @@ def test_a_room_asked_whether_a_workers_tests_hold_on_the_box_hears_the_red_chec
     assert not abilities.asked("which tests failed at school this week?", y.memory, TAB)
 
 
+def test_a_room_asked_why_a_branch_has_not_reached_github_hears_the_held_branch_way(tmp_path):
+    """need-2026-12-04-146: asked why a worker's branch had more commits than GitHub held, a room saw it ahead in github_state
+    and could not tell whether the box's GitHub sync held it back or had not run since; the sync's log sat where a room's
+    Glob was refused, and the room had no shell. Asked that way, a room gets held-branch whole: github_state reads the
+    sync's own log, the file [needs] sync_log names, and says held back and why, not run since the head, failed or left
+    for a person; it is on with the GitHub token as github-state is, and a message about a phone's sync or a tree's
+    branch gets no ability."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    for ask in ("did the github sync hold it, or has it not run?", "why is that branch not on github when the worker committed it?"):
+        found = abilities.asked(ask, y.memory, TAB)
+        assert [e["key"] for e in found] == ["held-branch"], ask
+    text = found[0]["text"]
+    assert text.startswith("held-branch, a Yerk AI ability (") and "Says why a branch of Yerk's own repository has not reached GitHub" in text
+    assert "never the words it found" in text and "[needs] sync_log in yerkd.toml" in text
+    assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+    told = abilities.explain("held-branch", TAB["held-branch"], TAB, y.memory)
+    assert next(x for x in told if x.startswith("- Missing:")).endswith("a branch GitHub holds whole, or only behind it, reads no log.")
+    assert abilities.state("held-branch", TAB["held-branch"], TAB, y.memory) == abilities.state("github-state", TAB["github-state"], TAB, y.memory)
+    assert not abilities.asked("my phone's calendar sync stopped and a branch fell on the shed", y.memory, TAB)
+
+
 def test_ordinary_messages_pull_no_ability_into_the_room(tmp_path):
     y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
     assert {m: [e["key"] for e in abilities.asked(m, y.memory, TAB)] for m in ORDINARY} == {m: [] for m in ORDINARY}
