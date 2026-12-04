@@ -29,7 +29,8 @@ files into pieces changes.
   repositories' runs and lines that are no JSON skipped and nothing written; each other state, a class that is no
   class's name never said; and the log's ends: no setting, no file, a folder, no run of the repository, a branch GitHub
   holds whole or only behind it, a run known by the repository's name, a long log read from its end) and 1 in
-  tests/test_abilities.py.
+  tests/test_abilities.py; tests/fixtures/uncapped-capped-assembly.json is retaken, the recall part's 2,500 holding
+  one more of the room's own lines on the topic in both of its messages.
 - **Upgrading**: yerkd.toml takes `[needs] sync_log = "<file>"`, the file your box's GitHub sync appends a line to for
   each repository on each run, read at the daemon's start; without it `sync` is one line naming the setting.
   budgets.toml: `[code] lines` 40,290 to 40,396, and the per-message recall line 2,400 to 2,500 with its cap 6,050 to
