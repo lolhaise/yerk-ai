@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 135383`
+- `total = 135750`
 
 ## [session_start.claude_code]
 
@@ -176,9 +176,11 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-03, a-watch-asks-the-web-2026-12-03: the `schedule` tool's words gain one sentence after the one on a watch's `wakes` (a thing the web will say plainly one day is a `yerk web-watch` watch, one paid search a run and no model, told once, so never an agent job): schedule's description 1,899 to 2,191 characters as Claude Code counts them, its entry 2,921 to 3,220 (299 more, the sentence, its space, three line ends and four quotes as JSON escapes), each measured on main a2c84385 and on this tree the same way, the entry's name, description and input schema as compact JSON, all 25 from 30,737 to 31,036; so about 32,951 on the 32,652 above. The line is that count, no other line was lowered to pay for it, the total rose by the 299 (to 135,383 on main's 135,084).
 
+2026-12-04, a-mail-watch-2026-12-04: the `schedule` tool's words gain one sentence after the one on a web watch (an email this room sent whose answer it waits for is a `yerk mail-watch` watch on a recurring `when`, its headers read with no model, told once, so never a timed check of the inbox): schedule's description 2,191 to 2,553 characters as Claude Code counts them, its entry 3,221 to 3,588 (367 more, the sentence, its space, three line ends and two quotes as JSON escapes), each measured on main d14dad78 and on this tree the same way, the entry's name, description and input schema as compact JSON, all 25 from 31,061 to 31,428; so about 33,318 on the 32,951 above. The line is that count, no other line was lowered to pay for it, the total rose by the 367 (to 135,750 on main's 135,383).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 32951`
+- `yerk_tools = 33318`
 - `deferred_tool_names = 4380`
 - `mcp__hands__ = 13741`
 - `mcp__web-ladder__web_image = 913`
@@ -1029,7 +1031,17 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-03, a-watch-asks-the-web-2026-12-03: the `schedule` tool's sentence on a web watch, as its docstring wraps it: mcp_server.py 3. Not folded to fit. 40,290: 40,287 plus 3.
 
-- `lines = 40290`
+2026-12-04, a-mail-watch-2026-12-04: a send's gate row text moves out of the daemon into emails.py as one function, its reader beside it so the two cannot drift (the mail watch reads a room's sent Message-IDs from it): emails.py 16 (the pattern, receipt, receipt_read and their blank lines), daemon.py 1 fewer (the call in place of the two-line text). Not folded to fit. 40,305: 40,290 plus 15.
+
+2026-12-04, a-mail-watch-2026-12-04: `yerk mail-watch`, a watch's line that tells its room once when an email it sent is answered, or when mail a --from or a --subject names lands: mailwatch.py 293, a new module (its arguments, the ledger's sent ids, one read-only IMAP connection that asks for seven header fields with BODY.PEEK, the rules, the line in its own words, its state file and its failures with their exit codes), cli.py 19 (its parser 8, cmd_mail_watch 9 and its two blank lines). Not folded to fit. 40,617: 40,305 plus 312.
+
+2026-12-04, a-mail-watch-2026-12-04: the `schedule` tool's sentence on a mail watch, as its docstring wraps it: mcp_server.py 3. Not folded to fit. 40,620: 40,617 plus 3.
+
+2026-12-04, a-mail-watch-2026-12-04: [gmail] host, the mail server `yerk import gmail` read from and `yerk mail-watch` reads from, was read and never listed: config.py 1 (its line in the [gmail] keys docs/settings.md is written from). Not folded to fit. 40,621: 40,620 plus 1.
+
+2026-12-04, a-mail-watch-2026-12-04: `--show` is refused in a watch's own run (found at the judging: a job's line that carried it would tell its room the last two days of mail at every run, a turn each): mailwatch.py 2. Not folded to fit. 40,623: 40,621 plus 2.
+
+- `lines = 40623`
 
 ## Uncapped
 

@@ -85,7 +85,7 @@ def test_the_schedule_tool_says_a_thing_the_web_will_say_is_a_web_watch_right_af
     y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
     tools = asyncio.run(mcp_server.build(y, y.port, y.hook).list_tools())
     said = " ".join(str(next(t for t in tools if t.name == "schedule").description).split())
-    assert f"{WATCH_CLAUSE} {WEB_WATCH} Returns the next fire time read back from systemd." in said and said.count(WEB_WATCH) == 1
+    assert f"{WATCH_CLAUSE} {WEB_WATCH} An email this room sent whose answer" in said and said.count(WEB_WATCH) == 1   # a mail watch's, next
 
 
 # D9: the ability, found by its own phrases; a page's changes and a mailbox stay their own described abilities
@@ -96,8 +96,8 @@ def test_the_web_watch_ability_is_found_by_its_own_phrases_and_watch_this_page_a
     for phrase in tab["web-watch"]["asked_as"]:
         found = [e["key"] for e in abilities.asked(f"hey, {phrase}?", y.memory, tab)]
         assert "web-watch" in found and not {"page-watch", "mail-watch"} & set(found), (phrase, found)
-    for phrase, name in (("watch this page", "page-watch"), ("watch my email", "mail-watch")):
+    for phrase, name, state in (("watch this page", "page-watch", "described"), ("watch my email", "mail-watch", "built")):
         found = [e["key"] for e in abilities.asked(f"hey, {phrase}?", y.memory, tab)]
-        assert name in found and "web-watch" not in found and tab[name]["state"] == "described", (phrase, found)
+        assert name in found and "web-watch" not in found and tab[name]["state"] == state, (phrase, found)   # mail-watch: built since
     assert cli.main(["explain", "web-watch", "--private", str(EXAMPLE_PRIVATE), "--state", str(tmp_path)]) == 0
     assert capsys.readouterr().out.splitlines()[1] == tab["web-watch"]["what"]

@@ -276,7 +276,10 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         this room is told its output when there is any, at most `wakes` turns an hour, default 6). A thing the web will say plainly one
         day ("tell me when X is announced") is such a watch, its line `yerk web-watch "Has X been announced?"`: each run is one paid
         search and no model, this room is told once when the answer turns yes and it then stops searching, so that is never an agent
-        job. Returns the
+        job. An email this room sent whose answer it waits for is a watch too, its line `yerk mail-watch` on a recurring `when`
+        ("*:0/5"): each run reads the inbox's headers with no model and costs nothing, and this room is told once when an answer
+        lands (`--from` and `--subject` name other mail to be told of), so waiting for an answer is never a timed check of the
+        inbox. Returns the
         next fire time read back from systemd. "remove": by `name`. "stop": by `name`, its run going now; the timer stays.
         "list": the jobs this room may see.
         <example>"remind me Saturday at 10 to call the clinic": action "add", kind "note", name
