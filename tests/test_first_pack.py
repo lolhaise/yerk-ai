@@ -498,7 +498,8 @@ def test_the_morning_stamp_holds_the_pack_under_its_own_key_and_the_start_size_l
     assert context.FIRST not in morning.STATIC
     b = budgets()
     # 2026-12-03, a-watch-asks-the-web-2026-12-03: 135,084 to 135,383, the `schedule` tool's sentence on a web watch (299 as sent)
-    assert b["session_start"]["total"] == 135383 and context.PACK not in b["session_start"]["appended"]
+    # 2026-12-04, a-mail-watch-2026-12-04: 135,383 to 135,750, the `schedule` tool's sentence on a mail watch (367 as sent)
+    assert b["session_start"]["total"] == 135750 and context.PACK not in b["session_start"]["appended"]
     assert b[context.FIRST] == {context.PACK: 6000, "due": 2400} and b["per_message"]["cap"] == 6050
 
 

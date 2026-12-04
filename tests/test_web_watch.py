@@ -85,7 +85,7 @@ def test_the_schedule_tool_says_a_thing_the_web_will_say_is_a_web_watch_right_af
     y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
     tools = asyncio.run(mcp_server.build(y, y.port, y.hook).list_tools())
     said = " ".join(str(next(t for t in tools if t.name == "schedule").description).split())
-    assert f"{WATCH_CLAUSE} {WEB_WATCH} Returns the next fire time read back from systemd." in said and said.count(WEB_WATCH) == 1
+    assert f"{WATCH_CLAUSE} {WEB_WATCH} An email this room sent whose answer" in said and said.count(WEB_WATCH) == 1   # a mail watch's, next
 
 
 # D9: the ability, found by its own phrases; a page's changes and a mailbox stay their own described abilities

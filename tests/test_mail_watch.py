@@ -6,6 +6,7 @@ the ledger of what a room sent: its text is pinned here, as the daemon writes it
 holds made-up mail and records every command: nothing leaves the machine, and every address and name is a placeholder."""
 from __future__ import annotations
 
+import asyncio
 import imaplib
 import json
 import os
@@ -17,7 +18,9 @@ from pathlib import Path
 
 import pytest
 import test_emails as te
-from yerk_ai import cli, emails, mailwatch, owndocs, words
+from yerk_ai import cli, emails, mailwatch, mcp_server, owndocs, words
+from yerk_ai.config import EXAMPLE_PRIVATE
+from yerk_ai.daemon import Yerkd
 from yerk_ai.ledger import Ledger
 
 PAT, LEE, OWNER = "pat@example.com", "lee@example.org", "owner@example.net"
@@ -560,3 +563,18 @@ def test_yerk_mail_watchs_help_is_in_docs_commands_md_as_yerk_docs_own_writes_it
              "(default $YERK_ROOM) and --show (the last two days, by hand, nothing kept)\n")
     assert block in owndocs.commands()
     assert block in (REPO / "docs" / "commands.md").read_text()
+
+
+# D8: the one place a room learns to set this, and not a timed look at the inbox
+MAIL_WATCH = ("An email this room sent whose answer it waits for is a watch too, its line `yerk mail-watch` on a recurring `when` "
+              "(\"*:0/5\"): each run reads the inbox's headers with no model and costs nothing, and this room is told once when an "
+              "answer lands (`--from` and `--subject` name other mail to be told of), so waiting for an answer is never a timed check "
+              "of the inbox.")
+
+
+def test_the_schedule_tool_says_an_email_waiting_for_its_answer_is_a_mail_watch_right_after_its_words_on_a_web_watch(tmp_path):
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    tools = asyncio.run(mcp_server.build(y, y.port, y.hook).list_tools())
+    said = " ".join(str(next(t for t in tools if t.name == "schedule").description).split())
+    assert f"it then stops searching, so that is never an agent job. {MAIL_WATCH} Returns the next fire time read back from systemd." in said
+    assert said.count(MAIL_WATCH) == 1
