@@ -31,6 +31,15 @@ files into pieces changes.
   holds whole or only behind it, a run known by the repository's name, a long log read from its end) and 1 in
   tests/test_abilities.py; tests/fixtures/uncapped-capped-assembly.json is retaken, the recall part's 2,500 holding
   one more of the room's own lines on the topic in both of its messages.
+- Tests only: nothing Yerk AI does changes. The two tests of tests/test_texting_link.py that take the link down and
+  bring it back now wait until it counts itself connected again, not only until it has taken the row the stub bridge
+  kept for it (box-ci red on py3.13 at this branch's head d1c182a). The link takes that row inside its connect, at
+  that chat's `watch.subscribe`, and counts itself connected and saves `up` only once every chat's is answered, so a
+  poll that came between the two found the second chat not yet asked for its tapbacks
+  (`test_the_link_asks_for_tapbacks_on_every_chat_at_a_first_start_and_a_reconnect_and_a_history_holds_none`, the red
+  one) or `up` not yet saved (`test_link_starts_from_the_newest_row_and_a_restart_replays_from_its_cursor`). With the
+  event loop held 30 ms at that moment, each was red in 10 runs of 10; with the new wait, in none of 10, and a link
+  that leaves a chat unwatched at a reconnect, or never saves `up`, still turns them red.
 - **Upgrading**: yerkd.toml takes `[needs] sync_log = "<file>"`, the file your box's GitHub sync appends a line to for
   each repository on each run, read at the daemon's start; without it `sync` is one line naming the setting.
   budgets.toml: `[code] lines` 40,290 to 40,396, and the per-message recall line 2,400 to 2,500 with its cap 6,050 to

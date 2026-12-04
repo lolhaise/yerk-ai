@@ -198,7 +198,7 @@ def test_link_starts_from_the_newest_row_and_a_restart_replays_from_its_cursor(s
         fb.add(1, "while down")
         again = Link(listed(tmp_path), tmp_path, lambda p, m: took.append(m["text"]) or "them", unix=sock)
         task = asyncio.create_task(again.start())
-        await until(lambda: len(took) == 2)
+        await until(lambda: len(took) == 2 and again.connected)    # the replay lands inside the connect; "up" is saved as it ends
         assert took == ["new", "while down"]
         assert json.loads((tmp_path / "texting" / "status.json").read_text())["up"] is True
         task.cancel()
@@ -230,7 +230,7 @@ def test_the_link_asks_for_tapbacks_on_every_chat_at_a_first_start_and_a_reconne
         fb.tap(1, six, "laugh", from_me=True)                         # made while the link is away, handed at the reconnect
         for w in fb.conns:
             w.close()
-        await until(lambda: len(took) == 2)
+        await until(lambda: len(took) == 2 and link.connected)      # the laugh comes at chat 1's watch, before chat 2's is asked
         assert took == ["love", "laugh"] and [n["text"] for n in notes] == ["see you at six"]
         assert [x["params"].get("include_reactions") for x in fb.lines if x["method"] == "watch.subscribe"] == [None, True, True, True, True]
         [row] = await link.thread("alex", 20)
