@@ -1,7 +1,8 @@
 """Talks to GitHub for the daemon: finds each pull request of the self-upgrade loop, reads its checks and merges it, and looks up a
 branch or a pull request for your room. For the needs pipeline (pipeline.py): a need's pull request, its head's checks and its merge with
 the sha guard; and for an owner's room, the `github_state` tool (look): a branch or a pull request of Yerk's own repository as
-GitHub has it now, a red head's why with it (its checks' words, the box CI's record). urllib only, 20 s a call, every failure as words,
+GitHub has it now, a red head's why with it (its checks' words, the box CI's record), and when the checkout holds commits GitHub
+lacks, what the box's GitHub sync did with them (its own log). urllib only, 20 s a call, every failure as words,
 never a traceback. The token is <private>/secrets/github.token (one line, 0600), read the way transcribe reads its keys; it never reaches
 argv, a log, a card or a test. With no token every step here is skipped (the caller says so once) and a person merges as before."""
 from __future__ import annotations
@@ -27,6 +28,9 @@ BRANCH = re.compile(r"(?!-)(?!.*\.\.)(?!.*\.lock$)[\w.-]+(?:/[\w.-]+)*")        
 SAYS = re.compile(r"\b(?:failed|failure|errors?|timed out)\b", re.I)  # a record's line on what failed; one of its steps is "failures"
 TEST = re.compile(r"[\w./-]+\.py::[\w:.]+(?:\[[^\s,\[\]]*\])?")      # a test as pytest names it; a parameter cut short is left off
 LINES, WIDE = 12, 600                                                # a record's lines said, and each one's width
+TAIL = 2_000_000                              # the bytes of the sync's log read from its end: days of its runs, never the whole file
+HELD = re.compile(r"(.+)@([0-9a-f]{7,40}): (.*)")                    # a head the sync held back, as its log writes it: branch@sha: classes
+CLASS = re.compile(r"[a-z][a-z0-9 -]{0,29}")                         # a class of the box's public gate: its name, never a word it found
 
 
 def token(private: Path) -> str:
@@ -140,6 +144,88 @@ def record(folder: Path, sha: str) -> dict[str, Any] | str:
             "lines": [words.line(x, WIDE) for x in said[:LINES]]}
 
 
+def runs(log: Path, tree: Path, repo: str) -> list[dict[str, Any]]:
+    """The box's GitHub sync's runs of Yerk's repository from its own log ([needs] sync_log: a JSON object a line, one a
+    repository a run, appended), oldest first, read from the file's newest TAIL bytes: a line whose path is the checkout
+    `tree` or whose name is the repository's; a line the read cut, or one that is no JSON object, is skipped. OSError
+    when the file cannot be read."""
+    with log.open("rb") as f:
+        start = max(0, f.seek(0, 2) - TAIL)
+        f.seek(start)
+        got = f.read().split(b"\n")[1 if start else 0:]
+    out = []
+    for b in got:
+        try:
+            x = json.loads(b)
+        except ValueError:
+            continue
+        if isinstance(x, dict) and (x.get("path") == str(tree) or x.get("name") == repo.rsplit("/", 1)[-1]):
+            out.append(x)
+    return out
+
+
+def stamp(x: dict[str, Any]) -> float:
+    """A sync run's time, its `ts` (ISO 8601 with its offset); 0 when it has none."""
+    try:
+        return datetime.fromisoformat(str(x.get("ts"))).timestamp()
+    except (ValueError, OverflowError, OSError):
+        return 0.0
+
+
+def did(x: dict[str, Any], branch: str) -> tuple[str, str, list[str]]:
+    """What sync run `x` did with `branch`: held (with the commit it held and the gate's classes), diverged or pushed; ""
+    when the run names it nowhere. A class is kept only when it is one, lower-case words, so no other text passes."""
+    blocked, apart, pushed = (v if isinstance(v := x.get(k), list) else [] for k in ("blocked", "diverged", "branches_pushed"))
+    for e in blocked:
+        if (m := HELD.fullmatch(str(e))) and m[1] == branch:
+            return "held", m[2], [c for c in map(str.strip, m[3].split(",")) if CLASS.fullmatch(c)]
+    return ("diverged" if branch in apart else "pushed" if branch in pushed else ""), "", []
+
+
+def committed(tree: Path, branch: str) -> float:
+    """When the branch's head in Yerk's checkout was committed, git's committer time; 0 when git cannot say. Read only."""
+    p = subprocess.run(["git", "-C", str(tree), "for-each-ref", "--count=1", "--format=%(committerdate:raw)", f"refs/heads/{branch}"],
+                       capture_output=True, text=True, timeout=20)
+    return float(t[0]) if p.returncode == 0 and (t := p.stdout.split()) and t[0].isdigit() else 0.0
+
+
+def synced(log: Path, tree: Path, repo: str, branch: str, now: float) -> dict[str, Any] | str:
+    """What the box's GitHub sync last did with `branch` while Yerk's checkout holds commits of it GitHub lacks, from the
+    sync's own log (runs): when its newest run of the repository was (`last_run`); the `state`, the first that holds of:
+    no run since the branch's head was committed here, what that run did with the branch when it names it (held back,
+    diverged, pushed), that run failed, or the branch named nowhere in it; a failed run's own words, or a diverged one's
+    when they name the branch (`said`); and while the newest run naming the branch held it, the commit held, the gate's
+    classes (never what it found) and since when the runs have held it, a run that names it nowhere breaking nothing
+    (`held`). Words when the log cannot be read or has no run of the repository."""
+    try:
+        got = runs(log, tree, repo) if log.is_file() else None
+    except OSError:
+        got = None
+    if not got:
+        return words.GITHUB_SYNC_UNREAD if got is None else words.GITHUB_SYNC_NONE
+    last, seen = got[-1], [(x, d) for x in got if (d := did(x, branch))[0]]
+    kind, sha, why = seen[-1][1] if seen else ("", "", [])
+    state = ("waiting" if committed(tree, branch) > stamp(last) else kind if seen and seen[-1][0] is last
+             else "failed" if last.get("result") == "error" else "unnamed")
+    out: dict[str, Any] = {"last_run": words.since(now - stamp(last)), "state": words.GITHUB_SYNC[state]}
+    if state in ("failed", "diverged") and isinstance(e := last.get("error"), str) and (state == "failed" or branch in e):
+        out["said"] = words.line(words.no_paths(e), WIDE)
+    if kind == "held":
+        first = seen[max((i + 1 for i, (_, d) in enumerate(seen) if d[0] != "held"), default=0)][0]
+        out["held"] = {"at": sha[:7], "why": [f"{c} ({words.GITHUB_HELD_WHY[c]})" if c in words.GITHUB_HELD_WHY else c for c in why],
+                       "since": words.since(now - stamp(first))}
+    return out
+
+
+def ahead(tree: Path, repo: str, branch: str, mine: dict[str, Any] | None, now: float, sync: Path | None) -> dict[str, Any]:
+    """`sync`, what the box's GitHub sync did with the branch (synced), when Yerk's checkout holds commits of it GitHub lacks
+    (`mine`, here's reading): nothing when the checkout has no such branch or none GitHub lacks; a line naming the setting
+    when no log is named."""
+    if not mine or mine["same_as_github"] or not mine.get("not_on_github", 1):
+        return {}
+    return {"sync": synced(sync, tree, repo, branch, now) if sync else words.GITHUB_NO_SYNC}
+
+
 def row(repo: str, p: dict[str, Any], tok: str, now: float, ci: Path | None = None) -> dict[str, Any]:
     """A pull request as the tool says it: open, draft, merged or closed, when, and an open one's head checks, each red one
     with its own words on GitHub and, `ci` named, the box CI's record of the head (record), else what names it."""
@@ -156,11 +242,12 @@ def row(repo: str, p: dict[str, Any], tok: str, now: float, ci: Path | None = No
     return out
 
 
-def look(tree: Path, repo: str, asked: str, tok: str, now: float | None = None, ci: Path | None = None) -> dict[str, Any]:
+def look(tree: Path, repo: str, asked: str, tok: str, now: float | None = None, ci: Path | None = None,
+         sync: Path | None = None) -> dict[str, Any]:
     """The `github_state` tool: pull request N (`asked` 12, #12, PR 12 or its address) or a branch by name in `repo` as GitHub
     has it now, the branch against Yerk's checkout `tree` (here), with the branch's pull requests, newest first, a red head
-    read in the box CI's records in `ci` too; the token that does not reach the repository, a pull request that is not
-    there and GitHub not answering, each in words."""
+    read in the box CI's records in `ci` too, and commits GitHub lacks read in the box sync's log `sync` (ahead); the token
+    that does not reach the repository, a pull request that is not there and GitHub not answering, each in words."""
     now, asked = time.time() if now is None else now, asked.strip()
     if not repo:
         return {"ok": False, "error": words.GITHUB_NO_REPO}
@@ -172,8 +259,8 @@ def look(tree: Path, repo: str, asked: str, tok: str, now: float | None = None, 
             return {"ok": False, "error": words.GITHUB_NO_PR.format(n=m[2], repo=repo)}
         if code != 200 or not isinstance(p, dict):
             return wall(repo, code, p)
-        r = row(repo, p, tok, now, ci)
-        return {"ok": True, "repo": repo, "branch": r["branch"], "here": here(tree, r["branch"], str(p["head"]["sha"])),
+        r, mine = row(repo, p, tok, now, ci), here(tree, str(p["head"]["ref"]), str(p["head"]["sha"]))
+        return {"ok": True, "repo": repo, "branch": r["branch"], "here": mine, **ahead(tree, repo, r["branch"], mine, now, sync),
                 "pull_requests": [r], "next": words.GITHUB_NEXT}
     if not BRANCH.fullmatch(asked):
         return {"ok": False, "error": words.GITHUB_BAD_NAME.format(given=words.line(words.no_paths(asked), 60))}
@@ -188,7 +275,8 @@ def look(tree: Path, repo: str, asked: str, tok: str, now: float | None = None, 
     commit = b["commit"].get("commit") or {} if code == 200 else {}
     gh = {"head": theirs[:7], "commit": words.line(str(commit.get("message") or "").partition("\n")[0], 120),
           "committed": ago((commit.get("committer") or {}).get("date"), now)} if theirs else None
-    return {"ok": True, "repo": repo, "branch": asked, "github": gh, "here": here(tree, asked, theirs),
+    mine = here(tree, asked, theirs)
+    return {"ok": True, "repo": repo, "branch": asked, "github": gh, "here": mine, **ahead(tree, repo, asked, mine, now, sync),
             "pull_requests": [row(repo, p, tok, now, ci) for p in prs], "next": words.GITHUB_NEXT}
 
 
