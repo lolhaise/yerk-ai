@@ -234,7 +234,7 @@ def clause(m: Mail, sent: dict[str, tuple[float, list[str]]], tz: tzinfo | None)
 
 def run(args: list[str], priv: Path, state: Path, room: str, env: Mapping[str, str], now: float) -> tuple[int, str, str]:
     """One run of the watch: (exit code, stdout, stderr). 0 with nothing, or with the one line of the new mail its rules match;
-    2 an argument, a room or a watch's folder missing; 3 the ledger unread; 4 the third failed read in a row (a first and a
+    2 an argument, a room or a watch's folder missing, or --show in a watch's own run; 3 the ledger unread; 4 the third failed read in a row (a first and a
     second say so on stderr and exit 0), or any with --show; 5 no Gmail login set up, or Gmail refused it; 1 its file unwritten."""
     w = parse(args)
     if isinstance(w, str):
@@ -242,6 +242,8 @@ def run(args: list[str], priv: Path, state: Path, room: str, env: Mapping[str, s
     answers, room, folder = w["answers"] or not w["rules"], w["room"] or room, env.get("YERK_WATCH_STATE", "")
     if answers and not room:
         return 2, "", "mail-watch: answers to this room's emails need its room: $YERK_ROOM, which a job's run sets, or --room NAME\n"
+    if folder and w["show"]:                 # a job's line that carried --show would tell its room the last two days at every run
+        return 2, "", "mail-watch: --show is a run by hand and this is a watch's own run: take --show out of the job's line; no mail was read\n"
     if not folder and not w["show"]:
         return 2, "", 'mail-watch: this is a watch\'s line (a script job with deliver "tell"), or is run by hand with --show\n'
     try:

@@ -450,6 +450,7 @@ def test_a_dropped_read_is_said_twice_with_exit_0_then_alerts_with_4_until_a_rea
     assert w.run(now=NOW + 30) == (0, line(answer(8, "May 6 23:20")), "")          # nothing a failed run read was marked told
     Server.fail = "drop"
     assert w.run(now=NOW + 40) == (0, "", DOWN.format(STEP, 1))
+    del w.env["YERK_WATCH_STATE"]                                                    # --show is a run by hand: no watch's folder
     assert w.run("--show", now=NOW + 50) == (4, "", f"mail-watch: {STEP}, so no mail was read\n") and w.kept()["fails"] == 1
 
 
@@ -614,3 +615,122 @@ def test_the_guide_says_a_mail_watch_needs_no_script_and_settings_list_the_serve
             "nothing.\n") in (REPO / "docs" / "GUIDE.md").read_text()
     assert ("- `smtp_port`: that server's port (default 465)\n- `host`: the mail server `yerk import gmail` and `yerk mail-watch` read "
             "from (default imap.gmail.com)\n\n### [imessage]\n") in (REPO / "docs" / "settings.md").read_text()
+
+
+# Added at the judging (2026-12-04): what a line-for-a-line break of the watch still passed, each pinned here
+SHOW_IN_A_WATCH = "mail-watch: --show is a run by hand and this is a watch's own run: take --show out of the job's line; no mail was read\n"
+
+
+def test_show_on_a_watchs_own_line_is_refused_and_by_hand_it_writes_no_file_anywhere(w, tmp_path, monkeypatch):
+    put(7, A1, irt=w.sent())
+    assert w.run("--show") == w.run("--from", LEE, "--show") == (2, "", SHOW_IN_A_WATCH)       # it would tell its room at every run
+    assert Server.log == [] and os.listdir(w.watch) == []
+    del w.env["YERK_WATCH_STATE"]
+    (here := tmp_path / "here").mkdir()
+    monkeypatch.chdir(here)
+    assert w.run("--show")[0] == 0 and os.listdir(here) == [] and os.listdir(w.watch) == []
+
+
+def test_an_answer_whose_references_hold_two_of_the_rooms_emails_is_told_as_an_answer_to_the_last_of_them(w):
+    first, last = w.sent(to=[LEE], t=SENT - DAY), w.sent()
+    put(7, A1, irt="<0.1\x40example.org>", refs=f"{first} <0.1\x40example.org> {last}")
+    assert w.run() == (0, line(answer(7, "May 6 22:50")), "")                        # to the one sent on May 6, not May 5's
+
+
+def test_room_names_the_room_whose_emails_are_waited_on_whatever_room_the_job_is_in(w):
+    put(7, A1, irt=w.sent(room="other-room"))
+    assert w.run("--room", "other-room") == (0, line(answer(7, "May 6 22:50")), "")
+
+
+def test_a_rules_match_kept_quiet_on_a_first_run_stays_quiet_when_the_mail_moves_to_the_other_box(w):
+    put(3, A1, SPAM, frm=LEE, mid="<m1\x40example.org>")
+    assert w.run("--from", LEE) == (0, "", "") and len(w.kept()["told"]) == 1
+    put(9, NOW + 100, frm=LEE, mid="<m1\x40example.org>")                              # moved out of spam: a new UID, the same mail
+    assert w.run("--from", LEE, now=NOW + 300) == (0, "", "")
+
+
+def test_two_rules_written_in_another_order_are_the_same_rules(w):
+    assert w.run("--from", LEE, "--subject", "case 0001") == (0, "", "")
+    put(7, NOW + 100, frm=LEE, subject="Hello")
+    assert told(w, "--subject", "case 0001", "--from", LEE) == [7]
+
+
+def test_a_first_run_that_fails_keeps_no_rules_so_the_next_run_is_still_a_first_run(w):
+    put(7, A1, frm=LEE)
+    Server.fail = "away"
+    assert w.run("--from", LEE) == (0, "", DOWN.format(AWAY, 1)) and w.kept() == {"rules": "", "boxes": {}, "told": [], "fails": 1}
+    Server.fail = ""
+    assert w.run("--from", LEE, now=NOW + 60) == (0, "", "") and len(w.kept()["told"]) == 1     # the match already there: quiet
+
+
+def test_a_box_with_nothing_in_the_last_two_days_is_marked_to_its_top_and_its_old_mail_is_never_asked_for(w):
+    mid = w.sent(t=NOW - 6 * DAY)
+    put(3, NOW - 5 * DAY, irt=mid)                                                    # answers days old: no first run's to tell
+    put(4, NOW - 4 * DAY, SPAM, irt=mid)
+    assert w.run() == (0, "", "") and w.kept()["boxes"] == {"INBOX": [11, 3], "Spam": [22, 4]}
+    Server.log = []
+    assert w.run(now=NOW + 300) == (0, "", "")
+    assert [c for c in Server.log if c[0] == "uid"] == [("uid", "SEARCH", "UID", "4:*"), ("uid", "SEARCH", "UID", "5:*")]
+
+
+def test_the_uid_and_the_arrival_are_the_servers_own_and_never_read_out_of_a_headers_words(w):
+    Server.late = True                                                               # the UID after the header block
+    put(7, A1, irt=w.sent(), subject='Re: UID 999 INTERNALDATE "01-Jan-2031 00:00:00 +0000"')
+    assert w.run() == (0, line(answer(7, "May 6 22:50")), "")
+
+
+def test_the_spam_box_is_the_one_flagged_junk_whatever_its_name_and_with_none_flagged_the_inbox_is_read_alone(w, monkeypatch):
+    mid, junk = w.sent(), '"[Gmail]/Pourriel"'
+    Server.boxes[junk] = Server.boxes.pop(SPAM)
+    plain = [b'(\\HasNoChildren) "/" "INBOX"', b'(\\HasNoChildren) "/" "Spam"']             # a box named Spam that is not it
+    monkeypatch.setattr(Server, "list", lambda self: ("OK", [*plain, b'(\\HasNoChildren \\Junk) "/" ' + junk.encode()]))
+    put(3, A1, junk, irt=mid, mid="<j3\x40example.org>")
+    assert w.run() == (0, line(answer(3, "May 6 22:50", box="Spam")), "") and ("select", junk, True) in Server.log
+    monkeypatch.setattr(Server, "list", lambda self: ("OK", plain))
+    Server.log = []
+    put(7, NOW + 100, irt=mid)
+    assert w.run(now=NOW + 300) == (0, line(answer(7, "May 6 23:31")), "")
+    assert [c for c in Server.log if c[0] == "select"] == [("select", "INBOX", True)] and w.kept()["boxes"] == {"INBOX": [11, 7]}
+
+
+def test_a_domain_with_no_at_sign_and_a_subject_of_spaces_are_refused(w):
+    for args, err in ((["--from", "example.org"], "--from takes an address, or a domain after its at sign (@example.com), not 'example.org'"),
+                      (["--subject", "   "], "--subject takes 3 to 80 characters, not '   '")):
+        assert w.run(*args) == (2, "", f"mail-watch: {err}\n"), args
+    assert Server.log == []
+
+
+def test_a_subject_in_an_encoding_it_cannot_undo_is_matched_as_it_came(w):
+    assert told(w, "--subject", "plain words", now=NOW) == []
+    put(7, NOW + 10, subject="=?x-none-such?q?Statement_ready?= plain words")
+    assert told(w, "--subject", "plain words") == [7]
+
+
+def test_what_the_room_typed_is_shown_only_when_it_is_an_address_and_a_receipts_id_is_its_end(w):
+    put(7, A1, irt=w.sent(to=["Pat Example", PAT]))
+    assert w.run() == (0, line(answer(7, "May 6 22:50", to="2 address(es)")), "")
+    assert emails.receipt_read(f"to {PAT}, 1 characters, 0 file(s), <1.2\x40example.net> and more") is None
+
+
+def test_a_temp_file_a_killed_run_left_does_not_stop_the_next_runs_write(w):
+    put(7, A1, irt=w.sent())
+    (w.watch / ".mail-watch.json.tmp").write_text("{")                              # killed between its write and its rename
+    assert w.run() == (0, line(answer(7, "May 6 22:50")), "") and os.listdir(w.watch) == ["mail-watch.json"]
+
+
+def test_a_state_file_it_cannot_write_exits_1_tells_nothing_and_the_next_run_tells_the_mail(w, monkeypatch):
+    put(7, A1, irt=w.sent())
+
+    def full(*a):
+        raise PermissionError(13, "Permission denied")
+    with monkeypatch.context() as m:
+        m.setattr(mailwatch, "save", full)
+        assert w.run() == (1, "", "mail-watch: mail-watch.json could not be written in the watch's folder, so nothing is told this run\n")
+    assert not (w.watch / "mail-watch.json").exists() and w.run(now=NOW + 60) == (0, line(answer(7, "May 6 22:50")), "")
+
+
+def test_a_state_file_whose_count_or_keys_are_of_another_kind_is_not_one_it_wrote(w):
+    for bad in ('{"rules": "", "boxes": {}, "told": [], "fails": "3"}', '{"rules": "", "boxes": {}, "told": [], "fails": true}',
+                '{"rules": "", "boxes": {}, "told": [7], "fails": 0}', '{"rules": 1, "boxes": {}, "told": [], "fails": 0}'):
+        (w.watch / "mail-watch.json").write_text(bad)
+        assert w.run()[1:] == ("", "mail-watch: mail-watch.json in the watch's folder is not one it wrote, so this run reads as a first run\n"), bad

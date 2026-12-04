@@ -16,7 +16,8 @@ files into pieces changes.
   in your Gmail's inbox and spam box each run, and prints nothing until a mail answers an email that room sent. The
   `schedule` tool's words now tell rooms to wait for an answer this way, never with a timed look at the inbox later.
 - `--from` (an address, or a domain written as `@example.com`) and `--subject` name other mail to be told of; `--show`
-  prints what matches in the last two days once, by hand, and keeps nothing. It costs nothing: no model and no paid call.
+  prints what matches in the last two days once, by hand, and keeps nothing, and is refused on a job's own line, where it
+  would tell its room the same mail at every run. It costs nothing: no model and no paid call.
 - The watch reads headers only, over the login the `email` tool sends with, and never changes the mailbox: nothing is
   marked read, moved or deleted, and no mail's body is fetched.
 - What the room is told holds no word of the sender's (no name, address, subject or text), only where the mail is and
@@ -25,7 +26,7 @@ files into pieces changes.
   server out of reach alerts from the third run in a row.
 - `[gmail] host`, the mail server `yerk import gmail` already read from, is now listed in docs/settings.md.
 - **Upgrading:** budgets.toml's `yerk_tools` line rises by 367 to 33,318 and the session start's total to 135,750, the
-  `schedule` tool's words gaining that sentence, and `[code] lines` by 331 to 40,621; an install that keeps its own
+  `schedule` tool's words gaining that sentence, and `[code] lines` by 333 to 40,623; an install that keeps its own
   budgets.toml raises all three.
 
 ## 2026-12-03

@@ -1039,7 +1039,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-04, a-mail-watch-2026-12-04: [gmail] host, the mail server `yerk import gmail` read from and `yerk mail-watch` reads from, was read and never listed: config.py 1 (its line in the [gmail] keys docs/settings.md is written from). Not folded to fit. 40,621: 40,620 plus 1.
 
-- `lines = 40621`
+2026-12-04, a-mail-watch-2026-12-04: `--show` is refused in a watch's own run (found at the judging: a job's line that carried it would tell its room the last two days of mail at every run, a turn each): mailwatch.py 2. Not folded to fit. 40,623: 40,621 plus 2.
+
+- `lines = 40623`
 
 ## Uncapped
 
