@@ -1047,7 +1047,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-04, need-2026-12-04-146: github_state says why a branch of Yerk's repository has not reached GitHub, from the box's GitHub sync's own log (a room asked why a worker's branch held more commits than GitHub saw it ahead and could not tell whether the sync held it back or had not run since: the log sits in the box's own folder, where the room's Glob was refused, and the room has no shell), not folded to fit: github.py 88 (runs, the repository's runs from the log's newest bytes, 20; synced, the state, a failed run's words and the hold with its commit, classes and since when, 28; did, what one run did with the branch, its classes through CLASS, 10; ahead, only while the checkout holds commits GitHub lacks, 9; stamp, 8; committed, the head's commit time, 7; TAIL, HELD and CLASS, 3; look's sync, 2; the module's clause, 1), words.py 15 (GITHUB_SYNC, GITHUB_HELD_WHY, the three lines on a log not read and their comment, 13; GITHUB_NEXT's sync, 2), config.py 2 (the setting's words), daemon.py 1 ([needs] sync_log read beside ci_log and handed to look, its docstring's sentence). 40,729: main's 40,623 plus 106.
 
-- `lines = 40729`
+2026-12-04, card-thinking-again-2026-12-04: the card's top line says "thinking" each time the model thinks, in place of the model's own words as of none (the owner's ask, from a card that stood on the model's last sentence through 104 s of thinking), not folded to fit: card.py 5 (the model's own words marked as its own, 1; the top line's rule, 1; a thinking block the stream never stopped ending at the next call or block, 2; the docstring's clause, 1). 40,734: main's 40,729 plus 5.
+
+- `lines = 40734`
 
 ## Uncapped
 

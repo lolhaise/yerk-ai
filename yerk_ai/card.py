@@ -1,7 +1,8 @@
 """Builds the live progress card a room shows while it works, from Claude Code's stream events. One card per turn of every kind: the state and the
 narration line (the model's newest text; words.COMPACTING from Claude Code's own compaction start to its end, status
-null with compact_result or the boundary; with none, words.THINKS while a thinking block is open and no thinking text
-came since the turn began or the last tool row, else words.START), an optional thinking line (owner-only rooms that turn it on; the
+null with compact_result or the boundary; words.THINKS in place of the model's text, or of none, while a thinking block
+is open and no thinking text came since the turn began or the last tool row, its text back when the block ends, and a
+harness line holds through it; with none, words.START), an optional thinking line (owner-only rooms that turn it on; the
 start of the summary, then "..."), then one row per tool call saying what the step is FOR in plain words
 (words.STEP), marked done or not done by its result, two or more failures in a row folded into one. Every
 line holds to phone width (words.PHONE); the newest rows win. The room swaps the card for the reply at the
@@ -131,6 +132,7 @@ class Card:
         self.people = people                  # a room with people: its name, and the card's shape is _people()
         self.holding = ""                     # that room's newest holding line
         self.narration = ""
+        self.said = ""                        # the narration the model's own text put there: thinking takes its place
         self.text = ""                        # the text block streaming now
         self.thinking = ""
         self.thinking_at: int | None = None   # the open thinking block's index: its line waits for the block
@@ -174,6 +176,8 @@ class Card:
         t, i = e.get("type"), int(e.get("index") or 0)
         block = e.get("content_block") or {}
         delta = e.get("delta") or {}
+        if t in ("message_start", "content_block_start"):   # a call cut off mid-thought and asked again never stops its block
+            self.thinking_at = None
         if t == "content_block_start" and block.get("type") == "text":
             self.text = ""
         elif t == "content_block_start" and block.get("type") == "thinking":
@@ -186,7 +190,7 @@ class Card:
         elif t == "content_block_delta" and delta.get("type") == "text_delta":
             self.text += str(delta.get("text") or "")
             if not self.people and (line := next((x for x in self.text.splitlines() if x.strip()), "")):
-                self.narration = line
+                self.narration = self.said = line
         elif t == "content_block_delta" and delta.get("type") == "thinking_delta":
             self.thinking += (said := str(delta.get("thinking") or ""))
             self.thought = self.thought or bool(said.strip())   # a room without the panel streams none (daemon.spec_for)
@@ -213,7 +217,8 @@ class Card:
         if self.people:
             return self._people(head)
         quiet = THINKS if self.thinking_at is not None and not self.thought else START   # 2026-11-05: 2 min 45 s of "working on it"
-        lines = [head or words.line(f"{RUNNING} {self.narration or quiet}")]
+        top = quiet if quiet == THINKS and self.narration == self.said else self.narration or quiet   # 2026-12-04: 104 s of
+        lines = [head or words.line(f"{RUNNING} {top}")]                              # thinking under its last sentence
         whole = self.thinking_at is None or len(self.thinking) >= THINKING_MAX   # never a fragment of a summary
         if self.thinking_on and self.thinking.strip() and whole:
             text = " ".join(self.thinking.split())[:THINKING_MAX]
