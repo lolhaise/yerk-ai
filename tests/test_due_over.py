@@ -300,6 +300,19 @@ def test_remember_with_event_puts_the_word_in_the_mark_of_a_fact_a_note_a_person
     assert all(datetime.fromisoformat(x["filed"]).tzinfo is not None for x in got if x)
 
 
+def test_due_of_reads_the_event_word_only_between_the_day_or_hour_and_owes_and_after_owes_it_is_the_names(tmp_path):
+    """The mark typed by hand, in a fact file's line and a day log's: the one place the word is read, and `owes` beside it kept whole."""
+    marks = ("2026-12-02 event", "2026-12-02T10:00 event", f"2026-12-02 event owes {OWES}", "2026-12-02 owes event", f"2026-12-02 owes {OWES} event",
+             "2026-12-02", "2026-12-02 Event", "2026-12-02 events", "2026-12-02  event", "2026-12-02 event event")
+    read = [("2026-12-02", "", "event", ""), ("2026-12-02", "10:00", "event", ""), ("2026-12-02", "", "event", OWES), ("2026-12-02", "", "", "event"),
+            ("2026-12-02", "", "", f"{OWES} event"), ("2026-12-02", "", "", ""), None, None, None, None]
+    for raw, logged in (("- Example thing (example-room, 2026-11-20 09:00:00+00:00) [due {}] [m:m-1]", ""),
+                        ("- 09:00:00+00:00 example-room#rid note: Example thing [due {}] [c:private] [m:m-1.d0a1b2c3d]", "2026-11-20")):
+        got = [memory.due_of(raw.format(m), logged) for m in marks]
+        assert [x and (x["date"], x["time"], x["event"], x["owes"]) for x in got] == read, logged
+        assert all(x is None or x["text"] == "Example thing" for x in got), logged
+
+
 def test_with_event_false_every_mark_is_as_before_byte_for_byte_and_with_it_the_word_goes_after_the_day_or_the_hour():
     for args, mark in ((("2026-12-02", ""), " [due 2026-12-02]"), (("2026-12-02T09:30", ""), " [due 2026-12-02T09:30]"),
                        (("2026-12-02", " Example Roofers "), " [due 2026-12-02 owes Example Roofers]")):
