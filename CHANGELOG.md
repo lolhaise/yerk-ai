@@ -41,8 +41,30 @@ files into pieces changes.
   the owner saw them while the room's own send beside them goes; each new line's words in the prompting guide's shape),
   and tests/test_hooks_mcp.py's list of the preloaded tools takes `unsend` and its schema (twenty-six tools).
 - **Upgrading:** budgets.toml's `yerk_tools` line rises by 676 to 33,994 and the session start's total to 136,426, the
-  new tool's entry as Claude Code counts it; `[code] lines` 40,729 to 40,836. Each has its dated note; an install that
+  new tool's entry as Claude Code counts it; `[code] lines` 40,734 to 40,841. Each has its dated note; an install that
   keeps its own budgets.toml raises them the same way. The bot needs no permission past the ones it was invited with.
+
+### card-thinking-again-2026-12-04 (the card says thinking each time the model thinks)
+
+- A room's card now says "thinking" on its top line every time the model is thinking, not only before its first words
+  of a turn. Until now the model's first sentence took the top line and stayed there until its next one, so a model
+  that thought for a long while between two steps showed nothing of it: on Dec 4 a card stood on the model's
+  last sentence, five finished steps under it, through 104 seconds of thinking. Now the top line goes to "thinking" when
+  the model starts to think and back to its last words when it stops, or to its new words when it writes some, on an
+  owner room's card and a `card = "steps"` room's alike. A room with people on the short card keeps it as it was.
+- A line Yerk AI itself puts on the top line holds through the thinking as before, until the model's next words:
+  "still on it, moved to account two", "your message after the failed one", and "shortening the conversation first"
+  until the compaction ends.
+- A thinking block the stream never ends (a model call cut off and asked again) now ends at the next call or the next
+  block, so "thinking" cannot stay up over the model's words. In one install's kept streams that happened 3 times in
+  9,378 thinking blocks, each put right by the next call's own thinking block.
+- What it costs: a card is still edited at most once a second. The turn above, replayed from its stream under that
+  rule, went from 27 edits to 31.
+- The tests: 1 new in tests/test_card.py (thinking over the model's own words after a step and the words back at the
+  block's end, new words in their place, no edit for the token counts and empty thinking deltas the stream sends about
+  once a second, each of the three harness lines holding, thinking text putting the words back with the panel's line
+  under them, and a block never stopped ending at the next call and at the next block). 9 breaks of the change, 9 red.
+- The `[code]` ceiling goes to 40,734: main's 40,729 plus this branch's 5, all in card.py.
 
 ### need-2026-12-04-146 (why a branch has not reached GitHub)
 
