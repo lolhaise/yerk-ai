@@ -51,11 +51,16 @@ CUE = re.compile(r"(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{3})\s*-->\s*(?:(\d+):)?(\
 Book = transcribe.Book
 
 
+def low() -> tuple[list[str], dict[str, str]]:
+    """NICE's words (nice alone where ionice is not on the PATH) and the clean environment watch runs yt-dlp in."""
+    return ([*NICE] if shutil.which("ionice") else list(NICE[:3]), {k: os.environ.get(k, d) for k, d in (
+        ("PATH", os.defpath), ("LANG", "C.UTF-8"), ("HOME", str(Path.home())))})
+
+
 def run_quiet(argv: list[str], timeout: float, stdin: Any = subprocess.DEVNULL) -> tuple[int, str, str]:
     """A program run as watch runs yt-dlp, under NICE: a clean environment, a process group of its own killed whole past
     `timeout`; its exit code, what it printed and what it said."""
-    env = {"PATH": os.environ.get("PATH", os.defpath), "LANG": os.environ.get("LANG", "C.UTF-8"), "HOME": os.environ.get("HOME", str(Path.home()))}
-    nice = [*NICE] if shutil.which("ionice") else list(NICE[:3])
+    nice, env = low()
     with subprocess.Popen([*nice, *argv], stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8",
                           errors="replace", env=env, start_new_session=True) as p:
         try:
@@ -196,8 +201,7 @@ def sound(exe: str, info_file: Path) -> bytes:
     ffmpeg reads it there and writes the mp3 to its own, so nothing of it is on the disk."""
     if not (ff := shutil.which("ffmpeg")):
         raise watch.Failed(words.WATCH_NO_FFMPEG)
-    nice = [*NICE] if shutil.which("ionice") else list(NICE[:3])
-    env = {"PATH": os.environ.get("PATH", os.defpath), "LANG": os.environ.get("LANG", "C.UTF-8"), "HOME": os.environ.get("HOME", str(Path.home()))}
+    nice, env = low()
     with subprocess.Popen([*nice, exe, "--load-info-json", str(info_file), "-f", FORMAT, "-o", "-", "--no-part", "--no-warnings", "--quiet"],
                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, start_new_session=True) as y, \
          subprocess.Popen([*nice, ff, "-v", "error", "-threads", "1", "-i", "pipe:0", "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k",

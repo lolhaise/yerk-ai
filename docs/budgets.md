@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 136426`
+- `total = 137474`
 
 ## [session_start.claude_code]
 
@@ -180,9 +180,11 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-04, need-2026-12-04-147: a twenty-sixth tool, `unsend` (a room asked to take back posts of its own found its Discord reach read only, `send` posting only and `delete` taking files, never messages): its entry 676 characters as Claude Code counts them, measured on this tree the way the lines above were, the entry's name, description and input schema as compact JSON, all 25 others at 31,428 as before and all 26 at 32,104; so about 33,994 on the 33,318 above. The line is that count, no other line was lowered to pay for it, the total rose by the 676 (to 136,426 on main's 135,750).
 
+2026-12-05, need-2026-12-05-149: a twenty-seventh tool, `transcripts` (a room asked for the words of every video on a profile had `watch`, one link a call, and no way to list a profile's videos): its entry 1,048 characters as Claude Code counts them, measured on this tree the way the lines above were, the entry's name, description and input schema as compact JSON, all 26 others at 32,104 as before and all 27 at 33,152; so about 35,042 on the 33,994 above. The line is that count, no other line was lowered to pay for it, the total rose by the 1,048 (to 137,474 on main's 136,426).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 33994`
+- `yerk_tools = 35042`
 - `deferred_tool_names = 4380`
 - `mcp__hands__ = 13741`
 - `mcp__web-ladder__web_image = 913`
@@ -1059,7 +1061,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-05, command-label-2026-12-05: a command that came with no description, all its row on the card can say, is asked for one beside its result by the gates' hook (found on the owner's own card: 64 commands in a row with none, every row reading "running a command"), not folded to fit: daemon.py 1 (the answer where no gate has a word, 3 lines in place of 2), hooks.py 1 (what the hook does, said), words.py 3 (the note 2, its comment 1). 40,851: the 40,846 above plus 5.
 
-- `lines = 40851`
+2026-12-05, need-2026-12-05-149: `transcripts`, every video on a profile as text in one run from its link, one file a video and one of them all (a room asked for the words of every video on a profile had `watch`, one link a call, and no way to list a profile), not folded to fit: transcripts.py 392 (the new module: the listing, captions first, the sound streamed into memory and glued, the one pass and its speed check, the files), daemon.py 71 (tool_transcripts and transcripts_run with their blank lines, the run's table, the import line), words.py 25 (the TRANSCRIPTS_ lines, their comment and the card's verb), mcp_server.py 11 (the tool 9, its Daemon line 1, the module's words 1). 41,350: main's 40,851 plus 499.
+
+- `lines = 41350`
 
 ## Uncapped
 
