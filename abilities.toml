@@ -1012,6 +1012,23 @@ price = "none"
 free_path = "this is the free path"
 asked_as = ["send the file again", "resend the file", "post the file again", "the file you sent before", "the attachment from that message"]
 
+# need-2026-12-04-147: a room asked to take back two posts of its own found no way: its Discord reach only read, `send` only
+# posted and `delete` removed files, never messages, so the posts stayed up.
+[abilities.unsend]
+state = "built"
+what = "The unsend tool on Yerk's own MCP server: a room takes back a message it posted in its own channel, deleted by the daemon's bot or, with new text, edited to read that instead, where before its Discord reach only read, send only posted and delete removed files, so a post the owner did not want to see stayed up."
+how = [
+  "Which message: its id, as send returns it or the [m:] on its day-log line, or its link; up to 20 a call, each taken back on its own, so one that cannot be is said by itself and the rest still go.",
+  "Whose: Discord's own word, the message read in the room's own channel first: the bot's own post there and no other, never a person's message, a post in another channel or a card still in use, each refused in one line and left as it was.",
+  "Edit: with text, the post is edited to read it, 2,000 characters at most, once those words meet the rules a send's words meet, so an edit is no way around them.",
+  "Record: the day log keeps the words taken out and files what became of the post under its id, as an edit is filed, and the ledger keeps a row for each.",
+]
+tier = "free"
+needs = "the Discord adapter; a bot deletes and edits its own posts with no permission past the ones it was invited with"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["delete that message", "delete your message", "take that message back", "unsend that", "edit your message", "remove your message"]
+
 [abilities.github-state]
 state = "built"
 what = "The github_state tool on Yerk's own MCP server: a branch or a pull request of Yerk's own GitHub repository as GitHub has it now, so an owner's room asked whether a worker's branch was pushed, or whether its pull request is open, green or merged, reads it there instead of saying it cannot know; no room holds a GitHub login, so the daemon reads it on the needs pipeline's token, which never reaches a room."

@@ -1264,6 +1264,34 @@ class DiscordChannel:
                                      message_id=str(card.id), chars=len(text), body=text[:MAX])
                 return
 
+    async def take_back(self, room: str, at: tuple[int | None, int], text: str = "") -> str:
+        """A post of Yerk's own in `room`'s own channel taken back for `unsend`: deleted, or with `text` edited to read it.
+        Discord's word decides whose it is (the message read there first): the bot's own post in that channel and no other,
+        never a person's or another channel's, and never a card still open (its turn or worker settles it). Its outbound row
+        says what became of it, and the day log files that under its id as an edit is filed. Returns its id; a miss is
+        watch.Failed in words."""
+        cid, mid = at
+        if cid not in (None, own := self.names[room]):
+            raise watch.Failed(words.UNSEND_NOT_HERE)
+        if str(mid) in {str(r["message_id"]) for r in self.ledger.cards_open(room)}:
+            raise watch.Failed(words.UNSEND_CARD)
+        if (m := await self._read(room, own, mid, False, words.UNSEND_NOT_HERE, gone=False)) is None:
+            raise watch.Failed(words.UNSEND_NOT_FOUND)
+        if getattr(m.author, "id", None) != self._me():
+            raise watch.Failed(words.UNSEND_NOT_OURS)
+        try:
+            await (m.edit(content=text) if text else m.delete())
+        except discord.NotFound:
+            raise watch.Failed(words.UNSEND_NOT_FOUND) from None
+        except discord.HTTPException as e:
+            raise watch.Failed(words.UNSEND_REFUSED.format(why=str(e.text or e.status)[:120])) from None
+        except LOST:
+            raise watch.Failed(words.WATCH_DISCORD_DOWN) from None
+        self.ledger.outbound(room=room, channel=str(own), kind="unsend-edit" if text else "unsend", message_id=str(mid),
+                             chars=len(text), body=text or None)
+        self._file(room, str(mid), "yerk", text or words.UNSENT, edited=True)
+        return str(mid)
+
     async def edit_post(self, room: str, message_id: str, text: str) -> None:
         """A post of its own in `room`'s channel edited by its id, after a restart too (a text card, texting/holds.py)."""
         await (await self._channel(room)).get_partial_message(int(message_id)).edit(content=text[:MAX])

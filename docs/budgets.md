@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 135750`
+- `total = 136426`
 
 ## [session_start.claude_code]
 
@@ -178,9 +178,11 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-04, a-mail-watch-2026-12-04: the `schedule` tool's words gain one sentence after the one on a web watch (an email this room sent whose answer it waits for is a `yerk mail-watch` watch on a recurring `when`, its headers read with no model, told once, so never a timed check of the inbox): schedule's description 2,191 to 2,553 characters as Claude Code counts them, its entry 3,221 to 3,588 (367 more, the sentence, its space, three line ends and two quotes as JSON escapes), each measured on main d14dad78 and on this tree the same way, the entry's name, description and input schema as compact JSON, all 25 from 31,061 to 31,428; so about 33,318 on the 32,951 above. The line is that count, no other line was lowered to pay for it, the total rose by the 367 (to 135,750 on main's 135,383).
 
+2026-12-04, need-2026-12-04-147: a twenty-sixth tool, `unsend` (a room asked to take back two posts of its own found its Discord reach read only, `send` posting only and `delete` taking files, never messages): its entry 676 characters as Claude Code counts them, measured on this tree the way the lines above were, the entry's name, description and input schema as compact JSON, all 25 others at 31,428 as before and all 26 at 32,104; so about 33,994 on the 33,318 above. The line is that count, no other line was lowered to pay for it, the total rose by the 676 (to 136,426 on main's 135,750).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 33318`
+- `yerk_tools = 33994`
 - `deferred_tool_names = 4380`
 - `mcp__hands__ = 13741`
 - `mcp__web-ladder__web_image = 913`
@@ -1047,7 +1049,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-04, need-2026-12-04-146: github_state says why a branch of Yerk's repository has not reached GitHub, from the box's GitHub sync's own log (a room asked why a worker's branch held more commits than GitHub saw it ahead and could not tell whether the sync held it back or had not run since: the log sits in the box's own folder, where the room's Glob was refused, and the room has no shell), not folded to fit: github.py 88 (runs, the repository's runs from the log's newest bytes, 20; synced, the state, a failed run's words and the hold with its commit, classes and since when, 28; did, what one run did with the branch, its classes through CLASS, 10; ahead, only while the checkout holds commits GitHub lacks, 9; stamp, 8; committed, the head's commit time, 7; TAIL, HELD and CLASS, 3; look's sync, 2; the module's clause, 1), words.py 15 (GITHUB_SYNC, GITHUB_HELD_WHY, the three lines on a log not read and their comment, 13; GITHUB_NEXT's sync, 2), config.py 2 (the setting's words), daemon.py 1 ([needs] sync_log read beside ci_log and handed to look, its docstring's sentence). 40,729: main's 40,623 plus 106.
 
-- `lines = 40729`
+2026-12-04, need-2026-12-04-147: `unsend`, a room takes back a post of its own in its own channel, deleted or edited by the daemon's bot (a room asked to take back two posts of its own had no way: its Discord reach read only, `send` posted only and `delete` took files), not folded to fit: channels/discord.py 28 (take_back), daemon.py 39 (turned_back 23 and tool_unsend 33 with their blank lines, UNSEND_MOST 1; send's three checks went into turned_back, 18 fewer), mcp_server.py 9 (the tool 8, its Daemon line 1; the module's words wrapped again, no line more), words.py 15 (the UNSEND_ lines, UNSENT and their comment). 40,820: main's 40,729 plus 91.
+
+- `lines = 40820`
 
 ## Uncapped
 

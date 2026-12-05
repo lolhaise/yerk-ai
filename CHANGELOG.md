@@ -9,6 +9,32 @@ files into pieces changes.
 
 ## 2026-12-04
 
+### need-2026-12-04-147 (a room takes back a message it posted)
+
+- A room can now take back a message it posted in its own channel: `unsend`, a new tool every room has, deletes it
+  through the daemon's bot, or with `text` edits it to read that instead, so a part comes out and the rest stays. Before,
+  a room asked to take back two of its own posts had no way: its Discord reach only read, `send` only posted and
+  `delete` removed files, never messages, so the posts stayed up. Each message is named by its id (as `send` returns
+  it, or the [m:] on its day-log line) or its link, up to 20 a call, and each is taken back on its own: one that cannot
+  be is said in one line and the rest still go.
+- Discord's own word decides whose a message is: it is read in the room's own channel first, and only the bot's own post
+  there is touched, never a person's message, a post in another channel (the one the room watches included) or a card
+  still in use, which its turn or worker settles. An edit's words meet the rules a send's words meet (the paste rule,
+  then in a turn the sheet and said rules), so an edit is no way around them: those checks moved out of `send` into one
+  place both call, and `send` behaves as before.
+- The day log keeps the words taken out, as the record recall reads, and files what became of each post under its id
+  the way an edit is filed; the ledger keeps a row for each (`unsend` or `unsend-edit`). The answer tells the room to
+  say what was taken back and never the words taken out.
+- The `unsend` entry in abilities.toml says how, so a room asked to delete or edit its own message answers from it.
+- The tests: 18 new in tests/test_unsend.py (the wall the room met, now a tool every room is handed with no gate; two
+  posts taken back by id and by link with their words kept in the day log; an edit with its old words kept; a person's
+  message, a post in the watched channel, an open card and a gone id each refused while the rest go; an edit's old
+  fenced block turned back once by the paste rule as `send` turns it back; each miss in words with nothing touched;
+  each new line's words in the prompting guide's shape).
+- **Upgrading:** budgets.toml's `yerk_tools` line rises by 676 to 33,994 and the session start's total to 136,426, the
+  new tool's entry as Claude Code counts it; `[code] lines` 40,729 to 40,820. Each has its dated note; an install that
+  keeps its own budgets.toml raises them the same way. The bot needs no permission past the ones it was invited with.
+
 ### need-2026-12-04-146 (why a branch has not reached GitHub)
 
 - A room asked why a worker's branch has not reached GitHub can now say whether the box's GitHub sync held it back, and
