@@ -14,7 +14,7 @@ Timeout 10 s. It runs the rule checks, no judge, each bouncing the turn once: an
 
 ## PreToolUse
 
-Timeout 10 s. It runs the gates in order (gates.py): hardline, trash (a delete rewritten into the trash), restart, approval; a call the daemon gave no answer for (down, slow past 8 s, an error) is refused, never run, with one line for the model.
+Timeout 10 s. It runs the gates in order (gates.py): hardline, trash (a delete rewritten into the trash), restart, approval; a call the daemon gave no answer for (down, slow past 8 s, an error) is refused, never run, with one line for the model; a command no gate has a word on that came with no description, all its row on the card can say, runs and is asked for one beside its result.
 
 ## PostToolUse
 

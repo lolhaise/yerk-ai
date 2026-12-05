@@ -1057,7 +1057,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-05, need-2026-12-04-147, its second fix (found at the deeper check): `send` files a post under the room it lands in and keys it by the sending room's turn, so a send another room made into a room's channel read as the room's own and could be rewritten or deleted there; now a send of another room's turn is not the room's words, not folded to fit: ledger.py 4 (room_said's rule 2, its docstring 2), channels/discord.py 1 (the turns other rooms are in now). 40,846: the 40,841 above plus 5.
 
-- `lines = 40846`
+2026-12-05, command-label-2026-12-05: a command that came with no description, all its row on the card can say, is asked for one beside its result by the gates' hook (found on the owner's own card: 64 commands in a row with none, every row reading "running a command"), not folded to fit: daemon.py 1 (the answer where no gate has a word, 3 lines in place of 2), hooks.py 1 (what the hook does, said), words.py 3 (the note 2, its comment 1). 40,851: the 40,846 above plus 5.
+
+- `lines = 40851`
 
 ## Uncapped
 

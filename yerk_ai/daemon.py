@@ -2125,8 +2125,9 @@ class Yerkd:
             else:
                 model, line = gates.held(what, call, self.gates.word, exact=shown)
                 v = gates.Verdict("approval", "hold", model, line, f"{what}: {call}", rule=rule)
-        if v is None:
-            return {}, ""
+        if v is None:                 # no gate has a word on it: a command with no description, all its card row can say, is asked for one
+            bare = tool == "Bash" and not str(ti.get("description") or "").replace("`", "").split()
+            return ({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": words.STEP_UNSAID}} if bare else {}), ""
         gid = self.ledger.gate(room=name, session_id=sid, turn=room.turn_key, gate=v.gate, decision=v.decision,
                                tool=tool, rule=v.rule, detail=v.detail)
         if v.decision == "hold":

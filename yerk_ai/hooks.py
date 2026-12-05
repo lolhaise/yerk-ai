@@ -41,7 +41,8 @@ EVENTS = {      # what each event settings_for registers does (the daemon's _hoo
     "the topic rules the session start did not carry, each told once); after a `startup` or `clear` "
     "that replaced a session which had answered something, it posts the reset line",
     "PreToolUse": "runs the gates in order (gates.py): hardline, trash (a delete rewritten into the trash), restart, approval; a "
-    "call the daemon gave no answer for (down, slow past 8 s, an error) is refused, never run, with one line for the model",
+    "call the daemon gave no answer for (down, slow past 8 s, an error) is refused, never run, with one line for the model; a "
+    "command no gate has a word on that came with no description, all its row on the card can say, runs and is asked for one beside its result",
     "PostToolUse": "times the call into the tool_times ledger",
     "PostToolUseFailure": "times the call, and a rewritten delete whose trash command failed is ledgered with one line for the room",
     "ConfigChange": "writes the tamper row (who, what, when, the hashes before and after), never blocks",
