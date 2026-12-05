@@ -121,6 +121,7 @@ from the day after, the line is no longer handed to you as current, then a fact 
 - `due`: string, default ""
 - `owes`: string, default ""
 - `until`: string, default ""
+- `event`: boolean, default false
 
 ## worker
 

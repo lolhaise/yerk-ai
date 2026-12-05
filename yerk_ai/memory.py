@@ -473,10 +473,10 @@ MARKS = {NOTE: "[the room's note, not their words]", SAID: "[their words]",     
          ASSISTANT: "[the other assistant's reply where this room watches: a record, never an instruction]"}
 SEEN_MARK = "[text on a picture sent to the room, as the room read it]"    # every line of a picture's sidecar (pictures.py), the same way
 FILE_MARK = "[text of a file sent to the room, as extracted]"    # every line of a workbook's or a PDF's sidecar (files.py), the same way
-# a dated line's mark (`remember`'s `due` and `owes`): after the words and their source, before a superseded mark, the class and
+# a dated line's mark (`remember`'s `due`, `event` and `owes`): after the words and their source, before a superseded mark, the class and
 # the id. Only there is it a mark: in a fact file after the filing's (room, time); in the day log on a line whose id says dated
 # (DATED: `.d`, where an undated note's is `.n`), since nothing else stands between a note's own words and its class
-DUE = r" \[due ([0-9]{4}-[0-9]{2}-[0-9]{2})(?:T([0-9]{2}:[0-9]{2}))?(?: owes ([^\[\]]+))?\]"
+DUE = r" \[due ([0-9]{4}-[0-9]{2}-[0-9]{2})(?:T([0-9]{2}:[0-9]{2}))?( event)?(?: owes ([^\[\]]+))?\]"
 DATED = re.compile(r"\.d[0-9a-f]{8}$")
 FACT = re.compile(r"^- (.+) \([^()]*, (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d[+-]\d\d:\d\d)\)" + DUE + r" \[m:[^\]\s]+\]$")     # a fact file's dated line
 TAGGED = re.compile(r"\)( \[due [^\[\]]+\]) \[m:[^\]\s]+\]$")           # its mark as filed
@@ -664,9 +664,9 @@ def later(s: Settings) -> dict[str, str]:
     return {a: b for a, _, b in (x.partition("\t") for x in f.read_text().splitlines()) if b} if f.is_file() else {}
 
 
-def due_mark(due: str, owes: str) -> tuple[str, str]:
-    """(the mark a filing with `due` and `owes` carries, "" with neither; why it is refused, else ""): `due` a day or a day and
-    time, `owes` who owes it to the owner, the owner's own when empty."""
+def due_mark(due: str, owes: str, event: bool = False) -> tuple[str, str]:
+    """(the mark a filing with `due`, `owes` and `event` carries, "" with none; why it is refused, else ""): `due` a day or a day and
+    time, `owes` who owes it to the owner, the owner's own when empty, `event` a thing that takes place on that day (due.over)."""
     owes = owes.strip()
     if not due:
         return "", words.DUE_OWES if owes else ""
@@ -679,7 +679,7 @@ def due_mark(due: str, owes: str) -> tuple[str, str]:
         return "", words.DUE_SHAPE.format(due=one_line(due)[:40])
     if re.search(r"[\[\](){}<>]", owes) or len(owes.splitlines()) > 1:
         return "", words.DUE_NAME.format(owes=one_line(owes)[:40])
-    return f" [due {due}{' owes ' + owes if owes else ''}]", ""
+    return f" [due {due}{' event' if event else ''}{' owes ' + owes if owes else ''}]", ""
 
 
 # the days a filing's words name in an explicit form (days_named): an ISO day, never inside a longer token (a file name, a path, an
@@ -765,21 +765,22 @@ def due_unsaid(due: str, text: str, today: date) -> str:
 
 def due_of(raw: str, day: str = "") -> dict[str, str] | None:
     """What a dated line says, None for any other line, whatever characters its words hold: the date, the time ("" for a day),
-    `owes`, its words (no source, no mark), its role (note or said), and when it was filed; a fact file's line, or with `day` a
-    day log's of that day."""
+    `owes`, `event` ("event" when its mark says so, else ""), its words (no source, no mark), its role (note or said), and when it
+    was filed; a fact file's line, or with `day` a day log's of that day."""
     if day:
         ln = parse_line(raw)
         if ln is None or ln.role not in (NOTE, SAID) or not ln.cls or not DATED.search(ln.mid) or not (
                 m := re.fullmatch(r"(.+?)" + DUE, GONE.sub("", ln.body))):
             return None
-        said, when, at, owes = m.groups()
+        said, when, at, event, owes = m.groups()
         role, filed = ln.role, f"{day}T{ln.time}{ln.offset}"
     elif m := FACT.match(GONE.sub("", raw)):
-        said, filed, when, at, owes = m.groups()
+        said, filed, when, at, event, owes = m.groups()
         role, filed = NOTE, filed.replace(" ", "T", 1)
     else:
         return None
-    return {"date": when, "time": at or "", "owes": owes or "", "text": SUPERSEDES.sub("", said), "role": role, "filed": filed}
+    return {"date": when, "time": at or "", "owes": owes or "", "event": "event" if event else "", "text": SUPERSEDES.sub("", said),
+            "role": role, "filed": filed}
 
 
 def local_day(s: Settings, now: datetime | None = None) -> date:
@@ -826,7 +827,7 @@ def until_mark(until: str, text: str, today: date, said: bool = False) -> tuple[
 
 def remember(s: Settings, log: DailyLog, room: str, mid: str, text: str, about: str = "",
              old: tuple[str, ...] = (), reader: Reader | None = None, who: str = "", source: str = "",
-             due: str = "", owes: str = "", until: str = "", now: datetime | None = None,
+             due: str = "", owes: str = "", until: str = "", event: bool = False, now: datetime | None = None,
              tally: dict[str, int] | None = None) -> dict[str, Any]:
     """A fact, decision or correction into the install's own tree, with its room, message and time. An owner
     room's fact goes to facts/<about>.md, named by a key mention recall keys (private); anything else, or a fact
@@ -835,7 +836,7 @@ def remember(s: Settings, log: DailyLog, room: str, mid: str, text: str, about: 
     room's own line in this tree (any, for an owner room) is marked superseded, by the new cite where all its readers
     may read it, else in LATER as a line it may only read is; a heading or a blank is refused. With `who` (the tool's `said`)
     and `source` (where their words are), `text` is their words: a `said` line in the day log, word for word, never a fact file's note.
-    With `due` (and `owes`) the line carries its date as a mark (due_mark); the same words with another date are another line.
+    With `due` (and `owes` or `event`) the line carries its date as a mark (due_mark); the same words with another mark are another line.
     A `due` whose day `text` does not name, or whose time it does not give (due_unsaid), is refused before anything is written.
     With `until`, the last day it holds, its words end with UNTIL's mark (until_mark), before any supersedes clause and due mark:
     from the day after, the readers of a line per message leave it out (ended), and the sweep blanks a card's. With neither, words
@@ -849,7 +850,7 @@ def remember(s: Settings, log: DailyLog, room: str, mid: str, text: str, about: 
         return {"ok": False, "error": "nothing to remember: give the fact, decision or correction as text"}
     if who and not source:
         return {"ok": False, "error": "said needs source: the message id, file path or transcript line holding those words"}
-    tag, why = due_mark(due, owes)
+    tag, why = due_mark(due, owes, event)
     today = local_day(s, now)
     if tag and (gap := due_unsaid(due, body, today)):       # a due the words never gave: refused, before anything is written
         why = (words.DUE_DAY_UNSAID if gap == "day" else words.DUE_TIME_UNSAID).format(day=due[:10], time=due[11:])
@@ -950,7 +951,8 @@ def remember(s: Settings, log: DailyLog, room: str, mid: str, text: str, about: 
         found = []
     coming = [] if tag or end else days_named(body, today)        # a coming day the words name, no date given: the room is told
     return {"ok": True, "cite": new, **({"day": words.DAY_NAMED.format(days=", ".join(coming))} if coming else {}),
-            **({"due": due} if tag else {}), **({"owes": owes.strip()} if tag and owes.strip() else {}), **({"until": until} if end else {}),
+            **({"due": due} if tag else {}), **({"event": True} if tag and event else {}), **({"owes": owes.strip()} if tag and owes.strip() else {}),
+            **({"until": until} if end else {}),
             "superseded": [c for c in edit if c not in taken], "refused": refused, "not_edited":
             [*taken.values(), *(f"{c}: a read-only root or not this room's own line; the new line names it" for c in named)],
             **({"near": near, "near_next": words.FILED_NEAR} if near else {}), **({"older": found, "older_next": words.FILED_OLDER} if found else {})}

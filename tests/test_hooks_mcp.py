@@ -112,7 +112,7 @@ def test_twenty_six_preloaded_tools_with_slim_schemas(tmp_path):
     assert list(tools["seen"].inputSchema["properties"]) == ["path", "text", "shows"] and "`seen`" in context.MECHANICS.read_text()
     assert list(tools["voice_note"].inputSchema["properties"]) == ["script", "name", "owner_yes"]
     assert list(tools["remember"].inputSchema["properties"]) == ["text", "about", "replaces", "job", "triggers", "said", "source", "older", "retire",
-                                                               "due", "owes", "until"]
+                                                               "due", "owes", "until", "event"]
     said = " ".join(str(tools["remember"].description).split())   # a filed commitment's date (2026-11-25), in three sentences; an end, in two
     assert said.startswith("File in memory now, before you write the answer, what you were just told: a new fact, a decision, a correction, or a "
                            "thing on a day still to come (`due`), one line in plain words. `about`: ")      # when to reach for `due` (2026-11-26)

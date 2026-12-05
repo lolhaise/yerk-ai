@@ -73,7 +73,7 @@ class Daemon(Protocol):
     async def tool_recall(self, room: str, query: str, k: int, since: str = "", until: str = "") -> dict[str, Any]: ...
     async def tool_read_memory(self, room: str, path: str, start: int, lines: int) -> dict[str, Any]: ...
     async def tool_remember(self, room: str, text: str, about: str, replaces: list[str], said: str = "", source: str = "",
-                            due: str = "", owes: str = "", until: str = "") -> dict[str, Any]: ...
+                            due: str = "", owes: str = "", until: str = "", event: bool = False) -> dict[str, Any]: ...
     async def tool_rule(self, room: str, text: str, job: str, triggers: list[str] | None = None,
                         older: list[str] | None = None) -> dict[str, Any]: ...
     async def tool_retire(self, room: str, at: str, why: str) -> dict[str, Any]: ...
@@ -204,7 +204,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
 
     async def remember(text: str, about: str = "", replaces: list[str] | None = None, job: str = "", triggers: list[str] | None = None,
                        said: str = "", source: str = "", older: list[str] | None = None, retire: str = "", due: str = "", owes: str = "", until: str = "",
-                       *, ctx: Context) -> str:
+                       event: bool = False, *, ctx: Context) -> str:
         """File in memory now, before you write the answer, what you were just told: a new fact, a decision, a correction,
         or a thing on a day still to come (`due`), one line in plain words. `about`: for a fact, the person, place or thing it is about,
         by the name the owner uses (it names the fact file). `replaces`: for a correction, each old line as
@@ -243,7 +243,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
             return json.dumps({"ok": False, "error": words.UNTIL_JOB})
         return json.dumps(await (daemon.tool_retire(caller_room(ctx), retire, text) if retire else
                                  daemon.tool_rule(caller_room(ctx), text, job, triggers, older) if job else
-                                 daemon.tool_remember(caller_room(ctx), text, about, replaces or [], said, source, due, owes, until)))
+                                 daemon.tool_remember(caller_room(ctx), text, about, replaces or [], said, source, due, owes, until, event)))
     mcp.tool(description=inspect.cleandoc(remember.__doc__ or "").replace("LESSON_SHAPE", LESSON_SHAPE))(remember)
 
     @mcp.tool()

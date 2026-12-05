@@ -1059,7 +1059,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-05, command-label-2026-12-05: a command that came with no description, all its row on the card can say, is asked for one beside its result by the gates' hook (found on the owner's own card: 64 commands in a row with none, every row reading "running a command"), not folded to fit: daemon.py 1 (the answer where no gate has a word, 3 lines in place of 2), hooks.py 1 (what the hook does, said), words.py 3 (the note 2, its comment 1). 40,851: the 40,846 above plus 5.
 
-- `lines = 40851`
+2026-12-05, an-event-is-over-with-its-day-2026-12-05: `remember` takes `event`, a thing that takes place on its day with no hour given (a day off, a game): its due mark carries the word and due.over reads it, so such a line is over once its day has ended as a line at an hour is, and a line by its day alone with no mark is read as before, not folded to fit: memory.py 2 (due_of's item with its `event` on two lines, remember's answer with `event` beside `due` on one line more), due.py 1 (over's docstring, the mark in it), daemon.py 1 (tool_remember's docstring). No other size moved. 40,855: main's 40,851 plus 4.
+
+- `lines = 40855`
 
 ## Uncapped
 

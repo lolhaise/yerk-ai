@@ -1483,15 +1483,16 @@ class Yerkd:
         return await asyncio.to_thread(memory.read, self.scoped.get(room, self.memory), path, start, lines, self.reader(room))
 
     async def tool_remember(self, room: str, text: str, about: str, replaces: list[str], said: str = "", source: str = "",
-                            due: str = "", owes: str = "", until: str = "") -> dict[str, Any]:
+                            due: str = "", owes: str = "", until: str = "", event: bool = False) -> dict[str, Any]:
         """The `remember` tool: a room's own note into Yerk's own tree (memory.remember), stamped with the ids of the messages its turn
-        answers, or with `said` and `source` a person's words, its date with `due`, its last day with `until`; a filed one ends with `next`."""
+        answers, or with `said` and `source` a person's words, its date with `due` (`event`: it takes place on that day), its last day
+        with `until`; a filed one ends with `next`."""
         if room not in self.rooms:
             return {"ok": False, "error": "remember is for a room's own session"}
         with self.rooms[room].lock:
             mid = ",".join(m.id for m in self.rooms[room].inflight) or f"x{self.rooms[room].turn_key}"
         r = await asyncio.to_thread(memory.remember, self.scoped.get(room, self.memory), self.daily, room, mid, text, about,
-                                    tuple(replaces), self.reader(room), said, source, due, owes, until, tally=(tally := dict[str, int]()))
+                                    tuple(replaces), self.reader(room), said, source, due, owes, until, event, tally=(tally := dict[str, int]()))
         if r.get("day"):                    # the room and the count only, never a day or a word: whether the notes lead to dated lines
             log.info("remember: a filing in %s named %d coming day(s) with no due", room, len(re.findall(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", r["day"])))
         if r.get("older"):                  # the room and the count only, never a word or a cite: whether summary lines get settled

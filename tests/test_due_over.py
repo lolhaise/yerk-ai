@@ -1,8 +1,9 @@
-"""Checks that a line filed with an hour and no `owes` (a meeting, a booking) is over once the install's day it was on has ended: `listed`
-says so beside `overdue` (due.over, the one rule), and the part a room starts with neither shows it nor counts it. A line filed by its day
-alone, and any line with `owes`, is never over: it stays overdue until its outcome is filed, as before. `yerk due` lists an over line
-under a head of its own, and a `recall` range past today still returns it. Every name, line and day is made up; every clock is stopped
-but `yerk due`'s, which reads the day it runs on, as its own tests do."""
+"""Checks that a line filed with an hour and no `owes` (a meeting, a booking), or by its day with the event mark and no `owes` (a day off, a
+game: `remember`'s `event`), is over once the install's day it was on has ended: `listed` says so beside `overdue` (due.over, the one rule),
+and the part a room starts with neither shows it nor counts it. A line filed by its day alone with no event mark, and any line with `owes`,
+is never over: it stays overdue until its outcome is filed, as before. `yerk due` lists an over line under a head of its own, and a
+`recall` range past today still returns it. Every name, line and day is made up; every clock is stopped but `yerk due`'s, which reads the
+day it runs on, as its own tests do."""
 from __future__ import annotations
 
 import asyncio
@@ -19,7 +20,9 @@ from test_pack_fit import on, owed
 from test_recall import NOW, day, tree
 from test_recall_due import ROOM, ask, dated, yerkd
 from test_recall_due import NOW as WEST_NOW, on as west_on
-from yerk_ai import due
+from test_remember import NOTED, daemon as filer, line_at
+from test_remember import dated as filed
+from yerk_ai import due, memory
 
 UTC = timezone.utc
 CITE = "(memory/facts/example-owed.md:{})"
@@ -39,15 +42,23 @@ HEAD = due.HEAD.format(at="2026-01-20 15:00", days=7)
     (f"{on(-1)}", NOW, True, False),                                             # a day alone, yesterday
     (f"{on(-1)} owes {OWES}", NOW, True, False),                                 # a day with `owes`, yesterday
     (f"{on(-13)}T10:00", NOW, True, True),                                       # an hour thirteen days past
-    (f"{on(-14)}T10:00", NOW, True, True)])                                      # and fourteen, still on the list
-def test_a_line_at_an_hour_with_no_owes_is_over_once_its_day_has_ended_and_no_other_line_ever_is(tmp_path, mark, at, overdue, over):
+    (f"{on(-14)}T10:00", NOW, True, True),                                       # and fourteen, still on the list
+    (f"{on(-1)} event", NOW, True, True),                                        # the event mark, no `owes`, the day after its day: over
+    (f"{on(-1)} event", NOW - timedelta(days=1), False, False),                  # the same line read on its own day
+    (f"{on(0)} event", NOW, False, False),                                       # marked, today
+    (f"{on(-1)}T10:00 event", NOW, True, True),                                  # the mark beside an hour adds nothing
+    (f"{on(-14)} event", NOW, True, True),                                       # marked, fourteen days past, still on the list
+    (f"{on(-1)} event owes {OWES}", NOW, True, False),                           # the mark and `owes` typed by hand: owed, never over
+    (f"{on(-1)} owes event", NOW, True, False),                                  # owed by someone named event
+    (f"{on(-1)} owes {OWES} event", NOW, True, False)])                          # the word after `owes` is the name's, never the mark
+def test_a_line_at_an_hour_or_marked_an_event_with_no_owes_is_over_once_its_day_has_ended_and_no_other_line_ever_is(tmp_path, mark, at, overdue, over):
     s = tree(tmp_path)
     items_ = owed(s, f"Example thing | {mark}")
     assert [(x["text"], x["overdue"], x["over"]) for x in due.listed(s, items_, None, at)] == [("Example thing", overdue, over)]
     assert due.over(items_[0], at.astimezone(s.tz).date()) is over
 
 
-def test_a_line_filed_by_its_day_alone_is_never_over_whatever_clock_time_its_words_hold(tmp_path):
+def test_a_line_filed_by_its_day_alone_with_no_event_mark_is_never_over_whatever_clock_time_its_words_hold(tmp_path):
     """The form the tool's words give for a thing still owed after its day: its day in the mark, its hour in the words. The rule reads
     the mark and never the words."""
     s = tree(tmp_path)
@@ -223,3 +234,169 @@ def test_the_open_loops_entry_and_yerk_dues_help_say_the_over_lines_whole():
         "what is due: the open items filed with a date that a room may recall (no room: an owner room's view), overdue first, then lines "
         "at an hour on a day now past under a head of their own, then within --days, each with its cite; read-only (exit 2 with no such "
         "room or no list)")
+
+
+# BUILD 27: `remember`'s `event`, a thing that takes place on its day with no hour given, over once its day has ended as a line at an hour is
+FILED_AT = r"\(example-room#discord:CHANNEL_ID, \d{4}-\d\d-\d\d \d\d:\d\d:\d\d[+-]\d\d:\d\d\)"
+TAIL = r" \[c:private\] \[m:m-1\.d[0-9a-f]{8}\]"
+
+
+def session(tmp_path, monkeypatch):
+    """test_recall_due's daemon, its clock at its NOW, with the example room's session and a message in flight, as `remember` needs."""
+    from fake_channel import ConsoleChannel
+    from yerk_ai.room import Inbound
+    y = yerkd(tmp_path, monkeypatch)
+    y.add_room(ROOM, ConsoleChannel()).inflight = [Inbound("m-1", "owner", "a placeholder message")]
+    return y
+
+
+def test_the_day_an_event_is_over_after_is_the_installs_own_on_both_sides_of_its_midnight_west_and_east_of_utc(tmp_path):
+    west = replace(tree(tmp_path), tz=ZoneInfo("America/Vancouver"))
+    items_ = owed(west, "Example holiday | 2026-01-20 event")
+    east = replace(west, tz=ZoneInfo("Pacific/Kiritimati"))
+    for s, before, after in ((west, datetime(2026, 1, 21, 7, 59, tzinfo=UTC), datetime(2026, 1, 21, 8, 0, tzinfo=UTC)),    # UTC on the 21st
+                             (east, datetime(2026, 1, 20, 9, 59, tzinfo=UTC), datetime(2026, 1, 20, 10, 0, tzinfo=UTC))):   # UTC on the 20th
+        assert [(x["text"], x["overdue"], x["over"]) for x in due.listed(s, items_, None, before)] == [("Example holiday", False, False)]
+        assert due.part(s, items_, None, 10 ** 6, before).split("\n") == [due.HEAD.format(at="2026-01-20 23:59", days=7),
+                                                                          f"- 2026-01-20: Example holiday {CITE.format(3)}"]
+        assert [(x["text"], x["overdue"], x["over"]) for x in due.listed(s, items_, None, after)] == [("Example holiday", True, True)]
+        assert due.part(s, items_, None, 10 ** 6, after) == ""
+
+
+def test_an_event_keeps_its_fourteen_days_on_the_list_and_leaves_it_on_the_fifteenth_as_every_dated_line_does(tmp_path):
+    s = tree(tmp_path)
+    items_ = owed(s, f"Fourteen days past | {on(-14)} event", f"Fifteen days past | {on(-15)} event")
+    assert [(x["text"], x["over"]) for x in due.listed(s, items_, None, NOW)] == [("Fourteen days past", True)]
+    assert due.listed(s, items_, None, NOW + timedelta(days=1)) == []
+
+
+def test_remember_with_event_puts_the_word_in_the_mark_of_a_fact_a_note_a_persons_words_and_a_line_at_an_hour_and_due_of_reads_it(tmp_path):
+    y = filer(tmp_path)
+    fact = filed(y, "example-room", "Example hall: the yearly fair, Dec 2, 2026.", "example hall", due="2026-12-02", event=True)
+    note = filed(y, "example-room", "Example day off on Dec 2, 2026.", due="2026-12-02", event=True)
+    said = filed(y, "example-room", "I am off on the second (Dec 2, 2026)", said="Dana", source="message m-9", due="2026-12-02", event=True)
+    hour = filed(y, "example-room", "Example match at 10:00 on Dec 2, 2026.", due="2026-12-02T10:00", event=True)
+    plain = filed(y, "example-room", "Example form back by Dec 2, 2026.", due="2026-12-02", event=False)
+    for r, due_ in ((fact, "2026-12-02"), (note, "2026-12-02"), (said, "2026-12-02"), (hour, "2026-12-02T10:00")):
+        assert r["ok"] and r["due"] == due_ and r["event"] is True and list(r)[list(r).index("due") + 1] == "event" and "owes" not in r, r
+    assert plain["ok"] and plain["due"] == "2026-12-02" and "event" not in plain
+    assert re.fullmatch(re.escape("- Example hall: the yearly fair, Dec 2, 2026. ") + FILED_AT + re.escape(" [due 2026-12-02 event] [m:m-1]"),
+                        line_at(y, fact["cite"]))
+    assert re.fullmatch(NOTED + re.escape("note: Example day off on Dec 2, 2026. [due 2026-12-02 event]") + TAIL, line_at(y, note["cite"]))
+    assert re.fullmatch(NOTED + re.escape('said: Dana: "I am off on the second (Dec 2, 2026)" (from message m-9) [due 2026-12-02 event]') + TAIL,
+                        line_at(y, said["cite"]))
+    assert re.fullmatch(NOTED + re.escape("note: Example match at 10:00 on Dec 2, 2026. [due 2026-12-02T10:00 event]") + TAIL, line_at(y, hour["cite"]))
+    assert re.fullmatch(NOTED + re.escape("note: Example form back by Dec 2, 2026. [due 2026-12-02]") + TAIL, line_at(y, plain["cite"]))
+    day = note["cite"].rpartition("/")[2].partition(".")[0]
+    got = [memory.due_of(line_at(y, fact["cite"])), *(memory.due_of(line_at(y, r["cite"]), day) for r in (note, said, hour, plain))]
+    assert [{**x, "filed": ""} for x in got if x] == [
+        {"date": "2026-12-02", "time": "", "owes": "", "event": "event", "text": "Example hall: the yearly fair, Dec 2, 2026.", "role": "note", "filed": ""},
+        {"date": "2026-12-02", "time": "", "owes": "", "event": "event", "text": "Example day off on Dec 2, 2026.", "role": "note", "filed": ""},
+        {"date": "2026-12-02", "time": "", "owes": "", "event": "event", "text": 'Dana: "I am off on the second (Dec 2, 2026)" (from message m-9)',
+         "role": "said", "filed": ""},
+        {"date": "2026-12-02", "time": "10:00", "owes": "", "event": "event", "text": "Example match at 10:00 on Dec 2, 2026.", "role": "note", "filed": ""},
+        {"date": "2026-12-02", "time": "", "owes": "", "event": "", "text": "Example form back by Dec 2, 2026.", "role": "note", "filed": ""}]
+    assert all(datetime.fromisoformat(x["filed"]).tzinfo is not None for x in got if x)
+
+
+def test_with_event_false_every_mark_is_as_before_byte_for_byte_and_with_it_the_word_goes_after_the_day_or_the_hour():
+    for args, mark in ((("2026-12-02", ""), " [due 2026-12-02]"), (("2026-12-02T09:30", ""), " [due 2026-12-02T09:30]"),
+                       (("2026-12-02", " Example Roofers "), " [due 2026-12-02 owes Example Roofers]")):
+        assert memory.due_mark(*args) == memory.due_mark(*args, False) == (mark, ""), args
+    assert memory.due_mark("2026-12-02", "", True) == (" [due 2026-12-02 event]", "")
+    assert memory.due_mark("2026-12-02T09:30", " ", True) == (" [due 2026-12-02T09:30 event]", "")
+    assert memory.due_mark("", "", False) == ("", "")
+
+
+def test_the_same_turns_filing_made_again_with_event_is_that_filing_again_and_the_same_words_with_no_mark_are_another_line(tmp_path):
+    y = filer(tmp_path)
+    for text, about in (("Example day off on Dec 2, 2026.", ""), ("Example hall: the yearly fair, Dec 2, 2026.", "example hall")):
+        first, again = (filed(y, "example-room", text, about, due="2026-12-02", event=True) for _ in range(2))
+        other = filed(y, "example-room", text, about, due="2026-12-02")
+        assert first["ok"] and again["ok"] and other["ok"] and first["cite"] == again["cite"] != other["cite"], text
+        path = y.memory.root / first["cite"].removeprefix("tree/").rpartition(":")[0]
+        assert [re.findall(r" \[due [^\]]+\]", x) for x in path.read_text().splitlines() if text in x] == [
+            [" [due 2026-12-02 event]"], [" [due 2026-12-02]"]], text
+
+
+def test_on_a_marked_lines_own_day_the_part_shows_it_and_the_day_after_neither_shows_nor_counts_it_beside_an_owed_line_and_a_day_alone(tmp_path):
+    s = tree(tmp_path)
+    items_ = owed(s, f"Example day off | {on(-1)} event", f"Example game | {on(-2)} event", f"Example form | {on(-1)}",
+                  f"Example answer | {on(-1)} owes {OWES}", f"Example renewal | {on(9)}")
+    assert due.part(s, items_, None, 10 ** 6, NOW - timedelta(days=1)).split("\n") == [
+        due.HEAD.format(at="2026-01-19 15:00", days=7), f"- {on(-1)}: Example day off {CITE.format(3)}", f"- {on(-1)}: Example form {CITE.format(5)}",
+        f"- {on(-1)}, waiting on Example Roofers: Example answer {CITE.format(6)}",
+        "(1 more open, not shown; `recall` with `since` and `until` lists what is due in a range)"]
+    assert due.part(s, items_, None, 10 ** 6, NOW).split("\n") == [
+        HEAD, f"- {on(-1)}: Example form {CITE.format(5)}", f"- {on(-1)}, waiting on Example Roofers: Example answer {CITE.format(6)}",
+        "(1 more open, not shown; `recall` with `since` and `until` lists what is due in a range)"]
+    assert [(x["text"], x["overdue"], x["over"]) for x in due.listed(s, items_, None, NOW)] == [
+        ("Example game", True, True), ("Example day off", True, True), ("Example form", True, False), ("Example answer", True, False),
+        ("Example renewal", False, False)]
+
+
+def test_yerk_due_lists_a_marked_line_on_a_past_day_under_the_over_head_and_a_day_alone_with_no_mark_under_overdue(tmp_path, capsys):
+    y, today, where = due_layer(tmp_path)
+    d = {n: (today + timedelta(days=n)).isoformat() for n in (-3, -1, 2, 3, 4, 8)}
+    assert asyncio.run(y.tool_remember("example-room", f"Owner day off on {d[-1]}.", "", [], due=d[-1], event=True))["event"] is True
+    assert "event" not in asyncio.run(y.tool_remember("example-room", f"Owner form to send by {d[-1]}.", "", [], due=d[-1]))
+    due.Builder(y.memory).refresh(y.memory.scope.files())
+    rows = [re.sub(r"\(memory/daily/\d{4}-\d\d-\d\d\.md:\d+\)$", "(cite)", x) for x in due_said(capsys, *where)[1].splitlines()]
+    assert rows == ["overdue:", f"- {d[-3]}: Owner item overdue. Due {d[-3]}. (cite)", f"- {d[-1]}: Owner form to send by {d[-1]}. (cite)",
+                    OVER_HEAD, f"- {d[-1]}: Owner day off on {d[-1]}. (cite)", "due in the next 7 days:",
+                    f"- {d[2]}, waiting on Dana: Owner item soon. Due {d[2]}. (cite)", f"- {d[3]}: Sealed item soon. Due {d[3]}. (cite)",
+                    f"- {d[4]}, waiting on Riley: Her item soon. Due {d[4]}. (cite)", "(1 more open: yerk due --all)"]
+    got = json.loads(due_said(capsys, "--json", *where)[1])
+    assert {x["text"]: (x["overdue"], x["over"], x["event"]) for x in got["items"] if x["date"] < today.isoformat()} == {
+        f"Owner item overdue. Due {d[-3]}.": (True, False, ""), f"Owner form to send by {d[-1]}.": (True, False, ""),
+        f"Owner day off on {d[-1]}.": (True, True, "event")}
+
+
+def test_a_list_file_written_before_the_mark_loads_whole_and_no_item_of_it_is_over_by_the_mark(tmp_path):
+    s = tree(tmp_path)
+    old = [{"date": on(-1), "time": t, "owes": o, "text": w, "role": "note", "filed": "", "cite": f"a.md:{i}", "class": "private", "room": "",
+            "path": str(s.root / "facts" / "a.md"), "raw": f"- {w}"} for i, (w, t, o) in enumerate(
+        (("Example form", "", ""), ("Example answer", "", OWES), ("Example meeting", "10:00", "")), 1)]
+    s.due.parent.mkdir(parents=True, exist_ok=True)
+    s.due.write_text(json.dumps({"built": 0, "sources": 1, "items": old}))
+    got = due.Index(s.due).load()
+    assert got == old and all("event" not in x for x in got)
+    assert [(x["text"], x["overdue"], x["over"]) for x in due.listed(s, got, None, NOW)] == [
+        ("Example form", True, False), ("Example answer", True, False), ("Example meeting", True, True)]
+
+
+def test_the_road_the_install_takes_a_marked_line_through_remember_the_list_file_and_its_load_is_over_the_day_after(tmp_path, monkeypatch):
+    y = session(tmp_path, monkeypatch)
+    for text, kw in ((f"Example day off on {west_on(-1)}.", {"event": True}), (f"Example form to send by {west_on(-1)}.", {})):
+        assert asyncio.run(y.tool_remember(ROOM, text, "", [], due=west_on(-1), **kw))["ok"]
+    assert due.Builder(y.memory).refresh(y.memory.scope.files(), WEST_NOW) == 2
+    written = json.loads(y.memory.due.read_text())["items"]
+    assert sorted((x["text"], x["event"]) for x in written) == [(f"Example day off on {west_on(-1)}.", "event"), (f"Example form to send by {west_on(-1)}.", "")]
+    items_ = due.Index(y.memory.due).load()
+    assert items_ == written
+    got = {x["text"][:15]: (x["overdue"], x["over"]) for x in due.listed(y.memory, items_, y.reader(ROOM), WEST_NOW)}
+    assert got == {"Example day off": (True, True), "Example form to": (True, False)}
+    part = due.part(y.memory, items_, y.reader(ROOM), 10 ** 6, WEST_NOW).split("\n")
+    assert [re.sub(r"\(memory/daily/[^()]+\)$", "(cite)", x) for x in part] == [
+        due.HEAD.format(at="2019-03-12 20:00", days=7), f"- {west_on(-1)}: Example form to send by {west_on(-1)}. (cite)"]
+    assert [x["over"] for x in due.listed(y.memory, items_, y.reader(ROOM), WEST_NOW - timedelta(days=1))] == [False, False]
+
+
+def test_a_range_past_today_still_returns_a_marked_line_inside_it_which_the_part_leaves_out(tmp_path, monkeypatch):
+    y = yerkd(tmp_path, monkeypatch)
+    items_ = dated(y, f"Example day off | {west_on(-1)} event", f"Example visit | {west_on(1)}")
+    found = ask(y, west_on(-1), west_on(1))
+    assert found["due"] == ["- 2019-03-11: Example day off (memory/facts/example-dates.md:3)", "- 2019-03-13: Example visit (memory/facts/example-dates.md:4)"]
+    assert due.part(y.memory, items_, y.reader(ROOM), 10 ** 6, WEST_NOW).split("\n") == [
+        due.HEAD.format(at="2019-03-12 20:00", days=7), "- 2019-03-13: Example visit (memory/facts/example-dates.md:4)"]
+
+
+def test_a_day_off_filed_with_event_is_over_the_next_day_and_a_form_to_send_by_that_day_filed_without_it_is_overdue_and_not_over(tmp_path, monkeypatch):
+    """The tool's own example: a day off takes place on its day; a form to send by that day is still owed after it."""
+    y = session(tmp_path, monkeypatch)
+    off = asyncio.run(y.tool_remember(ROOM, f"Example day off on {west_on(-1)}.", "", [], due=west_on(-1), event=True))
+    form = asyncio.run(y.tool_remember(ROOM, f"Send the example form by {west_on(-1)}.", "", [], due=west_on(-1)))
+    assert off["ok"] and form["ok"] and off["event"] is True and "event" not in form
+    due.Builder(y.memory).refresh(y.memory.scope.files(), WEST_NOW)
+    shown = {x["cite"]: (x["overdue"], x["over"]) for x in due.listed(y.memory, y.owed.load(), y.reader(ROOM), WEST_NOW)}
+    assert shown == {off["cite"]: (True, True), form["cite"]: (True, False)}
