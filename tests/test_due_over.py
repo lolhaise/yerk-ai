@@ -160,7 +160,7 @@ def test_with_every_near_line_over_the_part_is_the_far_line_counting_the_two_fur
 
 
 # D4: `yerk due` lists them under a head of their own
-OVER_HEAD = "at an hour, on a day now past (no room is shown these):"
+OVER_HEAD = "at an hour or an event, on a day now past (no room is shown these):"
 
 
 def test_yerk_due_lists_an_over_line_under_its_own_head_between_overdue_and_the_coming_days_and_json_marks_it(tmp_path, capsys):
@@ -172,7 +172,7 @@ def test_yerk_due_lists_an_over_line_under_its_own_head_between_overdue_and_the_
 
     def rows(*flags: str) -> list[str]:
         return [re.sub(r"\(memory/daily/\d{4}-\d\d-\d\d\.md:\d+\)$", "(cite)", x) for x in due_said(capsys, *flags, *where)[1].splitlines()]
-    said = ["overdue:", f"- {d[-3]}: Owner item overdue. Due {d[-3]}. (cite)", "at an hour, on a day now past (no room is shown these):",
+    said = ["overdue:", f"- {d[-3]}: Owner item overdue. Due {d[-3]}. (cite)", "at an hour or an event, on a day now past (no room is shown these):",
             f"- {d[-1]} 10:00: Owner meeting at 10:00 on {d[-1]}. (cite)", "due in the next 7 days:",
             f"- {d[2]}, waiting on Dana: Owner item soon. Due {d[2]}. (cite)", f"- {d[3]}: Sealed item soon. Due {d[3]}. (cite)",
             f"- {d[4]}, waiting on Riley: Her item soon. Due {d[4]}. (cite)"]
@@ -233,8 +233,8 @@ def test_the_open_loops_entry_and_yerk_dues_help_say_the_over_lines_whole():
     sub = next(a for a in cli.parser()._actions if isinstance(a, argparse._SubParsersAction))
     assert {c.dest: str(c.help) for c in sub._choices_actions}["due"] == (
         "what is due: the open items filed with a date that a room may recall (no room: an owner room's view), overdue first, then lines "
-        "at an hour on a day now past under a head of their own, then within --days, each with its cite; read-only (exit 2 with no such "
-        "room or no list)")
+        "at an hour or marked an event on a day now past under a head of their own, then within --days, each with its cite; read-only (exit "
+        "2 with no such room or no list)")
 
 
 # BUILD 27: `remember`'s `event`, a thing that takes place on its day with no hour given, over once its day has ended as a line at an hour is
