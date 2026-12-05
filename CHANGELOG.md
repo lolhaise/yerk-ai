@@ -22,9 +22,9 @@ files into pieces changes.
   still in use, which its turn or worker settles. The ledger then decides the post is the room's own words, a part of
   its reply or its `send`: the code posts in the room's name through the same bot, and a gate's hold notice (the exact
   text the approval word releases), the held call's file after it, a texting card (the draft the owner's word sends),
-  another notice and a kept card are each refused in one line and left as the owner saw them. An edit's words meet the rules a send's words meet (the paste rule,
-  then in a turn the sheet and said rules), so an edit is no way around them: those checks moved out of `send` into one
-  place both call, and `send` behaves as before.
+  another notice and a kept card are each refused in one line and left as the owner saw them. An edit's words meet the
+  rules a send's words meet (the paste rule, then in a turn the sheet and said rules), so an edit is no way around them:
+  those checks moved out of `send` into one place both call, and `send` behaves as before.
 - The day log keeps the words taken out, as the record recall reads, and files what became of each post under its id
   the way an edit is filed; the ledger keeps a row for each (`unsend` or `unsend-edit`). The answer tells the room to
   say what was taken back and never the words taken out.

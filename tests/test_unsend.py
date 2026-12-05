@@ -183,7 +183,7 @@ def test_a_gates_hold_notice_its_held_file_and_a_texting_card_are_the_codes_post
     y, shelves = on_discord(tmp_path)
     sends(shelves[OWN])
     d, own = y.channels["example-room"], shelves[OWN].msgs
-    exact = "to: someone@example.org\nsubject: a placeholder subject\nthe placeholder body the approval word releases"
+    exact = "to: a placeholder address\nsubject: a placeholder subject\nthe placeholder body the approval word releases"
     held = tmp_path / "held.txt"
     held.write_text(exact)
     asyncio.run(y._notice("example-room", gates.held("an email", "mcp__yerk__email", y.gates.word, exact=exact)[1], held))
