@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from yerk_ai import evidence, gates, hooks, mcp_server, memindex, memory, words
+from yerk_ai import card, evidence, gates, hooks, mcp_server, memindex, memory, words
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
 from fake_channel import ConsoleChannel
@@ -286,6 +286,30 @@ def test_the_trash_rewrite_through_the_hook_says_nothing_to_the_room_unless_the_
     assert [(r["gate"], r["decision"]) for r in rows] == [("trash", "failed"), ("trash", "rewrite")]
 
 
+def test_a_command_with_no_description_is_asked_for_one_and_runs_as_it_would_have(tmp_path):
+    y, room, ch = setup(tmp_path)                 # all its row on the card can say is the bare line (card.step), so the hook asks
+    note = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": words.STEP_UNSAID}}   # no decision, no new input
+
+    def pre(tool, ti, **more):
+        return call(y, {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": ti, **more})
+    for ti in ({"command": "ls"}, {"command": "ls", "description": ""}, {"command": "ls", "description": None},
+               {"command": "ls", "description": " ` `\n"}):
+        assert pre("Bash", ti) == note and card.step("Bash", ti) == words.STEP["bash"], ti
+    for ti in ({"command": "ls", "description": "listing the folder"}, {"command": "ls", "description": "x"}):
+        assert pre("Bash", ti) == {} and card.step("Bash", ti) != words.STEP["bash"], ti      # said: nothing is added
+    assert pre("Read", {"file_path": str(tmp_path / "a.txt")}) == {} == pre("mcp__yerk__recall", {"query": "q"})   # a command alone
+    held = pre("Bash", {"command": "git push origin main"})["hookSpecificOutput"]              # a gate's word is the whole answer
+    assert held == {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": held["permissionDecisionReason"]}
+    work = tmp_path / "rooms" / "example-room" / "work"
+    work.mkdir(parents=True)
+    (work / "old.txt").write_text("x")
+    moved = pre("Bash", {"command": "rm old.txt"}, cwd=str(work.resolve()))["hookSpecificOutput"]      # and so is a rewrite's
+    assert "updatedInput" in moved and moved["additionalContext"] != words.STEP_UNSAID
+    assert [(r["gate"], r["decision"]) for r in y.ledger.rows(10, "gates")] == [("trash", "rewrite"), ("approval", "hold")]   # a note is no gate's row
+    assert len(ch.notes) == 1 and "held" in ch.notes[0]                                         # and the room is told nothing of one
+    assert words.STEP["bash"] in words.STEP_UNSAID and "`description`" in words.STEP_UNSAID and len(words.STEP_UNSAID) < 260
+
+
 def test_a_restart_causing_write_is_refused_during_a_human_turn_or_a_rebuild_and_passes_otherwise(tmp_path):
     y, room, ch = setup(tmp_path)
     write = {"hook_event_name": "PreToolUse", "tool_name": "Write", "tool_use_id": "w1",
@@ -301,8 +325,8 @@ def test_a_restart_causing_write_is_refused_during_a_human_turn_or_a_rebuild_and
     assert call(y, write)["hookSpecificOutput"]["permissionDecision"] == "deny"
     assert ch.notes[-1].endswith(words.REBUILDING)
     for control in ({"tool_name": "Write", "tool_input": {"file_path": str(tmp_path / "notes.toml")}},
-                    {"tool_name": "Bash", "tool_input": {"command": f"grep -n port {EXAMPLE_PRIVATE}/yerkd.toml"}},
-                    {"tool_name": "Bash", "tool_input": {"command": "systemctl --user status yerkd"}}):
+                    {"tool_name": "Bash", "tool_input": {"command": f"grep -n port {EXAMPLE_PRIVATE}/yerkd.toml", "description": "x"}},
+                    {"tool_name": "Bash", "tool_input": {"command": "systemctl --user status yerkd", "description": "x"}}):
         assert call(y, {"hook_event_name": "PreToolUse", **control}) == {}
     assert call(y, {"hook_event_name": "PreToolUse", "tool_name": "Bash",
                     "tool_input": {"command": "systemctl --user restart yerkd"}})["hookSpecificOutput"]
@@ -338,7 +362,7 @@ def test_the_approval_gate_holds_then_the_owners_word_releases_it_once_ledgered_
     assert got == [("approval", "hold"), ("approval", "hold"), ("approval", "approved"), ("approval", "release"),
                    ("approval", "hold")]
     for control in ("git status", "git commit -m x", "echo 'git push'"):
-        assert call(y, {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": control}}) == {}
+        assert call(y, {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": control, "description": "x"}}) == {}
     assert call(y, {"hook_event_name": "PreToolUse", "tool_name": "mcp__yerk__send",
                     "tool_input": {"room": "example-room", "text": "hi"}}) == {}       # its own room: not external
     assert call(y, {"hook_event_name": "PreToolUse", "tool_name": "mcp__yerk__send",

@@ -7,6 +7,28 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-12-05
+
+### command-label-2026-12-05 (a command with no description is asked for one)
+
+- A step row on a room's card says what the step is for in the model's own words: a command's row is the `description`
+  the model gave with the call, and with none it reads only "running a command". A model that leaves the description
+  off once goes on copying itself: in one install a room's model made 64 commands in a row with none, over two and a
+  half hours of cards whose every row read the same, until the session's next compaction.
+- Now the hook that runs the gates answers such a command with a note beside its result: the command came with no
+  description, so its row reads only "running a command", and from the next command on each one gets a few plain
+  words on what the step is for. The command runs as it would have: no refusal, no red row, no line in the room and no
+  gate row in the ledger. A command a gate has a word on (a hold, a refusal, a delete moved to the trash) gets that
+  word alone, and a command with a description gets nothing.
+- Tried on Claude Code 2.1.321 with the model that room runs: six echo commands, the first three asked for with no
+  description and the last three left free. With the note the first came bare and the five after it each carried a
+  description; with no note all six came bare.
+- What it costs: nothing while commands are described, and one note of 228 characters for each one that is not.
+- The tests: 1 new in tests/test_gates.py (a bare command, an empty description, one of blanks and code marks alone, a
+  described one, another tool, a held command and a rewritten delete each keeping their own answer, no gate row, no
+  line in the room, the note naming the row's own words). 12 breaks of the change, 12 red.
+- The `[code]` ceiling goes to 40,851: main's 40,846 plus this branch's 5 (daemon.py 1, hooks.py 1, words.py 3).
+
 ## 2026-12-04
 
 ### need-2026-12-04-147 (a room takes back a message it posted)

@@ -121,6 +121,9 @@ ANOTHER_WAY = "that did not work, trying another way"       # two or more failed
 EARLIER, EARLIER_ROWS, ROOM_NOW = "{n} earlier steps", "{n} earlier rows", "checking what this room runs"
 THINKING, NOT_ANSWERED, YOU_ASKED = "thinking: ", "not answered", 'you asked: "{asked}"'
 STEP_N = "step {n}"                       # a room with people and card = "count": its card counts the steps, never names one
+# what the model is told beside the result of a command that came with no description, all its row has to say (daemon.pre_tool)
+STEP_UNSAID = ("This command came with no `description`, so its row on the room's card reads only \"running a command\". From the "
+               "next command on, give each one a description: a few plain words on what the step is for. Nothing here needs a reply.")
 WHY = {                                   # a failed turn, in plain words: the failure class, else the outcome
     "auth": "the account's login was refused", "quota": "out of usage on every account",
     "transient": "Claude was busy; ask again", "overflow": "the conversation is too long",
