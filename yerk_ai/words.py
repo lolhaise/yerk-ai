@@ -577,6 +577,8 @@ UNSEND_NOT_HERE = "that message is outside this room's own channel, so it was no
 UNSEND_NOT_FOUND = "no message with that id in this room's own channel, so nothing was taken back: it is gone already, or elsewhere"
 UNSEND_NOT_OURS = "Yerk did not post that message, so it was not touched: a room takes back only its own posts, never a person's"
 UNSEND_CARD = "that is a card still in use, its turn's or a worker's, so it was not touched: it settles by itself"
+UNSEND_NOT_SAID = ("Yerk's code posted that, not this room: a gate's hold notice, another notice, a card or a held call's "
+                   "file stays as the owner saw it, so it was not touched: a room takes back only its own replies and sends")
 UNSEND_REFUSED = "Discord refused it ({why}), so it still stands"
 UNSENT = "(taken back: deleted from the channel by this room)"
 UNSEND_NEXT = ("Taken back in the channel; the day log keeps the old words, so recall still finds them. In your answer say what "

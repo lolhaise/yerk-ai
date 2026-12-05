@@ -27,6 +27,7 @@ the hot lookups read the rows.
 from __future__ import annotations
 
 import math
+import re
 import sqlite3
 import threading
 import time
@@ -687,6 +688,15 @@ class Ledger:
                 "SELECT message_id FROM deliveries WHERE state = 'sent' AND key LIKE ? AND key NOT LIKE ? "
                 "ORDER BY created, key", (f"{k}:%", f"{k}:%:%"))]
         return out
+
+    def room_said(self, room: str, message_id: str) -> bool:
+        """Whether `message_id` went out as `room`'s own words (unsend takes back no other): a part of its reply, or of its
+        `send` (daemon.tool_send's key, TURN-sN, its voice note's words TURN-sN-t). Never the code's posts in its name: a
+        notice (a gate's hold among them), a card, a texting card, a held call's file or a machine card, each its own kind
+        or key."""
+        return any(r["kind"] == "reply" or (r["kind"] in ("send", "file") and re.search(r"-s\d+(?:-t)?:\d+$", r["key"]))
+                   for r in self._select("SELECT key, kind FROM deliveries WHERE room = ? AND message_id = ? AND state = 'sent'",
+                                         (room, message_id)))
 
     def last_reply(self, room: str) -> dict[str, Any] | None:
         """The room's newest reply as it went out (taste.py): its parts in order, its first part's message id and time."""

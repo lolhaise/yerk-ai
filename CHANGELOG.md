@@ -13,13 +13,16 @@ files into pieces changes.
 
 - A room can now take back a message it posted in its own channel: `unsend`, a new tool every room has, deletes it
   through the daemon's bot, or with `text` edits it to read that instead, so a part comes out and the rest stays. Before,
-  a room asked to take back two of its own posts had no way: its Discord reach only read, `send` only posted and
+  a room asked to take back posts of its own had no way: its Discord reach only read, `send` only posted and
   `delete` removed files, never messages, so the posts stayed up. Each message is named by its id (as `send` returns
   it, or the [m:] on its day-log line) or its link, up to 20 a call, and each is taken back on its own: one that cannot
   be is said in one line and the rest still go.
 - Discord's own word decides whose a message is: it is read in the room's own channel first, and only the bot's own post
   there is touched, never a person's message, a post in another channel (the one the room watches included) or a card
-  still in use, which its turn or worker settles. An edit's words meet the rules a send's words meet (the paste rule,
+  still in use, which its turn or worker settles. The ledger then decides the post is the room's own words, a part of
+  its reply or its `send`: the code posts in the room's name through the same bot, and a gate's hold notice (the exact
+  text the approval word releases), the held call's file after it, a texting card (the draft the owner's word sends),
+  another notice and a kept card are each refused in one line and left as the owner saw them. An edit's words meet the rules a send's words meet (the paste rule,
   then in a turn the sheet and said rules), so an edit is no way around them: those checks moved out of `send` into one
   place both call, and `send` behaves as before.
 - The day log keeps the words taken out, as the record recall reads, and files what became of each post under its id

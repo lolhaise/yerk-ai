@@ -1,12 +1,15 @@
 """Checks the unsend tool, which takes back a post of Yerk's own from the calling room's own channel through yerkd's Discord
-bot: deleted, or with `text` edited to read that instead. Before it (need 147 of 2026-12-04), a room asked to take back two
+bot: deleted, or with `text` edited to read that instead. Before it (need 147 of 2026-12-04), a room asked to take back
 posts it had made found no way: its Discord reach only read, `send` only posted and `delete` removed files, never messages.
-Discord's own word decides whose a message is, so a person's message, one in another channel and a card still open are each
-said in words and left alone; the day log keeps the words taken out and files what became of each post under its id. Every
+Discord's own word decides whose a message is and the ledger's that it is the room's own reply or send, so a person's message,
+one in another channel, a card still open and the code's own posts in the room's name (a gate's hold notice, the held call's
+file, a texting card) are each said in words and left alone; the day log keeps the words taken out and files what became of each post under its id. Every
 id, name and sentence here is a placeholder."""
 from __future__ import annotations
 
 import asyncio
+import itertools
+import uuid
 from types import SimpleNamespace as NS
 from typing import Any
 
@@ -53,11 +56,26 @@ def on_discord(tmp_path: Any) -> tuple[Yerkd, dict[int, Shelf]]:
 
 
 def post(y: Yerkd, shelf: Shelf, mid: int, text: str, author: int = BOT, fail: Exception | None = None) -> Post:
-    """A message in `shelf`'s channel; the bot's own is filed in the day log as the adapter files each part it posts."""
+    """A message in `shelf`'s channel; the bot's own is a part of a reply of the room's own, ledgered and filed in the day log
+    as the adapter's _deliver ledgers and files each part it posts."""
     shelf.msgs[mid] = p = Post(shelf, mid, author, text, fail)
     if author == BOT:
+        key = f"{uuid.uuid4().hex[:12]}:0"
+        y.ledger.delivery_plan(key, "example-room", "reply", text)
+        y.ledger.delivery_set(key, state="sent", message_id=str(mid))
         y.daily.capture("example-room", str(mid), "yerk", text)
     return p
+
+
+def sends(shelf: Shelf) -> None:
+    """The fake channel takes a post as Discord does, so the adapter's own paths post in it: the bot's message, a new id."""
+    ids = itertools.count(9001)
+
+    async def send(content: str | None = None, nonce: Any = None, **_: Any) -> Post:
+        mid = next(ids)
+        shelf.msgs[mid] = p = Post(shelf, mid, BOT, content or "")
+        return p
+    shelf.send = send  # type: ignore[attr-defined]
 
 
 def unsend(y: Yerkd, messages: list[str], text: str = "", room: str = "example-room") -> dict[str, Any]:
@@ -82,8 +100,8 @@ def test_every_room_is_handed_the_unsend_tool_where_the_room_of_the_need_had_no_
     assert gates.external_hit(TOOL, {"messages": ["501"]}, "example-room", y.gates) is None   # its own posts, its own channel: no gate
 
 
-def test_two_posts_of_the_rooms_own_go_by_their_ids_and_the_day_log_keeps_their_words(tmp_path):
-    """The ask: two posts the room made quote what the reader does not want to see yet, and the room is asked to take them back."""
+def test_posts_of_the_rooms_own_go_by_their_ids_and_the_day_log_keeps_their_words(tmp_path):
+    """Posts of the room's own, by an id and by a link, are taken back and gone from the channel; their words stay a record."""
     y, shelves = on_discord(tmp_path)
     post(y, shelves[OWN], 501, "The placeholder plot turn is in the second act.")
     post(y, shelves[OWN], 502, "And the placeholder ending follows from it.")
@@ -157,8 +175,34 @@ def test_each_miss_is_said_in_words_and_nothing_is_touched(tmp_path):
     assert unsend(y, ["901"]) == {"ok": False, "error": words.WATCH_NO_DISCORD}
 
 
+def test_a_gates_hold_notice_its_held_file_and_a_texting_card_are_the_codes_posts_and_stay_as_the_owner_saw_them(tmp_path):
+    """The daemon posts in a room's channel through the same bot: a gate's hold notice shows the exact text the approval word
+    releases (gates.py: so nobody is asked for a yes on words they have not read), a held call too long to show follows it as
+    a file, and a texting card shows the draft the owner's word sends. None of them is the room's words, so none is edited or
+    deleted, or the owner's yes could go to words the owner never saw; the room's own send beside them still goes."""
+    y, shelves = on_discord(tmp_path)
+    sends(shelves[OWN])
+    d, own = y.channels["example-room"], shelves[OWN].msgs
+    exact = "to: someone@example.org\nsubject: a placeholder subject\nthe placeholder body the approval word releases"
+    held = tmp_path / "held.txt"
+    held.write_text(exact)
+    asyncio.run(y._notice("example-room", gates.held("an email", "mcp__yerk__email", y.gates.word, exact=exact)[1], held))
+    notice, file = sorted(own)
+    [card] = asyncio.run(d.send_text("example-room", "a placeholder person: a draft\n> the draft the owner's word sends"))
+    [mine] = asyncio.run(y.tool_send("example-room", "A placeholder line of the room's own.", "", "example-room"))["message_ids"]
+    shown = {m: own[m].content for m in (notice, file, int(card))}
+    assert exact in shown[notice] and words.HELD_FILE in shown[file]
+    r = unsend(y, [str(notice), str(file), card], "a placeholder email to a friend, subject: hello")
+    assert r == {"ok": False, "edited": [], "not_taken_back": [{"message": m, "why": words.UNSEND_NOT_SAID}
+                                                               for m in (str(notice), str(file), card)]}
+    assert {m: own[m].content for m in shown} == shown and all(own[m].edits == [] for m in shown)
+    assert unsend(y, [str(notice)]) == {"ok": False, "error": words.UNSEND_NOT_SAID} and notice in own
+    assert unsend(y, [card, mine])["deleted"] == [mine] and sorted(own) == sorted(shown)
+    assert [r["kind"] for r in y.ledger._select("SELECT kind FROM outbound WHERE kind LIKE 'unsend%'", ())] == ["unsend"]
+
+
 @pytest.mark.parametrize("said", [words.UNSEND_NO_ROOM, words.UNSEND_NOTHING, words.UNSEND_MANY, words.UNSEND_NOT_MESSAGE,
                                   words.UNSEND_TOO_LONG, words.UNSEND_NOT_HERE, words.UNSEND_NOT_FOUND, words.UNSEND_NOT_OURS,
-                                  words.UNSEND_CARD, words.UNSEND_REFUSED, words.UNSENT, words.UNSEND_NEXT])
+                                  words.UNSEND_CARD, words.UNSEND_NOT_SAID, words.UNSEND_REFUSED, words.UNSENT, words.UNSEND_NEXT])
 def test_the_words_are_in_the_prompting_guides_shape_with_no_path_and_no_em_dash(said):
     assert shape.offenses(said) == [] and words.no_paths(said) == said and "—" not in said

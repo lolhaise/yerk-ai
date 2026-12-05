@@ -1267,7 +1267,9 @@ class DiscordChannel:
     async def take_back(self, room: str, at: tuple[int | None, int], text: str = "") -> str:
         """A post of Yerk's own in `room`'s own channel taken back for `unsend`: deleted, or with `text` edited to read it.
         Discord's word decides whose it is (the message read there first): the bot's own post in that channel and no other,
-        never a person's or another channel's, and never a card still open (its turn or worker settles it). Its outbound row
+        never a person's or another channel's, and never a card still open (its turn or worker settles it); the ledger's then
+        decides it is the room's own words, a part of its reply or its send (Ledger.room_said), never the code's in its name,
+        a gate's hold notice the owner's word answers, a texting card or a held call's file among them. Its outbound row
         says what became of it, and the day log files that under its id as an edit is filed. Returns its id; a miss is
         watch.Failed in words."""
         cid, mid = at
@@ -1279,6 +1281,8 @@ class DiscordChannel:
             raise watch.Failed(words.UNSEND_NOT_FOUND)
         if getattr(m.author, "id", None) != self._me():
             raise watch.Failed(words.UNSEND_NOT_OURS)
+        if not self.ledger.room_said(room, str(mid)):      # the bot's, but the code's words: a hold, a notice, a card
+            raise watch.Failed(words.UNSEND_NOT_SAID)
         try:
             await (m.edit(content=text) if text else m.delete())
         except discord.NotFound:
