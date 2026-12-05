@@ -33,14 +33,15 @@ files into pieces changes.
   when a room asks it for a write: an edit or a delete names `unsend`, a post names `send`. Its own words said editing
   and deleting were not built, which is where the room that filed this need stopped; they now name the same two tools
   in fewer characters, so no budgets.toml line moves.
-- The tests: 18 new in tests/test_unsend.py (the wall the room met, now a tool every room is handed with no gate; two
-  posts taken back by id and by link with their words kept in the day log; an edit with its old words kept; a person's
-  message, a post in the watched channel, an open card and a gone id each refused while the rest go; an edit's old
-  fenced block turned back once by the paste rule as `send` turns it back; each miss in words with nothing touched;
-  each new line's words in the prompting guide's shape), and tests/test_hooks_mcp.py's list of the preloaded tools takes
-  `unsend` and its schema (twenty-six tools).
+- The tests: 20 new in tests/test_unsend.py (the wall the room met, now a tool every room is handed with no gate; posts
+  of the room's own taken back by id and by link with their words kept in the day log; an edit with its old words kept;
+  a person's message, a post in the watched channel, an open card and a gone id each refused while the rest go; an
+  edit's old fenced block turned back once by the paste rule as `send` turns it back; each miss in words with nothing
+  touched; a gate's hold notice, its held file and a texting card each refused, with `text` and without, and left as
+  the owner saw them while the room's own send beside them goes; each new line's words in the prompting guide's shape),
+  and tests/test_hooks_mcp.py's list of the preloaded tools takes `unsend` and its schema (twenty-six tools).
 - **Upgrading:** budgets.toml's `yerk_tools` line rises by 676 to 33,994 and the session start's total to 136,426, the
-  new tool's entry as Claude Code counts it; `[code] lines` 40,729 to 40,820. Each has its dated note; an install that
+  new tool's entry as Claude Code counts it; `[code] lines` 40,729 to 40,836. Each has its dated note; an install that
   keeps its own budgets.toml raises them the same way. The bot needs no permission past the ones it was invited with.
 
 ### need-2026-12-04-146 (why a branch has not reached GitHub)
