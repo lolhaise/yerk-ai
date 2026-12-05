@@ -448,3 +448,19 @@ def test_the_journal_counts_a_line_by_its_day_alone_with_no_owes_an_event_or_not
                                                             "remember: a line by its day alone with no owes filed in example-room, not an event",
                                                             "remember: a line by its day alone with no owes filed in example-room, an event"]
     assert said and not any(re.search(r"\d{4}-\d\d-\d\d|\d\d:\d\d|Example|Dec|Roofers", x) for x in said), said
+
+
+# BUILD 27, D6: the tool's words, the one place a room learns when to reach for the mark
+EVENT_WORDS = ("`event`, with a `due` by its day and no `owes`: true when the thing takes place on that day and no hour was given (a day "
+               "off, a holiday, a game, a meeting whose hour nobody said): like a line with an hour, it is over when its day ends and is "
+               "not shown as overdue after it. A thing still to be done, sent or answered by that day is never an `event`: by its day alone "
+               "it is shown as overdue after its day until its outcome is filed, and so is a thing you are not sure of.")
+
+
+def test_the_remember_tool_says_when_a_line_is_an_event_once_right_after_what_might_happen_then_and_before_your_own_plan(tmp_path, monkeypatch):
+    from yerk_ai import mcp_server
+    y = yerkd(tmp_path, monkeypatch)
+    said = " ".join(str(next(t for t in asyncio.run(mcp_server.build(y, y.port, y.hook).list_tools()) if t.name == "remember").description).split())
+    assert ("What might happen then (a call someone may make) is not a thing due: it stays in the line's words. " + EVENT_WORDS +
+            " Your own plan to act at a set time is a `schedule` job. Clear a thing by filing its outcome with `replaces` naming its line.") in said
+    assert said.count(EVENT_WORDS) == 1 and said.count("`event`") == 2

@@ -349,7 +349,8 @@ def test_claude_codes_parts_as_the_rooms_send_them_fit_their_lines_and_what_is_l
     # 2026-12-03, a-watch-asks-the-web-2026-12-03: 135,084 to 135,383, the `schedule` tool's sentence on a web watch (299 as sent)
     # 2026-12-04, a-mail-watch-2026-12-04: 135,383 to 135,750, the `schedule` tool's sentence on a mail watch (367 as sent)
     # 2026-12-04, need-2026-12-04-147: 135,750 to 136,426, the `unsend` tool's entry (676 as sent)
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 136426
+    # 2026-12-05, an-event-is-over-with-its-day-2026-12-05: 136,426 to 136,959, the `remember` tool's `event` and its sentence (533 as sent)
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 136959
 
 
 def room_sent(tmp_path, tools, file="# Yerk AI mechanics\n- an example line"):
@@ -873,10 +874,11 @@ def test_the_rulebook_line_keeps_about_1000_over_the_largest_room_text_and_what_
     then Yerk AI's tools (299, the `schedule` tool's sentence on a web watch), no other line lowered, to 135,383
     (a-watch-asks-the-web-2026-12-03); then Yerk AI's tools (367, the `schedule` tool's sentence on a mail watch), no other line
     lowered, to 135,750 (a-mail-watch-2026-12-04); then Yerk AI's tools (676, the `unsend` tool's entry), no other line lowered,
-    to 136,426 (need-2026-12-04-147)."""
+    to 136,426 (need-2026-12-04-147); then Yerk AI's tools (533, the `remember` tool's `event` and its sentence), no other line
+    lowered, to 136,959 (an-event-is-over-with-its-day-2026-12-05)."""
     s = budgets()["session_start"]
     assert 900 <= s["appended"]["rulebook"] - LIVE_RULEBOOK <= 1400 and s["appended"]["rules"] == 16000
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 136426
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 136959
     private = tmp_path / "private"
     shutil.copytree(EXAMPLE_PRIVATE, private)
     (private / "rulebook.md").write_text("r" * (LIVE_RULEBOOK - 1) + "\n")

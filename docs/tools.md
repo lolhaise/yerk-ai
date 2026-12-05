@@ -103,8 +103,12 @@ line does not name is refused. A time goes in only when the words give the hour 
 a day and no hour is filed by its day, and a minute of your own choosing is never one. A line with an hour is a thing at
 that hour: it is over when its day ends and is not shown as overdue after it, so a thing still owed after its day (a
 deadline, a step, an answer) is filed by its day alone, its hour in the words. What might happen then (a call
-someone may make) is not a thing due: it stays in the line's words. Your own plan to act at a set time is a `schedule`
-job. Clear a thing by filing its outcome with `replaces` naming its line.
+someone may make) is not a thing due: it stays in the line's words. `event`, with a `due` by its day and no `owes`:
+true when the thing takes place on that day and no hour was given (a day off, a holiday, a game, a meeting whose hour
+nobody said): like a line with an hour, it is over when its day ends and is not shown as overdue after it. A thing
+still to be done, sent or answered by that day is never an `event`: by its day alone it is shown as overdue after its
+day until its outcome is filed, and so is a thing you are not sure of. Your own plan to act at a set time is a
+`schedule` job. Clear a thing by filing its outcome with `replaces` naming its line.
 `until`: the last day (YYYY-MM-DD) a state holds (away, an offer, a hold), never on a history ("worked there until ...");
 from the day after, the line is no longer handed to you as current, then a fact file's line is removed.
 ```

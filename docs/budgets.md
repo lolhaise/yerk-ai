@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 136426`
+- `total = 136959`
 
 ## [session_start.claude_code]
 
@@ -180,9 +180,11 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-04, need-2026-12-04-147: a twenty-sixth tool, `unsend` (a room asked to take back posts of its own found its Discord reach read only, `send` posting only and `delete` taking files, never messages): its entry 676 characters as Claude Code counts them, measured on this tree the way the lines above were, the entry's name, description and input schema as compact JSON, all 25 others at 31,428 as before and all 26 at 32,104; so about 33,994 on the 33,318 above. The line is that count, no other line was lowered to pay for it, the total rose by the 676 (to 136,426 on main's 135,750).
 
+2026-12-05, an-event-is-over-with-its-day-2026-12-05: the `remember` tool gains `event`, its last parameter, and one sentence after the one on what might happen then (`event`, with a `due` by its day and no `owes`, true when the thing takes place on that day and no hour was given: over when its day ends as a line with an hour is; a thing still to be done, sent or answered by that day, or one the room is not sure of, never is): remember's description 4,005 to 4,475 characters as Claude Code counts them, its entry 4,990 to 5,523 (533 more: the sentence, its space and four line ends as JSON escapes, 474; the parameter's property, 59), each measured on main f7a0447e and on this tree the same way, the entry's name, description and input schema as compact JSON, all 26 from 32,104 to 32,637; so about 34,527 on the 33,994 above. The line is that count, no other line was lowered to pay for it, the total rose by the 533 (to 136,959 on main's 136,426).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 33994`
+- `yerk_tools = 34527`
 - `deferred_tool_names = 4380`
 - `mcp__hands__ = 13741`
 - `mcp__web-ladder__web_image = 913`
@@ -1063,7 +1065,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-05, an-event-is-over-with-its-day-2026-12-05: `event` is refused with no `due` and beside `owes` (a thing someone owes is never over when its day ends), and beside `job` or `retire` as `due` and `owes` are; a kept filing by its day alone with no `owes` logs one journal line, the room and whether it is an event, never a day or a word, not folded to fit: memory.py 2 (due_mark's two refusals), words.py 2 (EVENT_DUE, EVENT_OWES), daemon.py 2 (the journal line and its check). No other size moved. 40,861: the 40,855 above plus 6.
 
-- `lines = 40861`
+2026-12-05, an-event-is-over-with-its-day-2026-12-05: the `remember` tool's sentence on `event`, as its docstring wraps it: mcp_server.py 4. Not folded to fit. 40,865: the 40,861 above plus 4.
+
+- `lines = 40865`
 
 ## Uncapped
 
