@@ -487,3 +487,36 @@ def test_the_remember_tool_says_when_a_line_is_an_event_once_right_after_what_mi
     assert ("What might happen then (a call someone may make) is not a thing due: it stays in the line's words. " + EVENT_WORDS +
             " Your own plan to act at a set time is a `schedule` job. Clear a thing by filing its outcome with `replaces` naming its line.") in said
     assert said.count(EVENT_WORDS) == 1 and said.count("`event`") == 2
+
+
+# The judge's tests (BUILD 27): three roads no other test walks. Every name, line and day is made up.
+def test_through_the_tool_a_filing_by_its_day_or_its_hour_with_no_event_carries_no_mark_and_its_answer_no_event(tmp_path, monkeypatch):
+    """The tool is the road a room files by: with `event` left out, the line's mark is as before, byte for byte."""
+    from yerk_ai import mcp_server
+    y = filer(tmp_path)
+    monkeypatch.setattr(mcp_server, "caller_room", lambda ctx: "example-room")
+    server = mcp_server.build(y, y.port, y.hook)
+
+    def call(**args: object) -> dict:
+        got = asyncio.run(server.call_tool("remember", args))
+        return json.loads((got[0] if isinstance(got, tuple) else got)[0].text)
+    plain = call(text="Example form back by Dec 2, 2026.", due="2026-12-02")
+    hour = call(text="Example match at 10:00 on Dec 2, 2026.", due="2026-12-02T10:00")
+    assert plain["ok"] and hour["ok"] and "event" not in plain and "event" not in hour, (plain, hour)
+    assert re.fullmatch(NOTED + re.escape("note: Example form back by Dec 2, 2026. [due 2026-12-02]") + TAIL, line_at(y, plain["cite"]))
+    assert re.fullmatch(NOTED + re.escape("note: Example match at 10:00 on Dec 2, 2026. [due 2026-12-02T10:00]") + TAIL, line_at(y, hour["cite"]))
+
+
+def test_a_line_by_its_day_alone_whose_words_name_a_day_off_a_holiday_a_game_or_an_event_is_never_over_without_the_mark(tmp_path):
+    """Only a filing says a line is an event: words that sound like one never make it over."""
+    s = tree(tmp_path)
+    items_ = owed(s, f"Example day off form, send it | {on(-1)}", f"Example holiday cards to post | {on(-1)}",
+                  f"Example game tickets to pay, an event | {on(-2)}")
+    assert [(x["event"], x["overdue"], x["over"]) for x in due.listed(s, items_, None, NOW)] == [("", True, False)] * 3
+    assert len(due.part(s, items_, None, 10 ** 6, NOW).split("\n")) == 4
+
+
+def test_with_a_marked_line_over_and_nothing_near_the_far_line_counts_only_the_lines_further_out(tmp_path):
+    s = tree(tmp_path)
+    items_ = owed(s, f"Example day off | {on(-1)} event", f"Example renewal | {on(9)}", f"Example visit | {on(10)}")
+    assert due.part(s, items_, None, 10 ** 6, NOW) == due.FAR.format(at="2026-01-20 15:00", days=7, n=2)
