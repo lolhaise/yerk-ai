@@ -228,8 +228,18 @@ def test_the_open_loops_entry_and_yerk_dues_help_say_the_over_lines_whole():
     from yerk_ai import abilities, cli
     start = [x for x in abilities.manifest()["open-loops"]["how"] if x.startswith("At a session start:")]
     assert start == ["At a session start: the open items the room may recall, less another room's own lines, any line marked do-not-surface "
-                     "and any line at an hour with no `owes` whose day has ended, overdue first, then the next 7 days, at most 12 lines of "
-                     "the recall pack, the last one saying how many more are open."]
+                     "and any line at an hour or marked an event, with no `owes`, whose day has ended, overdue first, then the next 7 days, at "
+                     "most 12 lines of the recall pack, the last one saying how many more are open."]
+    date = [x for x in abilities.manifest()["open-loops"]["how"] if x.startswith("The date:")]
+    assert date == ["The date: `remember` takes `due` (a day, or a day and a time in the install's zone), `owes` (who owes it to the owner, "
+                    "empty when the owner does) and `event` (a thing that takes place on its day, no hour given), kept on the line as a mark "
+                    "after its words and source, before its class and id."]
+    from yerk_ai.config import REPO
+    guide = [x for x in (REPO / "docs" / "GUIDE.md").read_text().splitlines() if x.startswith("- A thing with a date is filed with it:")]
+    assert len(guide) == 1 and (
+        "until its outcome is filed or the 14 days pass. A line filed by its day with `event`, a thing that takes place that day with no hour "
+        "given (a day off, a game), carries the mark as `[due 2026-12-02 event]` and is the same; a line by its day without it, a deadline, a "
+        "step or an answer, is still shown after its day until its outcome is filed. What is overdue or due in the next 7 days,") in guide[0]
     sub = next(a for a in cli.parser()._actions if isinstance(a, argparse._SubParsersAction))
     assert {c.dest: str(c.help) for c in sub._choices_actions}["due"] == (
         "what is due: the open items filed with a date that a room may recall (no room: an owner room's view), overdue first, then lines "
