@@ -2,15 +2,15 @@
 # official Python SDK) and the send tool's shape are adapted from Hermes Agent v0.22.2,
 # mcp_serve.py (create_mcp_server, messages_send), https://github.com/NousResearch/hermes-agent
 # Copyright (c) 2025 Nous Research. MIT License. See NOTICE.
-"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: twenty-five tools (send,
-hold, recall, read_memory, remember, worker, schedule, settings, transcribe, voice_note, seen, render, watch, need, text, email, delete, github_state,
-page, texts, texting, attachments, zoom, show, people). Transcribe, voice_note, watch, text, email, github_state and attachments are here and not
-plug-ins because the daemon has the network (and github_state the token) and a room's shell has none, seen because no owner room has a Write tool, render
-because LibreOffice needs a writable /tmp a room's sandbox does not give (and LaTeX a sandbox of its own, a shell or none), delete because that sandbox
-mounts all but the room's folders read-only, zoom because ffmpeg in a room's shell waits on an approval no one gives mid-turn, and show because that
-shell reaches no screen. A worker gets none of it: with [workers] yerk_tools its own stdio server (`worker_server`) carrying recall and read_memory only,
-and of its room's add-on servers those the room gives every worker (worker_addons) and those its start or its job names; no MCP server at all when there
-are none.
+"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: twenty-six tools (send,
+unsend, hold, recall, read_memory, remember, worker, schedule, settings, transcribe, voice_note, seen, render, watch, need, text, email, delete, github_state,
+page, texts, texting, attachments, zoom, show, people). Transcribe, voice_note, watch, text, email, github_state, attachments and unsend are here and
+not plug-ins because the daemon has the network (github_state the token, unsend the bot) and a room's shell has none, seen because no owner
+room has a Write tool, render because LibreOffice needs a writable /tmp a room's sandbox does not give (and LaTeX a sandbox of its own, a shell or
+none), delete because that sandbox mounts all but the room's folders read-only, zoom because ffmpeg in a room's shell waits on an approval no
+one gives mid-turn, and show because that shell reaches no screen. A worker gets none of it: with [workers] yerk_tools its own stdio server
+(`worker_server`) carrying recall and read_memory only, and of its room's add-on servers those the room gives every worker (worker_addons) and
+those its start or its job names; no MCP server at all when there are none.
 
 Every endpoint (/mcp, /hook, /control) wants the `x-yerk-secret` header (restart test R3). Three
 values open it: the install's secret (the CLI, the job units, the tests: everything), a room process's
@@ -68,6 +68,7 @@ READ_MEMORY = (f"Exact lines of a memory file, `lines` of them (default {READ_LI
 
 class Daemon(Protocol):
     async def tool_send(self, room: str, text: str, file: str, caller: str) -> dict[str, Any]: ...
+    async def tool_unsend(self, room: str, messages: list[str], text: str = "") -> dict[str, Any]: ...
     async def tool_hold(self, room: str, wait_for: str, reason: str) -> dict[str, Any]: ...
     async def tool_recall(self, room: str, query: str, k: int, since: str = "", until: str = "") -> dict[str, Any]: ...
     async def tool_read_memory(self, room: str, path: str, start: int, lines: int) -> dict[str, Any]: ...
@@ -176,6 +177,14 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         caption; a voice_note file goes as a voice message. `room` is a room's name; this room's own name or its
         channel id both mean this room. Returns the posted message ids."""
         return json.dumps(await daemon.tool_send(room, text, file, caller_room(ctx)))
+
+    @mcp.tool()
+    async def unsend(messages: list[str], text: str = "", *, ctx: Context) -> str:
+        """Takes back messages this room posted in its own channel, when asked to or when one should not have gone out:
+        deleted, or with `text` edited to read that instead (the rest kept, a part taken out). `messages`: each one's id, as
+        `send` returned it or the [m:] of its day-log line, or its link. Only Yerk's own posts there, never a person's message
+        or another channel's. Returns what was taken back and why any was not."""
+        return json.dumps(await daemon.tool_unsend(caller_room(ctx), messages, text))
 
     @mcp.tool()
     async def hold(wait_for: str, reason: str, *, ctx: Context) -> str:

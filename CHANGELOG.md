@@ -9,6 +9,51 @@ files into pieces changes.
 
 ## 2026-12-04
 
+### need-2026-12-04-147 (a room takes back a message it posted)
+
+- A room can now take back a message it posted in its own channel: `unsend`, a new tool every room has, deletes it
+  through the daemon's bot, or with `text` edits it to read that instead, so a part comes out and the rest stays. Before,
+  a room asked to take back posts of its own had no way: its Discord reach only read, `send` only posted and
+  `delete` removed files, never messages, so the posts stayed up. Each message is named by its id (as `send` returns
+  it, or the [m:] on its day-log line) or its link, up to 20 a call, and each is taken back on its own: one that cannot
+  be is said in one line and the rest still go.
+- Discord's own word decides whose a message is: it is read in the room's own channel first, and only the bot's own post
+  there is touched, never a person's message, a post in another channel (the one the room watches included) or a card
+  still in use, which its turn or worker settles. The ledger then decides the post is the room's own words, a part of
+  its reply or its `send`: the code posts in the room's name through the same bot, and a gate's hold notice (the exact
+  text the approval word releases), the held call's file after it, a texting card (the draft the owner's word sends),
+  another notice and a kept card are each refused in one line and left as the owner saw them. An edit's words meet the
+  rules a send's words meet (the paste rule, then in a turn the sheet and said rules), so an edit is no way around them:
+  those checks moved out of `send` into one place both call, and `send` behaves as before.
+- A send another room made into a room's channel is that room's words, not this one's (found at the deeper check, on the
+  running daemon): `send` files a post under the room it lands in and keys it by the turn of the room that sent it, so
+  it read as the room's own send, and the room could delete it or rewrite it. It is now refused in the same one line,
+  while that turn still runs and once it is over. The room that sent it reaches its own channel only, so through this
+  tool nobody takes such a post back yet.
+- The day log keeps the words taken out, as the record recall reads, and files what became of each post under its id
+  the way an edit is filed; the ledger keeps a row for each (`unsend` or `unsend-edit`). The answer tells the room to
+  say what was taken back and never the words taken out.
+- The `unsend` entry in abilities.toml says how, so a room asked to delete or edit its own message answers from it.
+- The hands plug-in (its own branch need-2026-12-04-147): its `discord` tool, which only reads, now names Yerk's way
+  when a room asks it for a write: an edit or a delete names `unsend`, a post names `send`. Its own words said editing
+  and deleting were not built, which is where the room that filed this need stopped; they now name the same two tools
+  in fewer characters, so no budgets.toml line moves.
+- The tests: 23 new in tests/test_unsend.py (the wall the room met, now a tool every room is handed with no gate; posts
+  of the room's own taken back by id and by link with their words kept in the day log; an edit with its old words kept;
+  a person's message, a post in the watched channel, an open card and a gone id each refused while the rest go; an
+  edit's old fenced block turned back once by the paste rule as `send` turns it back; each miss in words with nothing
+  touched; a gate's hold notice, its held file and a texting card each refused, with `text` and without, and left as
+  the owner saw them while the room's own send beside them goes; a send another room made into the room's channel
+  refused while that room's turn runs and once it is over, with `text` and without, while the room's own sends go, of
+  the turn it is in, of one long over, a file and a voice note's words; twenty taken in one call and a day-log edit's
+  id naming its post; a kept quiet card, a part never marked sent and a part filed under another room each refused, a
+  post gone between the read and the delete said gone, and nobody's message passing for the bot's own with no bot user
+  known; each new line's words in the prompting guide's shape),
+  and tests/test_hooks_mcp.py's list of the preloaded tools takes `unsend` and its schema (twenty-six tools).
+- **Upgrading:** budgets.toml's `yerk_tools` line rises by 676 to 33,994 and the session start's total to 136,426, the
+  new tool's entry as Claude Code counts it; `[code] lines` 40,734 to 40,846. Each has its dated note; an install that
+  keeps its own budgets.toml raises them the same way. The bot needs no permission past the ones it was invited with.
+
 ### card-thinking-again-2026-12-04 (the card says thinking each time the model thinks)
 
 - A room's card now says "thinking" on its top line every time the model is thinking, not only before its first words

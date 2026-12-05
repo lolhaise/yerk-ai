@@ -8,7 +8,7 @@
 # The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and
 # Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 [session_start]
-total = 135750
+total = 136426
 
 # Load order, most stable first, so the cached start of the prompt survives.
 # The first parts are Claude Code's own (its default prompt, the built-in tools
@@ -476,10 +476,15 @@ total = 135750
 # escapes), each measured on main d14dad78 and on this tree the same way, the entry's name, description and input schema
 # as compact JSON, all 25 from 31,061 to 31,428; so about 33,318 on the 32,951 above. The line is that count, no other
 # line was lowered to pay for it, the total rose by the 367 (to 135,750 on main's 135,383).
+# 2026-12-04, need-2026-12-04-147: a twenty-sixth tool, `unsend` (a room asked to take back posts of its own found its
+# Discord reach read only, `send` posting only and `delete` taking files, never messages): its entry 676 characters as
+# Claude Code counts them, measured on this tree the way the lines above were, the entry's name, description and input
+# schema as compact JSON, all 25 others at 31,428 as before and all 26 at 32,104; so about 33,994 on the 33,318 above.
+# The line is that count, no other line was lowered to pay for it, the total rose by the 676 (to 136,426 on main's 135,750).
 [session_start.claude_code]
 claude_code_prompt = 10966
 builtin_tools = 12132
-yerk_tools = 33318
+yerk_tools = 33994
 deferred_tool_names = 4380
 mcp__hands__ = 13741
 mcp__web-ladder__web_image = 913
@@ -2507,4 +2512,20 @@ secs = 60
 # 104 s of thinking), not folded to fit: card.py 5 (the model's own words marked as its own, 1; the top line's rule,
 # 1; a thinking block the stream never stopped ending at the next call or block, 2; the docstring's clause, 1).
 # 40,734: main's 40,729 plus 5.
-lines = 40734
+# 2026-12-04, need-2026-12-04-147: `unsend`, a room takes back a post of its own in its own channel, deleted or edited by the
+# daemon's bot (a room asked to take back posts of its own had no way: its Discord reach read only, `send` posted only
+# and `delete` took files), not folded to fit: channels/discord.py 28 (take_back), daemon.py 39 (turned_back 23 and
+# tool_unsend 33 with their blank lines, UNSEND_MOST 1; send's three checks went into turned_back, 18 fewer),
+# mcp_server.py 9 (the tool 8, its Daemon line 1; the module's words wrapped again, no line more), words.py 15 (the
+# UNSEND_ lines, UNSENT and their comment). 40,825: main's 40,734 plus 91.
+# 2026-12-04, need-2026-12-04-147, its first fix: `unsend` took back any post of the bot's in the room's channel, so a
+# gate's hold notice (the exact text the approval word releases), its held file or a texting card could be rewritten
+# or deleted; now only a part of the room's own reply or send goes, not folded to fit: ledger.py 10 (room_said 9 with
+# its blank line, its import 1), channels/discord.py 4 (take_back's check 2, its docstring 2), words.py 2
+# (UNSEND_NOT_SAID). 40,841: the 40,825 above plus 16.
+# 2026-12-05, need-2026-12-04-147, its second fix (found at the deeper check): `send` files a post under the room it
+# lands in and keys it by the sending room's turn, so a send another room made into a room's channel read as the
+# room's own and could be rewritten or deleted there; now a send of another room's turn is not the room's words, not
+# folded to fit: ledger.py 4 (room_said's rule 2, its docstring 2), channels/discord.py 1 (the turns other rooms are
+# in now). 40,846: the 40,841 above plus 5.
+lines = 40846

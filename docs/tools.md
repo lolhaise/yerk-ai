@@ -1,6 +1,6 @@
 # Tools
 
-The 25 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
+The 26 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
 
 Written by `yerk docs own` from yerk_ai/mcp_server.py (build) and workers.WORKER_TOOLS; change those and run it again, never this page.
 
@@ -15,6 +15,18 @@ channel id both mean this room. Returns the posted message ids.
 - `room`: string, required
 - `text`: string, default ""
 - `file`: string, default ""
+
+## unsend
+
+```text
+Takes back messages this room posted in its own channel, when asked to or when one should not have gone out:
+deleted, or with `text` edited to read that instead (the rest kept, a part taken out). `messages`: each one's id, as
+`send` returned it or the [m:] of its day-log line, or its link. Only Yerk's own posts there, never a person's message
+or another channel's. Returns what was taken back and why any was not.
+```
+
+- `messages`: list of string, required
+- `text`: string, default ""
 
 ## hold
 

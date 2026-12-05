@@ -566,6 +566,23 @@ ATTACH_NO_NAME = "that message carries no file named {name}, so nothing was save
 ATTACH_TOO_BIG = "past the 300 MB a fetch takes, so not saved: {names}"
 ATTACH_NOT_SAVED = "{name} was not saved, since Discord would not give it ({why})"
 ATTACH_NEXT = "Saved in this room's inbox: post one again with `send` and its path, Read it, or attach it to an email."
+# a post of Yerk's own taken back from a room's channel (the unsend tool, the adapter's take_back): why one was not, the day
+# log's line in place of one deleted, and what a result says next
+UNSEND_NO_ROOM = "there is no room {room}, so there is no channel to take a message back from"
+UNSEND_NOTHING = "give the id or the link of each message to take back: `send` returns the ids, and a day-log line ends with its [m:]"
+UNSEND_MANY = "at most {n} messages a call, so nothing was taken back: call again with the rest"
+UNSEND_NOT_MESSAGE = "\"{given}\" is not a Discord message's id or its link, so nothing was taken back"
+UNSEND_TOO_LONG = "that text is {n:,} characters and one message holds 2,000, so nothing was edited: `send` the rest after it"
+UNSEND_NOT_HERE = "that message is outside this room's own channel, so it was not touched: a room takes back only what it posted there"
+UNSEND_NOT_FOUND = "no message with that id in this room's own channel, so nothing was taken back: it is gone already, or elsewhere"
+UNSEND_NOT_OURS = "Yerk did not post that message, so it was not touched: a room takes back only its own posts, never a person's"
+UNSEND_CARD = "that is a card still in use, its turn's or a worker's, so it was not touched: it settles by itself"
+UNSEND_NOT_SAID = ("this room did not write that: Yerk's code posted it (a gate's hold notice, another notice, a card, a held call's file) "
+                   "or another room sent it here, and it stays as posted, so it was not touched: a room takes back only its own replies and sends")
+UNSEND_REFUSED = "Discord refused it ({why}), so it still stands"
+UNSENT = "(taken back: deleted from the channel by this room)"
+UNSEND_NEXT = ("Taken back in the channel; the day log keeps the old words, so recall still finds them. In your answer say what "
+               "was taken back, never the words taken out.")
 CAPTIONS_LIVE = "it is live now or not started yet, and a live stream has no captions to read"
 # why the zoom tool made no zoom of a picture (daemon.tool_zoom, pictures.zoom): it is not there, or it did not read as one
 REVERSE_NO_FILE = "there is no file {name} in this room's folders"

@@ -53,7 +53,8 @@ YERK_TOOLS = ["mcp__yerk__send", "mcp__yerk__hold", "mcp__yerk__recall", "mcp__y
               "mcp__yerk__remember", "mcp__yerk__worker", "mcp__yerk__schedule", "mcp__yerk__settings", "mcp__yerk__transcribe",
               "mcp__yerk__voice_note", "mcp__yerk__seen", "mcp__yerk__render", "mcp__yerk__watch", "mcp__yerk__need", texts.TOOL, deletes.TOOL, emails.TOOL,
               "mcp__yerk__github_state", "mcp__yerk__page", "mcp__yerk__texts",
-              "mcp__yerk__attachments", "mcp__yerk__zoom", "mcp__yerk__texting", "mcp__yerk__show", "mcp__yerk__people"]
+              "mcp__yerk__attachments", "mcp__yerk__zoom", "mcp__yerk__texting", "mcp__yerk__show", "mcp__yerk__people", "mcp__yerk__unsend"]
+UNSEND_MOST = 20       # the messages one `unsend` call takes back, each read and then deleted or edited on its own
 # A shell room's sandbox when rooms.toml gives it no [rooms.NAME.sandbox] table: unsandboxed, a Read deny stops `cat` and
 # the Read tool, but a script, grep or redirect read every secret (Claude Code 2.1.304, PR 66's cold read, 2026-10-21)
 SANDBOX = {"enabled": True, "autoAllowBashIfSandboxed": True}
@@ -492,25 +493,7 @@ class Yerkd:
             await ch.notify(room, f"{words.NOT_DONE} {words.NOT_SENT.format(name=Path(file).name, why=words.file_why('outside'))}")
             return {"ok": False, "error": f"{file} is outside this room's folders; only files from them can be sent; " "the room was told"}
         src = self.rooms.get(caller) or self.rooms[room]
-        if caller in self.rooms and text and (stale := await self.paste(src, text, False, room)):   # filed under `room`
-            bounce, found = stale             # the Stop rule's words, flag and shadow row: the room's next send goes out
-            self.ledger.shadow(t=round(time.time(), 3), room=caller, session_id=src.rp.session_id if src.rp else "",
-                               turn=src.turn_key, rule="paste", detail=found, reply_chars=len(text))
-            log.info("send: %s -> %s turned back once: a fenced block posted on an earlier day (%s)", caller, room, found)
-            return {"ok": False, "error": bounce}
-        if caller in self.rooms and src.busy and (sheet := src.sheet_check(False, text, file)):     # a room's own turn
-            bounce, found = sheet             # the same way: its words, its flag, its shadow row
-            self.ledger.shadow(t=round(time.time(), 3), room=caller, session_id=src.rp.session_id if src.rp else "",
-                               turn=src.turn_key, rule="sheet", detail=found, reply_chars=len(text))
-            log.info("send: %s -> %s turned back once: %s", caller, room, found)
-            return {"ok": False, "error": bounce}
-        sid = src.rp.session_id if src.rp else ""
-        if caller in self.rooms and src.busy and (hit := src.said_check(False, text, lambda: self.ledger.said(caller, sid, src.evidence.started),
-                                                                         self.owner_names)):
-            bounce, rule, found = hit         # the same way: its words, its flag, its shadow row
-            self.ledger.shadow(t=round(time.time(), 3), room=caller, session_id=sid, turn=src.turn_key, rule=rule, detail=found,
-                               reply_chars=len(text))
-            log.info("send: %s -> %s turned back once: %s", caller, room, found)
+        if bounce := await self.turned_back(caller, room, text, file):
             return {"ok": False, "error": bounce}
         self.sends += 1
         with src.lock:                        # in a turn: its key and the messages it answers
@@ -531,6 +514,62 @@ class Yerkd:
         log.info("send: %s -> %s, %d message(s)%s", caller or "?", room, len(ids), f", the voice note as a plain file: {why}" if why else "")
         return {"ok": True, "message_ids": ids, **({"voice_message": not why} if voice else {}),
                 **({"note": words.VOICE_AS_FILE.format(why=why)} if why else {})}
+
+    async def turned_back(self, caller: str, room: str, text: str, file: str = "", tool: str = "send") -> str:
+        """The rules a room's own words meet before they post, in `send` and in an `unsend` edit alike, so an edit is no way
+        around them: the paste rule (filed under `room`), then in a turn the sheet rule and the said rules, each the Stop
+        rule's words, flag and shadow row, turning the words back once (Room.paste_check, sheet_check, said_check). The
+        bounce's words, "" when they go; none for a caller that is no room (the CLI)."""
+        if (src := self.rooms.get(caller)) is None:
+            return ""
+        sid, hit = src.rp.session_id if src.rp else "", None
+        if text and (stale := await self.paste(src, text, False, room)):
+            hit = (stale[0], "paste", stale[1])
+        elif src.busy and (sheet := src.sheet_check(False, text, file)):
+            hit = (sheet[0], "sheet", sheet[1])
+        elif src.busy:
+            hit = src.said_check(False, text, lambda: self.ledger.said(caller, sid, src.evidence.started), self.owner_names)
+        if hit is None:
+            return ""
+        bounce, rule, found = hit
+        self.ledger.shadow(t=round(time.time(), 3), room=caller, session_id=sid, turn=src.turn_key, rule=rule, detail=found,
+                           reply_chars=len(text))
+        log.info("%s: %s -> %s turned back once: %s", tool, caller, room,
+                 f"a fenced block posted on an earlier day ({found})" if rule == "paste" else found)
+        return bounce
+
+    async def tool_unsend(self, room: str, messages: list[str], text: str = "") -> dict[str, Any]:
+        """The `unsend` tool: posts of Yerk's own in the calling room's own channel taken back by its adapter (take_back),
+        deleted, or with `text` edited to read it once those words meet the rules a send's do (turned_back). Each message by
+        its id (its day-log [m:] too) or its link; one that is not the room's own post there is said by itself, and the
+        rest still go. Free: no spend row."""
+        from .channels.discord import MAX                     # what one Discord message holds
+        if room not in self.rooms:
+            return {"ok": False, "error": words.UNSEND_NO_ROOM.format(room=room)}
+        given, text = list(dict.fromkeys(str(m).strip() for m in messages or [] if str(m).strip())), text.strip()
+        at = {g: watch.message(g) or ((None, int(d[1])) if (d := re.fullmatch(r"\[?(?:m:)?(\d{1,20})(?:\.e[0-9a-f]{8})?\]?", g)) else None)
+              for g in given}
+        if not given or len(given) > UNSEND_MOST:
+            return {"ok": False, "error": words.UNSEND_MANY.format(n=UNSEND_MOST) if given else words.UNSEND_NOTHING}
+        if bad := [g for g, a in at.items() if a is None]:
+            return {"ok": False, "error": words.UNSEND_NOT_MESSAGE.format(given=words.no_paths(bad[0])[:120])}
+        if len(text) > MAX:
+            return {"ok": False, "error": words.UNSEND_TOO_LONG.format(n=len(text))}
+        if (take_back := getattr(self.channels.get(room), "take_back", None)) is None:
+            return {"ok": False, "error": words.WATCH_NO_DISCORD}
+        if text and (bounce := await self.turned_back(room, room, text, tool="unsend")):
+            return {"ok": False, "error": bounce}
+        done, missed = [], []
+        for g, a in at.items():
+            try:
+                done.append(await take_back(room, a, text))
+            except watch.Failed as e:
+                missed.append({"message": g, "why": str(e)})
+        log.info("unsend: %s, %d %s, %d not", room, len(done), "edited" if text else "deleted", len(missed))
+        if not done and len(missed) == 1:
+            return {"ok": False, "error": missed[0]["why"]}
+        return {"ok": bool(done), "edited" if text else "deleted": done, "not_taken_back": missed,
+                **({"next": words.UNSEND_NEXT} if done else {})}
 
     def page_switch(self, name: str, on: bool) -> bool:
         """The room's live page on or off now, with no restart, so no turn is cut: what add_room does at a start (its key,
