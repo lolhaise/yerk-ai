@@ -669,7 +669,9 @@ def due_mark(due: str, owes: str, event: bool = False) -> tuple[str, str]:
     time, `owes` who owes it to the owner, the owner's own when empty, `event` a thing that takes place on that day (due.over)."""
     owes = owes.strip()
     if not due:
-        return "", words.DUE_OWES if owes else ""
+        return "", words.DUE_OWES if owes else words.EVENT_DUE if event else ""
+    if event and owes:
+        return "", words.EVENT_OWES
     try:
         ok = bool(re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:T[0-9]{2}:[0-9]{2})?", due))
         datetime.strptime(due, "%Y-%m-%dT%H:%M" if "T" in due else "%Y-%m-%d")

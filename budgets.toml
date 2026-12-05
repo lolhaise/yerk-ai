@@ -2539,4 +2539,9 @@ secs = 60
 # memory.py 2 (due_of's item with its `event` on two lines, remember's answer with `event` beside `due` on one line more),
 # due.py 1 (over's docstring, the mark in it), daemon.py 1 (tool_remember's docstring). No other size moved. 40,855: main's
 # 40,851 plus 4.
-lines = 40855
+# 2026-12-05, an-event-is-over-with-its-day-2026-12-05: `event` is refused with no `due` and beside `owes` (a thing someone
+# owes is never over when its day ends), and beside `job` or `retire` as `due` and `owes` are; a kept filing by its day
+# alone with no `owes` logs one journal line, the room and whether it is an event, never a day or a word, not folded to
+# fit: memory.py 2 (due_mark's two refusals), words.py 2 (EVENT_DUE, EVENT_OWES), daemon.py 2 (the journal line and its
+# check). No other size moved. 40,861: the 40,855 above plus 6.
+lines = 40861

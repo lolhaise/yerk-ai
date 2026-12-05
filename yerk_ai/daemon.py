@@ -1499,6 +1499,8 @@ class Yerkd:
             log.info("remember: a filing in %s came back with %d older summary line(s)", room, len(r["older"]))
         if tally.get("again"):
             log.info("remember: a filing made again in %s marked %d line(s) superseded", room, tally["again"])
+        if r["ok"] and "T" not in r.get("due", "T") and "owes" not in r and "again" not in tally:    # the room and the kind only, never a day or a word
+            log.info("remember: a line by its day alone with no owes filed in %s, %s", room, "an event" if r.get("event") else "not an event")
         return {**r, "next": words.FILED_NEXT.format(clause=words.FILED_AT_MOST)} if r["ok"] else r
 
     def owner_only(self, room: str, named: str) -> dict[str, Any] | None:

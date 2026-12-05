@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
@@ -400,3 +401,50 @@ def test_a_day_off_filed_with_event_is_over_the_next_day_and_a_form_to_send_by_t
     due.Builder(y.memory).refresh(y.memory.scope.files(), WEST_NOW)
     shown = {x["cite"]: (x["overdue"], x["over"]) for x in due.listed(y.memory, y.owed.load(), y.reader(ROOM), WEST_NOW)}
     assert shown == {off["cite"]: (True, True), form["cite"]: (True, False)}
+
+
+# BUILD 27, D4 and D5: what is refused, and the one journal line a filing by its day alone gives
+def test_event_with_no_due_or_with_owes_is_refused_and_beside_job_or_retire_the_tool_refuses_it_each_with_nothing_written(tmp_path, monkeypatch):
+    from yerk_ai import mcp_server
+    y = filer(tmp_path)
+    made = [filed(y, "example-room", "Example hall: the yearly fair, Dec 2, 2026.", "example hall", due="2026-12-02", event=True),
+            filed(y, "example-room", "Example day off on Dec 2, 2026.", due="2026-12-02", event=True)]
+    files = [y.memory.root / r["cite"].removeprefix("tree/").rpartition(":")[0] for r in made]
+    before = [f.read_bytes() for f in files]
+    for about in ("example hall", ""):
+        assert filed(y, "example-room", "Example day off on Dec 3, 2026.", about, event=True) == {
+            "ok": False, "error": "event needs due: the day the thing takes place, as the words give it"}, about
+        assert filed(y, "example-room", "Example quote back on Dec 3, 2026.", about, due="2026-12-03", owes="Example Roofers", event=True) == {
+            "ok": False, "error": "event and owes do not go together: a thing someone owes is never over when its day ends, so file a wait "
+                                  "with owes alone"}, about
+    monkeypatch.setattr(mcp_server, "caller_room", lambda ctx: "example-room")
+    server = mcp_server.build(y, y.port, y.hook)
+
+    def call(**args: object) -> dict:
+        got = asyncio.run(server.call_tool("remember", args))
+        return json.loads((got[0] if isinstance(got, tuple) else got)[0].text)
+    for args in ({"job": "example job"}, {"retire": "tree/rules.md:6"}):
+        for more in ({"event": True}, {"due": "2026-12-03", "event": True}):
+            assert call(text="Example day off on Dec 3, 2026.", **args, **more) == {"ok": False, "error": (
+                "due, owes and event date a fact, a decision or a person's words, never a rule (job) or its retiring (retire)")}, (args, more)
+    assert [f.read_bytes() for f in files] == before and not (y.memory.root / memory.RULES).exists()
+    assert call(text="Example day off on Dec 4, 2026.", due="2026-12-04", event=True)["event"] is True       # the tool hands it on
+
+
+def test_the_journal_counts_a_line_by_its_day_alone_with_no_owes_an_event_or_not_and_never_says_a_day_or_a_word(tmp_path, caplog):
+    y = filer(tmp_path)
+    with caplog.at_level(logging.INFO, logger="yerk.daemon"):
+        filed(y, "example-room", "Example day off on Dec 2, 2026.", due="2026-12-02", event=True)
+        filed(y, "example-room", "Example day off on Dec 2, 2026.", due="2026-12-02", event=True)         # the same turn's filing again
+        filed(y, "example-room", "Example form back by Dec 2, 2026.", due="2026-12-02")
+        filed(y, "example-room", "Example hall: the yearly fair, Dec 2, 2026.", "example hall", due="2026-12-02", event=True)
+        filed(y, "example-room", "Example match at 10:00 on Dec 2, 2026.", due="2026-12-02T10:00", event=True)
+        filed(y, "example-room", "Example match at 11:00 on Dec 2, 2026.", due="2026-12-02T11:00")
+        filed(y, "example-room", "Example quote back by Dec 2, 2026.", due="2026-12-02", owes="Example Roofers")
+        filed(y, "example-room", "Example note with no day.")
+        filed(y, "example-room", "Example day off on Dec 3, 2026.", event=True)                              # refused
+    said = [r.getMessage() for r in caplog.records if r.name == "yerk.daemon" and r.getMessage().startswith("remember: ")]
+    assert [x for x in said if "by its day alone" in x] == ["remember: a line by its day alone with no owes filed in example-room, an event",
+                                                            "remember: a line by its day alone with no owes filed in example-room, not an event",
+                                                            "remember: a line by its day alone with no owes filed in example-room, an event"]
+    assert said and not any(re.search(r"\d{4}-\d\d-\d\d|\d\d:\d\d|Example|Dec|Roofers", x) for x in said), said
