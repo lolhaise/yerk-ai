@@ -2523,4 +2523,9 @@ secs = 60
 # or deleted; now only a part of the room's own reply or send goes, not folded to fit: ledger.py 10 (room_said 9 with
 # its blank line, its import 1), channels/discord.py 4 (take_back's check 2, its docstring 2), words.py 2
 # (UNSEND_NOT_SAID). 40,841: the 40,825 above plus 16.
-lines = 40841
+# 2026-12-05, need-2026-12-04-147, its second fix (found at the deeper check): `send` files a post under the room it
+# lands in and keys it by the sending room's turn, so a send another room made into a room's channel read as the
+# room's own and could be rewritten or deleted there; now a send of another room's turn is not the room's words, not
+# folded to fit: ledger.py 4 (room_said's rule 2, its docstring 2), channels/discord.py 1 (the turns other rooms are
+# in now). 40,846: the 40,841 above plus 5.
+lines = 40846

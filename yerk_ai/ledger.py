@@ -689,12 +689,16 @@ class Ledger:
                 "ORDER BY created, key", (f"{k}:%", f"{k}:%:%"))]
         return out
 
-    def room_said(self, room: str, message_id: str) -> bool:
+    def room_said(self, room: str, message_id: str, running: frozenset[str] = frozenset()) -> bool:
         """Whether `message_id` went out as `room`'s own words (unsend takes back no other): a part of its reply, or of its
         `send` (daemon.tool_send's key, TURN-sN, its voice note's words TURN-sN-t). Never the code's posts in its name: a
         notice (a gate's hold among them), a card, a texting card, a held call's file or a machine card, each its own kind
-        or key."""
-        return any(r["kind"] == "reply" or (r["kind"] in ("send", "file") and re.search(r"-s\d+(?:-t)?:\d+$", r["key"]))
+        or key. Nor a send another room made into its channel, which `send` files under the room it lands in and keys by
+        the SENDING room's turn: a turn the turns table places in another room, or one of `running`, the turn each other
+        room is in now or was last in (a running turn has no row yet)."""
+        return any(r["kind"] == "reply" or (r["kind"] in ("send", "file") and (m := re.fullmatch(r"(.+)-s\d+(?:-t)?:\d+", r["key"]))
+                                            and m[1] not in running
+                                            and not self._first("SELECT 1 FROM turns WHERE turn_key = ? AND room != ?", (m[1], room)))
                    for r in self._select("SELECT key, kind FROM deliveries WHERE room = ? AND message_id = ? AND state = 'sent'",
                                          (room, message_id)))
 

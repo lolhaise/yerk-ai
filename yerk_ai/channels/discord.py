@@ -1269,9 +1269,9 @@ class DiscordChannel:
         Discord's word decides whose it is (the message read there first): the bot's own post in that channel and no other,
         never a person's or another channel's, and never a card still open (its turn or worker settles it); the ledger's then
         decides it is the room's own words, a part of its reply or its send (Ledger.room_said), never the code's in its name,
-        a gate's hold notice the owner's word answers, a texting card or a held call's file among them. Its outbound row
-        says what became of it, and the day log files that under its id as an edit is filed. Returns its id; a miss is
-        watch.Failed in words."""
+        a gate's hold notice the owner's word answers, a texting card or a held call's file among them, nor a send another
+        room made here (its turn's key says whose). Its outbound row says what became of it, and the day log files that
+        under its id as an edit is filed. Returns its id; a miss is watch.Failed in words."""
         cid, mid = at
         if cid not in (None, own := self.names[room]):
             raise watch.Failed(words.UNSEND_NOT_HERE)
@@ -1281,7 +1281,8 @@ class DiscordChannel:
             raise watch.Failed(words.UNSEND_NOT_FOUND)
         if getattr(m.author, "id", None) != self._me():
             raise watch.Failed(words.UNSEND_NOT_OURS)
-        if not self.ledger.room_said(room, str(mid)):      # the bot's, but the code's words: a hold, a notice, a card
+        running = frozenset(r.turn_key for r in self.rooms.values() if r.name != room)   # each other room's turn: the one it is in, or its last
+        if not self.ledger.room_said(room, str(mid), running):   # the bot's, but the code's words (a hold, a notice, a card) or another room's
             raise watch.Failed(words.UNSEND_NOT_SAID)
         try:
             await (m.edit(content=text) if text else m.delete())

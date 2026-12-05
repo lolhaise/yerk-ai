@@ -19,7 +19,7 @@ import pytest
 
 import test_paste
 from fake_channel import ConsoleChannel
-from test_watch_video import NEAR, OWN, SERVER, Gateway, Shelf, link
+from test_watch_video import FAR, NEAR, OWN, SERVER, Gateway, Shelf, link
 from yerk_ai import gates, mcp_server, shape, words
 from yerk_ai.channels.discord import DiscordChannel
 from yerk_ai.config import EXAMPLE_PRIVATE
@@ -55,21 +55,22 @@ def on_discord(tmp_path: Any) -> tuple[Yerkd, dict[int, Shelf]]:
     return y, shelves
 
 
-def post(y: Yerkd, shelf: Shelf, mid: int, text: str, author: int = BOT, fail: Exception | None = None) -> Post:
-    """A message in `shelf`'s channel; the bot's own is a part of a reply of the room's own, ledgered and filed in the day log
-    as the adapter's _deliver ledgers and files each part it posts."""
+def post(y: Yerkd, shelf: Shelf, mid: int, text: str, author: int = BOT, fail: Exception | None = None, key: str = "",
+         kind: str = "reply") -> Post:
+    """A message in `shelf`'s channel; the bot's own is a part of a reply of the room's own (or `kind` under `key`), ledgered and
+    filed in the day log as the adapter's _deliver ledgers and files each part it posts."""
     shelf.msgs[mid] = p = Post(shelf, mid, author, text, fail)
     if author == BOT:
-        key = f"{uuid.uuid4().hex[:12]}:0"
-        y.ledger.delivery_plan(key, "example-room", "reply", text)
+        key = key or f"{uuid.uuid4().hex[:12]}:0"
+        y.ledger.delivery_plan(key, "example-room", kind, text)
         y.ledger.delivery_set(key, state="sent", message_id=str(mid))
         y.daily.capture("example-room", str(mid), "yerk", text)
     return p
 
 
-def sends(shelf: Shelf) -> None:
+def sends(shelf: Shelf, first: int = 9001) -> None:
     """The fake channel takes a post as Discord does, so the adapter's own paths post in it: the bot's message, a new id."""
-    ids = itertools.count(9001)
+    ids = itertools.count(first)
 
     async def send(content: str | None = None, nonce: Any = None, **_: Any) -> Post:
         mid = next(ids)
@@ -199,6 +200,93 @@ def test_a_gates_hold_notice_its_held_file_and_a_texting_card_are_the_codes_post
     assert unsend(y, [str(notice)]) == {"ok": False, "error": words.UNSEND_NOT_SAID} and notice in own
     assert unsend(y, [card, mine])["deleted"] == [mine] and sorted(own) == sorted(shown)
     assert [r["kind"] for r in y.ledger._select("SELECT kind FROM outbound WHERE kind LIKE 'unsend%'", ())] == ["unsend"]
+
+
+def two_rooms(tmp_path: Any) -> tuple[Yerkd, dict[int, Shelf], Any, Any]:
+    """Both example rooms on one Discord adapter, each in its own channel (OWN and FAR), a post taken as Discord takes one."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    shelves = {OWN: Shelf(OWN, SERVER), FAR: Shelf(FAR, SERVER)}
+    d = DiscordChannel("token", OWNER, [], y.ledger, client=Gateway(*shelves.values()), state=tmp_path, capture=y.daily.capture)
+    here, there = y.add_room("example-room", d), y.add_room("example-quiet", d)
+    d.add_room(OWN, here)
+    d.add_room(FAR, there)
+    sends(shelves[OWN])
+    sends(shelves[FAR], 9501)
+    return y, shelves, here, there
+
+
+def test_a_send_another_room_made_here_is_that_rooms_and_stays_while_the_rooms_own_sends_go(tmp_path):
+    """The deeper check: `send` files a post under the room it lands in and keys it by the turn of the room that sent it, so
+    a post another room made in this room's channel read as this room's own send, and this room could delete it or rewrite
+    it at a word from whoever writes there. A send keyed by another room's turn is refused as a post that is not the room's,
+    with `text` and without, and left as it was posted: while that turn still runs (a running turn has no row yet; the
+    adapter's own rooms say whose it is) and once it is over (the turns table says). The room that sent it does not reach
+    it either: by its id it looks in its own channel, and by its link the channel is not its own. The room's own sends
+    still go: of the turn it is in, of a turn long over, a file, and a voice note's words."""
+    y, shelves, here, there = two_rooms(tmp_path)
+    own, theirs_turn, said = shelves[OWN].msgs, "b" * 12, "A placeholder line from the other room."
+    there.busy, there.turn_key = True, theirs_turn                     # example-quiet in a turn, as Room._turn has it
+    [theirs] = asyncio.run(y.tool_send("example-room", said, "", "example-quiet"))["message_ids"]
+    [row] = y.ledger._select("SELECT key, room, kind FROM deliveries WHERE message_id = ?", (theirs,))
+    assert row == {"key": f"{theirs_turn}-s1:0", "room": "example-room", "kind": "send"}    # filed here, keyed by the turn there
+    for text in ("", "a rewrite of the other room's words"):           # while that turn runs: no row says whose it is yet
+        assert unsend(y, [theirs], text) == {"ok": False, "error": words.UNSEND_NOT_SAID}
+    y.ledger.record(room="example-quiet", inbound="", outcome="ok", turn_key=theirs_turn)
+    there.busy, there.turn_key = False, ""                             # and once it is over: its row says
+    for text in ("", "a rewrite of the other room's words"):
+        assert unsend(y, [theirs], text) == {"ok": False, "error": words.UNSEND_NOT_SAID}
+    assert own[int(theirs)].content == said and own[int(theirs)].edits == []
+    assert unsend(y, [theirs], room="example-quiet") == {"ok": False, "error": words.UNSEND_NOT_FOUND}
+    assert unsend(y, [link(OWN, int(theirs))], "other words", room="example-quiet") == {"ok": False, "error": words.UNSEND_NOT_HERE}
+    assert own[int(theirs)].content == said and own[int(theirs)].edits == [] and shelves[FAR].asked == [int(theirs)]
+    here.busy, here.turn_key = True, "a" * 12                          # the room's own: of the turn it is in
+    [now] = asyncio.run(y.tool_send("example-room", "A placeholder line of its own.", "", "example-room"))["message_ids"]
+    y.ledger.record(room="example-room", inbound="", outcome="ok", turn_key="c" * 12)       # of a turn long over, a file, a note's words
+    post(y, shelves[OWN], 811, "An older placeholder line.", key=f"{'c' * 12}-s4:0", kind="send")
+    post(y, shelves[OWN], 812, "", key=f"{'c' * 12}-s5:0", kind="file")
+    post(y, shelves[OWN], 813, "The words beside a voice note.", key=f"{'c' * 12}-s6-t:0", kind="send")
+    assert unsend(y, [now, "811", "812", "813", theirs]) == {"ok": True, "deleted": [now, "811", "812", "813"], "next": words.UNSEND_NEXT,
+                                                             "not_taken_back": [{"message": theirs, "why": words.UNSEND_NOT_SAID}]}
+    assert sorted(own) == [int(theirs)]
+    day = test_paste.posted(y, "example-room", test_paste.PLAN, 2)    # send's own rules across rooms: this room's old block, the sender's bounce
+    assert asyncio.run(y.tool_send("example-room", test_paste.AGAIN, "", "example-quiet")) == {"ok": False, "error": words.PASTE.format(when=f"{day} at 19:22")}
+    assert y.ledger._select("SELECT rule, room FROM shadow", ()) == [{"rule": "paste", "room": "example-quiet"}]
+
+
+def test_twenty_go_in_one_call_and_a_day_log_edits_id_names_its_message(tmp_path):
+    """The deeper check's small ends: the most a call takes is taken (twenty, where twenty-one are refused whole), and the id
+    an edited post has in the day log, its [m:] with the edit's mark, names the post itself."""
+    y, shelves = on_discord(tmp_path)
+    for mid in range(1001, 1001 + UNSEND_MOST):
+        post(y, shelves[OWN], mid, f"A placeholder line, number {mid}.")
+    assert unsend(y, ["1001"], "The same line, edited.")["edited"] == ["1001"]
+    [mark] = [ln.split("[m:")[1].split("]")[0] for ln in day_lines(y, 1001) if "[m:1001.e" in ln]
+    r = unsend(y, [f"[m:{mark}]"] + [str(mid) for mid in range(1002, 1001 + UNSEND_MOST)])
+    assert r["ok"] and len(r["deleted"]) == UNSEND_MOST and r["not_taken_back"] == [] and shelves[OWN].msgs == {}
+
+
+def test_the_ledgers_last_word_and_discords_are_kept_to(tmp_path):
+    """The deeper check's breaks that no test caught, each post left as it was: a kept quiet card (a turn with nothing to say
+    keeps its card, kind silent, under the turn's own key) is the code's; a part the ledger never marked sent is not said to
+    have gone out; a part filed under another room is that room's; a post Discord loses between the read and the delete is
+    said gone, not refused; and with no bot user known, nobody's message passes for the bot's own."""
+    y, shelves = on_discord(tmp_path)
+    own = shelves[OWN].msgs
+    post(y, shelves[OWN], 1101, f"{words.DONE} {words.QUIET}", key=f"{'d' * 12}:0", kind="silent")
+    for mid, key, room, state in ((1102, f"{'e' * 12}:0", "example-room", "failed"), (1103, f"{'f' * 12}:0", "example-quiet", "sent")):
+        own[mid] = Post(shelves[OWN], mid, BOT, "A placeholder part.")
+        y.ledger.delivery_plan(key, room, "reply", "A placeholder part.")
+        y.ledger.delivery_set(key, state=state, message_id=str(mid))
+    for text in ("", "a rewrite"):
+        assert unsend(y, ["1101", "1102", "1103"], text)["not_taken_back"] == [{"message": m, "why": words.UNSEND_NOT_SAID}
+                                                                             for m in ("1101", "1102", "1103")]
+    assert sorted(own) == [1101, 1102, 1103] and all(own[m].edits == [] for m in own)
+    lost = discord.NotFound(NS(status=404, reason="Not Found"), {"code": 10008, "message": "Unknown Message"})
+    post(y, shelves[OWN], 1104, "A line Discord loses between the read and the delete.", fail=lost)
+    assert unsend(y, ["1104"]) == {"ok": False, "error": words.UNSEND_NOT_FOUND}
+    post(y, shelves[OWN], 1105, "A person's own placeholder words.", author=OWNER)
+    y.channels["example-room"].client.user = None
+    assert unsend(y, ["1105"]) == {"ok": False, "error": words.UNSEND_NOT_OURS} and 1105 in own
 
 
 @pytest.mark.parametrize("said", [words.UNSEND_NO_ROOM, words.UNSEND_NOTHING, words.UNSEND_MANY, words.UNSEND_NOT_MESSAGE,
