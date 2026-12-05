@@ -205,6 +205,50 @@ def test_a_model_thinking_with_nothing_said_shows_as_thinking_in_the_owner_rooms
         assert room.card.render() == f"{RUNNING} {head}", conf
 
 
+def test_a_model_thinking_again_says_so_over_its_own_words_and_a_harness_line_holds():
+    """2026-12-04: after its first words and five steps a model thought 104 s under its last sentence, and the card
+    gave no sign of it. An open thinking block now says thinking in place of the model's own words as it
+    does in place of none: the block's end puts the words back, new words take their place, and what the stream sends
+    about once a second while it thinks (a token count, an empty thinking delta) changes nothing, so no edit. A harness
+    line (a hop's, a retry's, the compaction's) holds through a block as it holds until the model's next words; thinking
+    text puts the words back, the panel's line saying it; and a block the stream never stopped (a call cut off and asked
+    again) ends at the next call or the next block."""
+    c, row = Card(), f"\n{OK} reading the pinned notes"
+    call, stop = se({"type": "message_start"}), se({"type": "content_block_stop", "index": 0})
+    tick = [{"type": "system", "subtype": "thinking_tokens", "estimated_tokens": 40, "estimated_tokens_delta": 40},
+            se({"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": ""}})]
+    for ev in text(0, "Checking the notes first") + tool(1, "a", "Read", {"file_path": "/x/memory/pinned.md"}) + [result("a")]:
+        c.feed(ev)
+    assert c.render() == f"{RUNNING} Checking the notes first{row}" and c.feed(call) is False
+    assert c.feed(thinking(0)[0]) is True and c.render() == f"{RUNNING} {words.THINKS}{row}"
+    assert [c.feed(ev) for ev in tick * 3] == [False] * 6
+    assert c.feed(stop) is True and c.render() == f"{RUNNING} Checking the notes first{row}"   # no new words: the old ones
+    for ev in [call, *thinking(0), *tick, stop, *text(1, "Found it")]:
+        c.feed(ev)
+    assert c.render() == f"{RUNNING} Found it{row}"
+    for line in (words.MOVED.format(name="two"), words.AFTER_FAILED, words.COMPACTING):
+        c.narration = line                                              # a harness line as Room._note and _new_card put it
+        assert c.feed(call) is False and c.feed(thinking(0)[0]) is False and c.render() == f"{RUNNING} {line}{row}"
+        assert c.feed(stop) is False
+    for ev in text(1, "Here it is") + [call, *thinking(0)]:             # the model's words after it: its own again
+        c.feed(ev)
+    assert c.render() == f"{RUNNING} {words.THINKS}{row}"
+    panel = Card(thinking=True)                                         # thinking text: the words back, the panel's line under them
+    for ev in text(0, "Checking the notes first") + [call, thinking(0)[0]]:
+        panel.feed(ev)
+    assert panel.render() == f"{RUNNING} {words.THINKS}"
+    panel.feed(thinking(0, "Weighing the two dates first, " * 3)[1])
+    assert panel.render().splitlines()[:2] == [f"{RUNNING} Checking the notes first", "-# thinking: Weighing the two dates first,"]
+    cut = Card()                                                        # a block the stream never stopped
+    for ev in text(0, "Reading the file") + [call, *thinking(0)]:
+        cut.feed(ev)
+    assert cut.render() == f"{RUNNING} {words.THINKS}"
+    assert cut.feed(call) is True and cut.render() == f"{RUNNING} Reading the file"   # cut off, asked again
+    for ev in thinking(0) + tool(0, "b", "Read", {"file_path": "/x/units.md"}):   # no stop, then a step in its place
+        cut.feed(ev)
+    assert cut.render() == f"{RUNNING} Reading the file\n{RUNNING} reading units"
+
+
 def test_an_image_never_read_bounces_once_at_stop(tmp_path):
     room = Room.__new__(Room)
     room.lock, room.rp, room.bounced = __import__("threading").Lock(), NS(read_paths=set()), False
