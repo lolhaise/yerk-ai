@@ -9,6 +9,18 @@ files into pieces changes.
 
 ## 2026-12-05
 
+### need-2026-12-05-149 (every video on a profile as transcripts, in one run)
+
+- A new room tool, `transcripts`: a profile's link (a TikTok account, a YouTube channel, any page yt-dlp lists) gives
+  every video's words in one run, one file a video and one file of them all under transcripts/ in the room's work
+  folder. It lists the profile in the turn, says the count and the most it can cost (past US$1 it waits for your yes),
+  and runs on in the background; the room is asked a turn when it ends.
+- Each video is read the cheapest way: its own captions, free; else its sound alone, streamed into memory (no video or
+  sound file is written), glued with other short clips into 14-minute chunks and heard in one pass on Groq when its key
+  is there. The first of several chunks is heard at 1x and 2x, and 2x is kept only when the two agree on 90% of words.
+  The pulls run at the lowest CPU and disk priority. An Instagram profile, which lists only to a signed-in reader, is
+  said so, and the tool takes the videos' own links in its place.
+
 ### command-label-2026-12-05 (a command with no description is asked for one)
 
 - A step row on a room's card says what the step is for in the model's own words: a command's row is the `description`

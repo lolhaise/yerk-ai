@@ -1,6 +1,6 @@
 # Tools
 
-The 26 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
+The 27 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
 
 Written by `yerk docs own` from yerk_ai/mcp_server.py (build) and workers.WORKER_TOOLS; change those and run it again, never this page.
 
@@ -276,6 +276,22 @@ saved to this room's inbox first; a message in a channel this room does not read
 - `path`: string, default ""
 - `frames`: integer, default 6
 - `owner_yes`: boolean, default false
+
+## transcripts
+
+```text
+Every video on a profile as text in one run, never watch once a video: `url` is the profile's link (a TikTok
+account, a YouTube channel, any page yt-dlp lists), or `links` a list of video links (Instagram lists a profile to a
+signed-in reader only); `most` keeps the newest that many. The daemon lists them now and answers with the count and
+the most it costs; the run goes on in the background, reading each video's own captions free, else hearing its sound
+once, and this room is asked a turn when it ends, with one file a video and one of them all under transcripts/. Past
+US$1 it waits for the owner's yes: call again with `owner_yes` true.
+```
+
+- `url`: string, default ""
+- `links`: list of string or null, default null
+- `owner_yes`: boolean, default false
+- `most`: integer, default 0
 
 ## seen
 

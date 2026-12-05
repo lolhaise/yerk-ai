@@ -1,0 +1,388 @@
+"""The transcripts tool: every video on a profile (a TikTok account, a YouTube channel, any page yt-dlp lists as a playlist)
+as text in one run from the profile's link, one file a video and one file of them all, under transcripts/<site>-<name>/ in
+the room's work folder, so a room asked for a creator's every word never calls watch once a video. The daemon lists the
+profile in the room's turn (one `yt-dlp --flat-playlist -J`, nothing downloaded), says the count and the most it can cost,
+and holds a run past transcribe's US$1 gate for the owner's yes; the rest runs in the background and the room is asked a
+turn at its end. A video is read the cheapest way it can be: its own captions, free, when its page has them; else its
+sound alone, streamed by yt-dlp into ffmpeg and out as a 16 kHz mono mp3 held in memory, never a video or a sound file on
+the disk. Short clips are glued into CHUNK-second files with GAP seconds of silence between them, so a provider's least
+seconds billed a request (Groq's 10) is paid once a chunk, not once a clip, and each glued chunk is heard in ONE pass, by
+Groq's whisper-large-v3-turbo when its key is there (US$0.04 an hour), else OpenAI's whisper-1; no frames, no second pass,
+no speakers, no tone. The sound is played to the engine SPEED times as fast when a check shows its words hold: the first
+chunk of a run with more than one is heard at both speeds and the faster one is kept for the rest only when the two share
+HOLD of their words. Each line goes back to its video by the middle of its time. The pulls run PULLS at once under nice
+and ionice's idle class, ffmpeg on one thread, so the run waits on the network and never on the owner's machine. A video
+whose file is there already is never pulled or paid again, so a second run on the same profile takes only what is new.
+"""
+from __future__ import annotations
+
+import contextlib
+import difflib
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import tempfile
+import threading
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
+
+from . import captions, transcribe, watch, words
+from .config import write_private
+
+FOLDER = "transcripts"       # under a room's work folder: a folder a profile
+ALL = "all.txt"              # the one file of every video's transcript, in the profile's order
+MOST = 5000                  # the most videos one run takes (`most` asks fewer)
+PULLS = 12                   # videos read at once, each under nice and the idle I/O class
+CHUNK = 840                  # seconds of sound one request carries as heard: 14 min of 32 kbit/s mp3 is 3.4 MB, under the 25 MB cap
+GAP = 2.0                    # seconds of silence between two videos in a chunk, so a line never runs from one into the next
+SPEED, HOLD = 2.0, 0.9       # how fast the sound is played to the engine once the check holds, and the share of words it must keep
+BYTES = 4000                 # bytes a second of the 16 kHz mono 32 kbit/s mp3 ffmpeg writes, so a clip's length is its size
+GUESS = 60                   # seconds a video the listing gives no length counts for in the estimate
+LIST_TIMEOUT, PULL_TIMEOUT = 600, 300    # seconds the listing, and one video's read, may take before it is killed
+NICE = ("nice", "-n", "19", "ionice", "-c", "3")     # the lowest CPU and disk priority, the owner's machine first
+FORMAT = "ba/w"              # its sound alone where the site offers it, else the smallest file that has it
+KINDS = ("json3", "vtt", "srt")    # caption files read, the first a page offers
+CUE = re.compile(r"(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{3})\s*-->\s*(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{3})")
+Book = transcribe.Book
+
+
+def run_quiet(argv: list[str], timeout: float, stdin: Any = subprocess.DEVNULL) -> tuple[int, str, str]:
+    """A program run as watch runs yt-dlp, under NICE: a clean environment, a process group of its own killed whole past
+    `timeout`; its exit code, what it printed and what it said."""
+    env = {"PATH": os.environ.get("PATH", os.defpath), "LANG": os.environ.get("LANG", "C.UTF-8"), "HOME": os.environ.get("HOME", str(Path.home()))}
+    nice = [*NICE] if shutil.which("ionice") else list(NICE[:3])
+    with subprocess.Popen([*nice, *argv], stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8",
+                          errors="replace", env=env, start_new_session=True) as p:
+        try:
+            out, err = p.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(p.pid, signal.SIGKILL)
+            p.wait()
+            raise watch.Failed(words.WATCH_SLOW.format(seconds=timeout))
+    return p.returncode, out, err
+
+
+def entries(page: dict[str, Any]) -> list[dict[str, Any]]:
+    """A flat listing's videos, in its order: a channel's tabs (a YouTube channel lists its videos, shorts and streams as
+    playlists of their own) opened one level, each video once by its id, a link to it always there."""
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for e in page.get("entries") or []:
+        if not isinstance(e, dict):
+            continue
+        for v in (e.get("entries") or []) if e.get("_type") == "playlist" else [e]:
+            link = str(v.get("url") or v.get("webpage_url") or "") if isinstance(v, dict) else ""
+            if not isinstance(v, dict) or not watch.is_link(link) or (key := str(v.get("id") or link)) in seen:
+                continue
+            seen.add(key)
+            d = v.get("duration")
+            out.append({"id": re.sub(r"[^A-Za-z0-9_-]", "", key)[:watch.SLUG] or str(len(out) + 1), "url": link,
+                        "title": " ".join(str(v.get("title") or "").split())[:200],
+                        "seconds": float(d) if isinstance(d, (int, float)) and d > 0 else None})
+    return out
+
+
+def listing(url: str, most: int = MOST) -> dict[str, Any]:
+    """The profile's videos by one `yt-dlp --flat-playlist -J`, nothing downloaded: {"ok", "name", "videos"} or {"ok":
+    False, "error"} in words. An Instagram profile, which yt-dlp cannot list logged out, is said so with the way past it;
+    a link to one video is no profile, and says watch is its way."""
+    if not (exe := shutil.which("yt-dlp")):
+        return {"ok": False, "error": words.WATCH_NO_YTDLP}
+    if watch.INSTAGRAM.fullmatch((h := watch.urlsplit(url).hostname or "")) and not watch.POST.match(watch.urlsplit(url).path):
+        return {"ok": False, "error": words.TRANSCRIPTS_INSTAGRAM}
+    try:
+        code, out, err = run_quiet([exe, "--flat-playlist", "-J", "--no-warnings", "--playlist-end", str(max(1, most)), url], LIST_TIMEOUT)
+        page = json.loads(out) if not code else None
+    except (watch.Failed, ValueError, OSError) as e:
+        return {"ok": False, "error": words.TRANSCRIPTS_NOT_LISTED.format(why=str(e) or words.WATCH_NO_WHY)}
+    if not isinstance(page, dict):
+        return {"ok": False, "error": words.TRANSCRIPTS_NOT_LISTED.format(why=captions.said(err))}
+    if page.get("_type") != "playlist":
+        return {"ok": False, "error": words.TRANSCRIPTS_ONE_VIDEO}
+    for tab in [e for e in page.get("entries") or [] if isinstance(e, dict) and str(e.get("ie_key") or "").endswith("Tab")][:3]:
+        with contextlib.suppress(watch.Failed, ValueError, OSError):    # a channel's tabs (its videos, its shorts) listed in turn
+            code, out, _ = run_quiet([exe, "--flat-playlist", "-J", "--no-warnings", "--playlist-end", str(max(1, most)), str(tab.get("url"))], LIST_TIMEOUT)
+            if not code and isinstance(got := json.loads(out), dict):
+                tab.update(entries=got.get("entries") or [], _type="playlist")
+    videos = entries(page)[:max(1, most)]
+    if not videos:
+        return {"ok": False, "error": words.TRANSCRIPTS_NONE}
+    name = str(page.get("uploader_id") or page.get("title") or page.get("id") or "profile")
+    return {"ok": True, "name": f"{watch.site(watch.urlsplit(url)) or h}-{re.sub(r'[^A-Za-z0-9_-]', '', name)[:watch.SLUG] or 'profile'}",
+            "title": str(page.get("title") or name), "videos": videos}
+
+
+def folder_for(root: Path, name: str) -> Path:
+    """The profile's folder, 0700; a link in its way stops the run, as in watch.folder_for."""
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    folder = root / name
+    if linked := next((p for p in (root, folder) if p.is_symlink()), None):
+        raise watch.Failed(words.WATCH_LINKED.format(name=linked.name))
+    folder.mkdir(mode=0o700, exist_ok=True)
+    return folder
+
+
+def engine(groq_key: Path, openai_key: Path) -> tuple[str, str]:
+    """The one pass's engine and its key: Groq's when it is there (the cheapest), else OpenAI's; ("", "") with neither."""
+    for name, path in (("groq", groq_key), ("openai", openai_key)):
+        if secret := transcribe.key(path):
+            return name, secret
+    return "", ""
+
+
+def estimate(videos: list[dict[str, Any]], name: str) -> float:
+    """The most the run can cost on `name`: every video's sound heard at 1x (no captions, no speed-up), GUESS seconds for
+    one with no length, plus the speed check's one chunk."""
+    seconds = sum(v["seconds"] or GUESS for v in videos)
+    return (seconds + min(seconds, CHUNK)) * transcribe.PASSES[name][2] if name else 0.0
+
+
+def cues(text: str) -> list[tuple[float, float, str]]:
+    """A WebVTT or SubRip file's cues as (start, end, words), its numbers, styles and tags left out."""
+    out: list[tuple[float, float, str]] = []
+    for block in re.split(r"\n\s*\n", text.replace("\r", "")):
+        lines = block.strip().split("\n")
+        at = next((i for i, x in enumerate(lines) if CUE.search(x)), None)
+        if at is None:
+            continue
+        g = [int(x or 0) for x in CUE.search(lines[at]).groups()]    # type: ignore[union-attr]
+        said = " ".join(re.sub(r"<[^>]+>", "", x).strip() for x in lines[at + 1:])
+        if said := " ".join(said.split()):
+            out.append((g[0] * 3600 + g[1] * 60 + g[2] + g[3] / 1000, g[4] * 3600 + g[5] * 60 + g[6] + g[7] / 1000, said))
+    return out
+
+
+def track(info: dict[str, Any]) -> tuple[str, str]:
+    """The one caption track to read and its file type, ("", "") for none: captions.track's pick when the page offers
+    json3 (YouTube's); else the page's language's uploaded track, then any uploaded one, then its auto-generated one, the
+    first of KINDS it offers, never live chat."""
+    have = {n: captions.offered(info.get(n)) for n in ("subtitles", "automatic_captions")}
+    kind, key = captions.track({**info, **have})
+    if key:
+        return key, "json3"
+    lang = captions.primary(str(info.get("language") or "en"))
+    for name in ("subtitles", "automatic_captions"):
+        keys = sorted((k for k in have[name] if k != "live_chat" and captions.KEY.fullmatch(k)), key=lambda k: captions.primary(k)[:2] != lang[:2])
+        for k in keys if name == "subtitles" else keys[:1]:
+            if ext := next((x for x in KINDS if x in have[name][k]), ""):
+                return k, ext
+    return "", ""
+
+
+def read_captions(exe: str, info_file: Path, key: str, ext: str) -> list[tuple[float, float, str]]:
+    """The one track saved by yt-dlp from the -J answer, read into cues and deleted: json3 by captions.lines' parser
+    (its lines read back), the others by cues."""
+    code, _, err = run_quiet([exe, "--load-info-json", str(info_file), "--skip-download", "--no-warnings", "--write-subs",
+                              "--write-auto-subs", "--sub-langs", key, "--sub-format", ext, "-o", str(info_file.with_suffix(""))], PULL_TIMEOUT)
+    got = info_file.with_name(f"{info_file.stem}.{key}.{ext}")
+    if not got.is_file() or got.is_symlink():
+        raise watch.Failed(captions.said(err))
+    if ext == "json3":
+        return [(0.0, 0.0, x) for x in captions.lines(got)]
+    try:
+        return cues(got.read_text(encoding="utf-8", errors="replace"))
+    finally:
+        got.unlink(missing_ok=True)
+
+
+def sound(exe: str, info_file: Path) -> bytes:
+    """The video's sound alone as a 16 kHz mono 32 kbit/s mp3 in memory: yt-dlp writes the file to its standard output,
+    ffmpeg reads it there and writes the mp3 to its own, so nothing of it is on the disk."""
+    if not (ff := shutil.which("ffmpeg")):
+        raise watch.Failed(words.WATCH_NO_FFMPEG)
+    nice = [*NICE] if shutil.which("ionice") else list(NICE[:3])
+    env = {"PATH": os.environ.get("PATH", os.defpath), "LANG": os.environ.get("LANG", "C.UTF-8"), "HOME": os.environ.get("HOME", str(Path.home()))}
+    with subprocess.Popen([*nice, exe, "--load-info-json", str(info_file), "-f", FORMAT, "-o", "-", "--no-part", "--no-warnings", "--quiet"],
+                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, start_new_session=True) as y, \
+         subprocess.Popen([*nice, ff, "-v", "error", "-threads", "1", "-i", "pipe:0", "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k",
+                           "-write_xing", "0", "-id3v2_version", "0", "-f", "mp3", "pipe:1"], stdin=y.stdout, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, env=env, start_new_session=True) as f:
+        if y.stdout:
+            y.stdout.close()                     # ffmpeg holds it now, so yt-dlp hears a pipe closed early
+        try:
+            out, said = f.communicate(timeout=PULL_TIMEOUT)
+            _, why = y.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            for p in (y, f):
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(p.pid, signal.SIGKILL)
+            raise watch.Failed(words.WATCH_SLOW.format(seconds=PULL_TIMEOUT))
+    if not out:
+        raise watch.Failed(captions.said(why.decode(errors="replace")) if why.strip() else words.no_paths(said.decode(errors="replace").strip())[:160]
+                           or words.WATCH_NO_SOUND)
+    return out
+
+
+def silence(seconds: float) -> bytes:
+    """`seconds` of silence in the clips' own mp3 form, glued between two videos."""
+    ff = shutil.which("ffmpeg") or "ffmpeg"
+    p = subprocess.run([ff, "-v", "error", "-f", "lavfi", "-i", f"anullsrc=r=16000:cl=mono:d={seconds}", "-b:a", "32k", "-write_xing", "0",
+                        "-id3v2_version", "0", "-f", "mp3", "pipe:1"], capture_output=True, timeout=60)
+    return p.stdout
+
+
+def faster(mp3: bytes, speed: float) -> bytes:
+    """A chunk played `speed` times as fast, pitch kept (ffmpeg's atempo), in memory."""
+    if speed == 1:
+        return mp3
+    ff = shutil.which("ffmpeg") or "ffmpeg"
+    p = subprocess.run([*NICE[:3], ff, "-v", "error", "-threads", "1", "-f", "mp3", "-i", "pipe:0", "-af", f"atempo={speed}", "-ac", "1",
+                        "-ar", "16000", "-b:a", "32k", "-f", "mp3", "pipe:1"], input=mp3, capture_output=True, timeout=600)
+    if p.returncode or not p.stdout:
+        raise watch.Failed(words.no_paths(p.stderr.decode(errors="replace").strip())[-160:] or words.WATCH_NO_WHY)
+    return p.stdout
+
+
+def hear(name: str, secret: str, mp3: bytes, n: int) -> list[dict[str, Any]]:
+    """One chunk to the one engine, verbose_json in English as transcribe.post asks, sent from memory through
+    transcribe.send (its tries and its words): its segments less the near-silence ones (transcribe.kept)."""
+    url, model = transcribe.PASSES[name][0], transcribe.PASSES[name][1]
+    edge = uuid.uuid4().hex
+    head = "".join(f'--{edge}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'
+                   for k, v in (("model", model), ("response_format", "verbose_json"), ("language", "en")))
+    body = (f'{head}--{edge}\r\nContent-Disposition: form-data; name="file"; filename="chunk-{n:04d}.mp3"\r\n'
+            "Content-Type: audio/mpeg\r\n\r\n").encode() + mp3 + f"\r\n--{edge}--\r\n".encode()
+    return transcribe.kept(transcribe.send(url, model, secret, edge, body, 600), 0.0)
+
+
+def agree(a: list[dict[str, Any]], b: list[dict[str, Any]]) -> float:
+    """The share of words two readings of one chunk have in common, compared as transcribe compares its passes."""
+    x, y = ([n for s in r for _, n in transcribe.tokens(str(s.get("text") or ""))] for r in (a, b))
+    return difflib.SequenceMatcher(None, x, y, autojunk=False).ratio() if x or y else 1.0
+
+
+def place(segs: list[dict[str, Any]], pieces: list[tuple[str, float, float]], speed: float) -> dict[str, list[tuple[float, float, str]]]:
+    """A chunk's lines, each to the video whose span holds its middle (times as heard, times `speed` to the chunk's own),
+    in that video's own time; a line in a gap goes to none."""
+    out: dict[str, list[tuple[float, float, str]]] = {}
+    for s in segs:
+        a, b = float(s["start"]) * speed, float(s["end"]) * speed
+        mid, said = (a + b) / 2, " ".join(str(s.get("text") or "").split())
+        if said and (hit := next(((vid, lo, hi) for vid, lo, hi in pieces if lo <= mid < hi), None)):
+            vid, lo, hi = hit
+            out.setdefault(vid, []).append((max(0.0, a - lo), max(0.0, min(hi, b) - lo), said))
+    return out
+
+
+def text_of(lines: list[tuple[float, float, str]]) -> str:
+    return "\n".join(f"[{transcribe.hhmmss(a)} -> {transcribe.hhmmss(b)}] {t}" if b else t for a, b, t in lines)
+
+
+def write_video(folder: Path, v: dict[str, Any], source: str, lines: list[tuple[float, float, str]]) -> Path:
+    """One video's file, <id>.txt: its head (its title, its link, its length and where the words came from), then its lines."""
+    head = words.TRANSCRIPTS_HEAD.format(title=v["title"] or v["id"], url=v["url"], seconds=round(v["seconds"] or 0), source=source)
+    return write_private(folder / f"{v['id']}.txt", f"{head}\n{text_of(lines) or words.NO_WORDS}\n")
+
+
+def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, openai_key: Path, book: Book) -> dict[str, Any]:
+    """The background run, blocking: each video not done before read PULLS at once (captions, else its sound), the sound
+    glued as it comes and each full chunk heard beside the pulls, the first of several at both speeds (the check), each
+    video's file written as its words are in, then the one file of them all. Returns the counts, the speed heard at, the
+    check's words, the dollars and each video that failed with why."""
+    exe, (name, secret) = shutil.which("yt-dlp"), engine(groq_key, openai_key)
+    if not exe:
+        return {"ok": False, "error": words.WATCH_NO_YTDLP}
+    todo = [v for v in videos if not (folder / f"{v['id']}.txt").is_file()]
+    done: dict[str, Any] = {"captions": 0, "heard": 0, "failed": []}
+    lock, usd = threading.Lock(), [0.0]
+    state: dict[str, Any] = {"speed": 1.0, "check": ""}
+    gap, chunk = silence(GAP), list[tuple[dict[str, Any], bytes]]()
+
+    def pay(seconds: float, note: str) -> None:
+        cost = max(seconds, transcribe.PASSES[name][3]) * transcribe.PASSES[name][2]
+        with lock:
+            usd[0] += cost
+        book(f"{name}/{transcribe.PASSES[name][1]}", cost, note)
+
+    def one(v: dict[str, Any], tmp: Path) -> tuple[dict[str, Any], str, Any]:
+        info_file = tmp / f"{v['id']}.info.json"
+        try:
+            code, out, err = run_quiet([exe, "-J", "--no-playlist", "--no-warnings", v["url"]], PULL_TIMEOUT)
+            if code or not out.strip().startswith("{"):
+                raise watch.Failed(captions.said(err))
+            info = json.loads(out)
+            v["seconds"] = v["seconds"] or (float(info["duration"]) if isinstance(info.get("duration"), (int, float)) else None)
+            v["title"] = v["title"] or " ".join(str(info.get("title") or "").split())[:200]
+            write_private(info_file, out)
+            key, ext = track(info)
+            if key:
+                with contextlib.suppress(watch.Failed, OSError):
+                    if got := read_captions(exe, info_file, key, ext):
+                        return v, "captions", got
+            if not name:
+                raise watch.Failed(words.NO_SPEECH_KEY)
+            return v, "sound", sound(exe, info_file)
+        except (watch.Failed, ValueError, OSError, subprocess.SubprocessError) as e:
+            return v, "failed", words.no_paths(str(e))[:200] or words.WATCH_NO_WHY
+        finally:
+            info_file.unlink(missing_ok=True)
+
+    def heard(mine: list[tuple[dict[str, Any], bytes]], n: int, check: bool) -> None:
+        pieces, glued, at = [], b"", 0.0
+        for v, mp3 in mine:
+            pieces.append((v["id"], at, at + len(mp3) / BYTES))
+            glued += mp3 + gap
+            at += (len(mp3) + len(gap)) / BYTES
+        try:
+            if check:                                    # the check: this chunk at both speeds, the 1x reading kept
+                segs, used = hear(name, secret, glued, n), 1.0
+                pay(at, words.TRANSCRIPTS_PAID.format(n=n, speed=1))
+                fast = hear(name, secret, faster(glued, SPEED), n)
+                pay(at / SPEED, words.TRANSCRIPTS_PAID.format(n=n, speed=SPEED))
+                share = agree(segs, fast)
+                state.update(speed=SPEED if share >= HOLD else 1.0,
+                             check=words.TRANSCRIPTS_CHECK.format(share=round(share * 100), speed=f"{SPEED:g}"))
+            else:
+                used = float(state["speed"])
+                segs = hear(name, secret, faster(glued, used), n)
+                pay(at / used, words.TRANSCRIPTS_PAID.format(n=n, speed=f"{used:g}"))
+        except (watch.Failed, transcribe.Failed, OSError, subprocess.SubprocessError) as e:
+            with lock:
+                done["failed"] += [(v, words.TRANSCRIPTS_NOT_HEARD.format(why=words.no_paths(str(e))[:160])) for v, _ in mine]
+            return
+        got = place(segs, pieces, used)
+        for v, _ in mine:
+            write_video(folder, v, words.TRANSCRIPTS_HEARD.format(speed=f"{used:g}"), got.get(v["id"], []))
+        with lock:
+            done["heard"] += len(mine)
+
+    with tempfile.TemporaryDirectory(prefix=".transcripts-", dir=folder) as t, ThreadPoolExecutor(max_workers=PULLS) as pool, \
+         ThreadPoolExecutor(max_workers=transcribe.PARALLEL // 2) as ears:
+        tmp, n, waits = Path(t), 0, []
+        for v, how, got in pool.map(lambda v: one(v, tmp), todo):
+            if how == "captions":
+                write_video(folder, v, words.TRANSCRIPTS_CAPTIONS, got)
+                done["captions"] += 1
+            elif how == "failed":
+                done["failed"].append((v, got))
+            else:
+                chunk.append((v, got))
+            if how == "sound" and sum(len(m) for _, m in chunk) >= CHUNK * SPEED * BYTES:
+                n, mine = n + 1, chunk[:]
+                chunk.clear()
+                if n == 1:                               # more than one chunk is coming: the check runs on this one, first
+                    heard(mine, n, True)
+                else:
+                    waits.append(ears.submit(heard, mine, n, False))
+        if chunk:
+            waits.append(ears.submit(heard, chunk[:], n + 1, False))
+        for w in waits:
+            w.result()
+    combined = all_file(folder, url, videos)
+    return {"ok": True, "folder": str(folder), "all": str(combined), "videos": len(videos), "before": len(videos) - len(todo),
+            "captions": done["captions"], "heard": done["heard"], "failed": [(v["url"], why) for v, why in done["failed"]],
+            "speed": state["speed"], "check": state["check"], "usd": round(usd[0], 4), "engine": name}
+
+
+def all_file(folder: Path, url: str, videos: list[dict[str, Any]]) -> Path:
+    """The one file of them all: its head (the profile's link, how many of its videos have words), then each video's file
+    whole in the listing's order, a blank line between two; a video with no file is left out and counted."""
+    parts = [(folder / f"{v['id']}.txt").read_text(errors="replace").strip() for v in videos if (folder / f"{v['id']}.txt").is_file()]
+    head = words.TRANSCRIPTS_ALL_HEAD.format(url=url, n=len(parts), of=len(videos))
+    return write_private(folder / ALL, head + "\n\n" + "\n\n".join(parts) + "\n")

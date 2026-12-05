@@ -30,7 +30,7 @@ from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from . import (beat, context, curate, deletes, deploy, docs, doctor, due, emails, evidence, gates, github, hooks, inbox, jobs, location, logins, mcp_server,
-               memory, mentions, needs, paycards, pictures, pipeline, render, shape, status, taste, texts, transcribe, usage, voice_note, watch, workers)
+               memory, mentions, needs, paycards, pictures, pipeline, render, shape, status, taste, texts, transcribe, transcripts, usage, voice_note, watch, workers)
 from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
 from .channels import page
 from .channels.page import Page
@@ -43,7 +43,7 @@ from .lifted.classify import FailureTable
 from .lifted.loopguard import LoopGuard
 from .lifted.systemd_notify import notify
 from .meters import Meters
-from .room import MIDTURN, Channel, Inbound, Room
+from .room import HARNESS, MIDTURN, Channel, Inbound, Room
 from .texting import check as tcheck, hands as thands, holds as tholds, intake as tintake, link as tlink, people as tpeople, \
     sender as tsender, writer as twriter
 from . import abilities, addons, words   # STYLE.md: what a room reads
@@ -187,6 +187,7 @@ class Yerkd:
         self.worded: set[str] = set()                            # inbound ids whose approval word was used
         self.released: set[tuple[str, str]] = set()              # (room, call) a gate released for a tool the daemon runs (text, email, delete): once
         self.later: set[asyncio.Task[Any]] = set()               # a gate's notice, posted beside the hook's answer
+        self.transcribing: dict[str, tuple[str, int]] = {}       # a room's transcripts run now: its profile's name, its videos
         self.held_files: dict[str, Path] = {}                    # room -> a held call's exact text too long to show
         self.timing: list[tuple[str, dict[str, Any]]] = []       # hook and tool timings, written in batches
         self.timing_lock = threading.Lock()
@@ -793,6 +794,76 @@ class Yerkd:
                 if r["ok"] else r["error"][:160])
         log.info("watch: %s, %s", room, said)
         return r
+
+    async def tool_transcripts(self, room: str, url: str, links: list[str], owner_yes: bool = False, most: int = 0) -> dict[str, Any]:
+        """The `transcripts` tool: a profile's videos listed off the loop now (transcripts.listing; `links` in its place, a
+        list of video links), the most the run can cost said and held past transcribe's US$1 gate for the owner's yes, and
+        the run started on the loop as a task (transcripts.run off it): one run a room at a time, each paid chunk a spend
+        row under transcripts, and at its end one harness turn in the room, alone, with what it made (words.TRANSCRIPTS_DONE)."""
+        if room not in self.rooms:
+            return {"ok": False, "error": words.WATCH_NO_ROOM.format(room=room)}
+        if url.strip() and links:
+            return {"ok": False, "error": words.TRANSCRIPTS_BOTH}
+        if (busy := self.transcribing.get(room)) is not None:
+            return {"ok": False, "error": words.TRANSCRIPTS_RUNNING.format(name=busy[0], n=busy[1])}
+        most = max(1, min(transcripts.MOST, int(most) or transcripts.MOST))
+        if links:
+            given = [x.strip() for x in links if watch.is_link(str(x))]
+            if not given:
+                return {"ok": False, "error": words.TRANSCRIPTS_NO_LINKS}
+            got: dict[str, Any] = {"ok": True, "name": f"links-{hashlib.sha1(' '.join(given).encode()).hexdigest()[:10]}", "videos": [
+                {"id": watch.slug(x), "url": x, "title": "", "seconds": None} for x in dict.fromkeys(given)][:most]}
+        elif not watch.is_link(url):
+            return {"ok": False, "error": words.WATCH_NOT_LINK.format(given=words.no_paths(url.strip())[:120])}
+        else:
+            got = await asyncio.to_thread(transcripts.listing, url.strip(), most)
+        if not got["ok"]:
+            log.info("transcripts: %s, %s", room, got["error"][:160])
+            return got
+        try:
+            folder = transcripts.folder_for(self.state / "rooms" / room / "work" / transcripts.FOLDER, got["name"])
+        except watch.Failed as e:
+            return {"ok": False, "error": str(e)}
+        groq, openai = self.private / transcribe.GROQ_KEY, self.memory.embeddings_key
+        name = transcripts.engine(groq, openai)[0]
+        todo = [v for v in got["videos"] if not (folder / f"{v['id']}.txt").is_file()]
+        usd, minutes = transcripts.estimate(todo, name), round(sum(v["seconds"] or transcripts.GUESS for v in todo) / 60)
+        engine = transcribe.PASSES[name][1] if name else "no engine"
+        if usd > transcribe.GATE_USD and not (owner_yes or uncapped(self.budgets)):
+            return {"ok": False, "error": words.TRANSCRIPTS_OVER_GATE.format(n=len(todo), minutes=minutes, usd=usd, engine=engine)}
+        self.transcribing[room] = (got["name"], len(todo))
+        task = asyncio.get_running_loop().create_task(self.transcripts_run(room, url.strip() or "links", got, folder))
+        self.later.add(task)
+        task.add_done_callback(self.later.discard)
+        log.info("transcripts: %s, %s, %d videos (%d to do), up to US$%.2f", room, got["name"], len(got["videos"]), len(todo), usd)
+        return {"ok": True, "videos": len(got["videos"]), "to_do": len(todo), "most_usd": round(usd, 2), "folder": str(folder),
+                "line": words.TRANSCRIPTS_STARTED.format(n=len(got["videos"]), name=got["name"], before=len(got["videos"]) - len(todo),
+                                                         usd=usd, engine=engine, folder=folder)}
+
+    async def transcripts_run(self, room: str, url: str, got: dict[str, Any], folder: Path) -> None:
+        """The run off the loop, then its one turn in the room (a run that broke says why in its turn); the room is free
+        for its next run either way."""
+        try:
+            r = await asyncio.to_thread(transcripts.run, url, got["videos"], folder, self.private / transcribe.GROQ_KEY,
+                                        self.memory.embeddings_key, self.booker(room, "transcripts"))
+        except Exception as e:                           # the room hears of it, never a run that ends unsaid
+            log.exception("transcripts: %s, %s broke", room, got["name"])
+            r = {"ok": False, "error": words.line(str(e) or type(e).__name__, 160)}
+        finally:
+            self.transcribing.pop(room, None)
+        if r["ok"]:
+            fails = r["failed"]
+            text = words.TRANSCRIPTS_DONE.format(
+                name=got["name"], got=r["captions"] + r["heard"] + r["before"], n=r["videos"], captions=r["captions"], heard=r["heard"],
+                before=r["before"], failed=len(fails), why=f" (first: {fails[0][1]})" if fails else "", speed=f"{r['speed']:g}",
+                check=f", since {r['check']}" if r["check"] else "", usd=r["usd"], engine=r["engine"] or "no engine",
+                all=transcripts.ALL, folder=r["folder"])
+        else:
+            text = words.TRANSCRIPTS_BROKE.format(name=got["name"], why=r["error"])
+        log.info("transcripts: %s, %s", room, text[:200])
+        mid = f"transcripts-{int(time.time() * 1000)}"
+        self.ledger.inbound_add(mid, room, "transcripts", HARNESS, len(text))
+        self.workers.ask(room, Inbound(mid, HARNESS, text, cap=self.workers.conf.relay_reply, alone=True))
 
     async def tool_attachments(self, room: str, message: str, name: str) -> dict[str, Any]:
         """The `attachments` tool: the files an earlier Discord message carries saved again to the calling room's inbox by its

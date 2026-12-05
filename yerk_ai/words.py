@@ -108,6 +108,7 @@ STEP = {"bash": "running a command", "read": "reading {what}", "read_memory": "r
         "websearch": "searching the web for {what}", "web_search": "searching the web for {what}", "send": "sending {what}",
         "remember": "filing a note", "hold": "waiting for {what}", "settings": "switching to {what}", "transcribe": "transcribing {what}",
         "voice_note": "making a voice note", "seen": "filing a picture", "need": "filing what it needs", "watch": "watching a video on {what}",
+        "transcripts": "listing the videos on {what}",
         "github_state": "checking {what} on GitHub", "texts": "reading the owner's texts",
         "zoom": "zooming in on {what}", "show": "putting {what} on your screen",
         "todowrite": "updating the plan", "task": "handing off {what}", "agent": "handing off {what}", "toolsearch": "loading a tool"}
@@ -556,6 +557,30 @@ WATCH_NO_FILES = "that message has no file attached, so there is nothing to watc
 WATCH_TOO_BIG = "past the 300 MB a watch takes, so not saved: {names}"
 WATCH_NOT_SAVED = "{name} could not be saved from Discord, so there is nothing to watch ({why})"
 WATCH_MORE = "that message has {n} more video(s), saved: watch each with its path: {paths}"
+# every video on a profile as transcripts (transcripts.py): the listing's misses, each video's file, the run's start and end
+TRANSCRIPTS_INSTAGRAM = ("Instagram shows a profile's list of posts to a signed-in reader only, and the profile is read logged out, so "
+                         "nothing was listed: give `links`, the profile's reel and post links, and each is read the same way")
+TRANSCRIPTS_NOT_LISTED = "the profile's videos could not be listed: {why}"
+TRANSCRIPTS_ONE_VIDEO = "that link is one video, not a profile: watch is the way to one video's frames and transcript"
+TRANSCRIPTS_NONE = "the profile lists no video, so there is nothing to transcribe"
+TRANSCRIPTS_NO_LINKS = "`links` takes the web addresses of videos, http:// or https://, and none of those given is one"
+TRANSCRIPTS_BOTH = "transcripts takes a profile's link or a list of video links, one of the two"
+TRANSCRIPTS_RUNNING = "this room's transcripts of {name} are still running, {n} videos; the room is told when they end"
+TRANSCRIPTS_OVER_GATE = ("not started: {n} videos, up to {minutes} min of sound, could cost up to US${usd:.2f} on {engine}, past the US$1 "
+                         "a call spends only with the owner's yes; say so, then call again with `owner_yes` true")
+TRANSCRIPTS_STARTED = ("started: {n} videos of {name} ({before} done before), up to about US${usd:.2f} on {engine}, the files in "
+                       "{folder}; it runs in the background and this room is asked a turn when it ends, so say it started and end the turn")
+TRANSCRIPTS_HEAD = "{title} | {url} | {seconds} s | {source}"
+TRANSCRIPTS_CAPTIONS = "the video's own captions, read free"
+TRANSCRIPTS_HEARD = "its sound heard in one pass at {speed}x speed"
+TRANSCRIPTS_PAID = "transcripts chunk {n} at {speed}x"
+TRANSCRIPTS_CHECK = "the first chunk heard at 1x and {speed}x shared {share}% of its words"
+TRANSCRIPTS_NOT_HEARD = "its chunk was not heard: {why}"
+TRANSCRIPTS_ALL_HEAD = "Every video of {url} with words: {n} of {of}, each with its own head line, in the profile's order"
+TRANSCRIPTS_DONE = ("[transcripts of {name} finished] {got} of {n} videos have a file ({captions} from captions, {heard} heard, "
+                    "{before} done before), {failed} failed{why}; heard at {speed}x{check}; US${usd:.2f} on {engine}. One file a "
+                    "video and the one file of them all, {all}, are in {folder}. [tell the room in your own voice, in a few lines]")
+TRANSCRIPTS_BROKE = "[transcripts of {name} stopped] {why}. [tell the room in your own voice, in a line]"
 # the files of an earlier Discord message saved again (the attachments tool, the adapter's files); a miss Discord gives is watch's
 ATTACH_NO_ROOM = "there is no room {room}, so there is no inbox to save a file in"
 ATTACH_NOTHING = "give the message's id or its link, or the name of a file this room posted"
