@@ -1941,6 +1941,16 @@ needs = "an owner room with Read, Grep or Glob in its tools; nothing to set"
 free_path = "this is the free path"
 asked_as = ["read your own code", "read the harness code", "check the code yourself", "check a worker's claim", "yerk's code"]
 
+# A room asked to check a plug-in worker's claim about the code its rooms run had its Grep of the plug-in's checkout refused;
+# the worker's own worktree, its copy, was the one open.
+[abilities.plugin-code]
+state = "built"
+what = "Reads each plug-in's code, the checkout its rooms run: every owner room's Read, Grep and Glob reach the checkout of each add-on whose code is a local git repository of its own (the browser plug-in kept outside this repo, say), as they reach Yerk's own, and the mechanics say a `worker` report names it as a branch's `repo`, so a worker's claim about a plug-in (a change it says is on the plug-in's main, a check it says the plug-in runs) or a question on how a plug-in does a thing is checked in the code its rooms run, never on a report's word or in the worker's own copy. The daemon writes one read rule a checkout into each owner room's settings at its process start, finding the plug-ins as the needs pipeline does (each room's mcp server whose command or an argument is a file in a git checkout on a branch, never Yerk's own): the checkout whole, or its entries around the private and state folders when it holds one, and one `yerk add` keeps in the state folder's addons/ whole; never one that is or holds the home folder, never an added folder, and the secrets' denies still beat it. A room whose privacy is not owner reads its own folders only, as before."
+tier = "free"
+needs = "an owner room with Read, Grep or Glob in its tools, and a plug-in attached in rooms.toml whose code is a local git repository on a branch; nothing to set"
+free_path = "this is the free path"
+asked_as = ["read the plug-in's code", "check the plug-in's code", "read the plugin's code", "the plug-in's checkout", "the plug-in's main", "the browser plug-in's code"]
+
 # A room whose privacy is not owner, asked how Yerk is built and what each of its tools is for, found no Yerk docs in its own
 # folders and kept out of the checkout, which its rules open to owner rooms only.
 [abilities.yerk-docs]

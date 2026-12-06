@@ -7,6 +7,40 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-12-06
+
+### need-2026-12-06-152 (an owner room reads each plug-in's code, the checkout its rooms run)
+
+- An owner room reads each plug-in's own code now, the checkout its rooms run. Its Read, Grep and Glob reached Yerk's
+  own checkout and each worker's folder, so a room asked to check a plug-in worker's claim about the code its rooms run
+  had its Grep of the plug-in's checkout refused; the one copy open to it was the worker's own worktree, which is not
+  what runs.
+- Every owner room's settings now carry one more read rule for each plug-in: an add-on whose code is a local git
+  repository of its own, found as the needs pipeline finds one (a room's mcp server whose command or an argument is a
+  file in a git checkout on a branch, never Yerk's own checkout). The rule opens the checkout whole, as Yerk's own is
+  opened, so a Grep or a Glob rooted at it is answered: a rule for each entry around its git folder would refuse that
+  Grep, and a deny there would reach the room's shell too, which runs git in the checkout. Never an added folder its
+  shell could write, and the secrets' denies still beat it.
+- Every owner room gets it, sealed or not, whether it runs the plug-in itself or relays a worker's claim about it. A
+  room whose privacy is not owner reads its own folders only, as before, even one that runs the plug-in, and a trusted
+  room's shell stays walled off it.
+- A checkout that holds the private or the state folder is opened around them, each other entry by a rule of its own.
+  One inside them is opened nowhere, but an add-on `yerk add` keeps in the state folder's `addons/` folder, which is
+  opened whole. A checkout that is or holds the home folder is opened nowhere.
+- The mechanics' code line says a plug-in's code is the checkout its rooms run, which the `worker` report names as a
+  branch's `repo`, open to an owner room's Read and Grep beside Yerk's own, so a claim on how a plug-in does a thing is
+  checked there. New ability entry `plugin-code` (`yerk explain plugin-code`), found by asks such as "read the plug-in's
+  code" and "the plug-in's main"; the guide's "Yerk knows its harness" says so.
+- The tests: 8 in tests/test_plugin_code_read.py. Five breaks of the change, each red: the rule off (6 red), the rule
+  left out of a room's settings (5), the home folder's guard off (1), the `yerk add` case off (1), the mechanics line
+  as it was (1). The capped assembly test_uncapped.py compares byte for byte is retaken, the mechanics line its only
+  change (the recall part's 2,600 holds the same lines); the budget tests name the new numbers.
+- **Upgrading**: nothing to change; each owner room's next process start writes the rule. budgets.toml: the mechanics
+  line 9,000 to 9,100 for the code line's clause, the session start's total 139,039 to 139,139, the per-message recall
+  line 2,500 to 2,600 and its cap 6,150 to 6,250 (with `plugin-code`'s name in, "what can you do" on a fresh install
+  came to 2,513 and rides whole or not at all; a message's recall on a hit may run 100 characters longer), and
+  `[code] lines` 41,812 to 41,823.
+
 ## 2026-12-05
 
 ### a-saved-secret-to-its-owner-2026-12-05 (asked in your own room, a saved card's or login's detail is shown to you alone by a tap)
