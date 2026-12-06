@@ -25,10 +25,22 @@ files into pieces changes.
   cut short is a failed video, never part of its sound heard as the whole. With no Groq or OpenAI key the start says
   that only the videos with captions get a file. A stop of Yerk AI mid-run pulls and hears no more: the files written
   stay, the room is not told, and a call on the same profile takes up the rest.
-- The tests: 10 in tests/test_transcripts.py, offline (a fake yt-dlp, real ffmpeg, a fake engine; nothing sent, no
-  key read), among them the speed check holding, failing and disagreeing, two calls from one room at once, and a stop.
+- No sound touches the disk on any site: each pull runs in a folder of its own, and its sound step in one it cannot
+  write to. A site that serves its sound in HLS or DASH pieces is streamed through ffmpeg into memory; a site whose
+  sound would still be kept in pieces on the disk is a failed video, said so. Only a web address reaches yt-dlp, and
+  always after `--`: a channel's tab with none is skipped.
+- The cost said before a run counts the 2 s of silence glued after each clip, the engine's least billed and the speed
+  check's whole chunk, so it is never under what the run books for the lengths the profile gives. A run started
+  without your yes stops hearing before a request would take it past US$1: the files written stay, the videos left
+  fail with that said, and the same call with `owner_yes` true hears the rest. A video too big for one request (past
+  25 MB of sound) fails alone and never takes the clips glued beside it down.
+- A call with `links` shows how many on the room's card, and a call while a run with nothing left to do is ending is
+  told a run is going, not a listing.
+- The tests: 25 in tests/test_transcripts.py, offline (a fake yt-dlp, real ffmpeg, a fake engine; nothing sent, no
+  key read), among them the speed check holding, failing and disagreeing, two calls from one room at once, a stop, a
+  site whose sound comes in pieces, every program started in a folder of its own, the cost line, and a long clip.
 - **Upgrading:** budgets.toml's `yerk_tools` line rises by 1,048 to 35,575 and the session start's total to 138,007,
-  the `transcripts` tool's entry, and `[code] lines` by 524 to 41,389; an install that keeps its own budgets.toml raises
+  the `transcripts` tool's entry, and `[code] lines` by 565 to 41,430; an install that keeps its own budgets.toml raises
   all three. yt-dlp and ffmpeg on the daemon's PATH, as `watch` has them.
 
 ### an-event-is-over-with-its-day-2026-12-05 (a day off, a game or a meeting with no hour leaves a room's due list when its day ends)

@@ -1073,7 +1073,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-05, need-2026-12-05-149: the speed check files its paid 1x reading before it hears the chunk at 2x, and a 2x step that fails leaves the run at 1x with nothing lost; two calls from one room no longer both start (the room is claimed before the listing's await); the pulls are capped at PULLS across every room's run; a stopping daemon pulls and hears no more; a pull yt-dlp did not finish is never heard as the whole video; the gap's silence is made when a chunk is glued, so a run all captions needs no ffmpeg, not folded to fit: transcripts.py 13 (the module's docstring 2, PULLING and its hold 3, run's `stop` and its docstring 2, its two checks 6), daemon.py 7 (the claim and its release 4, the stop's event and its set 2, the links' head wrapped 1), words.py 5 (TRANSCRIPTS_LISTING, _CHECK_FAILED, _NO_ENGINE, _LINKS, _STOPPED). 41,389: the 41,364 above plus 25.
 
-- `lines = 41389`
+2026-12-05, need-2026-12-05-149: nothing of a video's sound is written (each pull in a folder of its own, the sound step in a read-only one, HLS and DASH piped through ffmpeg, a site kept in pieces failed in words); only a web address reaches yt-dlp, after --; the estimate counts each glued gap, the least billed and the check's chunk; a run never books past the line it was let through; a clip too big for one request fails alone; a card row for links, and a run ending is not answered as a listing, not folded to fit: transcripts.py 32 (the pull's folder, the stream flags and the read-only sound folder 5, the tab's check 1, the estimate 4, the line held a request 15, CARRY and the chunk heard before a clip would pass it 7), words.py 6 (TRANSCRIPTS_PIECES, _LINKS_STEP, _FIRST and _SINCE, _AT_LINE 2, _TOO_BIG), card.py 2 (the links row), daemon.py 1 (the line handed to the run). 41,430: the 41,389 above plus 41.
+
+- `lines = 41430`
 
 ## Uncapped
 
