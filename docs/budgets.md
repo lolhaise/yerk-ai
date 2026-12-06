@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 139039`
+- `total = 139139`
 
 ## [session_start.claude_code]
 
@@ -190,6 +190,8 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-06, a-saved-secret-to-its-owner-2026-12-05: main merged in (need-2026-12-05-149 landed first), `saved` and `transcripts` each a twenty-seventh tool, so 28 now: each entry as its own note above counts it, the merge moving neither (the 1,048 and the 1,032), all 27 others at 33,685 as on main and all 28 at 34,717; so about 36,607 on main's 35,575 above. The line is that count, no other line was lowered to pay for it, the total rose by the 1,032 (to 139,039 on main's 138,007).
 
+2026-12-06, need-2026-12-06-152: the mechanics line rose by the 100 for the code line's plug-in clause (its line below); no part could pay, so the total rose by the 100 (to 139,139 on main's 139,039).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
 - `yerk_tools = 36607`
@@ -256,7 +258,9 @@ Yerk AI's own parts, joined into the one file passed by --append-system-prompt-f
 
 2026-11-29, need-2026-11-29-141: the docs line's Yerk (`docs/yerk/`, Yerk's own docs as the checkout that runs has them, which yerkd copies into the docs root at its start, so `read_memory` reads them in every room and an owner room's Read and Grep all four; a room whose privacy is not owner, asked how Yerk is built and what each tool is for, found no Yerk docs in its own folders and kept out of the checkout its rules open to owner rooms only) took the mechanics file to 8,870, 8,994 with a checkout's path of 130 characters; so 9,000. No part was measured again to pay for it, so the total rose by the 100, to 139,413 on main's 139,313.
 
-- `mechanics = 9000`
+2026-12-06, need-2026-12-06-152: the code line's clause (a plug-in's code is the checkout its rooms run, which `worker` report names as a branch's `repo`, open to an owner room's Read and Grep like Yerk's own, so a claim on how a plug-in does a thing is checked there; a room asked to check a plug-in worker's claim about the code its rooms run had its Grep of that checkout refused, the worker's own worktree the one copy open) took the mechanics file to 8,965, 9,089 with a checkout's path of 130 characters; so 9,100, a checkout's path of up to 141. No part was measured again to pay for it, so the total rose by the 100, to 139,139 on main's 139,039.
+
+- `mechanics = 9100`
 - `persona = 11800`
 - `rulebook = 14000`
 - `room_voice = 5500`
@@ -290,7 +294,9 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-04, need-2026-12-04-146: 6,050 to 6,150, the recall part's 100 below.
 
-- `cap = 6150`
+2026-12-06, need-2026-12-06-152: 6,150 to 6,250, the recall part's 100 below.
+
+- `cap = 6250`
 
 ## [per_message.parts]
 
@@ -323,7 +329,9 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-04, need-2026-12-04-146: 2,500. On a fresh install (no key, none of the programs) the answer to "what can you do" sat 2 characters under 2,400 on main d14dad78 (2,398 as the recall part renders it); held-branch's name (why a branch of Yerk's repository has not reached GitHub, from the box's GitHub sync's own log) takes it 11 over, 2,411, and the census rides whole or not at all; so 100 more again, room for about seven names. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 100.
 
-- `recall = 2500`
+2026-12-06, need-2026-12-06-152: 2,600. On a fresh install (no key, none of the programs) the answer to "what can you do" sat at 2,500 to the character on main fd922cae (as the recall part renders it, its head line in); plugin-code's name (an owner room's Read, Grep and Glob on each plug-in's checkout, the code its rooms run) takes it 13 over, 2,513, and the census rides whole or not at all; so 100 more again, room for about seven names. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 100.
+
+- `recall = 2600`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 
@@ -1107,7 +1115,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-06, a-saved-secret-to-its-owner-2026-12-05: main merged in (need-2026-12-05-149 landed first), every line of both sides kept and none folded to fit: the two tool lists and mcp_server.py's module docstring name both new tools on the lines the two sides gave them. No other size moved. 41,812: main's 41,443 plus this branch's own 369 (the 41,234 above less 40,865).
 
-- `lines = 41812`
+2026-12-06, need-2026-12-06-152: an owner room's Read, Grep and Glob reach each plug-in's checkout, the code its rooms run, as they reach Yerk's own (a room asked to check a plug-in worker's claim about that code had its Grep there refused), not folded to fit: daemon.py 11 (plugin_reads 10 with its blank line, spec_for's list on the line it had). 41,823: main's 41,812 plus 11.
+
+- `lines = 41823`
 
 ## Uncapped
 
