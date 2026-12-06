@@ -362,11 +362,16 @@ def test_a_row_past_due_is_taken_back_at_the_next_start_and_one_already_gone_cou
     (y.state / "secrets").mkdir(mode=0o700, exist_ok=True)
     rows = [{"channel": DM, "message": FIRST, "due": 10.0, "what": "card everyday"},
             {"channel": DM, "message": FIRST + 7, "due": 11.0, "what": "login example"},
+            {"channel": None, "message": FIRST + 3, "due": 12.0, "what": "card broken"},
             {"channel": DM, "message": FIRST + 1, "due": 10.0 ** 12, "what": "card spare"}]
     (y.state / "secrets" / REVEALS).write_text(json.dumps(rows))
-    dc = DiscordChannel("token", OWNER, [], y.ledger, client=Client(inbox), state=y.state)
+    dc, after = DiscordChannel("token", OWNER, [], y.ledger, client=Client(inbox), state=y.state), []
+
+    async def then():
+        after.append("the next start-up step")
+    dc.after_recover.append(then)
     asyncio.run(dc.on_ready())
-    assert inbox.deleted == [FIRST] and pending(y) == rows[2:]
+    assert inbox.deleted == [FIRST] and pending(y) == rows[2:] and after == ["the next start-up step"]
 
 
 def test_a_direct_message_discord_refuses_is_said_and_leaves_nothing_pending_or_posted(y):
@@ -408,3 +413,41 @@ def test_no_value_and_no_id_of_the_direct_message_is_in_the_answer_the_journal_t
         assert not [t for t in texts if "||" in t], name
     for name in ("answer", "journal", "ledger"):
         assert not [t for t in where[name] for i in (DM, FIRST, FIRST + 1) if str(i) in t], name
+
+
+def gates(y):
+    return [tuple(r) for r in y.ledger.db.execute("SELECT room, gate, decision, tool, rule, detail FROM gates WHERE gate = 'saved' ORDER BY id")]
+
+
+def journal(caplog):
+    return [r.getMessage() for r in caplog.records if r.getMessage().startswith("saved: ")]
+
+
+def test_each_call_is_counted_by_one_journal_line_and_one_gates_row_never_a_value(y, caplog):
+    caplog.set_level(logging.INFO)
+    card(y)
+    dc, room, client = on_discord(y)
+    now = [1000.0]
+    dc.clock = lambda: now[0]
+    turn(room, ("1001", "owner"))
+    assert saved(y, name="everyday", part="cvc")["ok"]
+    client.inbox.fail = SHUT
+    failed = saved(y, name="everyday")["error"]
+    turn(room, ("1001", "owner"), ("1002", "person"))
+    saved(y, name="everyday", part="cvc")
+    saved(y, room="", name="everyday")
+    now[0] = 1300.0
+    asyncio.run(dc.sweep())
+    tool, person, alone = "mcp__yerk__saved", WHY["person"], "not sent: only a room asks for a saved secret, in a turn of the owner's own"
+    assert journal(caplog) == [
+        "saved: example-room, card everyday (cvc), sent to the owner",
+        f"saved: example-room, card everyday (number, expiry, cvc, holder, postal), {failed}",
+        f"saved: example-room, refused: {person}",
+        f"saved: no room, refused: {alone}",
+        "saved: card everyday, taken back"]
+    assert gates(y) == [
+        (ROOM, "saved", "sent", tool, "", "card everyday (cvc)"),
+        (ROOM, "saved", "failed", tool, failed, "card everyday (number, expiry, cvc, holder, postal)"),
+        (ROOM, "saved", "refused", tool, person, "everyday (cvc)"),
+        ("", "saved", "refused", tool, alone, "everyday (every part)"),
+        ("", "saved", "taken back", "", "", "card everyday")]

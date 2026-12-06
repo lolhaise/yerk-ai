@@ -377,18 +377,32 @@ class Yerkd:
         """The `saved` tool: a card or a login the owner saved, its parts sent to the owner alone by direct message (the room's
         adapter's reveal), only once saved_refusal finds nothing; the answer names what went by kind, name and part, never a
         value, nor the message's ids."""
+        asked = f"{name.strip()[:60]} ({part.strip()[:20] or 'every part'})"
         if why := self.saved_refusal(room):
-            return {"ok": False, "error": why}
+            return self.saved_count(room, "refused", asked, why)
         got = self.saved_parts(name, part)
         if isinstance(got, str):
-            return {"ok": False, "error": got}
+            return self.saved_count(room, "refused", asked, got)
         (kind, n, parts), ch = got, self.channels[room]
+        what = f"{kind} {n} ({', '.join(parts)})"
         try:
             await ch.reveal(kind, n, parts)
         except watch.Failed as e:
-            return {"ok": False, "error": words.SAVED_FAILED.format(why=e)}
+            return self.saved_count(room, "failed", what, words.SAVED_FAILED.format(why=e))
+        self.saved_count(room, "sent", what)
         gone = words.SAVED_GONE.format(n=f"{ch.reveal_s:g}") if ch.reveal_s else words.SAVED_KEPT
         return {"ok": True, "sent": words.SAVED_SENT.format(kind=kind, name=n, parts=", ".join(parts), gone=gone)}
+
+    def saved_count(self, room: str, decision: str, what: str, why: str = "", tool: str = "mcp__yerk__saved") -> dict[str, Any]:
+        """One call of `saved` or /saved counted with no model (the first week is counted off it): a gates row, gate saved,
+        its decision sent, listed, refused or failed, the detail the kind, name and part only, the rule why not; and one
+        journal line. Never a value, never the direct message's ids. Returns the refusal the room is answered with."""
+        r = self.rooms.get(room)
+        self.ledger.gate(room=room, session_id=r.rp.session_id if r and r.rp else "", turn=r.turn_key if r else "", gate="saved",
+                         decision=decision, tool=tool, rule=why, detail=what)
+        said = {"sent": f"{what}, sent to the owner", "listed": "the list", "refused": f"refused: {why}"}.get(decision, f"{what}, {why}")
+        log.info("saved: %s, %s", room or "no room", said)
+        return {"ok": False, "error": why}
 
     def secrets_at(self) -> tuple[list[Path], list[Path]]:
         """(folders, files) no room reads or sends: both secrets folders; every room's token files, each account's token

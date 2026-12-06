@@ -292,7 +292,7 @@ class DiscordChannel:
         self.edits: dict[str, str] = {}           # message id -> the edit already taken (its edited_at)
         self.people: dict[int, frozenset[int]] = {}   # channel id -> the user ids answered there besides the owner
         self.known: dict[int, str] = {}           # user id -> the name the server shows them by (_meet), once fetched
-        self.after_recover: list[Callable[[], Awaitable[None]]] = []   # once, after the rooms recovered
+        self.after_recover: list[Callable[[], Awaitable[None]]] = [self.resume]   # once, after the rooms recovered
         self.typing: dict[str, asyncio.Task[None]] = {}   # room name -> its typing refresh, while nothing is visible
         self.retry: set[int] = set()              # channels read again in RETRY s: a message the ledger could not take
         if client is None:
@@ -870,9 +870,6 @@ class DiscordChannel:
                 # message that fails never reaches here: recover tries it twice, then says it in the room (_again)
         if not first:
             return
-        await self.sweep()                                 # a saved secret's message the last process left up, past its due,
-        for r in self.pending():                           # and each still to go on a timer of its own
-            asyncio.get_running_loop().call_later(max(float(r.get("due", 0)) - self.clock(), 0.0), lambda: asyncio.ensure_future(self.sweep(1.0)))
         for hook in self.after_recover:
             try:
                 await hook()
@@ -1348,6 +1345,13 @@ class DiscordChannel:
         else:
             (folder / REVEALS).unlink(missing_ok=True)
 
+    async def resume(self) -> None:
+        """At the first on_ready: each saved secret's message the last process left up taken back once past its due, and each
+        still to go on a timer of its own."""
+        await self.sweep()
+        for r in self.pending():
+            asyncio.get_running_loop().call_later(max(float(r["due"]) - self.clock(), 0.0), lambda: asyncio.ensure_future(self.sweep(1.0)))
+
     async def sweep(self, late: float = 0.0) -> None:
         """Each saved secret's direct message due by `clock` (and `late` seconds, so its own timer never fires a hair early)
         deleted by the bot, one already gone counted as taken, and its row out of REVEALS; one Discord did not take stays for
@@ -1358,11 +1362,12 @@ class DiscordChannel:
                 await self.client.get_partial_messageable(int(r["channel"])).get_partial_message(int(r["message"])).delete()
             except discord.NotFound:
                 pass
-            except (discord.HTTPException, *LOST, KeyError, ValueError) as e:
+            except (discord.HTTPException, *LOST, KeyError, TypeError, ValueError) as e:
                 log.warning("saved: %s not taken back yet: %s", r.get("what"), type(e).__name__)
                 continue
             taken.append((r.get("channel"), r.get("message")))
             log.info("saved: %s, taken back", r.get("what"))
+            self.ledger.gate(room="", session_id="", turn="", gate="saved", decision="taken back", tool="", rule="", detail=str(r.get("what")))
         if taken:
             self.pend([r for r in self.pending() if (r.get("channel"), r.get("message")) not in taken])
 

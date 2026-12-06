@@ -2569,4 +2569,9 @@ secs = 60
 # words.py 16 (the refusals, the answer and the message's last line, with their comments), mcp_server.py 13 (the
 # handler 11 with its blank line, its protocol line 1, the count's list 1), config.py 2 (reveal_seconds' words).
 # 41,062: the 40,926 above plus 136.
-lines = 41062
+# 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: each `saved` call counted with no model, one journal line and one
+# gates row (sent, refused, failed; a take-back's too), the kind, name and part only, never a value or an id; and the
+# start's sweep a recovery step of its own, so a pending row that cannot be read never stops a start, not folded to
+# fit: daemon.py 14 (saved_count 11 with its blank line, tool_saved's rows 3), channels/discord.py 5 (resume 7 with its
+# blank line, on_ready's sweep 3 out, the take-back's row 1). 41,081: the 41,062 above plus 19.
+lines = 41081
