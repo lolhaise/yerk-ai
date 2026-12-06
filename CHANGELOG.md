@@ -29,10 +29,10 @@ files into pieces changes.
 - Asked with no name, the room hears what is saved: each card with its brand and last four, each login with its site.
   A name nothing is saved under is said as that, so the room never guesses where a secret sits.
 - `/saved` shows a saved card's or login's detail to you alone in a room's own channel, with no room and no direct
-  message, and deletes that answer after the same five minutes.
+  message, and deletes that answer after the same five minutes, with the same exception for a restart inside them.
 - The journal and the ledger's gates table count each ask, tap and end (offered, shown, listed, refused, failed, lapsed,
   and /saved's) with no model: the room, the kind, the name and the part only, never a value or the button's token.
-- The tests: 33 (56 cases) in tests/test_saved.py, and the tool list's test in tests/test_hooks_mcp.py names the new
+- The tests: 37 (63 cases) in tests/test_saved.py, and the tool list's test in tests/test_hooks_mcp.py names the new
   tool. 50 breaks of the change, 50 red.
 - **Upgrading:** `[discord] reveal_seconds` in yerkd.toml is optional: the seconds before the answer to your tap (and
   /saved's) is deleted (default 300; 0 keeps it). An offer lives five minutes whatever it says. A live offer is one row
