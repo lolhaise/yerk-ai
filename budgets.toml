@@ -2681,4 +2681,8 @@ secs = 60
 # paragraph on the need; two imports), daemon.py 15 (tool_logins and its blank line; the allow list names it on saved's
 # line), mcp_server.py 13 (the tool 11 with its decorator and blank line, its Daemon lines 2; the module's words on the
 # lines main gave saved), words.py 13 (the LOGINS_ and LOGIN_ lines and their comment). 41,934: main's 41,812 plus 122.
-lines = 41934
+# 2026-12-06, need-2026-12-05-151, its fix (D2): two writers of one login name shared one temporary file, so a make beside
+# a make or the owner's /login could be told it wrote what the file did not hold; write takes a temporary file of its own
+# (mkstemp) and removes only that, and a write the folder refuses is one line, never an exception, not folded to fit:
+# logins.py 8 (two imports; write 2; make's refusal 1; save's 3), words.py 1 (LOGIN_UNWRITTEN). 41,943: 41,934 plus 9.
+lines = 41943

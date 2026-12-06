@@ -17,10 +17,12 @@ new one whose password is drawn here, from the system's randomness, and written 
 name already saved: the room types it into the sign-up's fields through the browser by the login's name, and no one sees it."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
 import secrets
+import tempfile
 from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
@@ -126,21 +128,23 @@ def drawn(size: int = SIZE, symbols: bool = True) -> str:
 
 
 def write(private: Path, name: str, login: dict[str, str], new: bool) -> None:
-    """The file whole or not at all: written beside it at 0600 in a 0700 folder, then moved over the one there (save's), or
-    linked in where none is (make's: FileExistsError when a file, a link or a folder took the name meanwhile)."""
+    """The file whole or not at all: written beside it at 0600 in a 0700 folder, under a temporary name of this call's own
+    that no other writer can name (mkstemp: O_CREAT, O_EXCL and O_NOFOLLOW), so two writers of one name never swap files,
+    then moved over the one there (save's), or linked in where none is (make's: FileExistsError when a file, a link or a
+    folder took the name meanwhile). It removes its own temporary file alone, never another's."""
     folder = private / "secrets"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    file, tmp = path(private, name), folder / f".{name}.login.tmp"
-    tmp.unlink(missing_ok=True)
-    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "w") as f:
-        f.write(json.dumps(login) + "\n")
-    if not new:
-        os.replace(tmp, file)
-        return
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=f".{name}.", suffix=".login.tmp")
     try:
-        os.link(tmp, file)
-    finally:
-        tmp.unlink(missing_ok=True)
+        with os.fdopen(fd, "w") as f:
+            f.write(json.dumps(login) + "\n")
+        (os.link if new else os.replace)(tmp, path(private, name))
+    except BaseException:
+        os.unlink(tmp)
+        raise
+    if new:                                              # the login linked in, make removes its own name (save moved it)
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
 
 
 def make(private: Path, name: str, where: str, user: str, room: str, size: int = SIZE, symbols: bool = True) -> dict[str, Any]:
@@ -162,8 +166,9 @@ def make(private: Path, name: str, where: str, user: str, room: str, size: int =
         if os.path.lexists(path(private, name)):
             raise FileExistsError
         write(private, name, login, new=True)
-    except FileExistsError:
-        return {"ok": False, "line": words.LOGIN_TAKEN.format(name=name)}
+    except OSError as e:                                 # the name taken (the link refused), or the folder refused the file
+        taken = isinstance(e, FileExistsError) and os.path.lexists(path(private, name))
+        return {"ok": False, "line": words.LOGIN_TAKEN.format(name=name) if taken else words.LOGIN_UNWRITTEN}
     return {"ok": True, "name": name, "site": host, "user": login["user"],
             "line": words.LOGIN_MADE.format(name=name, site=host, user=login["user"])}
 
@@ -178,9 +183,12 @@ def save(private: Path, name: str, where: str, user: str, password: str) -> dict
         return {"ok": False, "line": words.LOGIN_SITE}
     if not user.strip() or not password or any(len(v) > MOST or "\n" in v or "\r" in v for v in (user, password)):
         return {"ok": False, "line": words.LOGIN_EMPTY}
-    if (file := path(private, name)).is_symlink() or (file.exists() and not file.is_file()):
-        return {"ok": False, "line": words.LOGIN_LINK.format(name=name)}
-    again = file.exists()
-    write(private, name, {"site": host, "user": user.strip(), "password": password, "saved": date.today().isoformat()}, new=False)
+    try:
+        if (file := path(private, name)).is_symlink() or (file.exists() and not file.is_file()):
+            return {"ok": False, "line": words.LOGIN_LINK.format(name=name)}
+        again = file.exists()
+        write(private, name, {"site": host, "user": user.strip(), "password": password, "saved": date.today().isoformat()}, new=False)
+    except OSError:                                      # the folder refused the file: one line, never its path
+        return {"ok": False, "line": words.LOGIN_UNWRITTEN}
     return {"ok": True, "again": again, "site": host, "user": user.strip(), "name": name,
             "line": (words.LOGIN_REPLACED if again else words.LOGIN_SAVED).format(name=name, site=host, user=user.strip())}

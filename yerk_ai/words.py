@@ -1461,6 +1461,7 @@ LOGIN_NAME = "not saved: name it in lowercase letters,\ndigits and hyphens, such
 LOGIN_SITE = "not saved: the site is the address you\nsign in on, such as example.com"
 LOGIN_EMPTY = "not saved: the user and the password\neach take one line"
 LOGIN_LINK = "not saved: {name} in the secrets folder\nis no plain file"
+LOGIN_UNWRITTEN = "not saved: the secrets folder would not\ntake the file; the login is as it was"
 # the `logins` tool (need 151, logins.py): a room's, an owner room's alone; never a password, nor its length
 LOGINS_OWNER_ROOMS = "the logins are the owner's: only an owner's room lists them or makes one"
 LOGINS_OPS = "op is make, or none to list the saved logins"

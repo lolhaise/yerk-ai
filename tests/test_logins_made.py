@@ -6,8 +6,12 @@ save a new one. Every name, site, user and room here is a placeholder."""
 import asyncio
 import json
 import logging
+import os
 import re
 import stat
+import sys
+import tempfile
+import threading
 from datetime import date
 
 import pytest
@@ -139,3 +143,125 @@ def test_every_room_is_handed_the_tool_and_its_entry_takes_the_six_parts(y):
     assert list(tools["logins"].inputSchema["properties"]) == ["op", "name", "site", "user", "length", "symbols"]
     said = " ".join(str(tools["logins"].description).split())
     assert "never see a password" in said and "`make`" in said and "browser's type" in said
+
+
+def both(fa, fb, rounds=200):
+    """Two calls at one instant, as two of a room's tool calls run in asyncio.to_thread: two threads at a barrier, the
+    interpreter switching often; each round's two results, or the exception either raised."""
+    out, interval = [], sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    try:
+        for k in range(rounds):
+            bar, res = threading.Barrier(2), [None, None]
+
+            def go(i, f, k=k, bar=bar, res=res):
+                bar.wait()
+                try:
+                    res[i] = f(k)
+                except Exception as e:                  # what would reach the room through tool_logins
+                    res[i] = e
+            ts = [threading.Thread(target=go, args=(i, f)) for i, f in enumerate((fa, fb))]
+            for t in ts:
+                t.start()
+            for t in ts:
+                t.join()
+            out.append(res)
+    finally:
+        sys.setswitchinterval(interval)
+    return out
+
+
+def test_b1_two_makes_of_one_new_name_at_one_instant_one_is_made_the_other_taken_and_no_temporary_file_is_left(tmp_path):
+    """Two makes of one new name at the same instant: exactly one is told it made the login and the file holds its site,
+    user and room; the other is told the name is taken; neither raises, and no temporary file is left in the folder."""
+    def mk(who):
+        return lambda k: logins.make(tmp_path / f"p{k}", "example", f"{who}.example.com", f"{who}@example.org", f"room-{who}")
+    for k, (a, b) in enumerate(both(mk("one"), mk("two"))):
+        assert isinstance(a, dict) and isinstance(b, dict), (a, b)
+        made = [r for r in (a, b) if r["ok"]]
+        assert len(made) == 1 and [r for r in (a, b) if not r["ok"]] == [{"ok": False, "line": words.LOGIN_TAKEN.format(name="example")}]
+        kept = json.loads((tmp_path / f"p{k}" / "secrets" / "example.login").read_text())
+        who = made[0]["site"].split(".")[0]
+        assert (kept["site"], kept["user"], kept["made"]) == (made[0]["site"], made[0]["user"], f"room-{who}") and kept["user"] == f"{who}@example.org"
+        assert [p.name for p in (tmp_path / f"p{k}" / "secrets").iterdir()] == ["example.login"]
+
+
+def test_b2_the_owners_first_login_and_a_make_of_its_name_at_one_instant_never_tell_saved_over_a_made_login(tmp_path):
+    """/login's save and a room's make of one new name at the same instant: save is told it wrote and the file holds the
+    owner's login every time (a make linked in first is replaced, as /login replaces), a make is told made or taken and
+    nothing else, neither raises, and no temporary file is left."""
+    def save(k):
+        return logins.save(tmp_path / f"p{k}", "example", SITE, USER, f"{PASSWORD}-{k}")
+
+    def make(k):
+        return logins.make(tmp_path / f"p{k}", "example", "other.example.net", "other@example.org", ROOM)
+    for k, (s, m) in enumerate(both(save, make)):
+        assert isinstance(s, dict) and isinstance(m, dict), (s, m)
+        kept = json.loads((tmp_path / f"p{k}" / "secrets" / "example.login").read_text())
+        assert s["ok"] and s["line"] in (words.LOGIN_SAVED.format(name="example", site=SITE, user=USER),
+                                         words.LOGIN_REPLACED.format(name="example", site=SITE, user=USER))
+        assert (kept["site"], kept["user"], kept["password"]) == (SITE, USER, f"{PASSWORD}-{k}") and "made" not in kept
+        assert m["ok"] or m == {"ok": False, "line": words.LOGIN_TAKEN.format(name="example")}
+        assert [p.name for p in (tmp_path / f"p{k}" / "secrets").iterdir()] == ["example.login"]
+
+
+def test_b3_a_temporary_file_a_crash_left_under_the_old_name_is_never_linked_as_the_login_nor_removed(tmp_path):
+    """A `.NAME.login.tmp` left by a crash, as the write before this fix named its temporary file: a make of the name
+    links its own, never that one, and neither a make nor a save removes or changes it."""
+    folder = tmp_path / "private" / "secrets"
+    folder.mkdir(parents=True, mode=0o700)
+    stale = folder / ".example.login.tmp"
+    stale.write_text(json.dumps({"site": "stale.example.net", "user": "stale", "password": "stale-placeholder-9"}) + "\n")
+    before = stale.read_text()
+    assert logins.make(tmp_path / "private", "example", SITE, USER, ROOM)["ok"]
+    kept = json.loads(secret(tmp_path).read_text())
+    assert (kept["site"], kept["user"], kept["made"]) == (SITE, USER, ROOM) and kept["password"] != "stale-placeholder-9"
+    assert logins.save(tmp_path / "private", "example", SITE, USER, PASSWORD)["ok"] and password(tmp_path) == PASSWORD
+    assert stale.read_text() == before and sorted(p.name for p in folder.iterdir()) == [".example.login.tmp", "example.login"]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only folder")
+def test_b4_a_write_the_folder_refuses_is_one_line_of_words_for_make_and_save_never_an_exception_nor_a_path(tmp_path):
+    """The secrets folder takes no file (read only): make and save are each told one line, the same words, with no
+    exception and no path in it, and nothing is written."""
+    folder = tmp_path / "private" / "secrets"
+    folder.mkdir(parents=True, mode=0o700)
+    folder.chmod(0o500)
+    try:
+        made = logins.make(tmp_path / "private", "example", SITE, USER, ROOM)
+        saved = logins.save(tmp_path / "private", "example", SITE, USER, PASSWORD)
+    finally:
+        folder.chmod(0o700)
+    assert made == saved == {"ok": False, "line": words.LOGIN_UNWRITTEN}
+    assert str(tmp_path) not in json.dumps([made, saved]) and "secrets/" not in json.dumps([made, saved])
+    assert list(folder.iterdir()) == []
+
+
+def test_t1_make_refuses_a_user_with_a_carriage_return_or_over_512_and_its_log_line_holds_no_user(y, tmp_path, caplog):
+    """Make's user is one line of 512 characters at most: a carriage return in it, or a 513th character, is refused with
+    nothing written; 512 is made. The journal line a make writes names the login and its site, never its user."""
+    caplog.set_level(logging.DEBUG)
+    for user in ("reader\rexample", "x" * 513):
+        assert call(y, "make", name="example", site=SITE, user=user) == {"ok": False, "line": words.LOGIN_MAKE_USER}
+    assert not (y.private / "secrets").exists() or list((y.private / "secrets").iterdir()) == []
+    assert call(y, "make", name="example-long", site=SITE, user="x" * 512)["ok"]
+    caplog.clear()
+    assert call(y, "make", name="example", site=SITE, user=USER)["ok"]
+    assert "example" in caplog.text and SITE in caplog.text and USER not in caplog.text and "reader" not in caplog.text
+
+
+def test_t1_makes_link_is_a_link_so_a_login_written_after_its_check_is_never_replaced(tmp_path, monkeypatch):
+    """Another writer saves the name after make looked and found it free, before make links its file in: make is told
+    the name is taken and the other's login is in the file, untouched. Red if make's link became a replace."""
+    real = tempfile.mkstemp
+
+    def meanwhile(*a, **kw):
+        monkeypatch.setattr(tempfile, "mkstemp", real)
+        logins.save(tmp_path / "private", "example", SITE, USER, PASSWORD)    # the owner's /login, between the check and the link
+        return real(*a, **kw)
+    monkeypatch.setattr(tempfile, "mkstemp", meanwhile)
+    assert logins.make(tmp_path / "private", "example", "other.example.net", "other@example.org", ROOM) == {
+        "ok": False, "line": words.LOGIN_TAKEN.format(name="example")}
+    kept = json.loads(secret(tmp_path).read_text())
+    assert (kept["site"], kept["user"], kept["password"]) == (SITE, USER, PASSWORD) and "made" not in kept
+    assert [p.name for p in (tmp_path / "private" / "secrets").iterdir()] == ["example.login"]

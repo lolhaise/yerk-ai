@@ -40,6 +40,22 @@ files into pieces changes.
   moves for it. A new case types a made login, its `saved` and `made` fields beside, into a sign-up's password and
   confirm fields, with no reply or ledger line holding it (320 cases).
 - The `site-accounts` entry in abilities.toml says how, so a room asked to make an account answers from it.
+- Two writes of one login name at the same instant no longer swap files: before, a room's two makes of one new name, or a
+  make beside your own first `/login` of that name, shared one temporary file, so a caller could be told it wrote what the
+  file did not hold (once, `/login` said saved while the file held the room's made login). Each write now has a temporary
+  file of its own and removes only that one: of two makes one is made and the other told the name is taken, and your
+  `/login` always holds what it said. A write the secrets folder refuses is one line back, never an error with a path.
+- The hands plug-in, on its branch: a page that prints what you type (a strength meter, a confirm's echo) could hand a
+  typed password back to the room spaced, a character a line, in groups, in part or reversed. Now every result from the tab
+  the password went into, while the browser has it on that login's site, takes the password out in any of those forms,
+  and that tab takes no picture there at all. Every other page still loses the whole password only, so an ordinary word
+  that happens to be in your password is not blanked everywhere.
+- The fix's tests: 6 new in tests/test_logins_made.py (two makes of one name at one instant, 200 rounds: one made, one
+  told taken, no temporary file left; `/login` beside a make, 200 rounds: the file holds yours every time; a temporary
+  file a crash left under the old name, never linked nor removed; a folder that refuses the write, one line for make and
+  save; a user with a carriage return or 513 characters refused, and the log line holding no user; make's link stays a
+  link when a login appears after its check). 8 breaks of the fix, 8 red. The plug-in's suite: 4 new cases, and ten shot
+  cases take the new rule (324 cases).
 - The tests: 6 new in tests/test_logins_made.py (the wall the room met, walked: no login for the page, one made, listed,
   its file 0600 and no answer or log line holding its password; the drawn password's rules over 1,000 draws; never over
   a saved login or a link, each bad part one line with nothing written; the list with and without a page; an owner's
