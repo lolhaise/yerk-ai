@@ -2716,4 +2716,11 @@ secs = 60
 # 2026-12-06, need-2026-12-05-151: main merged in (need-2026-12-06-152 landed first), every line of both sides kept and
 # none folded to fit: daemon.py took the two sides' changes in places apart (main's plugin_reads and spec_for's code
 # line, this branch's tool_logins and the allow list). No other size moved. 41,954: main's 41,823 plus this branch's own 131 (the 41,943 above less 41,812).
-lines = 41954
+# 2026-12-06, need-2026-12-06-153: the transcripts speed check has a middle speed: when the first chunk heard at 2x keeps
+# under HOLD of its 1x words, or is not heard, it is heard again at 1.5x, and the first speed that holds is kept for the
+# rest (a run whose 2x check failed went at 1x, with nothing between); and the silence glued after each clip is 1 s
+# (1.08 s of mp3) where it was 2 s (2.088 s), so a run pays about half as much for its gaps, not folded to fit:
+# transcripts.py 4 (the check a loop over SPEEDS: what each speed said, its share reset, the speed kept and the stop at
+# the first that holds or at the line), words.py 1 (TRANSCRIPTS_CHECK_THEN). No other size moved. 41,959: main's 41,954
+# plus 5.
+lines = 41959

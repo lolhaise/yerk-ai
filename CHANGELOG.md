@@ -9,6 +9,19 @@ files into pieces changes.
 
 ## 2026-12-06
 
+### need-2026-12-06-153 (transcripts try 1.5x when 2x loses words, and glue a shorter silence between clips)
+
+- A `transcripts` run has a middle speed. The first chunk is still heard at 1x and its files written from that
+  reading, then at 2x; when 2x keeps under 90% of the words, or is not heard, the same chunk is heard at 1.5x, and the
+  rest of the run goes at the first of the two that holds. Before, a run whose 2x check failed went at 1x for all of
+  it; 1.5x costs a third less than 1x. When neither holds the run stays at 1x with nothing lost, as before, and a check
+  that would pass the US$1 line is not heard, nor is anything after it.
+- The silence glued after each clip in a chunk is one second (1.08 s as encoded) where it was two (2.088 s), so a run
+  pays about half as much for its gaps; heard at 2x it is still more than half a second, so a line never runs from one
+  video into the next.
+- The end-of-run line says each speed the check tried and how many of the words it kept, the faster first. The cost
+  said before a run counts the check's chunk at both speeds.
+
 ### need-2026-12-05-151 (a room opens a site account for you, or signs in to one, and never sees its password)
 
 - A room can now make a login for a site account it opens for you: `logins`, a new tool every owner room has, with op
