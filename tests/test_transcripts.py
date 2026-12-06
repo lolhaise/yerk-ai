@@ -5,7 +5,9 @@ its standard output; a fake engine stands in for the paid pass (no key is read, 
 captions is read free, two with none are glued into one chunk and heard once, each line goes back to its own video, nothing
 but text is left in the room's folder and a second run pays nothing. An Instagram profile, which lists only to a signed-in
 reader, and a link to one video are said in words with the way; a run past US$1 waits for the owner's yes; a started run
-answers at once and asks the room one turn at its end."""
+answers at once and asks the room one turn at its end. A paced site's pulls (YouTube's) start apart, never more at once than
+its pace in every room's run; the first bot check stops a run, the rest left for the same call later, which pulls only those,
+and captions refused at it are never paid for as sound; the finish note names the most common failure, never the first."""
 from __future__ import annotations
 
 import asyncio
@@ -41,10 +43,17 @@ if "--flat-playlist" in args:
     print(json.dumps(knobs.get("tabs", {}).get(args[-1], knobs["listing"])))
 elif "-J" in args:
     vid = args[-1].rsplit("/", 1)[-1]
+    if vid in knobs.get("said", {}):        # the site refuses the page: yt-dlp's last line, then exit 1
+        print(knobs["said"][vid], file=sys.stderr)
+        sys.exit(1)
     print(json.dumps({"id": vid, "title": "clip " + vid, "duration": 1, **knobs.get("pages", {}).get(vid, {})}))
 elif "--write-subs" in args:
     out = args[args.index("-o") + 1]
     lang, ext = args[args.index("--sub-langs") + 1], args[args.index("--sub-format") + 1]
+    vid = json.loads(Path(args[args.index("--load-info-json") + 1]).read_text())["id"]
+    if vid in knobs.get("subs_said", {}):   # the site refuses the captions: no file, yt-dlp's last line, exit 1
+        print(knobs["subs_said"][vid], file=sys.stderr)
+        sys.exit(1)
     Path(f"{out}.{lang}.{ext}").write_text("WEBVTT\\n\\n00:00:00.500 --> 00:00:01.500\\na placeholder caption line\\n")
 elif "-o" in args and args[args.index("-o") + 1] == "-":
     vid = json.loads(Path(args[args.index("--load-info-json") + 1]).read_text())["id"]
@@ -139,7 +148,8 @@ def test_the_tool_holds_a_costly_run_for_the_owner_and_a_started_one_asks_the_ro
         held = await y.tool_transcripts("example-room", PROFILE, [], False, 0)
         assert not held["ok"] and "past the US$1" in held["error"] and not asked
         monkeypatch.setattr(transcripts, "run", lambda *a: {"ok": True, "folder": "f", "all": "a", "videos": 3, "before": 0, "captions": 1,
-                                                            "heard": 2, "failed": [], "speed": 2.0, "check": "c", "usd": 0.01, "engine": "groq"})
+                                                            "heard": 2, "failed": [], "speed": 2.0, "check": "c", "usd": 0.01, "engine": "groq",
+                                                            "left": 0, "wall": ""})
         started = await y.tool_transcripts("example-room", PROFILE, [], False, 3)
         assert started["ok"] and started["videos"] == 3 and "background" in started["line"]
         while y.later:
@@ -196,7 +206,7 @@ def test_two_calls_from_one_room_at_once_start_one_run(tmp_path, monkeypatch):
     runs = []
     monkeypatch.setattr(transcripts, "run", lambda *a: runs.append(a) or {
         "ok": True, "folder": "f", "all": "a", "videos": 3, "before": 0, "captions": 3, "heard": 0, "failed": [], "speed": 1.0, "check": "",
-        "usd": 0.0, "engine": "groq"})
+        "usd": 0.0, "engine": "groq", "left": 0, "wall": ""})
     monkeypatch.setattr(y.workers, "ask", lambda room, msg: None)
 
     async def go():
@@ -365,7 +375,7 @@ def test_what_a_room_is_told_while_a_run_ends_and_on_its_card_for_links(tmp_path
     y.transcribing["example-room"] = ("tiktok-placeholder", 0)      # a run with nothing left to do, ending
     got = asyncio.run(y.tool_transcripts("example-room", PROFILE, [], False, 0))
     assert got == {"ok": False, "error": "this room's transcripts of tiktok-placeholder are still running, 0 videos; the room is told when they end"}
-    assert (words.TRANSCRIPTS_FIRST.format(why="w"), words.TRANSCRIPTS_SINCE.format(check="c")) == (" (first: w)", ", since c")
+    assert (words.TRANSCRIPTS_MOST.format(n=2, why="w"), words.TRANSCRIPTS_SINCE.format(check="c")) == (" (most common, 2 of them: w)", ", since c")
 
 
 @FFMPEG
@@ -558,3 +568,133 @@ def test_once_a_request_is_refused_at_the_line_no_later_smaller_one_of_the_run_i
     line = 0.1 * (7.164 + 3.4)                           # the check would pass it, the next chunk alone would not
     r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, tmp_path / "none.key", key, lambda *a: None, None, line)
     assert (sent, r["heard"], [why for _, why in r["failed"]]) == ([1], 1, [words.TRANSCRIPTS_AT_LINE] * 2)
+
+
+def test_a_paced_sites_pulls_start_apart_never_more_at_once_than_its_pace_and_a_stop_ends_the_wait(monkeypatch):
+    monkeypatch.setattr(transcripts, "TICK", 0.05)
+    pace, starts, under, most, lock = transcripts.Pace(2, 0.1), [], [0], [0], threading.Lock()
+
+    def pull():                                     # each room's run takes its turn from the one pace of the site
+        assert pace.turn(lambda: False)
+        with lock:
+            starts.append(time.monotonic())
+            under[0] += 1
+            most[0] = max(most[0], under[0])
+        time.sleep(0.35)
+        with lock:
+            under[0] -= 1
+        pace.end()
+    pulls = [threading.Thread(target=pull) for _ in range(5)]
+    for t in pulls:
+        t.start()
+    for t in pulls:
+        t.join()
+    starts.sort()
+    assert most[0] == 2 and len(starts) == 5 and min(b - a for a, b in zip(starts, starts[1:])) > 0.08
+    stop, slow = threading.Event(), transcripts.Pace(1, 60.0)
+    assert slow.turn(stop.is_set)                   # the first starts at once
+    threading.Timer(0.1, stop.set).start()
+    began = time.monotonic()
+    assert not slow.turn(stop.is_set) and time.monotonic() - began < 1.0      # a stop ends the wait, the minute never waited
+
+
+def test_youtube_is_paced_in_every_rooms_run_and_its_run_is_said_to_take_at_least_its_pace(tmp_path, monkeypatch):
+    tube = [{"id": str(i), "url": f"https://www.youtube.com/watch?v=placeholder{i}", "title": "", "seconds": 60.0} for i in range(13)]
+    short = {"id": "s", "url": "https://youtu.be/placeholder", "title": "", "seconds": 60.0}
+    assert transcripts.PACED["youtube"] is transcripts.PACED["youtu"] and transcripts.PACED["youtube"].most < transcripts.PULLS
+    assert transcripts.paced(tube) == 12 * transcripts.YOUTUBE.apart and transcripts.paced([*tube, short]) == 13 * transcripts.YOUTUBE.apart
+    assert transcripts.paced([{"id": "1", "url": VIDEO.format(n=1), "title": "", "seconds": 1.0}] * 9) == 0.0      # TikTok: unpaced
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    y.add_room("example-room", ConsoleChannel())
+    monkeypatch.setattr(transcripts, "listing", lambda url, most: {"ok": True, "name": "youtube-placeholder", "videos": tube[:most]})
+    monkeypatch.setattr(transcripts, "engine", lambda g, o: ("", ""))
+    monkeypatch.setattr(transcripts, "run", lambda *a: {"ok": False, "error": "placeholder"})
+    monkeypatch.setattr(y.workers, "ask", lambda room, msg: None)
+
+    async def go():
+        lines = []
+        for url, links in (("https://www.youtube.com/@placeholder", []), ("", [VIDEO.format(n=n) for n in range(5)])):
+            lines.append((await y.tool_transcripts("example-room", url, links, False, 0))["line"])
+            while y.later:
+                await asyncio.gather(*list(y.later))
+        return lines
+    tube_line, tiktok_line = asyncio.run(go())
+    assert ", taking at least 3 min since the site is paced to stay under its bot check, the files in " in tube_line     # 12 starts 15 s apart
+    assert "since the site is paced" not in tiktok_line and ", up to about US$0.00 on " in tiktok_line
+
+
+def test_the_first_bot_check_stops_the_run_and_the_same_call_later_pulls_only_the_videos_it_left(tmp_path, monkeypatch):
+    bot = "ERROR: [tiktok] 3: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies for the authentication."
+    bin_ = fake_ytdlp(tmp_path, monkeypatch, n=6, captioned=tuple("123456"), said={"3": bot})
+    monkeypatch.setattr(transcripts, "PULLS", 1)        # one pull at a time, in the list's order
+    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    videos = transcripts.listing(PROFILE)["videos"]
+    listed = len(calls(bin_))
+    r = transcripts.run(PROFILE, videos, folder, tmp_path / "none.key", tmp_path / "none.key", lambda *a: None)
+    assert [args[-1] for _, args in calls(bin_)[listed:] if "--no-playlist" in args] == [VIDEO.format(n=n) for n in (1, 2, 3)]
+    assert (r["captions"], r["failed"], r["left"], r["wall"]) == (2, [], 4, "Sign in to confirm you're not a bot.")
+    assert sorted(p.name for p in folder.iterdir()) == ["1.txt", "2.txt", transcripts.ALL] and "2 of 6" in (folder / transcripts.ALL).read_text()
+    knobs = json.loads((bin_ / "knobs.json").read_text())
+    (bin_ / "knobs.json").write_text(json.dumps({**knobs, "said": {}}))      # the check lifted
+    listed = len(calls(bin_))
+    again = transcripts.run(PROFILE, videos, folder, tmp_path / "none.key", tmp_path / "none.key", lambda *a: None)
+    assert (again["before"], again["captions"], again["left"], again["wall"]) == (2, 4, 0, "")
+    assert [args[-1] for _, args in calls(bin_)[listed:] if "--no-playlist" in args] == [VIDEO.format(n=n) for n in (3, 4, 5, 6)]
+
+
+def test_captions_refused_at_the_bot_check_stop_the_run_and_are_never_paid_for_as_sound(tmp_path, monkeypatch):
+    many = "ERROR: Unable to download video subtitles for 'eng-US': HTTP Error 429: Too Many Requests"
+    bin_ = fake_ytdlp(tmp_path, monkeypatch, n=3, captioned=("1", "2", "3"), subs_said={"2": many})
+    monkeypatch.setattr(transcripts, "PULLS", 1)
+    sent: list[int] = []
+    monkeypatch.setattr(transcripts, "hear", lambda name, secret, mp3, n: sent.append(n) or [])
+    key = tmp_path / "groq.key"
+    key.write_text("placeholder-key\n")
+    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, key, tmp_path / "none.key", lambda *a: None)
+    assert (r["captions"], r["heard"], r["failed"], r["left"], r["usd"], sent) == (1, 0, [], 2, 0.0, [])
+    assert r["wall"] == "Unable to download video subtitles for 'eng-US': HTTP Error 429: Too Many Requests"
+    assert not [args for _, args in calls(bin_) if "-o" in args and args[args.index("-o") + 1] == "-"]     # no sound pulled
+    assert not [args for _, args in calls(bin_) if args[-1] == VIDEO.format(n=3)]
+
+
+def test_the_finish_note_names_the_most_common_failure_and_an_age_check_is_no_bot_check(tmp_path, monkeypatch):
+    said = {"1": "ERROR: [tiktok] 1: Sign in to confirm your age. This video may be inappropriate for some users.",
+            **{n: f"ERROR: [tiktok] {n}: This video is private" for n in ("3", "4")}}
+    fake_ytdlp(tmp_path, monkeypatch, n=4, captioned=("2",), said=said)
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    y.add_room("example-room", ConsoleChannel())
+    asked = []
+    monkeypatch.setattr(y.workers, "ask", lambda room, msg: asked.append(msg.text))
+
+    async def go():
+        assert (await y.tool_transcripts("example-room", PROFILE, [], False, 0))["ok"]
+        while y.later:
+            await asyncio.gather(*list(y.later))
+    asyncio.run(go())
+    assert " 1 of 4 videos have a file (1 from captions, 0 heard, 0 done before), 3 failed (most common, 2 of them: This video is private); heard at" in asked[0]
+    assert "bot check" not in asked[0]
+    assert transcripts.most_failed([("a", "[site] a: x"), ("b", "y"), ("c", "[site] c: x"), ("d", "y")]) == ("x", 2)     # a tie: the first met
+    assert transcripts.most_failed([]) == ("", 0)
+
+
+def test_a_bot_check_in_the_finish_note_says_how_many_were_left_and_the_way_to_them(tmp_path, monkeypatch):
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    y.add_room("example-room", ConsoleChannel())
+    few = [{"id": str(i), "url": VIDEO.format(n=i), "title": "", "seconds": 1.0} for i in range(9)]
+    monkeypatch.setattr(transcripts, "listing", lambda url, most: {"ok": True, "name": "tiktok-placeholder", "videos": few})
+    monkeypatch.setattr(transcripts, "engine", lambda g, o: ("", ""))
+    monkeypatch.setattr(transcripts, "run", lambda *a: {
+        "ok": True, "folder": "f", "all": "a", "videos": 9, "before": 0, "captions": 2, "heard": 0, "failed": [(VIDEO.format(n=8), "w")],
+        "speed": 1.0, "check": "", "usd": 0.0, "engine": "", "left": 6, "wall": "Sign in to confirm you're not a bot."})
+    asked = []
+    monkeypatch.setattr(y.workers, "ask", lambda room, msg: asked.append(msg.text))
+
+    async def go():
+        assert (await y.tool_transcripts("example-room", PROFILE, [], False, 0))["ok"]
+        while y.later:
+            await asyncio.gather(*list(y.later))
+    asyncio.run(go())
+    assert ("2 of 9 videos have a file (2 from captions, 0 heard, 0 done before), 1 failed (most common, 1 of them: w); then the site's "
+            "bot check came (Sign in to confirm you're not a bot.), so the run stopped there and left 6 videos unpulled: the same call "
+            "takes up only those, best an hour or more from now, and while the check is up it stops again at its first video; heard at 1x") in asked[0]

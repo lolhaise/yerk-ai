@@ -9,6 +9,34 @@ files into pieces changes.
 
 ## 2026-12-06
 
+### need-2026-12-06-155 (transcripts paced for YouTube and stopped at its bot check; the finish note names the most common failure)
+
+- A `transcripts` run no longer pulls YouTube's videos 12 at once with no pause. They go 2 at once (youtube.com and
+  youtu.be links alike), each started 15 s after the one before, in one line for every room's run: about 240 an hour,
+  under the about 300 an hour yt-dlp's wiki gives a reader that is not signed in, as its own `-t sleep` waits 10 to 20 s
+  between two videos. Other sites keep 12 at once with no pause. A long channel takes hours now, and the start line says
+  the least time its pulls take (500 videos, about 2 hours), so the room can tell you.
+- The first video a site answers with its bot check or its rate limit ("Sign in to confirm you're not a bot", a captcha,
+  "rate-limited", HTTP 429, Too Many Requests), on its page or on its captions, stops the run: no pull starts after it,
+  the pulls under way end, and what was pulled is still heard and filed. A video whose captions were refused there is
+  never paid for as sound. The videos not read are left, never counted failed: the same call later pulls only those,
+  and while the check is up it stops again at its first video. An age check is no bot check: that video fails alone and
+  the run goes on.
+- The finish note names the reason most videos failed for and how many, each read without the video's own id, where it
+  named the first failure; a run stopped at the bot check says so apart, with the site's words and how many it left.
+- Why: a run on a long channel pulled 12 at once, met YouTube's bot check within minutes, went on through every video
+  after it, and named an earlier age-locked video as its failure, so the real reason took a second run to read.
+- The tests: 6 new in tests/test_transcripts.py (39 there now), offline: the pace's starts apart, its cap at once and a
+  stop ending a wait; YouTube's one pace for both its hosts and the start line's least time; a bot check on a page
+  stopping the run, the same call later pulling only the videos it left; captions refused at the bot check never pulled
+  as sound or paid; the finish note naming the most common failure past an age check; and its bot-check clause.
+- `yerk explain transcripts-paced` has the ability, found by asks such as "youtube bot check" and "whole youtube
+  channel"; the transcripts entry's Light step and docs/GUIDE.md's Video files paragraph name it.
+
+**Upgrading**: budgets.toml's `[code] lines` rises by 77 to 42,031; an install that keeps its own budgets.toml raises it
+too. The tool's entry is unchanged, so no session line moves. Nothing in rooms.toml or yerkd.toml changes. A run under
+way at the deploy stops with the daemon, as before, and the same call takes up the rest.
+
 ### need-2026-12-05-150 (a job card takes a click on a board whose Pay filter only opens a list)
 
 - A room can click a job card on a job board's search results page now, when the board shows a Pay filter: a posting's

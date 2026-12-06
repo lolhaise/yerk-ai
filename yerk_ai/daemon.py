@@ -968,9 +968,11 @@ class Yerkd:
         self.later.add(task)
         task.add_done_callback(self.later.discard)
         log.info("transcripts: %s, %s, %d videos (%d to do), up to US$%.2f", room, got["name"], len(got["videos"]), len(todo), usd)
+        took = transcripts.paced(todo)                   # the least a paced site's pulls take, said so the room can say it
         return {"ok": True, "videos": len(got["videos"]), "to_do": len(todo), "most_usd": round(usd, 2), "folder": str(folder),
                 "line": words.TRANSCRIPTS_STARTED.format(n=len(got["videos"]), name=got["name"], before=len(got["videos"]) - len(todo),
-                                                         usd=usd, engine=engine, folder=folder)}
+                                                         usd=usd, engine=engine, folder=folder,
+                                                         paced=words.TRANSCRIPTS_PACED.format(took=words.span(took)) if took else "")}
 
     async def transcripts_run(self, room: str, url: str, got: dict[str, Any], folder: Path, line: float) -> None:
         """The run off the loop, then its one turn in the room (a run that broke says why in its turn); the room is free
@@ -984,10 +986,11 @@ class Yerkd:
         finally:
             self.transcribing.pop(room, None)
         if r["ok"]:
-            fails = r["failed"]
+            fails, (why, most) = r["failed"], transcripts.most_failed(r["failed"])
             text = words.TRANSCRIPTS_DONE.format(
                 name=got["name"], got=r["captions"] + r["heard"] + r["before"], n=r["videos"], captions=r["captions"], heard=r["heard"],
-                before=r["before"], failed=len(fails), why=words.TRANSCRIPTS_FIRST.format(why=fails[0][1]) if fails else "", speed=f"{r['speed']:g}",
+                before=r["before"], failed=len(fails), why=words.TRANSCRIPTS_MOST.format(n=most, why=why) if fails else "", speed=f"{r['speed']:g}",
+                wall=words.TRANSCRIPTS_WALL.format(why=r["wall"], left=r["left"]) if r["wall"] else "",
                 check=words.TRANSCRIPTS_SINCE.format(check=r["check"]) if r["check"] else "", usd=r["usd"], engine=r["engine"] or words.TRANSCRIPTS_NO_ENGINE,
                 all=transcripts.ALL, folder=r["folder"])
         else:

@@ -1135,7 +1135,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-06, need-2026-12-05-151: main merged in (need-2026-12-06-152 landed first), every line of both sides kept and none folded to fit: daemon.py took the two sides' changes in places apart (main's plugin_reads and spec_for's code line, this branch's tool_logins and the allow list). No other size moved. 41,954: main's 41,823 plus this branch's own 131 (the 41,943 above less 41,812).
 
-- `lines = 41954`
+2026-12-06, need-2026-12-06-155: `transcripts` paced for YouTube, its pulls 2 at once and each started 15 s after the one before in one line for every room's run (Pace, PACED); the first video a site answers with its bot check or its rate limit (WALL) stops the run, no pull starting after it, the rest left for a later run and captions refused there never paid for as sound; the finish note names the most common failure where it named the first, and the start line says the least time a paced run takes (a run on a long channel pulled 12 at once with no pause, met the bot check within minutes and went on through every video after it), not folded to fit: transcripts.py 71 (WALL, HEAD and TICK 3; Pace, its turn and end with their blank lines 23; YOUTUBE and PACED with their blank lines 5; paced 6; one's turn, the pull split out as pulled 9; the captions' and the pull's bot check 8; the loop's left 2; most_failed 7 and the return's line 1; the docstrings 4, the module's 2 and run's 2; the imports 3), daemon.py 3 (the start line's pace 2, the finish note's bot check 1), words.py 3 (TRANSCRIPTS_PACED 1, TRANSCRIPTS_WALL 2). No other size moved. 42,031: main's 41,954 plus 77.
+
+- `lines = 42031`
 
 ## Uncapped
 

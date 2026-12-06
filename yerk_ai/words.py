@@ -572,8 +572,9 @@ TRANSCRIPTS_RUNNING = "this room's transcripts of {name} are still running, {n} 
 TRANSCRIPTS_LISTING = "this room is listing {name} for its transcripts now; call again once that run has ended"
 TRANSCRIPTS_OVER_GATE = ("not started: {n} videos, up to {minutes} min of sound, could cost up to US${usd:.2f} on {engine}, past the US$1 "
                          "a call spends only with the owner's yes; say so, then call again with `owner_yes` true")
-TRANSCRIPTS_STARTED = ("started: {n} videos of {name} ({before} done before), up to about US${usd:.2f} on {engine}, the files in "
+TRANSCRIPTS_STARTED = ("started: {n} videos of {name} ({before} done before), up to about US${usd:.2f} on {engine}{paced}, the files in "
                        "{folder}; it runs in the background and this room is asked a turn when it ends, so say it started and end the turn")
+TRANSCRIPTS_PACED = ", taking at least {took} since the site is paced to stay under its bot check"     # a paced site's pulls (transcripts.PACED)
 TRANSCRIPTS_HEAD = "{title} | {url} | {seconds} s | {source}"
 TRANSCRIPTS_CAPTIONS = "the video's own captions, read free"
 TRANSCRIPTS_HEARD = "its sound heard in one pass at {speed}x speed"
@@ -588,10 +589,12 @@ TRANSCRIPTS_AT_LINE = ("not heard: the run stopped at the US$1 a call spends wit
 TRANSCRIPTS_STOPPED = "Yerk AI stopped before it was read; a call on the same profile takes it up"
 TRANSCRIPTS_NO_ENGINE = "no engine (no Groq or OpenAI key: a video with no captions gets no file)"
 TRANSCRIPTS_LINKS = "the {n} links given"
-TRANSCRIPTS_FIRST, TRANSCRIPTS_SINCE = " (first: {why})", ", since {check}"     # TRANSCRIPTS_DONE's why and check, when there is one
+TRANSCRIPTS_MOST, TRANSCRIPTS_SINCE = " (most common, {n} of them: {why})", ", since {check}"     # TRANSCRIPTS_DONE's why and check, when there is one
+TRANSCRIPTS_WALL = ("; then the site's bot check came ({why}), so the run stopped there and left {left} videos unpulled: the same call "
+                    "takes up only those, best an hour or more from now, and while the check is up it stops again at its first video")
 TRANSCRIPTS_ALL_HEAD = "Every video of {url} with words: {n} of {of}, each with its own head line, in the profile's order"
 TRANSCRIPTS_DONE = ("[transcripts of {name} finished] {got} of {n} videos have a file ({captions} from captions, {heard} heard, "
-                    "{before} done before), {failed} failed{why}; heard at {speed}x{check}; US${usd:.2f} on {engine}. One file a "
+                    "{before} done before), {failed} failed{why}{wall}; heard at {speed}x{check}; US${usd:.2f} on {engine}. One file a "
                     "video and the one file of them all, {all}, are in {folder}. [tell the room in your own voice, in a few lines]")
 TRANSCRIPTS_BROKE = "[transcripts of {name} stopped] {why}. [tell the room in your own voice, in a line]"
 # the files of an earlier Discord message saved again (the attachments tool, the adapter's files); a miss Discord gives is watch's
