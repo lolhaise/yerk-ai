@@ -2,9 +2,9 @@
 # official Python SDK) and the send tool's shape are adapted from Hermes Agent v0.22.2,
 # mcp_serve.py (create_mcp_server, messages_send), https://github.com/NousResearch/hermes-agent
 # Copyright (c) 2025 Nous Research. MIT License. See NOTICE.
-"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: twenty-seven tools (send,
-unsend, hold, recall, read_memory, remember, worker, schedule, settings, transcribe, voice_note, seen, render, watch, need, text, email, delete, github_state,
-page, texts, texting, attachments, zoom, show, people, saved). Transcribe, voice_note, watch, text, email, github_state, attachments, unsend and saved are
+"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: twenty-eight tools (send,
+unsend, hold, recall, read_memory, remember, worker, schedule, settings, transcribe, voice_note, seen, render, watch, transcripts, need, text, email, delete, github_state,
+page, texts, texting, attachments, zoom, show, people, saved). Transcribe, voice_note, watch, transcripts, text, email, github_state, attachments, unsend and saved are
 here and not plug-ins because the daemon has the network (github_state the token, unsend and saved the bot) and a room's shell has none, saved also
 because only the daemon reads the secrets and no room may, seen because no owner
 room has a Write tool, render because LibreOffice needs a writable /tmp a room's sandbox does not give (and LaTeX a sandbox of its own, a shell or
@@ -85,6 +85,7 @@ class Daemon(Protocol):
     async def tool_voice_note(self, room: str, script: str, name: str = "", owner_yes: bool = False) -> dict[str, Any]: ...
     async def tool_render(self, room: str, path: str, width: int = 1200, scale: int = 2) -> dict[str, Any]: ...
     async def tool_watch(self, room: str, url: str, frames: int = 6, owner_yes: bool = False, path: str = "") -> dict[str, Any]: ...
+    async def tool_transcripts(self, room: str, url: str, links: list[str], owner_yes: bool = False, most: int = 0) -> dict[str, Any]: ...
     async def tool_seen(self, room: str, path: str, text: str, shows: str) -> dict[str, Any]: ...
     async def tool_need(self, room: str, asked: str, tried: str, needed: str, shadow: str = "") -> dict[str, Any]: ...
     async def tool_text(self, room: str, to: str, text: str) -> dict[str, Any]: ...
@@ -375,6 +376,16 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         attached to a Discord message is watched from the message's link as `url` (discord.com/channels/SERVER/CHANNEL/MESSAGE),
         saved to this room's inbox first; a message in a channel this room does not read is refused."""
         return json.dumps(await daemon.tool_watch(caller_room(ctx), url, frames, owner_yes, path))
+
+    @mcp.tool()
+    async def transcripts(url: str = "", links: list[str] | None = None, owner_yes: bool = False, most: int = 0, *, ctx: Context) -> str:
+        """Every video on a profile as text in one run, never watch once a video: `url` is the profile's link (a TikTok
+        account, a YouTube channel, any page yt-dlp lists), or `links` a list of video links (Instagram lists a profile to a
+        signed-in reader only); `most` keeps the newest that many. The daemon lists them now and answers with the count and
+        the most it costs; the run goes on in the background, reading each video's own captions free, else hearing its sound
+        once, and this room is asked a turn when it ends, with one file a video and one of them all under transcripts/. Past
+        US$1 it waits for the owner's yes: call again with `owner_yes` true."""
+        return json.dumps(await daemon.tool_transcripts(caller_room(ctx), url, list(links or []), owner_yes, most))
 
     async def seen(path: str, text: str, shows: str, *, ctx: Context) -> str:
         """After you Read a picture sent to you and before your answer: file what you read on it, so a later recall finds

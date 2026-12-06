@@ -53,11 +53,12 @@ The program itself: the Python package behind the `yerk`, `yerkd` and `yerk-inde
 - `inbox.py`: Keeps a copy of your recent texts from your Mac, so a room can answer about them while the Mac sleeps.
 - `logins.py`: Saves a site login you hand over with /login as a secret file, so no room ever sees the password.
 - `paycards.py`: Saves a card you approve for buying with /card as a secret file, so no room ever sees its number.
-- `mcp_server.py`: Yerk AI's own MCP server: the 26 tools every room gets beyond Claude Code's own, on this machine only.
+- `mcp_server.py`: Yerk AI's own MCP server: the 28 tools every room gets beyond Claude Code's own, on this machine only.
 - `pictures.py`: Makes pictures sent to a room findable later (their words and what they show) and zooms in on part of one.
 - `render.py`: The render tool: turns a document in a room's folders into a PDF beside it and counts its pages.
 - `texts.py`: Sends one text (iMessage, else SMS) in your name from your Mac, once you have approved it.
 - `transcribe.py`: The transcribe tool: turns a voice note or recording into text with a time per segment, saved beside it.
+- `transcripts.py`: The transcripts tool: every video on a profile as text in one run, one file a video and one of them all.
 - `unwrap.py`: Works out which commands a shell line would really run and what a delete would touch, for the safety gate.
 - `voice_note.py`: The voice_note tool: turns a script a room writes into a spoken voice note it can post to Discord.
 - `watch.py`: The watch tool: fetches a linked video's still frames and transcript, so a room answers off the video itself.
