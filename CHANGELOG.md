@@ -15,8 +15,9 @@ files into pieces changes.
   you saved with /login (its user or password), the room can now offer it to you: Yerk AI posts one message in that room
   naming the card or login and the part, never the value, with a button, "Show it to me". Your own tap is answered by a
   message only you see, each value hidden until you tap it, deleted after five minutes; the post then says it was shown.
-  The room's answer says what was offered, never the value, and the value is in no transcript, log or ledger. Nothing is
-  ever sent to your direct messages, so a room that reads them never holds a value.
+  If Yerk AI restarts inside those five minutes, that answer stays on your own screen until you dismiss it, and it is
+  never in the channel's history. The room's answer says what was offered, never the value, and the value is in no
+  transcript, log or ledger. Nothing is ever sent to your direct messages, so a room that reads them never holds a value.
 - The button is yours alone and works once: anyone else's tap is told only the owner can use it, and the offer stays
   yours; a second tap, a tap after five minutes, or one in another channel is refused, and nothing is read for it. An
   offer no one taps ends after five minutes, its button gone and a line saying to ask again; a restart keeps each offer

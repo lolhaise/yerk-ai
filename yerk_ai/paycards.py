@@ -7,7 +7,8 @@ secrets/ (JSON number, expiry, cvc, holder and postal, 0600 in a 0700 folder), a
 checkout's card fields by that name, only in a pay call the owner's word released for one total (hands, browser pay; the
 money gate holds that call with its total shown). Saving a card is the approval: a card no /card saved is none a room can
 pay with. numbers() reads the saved numbers back, and shown() each one as a line may hold it, for the places that look for
-one by value beside logins.passwords() (doctor.kept: the seen refusal, the doctor's scan and its scrub)."""
+one by value beside logins.passwords() (doctor.kept: the seen refusal, the doctor's scan and its scrub). parts() reads one
+card's parts by name for the owner's own tap on a saved secret's offer or his /saved, to him alone (Yerkd.saved_parts)."""
 from __future__ import annotations
 
 import json

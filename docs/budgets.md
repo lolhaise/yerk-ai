@@ -1091,7 +1091,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: the docstrings that named the direct message now name the tap: channels/discord.py 2 (the module's and revealed's, a line each), paycards.py 1 (parts'), not folded to fit. 41,231: the 41,228 above plus 3.
 
-- `lines = 41231`
+2026-12-05, a-saved-secret-to-its-owner-2026-12-05: the module docstrings of paycards.py and logins.py name parts() and whom it reads for: paycards.py 1, logins.py 2, not folded to fit. 41,234: the 41,231 above plus 3.
+
+- `lines = 41234`
 
 ## Uncapped
 
