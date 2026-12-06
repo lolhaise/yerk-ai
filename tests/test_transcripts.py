@@ -49,7 +49,8 @@ elif "-o" in args and args[args.index("-o") + 1] == "-":
     if vid in knobs.get("pieces", []):      # a site served in pieces: yt-dlp keeps each in its working folder, reads it back, drops it
         Path("--Frag1").write_bytes(b"a piece of its sound")
         Path("--Frag1").unlink()
-    wav = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=f=440:d=1", "-f", "wav", "pipe:1"], capture_output=True).stdout
+    wav = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"sine=f=440:d={knobs.get('long', {}).get(vid, 1)}", "-f", "wav", "pipe:1"],
+                         capture_output=True).stdout
     sys.stdout.buffer.write(wav[:len(wav) // 2] if vid in knobs.get("cut", []) else wav)
     print("ERROR: placeholder connection reset" if vid in knobs.get("cut", []) else "", file=sys.stderr)
     sys.exit(1 if vid in knobs.get("cut", []) else 0)
@@ -376,3 +377,18 @@ def test_a_run_stops_hearing_before_a_request_would_book_past_the_line_it_was_le
     assert (r["heard"], sent, rows, r["usd"]) == (1, [1], [(pytest.approx(0.6), "transcripts chunk 1 at 1x")], 0.6)
     assert sorted(r["failed"]) == [(VIDEO.format(n=2), line), (VIDEO.format(n=3), line)] and line in r["check"]
     assert sorted(p.name for p in folder.iterdir()) == ["1.txt", transcripts.ALL]
+
+
+@FFMPEG
+@pytest.mark.parametrize("seconds, failed, chunks", [(5, ["2"], [1]), (3, [], [1, 1, 2, 3])])
+def test_one_long_clip_never_takes_its_neighbours_down(tmp_path, monkeypatch, seconds, failed, chunks):
+    fake_ytdlp(tmp_path, monkeypatch, captioned=(), long={"2": seconds})
+    monkeypatch.setattr(transcripts, "CARRY", 26_000)    # a one-second clip and its gap twice fit, five seconds alone do not
+    sent = []
+    monkeypatch.setattr(transcripts, "hear", lambda name, secret, mp3, n: sent.append(n) or [{"start": 0.2, "end": 0.8, "text": "said"}])
+    key = tmp_path / "groq.key"
+    key.write_text("placeholder-key\n")
+    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, key, tmp_path / "none.key", lambda *a: None)
+    big = "its sound alone is more than one request to the engine may carry (25 MB), so it was not heard"
+    assert r["failed"] == [(VIDEO.format(n=n), big) for n in failed] and r["heard"] == 3 - len(failed) and sorted(sent) == chunks

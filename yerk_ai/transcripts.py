@@ -44,6 +44,7 @@ PULLING = threading.BoundedSemaphore(PULLS)    # held by each video's read in ev
 CHUNK = 840                  # seconds of sound one request carries as heard: 14 min of 32 kbit/s mp3 is 3.4 MB, under the 25 MB cap
 GAP = 2.0                    # seconds of silence between two videos in a chunk, so a line never runs from one into the next
 SPEED, HOLD = 2.0, 0.9       # how fast the sound is played to the engine once the check holds, and the share of words it must keep
+CARRY = 24_000_000           # bytes one request may carry: under both providers' 25 MB upload cap (transcribe.CHUNK's note)
 BYTES = 4000                 # bytes a second of the 16 kHz mono 32 kbit/s mp3 ffmpeg writes, so a clip's length is its size
 GUESS = 60                   # seconds a video the listing gives no length counts for in the estimate
 LIST_TIMEOUT, PULL_TIMEOUT = 600, 300    # seconds the listing, and one video's read, may take before it is killed
@@ -396,22 +397,28 @@ def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, op
 
     with tempfile.TemporaryDirectory(prefix=".transcripts-", dir=folder) as t, ThreadPoolExecutor(max_workers=PULLS) as pool, \
          ThreadPoolExecutor(max_workers=transcribe.PARALLEL // 2) as ears:
-        tmp, n, waits = Path(t), 0, []
+        tmp, n, waits = Path(t), 0, list[Any]()
+
+        def close() -> None:                             # the open chunk heard
+            nonlocal n
+            n, mine = n + 1, chunk[:]
+            chunk.clear()
+            if n == 1:                                   # more than one chunk is coming: the check runs on this one, first
+                heard(mine, n, True)
+            else:
+                waits.append(ears.submit(heard, mine, n, False))
         for v, how, got in pool.map(lambda v: one(v, tmp), todo):
             if how == "captions":
                 write_video(folder, v, words.TRANSCRIPTS_CAPTIONS, got)
                 done["captions"] += 1
-            elif how == "failed":
-                done["failed"].append((v, got))
+            elif how == "failed" or len(got) + GAP * BYTES > CARRY:     # a clip one request cannot carry fails alone, never glued
+                done["failed"].append((v, got if how == "failed" else words.TRANSCRIPTS_TOO_BIG))
             else:
+                if chunk and sum(len(m) + GAP * BYTES for _, m in chunk) + len(got) + GAP * BYTES > CARRY:
+                    close()                              # heard without it, so one long clip never takes its neighbours down
                 chunk.append((v, got))
             if how == "sound" and sum(len(m) for _, m in chunk) >= CHUNK * SPEED * BYTES:
-                n, mine = n + 1, chunk[:]
-                chunk.clear()
-                if n == 1:                               # more than one chunk is coming: the check runs on this one, first
-                    heard(mine, n, True)
-                else:
-                    waits.append(ears.submit(heard, mine, n, False))
+                close()
         if chunk:
             waits.append(ears.submit(heard, chunk[:], n + 1, False))
         for w in waits:
