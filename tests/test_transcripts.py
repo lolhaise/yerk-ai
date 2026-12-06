@@ -51,6 +51,7 @@ elif "-o" in args and args[args.index("-o") + 1] == "-":
         Path("--Frag1").unlink()
     wav = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=f=440:d=1", "-f", "wav", "pipe:1"], capture_output=True).stdout
     sys.stdout.buffer.write(wav[:len(wav) // 2] if vid in knobs.get("cut", []) else wav)
+    print("ERROR: placeholder connection reset" if vid in knobs.get("cut", []) else "", file=sys.stderr)
     sys.exit(1 if vid in knobs.get("cut", []) else 0)
 '''
 
@@ -310,3 +311,38 @@ def test_the_estimate_counts_each_glued_gap_the_least_billed_and_the_check(lengt
     check = min(sound, full) / transcripts.SPEED     # the check's chunk: all of a short run, else what fills a chunk and its gaps
     assert transcripts.estimate(videos, "groq") == pytest.approx((sound + least + check) * price)
     assert transcripts.estimate(videos, "") == 0.0
+
+
+@FFMPEG
+def test_a_pull_cut_short_fails_its_video_alone_and_its_neighbours_are_heard(tmp_path, monkeypatch):
+    fake_ytdlp(tmp_path, monkeypatch, captioned=(), cut=["2"])
+    sent = []
+    monkeypatch.setattr(transcripts, "hear", lambda name, secret, mp3, n: sent.append(n) or [
+        {"start": 0.2, "end": 0.8, "text": "first said"}, {"start": 3.2, "end": 3.8, "text": "second said"}])
+    key = tmp_path / "groq.key"
+    key.write_text("placeholder-key\n")
+    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, key, tmp_path / "none.key", lambda *a: None)
+    assert r["failed"] == [(VIDEO.format(n=2), "placeholder connection reset")] and (r["heard"], sent) == (2, [1])
+    assert "first said" in (folder / "1.txt").read_text() and "second said" in (folder / "3.txt").read_text()
+    assert sorted(p.name for p in folder.iterdir()) == ["1.txt", "3.txt", transcripts.ALL]
+
+
+def test_links_given_end_to_end_make_a_file_each_and_the_one_of_them_all(tmp_path, monkeypatch):
+    fake_ytdlp(tmp_path, monkeypatch, captioned=("1", "2"))
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    y.add_room("example-room", ConsoleChannel())
+    asked = []
+    monkeypatch.setattr(y.workers, "ask", lambda room, msg: asked.append(msg.text))
+
+    async def go():
+        started = await y.tool_transcripts("example-room", "", [VIDEO.format(n=1), VIDEO.format(n=2), "not a link"], False, 0)
+        assert started["ok"] and (started["videos"], started["to_do"]) == (2, 2)
+        while y.later:
+            await asyncio.gather(*list(y.later))
+        return started["folder"]
+    folder = transcripts.Path(asyncio.run(go()))
+    assert sorted(p.name for p in folder.iterdir()) == ["all.txt", "tiktok-1.txt", "tiktok-2.txt"]
+    every = (folder / transcripts.ALL).read_text().splitlines()
+    assert every[0] == "Every video of the 2 links given with words: 2 of 2, each with its own head line, in the profile's order"
+    assert sum(x.endswith("] a placeholder caption line") for x in every) == 2 and len(asked) == 1 and " 2 of 2 videos have a file (2 from captions," in asked[0]
