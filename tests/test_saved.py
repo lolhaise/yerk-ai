@@ -750,3 +750,74 @@ def test_slash_saved_by_anyone_else_or_anywhere_else_is_refused_as_every_command
     assert ask(dc, name="nobody") == [("message", f"{no} {words.SAVED_NONE}", True), ("delete", "", None)]
     assert gates(y) == [(ROOM, "saved", "refused", "/saved", words.SAVED_NONE, "nobody (every part)")]
     assert client.dms == [] and journal(caplog)[0] == f"saved: example-room, refused: {words.SAVED_NONE}"
+
+
+@pytest.mark.parametrize("first", [("41", "person"), ("42", "test-webhook"), ("43", "yerk"), ("page-example-room-1", "owner")])
+def test_anyone_elses_message_BEFORE_the_owners_refuses_the_turn(y, monkeypatch, first):
+    """saved_refusal reads every message of the running turn, not its last alone: a person's, a test webhook's, the daemon's
+    own, or the owner's not typed in Discord (an id of no digits), ahead of the owner's own message refuses the turn; nothing
+    of secrets/ is opened, nothing is posted and no offer is kept."""
+    card(y)
+    dc, room, client = on_discord(y)
+    turn(room, first, ("44", "owner"))
+    seen = touched(monkeypatch)
+    got = saved(y, name="everyday", part="cvc")
+    assert got["ok"] is False and got["error"].startswith("not shown: ")
+    assert [p for p in seen if "secrets" in p] == [] and client.posts == [] and offers(y) is None
+
+
+def test_a_tap_by_a_person_the_room_answers_or_by_its_test_sender_is_refused_and_opens_nothing(y, monkeypatch):
+    """_tap answers the owner alone, not anyone the room answers: a tap by one of the room's people or by a test sender is
+    refused with NOT_OWNER, ephemeral, and opens nothing of secrets/ but OFFERS; the offer still answers the owner's own tap
+    after."""
+    card(y)
+    dc, room, client = on_discord(y)
+    dc.add_room(ROOM_CH, room, OTHER_CH, frozenset({PERSON}))      # PERSON is answered in this room
+    turn(room, ("45", "owner"))
+    assert saved(y, name="everyday", part="cvc")["ok"] is True
+    seen = touched(monkeypatch)
+    for who in (PERSON, WEBHOOK):
+        assert tap(dc, button(client.posts[0]), user=who) == [("message", f"{words.NOT_DONE} {words.NOT_OWNER}", True)]
+    assert [p for p in seen if "secrets" in p and not p.endswith("offers.json")] == []
+    got = tap(dc, button(client.posts[0]), wait=0.05)
+    assert got[0][0] == "message" and "||7319||" in got[0][1] and got[0][2] is True
+
+
+def test_a_card_shaped_file_beside_secrets_is_never_read_by_a_name_that_climbs_out(y, monkeypatch):
+    """The name rule holds in saved_parts and in both readers (paycards.parts, logins.parts): a file of a card's shape and one
+    of a login's, x.card and x.login, beside secrets/ are never read by a name that climbs out of it (plain, with its suffix,
+    its slash encoded, behind ./), and no path holding .. is opened."""
+    card(y)
+    for kind in ("card", "login"):
+        body = CARD if kind == "card" else LOGIN
+        (y.private / f"x.{kind}").write_text(json.dumps(body) + "\n")
+    seen = touched(monkeypatch)
+    for name in ("../x", "../x.card", "../x.login", "..%2fx", "./../x"):
+        assert y.saved_parts(name, "") == words.SAVED_NONE, name
+    assert [p for p in seen if ".." in p] == []
+
+
+def test_a_tap_answered_late_defers_as_a_new_message_only_the_owner_sees(y, monkeypatch):
+    """A tap whose read still runs after QUICK takes _answer's slow road: defer(ephemeral=True, thinking=True), the one defer
+    of a button that is a NEW message only the tapper sees (without thinking it is an update of the post itself, whose original
+    response is the post), then the parts by the followup, ephemeral."""
+    card(y)
+    dc, room, client = on_discord(y)
+    turn(room, ("46", "owner"))
+    assert saved(y, name="everyday", part="cvc")["ok"] is True
+    async def still_running(fs, timeout=None):              # the read past QUICK: _answer defers first
+        return set(), set(fs)
+    monkeypatch.setattr(discord_adapter.asyncio, "wait", still_running)
+    it = Tap(button(client.posts[0]))
+    deferred = []
+
+    async def defer(**kw):
+        deferred.append(kw)
+    it.response.defer = defer
+
+    async def go():
+        await dc.on_interaction(it)
+        await asyncio.sleep(0.05)
+    asyncio.run(go())
+    assert deferred == [{"ephemeral": True, "thinking": True}]
+    assert [(h, e) for h, _, e in it.said] == [("followup", True)] and "||7319||" in it.said[0][1]
