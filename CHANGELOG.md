@@ -29,6 +29,11 @@ files into pieces changes.
   as a pay button on main. Its tool entries are unchanged, so no budgets.toml line moves. `yerk explain pay-filters` has
   the ability, found by asks such as "click a job card" and "pay filter"; docs/GUIDE.md's Add-ons line names it beside
   `upsell-pages`.
+- Tests: the two of tests/test_due_over.py that file a dated note through `remember` (a marked line's road through the
+  list file, and a day off filed with `event`) failed with nothing wrong whenever the box's day and Vancouver's differed.
+  Their daemon's memory was set to Vancouver's zone and its day log left in the box's, so the note went to one day's file
+  and was read back from the other's, never written. The fixture now puts the log in the memory's zone, as the daemon
+  itself does, so both name the same day at any hour; nothing a person running Yerk AI notices changes.
 - Why: a room asked to read a job board's search results, opening every posting, had its click on a job card refused as
   on a payment page, though nothing on that page spends money. It filed the need and, reading only, opened each posting
   by a search address made narrow for it, rather than click past the wall.
