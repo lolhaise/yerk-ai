@@ -2583,4 +2583,8 @@ secs = 60
 # and the read-only sound folder 5, the tab's check 1, the estimate 4, the line held a request 15, CARRY and the chunk
 # heard before a clip would pass it 7), words.py 6 (TRANSCRIPTS_PIECES, _LINKS_STEP, _FIRST and _SINCE, _AT_LINE 2,
 # _TOO_BIG), card.py 2 (the links row), daemon.py 1 (the line handed to the run). 41,430: the 41,389 above plus 41.
-lines = 41430
+# 2026-12-05, need-2026-12-05-149: the estimate counts each glued gap at the silence's own bytes and each clip's mp3
+# rounding, and each chunk counts the gap the same way, so no request passes CARRY, not folded to fit: transcripts.py 13
+# (pause and its blank lines 10, OVER 1, the estimate's line for both 1, the import 1), words.py 0 (_TOO_BIG's size from
+# CARRY). 41,443: 41,430 plus 13.
+lines = 41443

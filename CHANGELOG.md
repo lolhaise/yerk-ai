@@ -33,14 +33,16 @@ files into pieces changes.
   check's whole chunk, so it is never under what the run books for the lengths the profile gives. A run started
   without your yes stops hearing before a request would take it past US$1: the files written stay, the videos left
   fail with that said, and the same call with `owner_yes` true hears the rest. A video too big for one request (past
-  25 MB of sound) fails alone and never takes the clips glued beside it down.
+  23.99 MB of sound, the 24 MB a request carries less the silence after it) fails alone and never takes the clips
+  glued beside it down, and no chunk glues more than one request carries.
 - A call with `links` shows how many on the room's card, and a call while a run with nothing left to do is ending is
   told a run is going, not a listing.
-- The tests: 25 in tests/test_transcripts.py, offline (a fake yt-dlp, real ffmpeg, a fake engine; nothing sent, no
+- The tests: 32 in tests/test_transcripts.py, offline (a fake yt-dlp, real ffmpeg, a fake engine; nothing sent, no
   key read), among them the speed check holding, failing and disagreeing, two calls from one room at once, a stop, a
-  site whose sound comes in pieces, every program started in a folder of its own, the cost line, and a long clip.
+  site whose sound comes in pieces, every program started in a folder of its own, the cost line, a long clip, the
+  estimate against what the real run books on 200 lists, and a run with your yes heard whole past US$1.
 - **Upgrading:** budgets.toml's `yerk_tools` line rises by 1,048 to 35,575 and the session start's total to 138,007,
-  the `transcripts` tool's entry, and `[code] lines` by 565 to 41,430; an install that keeps its own budgets.toml raises
+  the `transcripts` tool's entry, and `[code] lines` by 578 to 41,443; an install that keeps its own budgets.toml raises
   all three. yt-dlp and ffmpeg on the daemon's PATH, as `watch` has them.
 
 ### an-event-is-over-with-its-day-2026-12-05 (a day off, a game or a meeting with no hour leaves a room's due list when its day ends)
