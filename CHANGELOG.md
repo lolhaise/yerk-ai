@@ -24,7 +24,7 @@ files into pieces changes.
   make a payment), and click never presses one, confirmed or not", as an app's Upgrade in its own top bar is. A board
   that writes the pay range it filters by in its search address takes one there. A click whose words are outward, such
   as an Apply button, still asks for your word.
-- The plug-in's change is on its branch `need-2026-12-05-150` (51a1368, over its main e1d7c41): 308 offline cases, three
+- The plug-in's change is on its branch `need-2026-12-05-150` (d644c10, over its main c20c368): 316 offline cases, three
   new, one of them running the page probe in Playwright's headless shell on board pages it writes, whose Pay filter read
   as a pay button on main. Its tool entries are unchanged, so no budgets.toml line moves. `yerk explain pay-filters` has
   the ability, found by asks such as "click a job card" and "pay filter"; docs/GUIDE.md's Add-ons line names it beside
@@ -34,7 +34,7 @@ files into pieces changes.
   by a search address made narrow for it, rather than click past the wall.
 
 **Upgrading**: merge this before, or with, the plug-in's deploy, which fast-forwards hands-mcp's main to
-`need-2026-12-05-150` (51a1368). A room clicks such a board's job cards from its next process start after that. Nothing
+`need-2026-12-05-150` (d644c10). A room clicks such a board's job cards from its next process start after that. Nothing
 in rooms.toml, yerkd.toml or budgets.toml changes.
 
 ### an-event-is-over-with-its-day-2026-12-05 (a day off, a game or a meeting with no hour leaves a room's due list when its day ends)
