@@ -32,7 +32,7 @@ files into pieces changes.
 - The cost said before a run counts each clip's sound as its mp3 is, the silence glued after it at its own length, the
   engine's least billed once and the speed check's whole chunk. On every list tried of up to 300 clips it was never
   under what the run booked; where clips shorter than an engine's least are each heard alone between long ones, the run
-  pays that least on each such request and can book a few hundredths of a percent more. A run started
+  pays that least on each such request and can book under a tenth of a percent more. A run started
   without your yes stops hearing before a request would take it past US$1: the files written stay, the videos left
   fail with that said, and the same call with `owner_yes` true hears the rest. A video too big for one request (past
   23.99 MB of sound, the 24 MB a request carries less the silence after it) fails alone and never takes the clips
