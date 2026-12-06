@@ -45,6 +45,7 @@ def yerkd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **kw: bool) -> Yerkd:
     """The example layer's daemon in TZ, its clock at NOW."""
     y = install(tmp_path, **kw)
     y.memory = replace(y.memory, tz=TZ)
+    y.daily.tz = TZ             # the day log in the same zone, as the daemon builds both, or a filing reads another day's file
     clock(monkeypatch)
     return y
 
