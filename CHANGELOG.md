@@ -9,6 +9,34 @@ files into pieces changes.
 
 ## 2026-12-05
 
+### need-2026-12-05-150 (a job card takes a click on a board whose Pay filter only opens a list)
+
+- A room can click a job card on a job board's search results page now, when the board shows a Pay filter: a posting's
+  title by label, or by position from a picture of the tab, as on any page. The hands plug-in's browser read a button
+  whose whole words are Pay as a pay button wherever it showed, so a board whose Pay filter (a button that opens its list
+  of pay ranges) sat above the results was a payment page, and every click on it was refused, your word or not.
+- A button whose words make a payment or offer a paid plan makes no payment page now when the page marks it as one that
+  opens a menu, a list, a dialog or a panel (`aria-haspopup` with any value but false, or `aria-expanded` either way) and
+  it sends no form: its press shows what it holds and pays nothing. Such a button that sends a form (a button inside one
+  is a submit button unless the page makes it a plain one), or one that says nothing of opening, still makes a payment
+  page wherever it shows, as a card field, a payment frame, a saved card and a payment service's address beside it do.
+- The button itself is still never clicked, by its words or by position, your word or not: "is a pay button (its words
+  make a payment), and click never presses one, confirmed or not", as an app's Upgrade in its own top bar is. A board
+  that writes the pay range it filters by in its search address takes one there. A click whose words are outward, such
+  as an Apply button, still asks for your word.
+- The plug-in's change is on its branch `need-2026-12-05-150` (51a1368, over its main e1d7c41): 308 offline cases, three
+  new, one of them running the page probe in Playwright's headless shell on board pages it writes, whose Pay filter read
+  as a pay button on main. Its tool entries are unchanged, so no budgets.toml line moves. `yerk explain pay-filters` has
+  the ability, found by asks such as "click a job card" and "pay filter"; docs/GUIDE.md's Add-ons line names it beside
+  `upsell-pages`.
+- Why: a room asked to read a job board's search results, opening every posting, had its click on a job card refused as
+  on a payment page, though nothing on that page spends money. It filed the need and, reading only, opened each posting
+  by a search address made narrow for it, rather than click past the wall.
+
+**Upgrading**: merge this before, or with, the plug-in's deploy, which fast-forwards hands-mcp's main to
+`need-2026-12-05-150` (51a1368). A room clicks such a board's job cards from its next process start after that. Nothing
+in rooms.toml, yerkd.toml or budgets.toml changes.
+
 ### an-event-is-over-with-its-day-2026-12-05 (a day off, a game or a meeting with no hour leaves a room's due list when its day ends)
 
 - A thing that takes place on a day with no hour given (a day off, a holiday, a game, a meeting whose hour nobody said)
