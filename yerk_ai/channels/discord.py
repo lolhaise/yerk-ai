@@ -1003,7 +1003,7 @@ class DiscordChannel:
             return f"{words.DONE if r['ok'] else words.NOT_DONE} {r['line']}"
         if name == "saved":      # the owner's eyes alone: never a room's turn, never a direct message; on_interaction deletes it
             got = d.saved_shown(room, args.get("name", ""), args.get("part", ""))
-            return f"{words.NOT_DONE} {got}" if isinstance(got, str) else revealed(*got, self.reveal_s if self.reveal_s <= TOKEN_LIFE else 0)
+            return f"{words.NOT_DONE} {got}" if isinstance(got, str) else revealed(got[0], got[1], got[2], self.reveal_s if self.reveal_s <= TOKEN_LIFE else 0)
         if name in ("new", "stop"):
             r = await (d.room_new(room) if name == "new" else d.room_stop(room))
             return f"{words.DONE if r['ok'] else words.PLAIN} {r['line']}"
