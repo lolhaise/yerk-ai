@@ -42,7 +42,9 @@ def clock(monkeypatch: pytest.MonkeyPatch, at: datetime = NOW) -> None:
 
 
 def yerkd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **kw: bool) -> Yerkd:
-    """The example layer's daemon in TZ, its clock at NOW."""
+    """The example layer's daemon in TZ, its clock at NOW: its memory and its day log in the one zone, as Yerkd builds the log from
+    its memory's. A log left in the box's zone writes a note `remember` files on the box's day, and `remember` reads it back from
+    the file of TZ's day, one never written whenever the two days differ."""
     y = install(tmp_path, **kw)
     y.memory = replace(y.memory, tz=TZ)
     y.daily.tz = TZ             # its day log in the same zone, as the daemon builds its log from its own settings

@@ -678,6 +678,28 @@ why_not = "It rides on the browser ability, which is not in this repo; an instal
 asked_as = ["click in my gmail", "click inside my gmail", "click in gmail", "click inside gmail", "gmail is a payment page",
             "read as a payment page", "not a payment page", "upgrade button", "click in my mailbox", "click in the mailbox"]
 
+# need-2026-12-05-150: a room asked to read a job board's search results, opening every posting, had its click on a job card
+# refused: the browser read the whole results page as a payment page, since the board's Pay filter, a button whose whole
+# words are Pay and whose press opens its list of pay ranges, matched the pay words, though nothing on the page spends money.
+# It opened each posting by a search address made narrow for it instead.
+[abilities.pay-filters]
+state = "described"
+what = "Clicks a job card on a job board's search results page in the browser ability's browser, as on any page, when the board shows a Pay filter or another button whose words say pay but which only opens a menu, a list or a panel; that button itself is never clicked, and a page that takes money is still never touched."
+how = [
+  "The button decides by what it says it does: one whose whole words make a payment or offer a paid plan (Pay, Buy, Upgrade) makes no payment page when the page marks it as opening a menu, a list, a dialog or a panel (aria-haspopup, or aria-expanded either way) and it sends no form, since its press shows what it holds, such as a board's pay ranges, and pays nothing.",
+  "Payment still read as before: such a button that sends a form, as a button inside one does unless the page makes it a plain button, or that says nothing of opening, makes a payment page wherever it shows, and a card field, a payment frame, a saved card or a payment service's address beside it still does.",
+  "The button itself never clicked: a Pay filter is still a pay button to a click, by its words or by position, the owner's word or not, as an app's Upgrade in its own top bar is; a board that writes the pay range it filters by in its search address takes one there.",
+  "The rest of the page as on any page: a job card's title takes a click by label or by position from a picture of the tab, its posting opening beside the list or on its own page, and an outward click, such as an Apply button, still waits for the owner's word.",
+]
+tier = "free"
+needs = "the browser ability, with a plug-in whose payment check tells a button that opens a menu or a panel from one that pays"
+price = "none"
+free_path = "this is the free path"
+why_not = "It rides on the browser ability, which is not in this repo; an install whose browser plug-in reads a Pay filter that opens a list as no payment page has it there, and a room reading a job board's results clicks each job card to read its posting, never opening each one by a search address made narrow for it."
+asked_as = ["click a job card", "click on a job card", "click the job card", "click each job card", "click the job cards", "pay filter",
+            "job board's search results", "job search results page", "results page is a payment page",
+            "results page as a payment page", "open every job posting", "open each job posting"]
+
 # need-2026-11-19-125: a room asked to open an account and order a toll road's transponder on the owner's word filled the
 # order form to its review step, whose payment method was "Bill me" and which asked for no card or bank details, and the
 # browser refused its terms box and its Submit Order as on a payment page, the owner's own order included, since Submit
