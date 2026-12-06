@@ -220,7 +220,7 @@ class Yerkd:
         hooks.record(self.state, name, "session_start", "", {p.name: p.size for p in parts}, "", file=str(ctx))
         token = secrets.token_hex(16)                      # this process's credential, bound with its session
         header = write_private(rdir / "hook-header", f"{mcp_server.HEADER}: {token}\n")    # curl reads it: never in an argv
-        code = [*self.code_reads(), *self.worker_reads(name), *self.docs_reads(name)] if self.owner(name) else []   # the checkout that runs, each worker's folder, Yerk's docs: a claim checked there
+        code = [*self.code_reads(), *self.plugin_reads(), *self.worker_reads(name), *self.docs_reads(name)] if self.owner(name) else []   # the checkouts that run, each worker's folder, Yerk's docs
         settings: dict[str, Any] = {"permissions": {"allow": [f"Read(/{layer}/**)", *code, *YERK_TOOLS, *conf.get("allow", [])],
                                                     "deny": self.never_read()}, "hooks": hooks.settings_for(f"{self.url}/hook", header)}
         shell = conf.get("sandbox", dict(SANDBOX) if SHELLS & set(conf.get("tools") or []) else None)   # Claude Code's own
@@ -470,6 +470,17 @@ class Yerkd:
         entries around the private and state folders when it holds one (a clone's example layer). Rules, never an --add-dir,
         which Claude Code's sandbox opens to the room's shell for writing; never_read's denies still beat them."""
         return [f"Read(/{p}/**)" if p.is_dir() else f"Read(/{p})" for p in around(REPO.resolve(), [self.private.resolve(), self.state.resolve()])]
+
+    def plugin_reads(self) -> list[str]:
+        """Read rules opening each plug-in's code, the checkout its rooms run (needs.plugins: an add-on whose code is a local git
+        repository of its own), to an owner room's Read, Grep and Glob as code_reads opens Yerk's (need 152: a room asked to check
+        a plug-in worker's claim about the code its rooms run had its Grep of that checkout refused, the worker's own worktree
+        the one copy open): each checkout whole, or its entries around the private and state folders when it holds one; none
+        inside them but one `yerk add` keeps in the state folder's addons/, whole, and none that is or holds the home folder.
+        Rules, never an --add-dir; never_read's denies still beat them."""
+        own, home, kept = [self.private.resolve(), self.state.resolve()], Path.home().resolve(), (self.state / addons.DIR).resolve()
+        tops = [t for t in (Path(p["repo"]) for p in needs.plugins(self.room_confs, REPO).values()) if not home.is_relative_to(t)]
+        return [f"Read(/{p}/**)" if p.is_dir() else f"Read(/{p})" for t in tops for p in ([t] if t.parent == kept else around(t, own))]
 
     def worktree_reads(self) -> list[str]:
         """Read rules opening each worker's git worktrees (workers.WORKTREES in its folder under the workers' root) to an owner
