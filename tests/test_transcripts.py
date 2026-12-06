@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import os
+import random
 import shutil
 import sys
 import threading
@@ -272,6 +274,7 @@ def test_no_program_of_the_module_starts_without_a_working_folder_of_its_own(tmp
         started.append((" ".join(map(str, argv)), k.get("cwd")))
         return real(argv, *a, **k)
     monkeypatch.setattr(transcripts.subprocess, "Popen", popen)
+    transcripts.pause.cache_clear()                     # the silence made in this run, not kept from an earlier one
     key = tmp_path / "groq.key"
     key.write_text("placeholder-key\n")
     folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
@@ -303,12 +306,14 @@ def test_only_a_web_address_reaches_yt_dlp_and_always_after_a_double_dash(tmp_pa
     assert calls(bin_)[-1][1][-2:] == ["--", VIDEO.format(n=7)] and calls(bin_)[-1][1][0] == "-J"
 
 
+@FFMPEG
 @pytest.mark.parametrize("lengths", [[30.0], [15.0] * 5, [None], [15.0] * 200])
-def test_the_estimate_counts_each_glued_gap_the_least_billed_and_the_check(lengths):
+def test_the_estimate_counts_each_glued_gap_the_least_billed_and_the_check(tmp_path, lengths):
     videos = [{"id": str(i), "url": VIDEO.format(n=i), "title": "", "seconds": s} for i, s in enumerate(lengths)]
     price, least = transcripts.transcribe.PASSES["groq"][2], transcripts.transcribe.PASSES["groq"][3]
-    sound = sum(s or transcripts.GUESS for s in lengths) + transcripts.GAP * len(lengths)      # each clip and the gap glued after it
-    full = transcripts.CHUNK * transcripts.SPEED + max(s or transcripts.GUESS for s in lengths) + transcripts.GAP * len(lengths)
+    glued = (transcripts.OVER + len(transcripts.silence(transcripts.GAP, tmp_path))) / transcripts.BYTES * len(lengths)   # as run glues
+    sound = sum(s or transcripts.GUESS for s in lengths) + glued      # each clip, its mp3's most past its length, the silence after it
+    full = transcripts.CHUNK * transcripts.SPEED + max(s or transcripts.GUESS for s in lengths) + glued
     check = min(sound, full) / transcripts.SPEED     # the check's chunk: all of a short run, else what fills a chunk and its gaps
     assert transcripts.estimate(videos, "groq") == pytest.approx((sound + least + check) * price)
     assert transcripts.estimate(videos, "") == 0.0
@@ -412,3 +417,71 @@ def test_a_request_not_heard_gives_back_the_dollars_it_held_against_the_line(tmp
     folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, key, tmp_path / "none.key", lambda *a: None, None, line)
     assert (r["heard"], r["usd"]) == (heard, usd) and ("placeholder engine" in r["check"]) == fails
+
+
+class Sized(bytes):
+    """A clip's mp3 that holds one byte and says it is `n` long: run counts, glues and books a clip by its length alone, so a
+    list of hundreds of long clips runs through the real run in memory a few bytes deep."""
+    n = 0
+
+    def __len__(self) -> int:
+        return self.n
+
+
+def sized(n):
+    clip = Sized(b"\xff")
+    clip.n = n
+    return clip
+
+
+def mp3_bytes(seconds):
+    """The most the module's ffmpeg writes for `seconds` of sound, by the frames measured: the encoder's 1,105 samples first,
+    whole 144-byte frames of 576 samples at 16 kHz, and one frame more, as an AAC source gives."""
+    return 144 * (math.ceil((16000 * seconds + 1105) / 576) + 1)
+
+
+def booked(tmp_path, monkeypatch, engine, videos, clips, sent=None):
+    """What the module's real run books on `engine`, its pulls stood in (each page answered, each sound `clips[id]`) and the
+    stand-in engine saying other words at 2x, so the run stays at 1x, the most it books; each request's mp3 length in `sent`."""
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(transcripts, "run_quiet", lambda argv, timeout, cwd: (0, json.dumps({"id": argv[-1].rsplit("/", 1)[-1], "title": "c"}), ""))
+    monkeypatch.setattr(transcripts, "sound", lambda exe, info: clips[json.loads(info.read_text())["id"]])
+    monkeypatch.setattr(transcripts, "faster", lambda mp3, s, cwd: mp3 if s == 1 else b"FAST" + mp3)
+    monkeypatch.setattr(transcripts, "hear", lambda name, secret, mp3, n: (sent if sent is not None else []).append(len(mp3)) or [
+        {"start": 0.1, "end": 0.4, "text": "other words entirely" if mp3.startswith(b"FAST") else "the same words said"}])
+    (key := tmp_path / f"{engine}.key").write_text("placeholder-key\n")
+    groq, openai = (key, tmp_path / "none.key") if engine == "groq" else (tmp_path / "none.key", key)
+    rows: list[float] = []
+    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    r = transcripts.run(PROFILE, videos, folder, groq, openai, lambda e, usd, note: rows.append(usd))
+    assert r["ok"] and r["engine"] == engine and r["speed"] == 1.0
+    return sum(rows)
+
+
+@FFMPEG
+@pytest.mark.parametrize("engine", ["groq", "openai"])
+def test_the_estimate_is_never_under_what_the_run_books_when_the_first_chunk_holds_nearly_every_clip(tmp_path, monkeypatch, engine):
+    bin_ = fake_ytdlp(tmp_path, monkeypatch, n=0, long={"t": 5.695})
+    (pull := tmp_path / "pull").mkdir()
+    (pull / "info.json").write_text(json.dumps({"id": "t"}))
+    clip = transcripts.sound(str(bin_ / "yt-dlp"), pull / "info.json")       # 5.695 s through the module's own ffmpeg
+    videos = [{"id": str(i), "url": VIDEO.format(n=i), "title": "", "seconds": 5.695} for i in range(295)]
+    run = booked(tmp_path / "run", monkeypatch, engine, videos, {v["id"]: clip for v in videos})
+    assert len(clip) > 5.695 * transcripts.BYTES and 0 < run <= transcripts.estimate(videos, engine)
+
+
+@FFMPEG
+def test_no_list_with_lengths_books_more_than_its_estimate(tmp_path, monkeypatch):
+    fake_ytdlp(tmp_path, monkeypatch, n=0)
+    rng = random.Random(149)
+    for i in range(200):
+        if i % 8 < 2:                                    # the tight road: a first chunk of nearly every clip, the check heard on it
+            n = rng.randint(250, 300)
+            lengths = [round((1680 + rng.uniform(0, 12)) / n, 3)] * n
+        else:                                            # 1 to 300 clips of 1 s to 2 h, as many short as long
+            lengths = [round(math.exp(rng.uniform(0, math.log(7200))), 3) for _ in range(round(math.exp(rng.uniform(0, math.log(300)))))]
+        videos = [{"id": str(k), "url": VIDEO.format(n=k), "title": "", "seconds": s} for k, s in enumerate(lengths)]
+        engine = ("groq", "openai")[i % 2]
+        run = booked(tmp_path / str(i), monkeypatch, engine, videos, {v["id"]: sized(mp3_bytes(v["seconds"])) for v in videos})
+        assert run <= transcripts.estimate(videos, engine), (i, engine, len(lengths), lengths[:3])
+

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import difflib
+import functools
 import json
 import os
 import re
@@ -46,6 +47,7 @@ GAP = 2.0                    # seconds of silence between two videos in a chunk,
 SPEED, HOLD = 2.0, 0.9       # how fast the sound is played to the engine once the check holds, and the share of words it must keep
 CARRY = 24_000_000           # bytes one request may carry: under both providers' 25 MB upload cap (transcribe.CHUNK's note)
 BYTES = 4000                 # bytes a second of the 16 kHz mono 32 kbit/s mp3 ffmpeg writes, so a clip's length is its size
+OVER = 576                   # bytes a clip's mp3 runs past its length at most: 4 frames of 144 (measured 0.072 to 0.124 s, 3.4 frames)
 GUESS = 60                   # seconds a video the listing gives no length counts for in the estimate
 LIST_TIMEOUT, PULL_TIMEOUT = 600, 300    # seconds the listing, and one video's read, may take before it is killed
 NICE = ("nice", "-n", "19", "ionice", "-c", "3")     # the lowest CPU and disk priority, the owner's machine first
@@ -151,12 +153,13 @@ def engine(groq_key: Path, openai_key: Path) -> tuple[str, str]:
 
 def estimate(videos: list[dict[str, Any]], name: str) -> float:
     """The most the run can cost on `name`, never under what run pays for the lengths given: every video's sound heard at 1x
-    (no captions, no speed-up) with the GAP glued after it as run glues it, GUESS seconds for one with no length, the last
-    chunk's shortfall from the engine's least seconds billed, plus the speed check's one chunk heard at SPEED: at most the
-    sound that fills a chunk, the clip that filled it and every gap."""
+    (no captions, no speed-up), its mp3's OVER and the silence glued after it as run glues it (pause's own bytes), GUESS
+    seconds for one with no length, the last chunk's shortfall from the engine's least seconds billed, plus the speed
+    check's one chunk heard at SPEED: at most the sound that fills a chunk, the clip that filled it and every gap."""
     lengths = [v["seconds"] or GUESS for v in videos]
-    seconds = sum(lengths) + GAP * len(lengths)
-    check = min(seconds, CHUNK * SPEED + max(lengths, default=0.0) + GAP * len(lengths)) / SPEED
+    glued = (OVER + len(pause())) / BYTES * len(lengths)    # each clip's mp3 past its length and the silence after it, in seconds
+    seconds = sum(lengths) + glued
+    check = min(seconds, CHUNK * SPEED + max(lengths, default=0.0) + glued) / SPEED
     return (seconds + transcribe.PASSES[name][3] + check) * transcribe.PASSES[name][2] if name else 0.0
 
 
@@ -244,6 +247,16 @@ def silence(seconds: float, cwd: str | Path) -> bytes:
     p = subprocess.run([ff, "-v", "error", "-f", "lavfi", "-i", f"anullsrc=r=16000:cl=mono:d={seconds}", "-b:a", "32k", "-write_xing", "0",
                         "-id3v2_version", "0", "-f", "mp3", "pipe:1"], capture_output=True, timeout=60, cwd=cwd)
     return p.stdout
+
+
+@functools.cache
+def pause() -> bytes:
+    """The GAP of silence run glues after each clip, made once by silence in a folder of its own: its own bytes (8,352 for
+    2 s, 58 whole mp3 frames, 2.088 s) are what each chunk is counted by and the estimate takes, never GAP's seconds; b""
+    where ffmpeg cannot make it, and then none is glued or counted."""
+    with contextlib.suppress(OSError, subprocess.SubprocessError), tempfile.TemporaryDirectory(prefix=".transcripts-") as here:
+        return silence(GAP, here)
+    return b""
 
 
 def faster(mp3: bytes, speed: float, cwd: str | Path) -> bytes:
@@ -360,7 +373,7 @@ def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, op
                 done["failed"] += [(v, words.TRANSCRIPTS_STOPPED) for v, _ in mine]
             return
         try:
-            gap = silence(GAP, tmp)                      # made here, not at the start: a run all captions needs no ffmpeg
+            gap = pause()                                # the bytes each chunk was counted by; made once, a run all captions needs no ffmpeg
             for v, mp3 in mine:
                 pieces.append((v["id"], at, at + len(mp3) / BYTES))
                 glued += mp3 + gap
