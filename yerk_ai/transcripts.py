@@ -424,10 +424,10 @@ def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, op
             if how == "captions":
                 write_video(folder, v, words.TRANSCRIPTS_CAPTIONS, got)
                 done["captions"] += 1
-            elif how == "failed" or len(got) + GAP * BYTES > CARRY:     # a clip one request cannot carry fails alone, never glued
-                done["failed"].append((v, got if how == "failed" else words.TRANSCRIPTS_TOO_BIG))
+            elif how == "failed" or len(got) + len(pause()) > CARRY:     # a clip one request cannot carry fails alone, never glued
+                done["failed"].append((v, got if how == "failed" else words.TRANSCRIPTS_TOO_BIG.format(mb=f"{(CARRY - len(pause())) / 1e6:.2f}")))
             else:
-                if chunk and sum(len(m) + GAP * BYTES for _, m in chunk) + len(got) + GAP * BYTES > CARRY:
+                if chunk and sum(len(m) + len(pause()) for _, m in chunk) + len(got) + len(pause()) > CARRY:
                     close()                              # heard without it, so one long clip never takes its neighbours down
                 chunk.append((v, got))
             if how == "sound" and sum(len(m) for _, m in chunk) >= CHUNK * SPEED * BYTES:

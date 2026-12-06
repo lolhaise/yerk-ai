@@ -395,7 +395,7 @@ def test_one_long_clip_never_takes_its_neighbours_down(tmp_path, monkeypatch, se
     key.write_text("placeholder-key\n")
     folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, key, tmp_path / "none.key", lambda *a: None)
-    big = "its sound alone is more than one request to the engine may carry (25 MB), so it was not heard"
+    big = "its sound alone is more than one request to the engine may carry (past 0.02 MB), so it was not heard"     # at 26,000
     assert r["failed"] == [(VIDEO.format(n=n), big) for n in failed] and r["heard"] == 3 - len(failed) and sorted(sent) == chunks
 
 
@@ -440,7 +440,7 @@ def mp3_bytes(seconds):
     return 144 * (math.ceil((16000 * seconds + 1105) / 576) + 1)
 
 
-def booked(tmp_path, monkeypatch, engine, videos, clips, sent=None):
+def booked(tmp_path, monkeypatch, engine, videos, clips, sent=None, runs=None):
     """What the module's real run books on `engine`, its pulls stood in (each page answered, each sound `clips[id]`) and the
     stand-in engine saying other words at 2x, so the run stays at 1x, the most it books; each request's mp3 length in `sent`."""
     tmp_path.mkdir(parents=True, exist_ok=True)
@@ -455,6 +455,7 @@ def booked(tmp_path, monkeypatch, engine, videos, clips, sent=None):
     folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     r = transcripts.run(PROFILE, videos, folder, groq, openai, lambda e, usd, note: rows.append(usd))
     assert r["ok"] and r["engine"] == engine and r["speed"] == 1.0
+    (runs if runs is not None else []).append(r)
     return sum(rows)
 
 
@@ -475,8 +476,8 @@ def test_no_list_with_lengths_books_more_than_its_estimate(tmp_path, monkeypatch
     fake_ytdlp(tmp_path, monkeypatch, n=0)
     rng = random.Random(149)
     for i in range(200):
-        if i % 8 < 2:                                    # the tight road: a first chunk of nearly every clip, the check heard on it
-            n = rng.randint(250, 300)
+        if i % 20 < 2:                                   # the tight road: a first chunk of nearly every clip, the check heard on it
+            n = rng.randint(150, 300)
             lengths = [round((1680 + rng.uniform(0, 12)) / n, 3)] * n
         else:                                            # 1 to 300 clips of 1 s to 2 h, as many short as long
             lengths = [round(math.exp(rng.uniform(0, math.log(7200))), 3) for _ in range(round(math.exp(rng.uniform(0, math.log(300)))))]
@@ -507,3 +508,35 @@ def test_a_call_with_the_owners_yes_is_handed_no_line_and_its_run_books_past_it_
     asyncio.run(go())
     [(line, r)] = runs
     assert line == float("inf") and (r["heard"], r["failed"], r["usd"]) == (3, [], pytest.approx(2.4))
+
+
+@FFMPEG
+def test_a_chunk_of_the_smallest_real_clips_never_makes_a_request_larger_than_carry(tmp_path, monkeypatch):
+    fake_ytdlp(tmp_path, monkeypatch, n=0)
+    least = transcripts.silence(0.01, tmp_path)         # the shortest sound ffmpeg writes: three frames
+    monkeypatch.setattr(transcripts, "CARRY", 10 * (len(least) + transcripts.GAP * transcripts.BYTES))   # ten, were a gap GAP's bytes
+    videos = [{"id": str(k), "url": VIDEO.format(n=k), "title": "", "seconds": 0.01} for k in range(30)]
+    sent: list[int] = []
+    booked(tmp_path / "run", monkeypatch, "groq", videos, {v["id"]: least for v in videos}, sent)
+    assert len(sent) == 5 and max(sent) <= transcripts.CARRY      # chunks of 9, 9, 9 and 3, the first heard twice
+
+
+def test_carry_is_the_engines_cap_less_the_room_kept_for_the_requests_form(monkeypatch):
+    bodies: list[bytes] = []
+    monkeypatch.setattr(transcripts.transcribe, "send", lambda url, model, secret, edge, body, timeout: bodies.append(body) or {})
+    for name in ("groq", "openai"):
+        transcripts.hear(name, "placeholder", bytes(transcripts.CARRY), 9999)     # the most one chunk may glue
+    cap = 25_000_000                                     # both engines' upload cap (transcribe.CHUNK's note)
+    assert transcripts.CARRY == cap - 1_000_000 and all(transcripts.CARRY < len(b) <= cap for b in bodies) and len(bodies) == 2
+
+
+
+@FFMPEG
+def test_a_clip_past_carry_less_the_silence_after_it_fails_alone_said_at_that_size(tmp_path, monkeypatch):
+    fake_ytdlp(tmp_path, monkeypatch, n=0)
+    most = transcripts.CARRY - len(transcripts.pause())      # the longest clip one request carries with its silence
+    videos = [{"id": str(k), "url": VIDEO.format(n=k), "title": "", "seconds": 1.0} for k in range(2)]
+    runs: list[dict] = []
+    booked(tmp_path / "run", monkeypatch, "groq", videos, {"0": sized(most), "1": sized(most + 1)}, None, runs)
+    line = "its sound alone is more than one request to the engine may carry (past 23.99 MB), so it was not heard"
+    assert (runs[0]["heard"], runs[0]["failed"]) == (1, [(VIDEO.format(n=1), line)])
