@@ -13,6 +13,8 @@ import json
 import os
 import shutil
 import sys
+import threading
+import time
 
 import pytest
 
@@ -138,3 +140,74 @@ def test_the_tool_holds_a_costly_run_for_the_owner_and_a_started_one_asks_the_ro
         both = await y.tool_transcripts("example-room", PROFILE, [VIDEO.format(n=1)], False, 0)
         assert both == {"ok": False, "error": words.TRANSCRIPTS_BOTH}
     asyncio.run(go())
+
+
+@FFMPEG
+@pytest.mark.parametrize("fast_says, speed", [("same", 2.0), ("fails", 1.0), ("differs", 1.0)])
+def test_the_speed_check_keeps_its_paid_1x_reading_and_the_rest_go_at_2x_only_when_it_holds(tmp_path, monkeypatch, fast_says, speed):
+    fake_ytdlp(tmp_path, monkeypatch, captioned=())
+    monkeypatch.setattr(transcripts, "CHUNK", 0.25)      # each one-second clip a chunk of its own: chunk 1 is the check
+    monkeypatch.setattr(transcripts, "faster", lambda mp3, s: mp3 if s == 1 else b"FAST" + mp3)
+    sent, rows = [], []
+
+    def hear(name, secret, mp3, n):
+        fast = mp3.startswith(b"FAST")
+        sent.append((n, "2x" if fast else "1x"))
+        if fast and fast_says == "fails":
+            raise transcripts.transcribe.Failed("HTTP 503 from the placeholder engine")
+        said = "other words entirely here" if fast and fast_says == "differs" else "the same words said"
+        return [{"start": 0.1, "end": 0.4, "text": said}] if fast else [{"start": 0.2, "end": 0.8, "text": said}]
+    monkeypatch.setattr(transcripts, "hear", hear)
+    key = tmp_path / "groq.key"
+    key.write_text("placeholder-key\n")
+    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    videos = transcripts.listing(PROFILE)["videos"]
+    r = transcripts.run(PROFILE, videos, folder, key, tmp_path / "none.key", lambda e, usd, note: rows.append(note))
+    assert r["ok"] and (r["heard"], r["failed"], r["speed"]) == (3, [], speed)
+    assert sent[:2] == [(1, "1x"), (1, "2x")] and sorted(sent[2:]) == [(2, f"{speed:g}x"), (3, f"{speed:g}x")]
+    assert all("the same words said" in (folder / f"{n}.txt").read_text() for n in ("2", "3"))
+    assert "the same words said" in (folder / "1.txt").read_text() and "at 1x speed" in (folder / "1.txt").read_text()
+    assert sorted(p.name for p in folder.iterdir()) == ["1.txt", "2.txt", "3.txt", transcripts.ALL]
+    paid = ["transcripts chunk 1 at 1x"] + ([] if fast_says == "fails" else ["transcripts chunk 1 at 2x"])
+    assert rows[:len(paid)] == paid and sorted(rows[len(paid):]) == [f"transcripts chunk {n} at {speed:g}x" for n in (2, 3)]
+    assert ("was not heard" in r["check"]) == (fast_says == "fails")
+    assert ("placeholder engine" if fast_says == "fails" else "shared") in r["check"]
+
+
+def test_two_calls_from_one_room_at_once_start_one_run(tmp_path, monkeypatch):
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    y.add_room("example-room", ConsoleChannel())
+    few = [{"id": str(i), "url": VIDEO.format(n=i), "title": "", "seconds": 1.0} for i in range(3)]
+
+    def slow(url, most):
+        time.sleep(0.3)
+        return {"ok": True, "name": "tiktok-placeholder", "videos": few}
+    monkeypatch.setattr(transcripts, "listing", slow)
+    monkeypatch.setattr(transcripts, "engine", lambda g, o: ("groq", "placeholder"))
+    runs = []
+    monkeypatch.setattr(transcripts, "run", lambda *a: runs.append(a) or {
+        "ok": True, "folder": "f", "all": "a", "videos": 3, "before": 0, "captions": 3, "heard": 0, "failed": [], "speed": 1.0, "check": "",
+        "usd": 0.0, "engine": "groq"})
+    monkeypatch.setattr(y.workers, "ask", lambda room, msg: None)
+
+    async def go():
+        a, b = await asyncio.gather(*(y.tool_transcripts("example-room", PROFILE, [], False, 0) for _ in range(2)))
+        assert [a["ok"], b["ok"]].count(True) == 1
+        assert (a if not a["ok"] else b)["error"] == words.TRANSCRIPTS_LISTING.format(name=PROFILE)
+        while y.later:
+            await asyncio.gather(*list(y.later))
+        assert len(runs) == 1 and "example-room" not in y.transcribing
+        failed = await y.tool_transcripts("example-room", "not a link", [], False, 0)
+        assert not failed["ok"] and "example-room" not in y.transcribing
+    asyncio.run(go())
+
+
+def test_a_stopping_daemon_ends_the_run_with_nothing_more_pulled(tmp_path, monkeypatch):
+    bin_ = fake_ytdlp(tmp_path, monkeypatch)
+    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    videos = transcripts.listing(PROFILE)["videos"]
+    runs, stop = (bin_ / "runs.jsonl").read_text().count("\n"), threading.Event()
+    stop.set()
+    r = transcripts.run(PROFILE, videos, folder, tmp_path / "none.key", tmp_path / "none.key", lambda *a: None, stop)
+    assert r["ok"] and [why for _, why in r["failed"]] == [words.TRANSCRIPTS_STOPPED] * 3 and (r["captions"], r["heard"]) == (0, 0)
+    assert (bin_ / "runs.jsonl").read_text().count("\n") == runs and "0 of 3" in (folder / transcripts.ALL).read_text()

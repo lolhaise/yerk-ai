@@ -188,6 +188,7 @@ class Yerkd:
         self.released: set[tuple[str, str]] = set()              # (room, call) a gate released for a tool the daemon runs (text, email, delete): once
         self.later: set[asyncio.Task[Any]] = set()               # a gate's notice, posted beside the hook's answer
         self.transcribing: dict[str, tuple[str, int]] = {}       # a room's transcripts run now: its profile's name, its videos
+        self.stopping = threading.Event()        # set at a stop: a transcripts run pulls and hears no more (transcripts.run)
         self.held_files: dict[str, Path] = {}                    # room -> a held call's exact text too long to show
         self.timing: list[tuple[str, dict[str, Any]]] = []       # hook and tool timings, written in batches
         self.timing_lock = threading.Lock()
@@ -805,7 +806,7 @@ class Yerkd:
         if url.strip() and links:
             return {"ok": False, "error": words.TRANSCRIPTS_BOTH}
         if (busy := self.transcribing.get(room)) is not None:
-            return {"ok": False, "error": words.TRANSCRIPTS_RUNNING.format(name=busy[0], n=busy[1])}
+            return {"ok": False, "error": (words.TRANSCRIPTS_RUNNING if busy[1] else words.TRANSCRIPTS_LISTING).format(name=busy[0], n=busy[1])}
         most = max(1, min(transcripts.MOST, int(most) or transcripts.MOST))
         if links:
             given = [x.strip() for x in links if watch.is_link(str(x))]
@@ -816,7 +817,11 @@ class Yerkd:
         elif not watch.is_link(url):
             return {"ok": False, "error": words.WATCH_NOT_LINK.format(given=words.no_paths(url.strip())[:120])}
         else:
-            got = await asyncio.to_thread(transcripts.listing, url.strip(), most)
+            self.transcribing[room] = (url.strip()[:200], 0)     # claimed before the listing's await: a second call is refused
+            try:
+                got = await asyncio.to_thread(transcripts.listing, url.strip(), most)
+            finally:
+                self.transcribing.pop(room, None)
         if not got["ok"]:
             log.info("transcripts: %s, %s", room, got["error"][:160])
             return got
@@ -828,11 +833,12 @@ class Yerkd:
         name = transcripts.engine(groq, openai)[0]
         todo = [v for v in got["videos"] if not (folder / f"{v['id']}.txt").is_file()]
         usd, minutes = transcripts.estimate(todo, name), round(sum(v["seconds"] or transcripts.GUESS for v in todo) / 60)
-        engine = transcribe.PASSES[name][1] if name else "no engine"
+        engine = transcribe.PASSES[name][1] if name else words.TRANSCRIPTS_NO_ENGINE
         if usd > transcribe.GATE_USD and not (owner_yes or uncapped(self.budgets)):
             return {"ok": False, "error": words.TRANSCRIPTS_OVER_GATE.format(n=len(todo), minutes=minutes, usd=usd, engine=engine)}
         self.transcribing[room] = (got["name"], len(todo))
-        task = asyncio.get_running_loop().create_task(self.transcripts_run(room, url.strip() or "links", got, folder))
+        task = asyncio.get_running_loop().create_task(self.transcripts_run(room, url.strip() or words.TRANSCRIPTS_LINKS.format(
+            n=len(got["videos"])), got, folder))
         self.later.add(task)
         task.add_done_callback(self.later.discard)
         log.info("transcripts: %s, %s, %d videos (%d to do), up to US$%.2f", room, got["name"], len(got["videos"]), len(todo), usd)
@@ -845,7 +851,7 @@ class Yerkd:
         for its next run either way."""
         try:
             r = await asyncio.to_thread(transcripts.run, url, got["videos"], folder, self.private / transcribe.GROQ_KEY,
-                                        self.memory.embeddings_key, self.booker(room, "transcripts"))
+                                        self.memory.embeddings_key, self.booker(room, "transcripts"), self.stopping)
         except Exception as e:                           # the room hears of it, never a run that ends unsaid
             log.exception("transcripts: %s, %s broke", room, got["name"])
             r = {"ok": False, "error": words.line(str(e) or type(e).__name__, 160)}
@@ -856,7 +862,7 @@ class Yerkd:
             text = words.TRANSCRIPTS_DONE.format(
                 name=got["name"], got=r["captions"] + r["heard"] + r["before"], n=r["videos"], captions=r["captions"], heard=r["heard"],
                 before=r["before"], failed=len(fails), why=f" (first: {fails[0][1]})" if fails else "", speed=f"{r['speed']:g}",
-                check=f", since {r['check']}" if r["check"] else "", usd=r["usd"], engine=r["engine"] or "no engine",
+                check=f", since {r['check']}" if r["check"] else "", usd=r["usd"], engine=r["engine"] or words.TRANSCRIPTS_NO_ENGINE,
                 all=transcripts.ALL, folder=r["folder"])
         else:
             text = words.TRANSCRIPTS_BROKE.format(name=got["name"], why=r["error"])
@@ -2379,6 +2385,7 @@ class Yerkd:
                 t.result()                                # a task that raised: its error ends the daemon
             return
         notify("STOPPING=1")
+        self.stopping.set()
         cut = await asyncio.gather(*(asyncio.to_thread(r.shutdown) for r in self.rooms.values()))
         self.page.close()                         # every live page's feed ends, so an open tab never holds the stop
         log.info("stopping: %d room(s) closed, %d turn(s) cut; a cut turn's messages run again once at the next start",

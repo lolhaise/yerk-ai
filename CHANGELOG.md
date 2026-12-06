@@ -17,9 +17,19 @@ files into pieces changes.
   and runs on in the background; the room is asked a turn when it ends.
 - Each video is read the cheapest way: its own captions, free; else its sound alone, streamed into memory (no video or
   sound file is written), glued with other short clips into 14-minute chunks and heard in one pass on Groq when its key
-  is there. The first of several chunks is heard at 1x and 2x, and 2x is kept only when the two agree on 90% of words.
-  The pulls run at the lowest CPU and disk priority. An Instagram profile, which lists only to a signed-in reader, is
-  said so, and the tool takes the videos' own links in its place.
+  is there. The first of several chunks is heard at 1x and its files written from that reading, then it is heard at 2x:
+  2x is kept for the rest only when the two agree on 90% of words, and a 2x step that fails leaves the run at 1x with
+  nothing lost. The pulls run at the lowest CPU and disk priority, 12 at once however many rooms run. An Instagram
+  profile, which lists only to a signed-in reader, is said so, and the tool takes the videos' own links in its place.
+- One run a room at a time: a second call while the first is still listing the profile or running is told so. A pull
+  cut short is a failed video, never part of its sound heard as the whole. With no Groq or OpenAI key the start says
+  that only the videos with captions get a file. A stop of Yerk AI mid-run pulls and hears no more: the files written
+  stay, the room is not told, and a call on the same profile takes up the rest.
+- The tests: 10 in tests/test_transcripts.py, offline (a fake yt-dlp, real ffmpeg, a fake engine; nothing sent, no
+  key read), among them the speed check holding, failing and disagreeing, two calls from one room at once, and a stop.
+- **Upgrading:** budgets.toml's `yerk_tools` line rises by 1,048 to 35,575 and the session start's total to 138,007,
+  the `transcripts` tool's entry, and `[code] lines` by 524 to 41,389; an install that keeps its own budgets.toml raises
+  all three. yt-dlp and ffmpeg on the daemon's PATH, as `watch` has them.
 
 ### an-event-is-over-with-its-day-2026-12-05 (a day off, a game or a meeting with no hour leaves a room's due list when its day ends)
 

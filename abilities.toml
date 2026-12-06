@@ -937,8 +937,8 @@ how = [
   "Captions first: a video whose page offers captions is read from them, free.",
   "Sound alone: else yt-dlp streams the video into ffmpeg and out as a small mp3 held in memory, never a video or a sound file on the disk.",
   "Glued: short clips are joined into 14-minute chunks with silence between, so a provider's least billed seconds are paid once a chunk, and each chunk is heard in one pass (Groq when its key is there, else OpenAI).",
-  "Faster when it holds: the first of several chunks is heard at 1x and 2x, and 2x is kept for the rest only when the two share 90% of their words.",
-  "Light: 12 videos at once under nice and the idle disk class, ffmpeg on one thread; a video with a file already is never pulled or paid again.",
+  "Faster when it holds: the first of several chunks is heard at 1x, its files written from that reading, then at 2x; 2x is kept for the rest only when the two share 90% of their words, and a 2x check that fails leaves the run at 1x with nothing lost.",
+  "Light: 12 videos at once across every room's run, under nice and the idle disk class, ffmpeg on one thread; a video with a file already is never pulled or paid again.",
   "Instagram: a profile there lists only to a signed-in reader, so the reply says so and takes `links`, the videos' own links, in its place.",
 ]
 tier = "key"
@@ -946,7 +946,7 @@ keys = ["groq|openai"]
 provider = "Groq or OpenAI for the sound of a video with no captions"
 needs = "yt-dlp and ffmpeg on the daemon's PATH; a Groq or OpenAI key for videos with no captions"
 programs = ["yt-dlp", "ffmpeg"]
-price = "captions are free; sound at Groq's US$0.04 an hour heard, so about US$0.30 for 3,000 18-second videos at 2x"
+price = "captions are free; sound at US$0.04 an hour heard on Groq, 10 s billed at least a request (its speech-to-text page), else US$0.006 a minute on OpenAI (its pricing page), both read 2026-10-21: an hour of sound with no captions is about US$0.04 at 1x and US$0.02 at 2x, plus the check's one chunk heard at both"
 key = "secrets/groq.key, else the OpenAI key; the next run reads it"
 free_path = "videos with captions come without a key"
 asked_as = ["every video on a profile", "transcript of every video", "all the videos on this profile", "transcribe the whole profile"]

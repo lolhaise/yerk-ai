@@ -9,10 +9,12 @@ the disk. Short clips are glued into CHUNK-second files with GAP seconds of sile
 seconds billed a request (Groq's 10) is paid once a chunk, not once a clip, and each glued chunk is heard in ONE pass, by
 Groq's whisper-large-v3-turbo when its key is there (US$0.04 an hour), else OpenAI's whisper-1; no frames, no second pass,
 no speakers, no tone. The sound is played to the engine SPEED times as fast when a check shows its words hold: the first
-chunk of a run with more than one is heard at both speeds and the faster one is kept for the rest only when the two share
-HOLD of their words. Each line goes back to its video by the middle of its time. The pulls run PULLS at once under nice
-and ionice's idle class, ffmpeg on one thread, so the run waits on the network and never on the owner's machine. A video
-whose file is there already is never pulled or paid again, so a second run on the same profile takes only what is new.
+chunk of a run with more than one is heard at 1x, its files written from that reading, then again at SPEED; the faster
+speed is kept for the rest only when the two share HOLD of their words, and a check that fails leaves the run at 1x with
+nothing lost. Each line goes back to its video by the middle of its time. The pulls run PULLS at once across every room's
+run (PULLING) under nice and ionice's idle class, ffmpeg on one thread, so the run waits on the network and never on the
+owner's machine. A video whose file is there already is never pulled or paid again, so a second run on the same profile
+takes only what is new.
 """
 from __future__ import annotations
 
@@ -37,7 +39,8 @@ from .config import write_private
 FOLDER = "transcripts"       # under a room's work folder: a folder a profile
 ALL = "all.txt"              # the one file of every video's transcript, in the profile's order
 MOST = 5000                  # the most videos one run takes (`most` asks fewer)
-PULLS = 12                   # videos read at once, each under nice and the idle I/O class
+PULLS = 12                   # videos read at once, each under nice and the idle I/O class, however many rooms run
+PULLING = threading.BoundedSemaphore(PULLS)    # held by each video's read in every room's run, so two rooms still read 12
 CHUNK = 840                  # seconds of sound one request carries as heard: 14 min of 32 kbit/s mp3 is 3.4 MB, under the 25 MB cap
 GAP = 2.0                    # seconds of silence between two videos in a chunk, so a line never runs from one into the next
 SPEED, HOLD = 2.0, 0.9       # how fast the sound is played to the engine once the check holds, and the share of words it must keep
@@ -217,7 +220,7 @@ def sound(exe: str, info_file: Path) -> bytes:
                 with contextlib.suppress(ProcessLookupError):
                     os.killpg(p.pid, signal.SIGKILL)
             raise watch.Failed(words.WATCH_SLOW.format(seconds=PULL_TIMEOUT))
-    if not out:
+    if y.returncode or not out:                  # a pull cut short leaves part of the sound: never heard as the whole video
         raise watch.Failed(captions.said(why.decode(errors="replace")) if why.strip() else words.no_paths(said.decode(errors="replace").strip())[:160]
                            or words.WATCH_NO_SOUND)
     return out
@@ -284,11 +287,13 @@ def write_video(folder: Path, v: dict[str, Any], source: str, lines: list[tuple[
     return write_private(folder / f"{v['id']}.txt", f"{head}\n{text_of(lines) or words.NO_WORDS}\n")
 
 
-def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, openai_key: Path, book: Book) -> dict[str, Any]:
+def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, openai_key: Path, book: Book,
+        stop: threading.Event | None = None) -> dict[str, Any]:
     """The background run, blocking: each video not done before read PULLS at once (captions, else its sound), the sound
     glued as it comes and each full chunk heard beside the pulls, the first of several at both speeds (the check), each
-    video's file written as its words are in, then the one file of them all. Returns the counts, the speed heard at, the
-    check's words, the dollars and each video that failed with why."""
+    video's file written as its words are in, then the one file of them all. Once `stop` is set (the daemon stopping) no
+    video is pulled and no chunk heard, each counted failed, so the run ends with the pulls under way. Returns the counts,
+    the speed heard at, the check's words, the dollars and each video that failed with why."""
     exe, (name, secret) = shutil.which("yt-dlp"), engine(groq_key, openai_key)
     if not exe:
         return {"ok": False, "error": words.WATCH_NO_YTDLP}
@@ -296,7 +301,7 @@ def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, op
     done: dict[str, Any] = {"captions": 0, "heard": 0, "failed": []}
     lock, usd = threading.Lock(), [0.0]
     state: dict[str, Any] = {"speed": 1.0, "check": ""}
-    gap, chunk = silence(GAP), list[tuple[dict[str, Any], bytes]]()
+    chunk, stop = list[tuple[dict[str, Any], bytes]](), stop or threading.Event()
 
     def pay(seconds: float, note: str) -> None:
         cost = max(seconds, transcribe.PASSES[name][3]) * transcribe.PASSES[name][2]
@@ -305,7 +310,10 @@ def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, op
         book(f"{name}/{transcribe.PASSES[name][1]}", cost, note)
 
     def one(v: dict[str, Any], tmp: Path) -> tuple[dict[str, Any], str, Any]:
+        if stop.is_set():
+            return v, "failed", words.TRANSCRIPTS_STOPPED
         info_file = tmp / f"{v['id']}.info.json"
+        PULLING.acquire()                                # one of PULLS reads across every room's run, held to its end
         try:
             code, out, err = run_quiet([exe, "-J", "--no-playlist", "--no-warnings", v["url"]], PULL_TIMEOUT)
             if code or not out.strip().startswith("{"):
@@ -325,27 +333,23 @@ def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, op
         except (watch.Failed, ValueError, OSError, subprocess.SubprocessError) as e:
             return v, "failed", words.no_paths(str(e))[:200] or words.WATCH_NO_WHY
         finally:
+            PULLING.release()
             info_file.unlink(missing_ok=True)
 
     def heard(mine: list[tuple[dict[str, Any], bytes]], n: int, check: bool) -> None:
-        pieces, glued, at = [], b"", 0.0
-        for v, mp3 in mine:
-            pieces.append((v["id"], at, at + len(mp3) / BYTES))
-            glued += mp3 + gap
-            at += (len(mp3) + len(gap)) / BYTES
+        pieces, glued, at, used = [], b"", 0.0, 1.0 if check else float(state["speed"])    # the check's chunk filed at 1x
+        if stop.is_set():
+            with lock:
+                done["failed"] += [(v, words.TRANSCRIPTS_STOPPED) for v, _ in mine]
+            return
         try:
-            if check:                                    # the check: this chunk at both speeds, the 1x reading kept
-                segs, used = hear(name, secret, glued, n), 1.0
-                pay(at, words.TRANSCRIPTS_PAID.format(n=n, speed=1))
-                fast = hear(name, secret, faster(glued, SPEED), n)
-                pay(at / SPEED, words.TRANSCRIPTS_PAID.format(n=n, speed=SPEED))
-                share = agree(segs, fast)
-                state.update(speed=SPEED if share >= HOLD else 1.0,
-                             check=words.TRANSCRIPTS_CHECK.format(share=round(share * 100), speed=f"{SPEED:g}"))
-            else:
-                used = float(state["speed"])
-                segs = hear(name, secret, faster(glued, used), n)
-                pay(at / used, words.TRANSCRIPTS_PAID.format(n=n, speed=f"{used:g}"))
+            gap = silence(GAP)                           # made here, not at the start: a run all captions needs no ffmpeg
+            for v, mp3 in mine:
+                pieces.append((v["id"], at, at + len(mp3) / BYTES))
+                glued += mp3 + gap
+                at += (len(mp3) + len(gap)) / BYTES
+            segs = hear(name, secret, faster(glued, used), n)
+            pay(at / used, words.TRANSCRIPTS_PAID.format(n=n, speed=f"{used:g}"))
         except (watch.Failed, transcribe.Failed, OSError, subprocess.SubprocessError) as e:
             with lock:
                 done["failed"] += [(v, words.TRANSCRIPTS_NOT_HEARD.format(why=words.no_paths(str(e))[:160])) for v, _ in mine]
@@ -355,6 +359,15 @@ def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, op
             write_video(folder, v, words.TRANSCRIPTS_HEARD.format(speed=f"{used:g}"), got.get(v["id"], []))
         with lock:
             done["heard"] += len(mine)
+        if check:                                        # the check, once the paid 1x reading is filed: the chunk again at SPEED
+            try:
+                fast = hear(name, secret, faster(glued, SPEED), n)
+                pay(at / SPEED, words.TRANSCRIPTS_PAID.format(n=n, speed=f"{SPEED:g}"))
+                share = agree(segs, fast)
+                state.update(speed=SPEED if share >= HOLD else 1.0,
+                             check=words.TRANSCRIPTS_CHECK.format(share=round(share * 100), speed=f"{SPEED:g}"))
+            except (watch.Failed, transcribe.Failed, OSError, subprocess.SubprocessError) as e:     # the run stays at 1x
+                state.update(check=words.TRANSCRIPTS_CHECK_FAILED.format(speed=f"{SPEED:g}", why=words.no_paths(str(e))[:160]))
 
     with tempfile.TemporaryDirectory(prefix=".transcripts-", dir=folder) as t, ThreadPoolExecutor(max_workers=PULLS) as pool, \
          ThreadPoolExecutor(max_workers=transcribe.PARALLEL // 2) as ears:

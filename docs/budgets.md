@@ -1071,7 +1071,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-05, need-2026-12-05-149: `transcripts`, every video on a profile as text in one run from its link, one file a video and one of them all (a room asked for the words of every video on a profile had `watch`, one link a call, and no way to list a profile), not folded to fit: transcripts.py 392 (the new module: the listing, captions first, the sound streamed into memory and glued, the one pass and its speed check, the files), daemon.py 71 (tool_transcripts and transcripts_run with their blank lines, the run's table, the import line), words.py 25 (the TRANSCRIPTS_ lines, their comment and the card's verb), mcp_server.py 11 (the tool 9, its Daemon line 1, the module's words 1). 41,364: main's 40,865 plus 499.
 
-- `lines = 41364`
+2026-12-05, need-2026-12-05-149: the speed check files its paid 1x reading before it hears the chunk at 2x, and a 2x step that fails leaves the run at 1x with nothing lost; two calls from one room no longer both start (the room is claimed before the listing's await); the pulls are capped at PULLS across every room's run; a stopping daemon pulls and hears no more; a pull yt-dlp did not finish is never heard as the whole video; the gap's silence is made when a chunk is glued, so a run all captions needs no ffmpeg, not folded to fit: transcripts.py 13 (the module's docstring 2, PULLING and its hold 3, run's `stop` and its docstring 2, its two checks 6), daemon.py 7 (the claim and its release 4, the stop's event and its set 2, the links' head wrapped 1), words.py 5 (TRANSCRIPTS_LISTING, _CHECK_FAILED, _NO_ENGINE, _LINKS, _STOPPED). 41,389: the 41,364 above plus 25.
+
+- `lines = 41389`
 
 ## Uncapped
 
