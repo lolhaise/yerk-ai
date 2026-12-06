@@ -1464,7 +1464,19 @@ SAVED_GONE, SAVED_KEPT = "deleted there in {n} seconds", "kept there until the o
 SAVED_FAILED = "not sent: {why}; /saved in this room shows it to the owner alone, with no direct message"
 SAVED_DM_SHUT = "Discord refused the direct message: the owner's direct messages from server members are off, or the bot is blocked"
 SAVED_DM_REFUSED, SAVED_DM_LOST = "Discord refused the direct message ({status})", "Discord did not answer"
-# the direct message itself (channels/discord.py revealed): its name and kind, a line per part in spoiler marks, then this
+# the offer (DiscordChannel.offer): one post in the room naming what by kind, name and part, never a value, with one button;
+# the owner's tap is answered where only he sees it (_tap), and the post then says it was shown, or that the offer ended
+SAVED_OFFER = "{kind} {name} ({parts}): tap the button to see it. Only you can, and the offer ends in {n} seconds."
+SAVED_BUTTON = "Show it to me"
+SAVED_SHOWN = "{kind} {name} ({parts}): shown to you alone."
+SAVED_ENDED = "{kind} {name} ({parts}): not shown, the offer ended. Ask again."
+SAVED_SPENT = "that offer is spent or ended; ask the room again"
+SAVED_OFFERED = ("offered to the owner by a button in this room, never shown here: {kind} {name} ({parts}); he sees it alone when he "
+                 "taps, within {n} seconds")
+SAVED_NO_TAP = "[discord] commands is off, so no tap on a button is answered here"
+SAVED_POST_REFUSED, SAVED_POST_LOST = "Discord refused the offer's post ({status})", "Discord did not answer"
+SAVED_UNKEPT = "the offer could not be kept in the state folder ({why})"
+# the parts shown (channels/discord.py revealed, a tap's answer or /saved's): name and kind, a line per part in spoiler marks, then this
 REVEAL_GONE, REVEAL_KEPT = "this message is deleted in {n} seconds", "this message stays until you delete it"
 NO_OWNER = "set [discord] owner in yerkd.toml"       # every command, while yerkd.toml names no owner
 WATCHED = "{room} answers in <#{own}>, not here"     # a channel a room watches: read, never written to

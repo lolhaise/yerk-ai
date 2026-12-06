@@ -1,10 +1,10 @@
-"""Checks the `saved` tool and /saved: a card or a login the owner saved with /card or /login sent to the owner alone, never
+"""Checks the `saved` tool and /saved: a card or a login the owner saved with /card or /login shown to the owner alone, never
 through a room. Before it a room asked by the owner for a saved card's security code or a login's user name could do nothing:
-it cannot read the secrets folder, and must not, since a value a room reads lands in its kept transcript. Now the daemon reads
-the file by its name and part and sends the value by direct message to the owner's own Discord account, only when every
-message of the running turn is the owner's own, typed in Discord, in a room that is the owner's alone; the room's answer
-names what was sent, never the value. Every name, number and code here is made up (4242... is the card networks' published
-test number)."""
+it cannot read the secrets folder, and must not, since a value a room reads lands in its kept transcript. Now, only when every
+message of the running turn is the owner's own, typed in Discord, in a room that is the owner's alone, the daemon posts an
+offer in the room, a button and the kind, name and part, never a value; the owner's own tap is answered by a message only he
+sees, deleted in minutes, and no direct message is ever sent (a room may read those). Every name, number and code here is
+made up (4242... is the card networks' published test number)."""
 import asyncio
 import itertools
 import json
@@ -18,12 +18,13 @@ from types import SimpleNamespace as NS
 import discord
 import pytest
 from fake_channel import ConsoleChannel
-from test_slash import FAKE, OTHER_CH, OWNER, ROOM, ROOM_CH, STRANGER, It
+from test_slash import FAKE, OTHER_CH, OWNER, PERSON, ROOM, ROOM_CH, STRANGER, It
 from test_watch_video import gone
 
 from yerk_ai import logins, mcp_server, paycards, words
 from yerk_ai.accounts import Account
-from yerk_ai.channels.discord import REVEALS, DiscordChannel, commands
+from yerk_ai.channels import discord as discord_adapter
+from yerk_ai.channels.discord import OFFERS, DiscordChannel, commands
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import YERK_TOOLS, Yerkd
 from yerk_ai.room import Inbound
@@ -32,9 +33,9 @@ NUMBER, EXPIRY, CVC, HOLDER, POSTAL = "4242424242424242", "08/29", "7319", "Sam 
 SITE, USER, PASSWORD = "example.com", "sam-example", "Plum-Kite-4471"
 CARD = {"number": NUMBER, "expiry": EXPIRY, "cvc": CVC, "holder": HOLDER, "postal": POSTAL}
 LOGIN = {"site": SITE, "user": USER, "password": PASSWORD}
-DM, FIRST, WEBHOOK = 515051505, 880188018, 4040   # the owner's direct-message channel, its first message, a test webhook
+POST, WEBHOOK = 606160616, 4040   # the first post's id on the fake client, a test webhook
+QUIET, QUIET_CH = "example-quiet", 33   # another room on the same adapter, its own channel
 ASK = "the code, please"
-SHUT = discord.Forbidden(NS(status=403, reason="Forbidden"), {"code": 50007, "message": "Cannot send messages to this user"})
 
 
 @pytest.fixture
@@ -137,63 +138,65 @@ def test_a_link_swapped_in_after_the_look_is_still_never_followed(y, monkeypatch
     assert y.saved_parts("swapped", "") == words.SAVED_NONE
 
 
-class Inbox:
-    """The owner's direct-message channel on the fake client: each message sent and each deleted, by id; `fail` on a send."""
+class Client:
+    """A discord.Client stand-in: the rooms' own channels, each post through the library's low-level send with its
+    components, each edit of a post by its id with whether its button went (`view=None`); and each call a direct message
+    needs (a user fetched or got, a direct-message channel opened, a send there), recorded so a test sees none was made.
+    `fail`: what Discord's send raises; `refuse`: what an edit raises."""
     def __init__(self, fail=None):
-        self.id, self.fail, self.sent, self.deleted, self.ids = DM, fail, {}, [], itertools.count(FIRST)
+        self.user, self.application_id, self.fail, self.posts, self.edits, self.dms = NS(id=99), 4242, fail, [], [], []
+        self.refuse = None
+        self.ids, self.gone = itertools.count(POST), set()
+        self.http = NS(send_message=self._send, bulk_upsert_guild_commands=self._commands)
+        self.chans = {cid: NS(id=cid, guild=NS(id=1), send=self._dm("send"), get_partial_message=lambda mid, cid=cid: NS(
+            edit=lambda **kw: self._edit(cid, mid, **kw))) for cid in (ROOM_CH, QUIET_CH, OTHER_CH)}
 
-    async def send(self, content=None, **kw):
+    async def _send(self, cid, params):
         if self.fail:
             raise self.fail
         mid = next(self.ids)
-        self.sent[mid] = content
-        return NS(id=mid)
+        self.posts.append({"channel": cid, "id": mid, **params.payload})
+        return {"id": str(mid), "channel_id": str(cid)}
 
+    async def _edit(self, cid, mid, **kw):
+        if mid in self.gone:
+            raise gone("Message")
+        if self.refuse:
+            raise self.refuse
+        self.edits.append((cid, mid, kw.get("content"), "button gone" if "view" in kw and kw["view"] is None else "button kept"))
 
-class Client:
-    """A discord.Client stand-in: the room's own channel, which records any post, and the owner as a user fetched (none in
-    its cache) whose direct-message channel is `inbox`; any other user is Discord's 404. A message is deleted by its
-    channel's id and its own, as after a restart; one already gone is Discord's 404."""
-    def __init__(self, inbox):
-        self.user, self.inbox, self.posts, self.fetched = NS(id=99), inbox, [], []
-        self.room = NS(id=ROOM_CH, guild=NS(id=1), send=self._post)
+    async def _commands(self, *a):
+        pass
 
-    async def _post(self, *a, **kw):
-        self.posts.append((a, kw))
+    def _dm(self, how):
+        async def call(*a, **kw):
+            self.dms.append((how, a, kw))
+            return NS(id=1, send=self._dm("dm send"), create_dm=self._dm("create_dm"))
+        return call
 
     def event(self, fn):
         return fn
 
     def get_channel(self, cid):
-        return self.room if cid == ROOM_CH else None
+        return self.chans.get(cid)
 
     def get_user(self, uid):
-        return None
+        self.dms.append(("get_user", (uid,), {}))
+        return NS(id=uid, create_dm=self._dm("create_dm"))
 
     async def fetch_user(self, uid):
-        self.fetched.append(uid)
-        if uid != OWNER:
-            raise gone("User")
-        return NS(id=uid, create_dm=self._dm)
-
-    async def _dm(self):
-        return self.inbox
-
-    def get_partial_messageable(self, cid):
-        return NS(get_partial_message=lambda mid: NS(delete=lambda: self._delete(cid, mid)))
-
-    async def _delete(self, cid, mid):
-        if cid != self.inbox.id or mid not in self.inbox.sent or mid in self.inbox.deleted:
-            raise gone("Message")
-        self.inbox.deleted.append(mid)
+        self.dms.append(("fetch_user", (uid,), {}))
+        return NS(id=uid, create_dm=self._dm("create_dm"))
 
 
-def on_discord(y, inbox=None, reveal=300.0):
-    """The example room on the Discord adapter, its state the test's own, its day log on."""
-    client = Client(inbox or Inbox())
-    dc = DiscordChannel("token", OWNER, [WEBHOOK], y.ledger, client=client, state=y.state, capture=y.daily.capture, reveal=reveal)
+def on_discord(y, reveal=300.0, client=None, commands=True):
+    """The example room on the Discord adapter, its state the test's own, its day log on, its interactions the daemon's."""
+    client = client or Client()
+    dc = DiscordChannel("token", OWNER, [WEBHOOK], y.ledger, client=client, state=y.state, capture=y.daily.capture,
+                        daemon=y if commands else None, reveal=reveal)
     room = y.add_room(ROOM, dc)
-    dc.add_room(ROOM_CH, room)
+    dc.add_room(ROOM_CH, room, OTHER_CH)
+    dc.add_room(QUIET_CH, y.add_room(QUIET, dc))
     return dc, room, client
 
 
@@ -213,18 +216,59 @@ def via_server(y, monkeypatch, room, **args):
     return json.loads((got[0] if isinstance(got, tuple) else got)[0].text)
 
 
-def pending(y):
-    f = y.state / "secrets" / REVEALS
+def offers(y):
+    f = y.state / "secrets" / OFFERS
     return json.loads(f.read_text()) if f.exists() else None
 
 
-def sent_line(what, gone="deleted there in 300 seconds"):
-    return f"sent to the owner's Discord direct messages, never to this room: {what}; {gone}"
+def buttons(post):
+    return [b for row in post.get("components") or [] for b in row.get("components") or []]
 
 
-CARD_DM = ("everyday (card)\nnumber ||4242424242424242||\nexpiry ||08/29||\ncvc ||7319||\nholder ||Sam Example||\npostal ||A1A 1A1||\n"
-           "this message is deleted in 300 seconds")
-LOGIN_DM = "example (login)\nsite ||example.com||\nuser ||sam-example||\npassword ||Plum-Kite-4471||\nthis message is deleted in 300 seconds"
+def button(post):
+    """The post's one button's custom_id."""
+    (b,) = buttons(post)
+    return b["custom_id"]
+
+
+class Tap(It):
+    """A tap on a button: a component interaction with its custom_id, its answer deletable while its token lives; an edit
+    of the button's own post (edit_message) recorded as such."""
+    def __init__(self, custom_id, user=OWNER, channel=ROOM_CH):
+        super().__init__("", user=user, channel=channel)
+        self.type, self.data = discord.InteractionType.component, {"custom_id": custom_id, "component_type": 2}
+        self.response.edit_message = self._edit_message
+
+    async def _edit_message(self, **kw):
+        self.said.append(("edit_message", kw.get("content"), None))
+
+    async def delete_original_response(self):
+        self.said.append(("delete", "", None))
+
+
+def tap(dc, custom_id, user=OWNER, channel=ROOM_CH, wait=0.0):
+    it = Tap(custom_id, user, channel)
+
+    async def go():
+        await dc.on_interaction(it)
+        await asyncio.sleep(wait)
+    asyncio.run(go())
+    return it.said
+
+
+def offered(what, n="300"):
+    return {"ok": True, "offered": f"offered to the owner by a button in this room, never shown here: {what}; he sees it alone when he taps, "
+                                   f"within {n} seconds"}
+
+
+def offer_text(what, n="300"):
+    return f"{what}: tap the button to see it. Only you can, and the offer ends in {n} seconds."
+
+
+CARD_SHOWN = ("everyday (card)\nnumber ||4242424242424242||\nexpiry ||08/29||\ncvc ||7319||\nholder ||Sam Example||\npostal ||A1A 1A1||\n"
+              "this message is deleted in 300 seconds")
+SPENT = f"{words.NOT_DONE} that offer is spent or ended; ask the room again"
+SHOWN, ENDED = "card everyday (cvc): shown to you alone.", "card everyday (cvc): not shown, the offer ended. Ask again."
 
 
 def test_every_room_is_handed_the_saved_tool_with_its_words_whole_once(y):
@@ -242,27 +286,33 @@ def test_every_room_is_handed_the_saved_tool_with_its_words_whole_once(y):
     assert "mcp__yerk__saved" in YERK_TOOLS and "mcp__yerk__saved" in y.spec_for(ROOM).settings["permissions"]["allow"]
 
 
-def test_the_owners_own_discord_message_sends_one_part_to_the_owners_direct_messages_and_none_to_the_room(y, monkeypatch):
+def test_the_owners_turn_posts_one_offer_with_one_button_in_the_rooms_own_channel_and_no_value(y, monkeypatch):
     card(y)
     dc, room, client = on_discord(y)
     turn(room, ("1001", "owner"))
-    got = via_server(y, monkeypatch, ROOM, name="everyday", part="cvc")
-    assert got == {"ok": True, "sent": sent_line("card everyday (cvc)")}
-    assert client.fetched == [OWNER] and list(client.inbox.sent.values()) == ["everyday (card)\ncvc ||7319||\nthis message is deleted in 300 seconds"]
-    assert client.posts == [] and y.ledger.db.execute("SELECT COUNT(*) FROM outbound").fetchone()[0] == 0
+    assert via_server(y, monkeypatch, ROOM, name="everyday", part="cvc") == offered("card everyday (cvc)")
+    (post,) = client.posts
+    assert post["channel"] == ROOM_CH and post["content"] == offer_text("card everyday (cvc)") and post["allowed_mentions"]["parse"] == []
+    (b,) = buttons(post)
+    assert b["type"] == 2 and b["label"] == "Show it to me" and re.fullmatch(r"yerk-saved:[A-Za-z0-9_-]{20,}", b["custom_id"])
+    assert client.dms == [] and client.edits == []
+    (row,) = offers(y)
+    assert row == {"token": b["custom_id"].removeprefix("yerk-saved:"), "room": ROOM, "kind": "card", "name": "everyday", "part": "cvc",
+                   "parts": ["cvc"], "post": str(POST), "due": row["due"]}
     assert y.ledger.db.execute("SELECT COUNT(*) FROM deliveries").fetchone()[0] == 0
 
 
-def test_every_part_of_each_kind_goes_in_the_files_order_for_two_owner_messages(y):
+def test_every_part_of_each_kind_is_offered_in_the_files_order_each_with_a_token_of_its_own(y):
     card(y)
     login(y)
     dc, room, client = on_discord(y)
     turn(room, ("1001", "owner"), ("1002", "owner"))
-    assert saved(y, name="everyday") == {"ok": True, "sent": sent_line("card everyday (number, expiry, cvc, holder, postal)")}
-    assert saved(y, name="example.login") == {"ok": True, "sent": sent_line("login example (site, user, password)")}
-    assert saved(y, name="example", part="password") == {"ok": True, "sent": sent_line("login example (password)")}
-    assert list(client.inbox.sent.values()) == [CARD_DM, LOGIN_DM, "example (login)\npassword ||Plum-Kite-4471||\nthis message is deleted in 300 seconds"]
-    assert client.posts == []
+    assert saved(y, name="everyday") == offered("card everyday (number, expiry, cvc, holder, postal)")
+    assert saved(y, name="example.login") == offered("login example (site, user, password)")
+    assert saved(y, name="example", part="password") == offered("login example (password)")
+    assert [p["content"] for p in client.posts] == [offer_text("card everyday (number, expiry, cvc, holder, postal)"),
+                                                     offer_text("login example (site, user, password)"), offer_text("login example (password)")]
+    assert len({button(p) for p in client.posts}) == 3 and [r["part"] for r in offers(y)] == ["", "", "password"]
 
 
 REFUSED = {
@@ -292,8 +342,8 @@ def test_a_turn_with_anyone_elses_message_or_none_opens_nothing_and_sends_nothin
     seen = touched(monkeypatch)
     got = via_server(y, monkeypatch, ROOM, name="everyday", part="cvc")
     assert got == {"ok": False, "error": WHY[case.split()[-1]]}
-    assert [p for p in seen if "secrets" in p] == [] and client.fetched == [] and client.inbox.sent == {} and client.posts == []
-    assert pending(y) is None
+    assert [p for p in seen if "secrets" in p] == [] and client.dms == [] and client.posts == []
+    assert offers(y) is None
 
 
 @pytest.mark.parametrize("case", ["family", "console", "install"])
@@ -310,78 +360,198 @@ def test_a_shared_room_a_room_off_discord_and_the_installs_own_secret_are_refuse
     assert got == {"ok": False, "error": {"family": "not sent: this room is not the owner's alone, so it never asks for a saved secret",
                                           "console": "not sent: this room is not on Discord, so no direct message reaches the owner from it",
                                           "install": "not sent: only a room asks for a saved secret, in a turn of the owner's own"}[case]}
-    assert [p for p in seen if "secrets" in p] == [] and client.fetched == [] and client.inbox.sent == {}
+    assert [p for p in seen if "secrets" in p] == [] and client.dms == [] and client.posts == []
 
 
-def test_the_message_is_taken_back_at_its_due_time_on_the_clock_and_not_before(y):
+def test_the_owners_tap_is_a_new_message_he_alone_sees_deleted_in_time_and_the_post_loses_its_button(y, caplog):
+    caplog.set_level(logging.INFO)
+    card(y)
+    dc, room, client = on_discord(y, reveal=0.05)
+    turn(room, ("1001", "owner"))
+    saved(y, name="everyday", part="cvc")
+    assert tap(dc, button(client.posts[0]), wait=0.3) == [
+        ("message", "everyday (card)\ncvc ||7319||\nthis message is deleted in 0.05 seconds", True), ("delete", "", None)]
+    assert client.edits == [(ROOM_CH, POST, SHOWN, "button gone")] and offers(y) is None and client.dms == []
+    assert "saved: the tap's answer, taken back" in journal(caplog)
+
+
+def test_reveal_seconds_0_keeps_the_taps_answer_and_a_wait_past_the_tokens_life_says_it_stays(y, caplog):
+    card(y)
+    dc, room, client = on_discord(y, reveal=0)
+    turn(room, ("1001", "owner"))
+    saved(y, name="everyday", part="cvc")
+    assert tap(dc, button(client.posts[0]), wait=0.1) == [("message", "everyday (card)\ncvc ||7319||\nthis message stays until you delete it", True)]
+    dc.reveal_s = 901
+    saved(y, name="everyday")
+    assert tap(dc, button(client.posts[1]), wait=0.1) == [("message", CARD_SHOWN.replace("is deleted in 300 seconds", "stays until you delete it"), True)]
+    assert journal(caplog)[-1] == "saved: the tap's answer stays: [discord] reveal_seconds 901 is past its token's 900 s"
+    assert [e[2:] for e in client.edits] == [(SHOWN, "button gone"), ("card everyday (number, expiry, cvc, holder, postal): shown to you alone.",
+                                                                       "button gone")]
+
+
+def test_anyone_elses_tap_is_refused_opens_nothing_and_the_offer_still_answers_the_owner(y, monkeypatch):
+    card(y)
+    dc, room, client = on_discord(y)
+    turn(room, ("1001", "owner"))
+    saved(y, name="everyday", part="cvc")
+    seen = touched(monkeypatch)
+    assert tap(dc, button(client.posts[0]), user=STRANGER) == [("message", f"{words.NOT_DONE} only the owner can use this", True)]
+    assert tap(dc, button(client.posts[0]), user=PERSON) == [("message", f"{words.NOT_DONE} only the owner can use this", True)]
+    assert [p for p in seen if str(y.private) in p] == [] and client.edits == [] and "spent" not in offers(y)[0]
+    assert tap(dc, button(client.posts[0])) == [("message", "everyday (card)\ncvc ||7319||\nthis message is deleted in 300 seconds", True)]
+    assert [p for p in seen if str(y.private) in p] != [] and client.edits == [(ROOM_CH, POST, SHOWN, "button gone")]
+
+
+MISPLACED = {"other room": (QUIET_CH, f"{ROOM} answers in <#{ROOM_CH}>, not here"), "watched": (OTHER_CH, f"{ROOM} answers in <#{ROOM_CH}>, not here"),
+             "no room": (999, "this channel is not a Yerk room")}
+
+
+@pytest.mark.parametrize("case", ["second", "late", "forged", "unknown", "other room", "watched", "no room"])
+def test_a_spent_late_forged_or_misplaced_tap_is_refused_and_opens_nothing(y, monkeypatch, case):
     card(y)
     dc, room, client = on_discord(y)
     now = [1000.0]
     dc.clock = lambda: now[0]
     turn(room, ("1001", "owner"))
-    assert saved(y, name="everyday", part="cvc")["ok"]
-    f = y.state / "secrets" / REVEALS
-    assert stat.S_IMODE(f.stat().st_mode) == 0o600 and stat.S_IMODE(f.parent.stat().st_mode) == 0o700
-    assert pending(y) == [{"channel": DM, "message": FIRST, "due": 1300.0, "what": "card everyday"}]
-    now[0] = 1299.0
-    asyncio.run(dc.sweep())
-    assert client.inbox.deleted == [] and len(pending(y)) == 1
-    now[0] = 1300.0
-    asyncio.run(dc.sweep())
-    assert client.inbox.deleted == [FIRST] and pending(y) is None and not f.exists()
+    saved(y, name="everyday", part="cvc")
+    cid, channel, line = button(client.posts[0]), ROOM_CH, SPENT
+    if case == "second":
+        assert tap(dc, cid)[0][1].startswith("everyday (card)\ncvc ||7319||")
+    if case == "late":
+        now[0] = 1300.0
+    if case in ("forged", "unknown"):
+        cid = {"forged": cid[:-1] + ("A" if cid[-1] != "A" else "B"), "unknown": "yerk-saved:word"}[case]
+    if case in MISPLACED:
+        channel, line = MISPLACED[case][0], f"{words.NOT_DONE} {MISPLACED[case][1]}"
+    seen = touched(monkeypatch)
+    assert tap(dc, cid, channel=channel) == [("message", line, True)]
+    assert [p for p in seen if str(y.private) in p] == []
+    if case in MISPLACED:                                          # still the owner's, where it was posted
+        assert "spent" not in offers(y)[0] and tap(dc, button(client.posts[0]))[0][1].startswith("everyday (card)\ncvc ||7319||")
 
 
-def test_its_own_timer_takes_it_back_on_the_loop(y):
+def test_a_custom_id_of_anything_else_is_not_answered_at_all(y):
+    dc, room, client = on_discord(y)
+    assert tap(dc, "another-button") == [] and tap(dc, "") == []
+
+
+def test_the_offer_is_spent_in_its_file_before_the_private_folder_is_read(y, monkeypatch):
     card(y)
-    dc, room, client = on_discord(y, reveal=0.05)
+    dc, room, client = on_discord(y)
     turn(room, ("1001", "owner"))
+    saved(y, name="everyday", part="cvc")
+    at_read = []
 
-    async def go():
-        got = await y.tool_saved(ROOM, "everyday", "cvc")
-        assert client.inbox.deleted == [] and len(pending(y)) == 1
-        await asyncio.sleep(0.4)
-        return got
-    assert asyncio.run(go()) == {"ok": True, "sent": sent_line("card everyday (cvc)", "deleted there in 0.05 seconds")}
-    assert client.inbox.deleted == [FIRST] and pending(y) is None
+    def fails(*a):
+        at_read.append(offers(y)[0].get("spent"))
+        raise OSError("the reader fails")
+    monkeypatch.setattr(y, "saved_parts", fails)
+    assert tap(dc, button(client.posts[0])) == [("message", f"{words.NOT_DONE} {words.NOT_RUN}", True)]
+    assert at_read == [True] and client.edits == [(ROOM_CH, POST, ENDED, "button gone")]
+    monkeypatch.undo()
+    assert tap(dc, button(client.posts[0])) == [("message", SPENT, True)] and at_read == [True]
 
 
-def test_reveal_seconds_0_keeps_the_message_and_leaves_nothing_pending(y):
+def test_two_taps_at_once_are_answered_once_and_a_post_edit_discord_refuses_leaves_the_offer_spent(y):
     card(y)
     dc, room, client = on_discord(y, reveal=0)
+    now = [1000.0]
+    dc.clock = lambda: now[0]
     turn(room, ("1001", "owner"))
-    assert saved(y, name="everyday", part="cvc") == {"ok": True, "sent": sent_line("card everyday (cvc)", "kept there until the owner deletes it")}
-    assert list(client.inbox.sent.values()) == ["everyday (card)\ncvc ||7319||\nthis message stays until you delete it"]
-    dc.clock = lambda: 10.0 ** 12
-    asyncio.run(dc.sweep())
-    assert client.inbox.deleted == [] and pending(y) is None
+    saved(y, name="everyday", part="cvc")
+    one, two = Tap(button(client.posts[0])), Tap(button(client.posts[0]))
+
+    async def both():
+        await asyncio.gather(dc.on_interaction(one), dc.on_interaction(two))
+    asyncio.run(both())
+    kept = "everyday (card)\ncvc ||7319||\nthis message stays until you delete it"
+    assert [one.said, two.said] == [[("message", kept, True)], [("message", SPENT, True)]] and offers(y) is None
+    client.refuse = discord.HTTPException(NS(status=500, reason="Server Error"), "boom")
+    saved(y, name="everyday", part="cvc")
+    assert tap(dc, button(client.posts[1])) == [("message", kept, True)] and offers(y)[0]["spent"] is True
+    assert tap(dc, button(client.posts[1])) == [("message", SPENT, True)]
+    client.refuse, now[0] = None, 1300.0
+    asyncio.run(dc.lapse())
+    assert client.edits == [(ROOM_CH, POST, SHOWN, "button gone"), (ROOM_CH, POST + 1, ENDED, "button gone")] and offers(y) is None
 
 
-def test_a_row_past_due_is_taken_back_at_the_next_start_and_one_already_gone_counts_as_taken(y):
-    inbox = Inbox()
-    inbox.sent = {FIRST: "a message the last process sent", FIRST + 1: "another"}
+def test_a_secret_gone_by_the_tap_is_said_nothing_saved_and_the_offer_is_spent(y):
+    card(y)
+    dc, room, client = on_discord(y)
+    turn(room, ("1001", "owner"))
+    saved(y, name="everyday", part="cvc")
+    (y.private / "secrets" / "everyday.card").unlink()
+    assert tap(dc, button(client.posts[0])) == [("message", f"{words.NOT_DONE} {words.SAVED_NONE}", True)]
+    assert client.edits == [(ROOM_CH, POST, ENDED, "button gone")] and offers(y) is None
+    assert tap(dc, button(client.posts[0])) == [("message", SPENT, True)]
+
+
+def test_a_restart_between_the_post_and_the_tap_answers_the_owners_tap_once_from_the_file_alone(y):
+    card(y)
+    dc, room, client = on_discord(y)
+    turn(room, ("1001", "owner"))
+    saved(y, name="everyday", part="cvc")
+    fresh = Client()                                               # a new process: no object of the first is left
+    again = DiscordChannel("token", OWNER, [], y.ledger, client=fresh, state=y.state, daemon=y, reveal=0)
+    again.add_room(ROOM_CH, room)
+    assert tap(again, button(client.posts[0])) == [("message", "everyday (card)\ncvc ||7319||\nthis message stays until you delete it", True)]
+    assert tap(again, button(client.posts[0])) == [("message", SPENT, True)]
+    assert fresh.edits == [(ROOM_CH, POST, SHOWN, "button gone")] and client.edits == [] and offers(y) is None
+
+
+def test_at_the_start_an_offer_past_due_loses_its_button_and_a_live_one_ends_at_its_own_due(y):
     (y.state / "secrets").mkdir(mode=0o700, exist_ok=True)
-    rows = [{"channel": DM, "message": FIRST, "due": 10.0, "what": "card everyday"},
-            {"channel": DM, "message": FIRST + 7, "due": 11.0, "what": "login example"},
-            {"channel": None, "message": FIRST + 3, "due": 12.0, "what": "card broken"},
-            {"channel": DM, "message": FIRST + 1, "due": 10.0 ** 12, "what": "card spare"}]
-    (y.state / "secrets" / REVEALS).write_text(json.dumps(rows))
-    dc, after = DiscordChannel("token", OWNER, [], y.ledger, client=Client(inbox), state=y.state), []
+    row = {"token": "word", "room": ROOM, "kind": "card", "name": "everyday", "part": "cvc", "parts": ["cvc"], "post": str(POST), "due": 10.0}
+    rows = [row, {**row, "token": "other", "post": str(POST + 1), "due": 11.0}, {**row, "token": "third", "post": str(POST + 2), "due": 1300.0}]
+    (y.state / "secrets" / OFFERS).write_text(json.dumps(rows))
+    client, after, now = Client(), [], [1299.8]
+    client.gone.add(POST + 1)                                      # deleted by hand meanwhile: ended all the same
+    dc = DiscordChannel("token", OWNER, [], y.ledger, client=client, state=y.state, daemon=y)
+    dc.names[ROOM], dc.clock = ROOM_CH, lambda: now[0]
 
     async def then():
         after.append("the next start-up step")
     dc.after_recover.append(then)
-    asyncio.run(dc.on_ready())
-    assert inbox.deleted == [FIRST] and pending(y) == rows[2:] and after == ["the next start-up step"]
+
+    async def start():
+        await dc.on_ready()
+        left, now[0] = offers(y), 1300.0
+        await asyncio.sleep(0.5)                                   # the live one's own timer, 0.2 s on
+        return left
+    assert asyncio.run(start()) == rows[2:] and after == ["the next start-up step"]
+    assert client.edits == [(ROOM_CH, POST, ENDED, "button gone"), (ROOM_CH, POST + 2, ENDED, "button gone")] and offers(y) is None
 
 
-def test_a_direct_message_discord_refuses_is_said_and_leaves_nothing_pending_or_posted(y):
+def test_its_own_timer_ends_the_offer_at_its_due_and_its_file_is_private_and_holds_no_value(y, monkeypatch):
+    monkeypatch.setattr(discord_adapter, "OFFER_LIFE", 0.05)
     card(y)
-    dc, room, client = on_discord(y, inbox=Inbox(fail=SHUT))
+    dc, room, client = on_discord(y)
     turn(room, ("1001", "owner"))
-    assert saved(y, name="everyday", part="cvc") == {"ok": False, "error": (
-        "not sent: Discord refused the direct message: the owner's direct messages from server members are off, or the bot is "
-        "blocked; /saved in this room shows it to the owner alone, with no direct message")}
-    assert client.posts == [] and pending(y) is None and y.ledger.db.execute("SELECT COUNT(*) FROM outbound").fetchone()[0] == 0
+    f = y.state / "secrets" / OFFERS
+
+    async def go():
+        got = await y.tool_saved(ROOM, "everyday", "")
+        assert client.edits == [] and len(offers(y)) == 1
+        assert stat.S_IMODE(f.stat().st_mode) == 0o600 and stat.S_IMODE(f.parent.stat().st_mode) == 0o700
+        assert not [v for v in CARD.values() if v in f.read_text()]
+        await asyncio.sleep(0.4)
+        return got
+    assert asyncio.run(go()) == offered("card everyday (number, expiry, cvc, holder, postal)", "0.05")
+    assert client.posts[0]["content"] == offer_text("card everyday (number, expiry, cvc, holder, postal)", "0.05")
+    assert client.edits == [(ROOM_CH, POST, "card everyday (number, expiry, cvc, holder, postal): not shown, the offer ended. Ask again.",
+                             "button gone")] and offers(y) is None and not f.exists()
+
+
+def test_a_post_discord_refuses_a_lost_connection_or_no_tap_to_answer_is_said_and_keeps_no_row(y):
+    card(y)
+    for fail, why in [(discord.HTTPException(NS(status=500, reason="Server Error"), "boom"), "Discord refused the offer's post (500)"),
+                      (OSError("cut"), "Discord did not answer"), (None, "[discord] commands is off, so no tap on a button is answered here")]:
+        y.rooms.clear()
+        dc, room, client = on_discord(y, client=Client(fail), commands=fail is not None)
+        turn(room, ("1001", "owner"))
+        assert saved(y, name="everyday", part="cvc") == {"ok": False, "error": (
+            f"not sent: {why}; /saved in this room shows it to the owner alone, with no direct message")}
+        assert client.posts == client.edits == client.dms == [] and offers(y) is None
 
 
 def every_text(y):
@@ -390,29 +560,33 @@ def every_text(y):
     return [v for t in tables for row in y.ledger.db.execute(f"SELECT * FROM {t}") for v in row if isinstance(v, str)]
 
 
-def test_no_value_and_no_id_of_the_direct_message_is_in_the_answer_the_journal_the_ledger_or_the_day_log(y, caplog, monkeypatch):
+def test_no_value_and_no_token_is_in_the_post_the_answer_the_journal_the_ledger_or_the_day_log(y, caplog, monkeypatch):
     caplog.set_level(logging.DEBUG)
     card(y)
     login(y)
-    dc, room, client = on_discord(y)
+    dc, room, client = on_discord(y, reveal=0)
     now = [1000.0]
     dc.clock = lambda: now[0]
     turn(room, ("1001", "owner"))
     answers = [via_server(y, monkeypatch, ROOM, name=n) for n in ("everyday", "example")]
+    tokens = [button(p).removeprefix("yerk-saved:") for p in client.posts]
+    shown = tap(dc, button(client.posts[0]))
+    tap(dc, button(client.posts[0]), user=STRANGER)
     now[0] = 2000.0
-    asyncio.run(dc.sweep())
-    assert client.inbox.deleted == [FIRST, FIRST + 1] and all(a["ok"] for a in answers)
+    asyncio.run(dc.lapse())
+    assert len(client.edits) == 2 and all(a["ok"] for a in answers) and shown[0][1] == CARD_SHOWN.replace("is deleted in 300 seconds", "stays until you delete it")
     values = [*CARD.values(), *LOGIN.values()]
     values.remove(SITE)                                            # the site is no secret: the list names it (D6)
     days = [f.read_text() for f in sorted(y.memory.daily.glob("*.md"))]
     journal = [r.getMessage() + (r.exc_text or "") for r in caplog.records]
     where = {"answer": [json.dumps(answers)], "journal": journal, "ledger": every_text(y), "day log": days,
-             "room": [repr(client.posts)]}
+             "post": [repr(client.posts)], "edits": [repr(client.edits)]}
     for name, texts in where.items():          # each value whole, at its edges: a 4-digit code inside a hex id is no value
         assert not [v for v in values for t in texts if re.search(rf"(?<![0-9A-Za-z]){re.escape(v)}(?![0-9A-Za-z])", t)], name
         assert not [t for t in texts if "||" in t], name
-    for name in ("answer", "journal", "ledger"):
-        assert not [t for t in where[name] for i in (DM, FIRST, FIRST + 1) if str(i) in t], name
+    where["post"] = [p["content"] for p in client.posts]
+    for name in ("answer", "journal", "ledger", "day log", "post", "edits"):
+        assert not [t for t in where[name] for k in tokens if k in t], name
 
 
 def gates(y):
@@ -427,30 +601,24 @@ def test_each_call_is_counted_by_one_journal_line_and_one_gates_row_never_a_valu
     caplog.set_level(logging.INFO)
     card(y)
     dc, room, client = on_discord(y)
-    now = [1000.0]
-    dc.clock = lambda: now[0]
     turn(room, ("1001", "owner"))
     assert saved(y, name="everyday", part="cvc")["ok"]
-    client.inbox.fail = SHUT
+    client.fail = OSError("cut")
     failed = saved(y, name="everyday")["error"]
     turn(room, ("1001", "owner"), ("1002", "person"))
     saved(y, name="everyday", part="cvc")
     saved(y, room="", name="everyday")
-    now[0] = 1300.0
-    asyncio.run(dc.sweep())
     tool, person, alone = "mcp__yerk__saved", WHY["person"], "not sent: only a room asks for a saved secret, in a turn of the owner's own"
     assert journal(caplog) == [
-        "saved: example-room, card everyday (cvc), sent to the owner",
+        "saved: example-room, card everyday (cvc), offered to the owner",
         f"saved: example-room, card everyday (number, expiry, cvc, holder, postal), {failed}",
         f"saved: example-room, refused: {person}",
-        f"saved: no room, refused: {alone}",
-        "saved: card everyday, taken back"]
+        f"saved: no room, refused: {alone}"]
     assert gates(y) == [
-        (ROOM, "saved", "sent", tool, "", "card everyday (cvc)"),
+        (ROOM, "saved", "offered", tool, "", "card everyday (cvc)"),
         (ROOM, "saved", "failed", tool, failed, "card everyday (number, expiry, cvc, holder, postal)"),
         (ROOM, "saved", "refused", tool, person, "everyday (cvc)"),
-        ("", "saved", "refused", tool, alone, "everyday (every part)"),
-        ("", "saved", "taken back", "", "", "card everyday")]
+        ("", "saved", "refused", tool, alone, "everyday (every part)")]
 
 
 def test_with_no_name_the_room_hears_what_is_saved_by_name_and_never_a_value(y, caplog):
@@ -464,7 +632,7 @@ def test_with_no_name_the_room_hears_what_is_saved_by_name_and_never_a_value(y, 
     dc, room, client = on_discord(y)
     turn(room, ("1001", "owner"))
     assert saved(y) == saved(y, part="cvc") == {"ok": True, "saved": ["card everyday: Visa ending 4242", "login example: example.com"]}
-    assert client.inbox.sent == {} and client.fetched == []
+    assert client.posts == [] and client.dms == []
     assert journal(caplog)[-1] == "saved: example-room, the list" and gates(y)[-1] == (ROOM, "saved", "listed", "mcp__yerk__saved", "", "2 saved")
     turn(room, ("1001", "person"))
     assert saved(y) == {"ok": False, "error": WHY["person"]}
@@ -494,7 +662,7 @@ def ask(dc, user=OWNER, channel=ROOM_CH, wait=0.3, **options):
 
 
 def by_slash(y, reveal=0.05):
-    client = Client(Inbox())
+    client = Client()
     dc = DiscordChannel("token", OWNER, [], y.ledger, client=client, state=y.state, daemon=y, reveal=reveal)
     dc.add_room(ROOM_CH, y.add_room(ROOM, dc), OTHER_CH)
     return dc, client
@@ -513,11 +681,11 @@ def test_slash_saved_shows_the_owner_alone_the_parts_then_deletes_them_and_sends
     dc, client = by_slash(y)
     assert ask(dc, name="everyday", part="cvc") == [
         ("message", "everyday (card)\ncvc ||7319||\nthis message is deleted in 0.05 seconds", True), ("delete", "", None)]
-    assert client.inbox.sent == {} and client.fetched == [] and client.posts == [] and pending(y) is None
+    assert client.dms == [] and client.posts == [] and offers(y) is None
     assert journal(caplog) == ["saved: example-room, card everyday (cvc), shown to the owner by /saved", "saved: /saved's answer, taken back"]
     assert gates(y) == [(ROOM, "saved", "sent", "/saved", "", "card everyday (cvc)")]
     dc.reveal_s = 300.0
-    assert ask(dc, name="everyday") == [("message", CARD_DM, True)]                  # not before its time
+    assert ask(dc, name="everyday") == [("message", CARD_SHOWN, True)]               # not before its time
 
 
 def test_slash_saved_past_the_tokens_life_deletes_nothing_and_says_so(y, caplog):
@@ -538,4 +706,4 @@ def test_slash_saved_by_anyone_else_or_anywhere_else_is_refused_as_every_command
     assert ask(dc, channel=999, name="everyday") == [("message", f"{no} this channel is not a Yerk room", True)]
     assert ask(dc, name="nobody") == [("message", f"{no} {words.SAVED_NONE}", True), ("delete", "", None)]
     assert gates(y) == [(ROOM, "saved", "refused", "/saved", words.SAVED_NONE, "nobody (every part)")]
-    assert client.inbox.sent == {} and journal(caplog)[0] == f"saved: example-room, refused: {words.SAVED_NONE}"
+    assert client.dms == [] and journal(caplog)[0] == f"saved: example-room, refused: {words.SAVED_NONE}"

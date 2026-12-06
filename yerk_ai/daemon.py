@@ -359,14 +359,14 @@ class Yerkd:
     def saved_refusal(self, room: str) -> str:
         """Why the `saved` tool sends nothing for `room` now, or "": the daemon's own call, never the tool's arguments or a
         message's words. The room is one of the daemon's (the install's secret calls as room ""), the owner's alone, on
-        Discord (its adapter has reveal), and its running turn holds a message, every one the owner's own typed in Discord:
+        Discord (its adapter has offer), and its running turn holds a message, every one the owner's own typed in Discord:
         the sender Discord's author id set (owner) on a Discord id, digits only (a page's is page-ROOM-N), read under the
         room's lock as said_in_turn reads it. A person's, a test webhook's or Yerk's own message anywhere in it refuses it."""
         if room not in self.rooms:
             return words.SAVED_NOT_ROOM
         if not self.owner(room):
             return words.SAVED_SHARED
-        if getattr(self.channels.get(room), "reveal", None) is None:
+        if getattr(self.channels.get(room), "offer", None) is None:
             return words.SAVED_NO_DISCORD
         with self.rooms[room].lock:
             turn = list(self.rooms[room].inflight)
@@ -374,9 +374,10 @@ class Yerkd:
         return words.SAVED_TURN.format(why=words.SAVED_WHY.get(bad.sender, words.SAVED_WHY["person"])) if bad else ""
 
     async def tool_saved(self, room: str, name: str = "", part: str = "") -> dict[str, Any]:
-        """The `saved` tool: a card or a login the owner saved, its parts sent to the owner alone by direct message (the room's
-        adapter's reveal), only once saved_refusal finds nothing; the answer names what went by kind, name and part, never a
-        value, nor the message's ids."""
+        """The `saved` tool: a card or a login the owner saved, offered to the owner alone by a button in the room (the room's
+        adapter's offer), only once saved_refusal finds nothing and saved_parts has found it; the values read for that check
+        are dropped here, and the owner's tap reads them again (DiscordChannel._tap). The answer names what was offered by
+        kind, name and part, never a value, nor the offer's token."""
         asked = f"{name.strip()[:60]} ({part.strip()[:20] or 'every part'})"
         if why := self.saved_refusal(room):
             return self.saved_count(room, "refused", asked, why)
@@ -385,15 +386,16 @@ class Yerkd:
         got = self.saved_parts(name, part)
         if isinstance(got, str):
             return self.saved_count(room, "refused", asked, got)
-        (kind, n, parts), ch = got, self.channels[room]
+        from .channels.discord import OFFER_LIFE                # how long the owner's tap is answered
+        kind, n, parts = got[0], got[1], list(got[2])
+        del got                                            # the values: read for the check alone, never kept or sent
         what = f"{kind} {n} ({', '.join(parts)})"
         try:
-            await ch.reveal(kind, n, parts)
+            await self.channels[room].offer(room, kind, n, part.strip().lower(), parts)
         except watch.Failed as e:
             return self.saved_count(room, "failed", what, words.SAVED_FAILED.format(why=e))
-        self.saved_count(room, "sent", what)
-        gone = words.SAVED_GONE.format(n=f"{ch.reveal_s:g}") if ch.reveal_s else words.SAVED_KEPT
-        return {"ok": True, "sent": words.SAVED_SENT.format(kind=kind, name=n, parts=", ".join(parts), gone=gone)}
+        self.saved_count(room, "offered", what)
+        return {"ok": True, "offered": words.SAVED_OFFERED.format(kind=kind, name=n, parts=", ".join(parts), n=f"{OFFER_LIFE:g}")}
 
     def saved_list(self, room: str) -> dict[str, Any]:
         """The `saved` tool with no name, behind saved_refusal as a send is: what the owner saved, by name, never a value, each
@@ -422,7 +424,7 @@ class Yerkd:
         r = self.rooms.get(room)
         self.ledger.gate(room=room, session_id=r.rp.session_id if r and r.rp else "", turn=r.turn_key if r else "", gate="saved",
                          decision=decision, tool=tool, rule=why, detail=what)
-        said = {"sent": f"{what}, {'shown to the owner by /saved' if tool == '/saved' else 'sent to the owner'}", "listed": "the list",
+        said = {"sent": f"{what}, shown to the owner by /saved", "offered": f"{what}, offered to the owner", "listed": "the list",
                 "refused": f"refused: {why}"}.get(decision, f"{what}, {why}")
         log.info("saved: %s, %s", room or "no room", said)
         return {"ok": False, "error": why}
