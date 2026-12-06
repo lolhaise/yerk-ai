@@ -502,7 +502,8 @@ def test_the_morning_stamp_holds_the_pack_under_its_own_key_and_the_start_size_l
     # 2026-12-04, need-2026-12-04-147: 135,750 to 136,426, the `unsend` tool's entry (676 as sent)
     # 2026-12-05, an-event-is-over-with-its-day-2026-12-05: 136,426 to 136,959, the `remember` tool's `event` and its sentence (533 as sent)
     # 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: 136,959 to 137,907, the `saved` tool's entry (948 as sent)
-    assert b["session_start"]["total"] == 137907 and context.PACK not in b["session_start"]["appended"]
+    # 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: 137,907 to 137,991, the `saved` tool's description: a button, not a direct message (84 more)
+    assert b["session_start"]["total"] == 137991 and context.PACK not in b["session_start"]["appended"]
     assert b[context.FIRST] == {context.PACK: 6000, "due": 2400} and b["per_message"]["cap"] == 6150   # need-2026-12-04-146: the recall line's 100
 
 

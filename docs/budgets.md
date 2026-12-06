@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 137907`
+- `total = 137991`
 
 ## [session_start.claude_code]
 
@@ -184,9 +184,11 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: a twenty-seventh tool, `saved` (a room asked by the owner for a saved card's security code or a login's user could do nothing: it cannot read the secrets folder, and must not): its entry 948 characters as Claude Code counts them, measured on this tree the way the lines above were, the entry's name, description and input schema as compact JSON, all 26 others at 32,637 as before and all 27 at 33,585; so about 35,475 on the 34,527 above. The line is that count, no other line was lowered to pay for it, the total rose by the 948 (to 137,907 on main's 136,959).
 
+2026-12-05, a-saved-secret-to-its-owner-2026-12-05: the `saved` tool's description says it shows the secret by a button in the room, tapped by the owner alone, never a direct message: its entry 84 characters more as Claude Code counts them, measured the way the lines above were (the entry's name, description and input schema as compact JSON) on this tree and on the build's earlier head c40f6ed0 in one environment, 959 to 1,043 there (that environment counts every entry 11 more than the notes above did: 1,032 in theirs; the 26 others did not move); so about 35,559 on the 35,475 above. The line is that count, no other line was lowered to pay for it, the total rose by the 84 (to 137,991).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 35475`
+- `yerk_tools = 35559`
 - `deferred_tool_names = 4380`
 - `mcp__hands__ = 13741`
 - `mcp__web-ladder__web_image = 913`
@@ -1081,7 +1083,13 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: channels/discord.py's module docstring names /login, /card and /saved beside the other slash commands and says where a saved secret's direct message goes: 2, not folded to fit. 41,131: the 41,129 above plus 2.
 
-- `lines = 41131`
+2026-12-05, a-saved-secret-to-its-owner-2026-12-05: the secret is shown by a tap, never sent by direct message (a room may read the owner's direct messages): channels/discord.py's reveal, pending, pend, resume and sweep out, the offer, its file and the tap in, not folded to fit: channels/discord.py 68 (offer 30, offers 8, keep_offers 10, _tap 44, lapse 6, resume_offers 5 and _end 18 with their blank lines, OFFER_LIFE, OFFERS, OFFER_ID, the import and on_interaction's branch 6, _forget's label 0; the direct message's road 59 out), daemon.py 2 (tool_saved), words.py 12 (the offer's post, button, ends, the spent tap, the answer and the misses, with their comments). 41,213: the 41,131 above plus 82.
+
+2026-12-05, a-saved-secret-to-its-owner-2026-12-05: each tap and each offer's end counted by one journal line and one gates row, never a value or the token, not folded to fit: channels/discord.py 15 (_count 7 with its blank line, _tap's and lapse's rows 8), daemon.py 2 (the journal's words for shown and lapsed), words.py 1 (an offer not on file). 41,231: the 41,213 above plus 18.
+
+2026-12-05, a-saved-secret-to-its-owner-2026-12-05: the words: every refusal says "not shown", the direct message's answer and misses out (words.py 4 fewer), the tool's description one line longer (mcp_server.py 1). 41,228: the 41,231 above less 3.
+
+- `lines = 41228`
 
 ## Uncapped
 

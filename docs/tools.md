@@ -31,13 +31,14 @@ or another channel's. Returns what was taken back and why any was not.
 ## saved
 
 ```text
-Sends the owner a card or a login he saved himself with /card or /login to his own Discord direct messages, never to
-this room. Call it when he asks for one's detail (a card's number, expiry or security code; a login's user or
-password), with its `name` and the `part` he asked for (empty: every part). It goes only when every message of this
-turn is his own and this room is his alone; the answer says what was sent, never the value, so never type a value
-yourself. Asked for a saved secret, never say where it sits or that it exists without this tool's answer: "nothing is
-saved under that name" is an answer, and /card or /login saves one. With no `name`: what is saved, by name, a card's
-brand and last four, a login's site.
+Shows the owner a card or a login he saved himself with /card or /login, to him alone: it posts a button in this
+room, and when he taps it the detail appears where only he can see it and is gone in minutes. Call it when he asks
+for one's detail (a card's number, expiry or security code; a login's user or password), with its `name` and the
+`part` he asked for (empty: every part). It works only when every message of this turn is his own and this room is
+his alone; the answer says what was offered, never the value, so never type a value yourself. Asked for a saved
+secret, never say where it sits or that it exists without this tool's answer: "nothing is saved under that name" is
+an answer, and /card or /login saves one. With no `name`: what is saved, by name, a card's brand and last four, a
+login's site.
 ```
 
 - `name`: string, default ""

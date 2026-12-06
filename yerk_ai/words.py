@@ -1446,24 +1446,20 @@ FAST_ROOMS, FAST_CHOICES = "fast mode on: {rooms}", "not a choice: {choice}\nthe
 NOT_OWNER, NOT_A_ROOM = "only the owner can use this", "this channel is not a Yerk room"
 # a saved card or login (Yerkd.saved_parts): by its name and part only, never a value, in a room's answer or a journal line
 SAVED_NONE = "nothing is saved under that name; the owner saves a card with /card and a login with /login"
-SAVED_BOTH = "not sent: {name} is saved as a card and as a login; name the part, or end the name in .card or .login"
-SAVED_PART = "not sent: a {kind} has no part {part}; its parts: {parts}"
-SAVED_BLANK = "not sent: {kind} {name} holds no {part}"
+SAVED_BOTH = "not shown: {name} is saved as a card and as a login; name the part, or end the name in .card or .login"
+SAVED_PART = "not shown: a {kind} has no part {part}; its parts: {parts}"
+SAVED_BLANK = "not shown: {kind} {name} holds no {part}"
 SAVED_NOTHING = "nothing is saved yet; the owner saves a card with /card and a login with /login"
 # the `saved` tool (Yerkd.tool_saved): only when every message of the running turn is the owner's own, typed in Discord, in
-# a room that is the owner's alone; each refusal says why, and the answer names what was sent by name and part, never a value
-SAVED_NOT_ROOM = "not sent: only a room asks for a saved secret, in a turn of the owner's own"
-SAVED_SHARED = "not sent: this room is not the owner's alone, so it never asks for a saved secret"
-SAVED_NO_DISCORD = "not sent: this room is not on Discord, so no direct message reaches the owner from it"
-SAVED_TURN = "not sent: {why}; only a turn of the owner's own messages, typed in Discord, sends a saved secret"
+# a room that is the owner's alone; each refusal says why, and the answer names what was offered by name and part, never a value
+SAVED_NOT_ROOM = "not shown: only a room asks for a saved secret, in a turn of the owner's own"
+SAVED_SHARED = "not shown: this room is not the owner's alone, so it never asks for a saved secret"
+SAVED_NO_DISCORD = "not shown: this room is not on Discord, so no button reaches the owner from it"
+SAVED_TURN = "not shown: {why}; only a turn of the owner's own messages, typed in Discord, shows a saved secret"
 SAVED_WHY = {"person": "someone else's message is in this turn", "test-webhook": "a test webhook's message is in this turn",
              "yerk": "Yerk's own message is in this turn, from a job, a note or a worker's report",
              "owner": "a message from the room's page is in this turn", "": "no message is in this turn"}
-SAVED_SENT = "sent to the owner's Discord direct messages, never to this room: {kind} {name} ({parts}); {gone}"
-SAVED_GONE, SAVED_KEPT = "deleted there in {n} seconds", "kept there until the owner deletes it"
-SAVED_FAILED = "not sent: {why}; /saved in this room shows it to the owner alone, with no direct message"
-SAVED_DM_SHUT = "Discord refused the direct message: the owner's direct messages from server members are off, or the bot is blocked"
-SAVED_DM_REFUSED, SAVED_DM_LOST = "Discord refused the direct message ({status})", "Discord did not answer"
+SAVED_FAILED = "not shown: {why}; /saved in this room shows it to the owner alone"
 # the offer (DiscordChannel.offer): one post in the room naming what by kind, name and part, never a value, with one button;
 # the owner's tap is answered where only he sees it (_tap), and the post then says it was shown, or that the offer ended
 SAVED_OFFER = "{kind} {name} ({parts}): tap the button to see it. Only you can, and the offer ends in {n} seconds."

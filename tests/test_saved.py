@@ -80,21 +80,21 @@ def test_a_card_and_a_login_are_read_by_name_and_part_in_the_order_save_writes_t
 def test_an_empty_holder_or_postal_is_left_out_and_one_asked_for_is_said_empty(y):
     card(y, "plain", holder="", postal="")
     assert y.saved_parts("plain", "") == ("card", "plain", {"number": NUMBER, "expiry": EXPIRY, "cvc": CVC})
-    assert y.saved_parts("plain", "holder") == "not sent: card plain holds no holder"
+    assert y.saved_parts("plain", "holder") == "not shown: card plain holds no holder"
 
 
 def test_a_part_of_the_other_kind_is_refused_with_the_kinds_parts_named(y):
     card(y)
     login(y)
-    assert y.saved_parts("everyday", "password") == "not sent: a card has no part password; its parts: number, expiry, cvc, holder, postal"
-    assert y.saved_parts("example.login", "cvc") == "not sent: a login has no part cvc; its parts: site, user, password"
-    assert y.saved_parts("everyday", "pin") == "not sent: a card has no part pin; its parts: number, expiry, cvc, holder, postal"
+    assert y.saved_parts("everyday", "password") == "not shown: a card has no part password; its parts: number, expiry, cvc, holder, postal"
+    assert y.saved_parts("example.login", "cvc") == "not shown: a login has no part cvc; its parts: site, user, password"
+    assert y.saved_parts("everyday", "pin") == "not shown: a card has no part pin; its parts: number, expiry, cvc, holder, postal"
 
 
 def test_a_name_saved_as_both_kinds_needs_its_part_or_its_suffix(y):
     card(y, "example")
     login(y, "example")
-    both = "not sent: example is saved as a card and as a login; name the part, or end the name in .card or .login"
+    both = "not shown: example is saved as a card and as a login; name the part, or end the name in .card or .login"
     assert y.saved_parts("example", "") == both and y.saved_parts("example", "pin") == both
     assert y.saved_parts("example", "cvc") == ("card", "example", {"cvc": CVC})
     assert y.saved_parts("example", "password") == ("login", "example", {"password": PASSWORD})
@@ -275,12 +275,13 @@ def test_every_room_is_handed_the_saved_tool_with_its_words_whole_once(y):
     y.add_room(ROOM, ConsoleChannel())
     tools = {t.name: t for t in asyncio.run(mcp_server.build(y, y.port, y.hook).list_tools())}
     said = " ".join(str(tools["saved"].description).split())          # as the model reads it, lines joined
-    whole = ("Sends the owner a card or a login he saved himself with /card or /login to his own Discord direct messages, never to this "
-             "room. Call it when he asks for one's detail (a card's number, expiry or security code; a login's user or password), with its "
-             "`name` and the `part` he asked for (empty: every part). It goes only when every message of this turn is his own and this room "
-             "is his alone; the answer says what was sent, never the value, so never type a value yourself. Asked for a saved secret, never "
-             "say where it sits or that it exists without this tool's answer: \"nothing is saved under that name\" is an answer, and /card or "
-             "/login saves one. With no `name`: what is saved, by name, a card's brand and last four, a login's site.")
+    whole = ("Shows the owner a card or a login he saved himself with /card or /login, to him alone: it posts a button in this room, and "
+             "when he taps it the detail appears where only he can see it and is gone in minutes. Call it when he asks for one's detail (a "
+             "card's number, expiry or security code; a login's user or password), with its `name` and the `part` he asked for (empty: every "
+             "part). It works only when every message of this turn is his own and this room is his alone; the answer says what was offered, "
+             "never the value, so never type a value yourself. Asked for a saved secret, never say where it sits or that it exists without "
+             "this tool's answer: \"nothing is saved under that name\" is an answer, and /card or /login saves one. With no `name`: what is "
+             "saved, by name, a card's brand and last four, a login's site.")
     assert said == whole and said.count(whole) == 1
     assert list(tools["saved"].inputSchema["properties"]) == ["name", "part"] and tools["saved"].inputSchema.get("required", []) == []
     assert "mcp__yerk__saved" in YERK_TOOLS and "mcp__yerk__saved" in y.spec_for(ROOM).settings["permissions"]["allow"]
@@ -326,12 +327,12 @@ REFUSED = {
     "owner then page": [("1001", "owner"), ("page-example-room-2", "owner")],
     "empty": [],
 }
-TURNED = "; only a turn of the owner's own messages, typed in Discord, sends a saved secret"
-WHY = {"person": "not sent: someone else's message is in this turn" + TURNED,
-       "webhook": "not sent: a test webhook's message is in this turn" + TURNED,
-       "harness": "not sent: Yerk's own message is in this turn, from a job, a note or a worker's report" + TURNED,
-       "page": "not sent: a message from the room's page is in this turn" + TURNED,
-       "empty": "not sent: no message is in this turn" + TURNED}
+TURNED = "; only a turn of the owner's own messages, typed in Discord, shows a saved secret"
+WHY = {"person": "not shown: someone else's message is in this turn" + TURNED,
+       "webhook": "not shown: a test webhook's message is in this turn" + TURNED,
+       "harness": "not shown: Yerk's own message is in this turn, from a job, a note or a worker's report" + TURNED,
+       "page": "not shown: a message from the room's page is in this turn" + TURNED,
+       "empty": "not shown: no message is in this turn" + TURNED}
 
 
 @pytest.mark.parametrize("case", list(REFUSED))
@@ -357,9 +358,9 @@ def test_a_shared_room_a_room_off_discord_and_the_installs_own_secret_are_refuse
         turn(y.add_room("example-quiet", ConsoleChannel()), ("1001", "owner"))
     seen = touched(monkeypatch)
     got = via_server(y, monkeypatch, {"family": ROOM, "console": "example-quiet", "install": ""}[case], name="everyday")
-    assert got == {"ok": False, "error": {"family": "not sent: this room is not the owner's alone, so it never asks for a saved secret",
-                                          "console": "not sent: this room is not on Discord, so no direct message reaches the owner from it",
-                                          "install": "not sent: only a room asks for a saved secret, in a turn of the owner's own"}[case]}
+    assert got == {"ok": False, "error": {"family": "not shown: this room is not the owner's alone, so it never asks for a saved secret",
+                                          "console": "not shown: this room is not on Discord, so no button reaches the owner from it",
+                                          "install": "not shown: only a room asks for a saved secret, in a turn of the owner's own"}[case]}
     assert [p for p in seen if "secrets" in p] == [] and client.dms == [] and client.posts == []
 
 
@@ -551,7 +552,7 @@ def test_a_post_discord_refuses_a_lost_connection_or_no_tap_to_answer_is_said_an
         dc, room, client = on_discord(y, client=Client(fail), commands=fail is not None)
         turn(room, ("1001", "owner"))
         assert saved(y, name="everyday", part="cvc") == {"ok": False, "error": (
-            f"not sent: {why}; /saved in this room shows it to the owner alone, with no direct message")}
+            f"not shown: {why}; /saved in this room shows it to the owner alone")}
         assert client.posts == client.edits == client.dms == [] and offers(y) is None
 
 
@@ -620,7 +621,7 @@ def test_each_call_tap_and_end_is_counted_by_one_journal_line_and_one_gates_row_
     tap(dc, "yerk-saved:word", channel=999)
     now[0] = 1300.0
     asyncio.run(dc.lapse())
-    tool, person, alone = "mcp__yerk__saved", WHY["person"], "not sent: only a room asks for a saved secret, in a turn of the owner's own"
+    tool, person, alone = "mcp__yerk__saved", WHY["person"], "not shown: only a room asks for a saved secret, in a turn of the owner's own"
     spent = "that offer is spent or ended; ask the room again"
     assert journal(caplog) == [
         "saved: example-room, card everyday (cvc), offered to the owner",
