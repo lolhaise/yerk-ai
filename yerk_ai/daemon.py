@@ -53,7 +53,8 @@ YERK_TOOLS = ["mcp__yerk__send", "mcp__yerk__hold", "mcp__yerk__recall", "mcp__y
               "mcp__yerk__remember", "mcp__yerk__worker", "mcp__yerk__schedule", "mcp__yerk__settings", "mcp__yerk__transcribe",
               "mcp__yerk__voice_note", "mcp__yerk__seen", "mcp__yerk__render", "mcp__yerk__watch", "mcp__yerk__need", texts.TOOL, deletes.TOOL, emails.TOOL,
               "mcp__yerk__github_state", "mcp__yerk__page", "mcp__yerk__texts",
-              "mcp__yerk__attachments", "mcp__yerk__zoom", "mcp__yerk__texting", "mcp__yerk__show", "mcp__yerk__people", "mcp__yerk__unsend"]
+              "mcp__yerk__attachments", "mcp__yerk__zoom", "mcp__yerk__texting", "mcp__yerk__show", "mcp__yerk__people", "mcp__yerk__unsend",
+              "mcp__yerk__logins"]
 UNSEND_MOST = 20       # the messages one `unsend` call takes back, each read and then deleted or edited on its own
 # A shell room's sandbox when rooms.toml gives it no [rooms.NAME.sandbox] table: unsandboxed, a Read deny stops `cat` and
 # the Read tool, but a script, grep or redirect read every secret (Claude Code 2.1.304, PR 66's cold read, 2026-10-21)
@@ -322,6 +323,21 @@ class Yerkd:
         reads; the log line names the login and its site, never the user's password."""
         r = await asyncio.to_thread(logins.save, self.private, name, site, user, password)
         log.info("room %s: /login %s %s", room, "saved" if r["ok"] else "refused", f"{r['name']} for {r['site']}" if r["ok"] else "")
+        return r
+
+    async def tool_logins(self, room: str, op: str = "", name: str = "", site: str = "", user: str = "", length: int = logins.SIZE,
+                          symbols: bool = True) -> dict[str, Any]:
+        """The `logins` tool (need 151), an owner's room's alone: the saved logins by name, site and user (logins.listed), or
+        op make, a new one whose password the daemon draws and writes (logins.make), so the room signs up for a site account
+        through the browser by the login's name and no one sees the password. The log line names the login and its site."""
+        if room not in self.rooms or not self.owner(room):
+            return {"ok": False, "line": words.LOGINS_OWNER_ROOMS}
+        if op not in ("", "list", "make"):
+            return {"ok": False, "line": words.LOGINS_OPS}
+        if op != "make":
+            return await asyncio.to_thread(logins.listed, self.private, site)
+        r = await asyncio.to_thread(logins.make, self.private, name, site, user, room, length, symbols)
+        log.info("logins: %s, make %s", room, f"{r['name']} for {r['site']}" if r["ok"] else "refused")
         return r
 
     async def card_save(self, room: str, name: str, number: str, expiry: str, cvc: str, holder: str = "", postal: str = "") -> dict[str, Any]:

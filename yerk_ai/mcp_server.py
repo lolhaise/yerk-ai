@@ -2,10 +2,11 @@
 # official Python SDK) and the send tool's shape are adapted from Hermes Agent v0.22.2,
 # mcp_serve.py (create_mcp_server, messages_send), https://github.com/NousResearch/hermes-agent
 # Copyright (c) 2025 Nous Research. MIT License. See NOTICE.
-"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: twenty-six tools (send,
+"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: twenty-seven tools (send,
 unsend, hold, recall, read_memory, remember, worker, schedule, settings, transcribe, voice_note, seen, render, watch, need, text, email, delete, github_state,
-page, texts, texting, attachments, zoom, show, people). Transcribe, voice_note, watch, text, email, github_state, attachments and unsend are here and
-not plug-ins because the daemon has the network (github_state the token, unsend the bot) and a room's shell has none, seen because no owner
+page, texts, texting, attachments, zoom, show, people, logins). Transcribe, voice_note, watch, text, email, github_state, attachments and unsend are here and
+not plug-ins because the daemon has the network (github_state the token, unsend the bot) and a room's shell has none, logins because no room writes the
+secrets folder, seen because no owner
 room has a Write tool, render because LibreOffice needs a writable /tmp a room's sandbox does not give (and LaTeX a sandbox of its own, a shell or
 none), delete because that sandbox mounts all but the room's folders read-only, zoom because ffmpeg in a room's shell waits on an approval no
 one gives mid-turn, and show because that shell reaches no screen. A worker gets none of it: with [workers] yerk_tools its own stdio server
@@ -97,6 +98,8 @@ class Daemon(Protocol):
     async def tool_zoom(self, room: str, path: str, x0: float, y0: float, x1: float, y1: float) -> dict[str, Any]: ...
     async def tool_show(self, room: str, path: str, screen: str = "") -> dict[str, Any]: ...
     async def tool_people(self, room: str, op: str, person: str = "", said: str = "") -> dict[str, Any]: ...
+    async def tool_logins(self, room: str, op: str = "", name: str = "", site: str = "", user: str = "", length: int = 16,
+                          symbols: bool = True) -> dict[str, Any]: ...
 
 
 def caller_room(ctx: Context) -> str:
@@ -318,6 +321,17 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         its link, answers them from their next message on; `drop` with their handle or id stops one so added; no op says who
         is answered. `said` is the owner's own words in this turn asking it, three or more. Say its `line`."""
         return json.dumps(await daemon.tool_people(caller_room(ctx), op, person, said))
+
+    @mcp.tool()
+    async def logins(op: str = "", name: str = "", site: str = "", user: str = "", length: int = 16, symbols: bool = True, *,
+                     ctx: Context) -> str:
+        """The owner's site logins, so you sign in or open a new account for them in the browser and never see a password.
+        No op lists the saved ones by name, site and user (`site`, a page's address, keeps those for that page). op `make`
+        saves a new login for an account you are opening: `name` (lowercase letters, digits, hyphens), `site` (the sign-up
+        page's address), `user` (the email or name the site signs in with); its password is drawn by the daemon, `length`
+        characters (16 unless the site's rule says other) with both cases, a digit and a symbol unless `symbols` is false.
+        A saved name is never made again. Then the browser's type with that login types each part unseen. Say its `line`."""
+        return json.dumps(await daemon.tool_logins(caller_room(ctx), op, name, site, user, length, symbols))
 
     @mcp.tool()
     async def transcribe(path: str, owner_yes: bool = False, *, ctx: Context) -> str:

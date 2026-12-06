@@ -7,6 +7,48 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-12-06
+
+### need-2026-12-05-151 (a room opens a site account for you, or signs in to one, and never sees its password)
+
+- A room can now make a login for a site account it opens for you: `logins`, a new tool every owner room has, with op
+  `make`, a name, the sign-up page's address and the user (the email or name the site signs in with). The daemon draws
+  the password from the system's randomness and writes it where `/login` writes yours, `NAME.login` in the private
+  folder's secrets (0600, in a 0700 folder), and the browser types it by that name into the sign-up's password field
+  and its confirm field, so no room, reply or log line ever holds it. Before, a room sent to a sign-up that wanted a new
+  password stopped there: it may not choose, type or see a password, and only your own `/login` wrote a login.
+- The password: 16 characters unless the site's own rule asks for 8 to 64 (`length`), with both cases, a digit and a
+  symbol, or letters and digits only when the site takes no symbol (`symbols` false); a letter first, a letter or digit
+  last, no character three times running, and none of l, o, 0, 1, I and O, so you can read it off the file unmistaken
+  when you want it on another device. The file notes the day and the room that made it.
+- A make never writes over a login: a name already saved, yours or a room's, and a link in its place are refused and
+  left as they were, so your own login is replaced by `/login` alone. A bad name, a site that is no host name, an empty
+  or multi-line user and a length outside 8 to 64 are each one line, and nothing is written. Only an owner's room lists
+  or makes one; a person's room gets one line.
+- With no op, `logins` lists the saved logins, yours from `/login` and the ones a room made, by name, site and user, the
+  day each was saved and the room that made it, never a password nor its length. Given a page's address, it keeps to
+  the logins the browser types on that page (the login's site or a subdomain of it), so a room on a sign-in page can
+  tell whether a login is saved for it. For an account you have whose password is not saved, the words say the ways:
+  you save it with `/login`, or the site's own reset sets a new password made this way.
+- A made password is looked for as a saved one is: the `seen` tool refuses a picture's words that hold it, the doctor's
+  secrets check finds it in a file, and the browser plug-in scrubs it from everything it returns. Sending the sign-up or
+  the sign-in is still an outward click that waits for your word.
+- The hands plug-in (its own branch need-2026-12-05-151): its `type` refusal for a login name that is not saved now names
+  both ways, Yerk's `logins` tool, which lists them and makes a new one, and your own `/login`, where it named
+  `/login` alone; the browser entry names a login as a name from that tool, 6 characters shorter, so no budgets.toml line
+  moves for it. A new case types a made login, its `saved` and `made` fields beside, into a sign-up's password and
+  confirm fields, with no reply or ledger line holding it (320 cases).
+- The `site-accounts` entry in abilities.toml says how, so a room asked to make an account answers from it.
+- The tests: 6 new in tests/test_logins_made.py (the wall the room met, walked: no login for the page, one made, listed,
+  its file 0600 and no answer or log line holding its password; the drawn password's rules over 1,000 draws; never over
+  a saved login or a link, each bad part one line with nothing written; the list with and without a page; an owner's
+  room alone, an unknown op one line; the tool on every room's allow list and its entry's six parts), and
+  tests/test_hooks_mcp.py's list of the preloaded tools takes `logins` and its schema (twenty-seven tools). 8 breaks
+  of the change, 8 red.
+- **Upgrading:** budgets.toml's `yerk_tools` line rises by 1,125 to 35,652 and the session start's total to 138,084, the
+  new tool's entry as Claude Code counts it; `[code] lines` 40,865 to 40,991. Each has its dated note; an install that
+  keeps its own budgets.toml raises them the same way. Attach the hands plug-in at its version with these words.
+
 ## 2026-12-05
 
 ### an-event-is-over-with-its-day-2026-12-05 (a day off, a game or a meeting with no hour leaves a room's due list when its day ends)

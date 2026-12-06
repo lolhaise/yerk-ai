@@ -526,6 +526,26 @@ asked_as = ["save my login", "save my password", "keep my password", "store my p
             "here is my login", "here's my login", "my login is", "my password is", "know my login", "sign in with my login",
             "log in with my login", "use my login", "my login details"]
 
+# need 151: a room opening a site account for the owner met a sign-up that wanted a new password and a sign-in it could not
+# tell had a saved login; it may not choose, type or see a password, and only the owner's /login wrote one.
+[abilities.site-accounts]
+state = "built"
+what = "Opens a site account for the owner, or signs in to one, through the browser ability's browser with no room ever seeing its password: the logins tool lists the saved logins by name, site and user, and makes a new one whose password the daemon draws, which the browser types by name into the sign-up's fields."
+how = [
+  "Listed: the logins tool with no op names each saved login, the owner's own from /login and the ones a room made, by name, site and user, the day it was saved and the room that made it; given a page's address, only those the browser types on that page. Never a password, nor its length.",
+  "Made: op make takes a name, the sign-up page's address and the user, the email or name the site signs in with; the daemon draws the password from the system's randomness, 16 characters unless the site's rule asks for 8 to 64, with both cases, a digit and a symbol (or letters and digits only, when the site takes no symbol), a letter first, no character three times running and no look-alike characters, and writes it as /login does, NAME.login in the private folder's secrets, 0600 in a 0700 folder.",
+  "Never over a login: a name already saved, a link in its place too, is refused and left as it was, so the owner's own login is replaced by /login alone; only an owner's room lists or makes one.",
+  "Typed unseen: the browser's type takes the login by its name, the user into the email field and the password into each password field, a confirm field too, only on the login's own site over https (the logins ability); the plug-in, the seen tool and the doctor look for a made password as for a saved one.",
+  "An account the owner has already, whose password is not saved, is theirs to save with /login, or the site's own reset sets a new password made this way; sending the sign-up or the sign-in is still an outward click that waits for the owner's word.",
+]
+tier = "free"
+needs = "an owner's room for the logins tool, and the browser ability with type's login in its plug-in for the sign-up and the sign-in"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["make me an account", "create an account for me", "make an account for me", "sign me up on", "sign up for me",
+            "register me on", "open an account for me", "new account on the site", "is a login saved", "which logins are saved",
+            "a password for the new account"]
+
 # need-2026-11-29-140: a room asked to buy a ticket for the owner got the store's ticket box to its total, and the browser
 # refused the box's checkout button as a pay button, so neither the cart nor the checkout was reached; and no room held a card.
 [abilities.buy]

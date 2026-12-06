@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 136959`
+- `total = 138084`
 
 ## [session_start.claude_code]
 
@@ -182,9 +182,11 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-05, an-event-is-over-with-its-day-2026-12-05: the `remember` tool gains `event`, its last parameter, and one sentence after the one on what might happen then (`event`, with a `due` by its day and no `owes`, true when the thing takes place on that day and no hour was given: over when its day ends as a line with an hour is; a thing still to be done, sent or answered by that day, or one the room is not sure of, never is): remember's description 4,005 to 4,475 characters as Claude Code counts them, its entry 4,990 to 5,523 (533 more: the sentence, its space and four line ends as JSON escapes, 474; the parameter's property, 59), each measured on main f7a0447e and on this tree the same way, the entry's name, description and input schema as compact JSON, all 26 from 32,104 to 32,637; so about 34,527 on the 33,994 above. The line is that count, no other line was lowered to pay for it, the total rose by the 533 (to 136,959 on main's 136,426).
 
+2026-12-06, need-2026-12-05-151: a twenty-seventh tool, `logins` (a room opening a site account for the owner met a sign-up that wanted a new password and a sign-in it could not tell had a saved login, and it may not choose, type or see a password): its entry 1,125 characters as Claude Code counts them, measured on this tree the way the lines above were, the entry's name, description and input schema as compact JSON, all 26 others at 32,637 as before and all 27 at 33,762; so about 35,652 on the 34,527 above. The line is that count, no other line was lowered to pay for it, the total rose by the 1,125 (to 138,084 on main's 136,959).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 34527`
+- `yerk_tools = 35652`
 - `deferred_tool_names = 4380`
 - `mcp__hands__ = 13741`
 - `mcp__web-ladder__web_image = 913`
@@ -1067,7 +1069,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-05, an-event-is-over-with-its-day-2026-12-05: the `remember` tool's sentence on `event`, as its docstring wraps it: mcp_server.py 4. Not folded to fit. 40,865: the 40,861 above plus 4.
 
-- `lines = 40865`
+2026-12-06, need-2026-12-05-151: the `logins` tool, an owner's room lists the saved site logins by name, site and user and makes a new one whose password the daemon draws, so the browser types it by name into a sign-up and no one sees it (a room opening a site account for the owner could not tell whether a login was saved, and had no way to save one with a password it may not choose or see), not folded to fit: logins.py 83 (kept, the one reader passwords and listed now share; on; listed; drawn; make; write, which took save's own writing, save 8 lines shorter; SIZE, KINDS and their comment; the module's paragraph on the need; two imports), daemon.py 16 (tool_logins and its blank line 15, the allow list's line 1), mcp_server.py 14 (the tool 10, its Daemon lines 2, the module's words 2), words.py 13 (the LOGINS_ and LOGIN_ lines and their comment). 40,991: main's 40,865 plus 126.
+
+- `lines = 40991`
 
 ## Uncapped
 
