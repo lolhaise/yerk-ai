@@ -29,8 +29,10 @@ files into pieces changes.
   write to. A site that serves its sound in HLS or DASH pieces is streamed through ffmpeg into memory; a site whose
   sound would still be kept in pieces on the disk is a failed video, said so. Only a web address reaches yt-dlp, and
   always after `--`: a channel's tab with none is skipped.
-- The cost said before a run counts the 2 s of silence glued after each clip, the engine's least billed and the speed
-  check's whole chunk, so it is never under what the run books for the lengths the profile gives. A run started
+- The cost said before a run counts each clip's sound as its mp3 is, the silence glued after it at its own length, the
+  engine's least billed once and the speed check's whole chunk. On every list tried of up to 300 clips it was never
+  under what the run booked; where clips shorter than an engine's least are each heard alone between long ones, the run
+  pays that least on each such request and can book a few hundredths of a percent more. A run started
   without your yes stops hearing before a request would take it past US$1: the files written stay, the videos left
   fail with that said, and the same call with `owner_yes` true hears the rest. A video too big for one request (past
   23.99 MB of sound, the 24 MB a request carries less the silence after it) fails alone and never takes the clips

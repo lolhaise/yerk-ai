@@ -152,10 +152,10 @@ def engine(groq_key: Path, openai_key: Path) -> tuple[str, str]:
 
 
 def estimate(videos: list[dict[str, Any]], name: str) -> float:
-    """The most the run can cost on `name`, never under what run pays for the lengths given: every video's sound heard at 1x
-    (no captions, no speed-up), its mp3's OVER and the silence glued after it as run glues it (pause's own bytes), GUESS
-    seconds for one with no length, the last chunk's shortfall from the engine's least seconds billed, plus the speed
-    check's one chunk heard at SPEED: at most the sound that fills a chunk, the clip that filled it and every gap."""
+    """What the run is told to cost on `name` for the lengths given: every video's sound heard at 1x (no captions, no speed-up),
+    its mp3's OVER and the silence glued after it (pause's own bytes), GUESS seconds for one with no length, the engine's least
+    seconds billed once, plus the speed check's one chunk heard at SPEED (at most a full chunk, the clip that filled it, every
+    gap). Under what run pays only where a clip under that least is heard alone, since run pays the least on each request."""
     lengths = [v["seconds"] or GUESS for v in videos]
     glued = (OVER + len(pause())) / BYTES * len(lengths)    # each clip's mp3 past its length and the silence after it, in seconds
     seconds = sum(lengths) + glued
