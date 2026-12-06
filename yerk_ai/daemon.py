@@ -380,6 +380,8 @@ class Yerkd:
         asked = f"{name.strip()[:60]} ({part.strip()[:20] or 'every part'})"
         if why := self.saved_refusal(room):
             return self.saved_count(room, "refused", asked, why)
+        if not name.strip():
+            return self.saved_list(room)
         got = self.saved_parts(name, part)
         if isinstance(got, str):
             return self.saved_count(room, "refused", asked, got)
@@ -392,6 +394,16 @@ class Yerkd:
         self.saved_count(room, "sent", what)
         gone = words.SAVED_GONE.format(n=f"{ch.reveal_s:g}") if ch.reveal_s else words.SAVED_KEPT
         return {"ok": True, "sent": words.SAVED_SENT.format(kind=kind, name=n, parts=", ".join(parts), gone=gone)}
+
+    def saved_list(self, room: str) -> dict[str, Any]:
+        """The `saved` tool with no name, behind saved_refusal as a send is: what the owner saved, by name, never a value, each
+        card with its brand and last four (paycards.said), each login with its site, off the plain NAME.card and NAME.login
+        files of the shapes save writes and nothing else in secrets/; or that nothing is saved yet and how to save one."""
+        folder = self.private / "secrets"
+        got = [f"card {p.stem}: {s}" for p in sorted(folder.glob("*.card")) if (s := paycards.said(self.private, p.stem))]
+        got += [f"login {p.stem}: {v['site']}" for p in sorted(folder.glob("*.login")) if (v := logins.parts(self.private, p.stem))]
+        self.saved_count(room, "listed", f"{len(got)} saved")
+        return {"ok": True, "saved": got} if got else {"ok": True, "saved": [], "line": words.SAVED_NOTHING}
 
     def saved_count(self, room: str, decision: str, what: str, why: str = "", tool: str = "mcp__yerk__saved") -> dict[str, Any]:
         """One call of `saved` or /saved counted with no model (the first week is counted off it): a gates row, gate saved,

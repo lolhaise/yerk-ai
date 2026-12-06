@@ -451,3 +451,26 @@ def test_each_call_is_counted_by_one_journal_line_and_one_gates_row_never_a_valu
         (ROOM, "saved", "refused", tool, person, "everyday (cvc)"),
         ("", "saved", "refused", tool, alone, "everyday (every part)"),
         ("", "saved", "taken back", "", "", "card everyday")]
+
+
+def test_with_no_name_the_room_hears_what_is_saved_by_name_and_never_a_value(y, caplog):
+    caplog.set_level(logging.INFO)
+    card(y)
+    login(y)
+    secrets = y.private / "secrets"
+    (secrets / "x.token").write_text("a token that is never read\n")
+    (secrets / "linked.card").symlink_to(secrets / "everyday.card")
+    (secrets / "shaped.login").write_text('{"site": "example.com"}\n')
+    dc, room, client = on_discord(y)
+    turn(room, ("1001", "owner"))
+    assert saved(y) == saved(y, part="cvc") == {"ok": True, "saved": ["card everyday: Visa ending 4242", "login example: example.com"]}
+    assert client.inbox.sent == {} and client.fetched == []
+    assert journal(caplog)[-1] == "saved: example-room, the list" and gates(y)[-1] == (ROOM, "saved", "listed", "mcp__yerk__saved", "", "2 saved")
+    turn(room, ("1001", "person"))
+    assert saved(y) == {"ok": False, "error": WHY["person"]}
+
+
+def test_with_nothing_saved_the_list_says_how_to_save_one(y):
+    dc, room, client = on_discord(y)
+    turn(room, ("1001", "owner"))
+    assert saved(y) == {"ok": True, "saved": [], "line": "nothing is saved yet; the owner saves a card with /card and a login with /login"}

@@ -1447,6 +1447,7 @@ SAVED_NONE = "nothing is saved under that name; the owner saves a card with /car
 SAVED_BOTH = "not sent: {name} is saved as a card and as a login; name the part, or end the name in .card or .login"
 SAVED_PART = "not sent: a {kind} has no part {part}; its parts: {parts}"
 SAVED_BLANK = "not sent: {kind} {name} holds no {part}"
+SAVED_NOTHING = "nothing is saved yet; the owner saves a card with /card and a login with /login"
 # the `saved` tool (Yerkd.tool_saved): only when every message of the running turn is the owner's own, typed in Discord, in
 # a room that is the owner's alone; each refusal says why, and the answer names what was sent by name and part, never a value
 SAVED_NOT_ROOM = "not sent: only a room asks for a saved secret, in a turn of the owner's own"

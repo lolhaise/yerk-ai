@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 136959`
+- `total = 137907`
 
 ## [session_start.claude_code]
 
@@ -182,9 +182,11 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-05, an-event-is-over-with-its-day-2026-12-05: the `remember` tool gains `event`, its last parameter, and one sentence after the one on what might happen then (`event`, with a `due` by its day and no `owes`, true when the thing takes place on that day and no hour was given: over when its day ends as a line with an hour is; a thing still to be done, sent or answered by that day, or one the room is not sure of, never is): remember's description 4,005 to 4,475 characters as Claude Code counts them, its entry 4,990 to 5,523 (533 more: the sentence, its space and four line ends as JSON escapes, 474; the parameter's property, 59), each measured on main f7a0447e and on this tree the same way, the entry's name, description and input schema as compact JSON, all 26 from 32,104 to 32,637; so about 34,527 on the 33,994 above. The line is that count, no other line was lowered to pay for it, the total rose by the 533 (to 136,959 on main's 136,426).
 
+2026-12-05, a-saved-secret-to-its-owner-2026-12-05: a twenty-seventh tool, `saved` (a room asked by the owner for a saved card's security code or a login's user could do nothing: it cannot read the secrets folder, and must not): its entry 948 characters as Claude Code counts them, measured on this tree the way the lines above were, the entry's name, description and input schema as compact JSON, all 26 others at 32,637 as before and all 27 at 33,585; so about 35,475 on the 34,527 above. The line is that count, no other line was lowered to pay for it, the total rose by the 948 (to 137,907 on main's 136,959).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 34527`
+- `yerk_tools = 35475`
 - `deferred_tool_names = 4380`
 - `mcp__hands__ = 13741`
 - `mcp__web-ladder__web_image = 913`
@@ -1067,7 +1069,15 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-05, an-event-is-over-with-its-day-2026-12-05: the `remember` tool's sentence on `event`, as its docstring wraps it: mcp_server.py 4. Not folded to fit. 40,865: the 40,861 above plus 4.
 
-- `lines = 40865`
+2026-12-05, a-saved-secret-to-its-owner-2026-12-05: a saved card's or login's parts read back by its name and part for the owner's eyes alone (the `saved` tool and /saved), never a room's, each file read as paycards.said reads one, not folded to fit: paycards.py 16 (parts 15 with its blank lines, PARTS 1), logins.py 17 (parts 16 with its blank lines, PARTS 1), daemon.py 23 (saved_parts 22 with its blank line, SAVED_PARTS 1), words.py 5 (four lines and their comment). 40,926: main's 40,865 plus 61.
+
+2026-12-05, a-saved-secret-to-its-owner-2026-12-05: the `saved` tool, a twenty-seventh: the daemon decides from the running turn's messages (every one the owner's own, typed in Discord, in a room that is the owner's alone) and sends the parts by one direct message to the owner, taken back after [discord] reveal_seconds by a timer or the next start's sweep, its ids only in a 0600 pending file in the state's secrets, not folded to fit: channels/discord.py 69 (reveal, pending, pend and sweep 55 with their blank lines, revealed 7, the start's sweep 3, the constructor's `reveal` 2, REVEALS 1, json's import 1), daemon.py 36 (saved_refusal 17, tool_saved 17, YERK_TOOLS 1, the channel's `reveal` 1), words.py 16 (the refusals, the answer and the message's last line, with their comments), mcp_server.py 13 (the handler 11 with its blank line, its protocol line 1, the count's list 1), config.py 2 (reveal_seconds' words). 41,062: the 40,926 above plus 136.
+
+2026-12-05, a-saved-secret-to-its-owner-2026-12-05: each `saved` call counted with no model, one journal line and one gates row (sent, refused, failed; a take-back's too), the kind, name and part only, never a value or an id; and the start's sweep a recovery step of its own, so a pending row that cannot be read never stops a start, not folded to fit: daemon.py 14 (saved_count 11 with its blank line, tool_saved's rows 3), channels/discord.py 5 (resume 7 with its blank line, on_ready's sweep 3 out, the take-back's row 1). 41,081: the 41,062 above plus 19.
+
+2026-12-05, a-saved-secret-to-its-owner-2026-12-05: the `saved` tool with no name lists what is saved, by name, each card's brand and last four and each login's site, never a value, behind the same check as a send, not folded to fit: daemon.py 12 (saved_list 10 with its blank line, tool_saved's branch 2), words.py 1 (SAVED_NOTHING). 41,094: the 41,081 above plus 13.
+
+- `lines = 41094`
 
 ## Uncapped
 

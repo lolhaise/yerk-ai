@@ -8,7 +8,7 @@
 # The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and
 # Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 [session_start]
-total = 136959
+total = 137907
 
 # Load order, most stable first, so the cached start of the prompt survives.
 # The first parts are Claude Code's own (its default prompt, the built-in tools
@@ -490,10 +490,16 @@ total = 136959
 # entry's name, description and input schema as compact JSON, all 26 from 32,104 to 32,637; so about 34,527 on the 33,994
 # above. The line is that count, no other line was lowered to pay for it, the total rose by the 533 (to 136,959 on main's
 # 136,426).
+# 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: a twenty-seventh tool, `saved` (a room asked by the owner for a
+# saved card's security code or a login's user could do nothing: it cannot read the secrets folder, and must not): its
+# entry 948 characters as Claude Code counts them, measured on this tree the way the lines above were, the entry's name,
+# description and input schema as compact JSON, all 26 others at 32,637 as before and all 27 at 33,585; so about 35,475
+# on the 34,527 above. The line is that count, no other line was lowered to pay for it, the total rose by the 948 (to
+# 137,907 on main's 136,959).
 [session_start.claude_code]
 claude_code_prompt = 10966
 builtin_tools = 12132
-yerk_tools = 34527
+yerk_tools = 35475
 deferred_tool_names = 4380
 mcp__hands__ = 13741
 mcp__web-ladder__web_image = 913
@@ -2574,4 +2580,8 @@ secs = 60
 # start's sweep a recovery step of its own, so a pending row that cannot be read never stops a start, not folded to
 # fit: daemon.py 14 (saved_count 11 with its blank line, tool_saved's rows 3), channels/discord.py 5 (resume 7 with its
 # blank line, on_ready's sweep 3 out, the take-back's row 1). 41,081: the 41,062 above plus 19.
-lines = 41081
+# 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: the `saved` tool with no name lists what is saved, by name, each
+# card's brand and last four and each login's site, never a value, behind the same check as a send, not folded to
+# fit: daemon.py 12 (saved_list 10 with its blank line, tool_saved's branch 2), words.py 1 (SAVED_NOTHING). 41,094: the
+# 41,081 above plus 13.
+lines = 41094
