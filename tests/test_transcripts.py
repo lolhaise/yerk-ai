@@ -392,3 +392,23 @@ def test_one_long_clip_never_takes_its_neighbours_down(tmp_path, monkeypatch, se
     r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, key, tmp_path / "none.key", lambda *a: None)
     big = "its sound alone is more than one request to the engine may carry (25 MB), so it was not heard"
     assert r["failed"] == [(VIDEO.format(n=n), big) for n in failed] and r["heard"] == 3 - len(failed) and sorted(sent) == chunks
+
+
+@FFMPEG
+@pytest.mark.parametrize("fails, line, heard, usd", [(False, 1.0, 1, 0.6), (True, 2.0, 3, 1.8)])
+def test_a_request_not_heard_gives_back_the_dollars_it_held_against_the_line(tmp_path, monkeypatch, fails, line, heard, usd):
+    fake_ytdlp(tmp_path, monkeypatch, captioned=())
+    monkeypatch.setattr(transcripts, "CHUNK", 0.25)      # three one-clip chunks, chunk 1 the check, US$0.60 a request
+    monkeypatch.setitem(transcripts.transcribe.PASSES, "groq", (*transcripts.transcribe.PASSES["groq"][:2], 0.06, 10))
+    monkeypatch.setattr(transcripts, "faster", lambda mp3, s, cwd: mp3 if s == 1 else b"FAST" + mp3)
+
+    def hear(name, secret, mp3, n):                 # chunk 1's 1x reading, or its 2x check, is not heard
+        if n == 1 and mp3.startswith(b"FAST") == fails:
+            raise transcripts.transcribe.Failed("HTTP 503 from the placeholder engine")
+        return [{"start": 0.1, "end": 0.4, "text": "the same words said"}]
+    monkeypatch.setattr(transcripts, "hear", hear)
+    key = tmp_path / "groq.key"
+    key.write_text("placeholder-key\n")
+    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, key, tmp_path / "none.key", lambda *a: None, None, line)
+    assert (r["heard"], r["usd"]) == (heard, usd) and ("placeholder engine" in r["check"]) == fails
