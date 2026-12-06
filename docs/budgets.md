@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 138084`
+- `total = 139132`
 
 ## [session_start.claude_code]
 
@@ -182,11 +182,13 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-05, an-event-is-over-with-its-day-2026-12-05: the `remember` tool gains `event`, its last parameter, and one sentence after the one on what might happen then (`event`, with a `due` by its day and no `owes`, true when the thing takes place on that day and no hour was given: over when its day ends as a line with an hour is; a thing still to be done, sent or answered by that day, or one the room is not sure of, never is): remember's description 4,005 to 4,475 characters as Claude Code counts them, its entry 4,990 to 5,523 (533 more: the sentence, its space and four line ends as JSON escapes, 474; the parameter's property, 59), each measured on main f7a0447e and on this tree the same way, the entry's name, description and input schema as compact JSON, all 26 from 32,104 to 32,637; so about 34,527 on the 33,994 above. The line is that count, no other line was lowered to pay for it, the total rose by the 533 (to 136,959 on main's 136,426).
 
-2026-12-06, need-2026-12-05-151: a twenty-seventh tool, `logins` (a room opening a site account for the owner met a sign-up that wanted a new password and a sign-in it could not tell had a saved login, and it may not choose, type or see a password): its entry 1,125 characters as Claude Code counts them, measured on this tree the way the lines above were, the entry's name, description and input schema as compact JSON, all 26 others at 32,637 as before and all 27 at 33,762; so about 35,652 on the 34,527 above. The line is that count, no other line was lowered to pay for it, the total rose by the 1,125 (to 138,084 on main's 136,959).
+2026-12-05, need-2026-12-05-149: a twenty-seventh tool, `transcripts` (a room asked for the words of every video on a profile had `watch`, one link a call, and no way to list a profile's videos): its entry 1,048 characters as Claude Code counts them, measured on this tree the way the lines above were, the entry's name, description and input schema as compact JSON, all 26 others at 32,637 as on main and all 27 at 33,685; so about 35,575 on the 34,527 above. The line is that count, no other line was lowered to pay for it, the total rose by the 1,048 (to 138,007 on main's 136,959).
+
+2026-12-06, need-2026-12-05-151: a twenty-eighth tool, `logins` (a room opening a site account for the owner met a sign-up that wanted a new password and a sign-in it could not tell had a saved login, and it may not choose, type or see a password): its entry 1,125 characters as Claude Code counts them, measured on this tree the way the lines above were, the entry's name, description and input schema as compact JSON, all 27 others at 33,685 as on main and all 28 at 34,810; so about 36,700 on the 35,575 above. The line is that count, no other line was lowered to pay for it, the total rose by the 1,125 (to 139,132 on main's 138,007).
 
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 35652`
+- `yerk_tools = 36700`
 - `deferred_tool_names = 4380`
 - `mcp__hands__ = 13741`
 - `mcp__web-ladder__web_image = 913`
@@ -284,7 +286,9 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-04, need-2026-12-04-146: 6,050 to 6,150, the recall part's 100 below.
 
-- `cap = 6150`
+2026-12-06, need-2026-12-05-151: 6,150 to 6,250, the recall part's 100 below.
+
+- `cap = 6250`
 
 ## [per_message.parts]
 
@@ -317,7 +321,9 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-04, need-2026-12-04-146: 2,500. On a fresh install (no key, none of the programs) the answer to "what can you do" sat 2 characters under 2,400 on main d14dad78 (2,398 as the recall part renders it); held-branch's name (why a branch of Yerk's repository has not reached GitHub, from the box's GitHub sync's own log) takes it 11 over, 2,411, and the census rides whole or not at all; so 100 more again, room for about seven names. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 100.
 
-- `recall = 2500`
+2026-12-06, need-2026-12-05-151: 2,600. On a fresh install (no key, none of the programs) the answer to "what can you do" sat at 2,500 on main 06b7bbc7 (2,500 as the recall part renders it, transcripts's name in); site-accounts's name (a room makes or signs in to a site account and never sees its password) takes it 15 over, 2,515, and the census rides whole or not at all; so 100 more again, room for about six names. Each need's branch fit alone: the two met when main was folded in. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 100.
+
+- `recall = 2600`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 
@@ -1069,9 +1075,17 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-05, an-event-is-over-with-its-day-2026-12-05: the `remember` tool's sentence on `event`, as its docstring wraps it: mcp_server.py 4. Not folded to fit. 40,865: the 40,861 above plus 4.
 
-2026-12-06, need-2026-12-05-151: the `logins` tool, an owner's room lists the saved site logins by name, site and user and makes a new one whose password the daemon draws, so the browser types it by name into a sign-up and no one sees it (a room opening a site account for the owner could not tell whether a login was saved, and had no way to save one with a password it may not choose or see), not folded to fit: logins.py 83 (kept, the one reader passwords and listed now share; on; listed; drawn; make; write, which took save's own writing, save 8 lines shorter; SIZE, KINDS and their comment; the module's paragraph on the need; two imports), daemon.py 16 (tool_logins and its blank line 15, the allow list's line 1), mcp_server.py 14 (the tool 10, its Daemon lines 2, the module's words 2), words.py 13 (the LOGINS_ and LOGIN_ lines and their comment). 40,991: main's 40,865 plus 126.
+2026-12-05, need-2026-12-05-149: `transcripts`, every video on a profile as text in one run from its link, one file a video and one of them all (a room asked for the words of every video on a profile had `watch`, one link a call, and no way to list a profile), not folded to fit: transcripts.py 392 (the new module: the listing, captions first, the sound streamed into memory and glued, the one pass and its speed check, the files), daemon.py 71 (tool_transcripts and transcripts_run with their blank lines, the run's table, the import line), words.py 25 (the TRANSCRIPTS_ lines, their comment and the card's verb), mcp_server.py 11 (the tool 9, its Daemon line 1, the module's words 1). 41,364: main's 40,865 plus 499.
 
-- `lines = 40991`
+2026-12-05, need-2026-12-05-149: the speed check files its paid 1x reading before it hears the chunk at 2x, and a 2x step that fails leaves the run at 1x with nothing lost; two calls from one room no longer both start (the room is claimed before the listing's await); the pulls are capped at PULLS across every room's run; a stopping daemon pulls and hears no more; a pull yt-dlp did not finish is never heard as the whole video; the gap's silence is made when a chunk is glued, so a run all captions needs no ffmpeg, not folded to fit: transcripts.py 13 (the module's docstring 2, PULLING and its hold 3, run's `stop` and its docstring 2, its two checks 6), daemon.py 7 (the claim and its release 4, the stop's event and its set 2, the links' head wrapped 1), words.py 5 (TRANSCRIPTS_LISTING, _CHECK_FAILED, _NO_ENGINE, _LINKS, _STOPPED). 41,389: the 41,364 above plus 25.
+
+2026-12-05, need-2026-12-05-149: nothing of a video's sound is written (each pull in a folder of its own, the sound step in a read-only one, HLS and DASH piped through ffmpeg, a site kept in pieces failed in words); only a web address reaches yt-dlp, after --; the estimate counts each glued gap, the least billed and the check's chunk; a run never books past the line it was let through; a clip too big for one request fails alone; a card row for links, and a run ending is not answered as a listing, not folded to fit: transcripts.py 32 (the pull's folder, the stream flags and the read-only sound folder 5, the tab's check 1, the estimate 4, the line held a request 15, CARRY and the chunk heard before a clip would pass it 7), words.py 6 (TRANSCRIPTS_PIECES, _LINKS_STEP, _FIRST and _SINCE, _AT_LINE 2, _TOO_BIG), card.py 2 (the links row), daemon.py 1 (the line handed to the run). 41,430: the 41,389 above plus 41.
+
+2026-12-05, need-2026-12-05-149: the estimate counts each glued gap at the silence's own bytes and each clip's mp3 rounding, and each chunk counts the gap the same way, so no request passes CARRY, not folded to fit: transcripts.py 13 (pause and its blank lines 10, OVER 1, the estimate's line for both 1, the import 1), words.py 0 (_TOO_BIG's size from CARRY). 41,443: 41,430 plus 13.
+
+2026-12-06, need-2026-12-05-151: the `logins` tool, an owner's room lists the saved site logins by name, site and user and makes a new one whose password the daemon draws, so the browser types it by name into a sign-up and no one sees it (a room opening a site account for the owner could not tell whether a login was saved, and had no way to save one with a password it may not choose or see), not folded to fit: logins.py 83 (kept, the one reader passwords and listed now share; on; listed; drawn; make; write, which took save's own writing, save 8 lines shorter; SIZE, KINDS and their comment; the module's paragraph on the need; two imports), daemon.py 16 (tool_logins and its blank line 15, the allow list's line 1), mcp_server.py 14 (the tool 10, its Daemon lines 2, the module's words 2), words.py 13 (the LOGINS_ and LOGIN_ lines and their comment). 41,569: main's 41,443 plus 126.
+
+- `lines = 41569`
 
 ## Uncapped
 
