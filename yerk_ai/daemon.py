@@ -30,7 +30,8 @@ from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from . import (beat, context, curate, deletes, deploy, docs, doctor, due, emails, evidence, gates, github, hooks, inbox, jobs, location, logins, mcp_server,
-               memory, mentions, needs, paycards, pictures, pipeline, render, shape, status, taste, texts, transcribe, transcripts, usage, voice_note, watch, workers)
+               memory, mentions, needs, paycards, pictures, pipeline, render, shape, signin, status, taste, texts, transcribe, transcripts, usage, voice_note,
+               watch, workers)
 from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
 from .channels import page
 from .channels.page import Page
@@ -944,7 +945,7 @@ class Yerkd:
         else:
             self.transcribing[room] = (url.strip()[:200], -1)    # claimed before the listing's await (-1: listing): a second call is refused
             try:
-                got = await asyncio.to_thread(transcripts.listing, url.strip(), most)
+                got = await asyncio.to_thread(transcripts.listing, url.strip(), most, signin.accounts(self.private))
             finally:
                 self.transcribing.pop(room, None)
         if not got["ok"]:
@@ -968,16 +969,21 @@ class Yerkd:
         self.later.add(task)
         task.add_done_callback(self.later.discard)
         log.info("transcripts: %s, %s, %d videos (%d to do), up to US$%.2f", room, got["name"], len(got["videos"]), len(todo), usd)
+        held = signin.accounts(self.private)             # a site read signed in: one at a time, so its least time is said
+        paced = {s: sum(signin.site(v["url"]) == s for v in todo) for s in sorted({signin.site(v["url"]) for v in todo} & set(held))}
+        signed = words.TRANSCRIPTS_SIGNED.format(sites=", ".join(paced), low=signin.APART[0], high=signin.APART[1], took=words.span(
+            sum(signin.APART) / 2 * max(0, max(paced.values()) - 1))) if paced else ""
         return {"ok": True, "videos": len(got["videos"]), "to_do": len(todo), "most_usd": round(usd, 2), "folder": str(folder),
                 "line": words.TRANSCRIPTS_STARTED.format(n=len(got["videos"]), name=got["name"], before=len(got["videos"]) - len(todo),
-                                                         usd=usd, engine=engine, folder=folder)}
+                                                         usd=usd, engine=engine, signed=signed, folder=folder)}
 
     async def transcripts_run(self, room: str, url: str, got: dict[str, Any], folder: Path, line: float) -> None:
         """The run off the loop, then its one turn in the room (a run that broke says why in its turn); the room is free
         for its next run either way."""
         try:
             r = await asyncio.to_thread(transcripts.run, url, got["videos"], folder, self.private / transcribe.GROQ_KEY,
-                                        self.memory.embeddings_key, self.booker(room, "transcripts"), self.stopping, line)
+                                        self.memory.embeddings_key, self.booker(room, "transcripts"), self.stopping, line,
+                                        signin.accounts(self.private))
         except Exception as e:                           # the room hears of it, never a run that ends unsaid
             log.exception("transcripts: %s, %s broke", room, got["name"])
             r = {"ok": False, "error": words.line(str(e) or type(e).__name__, 160)}

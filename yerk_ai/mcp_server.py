@@ -393,8 +393,8 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
     @mcp.tool()
     async def transcripts(url: str = "", links: list[str] | None = None, owner_yes: bool = False, most: int = 0, *, ctx: Context) -> str:
         """Every video on a profile as text in one run, never watch once a video: `url` is the profile's link (a TikTok
-        account, a YouTube channel, any page yt-dlp lists), or `links` a list of video links (Instagram lists a profile to a
-        signed-in reader only); `most` keeps the newest that many. The daemon lists them now and answers with the count and
+        account, a YouTube channel, any page yt-dlp lists), or `links` a list of video links (an Instagram profile lists to
+        the saved account only); `most` keeps the newest that many. The daemon lists them now and answers with the count and
         the most it costs; the run goes on in the background, reading each video's own captions free, else hearing its sound
         once, and this room is asked a turn when it ends, with one file a video and one of them all under transcripts/. Past
         US$1 it waits for the owner's yes: call again with `owner_yes` true."""

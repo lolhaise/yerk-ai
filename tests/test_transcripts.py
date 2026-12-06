@@ -130,7 +130,7 @@ def test_the_tool_holds_a_costly_run_for_the_owner_and_a_started_one_asks_the_ro
     y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
     y.add_room("example-room", ConsoleChannel())
     many = [{"id": str(i), "url": VIDEO.format(n=i), "title": "", "seconds": 600.0} for i in range(400)]
-    monkeypatch.setattr(transcripts, "listing", lambda url, most: {"ok": True, "name": "tiktok-placeholder", "videos": many[:most]})
+    monkeypatch.setattr(transcripts, "listing", lambda url, most, accounts: {"ok": True, "name": "tiktok-placeholder", "videos": many[:most]})
     monkeypatch.setattr(transcripts, "engine", lambda g, o: ("groq", "placeholder"))
     asked = []
     monkeypatch.setattr(y.workers, "ask", lambda room, msg: asked.append((room, msg.text)))
@@ -188,7 +188,7 @@ def test_two_calls_from_one_room_at_once_start_one_run(tmp_path, monkeypatch):
     y.add_room("example-room", ConsoleChannel())
     few = [{"id": str(i), "url": VIDEO.format(n=i), "title": "", "seconds": 1.0} for i in range(3)]
 
-    def slow(url, most):
+    def slow(url, most, accounts):
         time.sleep(0.3)
         return {"ok": True, "name": "tiktok-placeholder", "videos": few}
     monkeypatch.setattr(transcripts, "listing", slow)
@@ -205,7 +205,7 @@ def test_two_calls_from_one_room_at_once_start_one_run(tmp_path, monkeypatch):
         assert (a if not a["ok"] else b)["error"] == words.TRANSCRIPTS_LISTING.format(name=PROFILE)
         while y.later:
             await asyncio.gather(*list(y.later))
-        assert len(runs) == 1 and "example-room" not in y.transcribing and runs[0][-1] == transcripts.transcribe.GATE_USD
+        assert len(runs) == 1 and "example-room" not in y.transcribing and runs[0][7] == transcripts.transcribe.GATE_USD
         failed = await y.tool_transcripts("example-room", "not a link", [], False, 0)
         assert not failed["ok"] and "example-room" not in y.transcribing
     asyncio.run(go())
@@ -448,7 +448,7 @@ def booked(tmp_path, monkeypatch, engine, videos, clips, sent=None, runs=None):
     stand-in engine saying other words at 2x, so the run stays at 1x, the most it books; each request's mp3 length in `sent`."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(transcripts, "run_quiet", lambda argv, timeout, cwd: (0, json.dumps({"id": argv[-1].rsplit("/", 1)[-1], "title": "c"}), ""))
-    monkeypatch.setattr(transcripts, "sound", lambda exe, info: clips[json.loads(info.read_text())["id"]])
+    monkeypatch.setattr(transcripts, "sound", lambda exe, info, signed=None: clips[json.loads(info.read_text())["id"]])
     monkeypatch.setattr(transcripts, "faster", lambda mp3, s, cwd: mp3 if s == 1 else b"FAST" + mp3)
     monkeypatch.setattr(transcripts, "hear", lambda name, secret, mp3, n: (sent if sent is not None else []).append(len(mp3)) or [
         {"start": 0.1, "end": 0.4, "text": "other words entirely" if mp3.startswith(b"FAST") else "the same words said"}])
@@ -502,7 +502,7 @@ def test_a_call_with_the_owners_yes_is_handed_no_line_and_its_run_books_past_it_
     y.add_room("example-room", ConsoleChannel())
     monkeypatch.setattr(y.workers, "ask", lambda room, msg: None)
     real, runs = transcripts.run, []
-    monkeypatch.setattr(transcripts, "run", lambda *a: runs.append((a[-1], real(*a))) or runs[-1][1])
+    monkeypatch.setattr(transcripts, "run", lambda *a: runs.append((a[7], real(*a))) or runs[-1][1])
 
     async def go():
         assert (await y.tool_transcripts("example-room", PROFILE, [], True, 0))["ok"]

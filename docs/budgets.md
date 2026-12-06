@@ -1135,7 +1135,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-06, need-2026-12-05-151: main merged in (need-2026-12-06-152 landed first), every line of both sides kept and none folded to fit: daemon.py took the two sides' changes in places apart (main's plugin_reads and spec_for's code line, this branch's tool_logins and the allow list). No other size moved. 41,954: main's 41,823 plus this branch's own 131 (the 41,943 above less 41,812).
 
-- `lines = 41954`
+2026-12-06, need-2026-12-06-156: `transcripts` signed in, yt-dlp reading a site with the cookies of an account the owner saves for it (secrets/<site>.cookies, each call handed a copy of its own outside the room's folder), the account's reads one at a time a site across every room's run and 10 to 20 s apart, the first video its site walls stopping the account for the run, and an Instagram profile's reels listed by Instagram's web API with the account (a run on a long channel met YouTube's bot check on every video, and an Instagram profile lists only to a signed-in reader, which the tool never was), not folded to fit: signin.py 169 (the new module: the accounts, the copy a call, the turn and its end, the cookie reader, the API's one call and the profile's listing), transcripts.py 22 (one split into its turn and pulled, the wall; the listing's account and Instagram's way; the signed words on the three yt-dlp reads; the docstrings), daemon.py 6 (the start line's pace 4, the import line 1, the run's accounts 1), words.py 11 (TRANSCRIPTS_SIGNED and TRANSCRIPTS_WALLED, the SIGNIN_ lines and their comment, TRANSCRIPTS_INSTAGRAM's way 1). No other size moved: the tool's entry keeps its length. 42,162: main's 41,954 plus 208.
+
+- `lines = 42162`
 
 ## Uncapped
 

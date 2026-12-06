@@ -561,8 +561,9 @@ WATCH_TOO_BIG = "past the 300 MB a watch takes, so not saved: {names}"
 WATCH_NOT_SAVED = "{name} could not be saved from Discord, so there is nothing to watch ({why})"
 WATCH_MORE = "that message has {n} more video(s), saved: watch each with its path: {paths}"
 # every video on a profile as transcripts (transcripts.py): the listing's misses, each video's file, the run's start and end
-TRANSCRIPTS_INSTAGRAM = ("Instagram shows a profile's list of posts to a signed-in reader only, and the profile is read logged out, so "
-                         "nothing was listed: give `links`, the profile's reel and post links, and each is read the same way")
+TRANSCRIPTS_INSTAGRAM = ("Instagram shows a profile's list of posts to a signed-in reader only, and no Instagram account is saved for "
+                         "transcripts, so nothing was listed: the owner can save a spare account's cookies (yerk explain transcripts-signed-in), "
+                         "or give `links`, the profile's reel and post links, and each is read the same way")
 TRANSCRIPTS_NOT_LISTED = "the profile's videos could not be listed: {why}"
 TRANSCRIPTS_ONE_VIDEO = "that link is one video, not a profile: watch is the way to one video's frames and transcript"
 TRANSCRIPTS_NONE = "the profile lists no video, so there is nothing to transcribe"
@@ -572,7 +573,7 @@ TRANSCRIPTS_RUNNING = "this room's transcripts of {name} are still running, {n} 
 TRANSCRIPTS_LISTING = "this room is listing {name} for its transcripts now; call again once that run has ended"
 TRANSCRIPTS_OVER_GATE = ("not started: {n} videos, up to {minutes} min of sound, could cost up to US${usd:.2f} on {engine}, past the US$1 "
                          "a call spends only with the owner's yes; say so, then call again with `owner_yes` true")
-TRANSCRIPTS_STARTED = ("started: {n} videos of {name} ({before} done before), up to about US${usd:.2f} on {engine}, the files in "
+TRANSCRIPTS_STARTED = ("started: {n} videos of {name} ({before} done before), up to about US${usd:.2f} on {engine}{signed}, the files in "
                        "{folder}; it runs in the background and this room is asked a turn when it ends, so say it started and end the turn")
 TRANSCRIPTS_HEAD = "{title} | {url} | {seconds} s | {source}"
 TRANSCRIPTS_CAPTIONS = "the video's own captions, read free"
@@ -586,6 +587,16 @@ TRANSCRIPTS_TOO_BIG = "its sound alone is more than one request to the engine ma
 TRANSCRIPTS_AT_LINE = ("not heard: the run stopped at the US$1 a call spends without the owner's yes; the files written stay, and the "
                        "same call with `owner_yes` true hears the rest")
 TRANSCRIPTS_STOPPED = "Yerk AI stopped before it was read; a call on the same profile takes it up"
+# transcripts signed in (signin.py): the started line's pace, a video left at the account's wall, an Instagram listing's misses
+TRANSCRIPTS_SIGNED = (", read signed in to {sites} by the saved account, one video at a time and {low:g} to {high:g} s apart so it is "
+                      "not flagged, so it takes at least {took}")
+TRANSCRIPTS_WALLED = ("not read: {site} answered an earlier video with its sign-in or bot check though signed in ({why}), so the "
+                      "account read no more this run, to keep it from being flagged; its cookies may need saving again, and a later call takes it up")
+SIGNIN_NO_SESSION = ("the saved Instagram cookies hold no signed-in session, so the profile was not listed: the owner exports them "
+                     "again from a browser signed in to the account")
+SIGNIN_REFUSED = "Instagram refused the saved account (HTTP {code}): it is signed out or checked, so its cookies need saving again"
+SIGNIN_NO_PROFILE = "Instagram has no profile by that name that the saved account can see"
+SIGNIN_SAID = "Instagram said: {said}"
 TRANSCRIPTS_NO_ENGINE = "no engine (no Groq or OpenAI key: a video with no captions gets no file)"
 TRANSCRIPTS_LINKS = "the {n} links given"
 TRANSCRIPTS_FIRST, TRANSCRIPTS_SINCE = " (first: {why})", ", since {check}"     # TRANSCRIPTS_DONE's why and check, when there is one
