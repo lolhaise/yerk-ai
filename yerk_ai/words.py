@@ -116,6 +116,7 @@ WORKER_STEP = {"start": "starting a worker", "list": "listing the workers", "sto
                "report": "reading worker {id}'s report"}
 JOB_STEP = {"add": "scheduling job {name}", "remove": "removing job {name}", "list": "listing the jobs"}
 WATCH_FILE = "watching the video {what}"  # a watch call on a video file sent to the room, by its plain name
+TRANSCRIPTS_LINKS_STEP = "listing {n} video link(s)"     # a transcripts call with `links` in place of a profile's url
 MESSAGE_TO, NOTES, DAY_NOTES, FACT_FILE = "a message to {room}", "your notes", "the {day} notes", "{name}'s file"
 FILES = {"open-loops.md": "your open items", "MEMORY.md": "the pinned notes", "pinned.md": "the pinned notes", "rules.md": "the rules"}
 ANOTHER_WAY = "that did not work, trying another way"       # two or more failed steps in a row, as one row
@@ -584,6 +585,7 @@ TRANSCRIPTS_PIECES = "the site serves this video's sound in pieces this tool doe
 TRANSCRIPTS_STOPPED = "Yerk AI stopped before it was read; a call on the same profile takes it up"
 TRANSCRIPTS_NO_ENGINE = "no engine (no Groq or OpenAI key: a video with no captions gets no file)"
 TRANSCRIPTS_LINKS = "the {n} links given"
+TRANSCRIPTS_FIRST, TRANSCRIPTS_SINCE = " (first: {why})", ", since {check}"     # TRANSCRIPTS_DONE's why and check, when there is one
 TRANSCRIPTS_ALL_HEAD = "Every video of {url} with words: {n} of {of}, each with its own head line, in the profile's order"
 TRANSCRIPTS_DONE = ("[transcripts of {name} finished] {got} of {n} videos have a file ({captions} from captions, {heard} heard, "
                     "{before} done before), {failed} failed{why}; heard at {speed}x{check}; US${usd:.2f} on {engine}. One file a "

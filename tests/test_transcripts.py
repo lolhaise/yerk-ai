@@ -18,7 +18,7 @@ import time
 
 import pytest
 
-from yerk_ai import transcripts, words
+from yerk_ai import card, transcripts, words
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
 from fake_channel import ConsoleChannel
@@ -346,3 +346,14 @@ def test_links_given_end_to_end_make_a_file_each_and_the_one_of_them_all(tmp_pat
     every = (folder / transcripts.ALL).read_text().splitlines()
     assert every[0] == "Every video of the 2 links given with words: 2 of 2, each with its own head line, in the profile's order"
     assert sum(x.endswith("] a placeholder caption line") for x in every) == 2 and len(asked) == 1 and " 2 of 2 videos have a file (2 from captions," in asked[0]
+
+
+def test_what_a_room_is_told_while_a_run_ends_and_on_its_card_for_links(tmp_path):
+    assert card.step("mcp__yerk__transcripts", {"url": "", "links": [VIDEO.format(n=i) for i in range(3)]}) == "listing 3 video link(s)"
+    assert card.step("mcp__yerk__transcripts", {"url": PROFILE, "links": []}) == "listing the videos on www.tiktok.com"
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    y.add_room("example-room", ConsoleChannel())
+    y.transcribing["example-room"] = ("tiktok-placeholder", 0)      # a run with nothing left to do, ending
+    got = asyncio.run(y.tool_transcripts("example-room", PROFILE, [], False, 0))
+    assert got == {"ok": False, "error": "this room's transcripts of tiktok-placeholder are still running, 0 videos; the room is told when they end"}
+    assert (words.TRANSCRIPTS_FIRST.format(why="w"), words.TRANSCRIPTS_SINCE.format(check="c")) == (" (first: w)", ", since c")

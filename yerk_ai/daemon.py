@@ -806,7 +806,7 @@ class Yerkd:
         if url.strip() and links:
             return {"ok": False, "error": words.TRANSCRIPTS_BOTH}
         if (busy := self.transcribing.get(room)) is not None:
-            return {"ok": False, "error": (words.TRANSCRIPTS_RUNNING if busy[1] else words.TRANSCRIPTS_LISTING).format(name=busy[0], n=busy[1])}
+            return {"ok": False, "error": (words.TRANSCRIPTS_LISTING if busy[1] < 0 else words.TRANSCRIPTS_RUNNING).format(name=busy[0], n=busy[1])}
         most = max(1, min(transcripts.MOST, int(most) or transcripts.MOST))
         if links:
             given = [x.strip() for x in links if watch.is_link(str(x))]
@@ -817,7 +817,7 @@ class Yerkd:
         elif not watch.is_link(url):
             return {"ok": False, "error": words.WATCH_NOT_LINK.format(given=words.no_paths(url.strip())[:120])}
         else:
-            self.transcribing[room] = (url.strip()[:200], 0)     # claimed before the listing's await: a second call is refused
+            self.transcribing[room] = (url.strip()[:200], -1)    # claimed before the listing's await (-1: listing): a second call is refused
             try:
                 got = await asyncio.to_thread(transcripts.listing, url.strip(), most)
             finally:
@@ -861,8 +861,8 @@ class Yerkd:
             fails = r["failed"]
             text = words.TRANSCRIPTS_DONE.format(
                 name=got["name"], got=r["captions"] + r["heard"] + r["before"], n=r["videos"], captions=r["captions"], heard=r["heard"],
-                before=r["before"], failed=len(fails), why=f" (first: {fails[0][1]})" if fails else "", speed=f"{r['speed']:g}",
-                check=f", since {r['check']}" if r["check"] else "", usd=r["usd"], engine=r["engine"] or words.TRANSCRIPTS_NO_ENGINE,
+                before=r["before"], failed=len(fails), why=words.TRANSCRIPTS_FIRST.format(why=fails[0][1]) if fails else "", speed=f"{r['speed']:g}",
+                check=words.TRANSCRIPTS_SINCE.format(check=r["check"]) if r["check"] else "", usd=r["usd"], engine=r["engine"] or words.TRANSCRIPTS_NO_ENGINE,
                 all=transcripts.ALL, folder=r["folder"])
         else:
             text = words.TRANSCRIPTS_BROKE.format(name=got["name"], why=r["error"])
