@@ -299,25 +299,31 @@ def write_video(folder: Path, v: dict[str, Any], source: str, lines: list[tuple[
 
 
 def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, openai_key: Path, book: Book,
-        stop: threading.Event | None = None) -> dict[str, Any]:
+        stop: threading.Event | None = None, line: float = float("inf")) -> dict[str, Any]:
     """The background run, blocking: each video not done before read PULLS at once (captions, else its sound), the sound
     glued as it comes and each full chunk heard beside the pulls, the first of several at both speeds (the check), each
     video's file written as its words are in, then the one file of them all. Once `stop` is set (the daemon stopping) no
-    video is pulled and no chunk heard, each counted failed, so the run ends with the pulls under way. Returns the counts,
-    the speed heard at, the check's words, the dollars and each video that failed with why."""
+    video is pulled and no chunk heard, each counted failed, so the run ends with the pulls under way. Each request's
+    dollars are held against `line` (the gate it was let through) before it is sent: once one would pass it, no more is
+    heard. Returns the counts, the speed heard at, the check's words, the dollars and each video that failed with why."""
     exe, (name, secret) = shutil.which("yt-dlp"), engine(groq_key, openai_key)
     if not exe:
         return {"ok": False, "error": words.WATCH_NO_YTDLP}
     todo = [v for v in videos if not (folder / f"{v['id']}.txt").is_file()]
     done: dict[str, Any] = {"captions": 0, "heard": 0, "failed": []}
     lock, usd = threading.Lock(), [0.0]
-    state: dict[str, Any] = {"speed": 1.0, "check": ""}
+    state: dict[str, Any] = {"speed": 1.0, "check": "", "over": False}
     chunk, stop = list[tuple[dict[str, Any], bytes]](), stop or threading.Event()
 
-    def pay(seconds: float, note: str) -> None:
+    def held(seconds: float) -> float:
+        """The dollars a request of `seconds` books, held against `line` before it is sent; 0.0 once one would pass it."""
         cost = max(seconds, transcribe.PASSES[name][3]) * transcribe.PASSES[name][2]
         with lock:
-            usd[0] += cost
+            state["over"] = state["over"] or usd[0] + cost > line
+            usd[0] += 0.0 if state["over"] else cost
+            return 0.0 if state["over"] else cost
+
+    def pay(cost: float, note: str) -> None:             # its dollars were held before the request
         book(f"{name}/{transcribe.PASSES[name][1]}", cost, note)
 
     def one(v: dict[str, Any], tmp: Path) -> tuple[dict[str, Any], str, Any]:
@@ -347,7 +353,7 @@ def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, op
             PULLING.release()
 
     def heard(mine: list[tuple[dict[str, Any], bytes]], n: int, check: bool) -> None:
-        pieces, glued, at, used = [], b"", 0.0, 1.0 if check else float(state["speed"])    # the check's chunk filed at 1x
+        pieces, glued, at, used, cost = [], b"", 0.0, 1.0 if check else float(state["speed"]), 0.0    # the check's chunk filed at 1x
         if stop.is_set():
             with lock:
                 done["failed"] += [(v, words.TRANSCRIPTS_STOPPED) for v, _ in mine]
@@ -358,10 +364,15 @@ def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, op
                 pieces.append((v["id"], at, at + len(mp3) / BYTES))
                 glued += mp3 + gap
                 at += (len(mp3) + len(gap)) / BYTES
+            if not (cost := held(at / used)):            # past the line the run was let through: this chunk and the rest unheard
+                with lock:
+                    done["failed"] += [(v, words.TRANSCRIPTS_AT_LINE) for v, _ in mine]
+                return
             segs = hear(name, secret, faster(glued, used, tmp), n)
-            pay(at / used, words.TRANSCRIPTS_PAID.format(n=n, speed=f"{used:g}"))
+            pay(cost, words.TRANSCRIPTS_PAID.format(n=n, speed=f"{used:g}"))
         except (watch.Failed, transcribe.Failed, OSError, subprocess.SubprocessError) as e:
             with lock:
+                usd[0] -= cost                           # a chunk not heard books nothing
                 done["failed"] += [(v, words.TRANSCRIPTS_NOT_HEARD.format(why=words.no_paths(str(e))[:160])) for v, _ in mine]
             return
         got = place(segs, pieces, used)
@@ -371,12 +382,16 @@ def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, op
             done["heard"] += len(mine)
         if check:                                        # the check, once the paid 1x reading is filed: the chunk again at SPEED
             try:
+                if not (cost := held(at / SPEED)):
+                    raise watch.Failed(words.TRANSCRIPTS_AT_LINE)
                 fast = hear(name, secret, faster(glued, SPEED, tmp), n)
-                pay(at / SPEED, words.TRANSCRIPTS_PAID.format(n=n, speed=f"{SPEED:g}"))
+                pay(cost, words.TRANSCRIPTS_PAID.format(n=n, speed=f"{SPEED:g}"))
                 share = agree(segs, fast)
                 state.update(speed=SPEED if share >= HOLD else 1.0,
                              check=words.TRANSCRIPTS_CHECK.format(share=round(share * 100), speed=f"{SPEED:g}"))
             except (watch.Failed, transcribe.Failed, OSError, subprocess.SubprocessError) as e:     # the run stays at 1x
+                with lock:
+                    usd[0] -= cost                       # a check not heard books nothing
                 state.update(check=words.TRANSCRIPTS_CHECK_FAILED.format(speed=f"{SPEED:g}", why=words.no_paths(str(e))[:160]))
 
     with tempfile.TemporaryDirectory(prefix=".transcripts-", dir=folder) as t, ThreadPoolExecutor(max_workers=PULLS) as pool, \

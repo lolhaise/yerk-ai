@@ -582,6 +582,8 @@ TRANSCRIPTS_CHECK = "the first chunk heard at 1x and {speed}x shared {share}% of
 TRANSCRIPTS_CHECK_FAILED = "the first chunk's {speed}x check was not heard ({why})"
 TRANSCRIPTS_NOT_HEARD = "its chunk was not heard: {why}"
 TRANSCRIPTS_PIECES = "the site serves this video's sound in pieces this tool does not read, since it never keeps sound on the disk"
+TRANSCRIPTS_AT_LINE = ("not heard: the run stopped at the US$1 a call spends without the owner's yes; the files written stay, and the "
+                       "same call with `owner_yes` true hears the rest")
 TRANSCRIPTS_STOPPED = "Yerk AI stopped before it was read; a call on the same profile takes it up"
 TRANSCRIPTS_NO_ENGINE = "no engine (no Groq or OpenAI key: a video with no captions gets no file)"
 TRANSCRIPTS_LINKS = "the {n} links given"

@@ -837,8 +837,9 @@ class Yerkd:
         if usd > transcribe.GATE_USD and not (owner_yes or uncapped(self.budgets)):
             return {"ok": False, "error": words.TRANSCRIPTS_OVER_GATE.format(n=len(todo), minutes=minutes, usd=usd, engine=engine)}
         self.transcribing[room] = (got["name"], len(todo))
+        line = float("inf") if owner_yes or uncapped(self.budgets) else transcribe.GATE_USD     # the run books no more than it was let
         task = asyncio.get_running_loop().create_task(self.transcripts_run(room, url.strip() or words.TRANSCRIPTS_LINKS.format(
-            n=len(got["videos"])), got, folder))
+            n=len(got["videos"])), got, folder, line))
         self.later.add(task)
         task.add_done_callback(self.later.discard)
         log.info("transcripts: %s, %s, %d videos (%d to do), up to US$%.2f", room, got["name"], len(got["videos"]), len(todo), usd)
@@ -846,12 +847,12 @@ class Yerkd:
                 "line": words.TRANSCRIPTS_STARTED.format(n=len(got["videos"]), name=got["name"], before=len(got["videos"]) - len(todo),
                                                          usd=usd, engine=engine, folder=folder)}
 
-    async def transcripts_run(self, room: str, url: str, got: dict[str, Any], folder: Path) -> None:
+    async def transcripts_run(self, room: str, url: str, got: dict[str, Any], folder: Path, line: float) -> None:
         """The run off the loop, then its one turn in the room (a run that broke says why in its turn); the room is free
         for its next run either way."""
         try:
             r = await asyncio.to_thread(transcripts.run, url, got["videos"], folder, self.private / transcribe.GROQ_KEY,
-                                        self.memory.embeddings_key, self.booker(room, "transcripts"), self.stopping)
+                                        self.memory.embeddings_key, self.booker(room, "transcripts"), self.stopping, line)
         except Exception as e:                           # the room hears of it, never a run that ends unsaid
             log.exception("transcripts: %s, %s broke", room, got["name"])
             r = {"ok": False, "error": words.line(str(e) or type(e).__name__, 160)}

@@ -202,7 +202,7 @@ def test_two_calls_from_one_room_at_once_start_one_run(tmp_path, monkeypatch):
         assert (a if not a["ok"] else b)["error"] == words.TRANSCRIPTS_LISTING.format(name=PROFILE)
         while y.later:
             await asyncio.gather(*list(y.later))
-        assert len(runs) == 1 and "example-room" not in y.transcribing
+        assert len(runs) == 1 and "example-room" not in y.transcribing and runs[0][-1] == transcripts.transcribe.GATE_USD
         failed = await y.tool_transcripts("example-room", "not a link", [], False, 0)
         assert not failed["ok"] and "example-room" not in y.transcribing
     asyncio.run(go())
@@ -357,3 +357,22 @@ def test_what_a_room_is_told_while_a_run_ends_and_on_its_card_for_links(tmp_path
     got = asyncio.run(y.tool_transcripts("example-room", PROFILE, [], False, 0))
     assert got == {"ok": False, "error": "this room's transcripts of tiktok-placeholder are still running, 0 videos; the room is told when they end"}
     assert (words.TRANSCRIPTS_FIRST.format(why="w"), words.TRANSCRIPTS_SINCE.format(check="c")) == (" (first: w)", ", since c")
+
+
+@FFMPEG
+def test_a_run_stops_hearing_before_a_request_would_book_past_the_line_it_was_let_through(tmp_path, monkeypatch):
+    fake_ytdlp(tmp_path, monkeypatch, captioned=())
+    monkeypatch.setattr(transcripts, "CHUNK", 0.25)      # each one-second clip a chunk of its own, each request billed its least
+    monkeypatch.setitem(transcripts.transcribe.PASSES, "groq", (*transcripts.transcribe.PASSES["groq"][:2], 0.06, 10))   # US$0.60 each
+    sent, rows = [], []
+    monkeypatch.setattr(transcripts, "hear", lambda name, secret, mp3, n: sent.append(n) or [{"start": 0.2, "end": 0.8, "text": "said"}])
+    key = tmp_path / "groq.key"
+    key.write_text("placeholder-key\n")
+    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, key, tmp_path / "none.key",
+                        lambda e, usd, note: rows.append((usd, note)), None, transcripts.transcribe.GATE_USD)
+    line = ("not heard: the run stopped at the US$1 a call spends without the owner's yes; the files written stay, and the same call "
+            "with `owner_yes` true hears the rest")
+    assert (r["heard"], sent, rows, r["usd"]) == (1, [1], [(pytest.approx(0.6), "transcripts chunk 1 at 1x")], 0.6)
+    assert sorted(r["failed"]) == [(VIDEO.format(n=2), line), (VIDEO.format(n=3), line)] and line in r["check"]
+    assert sorted(p.name for p in folder.iterdir()) == ["1.txt", transcripts.ALL]
