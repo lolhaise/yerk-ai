@@ -9,6 +9,20 @@ files into pieces changes.
 
 ## 2026-12-06
 
+### recall-note-2026-12-06 (the recall ratchet's fall of Dec 6 named, so a deploy is not refused at its edge)
+
+- `yerk deploy` goes through at the recall ratchet's edge again on the install it was written on. On Dec 6 it refused
+  a change at the fast tests and passed the same commit fourteen minutes later: the recall bench read 102 of 164 in the
+  top six inside that deploy's check, where the four weekly runs before read 104, 104, 104 and 103, one under what the
+  ratchet lets by.
+- The index did that, not a change. The text read off 841 pictures and extracted from 41 Excel files and 13 PDFs went
+  in that week; one answer left the top six for good, still whole in one chunk and twelfth when twelve are asked for,
+  and a second left once, while the index wrote a pass, and was back five minutes later. No search or index code moved
+  between the two weekly runs.
+- A dated note under `[recall]` `drops` in budgets.toml names the fall, as the ratchet asks: a run at 101 or more
+  passes while the 104 is among the four runs before, one at 100 is still refused, and the other two kinds of question
+  are held as they were. Nothing changes for a room, and no code moves.
+
 ### need-2026-12-05-150 (a job card takes a click on a board whose Pay filter only opens a list)
 
 - A room can click a job card on a job board's search results page now, when the board shows a Pay filter: a posting's
