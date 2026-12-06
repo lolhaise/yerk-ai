@@ -2555,4 +2555,9 @@ secs = 60
 # check). No other size moved. 40,861: the 40,855 above plus 6.
 # 2026-12-05, an-event-is-over-with-its-day-2026-12-05: the `remember` tool's sentence on `event`, as its docstring wraps
 # it: mcp_server.py 4. Not folded to fit. 40,865: the 40,861 above plus 4.
-lines = 40865
+# 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: a saved card's or login's parts read back by its name and part for
+# the owner's eyes alone (the `saved` tool and /saved), never a room's, each file read as paycards.said reads one, not
+# folded to fit: paycards.py 16 (parts 15 with its blank lines, PARTS 1), logins.py 17 (parts 16 with its blank lines,
+# PARTS 1), daemon.py 23 (saved_parts 22 with its blank line, SAVED_PARTS 1), words.py 5 (four lines and their comment).
+# 40,926: main's 40,865 plus 61.
+lines = 40926

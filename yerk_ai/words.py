@@ -1442,6 +1442,11 @@ FAST_NOW, FAST_SAID = "this room: fast mode {setting}", "Claude Code reports: {s
 FAST_LOST, FAST_OUT = "fast mode is not running\n{why}\nreplies run at standard speed", "account {account} is out of usage credits"
 FAST_ROOMS, FAST_CHOICES = "fast mode on: {rooms}", "not a choice: {choice}\nthe choices: on, off"
 NOT_OWNER, NOT_A_ROOM = "only the owner can use this", "this channel is not a Yerk room"
+# a saved card or login (Yerkd.saved_parts): by its name and part only, never a value, in a room's answer or a journal line
+SAVED_NONE = "nothing is saved under that name; the owner saves a card with /card and a login with /login"
+SAVED_BOTH = "not sent: {name} is saved as a card and as a login; name the part, or end the name in .card or .login"
+SAVED_PART = "not sent: a {kind} has no part {part}; its parts: {parts}"
+SAVED_BLANK = "not sent: {kind} {name} holds no {part}"
 NO_OWNER = "set [discord] owner in yerkd.toml"       # every command, while yerkd.toml names no owner
 WATCHED = "{room} answers in <#{own}>, not here"     # a channel a room watches: read, never written to
 NEW_NEXT = "new session from the next message\nmemory stays"

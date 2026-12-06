@@ -55,6 +55,7 @@ YERK_TOOLS = ["mcp__yerk__send", "mcp__yerk__hold", "mcp__yerk__recall", "mcp__y
               "mcp__yerk__github_state", "mcp__yerk__page", "mcp__yerk__texts",
               "mcp__yerk__attachments", "mcp__yerk__zoom", "mcp__yerk__texting", "mcp__yerk__show", "mcp__yerk__people", "mcp__yerk__unsend"]
 UNSEND_MOST = 20       # the messages one `unsend` call takes back, each read and then deleted or edited on its own
+SAVED_PARTS = {"card": paycards.PARTS, "login": logins.PARTS}   # what the `saved` tool and /saved send of each kind, in order
 # A shell room's sandbox when rooms.toml gives it no [rooms.NAME.sandbox] table: unsandboxed, a Read deny stops `cat` and
 # the Read tool, but a script, grep or redirect read every secret (Claude Code 2.1.304, PR 66's cold read, 2026-10-21)
 SANDBOX = {"enabled": True, "autoAllowBashIfSandboxed": True}
@@ -331,6 +332,28 @@ class Yerkd:
         r = await asyncio.to_thread(paycards.save, self.private, name, number, expiry, cvc, holder, postal)
         log.info("room %s: /card %s %s", room, "saved" if r["ok"] else "refused", f"{r['name']} ending {r['last4']}" if r["ok"] else "")
         return r
+
+    def saved_parts(self, name: str, part: str) -> tuple[str, str, dict[str, str]] | str:
+        """(kind, name, the parts asked) of the card or login the owner saved as `name` (the `saved` tool and /saved), or the
+        words of why not: only the private folder's secrets/NAME.card and NAME.login, by the plug-in's name rule (trimmed, lower
+        case, a .card or .login suffix off, which picks the kind), each read as paycards.said reads one. `part` empty: every
+        part of the kind in the file's order, an empty one left out. A name saved as both kinds needs its part or its suffix."""
+        n, part = name.strip().lower(), part.strip().lower()
+        kind = next((k for k in SAVED_PARTS if n.endswith(f".{k}")), "")
+        n = n.removesuffix(f".{kind}") if kind else n
+        if not logins.NAME.fullmatch(n):
+            return words.SAVED_NONE
+        found = {k: v for k in ([kind] if kind else SAVED_PARTS) if (v := (paycards.parts if k == "card" else logins.parts)(self.private, n)) is not None}
+        if not found:
+            return words.SAVED_NONE
+        if len(found) > 1 and len(found := {k: v for k, v in found.items() if part in SAVED_PARTS[k]}) != 1:   # both: the part picks
+            return words.SAVED_BOTH.format(name=n)
+        (k, kept), = found.items()
+        if part and part not in SAVED_PARTS[k]:
+            return words.SAVED_PART.format(kind=k, part=part[:40], parts=", ".join(SAVED_PARTS[k]))
+        if not (asked := {p: v for p, v in kept.items() if v.strip() and (not part or p == part)}):
+            return words.SAVED_BLANK.format(kind=k, name=n, part=part)
+        return k, n, asked
 
     def secrets_at(self) -> tuple[list[Path], list[Path]]:
         """(folders, files) no room reads or sends: both secrets folders; every room's token files, each account's token
