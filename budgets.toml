@@ -2613,4 +2613,7 @@ secs = 60
 # 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: the words: every refusal says "not shown", the direct message's
 # answer and misses out (words.py 4 fewer), the tool's description one line longer (mcp_server.py 1). 41,228: the
 # 41,231 above less 3.
-lines = 41228
+# 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: the docstrings that named the direct message now name the tap:
+# channels/discord.py 2 (the module's and revealed's, a line each), paycards.py 1 (parts'), not folded to fit. 41,231:
+# the 41,228 above plus 3.
+lines = 41231

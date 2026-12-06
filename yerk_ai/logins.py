@@ -63,8 +63,8 @@ def passwords(private: Path) -> tuple[str, ...]:
 
 
 def parts(private: Path, name: str) -> dict[str, str] | None:
-    """A saved login's parts in the order save writes them, for the owner's eyes alone (Yerkd.saved_parts: a direct message
-    or /saved, never a room), by its name as paycards.said reads a card's (trimmed, lower case, .login off), only a plain
+    """A saved login's parts in the order save writes them, for the owner's eyes alone (Yerkd.saved_parts: the owner's tap
+    on a `saved` offer or /saved, never a room), by its name as paycards.said reads a card's (trimmed, lower case, .login off), only a plain
     NAME.login of the shape save writes, as passwords() reads one; None for any other."""
     n = name.strip().lower().removesuffix(".login")
     p = path(private, n)

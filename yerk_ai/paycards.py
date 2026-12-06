@@ -105,8 +105,9 @@ def said(private: Path, name: str) -> str:
 
 
 def parts(private: Path, name: str) -> dict[str, str] | None:
-    """A saved card's parts in the order save writes them, for the owner's eyes alone (Yerkd.saved_parts: a direct message
-    or /saved, never a room), off its file by its name as said() reads it; None when no plain NAME.card of that shape is there."""
+    """A saved card's parts in the order save writes them, for the owner's eyes alone (Yerkd.saved_parts: the owner's tap on a
+    `saved` offer or /saved, never a room), off its file by its name as said() reads it; None when no plain NAME.card of that
+    shape is there."""
     n = name.strip().lower().removesuffix(".card")
     p = path(private, n)
     try:

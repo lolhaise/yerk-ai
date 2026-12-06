@@ -195,8 +195,8 @@ YERKD_WORDS = {
                 "guild": "the Discord server's id, where `yerk setup-room` finds or makes a room's channel and its test webhook (that command only)",
                 "webhook_burst": "webhook events per 5 minutes before 10 minutes off, the loop guard (default 100)",
                 "commands": "the slash commands (default true)",
-                "reveal_seconds": "seconds before a saved card's or login's detail sent to the owner alone (the `saved` tool's direct "
-                                  "message, /saved's answer) is deleted (default 300; 0 keeps it)"},
+                "reveal_seconds": "seconds before a saved card's or login's detail shown to the owner alone (the answer to the owner's "
+                                  "tap on the `saved` tool's button, /saved's answer) is deleted (default 300; 0 keeps it)"},
     "http": {"port": "the local port of /mcp, /hook and /control (default: a free one; yerkd --port wins)"},
     "page": {"open": "the command that opens a room's live page on the owner's screen, a list, the address added last (default: the "
                      "box's own: wslview or Windows' url.dll under WSL, open on a Mac, xdg-open with a display)",

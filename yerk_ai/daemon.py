@@ -56,7 +56,7 @@ YERK_TOOLS = ["mcp__yerk__send", "mcp__yerk__hold", "mcp__yerk__recall", "mcp__y
               "mcp__yerk__attachments", "mcp__yerk__zoom", "mcp__yerk__texting", "mcp__yerk__show", "mcp__yerk__people", "mcp__yerk__unsend",
               "mcp__yerk__saved"]
 UNSEND_MOST = 20       # the messages one `unsend` call takes back, each read and then deleted or edited on its own
-SAVED_PARTS = {"card": paycards.PARTS, "login": logins.PARTS}   # what the `saved` tool and /saved send of each kind, in order
+SAVED_PARTS = {"card": paycards.PARTS, "login": logins.PARTS}   # what the `saved` tool's tap and /saved show of each kind, in order
 # A shell room's sandbox when rooms.toml gives it no [rooms.NAME.sandbox] table: unsandboxed, a Read deny stops `cat` and
 # the Read tool, but a script, grep or redirect read every secret (Claude Code 2.1.304, PR 66's cold read, 2026-10-21)
 SANDBOX = {"enabled": True, "autoAllowBashIfSandboxed": True}
@@ -357,7 +357,7 @@ class Yerkd:
         return k, n, asked
 
     def saved_refusal(self, room: str) -> str:
-        """Why the `saved` tool sends nothing for `room` now, or "": the daemon's own call, never the tool's arguments or a
+        """Why the `saved` tool offers nothing for `room` now, or "": the daemon's own call, never the tool's arguments or a
         message's words. The room is one of the daemon's (the install's secret calls as room ""), the owner's alone, on
         Discord (its adapter has offer), and its running turn holds a message, every one the owner's own typed in Discord:
         the sender Discord's author id set (owner) on a Discord id, digits only (a page's is page-ROOM-N), read under the
@@ -398,7 +398,7 @@ class Yerkd:
         return {"ok": True, "offered": words.SAVED_OFFERED.format(kind=kind, name=n, parts=", ".join(parts), n=f"{OFFER_LIFE:g}")}
 
     def saved_list(self, room: str) -> dict[str, Any]:
-        """The `saved` tool with no name, behind saved_refusal as a send is: what the owner saved, by name, never a value, each
+        """The `saved` tool with no name, behind saved_refusal as an offer is: what the owner saved, by name, never a value, each
         card with its brand and last four (paycards.said), each login with its site, off the plain NAME.card and NAME.login
         files of the shapes save writes and nothing else in secrets/; or that nothing is saved yet and how to save one."""
         folder = self.private / "secrets"

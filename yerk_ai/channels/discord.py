@@ -35,8 +35,9 @@
 - Files: one path (`send_file`): a snapshot under a new name in the room's outbox, size and type
   checked against what the bot can send (measured, BOT_UPLOAD), the message id recorded, a
   visible notice on any miss that names the limit (in exact bytes only where MB would read the same).
-- A saved card's or login's detail (the `saved` tool, on the owner's own word): one direct message to the owner,
-  never by a room's road, its ids only in the state's secrets until it is deleted after `[discord] reveal_seconds`.
+- A saved card's or login's detail (the `saved` tool, on the owner's own word): one post in the room naming it, never a
+  value, with one button; the owner's tap is answered where only the owner sees it, deleted after `[discord]
+  reveal_seconds`; the offer's token only in the state's secrets until its tap or its end. Never a direct message.
 - Slash commands (/model, /effort, /new, /stop, /status, /fast, /login, /card, /saved): on connect exactly this install's, on the
   guilds its rooms live in, never global; the owner's only, in a room only, each the daemon method
   the room's tool or `yerk` command calls; every answer ephemeral, inside Discord's three seconds;
@@ -131,8 +132,9 @@ def commands() -> list[dict[str, Any]]:
 
 
 def revealed(kind: str, name: str, parts: dict[str, str], wait: float) -> str:
-    """A saved card's or login's parts as the owner reads them (the `saved` tool's direct message, /saved's answer): its name
-    and kind, a line per part with its value inside Discord's spoiler marks, shown once tapped, then when the message goes."""
+    """A saved card's or login's parts as the owner reads them (the answer to the owner's tap on a `saved` offer, /saved's
+    answer): its name and kind, a line per part with its value inside Discord's spoiler marks, shown once tapped, then when
+    the message goes."""
     gone = words.REVEAL_GONE.format(n=f"{wait:g}") if wait else words.REVEAL_KEPT
     return "\n".join([f"{name} ({kind})", *(f"{p} ||{v}||" for p, v in parts.items()), gone])
 
@@ -274,7 +276,7 @@ class DiscordChannel:
                  assistants: frozenset[int] = frozenset(), word: Callable[[str, str, str, str | None], Awaitable[bool]] | None = None,
                  reveal: float = 300.0):
         self.token, self.owner, self.test_senders, self.ledger = token, owner, set(test_senders), ledger
-        self.reveal_s, self.clock = reveal, time.time   # [discord] reveal_seconds: a saved secret's message lives this long
+        self.reveal_s, self.clock = reveal, time.time   # [discord] reveal_seconds: a saved secret's shown answer stays this long
         self.assistants = assistants              # other assistants' user ids: filed where a room watches, never answered
         self.settling: dict[str, asyncio.TimerHandle] = {}   # message id -> an assistant's message waiting to settle
         self.kept: dict[str, asyncio.Future[list[dict[str, Any]]]] = {}   # an assistant's message id -> its files saved (_keep)
