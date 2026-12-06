@@ -149,10 +149,14 @@ def engine(groq_key: Path, openai_key: Path) -> tuple[str, str]:
 
 
 def estimate(videos: list[dict[str, Any]], name: str) -> float:
-    """The most the run can cost on `name`: every video's sound heard at 1x (no captions, no speed-up), GUESS seconds for
-    one with no length, plus the speed check's one chunk."""
-    seconds = sum(v["seconds"] or GUESS for v in videos)
-    return (seconds + min(seconds, CHUNK)) * transcribe.PASSES[name][2] if name else 0.0
+    """The most the run can cost on `name`, never under what run pays for the lengths given: every video's sound heard at 1x
+    (no captions, no speed-up) with the GAP glued after it as run glues it, GUESS seconds for one with no length, the last
+    chunk's shortfall from the engine's least seconds billed, plus the speed check's one chunk heard at SPEED: at most the
+    sound that fills a chunk, the clip that filled it and every gap."""
+    lengths = [v["seconds"] or GUESS for v in videos]
+    seconds = sum(lengths) + GAP * len(lengths)
+    check = min(seconds, CHUNK * SPEED + max(lengths, default=0.0) + GAP * len(lengths)) / SPEED
+    return (seconds + transcribe.PASSES[name][3] + check) * transcribe.PASSES[name][2] if name else 0.0
 
 
 def cues(text: str) -> list[tuple[float, float, str]]:

@@ -299,3 +299,14 @@ def test_only_a_web_address_reaches_yt_dlp_and_always_after_a_double_dash(tmp_pa
     folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "links-placeholder")
     transcripts.run(PROFILE, one, folder, tmp_path / "none.key", tmp_path / "none.key", lambda *a: None)
     assert calls(bin_)[-1][1][-2:] == ["--", VIDEO.format(n=7)] and calls(bin_)[-1][1][0] == "-J"
+
+
+@pytest.mark.parametrize("lengths", [[30.0], [15.0] * 5, [None], [15.0] * 200])
+def test_the_estimate_counts_each_glued_gap_the_least_billed_and_the_check(lengths):
+    videos = [{"id": str(i), "url": VIDEO.format(n=i), "title": "", "seconds": s} for i, s in enumerate(lengths)]
+    price, least = transcripts.transcribe.PASSES["groq"][2], transcripts.transcribe.PASSES["groq"][3]
+    sound = sum(s or transcripts.GUESS for s in lengths) + transcripts.GAP * len(lengths)      # each clip and the gap glued after it
+    full = transcripts.CHUNK * transcripts.SPEED + max(s or transcripts.GUESS for s in lengths) + transcripts.GAP * len(lengths)
+    check = min(sound, full) / transcripts.SPEED     # the check's chunk: all of a short run, else what fills a chunk and its gaps
+    assert transcripts.estimate(videos, "groq") == pytest.approx((sound + least + check) * price)
+    assert transcripts.estimate(videos, "") == 0.0
