@@ -200,8 +200,10 @@ RECALL_DUE_MORE = ("Due {days}, the first {shown} of {n} open dated lines this r
                    "rest. A thing filed with no `due` is not among them.")
 RECALL_DUE_NONE = "Due {days}: no open dated line this room may read. A thing filed with no `due` would not be here."
 DUE_OWES = "owes needs due: a wait needs the day to look at it again"
+EVENT_DUE = "event needs due: the day the thing takes place, as the words give it"
+EVENT_OWES = "event and owes do not go together: a thing someone owes is never over when its day ends, so file a wait with owes alone"
 DUE_NAME = "owes is a name on one line with no bracket, not \"{owes}\""
-DUE_JOB = "due and owes date a fact, a decision or a person's words, never a rule (job) or its retiring (retire)"
+DUE_JOB = "due, owes and event date a fact, a decision or a person's words, never a rule (job) or its retiring (retire)"
 DUE_DAY_UNSAID = ("these words do not name {day}: write the day in the line as the words gave it or as you worked it out from them "
                   "(\"Monday, so Nov 30\"), or file it without `due`")         # a due whose day the text does not name (memory.due_unsaid)
 DUE_TIME_UNSAID = "these words give no {time}: file it by its day alone ({day}), or write the time in the line as the words gave it"
