@@ -436,6 +436,49 @@ def test_a_room_whose_clicks_in_the_owners_mail_app_were_refused_as_a_payment_pa
     assert not abilities.asked("I upgraded my phone plan last week", y.memory, TAB)
 
 
+def test_a_room_whose_click_on_a_job_card_was_refused_as_a_payment_page_hears_the_pay_filters_way(tmp_path):
+    """need-2026-12-05-150: a room asked to read a job board's search results, opening every posting, had its click on a job
+    card refused: the browser read the whole results page as a payment page, since the board's Pay filter, a button whose
+    whole words are Pay and whose press opens its list of pay ranges, matched the pay words, and it opened each posting by a
+    search address made narrow for it instead. Asked that way, a room gets pay-filters whole under the recall cap (it rides
+    on the hands browser plug-in, whose test/run.mjs has the probe's rule and runs it in a headless browser): a button that
+    opens a menu, a list or a panel and sends no form makes no payment page, a pay button that sends a form or says nothing
+    of opening still does, the filter itself is never clicked, and a job card takes a click as on any page. An Upgrade ask
+    still gets upsell-pages alone, a line on Yerk's own job cards gets no browser ability, and an everyday line about pay
+    gets none."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    for ask in ("why won't the browser click a job card on the board? it says the results page is a payment page",
+                "the pay filter is on, so every click on the listings gets refused"):
+        found = abilities.asked(ask, y.memory, TAB)
+        assert [e["key"] for e in found] == ["pay-filters"], ask
+    text = found[0]["text"]
+    assert text.startswith(f"pay-filters, a Yerk AI ability ({words.ability('described')[1]}): Clicks a job card on a job "
+                           "board's search results page in the browser ability's browser, as on any page")
+    for want in ("The button decides by what it says it does; Payment still read as before; The button itself never "
+                 "clicked; The rest of the page as on any page", "that button itself is never clicked, and a page that "
+                 "takes money is still never touched", "clicks each job card to read its posting, never opening each one by "
+                 "a search address made narrow for it"):
+        assert want in text, want
+    assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+    told = abilities.explain("pay-filters", TAB["pay-filters"], TAB, y.memory)
+    decides = next(x for x in told if x.startswith("- The button decides"))
+    assert all(w in decides for w in ("a menu, a list, a dialog or a panel (aria-haspopup, or aria-expanded either way) and it "
+                                      "sends no form", "pays nothing")), decides
+    held = next(x for x in told if x.startswith("- Payment still read as before:"))
+    assert all(w in held for w in ("such a button that sends a form", "or that says nothing of opening",
+                                   "a card field, a payment frame, a saved card or a payment service's address beside it "
+                                   "still does")), held
+    assert next(x for x in told if x.startswith("- The button itself")).startswith(
+        "- The button itself never clicked: a Pay filter is still a pay button to a click, by its words or by position, the "
+        "owner's word or not")
+    card = next(x for x in told if x.startswith("- The rest of the page"))
+    assert "a job card's title takes a click by label or by position" in card and "still waits for the owner's word" in card
+    assert [e["key"] for e in abilities.asked("the browser says the tab is read as a payment page because of the upgrade button",
+                                              y.memory, TAB)] == ["upsell-pages"]
+    assert "pay-filters" not in [e["key"] for e in abilities.asked("the job cards in this room all read alike", y.memory, TAB)]
+    assert not abilities.asked("my pay went up this year", y.memory, TAB)
+
+
 def test_a_room_asked_for_a_worker_a_script_starts_that_ends_silently_hears_the_no_reply_way(tmp_path):
     """need-2026-11-09-77: a timer script started a worker with `yerk worker start` each time something might need a look,
     and each run that answered NO_REPLY still asked its room for a relay turn. Asked that way, a room gets the workers entry
