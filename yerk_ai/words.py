@@ -1471,6 +1471,7 @@ SAVED_BUTTON = "Show it to me"
 SAVED_SHOWN = "{kind} {name} ({parts}): shown to you alone."
 SAVED_ENDED = "{kind} {name} ({parts}): not shown, the offer ended. Ask again."
 SAVED_SPENT = "that offer is spent or ended; ask the room again"
+SAVED_UNKNOWN = "an offer not on file"      # a tap's count, its token in no row (never the token itself)
 SAVED_OFFERED = ("offered to the owner by a button in this room, never shown here: {kind} {name} ({parts}); he sees it alone when he "
                  "taps, within {n} seconds")
 SAVED_NO_TAP = "[discord] commands is off, so no tap on a button is answered here"

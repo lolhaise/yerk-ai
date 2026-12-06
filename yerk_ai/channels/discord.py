@@ -1414,6 +1414,7 @@ class DiscordChannel:
         else:
             why = ""
         if why:
+            self._count(room.name if room else "", "refused", row, why)
             return await it.response.send_message(f"{words.NOT_DONE} {why}", ephemeral=True)
         assert row is not None and room is not None
         row["spent"] = True
@@ -1422,23 +1423,29 @@ class DiscordChannel:
         except OSError as e:
             log.warning("saved: an offer's tap not taken, its spent mark not written: %s", type(e).__name__)
             return await it.response.send_message(f"{words.NOT_DONE} {words.NOT_RUN}", ephemeral=True)
-        shown: list[bool] = []
+        shown: list[str] = []
 
         async def read() -> str:
             got = self.daemon.saved_parts(f"{row['name']}.{row['kind']}", str(row.get("part", "")))
             if isinstance(got, str):
+                shown.append(got)
                 return f"{words.NOT_DONE} {got}"
-            shown.append(True)
+            shown.append("")
             return revealed(got[0], got[1], got[2], self.reveal_s if self.reveal_s <= TOKEN_LIFE else 0)
         await self._answer(it, read())
         self._forget(it, "the tap's answer")
-        await self._end(row, words.SAVED_SHOWN if shown else words.SAVED_ENDED)
+        if shown == [""]:
+            self._count(room.name, "shown", row)
+        else:                                              # nothing there to show, or the reader failed
+            self._count(room.name, "refused", row, shown[0] if shown else words.NOT_RUN.replace("\n", "; "))
+        await self._end(row, words.SAVED_SHOWN if shown == [""] else words.SAVED_ENDED)
 
     async def lapse(self, late: float = 0.0) -> None:
         """Each offer past its due by `clock` (and `late` seconds, so its own timer never fires a hair early) ended: its post
         edited by its id, its button gone, a line that the offer ended, and its row out of OFFERS (_end)."""
         for r in [r for r in self.offers() if float(r["due"]) <= self.clock() + late]:
-            await self._end(r, words.SAVED_ENDED)
+            if await self._end(r, words.SAVED_ENDED) and not r.get("spent"):
+                self._count(str(r.get("room", "")), "lapsed", r, tool="mcp__yerk__saved")
 
     async def resume_offers(self) -> None:
         """At the first on_ready: each offer the last process left past its due ended, and each still live on a timer of its own."""
@@ -1446,7 +1453,14 @@ class DiscordChannel:
         for r in self.offers():
             asyncio.get_running_loop().call_later(max(float(r["due"]) - self.clock(), 0.0), lambda: asyncio.ensure_future(self.lapse(1.0)))
 
-    async def _end(self, row: dict[str, Any], line: str) -> None:
+    def _count(self, room: str, decision: str, row: dict[str, Any] | None, why: str = "", tool: str = "button") -> None:
+        """A tap or an offer's end counted as the tool's call is (Yerkd.saved_count): one journal line and one gates row, its
+        detail the offer's kind, name and part only, never a value nor its token."""
+        if self.daemon is not None:
+            what = f"{row.get('kind')} {row.get('name')} ({', '.join(map(str, row.get('parts') or []))})" if row else words.SAVED_UNKNOWN
+            self.daemon.saved_count(room, decision, what, why, tool=tool)
+
+    async def _end(self, row: dict[str, Any], line: str) -> bool:
         """An offer's post edited by its id, after a restart too: `line` in place of the offer and no button; then its row out
         of OFFERS. A post already gone, or a room no longer this install's, counts as ended; an edit Discord did not take
         keeps the row for the next pass (its timer's, another offer's, or the next start's)."""
@@ -1460,8 +1474,9 @@ class DiscordChannel:
             pass
         except (discord.HTTPException, *LOST, TypeError, ValueError) as e:
             log.warning("saved: %s %s's offer not ended yet: %s", row.get("kind"), row.get("name"), type(e).__name__)
-            return
+            return False
         self.keep_offers([r for r in self.offers() if r.get("token") != row.get("token")])
+        return True
 
     async def edit_post(self, room: str, message_id: str, text: str) -> None:
         """A post of its own in `room`'s channel edited by its id, after a restart too (a text card, texting/holds.py)."""

@@ -473,6 +473,7 @@ def test_two_taps_at_once_are_answered_once_and_a_post_edit_discord_refuses_leav
     client.refuse, now[0] = None, 1300.0
     asyncio.run(dc.lapse())
     assert client.edits == [(ROOM_CH, POST, SHOWN, "button gone"), (ROOM_CH, POST + 1, ENDED, "button gone")] and offers(y) is None
+    assert sorted(g[2] for g in gates(y)) == ["offered", "offered", "refused", "refused", "shown", "shown"]   # tapped: never lapsed
 
 
 def test_a_secret_gone_by_the_tap_is_said_nothing_saved_and_the_offer_is_spent(y):
@@ -597,28 +598,69 @@ def journal(caplog):
     return [r.getMessage() for r in caplog.records if r.getMessage().startswith("saved: ")]
 
 
-def test_each_call_is_counted_by_one_journal_line_and_one_gates_row_never_a_value(y, caplog):
+def test_each_call_tap_and_end_is_counted_by_one_journal_line_and_one_gates_row_never_a_value(y, caplog):
     caplog.set_level(logging.INFO)
     card(y)
-    dc, room, client = on_discord(y)
+    login(y)
+    dc, room, client = on_discord(y, reveal=0)
+    now = [1000.0]
+    dc.clock = lambda: now[0]
     turn(room, ("1001", "owner"))
     assert saved(y, name="everyday", part="cvc")["ok"]
     client.fail = OSError("cut")
     failed = saved(y, name="everyday")["error"]
+    client.fail = None
+    assert saved(y, name="example", part="user")["ok"]
     turn(room, ("1001", "owner"), ("1002", "person"))
     saved(y, name="everyday", part="cvc")
     saved(y, room="", name="everyday")
+    tap(dc, button(client.posts[0]), user=STRANGER)
+    tap(dc, button(client.posts[0]))
+    tap(dc, button(client.posts[0]))
+    tap(dc, "yerk-saved:word", channel=999)
+    now[0] = 1300.0
+    asyncio.run(dc.lapse())
     tool, person, alone = "mcp__yerk__saved", WHY["person"], "not sent: only a room asks for a saved secret, in a turn of the owner's own"
+    spent = "that offer is spent or ended; ask the room again"
     assert journal(caplog) == [
         "saved: example-room, card everyday (cvc), offered to the owner",
         f"saved: example-room, card everyday (number, expiry, cvc, holder, postal), {failed}",
+        "saved: example-room, login example (user), offered to the owner",
         f"saved: example-room, refused: {person}",
-        f"saved: no room, refused: {alone}"]
+        f"saved: no room, refused: {alone}",
+        "saved: example-room, card everyday (cvc), a tap refused: only the owner can use this",
+        "saved: example-room, card everyday (cvc), shown to the owner by a tap",
+        f"saved: example-room, an offer not on file, a tap refused: {spent}",
+        "saved: no room, an offer not on file, a tap refused: this channel is not a Yerk room",
+        "saved: example-room, login example (user), the offer ended untapped"]
     assert gates(y) == [
         (ROOM, "saved", "offered", tool, "", "card everyday (cvc)"),
         (ROOM, "saved", "failed", tool, failed, "card everyday (number, expiry, cvc, holder, postal)"),
+        (ROOM, "saved", "offered", tool, "", "login example (user)"),
         (ROOM, "saved", "refused", tool, person, "everyday (cvc)"),
-        ("", "saved", "refused", tool, alone, "everyday (every part)")]
+        ("", "saved", "refused", tool, alone, "everyday (every part)"),
+        (ROOM, "saved", "refused", "button", "only the owner can use this", "card everyday (cvc)"),
+        (ROOM, "saved", "shown", "button", "", "card everyday (cvc)"),
+        (ROOM, "saved", "refused", "button", spent, "an offer not on file"),
+        ("", "saved", "refused", "button", "this channel is not a Yerk room", "an offer not on file"),
+        (ROOM, "saved", "lapsed", tool, "", "login example (user)")]
+
+
+def test_a_tap_with_nothing_to_show_is_counted_refused_and_never_lapsed(y, caplog, monkeypatch):
+    caplog.set_level(logging.INFO)
+    card(y)
+    dc, room, client = on_discord(y, reveal=0)
+    turn(room, ("1001", "owner"))
+    saved(y, name="everyday", part="cvc")
+    saved(y, name="everyday", part="cvc")
+    (y.private / "secrets" / "everyday.card").rename(y.private / "secrets" / "kept")
+    tap(dc, button(client.posts[0]))
+    monkeypatch.setattr(y, "saved_parts", lambda *a: 1 / 0)
+    tap(dc, button(client.posts[1]))
+    dc.clock = lambda: 10.0 ** 12
+    asyncio.run(dc.lapse())
+    assert gates(y)[2:] == [(ROOM, "saved", "refused", "button", words.SAVED_NONE, "card everyday (cvc)"),
+                            (ROOM, "saved", "refused", "button", "that did not run; the daemon's log says why", "card everyday (cvc)")]
 
 
 def test_with_no_name_the_room_hears_what_is_saved_by_name_and_never_a_value(y, caplog):
