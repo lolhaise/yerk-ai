@@ -27,14 +27,14 @@ FFMPEG = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not in
 PROFILE = "https://www.tiktok.com/@placeholder.maker"
 VIDEO = "https://www.tiktok.com/@placeholder.maker/video/{n}"
 FAKE = '''
-import json, subprocess, sys
+import json, os, subprocess, sys
 from pathlib import Path
 
 here = Path(__file__).parent
 knobs = json.loads((here / "knobs.json").read_text())
 args = sys.argv[1:]
 with (here / "runs.jsonl").open("a") as f:
-    f.write(json.dumps(args) + "\\n")
+    f.write(json.dumps({"cwd": os.getcwd(), "args": args}) + "\\n")
 if "--flat-playlist" in args:
     print(json.dumps(knobs["listing"]))
 elif "-J" in args:
@@ -45,12 +45,17 @@ elif "--write-subs" in args:
     lang, ext = args[args.index("--sub-langs") + 1], args[args.index("--sub-format") + 1]
     Path(f"{out}.{lang}.{ext}").write_text("WEBVTT\\n\\n00:00:00.500 --> 00:00:01.500\\na placeholder caption line\\n")
 elif "-o" in args and args[args.index("-o") + 1] == "-":
-    sys.stdout.buffer.write(subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=f=440:d=1", "-f", "wav", "pipe:1"],
-                                           capture_output=True).stdout)
+    vid = json.loads(Path(args[args.index("--load-info-json") + 1]).read_text())["id"]
+    if vid in knobs.get("pieces", []):      # a site served in pieces: yt-dlp keeps each in its working folder, reads it back, drops it
+        Path("--Frag1").write_bytes(b"a piece of its sound")
+        Path("--Frag1").unlink()
+    wav = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=f=440:d=1", "-f", "wav", "pipe:1"], capture_output=True).stdout
+    sys.stdout.buffer.write(wav[:len(wav) // 2] if vid in knobs.get("cut", []) else wav)
+    sys.exit(1 if vid in knobs.get("cut", []) else 0)
 '''
 
 
-def fake_ytdlp(tmp_path, monkeypatch, n=3, captioned=("1",)):
+def fake_ytdlp(tmp_path, monkeypatch, n=3, captioned=("1",), **knobs):
     bin_ = tmp_path / "bin"
     bin_.mkdir()
     exe = bin_ / "yt-dlp"
@@ -59,7 +64,7 @@ def fake_ytdlp(tmp_path, monkeypatch, n=3, captioned=("1",)):
     entries = [{"_type": "url", "id": str(i), "url": VIDEO.format(n=i), "title": f"clip {i}", "duration": 1} for i in range(1, n + 1)]
     pages = {c: {"subtitles": {"eng-US": [{"ext": "vtt", "url": "https://captions.example.com/x.vtt"}]}} for c in captioned}
     (bin_ / "knobs.json").write_text(json.dumps({"listing": {"_type": "playlist", "id": "placeholder.maker", "title": "placeholder.maker",
-                                                             "uploader_id": "placeholder.maker", "entries": entries}, "pages": pages}))
+                                                             "uploader_id": "placeholder.maker", "entries": entries}, "pages": pages, **knobs}))
     monkeypatch.setenv("PATH", f"{bin_}{os.pathsep}{os.environ['PATH']}")
     return bin_
 
@@ -147,7 +152,7 @@ def test_the_tool_holds_a_costly_run_for_the_owner_and_a_started_one_asks_the_ro
 def test_the_speed_check_keeps_its_paid_1x_reading_and_the_rest_go_at_2x_only_when_it_holds(tmp_path, monkeypatch, fast_says, speed):
     fake_ytdlp(tmp_path, monkeypatch, captioned=())
     monkeypatch.setattr(transcripts, "CHUNK", 0.25)      # each one-second clip a chunk of its own: chunk 1 is the check
-    monkeypatch.setattr(transcripts, "faster", lambda mp3, s: mp3 if s == 1 else b"FAST" + mp3)
+    monkeypatch.setattr(transcripts, "faster", lambda mp3, s, cwd: mp3 if s == 1 else b"FAST" + mp3)
     sent, rows = [], []
 
     def hear(name, secret, mp3, n):
@@ -211,3 +216,66 @@ def test_a_stopping_daemon_ends_the_run_with_nothing_more_pulled(tmp_path, monke
     r = transcripts.run(PROFILE, videos, folder, tmp_path / "none.key", tmp_path / "none.key", lambda *a: None, stop)
     assert r["ok"] and [why for _, why in r["failed"]] == [words.TRANSCRIPTS_STOPPED] * 3 and (r["captions"], r["heard"]) == (0, 0)
     assert (bin_ / "runs.jsonl").read_text().count("\n") == runs and "0 of 3" in (folder / transcripts.ALL).read_text()
+
+
+def calls(bin_):
+    """Each run of the fake yt-dlp as (its working folder, its argv), in the order they began."""
+    return [(r["cwd"], r["args"]) for r in map(json.loads, (bin_ / "runs.jsonl").read_text().splitlines())]
+
+
+@FFMPEG
+def test_a_video_whose_sound_comes_in_pieces_fails_in_words_with_nothing_written_and_each_pull_has_a_folder_of_its_own(tmp_path, monkeypatch):
+    bin_ = fake_ytdlp(tmp_path, monkeypatch, captioned=(), pieces=["2"])
+    home = tmp_path / "home"                        # the daemon's own working folder: no program of the run may write in it
+    home.mkdir()
+    monkeypatch.chdir(home)
+    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    sent, left = [], []
+
+    def hear(name, secret, mp3, n):                 # heard once every pull has ended: the run's own folder holds none of theirs
+        sent.append(n)
+        left.extend(str(p) for p in folder.glob(".transcripts-*/*"))
+        return [{"start": 0.2, "end": 0.8, "text": "first said"}, {"start": 3.2, "end": 3.8, "text": "second said"}]
+    monkeypatch.setattr(transcripts, "hear", hear)
+    key = tmp_path / "groq.key"
+    key.write_text("placeholder-key\n")
+    videos = transcripts.listing(PROFILE)["videos"]
+    r = transcripts.run(PROFILE, videos, folder, key, tmp_path / "none.key", lambda *a: None)
+    assert r["failed"] == [(VIDEO.format(n=2), words.TRANSCRIPTS_PIECES)] and (r["heard"], sent, left) == (2, [1], [])
+    assert "first said" in (folder / "1.txt").read_text() and "second said" in (folder / "3.txt").read_text()
+    assert not list(tmp_path.rglob("--Frag1")) and not list(home.iterdir())
+    assert sorted(p.name for p in folder.iterdir()) == ["1.txt", "3.txt", transcripts.ALL]
+    page = {args[-1]: cwd for cwd, args in calls(bin_) if "-J" in args and "--flat-playlist" not in args}
+    heard = {cwd: args[args.index("--load-info-json") + 1] for cwd, args in calls(bin_) if "--load-info-json" in args}
+    assert len(set(page.values())) == 3 and all(os.path.dirname(c).startswith(str(folder / ".transcripts-")) for c in page.values())
+    assert sorted(heard) == sorted(os.path.join(c, "sound") for c in page.values())
+    assert all(os.path.dirname(info) == os.path.dirname(cwd) for cwd, info in heard.items())
+    for _, args in calls(bin_):
+        if "--load-info-json" in args and "-o" in args:
+            at = args.index("--downloader")
+            assert args[at:at + 4] == ["--downloader", "m3u8,dash:ffmpeg", "--downloader-args", "ffmpeg_o:-movflags +frag_keyframe+empty_moov"]
+
+
+@FFMPEG
+def test_no_program_of_the_module_starts_without_a_working_folder_of_its_own(tmp_path, monkeypatch):
+    fake_ytdlp(tmp_path, monkeypatch, captioned=("1",))
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.chdir(home)
+    monkeypatch.setattr(transcripts, "CHUNK", 0.25)      # each clip a chunk of its own: the check runs, so ffmpeg plays one faster
+    monkeypatch.setattr(transcripts, "hear", lambda name, secret, mp3, n: [{"start": 0.2, "end": 0.8, "text": "the same words said"}])
+    real, started = transcripts.subprocess.Popen, []
+
+    def popen(argv, *a, **k):
+        started.append((" ".join(map(str, argv)), k.get("cwd")))
+        return real(argv, *a, **k)
+    monkeypatch.setattr(transcripts.subprocess, "Popen", popen)
+    key = tmp_path / "groq.key"
+    key.write_text("placeholder-key\n")
+    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, key, tmp_path / "none.key", lambda *a: None)
+    assert r["ok"] and (r["captions"], r["heard"], r["failed"]) == (1, 2, [])
+    sites = {"--flat-playlist": "listing", "--no-playlist": "page", "--write-subs": "captions", "-o - --no-part": "sound",
+             "pipe:0 -vn": "its ffmpeg", "anullsrc": "silence", "atempo": "faster"}
+    seen = {site for argv, _ in started for flag, site in sites.items() if flag in argv}
+    assert seen == set(sites.values()) and all(cwd is not None and str(home) != str(cwd) for _, cwd in started)
