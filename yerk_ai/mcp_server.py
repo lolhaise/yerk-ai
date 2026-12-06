@@ -73,7 +73,7 @@ class Daemon(Protocol):
     async def tool_recall(self, room: str, query: str, k: int, since: str = "", until: str = "") -> dict[str, Any]: ...
     async def tool_read_memory(self, room: str, path: str, start: int, lines: int) -> dict[str, Any]: ...
     async def tool_remember(self, room: str, text: str, about: str, replaces: list[str], said: str = "", source: str = "",
-                            due: str = "", owes: str = "", until: str = "") -> dict[str, Any]: ...
+                            due: str = "", owes: str = "", until: str = "", event: bool = False) -> dict[str, Any]: ...
     async def tool_rule(self, room: str, text: str, job: str, triggers: list[str] | None = None,
                         older: list[str] | None = None) -> dict[str, Any]: ...
     async def tool_retire(self, room: str, at: str, why: str) -> dict[str, Any]: ...
@@ -205,7 +205,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
 
     async def remember(text: str, about: str = "", replaces: list[str] | None = None, job: str = "", triggers: list[str] | None = None,
                        said: str = "", source: str = "", older: list[str] | None = None, retire: str = "", due: str = "", owes: str = "", until: str = "",
-                       *, ctx: Context) -> str:
+                       event: bool = False, *, ctx: Context) -> str:
         """File in memory now, before you write the answer, what you were just told: a new fact, a decision, a correction,
         or a thing on a day still to come (`due`), one line in plain words. `about`: for a fact, the person, place or thing it is about,
         by the name the owner uses (it names the fact file). `replaces`: for a correction, each old line as
@@ -234,17 +234,21 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         a day and no hour is filed by its day, and a minute of your own choosing is never one. A line with an hour is a thing at
         that hour: it is over when its day ends and is not shown as overdue after it, so a thing still owed after its day (a
         deadline, a step, an answer) is filed by its day alone, its hour in the words. What might happen then (a call
-        someone may make) is not a thing due: it stays in the line's words. Your own plan to act at a set time is a `schedule`
-        job. Clear a thing by filing its outcome with `replaces` naming its line.
+        someone may make) is not a thing due: it stays in the line's words. `event`, with a `due` by its day and no `owes`:
+        true when the thing takes place on that day and no hour was given (a day off, a holiday, a game, a meeting whose hour
+        nobody said): like a line with an hour, it is over when its day ends and is not shown as overdue after it. A thing
+        still to be done, sent or answered by that day is never an `event`: by its day alone it is shown as overdue after its
+        day until its outcome is filed, and so is a thing you are not sure of. Your own plan to act at a set time is a
+        `schedule` job. Clear a thing by filing its outcome with `replaces` naming its line.
         `until`: the last day (YYYY-MM-DD) a state holds (away, an offer, a hold), never on a history ("worked there until ...");
         from the day after, the line is no longer handed to you as current, then a fact file's line is removed."""
-        if (due or owes) and (job or retire):
+        if (due or owes or event) and (job or retire):
             return json.dumps({"ok": False, "error": words.DUE_JOB})
         if until and (job or retire):
             return json.dumps({"ok": False, "error": words.UNTIL_JOB})
         return json.dumps(await (daemon.tool_retire(caller_room(ctx), retire, text) if retire else
                                  daemon.tool_rule(caller_room(ctx), text, job, triggers, older) if job else
-                                 daemon.tool_remember(caller_room(ctx), text, about, replaces or [], said, source, due, owes, until)))
+                                 daemon.tool_remember(caller_room(ctx), text, about, replaces or [], said, source, due, owes, until, event)))
     mcp.tool(description=inspect.cleandoc(remember.__doc__ or "").replace("LESSON_SHAPE", LESSON_SHAPE))(remember)
 
     @mcp.tool()

@@ -21,6 +21,30 @@ files into pieces changes.
   The pulls run at the lowest CPU and disk priority. An Instagram profile, which lists only to a signed-in reader, is
   said so, and the tool takes the videos' own links in its place.
 
+### an-event-is-over-with-its-day-2026-12-05 (a day off, a game or a meeting with no hour leaves a room's due list when its day ends)
+
+- A thing that takes place on a day with no hour given (a day off, a holiday, a game, a meeting whose hour nobody said)
+  can now be filed as an event: `remember` takes `event`, and the line's mark carries the word, as
+  `[due 2026-12-02 event]`. Such a line no longer sits at the top of the list of what is due that a room starts with
+  for two weeks after its day: a room is shown it through its own day and not after, as a line filed with an hour is.
+- A deadline, a step, an answer or anything else still owed by a day is shown as before: filed by its day without the
+  mark, it stays overdue after its day until its outcome is filed. `event` is refused beside `owes` (a thing someone
+  owes is never over when its day ends) and with no `due`. A line already on file is read exactly as before, so
+  nothing on the list moves the day this ships.
+- The `remember` tool's words say when to reach for it: a thing that takes place on its day with no hour given, never a
+  thing still to be done, sent or answered by that day, and never a thing the room is not sure of.
+- `yerk due` lists the event lines on a day now past under the head of the lines at an hour, now "at an hour or an
+  event, on a day now past (no room is shown these):", and `--json` gives each item its `event`. A `recall` whose range
+  reaches past today still returns them, and each stays listed for its 14 days, as every dated line does.
+- The journal counts each filing by its day alone with no `owes`, an event or not, with no model: the room and the kind
+  only, never a day or a word.
+- The tests: 15 new in tests/test_due_over.py and 8 new rows in its table of what is over (the mark through `remember`,
+  the list file and its load, the part, `yerk due`, a `recall` range, the refusals, the journal line and the tool's
+  words). 23 breaks of the change, 23 red.
+- **Upgrading:** budgets.toml's `yerk_tools` line rises by 533 to 34,527 and the session start's total to 136,959, the
+  `remember` tool's `event` and its sentence, and `[code] lines` by 14 to 40,865; an install that keeps its own
+  budgets.toml raises all three.
+
 ### command-label-2026-12-05 (a command with no description is asked for one)
 
 - A step row on a room's card says what the step is for in the model's own words: a command's row is the `description`

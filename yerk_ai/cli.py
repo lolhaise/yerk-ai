@@ -824,7 +824,7 @@ def cmd_due(a: argparse.Namespace) -> int:
         return 0
     soon = [x for x in shown if not x["overdue"] and due.near(x, s, a.days, now)]
     for head, rows in (("overdue:", [x for x in shown if x["overdue"] and not x["over"]]),
-                       ("at an hour, on a day now past (no room is shown these):", [x for x in shown if x["over"]]),
+                       ("at an hour or an event, on a day now past (no room is shown these):", [x for x in shown if x["over"]]),
                        (f"due in the next {a.days} days:", soon), ("later:", [x for x in shown if not x["overdue"] and x not in soon])):
         if rows:
             print("\n".join([head, *(due.line(x, whole=True) for x in rows)]))
@@ -1103,7 +1103,7 @@ def parser() -> argparse.ArgumentParser:
     rb.add_argument("--controls", action="store_true", help="the controls alone, as `yerk deploy` holds them: one JSON line, "
                     "nothing written (exit 2 when one misses)")
     du = sub.add_parser("due", help="what is due: the open items filed with a date that a room may recall (no room: an owner room's "
-                        "view), overdue first, then lines at an hour on a day now past under a head of their own, then within --days, "
+                        "view), overdue first, then lines at an hour or marked an event on a day now past under a head of their own, then within --days, "
                         "each with its cite; read-only (exit 2 with no such room or no list)")
     du.add_argument("--room", help="what this room may read (default: an owner room's view)")
     du.add_argument("--days", type=int, default=7, help="how many days ahead (default 7)")

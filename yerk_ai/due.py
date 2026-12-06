@@ -133,9 +133,10 @@ class Index:
 
 
 def over(x: dict[str, Any], today: date) -> bool:
-    """An item at an hour that no one owes (a meeting, a booking), its day before `today`, the install's: it has taken place, so the
-    part shows it through its own day and not after. A line by its day alone, or with `owes`, is never over: it is still owed."""
-    return bool(x["time"]) and not x["owes"] and x["date"] < today.isoformat()
+    """An item at an hour (a meeting, a booking) or marked an event (a day off, a game: it takes place on its day, no hour given)
+    that no one owes, its day before `today`, the install's: it has taken place, so the part shows it through its own day and not
+    after. A line by its day alone with no event mark, or any line with `owes`, is never over: it is still owed."""
+    return bool(x["time"] or x.get("event")) and not x["owes"] and x["date"] < today.isoformat()
 
 
 def listed(s: memory.Settings, items: list[dict[str, str]], reader: memory.Reader | None = None,
