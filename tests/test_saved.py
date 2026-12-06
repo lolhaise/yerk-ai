@@ -18,12 +18,12 @@ from types import SimpleNamespace as NS
 import discord
 import pytest
 from fake_channel import ConsoleChannel
-from test_slash import FAKE, OWNER, ROOM, ROOM_CH
+from test_slash import FAKE, OTHER_CH, OWNER, ROOM, ROOM_CH, STRANGER, It
 from test_watch_video import gone
 
 from yerk_ai import logins, mcp_server, paycards, words
 from yerk_ai.accounts import Account
-from yerk_ai.channels.discord import REVEALS, DiscordChannel
+from yerk_ai.channels.discord import REVEALS, DiscordChannel, commands
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import YERK_TOOLS, Yerkd
 from yerk_ai.room import Inbound
@@ -474,3 +474,68 @@ def test_with_nothing_saved_the_list_says_how_to_save_one(y):
     dc, room, client = on_discord(y)
     turn(room, ("1001", "owner"))
     assert saved(y) == {"ok": True, "saved": [], "line": "nothing is saved yet; the owner saves a card with /card and a login with /login"}
+
+
+class Asked(It):
+    """test_slash's interaction, whose answer can be deleted while its token lives."""
+    async def delete_original_response(self):
+        self.said.append(("delete", "", None))
+
+
+def ask(dc, user=OWNER, channel=ROOM_CH, wait=0.3, **options):
+    it = Asked("saved", user=user, channel=channel)
+    it.data["options"] = [{"name": k, "type": 3, "value": v} for k, v in options.items()]
+
+    async def go():
+        await dc.on_interaction(it)
+        await asyncio.sleep(wait)
+    asyncio.run(go())
+    return it.said
+
+
+def by_slash(y, reveal=0.05):
+    client = Client(Inbox())
+    dc = DiscordChannel("token", OWNER, [], y.ledger, client=client, state=y.state, daemon=y, reveal=reveal)
+    dc.add_room(ROOM_CH, y.add_room(ROOM, dc), OTHER_CH)
+    return dc, client
+
+
+def test_saved_is_registered_with_a_name_and_a_part():
+    assert next(c for c in commands() if c["name"] == "saved") == {
+        "type": 1, "name": "saved", "description": "a card's or a login's detail you saved, seen by you alone", "options": [
+            {"type": 3, "name": "name", "description": "the name you saved it under, such as everyday", "required": True},
+            {"type": 3, "name": "part", "description": "one part, such as cvc or password; leave it out for every part", "required": False}]}
+
+
+def test_slash_saved_shows_the_owner_alone_the_parts_then_deletes_them_and_sends_nothing(y, caplog):
+    caplog.set_level(logging.INFO)
+    card(y)
+    dc, client = by_slash(y)
+    assert ask(dc, name="everyday", part="cvc") == [
+        ("message", "everyday (card)\ncvc ||7319||\nthis message is deleted in 0.05 seconds", True), ("delete", "", None)]
+    assert client.inbox.sent == {} and client.fetched == [] and client.posts == [] and pending(y) is None
+    assert journal(caplog) == ["saved: example-room, card everyday (cvc), shown to the owner by /saved", "saved: /saved's answer, taken back"]
+    assert gates(y) == [(ROOM, "saved", "sent", "/saved", "", "card everyday (cvc)")]
+    dc.reveal_s = 300.0
+    assert ask(dc, name="everyday") == [("message", CARD_DM, True)]                  # not before its time
+
+
+def test_slash_saved_past_the_tokens_life_deletes_nothing_and_says_so(y, caplog):
+    card(y)
+    dc, client = by_slash(y, reveal=901)
+    assert ask(dc, name="everyday", part="cvc") == [
+        ("message", "everyday (card)\ncvc ||7319||\nthis message stays until you delete it", True)]
+    assert journal(caplog)[-1] == "saved: /saved's answer stays: [discord] reveal_seconds 901 is past its token's 900 s"
+
+
+def test_slash_saved_by_anyone_else_or_anywhere_else_is_refused_as_every_command_is(y, caplog):
+    caplog.set_level(logging.INFO)
+    card(y)
+    dc, client = by_slash(y)
+    no = words.NOT_DONE
+    assert ask(dc, user=STRANGER, name="everyday") == [("message", f"{no} only the owner can use this", True)]
+    assert ask(dc, channel=OTHER_CH, name="everyday") == [("message", f"{no} {ROOM} answers in <#{ROOM_CH}>, not here", True)]
+    assert ask(dc, channel=999, name="everyday") == [("message", f"{no} this channel is not a Yerk room", True)]
+    assert ask(dc, name="nobody") == [("message", f"{no} {words.SAVED_NONE}", True), ("delete", "", None)]
+    assert gates(y) == [(ROOM, "saved", "refused", "/saved", words.SAVED_NONE, "nobody (every part)")]
+    assert client.inbox.sent == {} and journal(caplog)[0] == f"saved: example-room, refused: {words.SAVED_NONE}"

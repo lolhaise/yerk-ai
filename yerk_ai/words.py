@@ -1408,14 +1408,16 @@ COMMANDS = {"model": "this room's model or account, from the next reply", "effor
             "new": "a new session in this room; memory stays", "stop": "end the running turn now",
             "status": "what runs now", "fast": "fast mode for this room, on or off, from the next reply",
             "login": "save a site's login for the browser; no room sees it",
-            "card": "save a card the browser may pay with; no room sees it"}
+            "card": "save a card the browser may pay with; no room sees it",
+            "saved": "a card's or a login's detail you saved, seen by you alone"}
 CHOICE = {"model": "an account, a model or both, the account first; default clears both", "effort": "a thinking level, or default", "account": "an account by name, or default",
           "fast": "on or off; leave it out for this room's state",
           "name": "a short name for it, such as example", "site": "the site you sign in on, such as example.com",
           "user": "the user name or email you sign in with", "password": "the password; only the secrets folder keeps it",
           "card": "a short name for the card, such as everyday", "number": "the card's number",
           "expiry": "its expiry, MM/YY", "cvc": "the 3 or 4 digits on its back", "holder": "the name on the card",
-          "postal": "the billing postal code"}
+          "postal": "the billing postal code", "part": "one part, such as cvc or password; leave it out for every part",
+          "saved": "the name you saved it under, such as everyday"}      # /saved's `name`
 # /login (need 127, logins.py): the owner's alone, a reply only they see; never the password, nor its length
 LOGIN_SAVED = "login {name} saved, for {site}\nuser {user}\nthe password is in the secrets folder\nthe browser types it by name, unseen"
 LOGIN_REPLACED = "login {name} replaced, for {site}\nuser {user}\nthe new password is in the secrets folder"

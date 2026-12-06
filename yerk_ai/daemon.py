@@ -405,6 +405,16 @@ class Yerkd:
         self.saved_count(room, "listed", f"{len(got)} saved")
         return {"ok": True, "saved": got} if got else {"ok": True, "saved": [], "line": words.SAVED_NOTHING}
 
+    def saved_shown(self, room: str, name: str, part: str) -> tuple[str, str, dict[str, str]] | str:
+        """/saved (DiscordChannel._command): saved_parts for the owner's eyes alone, the interaction's own check (the owner, in
+        a room's own channel) standing for saved_refusal's, which the tool's call never skips; counted as that call is."""
+        got = self.saved_parts(name, part)
+        if isinstance(got, str):
+            self.saved_count(room, "refused", f"{name.strip()[:60]} ({part.strip()[:20] or 'every part'})", got, tool="/saved")
+        else:
+            self.saved_count(room, "sent", f"{got[0]} {got[1]} ({', '.join(got[2])})", tool="/saved")
+        return got
+
     def saved_count(self, room: str, decision: str, what: str, why: str = "", tool: str = "mcp__yerk__saved") -> dict[str, Any]:
         """One call of `saved` or /saved counted with no model (the first week is counted off it): a gates row, gate saved,
         its decision sent, listed, refused or failed, the detail the kind, name and part only, the rule why not; and one
@@ -412,7 +422,8 @@ class Yerkd:
         r = self.rooms.get(room)
         self.ledger.gate(room=room, session_id=r.rp.session_id if r and r.rp else "", turn=r.turn_key if r else "", gate="saved",
                          decision=decision, tool=tool, rule=why, detail=what)
-        said = {"sent": f"{what}, sent to the owner", "listed": "the list", "refused": f"refused: {why}"}.get(decision, f"{what}, {why}")
+        said = {"sent": f"{what}, {'shown to the owner by /saved' if tool == '/saved' else 'sent to the owner'}", "listed": "the list",
+                "refused": f"refused: {why}"}.get(decision, f"{what}, {why}")
         log.info("saved: %s, %s", room or "no room", said)
         return {"ok": False, "error": why}
 

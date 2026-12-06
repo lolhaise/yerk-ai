@@ -90,6 +90,7 @@ BOT_UPLOAD = 20 * 1024 * 1024
 VOICE_FLAG = 1 << 13  # IS_VOICE_MESSAGE: one audio attachment, no content (Discord's Message Resource, read 2026-10-22)
 REPLY_MAX = 300
 QUICK = 1.0           # seconds a slash command may take before its answer is deferred (Discord gives three)
+TOKEN_LIFE = 900.0    # seconds an interaction's token lives: its answer can be edited or deleted till then
 RETRY = 60.0          # seconds before a channel is read again after a message the ledger could not take (disk-full drill b)
 SETTLE = 30.0         # seconds another assistant's message sits with no edit or delete before it is filed (its card never is)
 ANSWER_SETTLE = 6.0   # seconds its message sits with no edit before it is the answer a held message waits for
@@ -119,7 +120,8 @@ def commands() -> list[dict[str, Any]]:
     opts = {"model": pick("model", None) + pick("account", []), "effort": pick("effort", [*EFFORTS, "default"]), "fast": pick("fast", ["on", "off"]),
             "login": [{"type": 3, "name": n, "description": words.CHOICE[n], "required": True} for n in ("name", "site", "user", "password")],
             "card": [{"type": 3, "name": n, "description": words.CHOICE[n], "required": n in ("card", "number", "expiry", "cvc")}
-                     for n in ("card", "number", "expiry", "cvc", "holder", "postal")]}
+                     for n in ("card", "number", "expiry", "cvc", "holder", "postal")],
+            "saved": [{"type": 3, "name": n, "description": words.CHOICE["saved" if n == "name" else n], "required": n == "name"} for n in ("name", "part")]}
     return [{"type": 1, "name": n, "description": what, "options": opts.get(n, [])} for n, what in words.COMMANDS.items()]
 
 
@@ -942,6 +944,23 @@ class DiscordChannel:
             await it.response.send_message(f"{words.NOT_DONE} {words.WATCHED.format(room=room.name, own=own)}", ephemeral=True)
         else:
             await self._answer(it, self._command(str(data.get("name", "")), room.name, args))
+            if data.get("name") == "saved":           # the owner's eyes alone, and only for a while
+                self._forget(it)
+
+    def _forget(self, it: Any) -> None:
+        """/saved's answer deleted after `reveal_s` seconds while its token lives (TOKEN_LIFE): 0 keeps it, and a wait past
+        the token's life deletes nothing, said in the journal."""
+        if 0 < self.reveal_s <= TOKEN_LIFE:
+            asyncio.get_running_loop().call_later(self.reveal_s, lambda: asyncio.ensure_future(self._unsay(it)))
+        elif self.reveal_s:
+            log.warning("saved: /saved's answer stays: [discord] reveal_seconds %g is past its token's %g s", self.reveal_s, TOKEN_LIFE)
+
+    async def _unsay(self, it: Any) -> None:
+        try:
+            await it.delete_original_response()
+            log.info("saved: /saved's answer, taken back")
+        except (discord.HTTPException, *LOST) as e:
+            log.warning("saved: /saved's answer not taken back: %s", type(e).__name__)
 
     async def _suggest(self, it: Any) -> None:
         """/model's picker as the owner types in a room's own channel (Yerkd.model_picks); anyone else, anywhere else, is offered nothing."""
@@ -980,6 +999,9 @@ class DiscordChannel:
             r = await d.card_save(room, args.get("card", ""), args.get("number", ""), args.get("expiry", ""), args.get("cvc", ""),
                                   args.get("holder", ""), args.get("postal", ""))
             return f"{words.DONE if r['ok'] else words.NOT_DONE} {r['line']}"
+        if name == "saved":      # the owner's eyes alone: never a room's turn, never a direct message; on_interaction deletes it
+            got = d.saved_shown(room, args.get("name", ""), args.get("part", ""))
+            return f"{words.NOT_DONE} {got}" if isinstance(got, str) else revealed(*got, self.reveal_s if self.reveal_s <= TOKEN_LIFE else 0)
         if name in ("new", "stop"):
             r = await (d.room_new(room) if name == "new" else d.room_stop(room))
             return f"{words.DONE if r['ok'] else words.PLAIN} {r['line']}"
