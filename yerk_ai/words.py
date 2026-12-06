@@ -1447,6 +1447,22 @@ SAVED_NONE = "nothing is saved under that name; the owner saves a card with /car
 SAVED_BOTH = "not sent: {name} is saved as a card and as a login; name the part, or end the name in .card or .login"
 SAVED_PART = "not sent: a {kind} has no part {part}; its parts: {parts}"
 SAVED_BLANK = "not sent: {kind} {name} holds no {part}"
+# the `saved` tool (Yerkd.tool_saved): only when every message of the running turn is the owner's own, typed in Discord, in
+# a room that is the owner's alone; each refusal says why, and the answer names what was sent by name and part, never a value
+SAVED_NOT_ROOM = "not sent: only a room asks for a saved secret, in a turn of the owner's own"
+SAVED_SHARED = "not sent: this room is not the owner's alone, so it never asks for a saved secret"
+SAVED_NO_DISCORD = "not sent: this room is not on Discord, so no direct message reaches the owner from it"
+SAVED_TURN = "not sent: {why}; only a turn of the owner's own messages, typed in Discord, sends a saved secret"
+SAVED_WHY = {"person": "someone else's message is in this turn", "test-webhook": "a test webhook's message is in this turn",
+             "yerk": "Yerk's own message is in this turn, from a job, a note or a worker's report",
+             "owner": "a message from the room's page is in this turn", "": "no message is in this turn"}
+SAVED_SENT = "sent to the owner's Discord direct messages, never to this room: {kind} {name} ({parts}); {gone}"
+SAVED_GONE, SAVED_KEPT = "deleted there in {n} seconds", "kept there until the owner deletes it"
+SAVED_FAILED = "not sent: {why}; /saved in this room shows it to the owner alone, with no direct message"
+SAVED_DM_SHUT = "Discord refused the direct message: the owner's direct messages from server members are off, or the bot is blocked"
+SAVED_DM_REFUSED, SAVED_DM_LOST = "Discord refused the direct message ({status})", "Discord did not answer"
+# the direct message itself (channels/discord.py revealed): its name and kind, a line per part in spoiler marks, then this
+REVEAL_GONE, REVEAL_KEPT = "this message is deleted in {n} seconds", "this message stays until you delete it"
 NO_OWNER = "set [discord] owner in yerkd.toml"       # every command, while yerkd.toml names no owner
 WATCHED = "{room} answers in <#{own}>, not here"     # a channel a room watches: read, never written to
 NEW_NEXT = "new session from the next message\nmemory stays"

@@ -2,10 +2,11 @@
 # official Python SDK) and the send tool's shape are adapted from Hermes Agent v0.22.2,
 # mcp_serve.py (create_mcp_server, messages_send), https://github.com/NousResearch/hermes-agent
 # Copyright (c) 2025 Nous Research. MIT License. See NOTICE.
-"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: twenty-six tools (send,
+"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: twenty-seven tools (send,
 unsend, hold, recall, read_memory, remember, worker, schedule, settings, transcribe, voice_note, seen, render, watch, need, text, email, delete, github_state,
-page, texts, texting, attachments, zoom, show, people). Transcribe, voice_note, watch, text, email, github_state, attachments and unsend are here and
-not plug-ins because the daemon has the network (github_state the token, unsend the bot) and a room's shell has none, seen because no owner
+page, texts, texting, attachments, zoom, show, people, saved). Transcribe, voice_note, watch, text, email, github_state, attachments, unsend and saved are
+here and not plug-ins because the daemon has the network (github_state the token, unsend and saved the bot) and a room's shell has none, saved also
+because only the daemon reads the secrets and no room may, seen because no owner
 room has a Write tool, render because LibreOffice needs a writable /tmp a room's sandbox does not give (and LaTeX a sandbox of its own, a shell or
 none), delete because that sandbox mounts all but the room's folders read-only, zoom because ffmpeg in a room's shell waits on an approval no
 one gives mid-turn, and show because that shell reaches no screen. A worker gets none of it: with [workers] yerk_tools its own stdio server
@@ -97,6 +98,7 @@ class Daemon(Protocol):
     async def tool_zoom(self, room: str, path: str, x0: float, y0: float, x1: float, y1: float) -> dict[str, Any]: ...
     async def tool_show(self, room: str, path: str, screen: str = "") -> dict[str, Any]: ...
     async def tool_people(self, room: str, op: str, person: str = "", said: str = "") -> dict[str, Any]: ...
+    async def tool_saved(self, room: str, name: str = "", part: str = "") -> dict[str, Any]: ...
 
 
 def caller_room(ctx: Context) -> str:
@@ -185,6 +187,17 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         `send` returned it or the [m:] of its day-log line, or its link. Only Yerk's own posts there, never a person's message
         or another channel's. Returns what was taken back and why any was not."""
         return json.dumps(await daemon.tool_unsend(caller_room(ctx), messages, text))
+
+    @mcp.tool()
+    async def saved(name: str = "", part: str = "", *, ctx: Context) -> str:
+        """Sends the owner a card or a login he saved himself with /card or /login to his own Discord direct messages, never to
+        this room. Call it when he asks for one's detail (a card's number, expiry or security code; a login's user or
+        password), with its `name` and the `part` he asked for (empty: every part). It goes only when every message of this
+        turn is his own and this room is his alone; the answer says what was sent, never the value, so never type a value
+        yourself. Asked for a saved secret, never say where it sits or that it exists without this tool's answer: "nothing is
+        saved under that name" is an answer, and /card or /login saves one. With no `name`: what is saved, by name, a card's
+        brand and last four, a login's site."""
+        return json.dumps(await daemon.tool_saved(caller_room(ctx), name, part))
 
     @mcp.tool()
     async def hold(wait_for: str, reason: str, *, ctx: Context) -> str:

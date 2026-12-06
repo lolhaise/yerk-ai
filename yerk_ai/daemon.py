@@ -53,7 +53,8 @@ YERK_TOOLS = ["mcp__yerk__send", "mcp__yerk__hold", "mcp__yerk__recall", "mcp__y
               "mcp__yerk__remember", "mcp__yerk__worker", "mcp__yerk__schedule", "mcp__yerk__settings", "mcp__yerk__transcribe",
               "mcp__yerk__voice_note", "mcp__yerk__seen", "mcp__yerk__render", "mcp__yerk__watch", "mcp__yerk__need", texts.TOOL, deletes.TOOL, emails.TOOL,
               "mcp__yerk__github_state", "mcp__yerk__page", "mcp__yerk__texts",
-              "mcp__yerk__attachments", "mcp__yerk__zoom", "mcp__yerk__texting", "mcp__yerk__show", "mcp__yerk__people", "mcp__yerk__unsend"]
+              "mcp__yerk__attachments", "mcp__yerk__zoom", "mcp__yerk__texting", "mcp__yerk__show", "mcp__yerk__people", "mcp__yerk__unsend",
+              "mcp__yerk__saved"]
 UNSEND_MOST = 20       # the messages one `unsend` call takes back, each read and then deleted or edited on its own
 SAVED_PARTS = {"card": paycards.PARTS, "login": logins.PARTS}   # what the `saved` tool and /saved send of each kind, in order
 # A shell room's sandbox when rooms.toml gives it no [rooms.NAME.sandbox] table: unsandboxed, a Read deny stops `cat` and
@@ -354,6 +355,40 @@ class Yerkd:
         if not (asked := {p: v for p, v in kept.items() if v.strip() and (not part or p == part)}):
             return words.SAVED_BLANK.format(kind=k, name=n, part=part)
         return k, n, asked
+
+    def saved_refusal(self, room: str) -> str:
+        """Why the `saved` tool sends nothing for `room` now, or "": the daemon's own call, never the tool's arguments or a
+        message's words. The room is one of the daemon's (the install's secret calls as room ""), the owner's alone, on
+        Discord (its adapter has reveal), and its running turn holds a message, every one the owner's own typed in Discord:
+        the sender Discord's author id set (owner) on a Discord id, digits only (a page's is page-ROOM-N), read under the
+        room's lock as said_in_turn reads it. A person's, a test webhook's or Yerk's own message anywhere in it refuses it."""
+        if room not in self.rooms:
+            return words.SAVED_NOT_ROOM
+        if not self.owner(room):
+            return words.SAVED_SHARED
+        if getattr(self.channels.get(room), "reveal", None) is None:
+            return words.SAVED_NO_DISCORD
+        with self.rooms[room].lock:
+            turn = list(self.rooms[room].inflight)
+        bad = next((m for m in turn if m.sender != "owner" or not paycards.digits(m.id)), None) if turn else Inbound("", "", "")
+        return words.SAVED_TURN.format(why=words.SAVED_WHY.get(bad.sender, words.SAVED_WHY["person"])) if bad else ""
+
+    async def tool_saved(self, room: str, name: str = "", part: str = "") -> dict[str, Any]:
+        """The `saved` tool: a card or a login the owner saved, its parts sent to the owner alone by direct message (the room's
+        adapter's reveal), only once saved_refusal finds nothing; the answer names what went by kind, name and part, never a
+        value, nor the message's ids."""
+        if why := self.saved_refusal(room):
+            return {"ok": False, "error": why}
+        got = self.saved_parts(name, part)
+        if isinstance(got, str):
+            return {"ok": False, "error": got}
+        (kind, n, parts), ch = got, self.channels[room]
+        try:
+            await ch.reveal(kind, n, parts)
+        except watch.Failed as e:
+            return {"ok": False, "error": words.SAVED_FAILED.format(why=e)}
+        gone = words.SAVED_GONE.format(n=f"{ch.reveal_s:g}") if ch.reveal_s else words.SAVED_KEPT
+        return {"ok": True, "sent": words.SAVED_SENT.format(kind=kind, name=n, parts=", ".join(parts), gone=gone)}
 
     def secrets_at(self) -> tuple[list[Path], list[Path]]:
         """(folders, files) no room reads or sends: both secrets folders; every room's token files, each account's token
@@ -2407,7 +2442,8 @@ class Yerkd:
         dc = DiscordChannel(token, owner, [int(x) for x in d.get("test_senders", [])], self.ledger,
                             guard=guard, state=self.state, capture=self.daily.capture,
                             daemon=self if flag(d.get("commands"), True) else None, taste=self.taste_heard, word=self.texting_word,
-                            assistants=assistants(self.conf, frozenset({owner, *(i for n, c in self.room_confs.items() for i in people(n, c))})))
+                            assistants=assistants(self.conf, frozenset({owner, *(i for n, c in self.room_confs.items() for i in people(n, c))})),
+                            reveal=max(float(d.get("reveal_seconds", 300)), 0.0))
         for name, conf in self.room_confs.items():
             kind, _, cid = str(conf.get("channel", "")).partition(":")
             wk, _, wid = str(conf.get("watch", "")).partition(":")     # read as the room's own, never written to

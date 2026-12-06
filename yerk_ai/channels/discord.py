@@ -46,6 +46,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import json
 import logging
 import mimetypes
 import re
@@ -65,7 +66,7 @@ import discord
 from discord.http import handle_message_parameters
 
 from .. import addons, files as extracted, pictures, status, transcribe, watch, words
-from ..config import EFFORTS, uncapped
+from ..config import EFFORTS, uncapped, write_private
 from ..ledger import OPEN, Ledger
 from ..lifted.loopguard import LoopGuard
 from ..lifted.split import split_message
@@ -101,6 +102,7 @@ ANSWER_MAX = 2500     # characters of the answer the room reads, its whitespace 
 SAID = (discord.MessageType.default, discord.MessageType.reply)   # what a person types; the rest are Discord's lines
 LOST = (aiohttp.ClientError, OSError, asyncio.TimeoutError)        # a post that died on the connection, taken or not
 CUT = (aiohttp.ClientError, asyncio.TimeoutError)                  # a file's download cut off or timed out: once more (stage)
+REVEALS = "reveals.json"   # in the state's secrets: each direct message of a saved secret not yet taken back, its ids and due
 
 
 class DeliveryFailed(RuntimeError):
@@ -119,6 +121,13 @@ def commands() -> list[dict[str, Any]]:
             "card": [{"type": 3, "name": n, "description": words.CHOICE[n], "required": n in ("card", "number", "expiry", "cvc")}
                      for n in ("card", "number", "expiry", "cvc", "holder", "postal")]}
     return [{"type": 1, "name": n, "description": what, "options": opts.get(n, [])} for n, what in words.COMMANDS.items()]
+
+
+def revealed(kind: str, name: str, parts: dict[str, str], wait: float) -> str:
+    """A saved card's or login's parts as the owner reads them (the `saved` tool's direct message, /saved's answer): its name
+    and kind, a line per part with its value inside Discord's spoiler marks, shown once tapped, then when the message goes."""
+    gone = words.REVEAL_GONE.format(n=f"{wait:g}") if wait else words.REVEAL_KEPT
+    return "\n".join([f"{name} ({kind})", *(f"{p} ||{v}||" for p, v in parts.items()), gone])
 
 
 def upload_limit(ch: Any) -> int:
@@ -255,8 +264,10 @@ class DiscordChannel:
     def __init__(self, token: str, owner: int | None, test_senders: list[int], ledger: Ledger,
                  client: Any = None, guard: LoopGuard | None = None, state: Path | None = None,
                  capture: Callable[..., bool] | None = None, daemon: Any = None, taste: Callable[[str, str], Any] | None = None,
-                 assistants: frozenset[int] = frozenset(), word: Callable[[str, str, str, str | None], Awaitable[bool]] | None = None):
+                 assistants: frozenset[int] = frozenset(), word: Callable[[str, str, str, str | None], Awaitable[bool]] | None = None,
+                 reveal: float = 300.0):
         self.token, self.owner, self.test_senders, self.ledger = token, owner, set(test_senders), ledger
+        self.reveal_s, self.clock = reveal, time.time   # [discord] reveal_seconds: a saved secret's message lives this long
         self.assistants = assistants              # other assistants' user ids: filed where a room watches, never answered
         self.settling: dict[str, asyncio.TimerHandle] = {}   # message id -> an assistant's message waiting to settle
         self.kept: dict[str, asyncio.Future[list[dict[str, Any]]]] = {}   # an assistant's message id -> its files saved (_keep)
@@ -859,6 +870,9 @@ class DiscordChannel:
                 # message that fails never reaches here: recover tries it twice, then says it in the room (_again)
         if not first:
             return
+        await self.sweep()                                 # a saved secret's message the last process left up, past its due,
+        for r in self.pending():                           # and each still to go on a timer of its own
+            asyncio.get_running_loop().call_later(max(float(r.get("due", 0)) - self.clock(), 0.0), lambda: asyncio.ensure_future(self.sweep(1.0)))
         for hook in self.after_recover:
             try:
                 await hook()
@@ -1296,6 +1310,61 @@ class DiscordChannel:
                              chars=len(text), body=text or None)
         self._file(room, str(mid), "yerk", text or words.UNSENT, edited=True)
         return str(mid)
+
+    async def reveal(self, kind: str, name: str, parts: dict[str, str]) -> None:
+        """A saved card's or login's parts to the owner alone (Yerkd.tool_saved): one direct message to `owner`, never by a
+        room's road (no delivery plan, no outbound row, no day log, no card). Its channel's and its own id go only into the
+        pending file in the state's secrets (REVEALS) before this returns, and it is deleted after `reveal_s` seconds (0 keeps
+        it), by a timer on this loop or by on_ready's sweep. A miss raises watch.Failed in words, and nothing is left pending."""
+        try:
+            user = self.client.get_user(self.owner) or await self.client.fetch_user(self.owner)
+            dm = await user.create_dm()
+            m = await dm.send(revealed(kind, name, parts, self.reveal_s), allowed_mentions=discord.AllowedMentions.none())
+        except discord.Forbidden:
+            raise watch.Failed(words.SAVED_DM_SHUT) from None
+        except discord.HTTPException as e:
+            raise watch.Failed(words.SAVED_DM_REFUSED.format(status=e.status)) from None
+        except LOST:
+            raise watch.Failed(words.SAVED_DM_LOST) from None
+        if self.reveal_s > 0:                              # the timer first: a pending file not written still takes it back
+            asyncio.get_running_loop().call_later(self.reveal_s, lambda: asyncio.ensure_future(self.sweep(1.0)))
+            self.pend([*self.pending(), {"channel": dm.id, "message": m.id, "due": self.clock() + self.reveal_s, "what": f"{kind} {name}"}])
+
+    def pending(self) -> list[dict[str, Any]]:
+        """The rows of REVEALS: each direct message of a saved secret not yet taken back; none with no state folder."""
+        try:
+            rows = json.loads((self.state / "secrets" / REVEALS).read_text()) if self.state else []
+        except (OSError, ValueError):
+            return []
+        return [r for r in rows if isinstance(r, dict) and isinstance(r.get("due"), (int, float))] if isinstance(rows, list) else []
+
+    def pend(self, rows: list[dict[str, Any]]) -> None:
+        """REVEALS written whole or not at all, 0600 in the state's secrets, which no room reads; gone with its last row."""
+        if self.state is None:
+            return
+        (folder := self.state / "secrets").mkdir(mode=0o700, parents=True, exist_ok=True)
+        if rows:
+            write_private(folder / REVEALS, json.dumps(rows) + "\n")
+        else:
+            (folder / REVEALS).unlink(missing_ok=True)
+
+    async def sweep(self, late: float = 0.0) -> None:
+        """Each saved secret's direct message due by `clock` (and `late` seconds, so its own timer never fires a hair early)
+        deleted by the bot, one already gone counted as taken, and its row out of REVEALS; one Discord did not take stays for
+        the next sweep, and so does each not yet due."""
+        taken = []
+        for r in (r for r in self.pending() if float(r.get("due", 0)) <= self.clock() + late):
+            try:
+                await self.client.get_partial_messageable(int(r["channel"])).get_partial_message(int(r["message"])).delete()
+            except discord.NotFound:
+                pass
+            except (discord.HTTPException, *LOST, KeyError, ValueError) as e:
+                log.warning("saved: %s not taken back yet: %s", r.get("what"), type(e).__name__)
+                continue
+            taken.append((r.get("channel"), r.get("message")))
+            log.info("saved: %s, taken back", r.get("what"))
+        if taken:
+            self.pend([r for r in self.pending() if (r.get("channel"), r.get("message")) not in taken])
 
     async def edit_post(self, room: str, message_id: str, text: str) -> None:
         """A post of its own in `room`'s channel edited by its id, after a restart too (a text card, texting/holds.py)."""
