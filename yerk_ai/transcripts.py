@@ -107,7 +107,7 @@ def listing(url: str, most: int = MOST) -> dict[str, Any]:
         return {"ok": False, "error": words.TRANSCRIPTS_INSTAGRAM}
     with tempfile.TemporaryDirectory(prefix=".transcripts-") as here:    # the listing's calls run in a folder of their own
         try:
-            code, out, err = run_quiet([exe, "--flat-playlist", "-J", "--no-warnings", "--playlist-end", str(max(1, most)), url], LIST_TIMEOUT, here)
+            code, out, err = run_quiet([exe, "--flat-playlist", "-J", "--no-warnings", "--playlist-end", str(max(1, most)), "--", url], LIST_TIMEOUT, here)
             page = json.loads(out) if not code else None
         except (watch.Failed, ValueError, OSError) as e:
             return {"ok": False, "error": words.TRANSCRIPTS_NOT_LISTED.format(why=str(e) or words.WATCH_NO_WHY)}
@@ -115,9 +115,10 @@ def listing(url: str, most: int = MOST) -> dict[str, Any]:
             return {"ok": False, "error": words.TRANSCRIPTS_NOT_LISTED.format(why=captions.said(err))}
         if page.get("_type") != "playlist":
             return {"ok": False, "error": words.TRANSCRIPTS_ONE_VIDEO}
-        for tab in [e for e in page.get("entries") or [] if isinstance(e, dict) and str(e.get("ie_key") or "").endswith("Tab")][:3]:
+        for tab in [e for e in page.get("entries") or [] if isinstance(e, dict) and str(e.get("ie_key") or "").endswith("Tab")
+                    and watch.is_link(str(e.get("url") or ""))][:3]:     # a tab with no web address is never handed to yt-dlp
             with contextlib.suppress(watch.Failed, ValueError, OSError):    # a channel's tabs (its videos, its shorts) listed in turn
-                code, out, _ = run_quiet([exe, "--flat-playlist", "-J", "--no-warnings", "--playlist-end", str(max(1, most)), str(tab.get("url"))],
+                code, out, _ = run_quiet([exe, "--flat-playlist", "-J", "--no-warnings", "--playlist-end", str(max(1, most)), "--", str(tab["url"])],
                                          LIST_TIMEOUT, here)
                 if not code and isinstance(got := json.loads(out), dict):
                     tab.update(entries=got.get("entries") or [], _type="playlist")
@@ -321,7 +322,7 @@ def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, op
         PULLING.acquire()                                # one of PULLS reads across every room's run, held to its end
         try:
             with tempfile.TemporaryDirectory(dir=tmp) as here:     # the pull's own folder, its every program run in it, gone at its end
-                code, out, err = run_quiet([exe, "-J", "--no-playlist", "--no-warnings", v["url"]], PULL_TIMEOUT, here)
+                code, out, err = run_quiet([exe, "-J", "--no-playlist", "--no-warnings", "--", v["url"]], PULL_TIMEOUT, here)
                 if code or not out.strip().startswith("{"):
                     raise watch.Failed(captions.said(err))
                 info = json.loads(out)

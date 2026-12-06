@@ -36,7 +36,7 @@ args = sys.argv[1:]
 with (here / "runs.jsonl").open("a") as f:
     f.write(json.dumps({"cwd": os.getcwd(), "args": args}) + "\\n")
 if "--flat-playlist" in args:
-    print(json.dumps(knobs["listing"]))
+    print(json.dumps(knobs.get("tabs", {}).get(args[-1], knobs["listing"])))
 elif "-J" in args:
     vid = args[-1].rsplit("/", 1)[-1]
     print(json.dumps({"id": vid, "title": "clip " + vid, "duration": 1, **knobs.get("pages", {}).get(vid, {})}))
@@ -279,3 +279,23 @@ def test_no_program_of_the_module_starts_without_a_working_folder_of_its_own(tmp
              "pipe:0 -vn": "its ffmpeg", "anullsrc": "silence", "atempo": "faster"}
     seen = {site for argv, _ in started for flag, site in sites.items() if flag in argv}
     assert seen == set(sites.values()) and all(cwd is not None and str(home) != str(cwd) for _, cwd in started)
+
+
+def test_only_a_web_address_reaches_yt_dlp_and_always_after_a_double_dash(tmp_path, monkeypatch):
+    tab = "https://www.youtube.com/@placeholder/{}"
+    bad = [{"_type": "url", "ie_key": "YoutubeTab"}, {"_type": "url", "ie_key": "YoutubeTab", "url": None},
+           {"_type": "url", "ie_key": "YoutubeTab", "url": "--exec=placeholder"}]
+    good = [{"_type": "url", "ie_key": "YoutubeTab", "url": tab.format(t)} for t in ("videos", "shorts")]
+    tabs = {tab.format(t): {"_type": "playlist", "entries": [{"_type": "url", "id": f"{t}1", "url": VIDEO.format(n=f"{t}1")}]}
+            for t in ("videos", "shorts")}
+    bin_ = fake_ytdlp(tmp_path, monkeypatch, tabs=tabs)
+    knobs = json.loads((bin_ / "knobs.json").read_text())
+    (bin_ / "knobs.json").write_text(json.dumps({**knobs, "listing": {**knobs["listing"], "entries": [*bad, *good]}}))
+    got = transcripts.listing(PROFILE)
+    assert got["ok"] and [v["id"] for v in got["videos"]] == ["videos1", "shorts1"]     # each tab listed in turn, the others skipped
+    assert [args[-2:] for _, args in calls(bin_)] == [["--", PROFILE], ["--", tab.format("videos")], ["--", tab.format("shorts")]]
+    assert not any(a in ("None", "--exec=placeholder") for _, args in calls(bin_) for a in args)
+    one = [{"id": "7", "url": VIDEO.format(n=7), "title": "", "seconds": None}]
+    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "links-placeholder")
+    transcripts.run(PROFILE, one, folder, tmp_path / "none.key", tmp_path / "none.key", lambda *a: None)
+    assert calls(bin_)[-1][1][-2:] == ["--", VIDEO.format(n=7)] and calls(bin_)[-1][1][0] == "-J"
