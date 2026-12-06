@@ -54,8 +54,8 @@ files into pieces changes.
   told taken, no temporary file left; `/login` beside a make, 200 rounds: the file holds yours every time; a temporary
   file a crash left under the old name, never linked nor removed; a folder that refuses the write, one line for make and
   save; a user with a carriage return or 513 characters refused, and the log line holding no user; make's link stays a
-  link when a login appears after its check). 8 breaks of the fix, 8 red. The plug-in's suite: 4 new cases, and ten shot
-  cases take the new rule (324 cases).
+  link when a login appears after its check). 8 breaks of the fix, 8 red. The plug-in's suite: 4 new cases, and eleven
+  shot cases and the README's count take the new rule (324 cases).
 - The tests: 6 new in tests/test_logins_made.py (the wall the room met, walked: no login for the page, one made, listed,
   its file 0600 and no answer or log line holding its password; the drawn password's rules over 1,000 draws; never over
   a saved login or a link, each bad part one line with nothing written; the list with and without a page; an owner's

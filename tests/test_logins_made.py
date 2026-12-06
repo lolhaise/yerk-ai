@@ -25,6 +25,7 @@ from fake_channel import ConsoleChannel
 
 ROOM, SITE = "example-room", "library.example.com"
 USER = "@".join(("reader", "example.org"))          # an address, put together here: the repository holds none
+OTHER = "@".join(("other", "example.org"))
 
 
 @pytest.fixture
@@ -194,7 +195,7 @@ def test_b2_the_owners_first_login_and_a_make_of_its_name_at_one_instant_never_t
         return logins.save(tmp_path / f"p{k}", "example", SITE, USER, f"{PASSWORD}-{k}")
 
     def make(k):
-        return logins.make(tmp_path / f"p{k}", "example", "other.example.net", "other@example.org", ROOM)
+        return logins.make(tmp_path / f"p{k}", "example", "other.example.net", OTHER, ROOM)
     for k, (s, m) in enumerate(both(save, make)):
         assert isinstance(s, dict) and isinstance(m, dict), (s, m)
         kept = json.loads((tmp_path / f"p{k}" / "secrets" / "example.login").read_text())
@@ -260,7 +261,7 @@ def test_t1_makes_link_is_a_link_so_a_login_written_after_its_check_is_never_rep
         logins.save(tmp_path / "private", "example", SITE, USER, PASSWORD)    # the owner's /login, between the check and the link
         return real(*a, **kw)
     monkeypatch.setattr(tempfile, "mkstemp", meanwhile)
-    assert logins.make(tmp_path / "private", "example", "other.example.net", "other@example.org", ROOM) == {
+    assert logins.make(tmp_path / "private", "example", "other.example.net", OTHER, ROOM) == {
         "ok": False, "line": words.LOGIN_TAKEN.format(name="example")}
     kept = json.loads(secret(tmp_path).read_text())
     assert (kept["site"], kept["user"], kept["password"]) == (SITE, USER, PASSWORD) and "made" not in kept

@@ -1115,7 +1115,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-06, need-2026-12-05-151: the `logins` tool, an owner's room lists the saved site logins by name and site, never a user, and makes a new one whose password the daemon draws, so the browser types it by name into a sign-up and no one sees it (a room opening a site account for the owner could not tell whether a login was saved, and had no way to save one with a password it may not choose or see), not folded to fit, main merged in: logins.py 81 (read, the one reader of a login's file, which kept, and so passwords and listed, and main's parts now share, parts 7 lines shorter; on; listed; drawn; make; write, which took save's own writing, save 8 lines shorter; SIZE, KINDS and their comment; the module's paragraph on the need; two imports), daemon.py 15 (tool_logins and its blank line; the allow list names it on saved's line), mcp_server.py 13 (the tool 11 with its decorator and blank line, its Daemon lines 2; the module's words on the lines main gave saved), words.py 13 (the LOGINS_ and LOGIN_ lines and their comment). 41,934: main's 41,812 plus 122.
 
-- `lines = 41934`
+2026-12-06, need-2026-12-05-151, its fix (D2): two writers of one login name shared one temporary file, so a make beside a make or the owner's /login could be told it wrote what the file did not hold; write takes a temporary file of its own (mkstemp) and removes only that, and a write the folder refuses is one line, never an exception, not folded to fit: logins.py 8 (two imports; write 2; make's refusal 1; save's 3), words.py 1 (LOGIN_UNWRITTEN). 41,943: 41,934 plus 9.
+
+- `lines = 41943`
 
 ## Uncapped
 
