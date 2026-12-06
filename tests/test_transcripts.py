@@ -485,3 +485,25 @@ def test_no_list_with_lengths_books_more_than_its_estimate(tmp_path, monkeypatch
         run = booked(tmp_path / str(i), monkeypatch, engine, videos, {v["id"]: sized(mp3_bytes(v["seconds"])) for v in videos})
         assert run <= transcripts.estimate(videos, engine), (i, engine, len(lengths), lengths[:3])
 
+
+@FFMPEG
+def test_a_call_with_the_owners_yes_is_handed_no_line_and_its_run_books_past_it_heard_whole(tmp_path, monkeypatch):
+    fake_ytdlp(tmp_path, monkeypatch, captioned=())
+    monkeypatch.setattr(transcripts, "CHUNK", 0.25)      # three one-clip chunks, chunk 1 the check: four requests
+    monkeypatch.setitem(transcripts.transcribe.PASSES, "groq", (*transcripts.transcribe.PASSES["groq"][:2], 0.06, 10))   # US$0.60 each
+    monkeypatch.setattr(transcripts, "engine", lambda g, o: ("groq", "placeholder"))
+    monkeypatch.setattr(transcripts, "faster", lambda mp3, s, cwd: mp3)
+    monkeypatch.setattr(transcripts, "hear", lambda name, secret, mp3, n: [{"start": 0.2, "end": 0.8, "text": "the same words said"}])
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    y.add_room("example-room", ConsoleChannel())
+    monkeypatch.setattr(y.workers, "ask", lambda room, msg: None)
+    real, runs = transcripts.run, []
+    monkeypatch.setattr(transcripts, "run", lambda *a: runs.append((a[-1], real(*a))) or runs[-1][1])
+
+    async def go():
+        assert (await y.tool_transcripts("example-room", PROFILE, [], True, 0))["ok"]
+        while y.later:
+            await asyncio.gather(*list(y.later))
+    asyncio.run(go())
+    [(line, r)] = runs
+    assert line == float("inf") and (r["heard"], r["failed"], r["usd"]) == (3, [], pytest.approx(2.4))
