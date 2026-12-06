@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 139139`
+- `total = 140258`
 
 ## [session_start.claude_code]
 
@@ -192,9 +192,13 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-06, need-2026-12-06-152: the mechanics line rose by the 100 for the code line's plug-in clause (its line below); no part could pay, so the total rose by the 100 (to 139,139 on main's 139,039).
 
+2026-12-06, need-2026-12-05-151: main merged in (a-saved-secret-to-its-owner-2026-12-05 landed first), so `logins` is a twenty-ninth tool beside `saved` (a room opening a site account for the owner met a sign-up that wanted a new password and a sign-in it could not tell had a saved login, and it may not choose, type or see a password), its list naming no user, which main shows the owner alone: its entry 1,119 characters as Claude Code counts them, measured on this tree the way the lines above were, the entry's name, description and input schema as compact JSON, all 28 others at 34,717 as on main and all 29 at 35,836; so about 37,726 on main's 36,607 above. The line is that count, no other line was lowered to pay for it, the total rose by the 1,119 (to 140,158 on main's 139,039).
+
+2026-12-06, need-2026-12-05-151: main merged in (need-2026-12-06-152 landed first), the `logins` entry and the mechanics line's 100 each as its own note above counts it, the merge moving neither: this line stays 37,726 (main left it at 36,607) and the mechanics line 9,100 (this branch left it at 9,000). No other line was lowered to pay for either, the total rose by the 1,119 (to 140,258 on main's 139,139).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 36607`
+- `yerk_tools = 37726`
 - `deferred_tool_names = 4380`
 - `mcp__hands__ = 13741`
 - `mcp__web-ladder__web_image = 913`
@@ -296,6 +300,10 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-06, need-2026-12-06-152: 6,150 to 6,250, the recall part's 100 below.
 
+2026-12-06, need-2026-12-05-151: 6,150 to 6,250, the recall part's 100 below.
+
+2026-12-06, need-2026-12-05-151: main merged in (need-2026-12-06-152 landed first), 6,250 still: the two lines above are the one 100, the recall part's last note below says why.
+
 - `cap = 6250`
 
 ## [per_message.parts]
@@ -330,6 +338,10 @@ Paid only when a message hits: the people and things it names, then the room's o
 2026-12-04, need-2026-12-04-146: 2,500. On a fresh install (no key, none of the programs) the answer to "what can you do" sat 2 characters under 2,400 on main d14dad78 (2,398 as the recall part renders it); held-branch's name (why a branch of Yerk's repository has not reached GitHub, from the box's GitHub sync's own log) takes it 11 over, 2,411, and the census rides whole or not at all; so 100 more again, room for about seven names. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 100.
 
 2026-12-06, need-2026-12-06-152: 2,600. On a fresh install (no key, none of the programs) the answer to "what can you do" sat at 2,500 to the character on main fd922cae (as the recall part renders it, its head line in); plugin-code's name (an owner room's Read, Grep and Glob on each plug-in's checkout, the code its rooms run) takes it 13 over, 2,513, and the census rides whole or not at all; so 100 more again, room for about seven names. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 100.
+
+2026-12-06, need-2026-12-05-151: 2,600. On a fresh install (no key, none of the programs) the answer to "what can you do" sat at 2,500 on main 06b7bbc7 (2,500 as the recall part renders it, transcripts's name in); site-accounts's name (a room makes or signs in to a site account and never sees its password) takes it 15 over, 2,515, and the census rides whole or not at all; so 100 more again, room for about six names. Each need's branch fit alone: the two met when main was folded in. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 100.
+
+2026-12-06, need-2026-12-05-151: main merged in (need-2026-12-06-152 landed first), 2,600 still. With both names in, plugin-code's and site-accounts's, the answer to "what can you do" on a fresh install sits at 2,528 as the recall part renders it (the 2,500 of the two notes above plus their 13 and 15), 72 under the line, and rides whole: the two notes' 100 is the same room, paid once. The cap above stays with it.
 
 - `recall = 2600`
 
@@ -1117,7 +1129,13 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-06, need-2026-12-06-152: an owner room's Read, Grep and Glob reach each plug-in's checkout, the code its rooms run, as they reach Yerk's own (a room asked to check a plug-in worker's claim about that code had its Grep there refused), not folded to fit: daemon.py 11 (plugin_reads 10 with its blank line, spec_for's list on the line it had). 41,823: main's 41,812 plus 11.
 
-- `lines = 41823`
+2026-12-06, need-2026-12-05-151: the `logins` tool, an owner's room lists the saved site logins by name and site, never a user, and makes a new one whose password the daemon draws, so the browser types it by name into a sign-up and no one sees it (a room opening a site account for the owner could not tell whether a login was saved, and had no way to save one with a password it may not choose or see), not folded to fit, main merged in: logins.py 81 (read, the one reader of a login's file, which kept, and so passwords and listed, and main's parts now share, parts 7 lines shorter; on; listed; drawn; make; write, which took save's own writing, save 8 lines shorter; SIZE, KINDS and their comment; the module's paragraph on the need; two imports), daemon.py 15 (tool_logins and its blank line; the allow list names it on saved's line), mcp_server.py 13 (the tool 11 with its decorator and blank line, its Daemon lines 2; the module's words on the lines main gave saved), words.py 13 (the LOGINS_ and LOGIN_ lines and their comment). 41,934: main's 41,812 plus 122.
+
+2026-12-06, need-2026-12-05-151, its fix (D2): two writers of one login name shared one temporary file, so a make beside a make or the owner's /login could be told it wrote what the file did not hold; write takes a temporary file of its own (mkstemp) and removes only that, and a write the folder refuses is one line, never an exception, not folded to fit: logins.py 8 (two imports; write 2; make's refusal 1; save's 3), words.py 1 (LOGIN_UNWRITTEN). 41,943: 41,934 plus 9.
+
+2026-12-06, need-2026-12-05-151: main merged in (need-2026-12-06-152 landed first), every line of both sides kept and none folded to fit: daemon.py took the two sides' changes in places apart (main's plugin_reads and spec_for's code line, this branch's tool_logins and the allow list). No other size moved. 41,954: main's 41,823 plus this branch's own 131 (the 41,943 above less 41,812).
+
+- `lines = 41954`
 
 ## Uncapped
 

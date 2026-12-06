@@ -1,6 +1,6 @@
 # Tools
 
-The 28 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
+The 29 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
 
 Written by `yerk docs own` from yerk_ai/mcp_server.py (build) and workers.WORKER_TOOLS; change those and run it again, never this page.
 
@@ -239,6 +239,24 @@ is answered. `said` is the owner's own words in this turn asking it, three or mo
 - `op`: string, default ""
 - `person`: string, default ""
 - `said`: string, default ""
+
+## logins
+
+```text
+The owner's site logins, so you sign in or open a new account for them in the browser and never see a password.
+No op lists the saved ones by name and site (`site`, a page's address, keeps those for that page). op `make`
+saves a new login for an account you are opening: `name` (lowercase letters, digits, hyphens), `site` (the sign-up
+page's address), `user` (the email or name the site signs in with); its password is drawn by the daemon, `length`
+characters (16 unless the site's rule says other) with both cases, a digit and a symbol unless `symbols` is false.
+A saved name is never made again. Then the browser's type with that login types each part unseen. Say its `line`.
+```
+
+- `op`: string, default ""
+- `name`: string, default ""
+- `site`: string, default ""
+- `user`: string, default ""
+- `length`: integer, default 16
+- `symbols`: boolean, default true
 
 ## transcribe
 

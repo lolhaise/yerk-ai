@@ -1461,6 +1461,20 @@ LOGIN_NAME = "not saved: name it in lowercase letters,\ndigits and hyphens, such
 LOGIN_SITE = "not saved: the site is the address you\nsign in on, such as example.com"
 LOGIN_EMPTY = "not saved: the user and the password\neach take one line"
 LOGIN_LINK = "not saved: {name} in the secrets folder\nis no plain file"
+LOGIN_UNWRITTEN = "not saved: the secrets folder would not\ntake the file; the login is as it was"
+# the `logins` tool (need 151, logins.py): a room's, an owner room's alone; never a password, nor its length
+LOGINS_OWNER_ROOMS = "the logins are the owner's: only an owner's room lists them or makes one"
+LOGINS_OPS = "op is make, or none to list the saved logins"
+LOGINS_LISTED = "{n} saved: {names}. The browser's type takes one by its name as login, and part user or password."
+LOGINS_NONE = "no login is saved: make one for a new account, or the owner saves their own with /login"
+LOGINS_NONE_THERE = ("no saved login is for {site}: make one for a new account there; for an account the owner has, they save "
+                     "its login with /login, or the site's own reset sets a new password you make")
+LOGIN_MAKE_USER = "not saved: the user is one line, the email or name the site signs in with"
+LOGIN_MAKE_SIZE = "not saved: a password is {fewest} to {longest} characters, as the site's own rule says"
+LOGIN_TAKEN = "not saved: a login named {name} is saved already, and make never writes over one: list them, or use a new name"
+LOGIN_MADE = ("login {name} made for {site}, user {user}, its password new and seen by no one, in the secrets folder (the owner "
+              "sees it with /saved or replaces it with /login). Type it with the browser's type, login {name}, part password, into "
+              "each password field the form has, its confirm field too, and the user with part user.")
 # /card (need 140, paycards.py): the owner's alone, a reply only they see; never the number, the expiry or the cvc
 CARD_SAVED = "card {name} saved: {brand} ending {last4}\nonly a buy you approve uses it,\nits total shown to you first\nno room sees it"
 CARD_REPLACED = "card {name} replaced: {brand} ending {last4}\nthe old one is gone from the secrets folder"
