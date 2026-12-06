@@ -1,6 +1,6 @@
 # Tools
 
-The 28 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
+The 29 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
 
 Written by `yerk docs own` from yerk_ai/mcp_server.py (build) and workers.WORKER_TOOLS; change those and run it again, never this page.
 
@@ -27,6 +27,22 @@ or another channel's. Returns what was taken back and why any was not.
 
 - `messages`: list of string, required
 - `text`: string, default ""
+
+## saved
+
+```text
+Shows the owner a card or a login he saved himself with /card or /login, to him alone: it posts a button in this
+room, and when he taps it the detail appears where only he can see it and is gone in minutes. Call it when he asks
+for one's detail (a card's number, expiry or security code; a login's user or password), with its `name` and the
+`part` he asked for (empty: every part). It works only when every message of this turn is his own and this room is
+his alone; the answer says what was offered, never the value, so never type a value yourself. Asked for a saved
+secret, never say where it sits or that it exists without this tool's answer: "nothing is saved under that name" is
+an answer, and /card or /login saves one. With no `name`: what is saved, by name, a card's brand and last four, a
+login's site.
+```
+
+- `name`: string, default ""
+- `part`: string, default ""
 
 ## hold
 
@@ -228,7 +244,7 @@ is answered. `said` is the owner's own words in this turn asking it, three or mo
 
 ```text
 The owner's site logins, so you sign in or open a new account for them in the browser and never see a password.
-No op lists the saved ones by name, site and user (`site`, a page's address, keeps those for that page). op `make`
+No op lists the saved ones by name and site (`site`, a page's address, keeps those for that page). op `make`
 saves a new login for an account you are opening: `name` (lowercase letters, digits, hyphens), `site` (the sign-up
 page's address), `user` (the email or name the site signs in with); its password is drawn by the daemon, `length`
 characters (16 unless the site's rule says other) with both cases, a digit and a symbol unless `symbols` is false.

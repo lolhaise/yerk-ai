@@ -69,6 +69,7 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 - `guild`: the Discord server's id, where `yerk setup-room` finds or makes a room's channel and its test webhook (that command only)
 - `webhook_burst`: webhook events per 5 minutes before 10 minutes off, the loop guard (default 100)
 - `commands`: the slash commands (default true)
+- `reveal_seconds`: seconds before a saved card's or login's detail shown to the owner alone (the answer to the owner's tap on the `saved` tool's button, /saved's answer) is deleted (default 300; 0 keeps it)
 
 ### [http]
 

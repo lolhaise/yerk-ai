@@ -6,13 +6,15 @@ transcript. /login, the owner's own slash command, comes to the daemon as an int
 session sees it: the login is written as NAME.login in the private folder's secrets/ (JSON site, user and password, 0600 in
 a 0700 folder), and the browser plug-in types its user or its password by that name, on its own site only (hands, type with
 login). passwords() reads them back for the two places that look for one by value: the `seen` tool, which refuses a
-picture's words that hold one, and the doctor's secrets check, which names a line that does (logins-notes-doctor).
+picture's words that hold one, and the doctor's secrets check, which names a line that does (logins-notes-doctor). parts()
+reads one login's parts by name for the owner's own tap on a saved secret's offer or his /saved, to him alone
+(Yerkd.saved_parts), and its site alone for the `saved` tool's list of what is saved (Yerkd.saved_list).
 
 Need 151: a room asked to open a site account for the owner met a sign-up that wanted a new password, and a sign-in it could
 not tell had a saved login; it may not choose, type or see a password, and only the owner's /login wrote one. So the
-`logins` tool lists the saved ones by name, site and user (listed), and makes a new one whose password is drawn here, from
-the system's randomness, and written as save writes one (make), never over a name already saved: the room types it into the
-sign-up's fields through the browser by the login's name, and no one sees it."""
+`logins` tool lists the saved ones by name and site, never a user, the owner's alone as a password is (listed), and makes a
+new one whose password is drawn here, from the system's randomness, and written as save writes one (make), never over a
+name already saved: the room types it into the sign-up's fields through the browser by the login's name, and no one sees it."""
 from __future__ import annotations
 
 import json
@@ -30,6 +32,7 @@ NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,40}")      # the browser plug-in's name 
 HOST = re.compile(r"(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
 MOST = 512                                          # characters of a user or a password; a longer one is a paste gone wrong
 LOOKED, LONG = 8, 16                                # a password looked for by value: this long with a digit or a symbol, or this long
+PARTS = ("site", "user", "password")                # a login's parts, in the order save writes them
 SIZE, FEWEST, LONGEST = 16, 8, 64                   # a drawn password's characters: unless a site's rule asks other, and the range
 # a drawn password's kinds, l, o, 0, 1, I and O left out so the owner reads one off the file unmistaken; symbols most sites take
 KINDS = ("abcdefghijkmnpqrstuvwxyz", "ABCDEFGHJKLMNPQRSTUVWXYZ", "23456789", "!@#$%*")
@@ -49,18 +52,23 @@ def path(private: Path, name: str) -> Path:
     return private / "secrets" / f"{name}.login"
 
 
+def read(p: Path) -> dict[str, Any] | None:
+    """What one saved login's file holds: only a plain NAME.login of the shape save writes, so a link, a file that cannot be
+    read or one of another shape is None, as the browser plug-in skips it (hands' savedLogin)."""
+    try:
+        if not NAME.fullmatch(p.stem) or p.is_symlink() or not p.is_file():
+            return None
+        with os.fdopen(os.open(p, os.O_RDONLY | os.O_NOFOLLOW), encoding="utf-8") as f:
+            login = json.load(f)
+    except (OSError, ValueError):                      # gone, unreadable, not UTF-8 or not JSON
+        return None
+    return login if isinstance(login, dict) and all(isinstance(login.get(k), str) for k in PARTS) else None
+
+
 def kept(private: Path) -> Iterator[tuple[str, dict[str, Any]]]:
-    """Each saved login, its name and what its file holds: only a plain NAME.login of the shape save writes, so a link, a
-    file that cannot be read or one of another shape is skipped, as the browser plug-in skips it (hands' savedLogin)."""
+    """Each saved login, its name and what its file holds (read), the one reader passwords, listed and parts share."""
     for p in sorted((private / "secrets").glob("*.login"), key=lambda p: p.stem):     # by name, as the plug-in lists them
-        try:
-            if not NAME.fullmatch(p.stem) or p.is_symlink() or not p.is_file():
-                continue
-            with os.fdopen(os.open(p, os.O_RDONLY | os.O_NOFOLLOW), encoding="utf-8") as f:
-                login = json.load(f)
-        except (OSError, ValueError):                      # gone, unreadable, not UTF-8 or not JSON
-            continue
-        if isinstance(login, dict) and all(isinstance(login.get(k), str) for k in ("site", "user", "password")):
+        if (login := read(p)) is not None:
             yield p.stem, login
 
 
@@ -77,19 +85,28 @@ def passwords(private: Path) -> tuple[str, ...]:
     return tuple(sorted(out, key=lambda v: (-len(v), v)))
 
 
+def parts(private: Path, name: str) -> dict[str, str] | None:
+    """A saved login's parts in the order save writes them, for the owner's eyes alone (Yerkd.saved_parts: the owner's tap
+    on a `saved` offer or /saved, never a room), by its name as paycards.said reads a card's (trimmed, lower case, .login off),
+    read as kept() reads each one (read); None for any other."""
+    n = name.strip().lower().removesuffix(".login")
+    login = read(path(private, n)) if NAME.fullmatch(n) else None
+    return {k: login[k] for k in PARTS} if login else None
+
+
 def on(host: str, login_site: str) -> bool:
     """A page's host the browser types a login for: the login's site or a subdomain of it (hands' onSite)."""
     return host == login_site or host.endswith("." + login_site)
 
 
 def listed(private: Path, where: str = "") -> dict[str, Any]:
-    """The `logins` tool with no op: each saved login by name, site and user, the day it was saved and the room that made it
-    ("" for the owner's own /login), never its password nor its length; with `where`, a page's address or host, only those
-    the browser types on that page."""
+    """The `logins` tool with no op: each saved login by name and site, the day it was saved and the room that made it ("" for
+    the owner's own /login), never its user, shown to the owner alone (parts), nor its password nor its length; with `where`, a
+    page's address or host, only those the browser types on that page."""
     host = site(where) if where.strip() else ""
     if where.strip() and not host:
         return {"ok": False, "line": words.LOGIN_SITE}
-    out = [{"name": n, "site": k["site"], "user": k["user"], "saved": str(k.get("saved", "")), "made": str(k.get("made", ""))}
+    out = [{"name": n, "site": k["site"], "saved": str(k.get("saved", "")), "made": str(k.get("made", ""))}
            for n, k in kept(private) if not host or on(host, k["site"].lower())]
     line = words.LOGINS_LISTED.format(n=len(out), names=", ".join(f"{x['name']} ({x['site']})" for x in out)) if out else (
         words.LOGINS_NONE_THERE.format(site=host) if host else words.LOGINS_NONE)

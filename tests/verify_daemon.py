@@ -51,7 +51,7 @@ for p in (str(ROOT), str(HERE)):                 # the package from this tree, a
         sys.path.insert(0, p)
 
 import yerk_ai.channels.discord as dmod          # noqa: E402
-from yerk_ai import daemon, doctor, jobs, pipeline, usage, words, workers   # noqa: E402
+from yerk_ai import daemon, doctor, jobs, paycards, pipeline, usage, words, workers   # noqa: E402
 from yerk_ai.channels import page                # noqa: E402
 from yerk_ai.config import EXAMPLE_PRIVATE       # noqa: E402
 from yerk_ai.daemon import Yerkd                 # noqa: E402
@@ -138,10 +138,12 @@ class Room(Chan):
 
 
 class Edited(Partial):
-    async def edit(self, content: str | None = None) -> None:
+    async def edit(self, content: str | None = None, **kw) -> None:
         for m in self.ch.sent:
             if m.id == int(self.mid):
                 m.edits.append(content or "")
+                if "view" in kw and kw["view"] is None:   # the library's edit with no view: the post's buttons gone
+                    m.components = []
 
 
 class Gateway(Bot):
@@ -151,6 +153,13 @@ class Gateway(Bot):
         super().__init__({cid: GUILD for cid in CHANNEL.values()})
         self.chans = {cid: Room(cid) for cid in CHANNEL.values()}
         self.user, self.handlers, self.closed = NS(id=BOT, name="bot"), {}, None
+        self.http.send_message = self.post
+
+    async def post(self, cid: int, params) -> dict:
+        """The library's low-level send (a post with components: a saved secret's offer), filed as Room.send files a post."""
+        m = await self.chans[cid].send(params.payload.get("content"))
+        m.components = params.payload.get("components") or []
+        return {"id": str(m.id), "channel_id": str(cid)}
 
     def event(self, fn):
         self.handlers[fn.__name__] = fn
@@ -433,6 +442,13 @@ class Run:
         self.on_loop(self.dc.on_interaction(it))
         return it
 
+    def tap(self, name: str, custom_id: str) -> It:
+        """The owner's tap on a button in a room's channel (a component interaction), handed over as a slash command is."""
+        it = It("", user=OWNER, channel=CHANNEL[name])
+        it.type, it.data = dmod.discord.InteractionType.component, {"custom_id": custom_id, "component_type": 2}
+        self.on_loop(self.dc.on_interaction(it))
+        return it
+
     def worker(self, name: str, brief: str, tasks: list[str]) -> dict:
         """A worker started the way `yerk worker start` asks the daemon (/control); its answer, or why there was none.
         The brief's FAKE line says what fake_worker_claude.py does (ticks, report, exit)."""
@@ -585,6 +601,21 @@ class Run:
         self.say(good, f"slash /status in {ROOM}: the first answer, then one edit",
                  f"first {first[0][1].splitlines()[0]!r} with {words.METERS_ASKED!r}, then the live card" if good
                  else f"answers {it.said}")
+
+        # the saved tool's offer (the adapter's own road) and the owner's tap on its button: answered once, where only the
+        # owner sees it, and the post's button gone
+        paycards.save(self.private, "everyday", "4242424242424242", "08/29", "7319", "", "")
+        own = self.gateway.chans[CHANNEL[ROOM]]
+        self.on_loop(self.dc.offer(ROOM, "card", "everyday", "cvc", ["cvc"]))
+        post = own.sent[-1]
+        button = next((b["custom_id"] for r in getattr(post, "components", []) for b in r.get("components", [])), "")
+        taps = [self.tap(ROOM, button).said for _ in range(2)]
+        shown = [s for t in taps for s in t if "||7319||" in s[1]]
+        good = len(shown) == 1 and shown[0][2] is True and taps[1] == [("message", f"{words.NOT_DONE} {words.SAVED_SPENT}", True)] \
+            and post.edits[-1:] == ["card everyday (cvc): shown to you alone."] and post.components == []
+        self.say(good, f"the saved tool's button in {ROOM}: the owner's tap answered once, ephemeral, the post's button gone",
+                 "the parts to the first tap alone, the second told the offer is spent" if good
+                 else f"taps {[[(h, t[:40], e) for h, t, e in x] for x in taps]}, post edits {post.edits}")
 
         # the worker ends on the fakes, with its card and its exit record
         if not asked.get("ok"):

@@ -7,7 +7,8 @@ secrets/ (JSON number, expiry, cvc, holder and postal, 0600 in a 0700 folder), a
 checkout's card fields by that name, only in a pay call the owner's word released for one total (hands, browser pay; the
 money gate holds that call with its total shown). Saving a card is the approval: a card no /card saved is none a room can
 pay with. numbers() reads the saved numbers back, and shown() each one as a line may hold it, for the places that look for
-one by value beside logins.passwords() (doctor.kept: the seen refusal, the doctor's scan and its scrub)."""
+one by value beside logins.passwords() (doctor.kept: the seen refusal, the doctor's scan and its scrub). parts() reads one
+card's parts by name for the owner's own tap on a saved secret's offer or his /saved, to him alone (Yerkd.saved_parts)."""
 from __future__ import annotations
 
 import json
@@ -28,6 +29,7 @@ MOST = 80                                            # characters of a name on t
 PAY_KEYS = frozenset({"action", "where", "tab", "card", "total", "site", "label", "spots", "confirmed"})   # what hands' pay takes
 ADDON = re.compile(r"^mcp__(?!yerk__)")              # an add-on's tool, as the money-action rule reads it (gates.EXTERNAL)
 UNPLAIN = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})   # a line break, a tab, a bidi override: no plain line
+PARTS = ("number", "expiry", "cvc", "holder", "postal")   # a card's parts, in the order save writes them
 
 
 def luhn(number: str) -> bool:
@@ -101,6 +103,22 @@ def said(private: Path, name: str) -> str:
         return ""
     num = kept.get("number") if isinstance(kept, dict) else None
     return f"{brand(num)} ending {num[-4:]}" if isinstance(num, str) and is_number(num) and digits(num) else ""
+
+
+def parts(private: Path, name: str) -> dict[str, str] | None:
+    """A saved card's parts in the order save writes them, for the owner's eyes alone (Yerkd.saved_parts: the owner's tap on a
+    `saved` offer or /saved, never a room), off its file by its name as said() reads it; None when no plain NAME.card of that
+    shape is there."""
+    n = name.strip().lower().removesuffix(".card")
+    p = path(private, n)
+    try:
+        if not NAME.fullmatch(n) or p.is_symlink() or not p.is_file():
+            return None
+        with os.fdopen(os.open(p, os.O_RDONLY | os.O_NOFOLLOW), encoding="utf-8") as f:
+            kept = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return {k: kept[k] for k in PARTS} if isinstance(kept, dict) and all(isinstance(kept.get(k), str) for k in PARTS) else None
 
 
 def preview(private: Path, tool: str, ti: dict[str, Any]) -> str:

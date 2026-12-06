@@ -8,7 +8,7 @@
 # The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and
 # Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 [session_start]
-total = 139132
+total = 140158
 
 # Load order, most stable first, so the cached start of the prompt survives.
 # The first parts are Claude Code's own (its default prompt, the built-in tools
@@ -495,16 +495,34 @@ total = 139132
 # counts them, measured on this tree the way the lines above were, the entry's name, description and input schema as
 # compact JSON, all 26 others at 32,637 as on main and all 27 at 33,685; so about 35,575 on the 34,527 above. The line is
 # that count, no other line was lowered to pay for it, the total rose by the 1,048 (to 138,007 on main's 136,959).
-# 2026-12-06, need-2026-12-05-151: a twenty-eighth tool, `logins` (a room opening a site account for the owner met a
-# sign-up that wanted a new password and a sign-in it could not tell had a saved login, and it may not choose, type or see
-# a password): its entry 1,125 characters as Claude Code counts them, measured on this tree the way the lines above were,
-# the entry's name, description and input schema as compact JSON, all 27 others at 33,685 as on main and all 28 at 34,810;
-# so about 36,700 on the 35,575 above. The line is that count, no other line was lowered to pay for it, the total rose by
-# the 1,125 (to 139,132 on main's 138,007).
+# 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: a twenty-seventh tool, `saved` (a room asked by the owner for a
+# saved card's security code or a login's user could do nothing: it cannot read the secrets folder, and must not): its
+# entry 948 characters as Claude Code counts them, measured on this tree the way the lines above were, the entry's name,
+# description and input schema as compact JSON, all 26 others at 32,637 as before and all 27 at 33,585; so about 35,475
+# on the 34,527 above. The line is that count, no other line was lowered to pay for it, the total rose by the 948 (to
+# 137,907 on main's 136,959).
+# 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: the `saved` tool's description says it shows the secret by a button
+# in the room, tapped by the owner alone, never a direct message: its entry 84 characters more as Claude Code counts them,
+# measured the way the lines above were (the entry's name, description and input schema as compact JSON) on this tree and
+# on the build's earlier head c40f6ed0 in one environment, 959 to 1,043 there (that environment counts every entry 11
+# more than the notes above did: 1,032 in theirs; the 26 others did not move); so about 35,559 on the 35,475 above. The
+# line is that count, no other line was lowered to pay for it, the total rose by the 84 (to 137,991).
+# 2026-12-06, a-saved-secret-to-its-owner-2026-12-05: main merged in (need-2026-12-05-149 landed first), `saved` and
+# `transcripts` each a twenty-seventh tool, so 28 now: each entry as its own note above counts it, the merge moving
+# neither (the 1,048 and the 1,032), all 27 others at 33,685 as on main and all 28 at 34,717; so about 36,607 on main's
+# 35,575 above. The line is that count, no other line was lowered to pay for it, the total rose by the 1,032 (to 139,039
+# on main's 138,007).
+# 2026-12-06, need-2026-12-05-151: main merged in (a-saved-secret-to-its-owner-2026-12-05 landed first), so `logins` is a
+# twenty-ninth tool beside `saved` (a room opening a site account for the owner met a sign-up that wanted a new password
+# and a sign-in it could not tell had a saved login, and it may not choose, type or see a password), its list naming no
+# user, which main shows the owner alone: its entry 1,119 characters as Claude Code counts them, measured on this tree the
+# way the lines above were, the entry's name, description and input schema as compact JSON, all 28 others at 34,717 as on
+# main and all 29 at 35,836; so about 37,726 on main's 36,607 above. The line is that count, no other line was lowered to
+# pay for it, the total rose by the 1,119 (to 140,158 on main's 139,039).
 [session_start.claude_code]
 claude_code_prompt = 10966
 builtin_tools = 12132
-yerk_tools = 36700
+yerk_tools = 37726
 deferred_tool_names = 4380
 mcp__hands__ = 13741
 mcp__web-ladder__web_image = 913
@@ -2599,12 +2617,68 @@ secs = 60
 # rounding, and each chunk counts the gap the same way, so no request passes CARRY, not folded to fit: transcripts.py 13
 # (pause and its blank lines 10, OVER 1, the estimate's line for both 1, the import 1), words.py 0 (_TOO_BIG's size from
 # CARRY). 41,443: 41,430 plus 13.
-# 2026-12-06, need-2026-12-05-151: the `logins` tool, an owner's room lists the saved site logins by name, site and user
-# and makes a new one whose password the daemon draws, so the browser types it by name into a sign-up and no one sees it
-# (a room opening a site account for the owner could not tell whether a login was saved, and had no way to save one with
-# a password it may not choose or see), not folded to fit: logins.py 83 (kept, the one reader passwords and listed now
-# share; on; listed; drawn; make; write, which took save's own writing, save 8 lines shorter; SIZE, KINDS and their
-# comment; the module's paragraph on the need; two imports), daemon.py 16 (tool_logins and its blank line 15, the allow
-# list's line 1), mcp_server.py 14 (the tool 10, its Daemon lines 2, the module's words 2), words.py 13 (the LOGINS_ and
-# LOGIN_ lines and their comment). 41,569: main's 41,443 plus 126.
-lines = 41569
+# 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: a saved card's or login's parts read back by its name and part for
+# the owner's eyes alone (the `saved` tool and /saved), never a room's, each file read as paycards.said reads one, not
+# folded to fit: paycards.py 16 (parts 15 with its blank lines, PARTS 1), logins.py 17 (parts 16 with its blank lines,
+# PARTS 1), daemon.py 23 (saved_parts 22 with its blank line, SAVED_PARTS 1), words.py 5 (four lines and their comment).
+# 40,926: main's 40,865 plus 61.
+# 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: the `saved` tool, a twenty-seventh: the daemon decides from the
+# running turn's messages (every one the owner's own, typed in Discord, in a room that is the owner's alone) and sends
+# the parts by one direct message to the owner, taken back after [discord] reveal_seconds by a timer or the next start's
+# sweep, its ids only in a 0600 pending file in the state's secrets, not folded to fit: channels/discord.py 69 (reveal,
+# pending, pend and sweep 55 with their blank lines, revealed 7, the start's sweep 3, the constructor's `reveal` 2,
+# REVEALS 1, json's import 1), daemon.py 36 (saved_refusal 17, tool_saved 17, YERK_TOOLS 1, the channel's `reveal` 1),
+# words.py 16 (the refusals, the answer and the message's last line, with their comments), mcp_server.py 13 (the
+# handler 11 with its blank line, its protocol line 1, the count's list 1), config.py 2 (reveal_seconds' words).
+# 41,062: the 40,926 above plus 136.
+# 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: each `saved` call counted with no model, one journal line and one
+# gates row (sent, refused, failed; a take-back's too), the kind, name and part only, never a value or an id; and the
+# start's sweep a recovery step of its own, so a pending row that cannot be read never stops a start, not folded to
+# fit: daemon.py 14 (saved_count 11 with its blank line, tool_saved's rows 3), channels/discord.py 5 (resume 7 with its
+# blank line, on_ready's sweep 3 out, the take-back's row 1). 41,081: the 41,062 above plus 19.
+# 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: the `saved` tool with no name lists what is saved, by name, each
+# card's brand and last four and each login's site, never a value, behind the same check as a send, not folded to
+# fit: daemon.py 12 (saved_list 10 with its blank line, tool_saved's branch 2), words.py 1 (SAVED_NOTHING). 41,094: the
+# 41,081 above plus 13.
+# 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: /saved, the second door: the owner's own slash command in a room's
+# own channel shows a saved card's or login's parts ephemerally, no room, no turn, no direct message, and deletes that
+# answer after [discord] reveal_seconds while its token lives, not folded to fit: channels/discord.py 22 (_forget 8 and
+# _unsay 7 with their blank lines, _command's branch 3, on_interaction's 2, TOKEN_LIFE 1, the command's options 1),
+# daemon.py 11 (saved_shown 10 with its blank line, the journal's word for it 1), words.py 2 (the command, its options).
+# 41,129: the 41,094 above plus 35.
+# 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: channels/discord.py's module docstring names /login, /card and
+# /saved beside the other slash commands and says where a saved secret's direct message goes: 2, not folded to fit.
+# 41,131: the 41,129 above plus 2.
+# 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: the secret is shown by a tap, never sent by direct message (a room
+# may read the owner's direct messages): channels/discord.py's reveal, pending, pend, resume and sweep out, the offer,
+# its file and the tap in, not folded to fit: channels/discord.py 68 (offer 30, offers 8, keep_offers 10, _tap 44,
+# lapse 6, resume_offers 5 and _end 18 with their blank lines, OFFER_LIFE, OFFERS, OFFER_ID, the import and
+# on_interaction's branch 6, _forget's label 0; the direct message's road 59 out), daemon.py 2 (tool_saved), words.py 12
+# (the offer's post, button, ends, the spent tap, the answer and the misses, with their comments). 41,213: the 41,131
+# above plus 82.
+# 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: each tap and each offer's end counted by one journal line and one
+# gates row, never a value or the token, not folded to fit: channels/discord.py 15 (_count 7 with its blank line, _tap's
+# and lapse's rows 8), daemon.py 2 (the journal's words for shown and lapsed), words.py 1 (an offer not on file).
+# 41,231: the 41,213 above plus 18.
+# 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: the words: every refusal says "not shown", the direct message's
+# answer and misses out (words.py 4 fewer), the tool's description one line longer (mcp_server.py 1). 41,228: the
+# 41,231 above less 3.
+# 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: the docstrings that named the direct message now name the tap:
+# channels/discord.py 2 (the module's and revealed's, a line each), paycards.py 1 (parts'), not folded to fit. 41,231:
+# the 41,228 above plus 3.
+# 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: the module docstrings of paycards.py and logins.py name parts() and
+# whom it reads for: paycards.py 1, logins.py 2, not folded to fit. 41,234: the 41,231 above plus 3.
+# 2026-12-06, a-saved-secret-to-its-owner-2026-12-05: main merged in (need-2026-12-05-149 landed first), every line of
+# both sides kept and none folded to fit: the two tool lists and mcp_server.py's module docstring name both new tools on
+# the lines the two sides gave them. No other size moved. 41,812: main's 41,443 plus this branch's own 369 (the 41,234
+# above less 40,865).
+# 2026-12-06, need-2026-12-05-151: the `logins` tool, an owner's room lists the saved site logins by name and site, never
+# a user, and makes a new one whose password the daemon draws, so the browser types it by name into a sign-up and no one
+# sees it (a room opening a site account for the owner could not tell whether a login was saved, and had no way to save
+# one with a password it may not choose or see), not folded to fit, main merged in: logins.py 81 (read, the one reader of
+# a login's file, which kept, and so passwords and listed, and main's parts now share, parts 7 lines shorter; on; listed;
+# drawn; make; write, which took save's own writing, save 8 lines shorter; SIZE, KINDS and their comment; the module's
+# paragraph on the need; two imports), daemon.py 15 (tool_logins and its blank line; the allow list names it on saved's
+# line), mcp_server.py 13 (the tool 11 with its decorator and blank line, its Daemon lines 2; the module's words on the
+# lines main gave saved), words.py 13 (the LOGINS_ and LOGIN_ lines and their comment). 41,934: main's 41,812 plus 122.
+lines = 41934

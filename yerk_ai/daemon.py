@@ -54,8 +54,9 @@ YERK_TOOLS = ["mcp__yerk__send", "mcp__yerk__hold", "mcp__yerk__recall", "mcp__y
               "mcp__yerk__voice_note", "mcp__yerk__seen", "mcp__yerk__render", "mcp__yerk__watch", "mcp__yerk__need", texts.TOOL, deletes.TOOL, emails.TOOL,
               "mcp__yerk__github_state", "mcp__yerk__page", "mcp__yerk__texts", "mcp__yerk__transcripts",
               "mcp__yerk__attachments", "mcp__yerk__zoom", "mcp__yerk__texting", "mcp__yerk__show", "mcp__yerk__people", "mcp__yerk__unsend",
-              "mcp__yerk__logins"]
+              "mcp__yerk__saved", "mcp__yerk__logins"]
 UNSEND_MOST = 20       # the messages one `unsend` call takes back, each read and then deleted or edited on its own
+SAVED_PARTS = {"card": paycards.PARTS, "login": logins.PARTS}   # what the `saved` tool's tap and /saved show of each kind, in order
 # A shell room's sandbox when rooms.toml gives it no [rooms.NAME.sandbox] table: unsandboxed, a Read deny stops `cat` and
 # the Read tool, but a script, grep or redirect read every secret (Claude Code 2.1.304, PR 66's cold read, 2026-10-21)
 SANDBOX = {"enabled": True, "autoAllowBashIfSandboxed": True}
@@ -329,7 +330,7 @@ class Yerkd:
 
     async def tool_logins(self, room: str, op: str = "", name: str = "", site: str = "", user: str = "", length: int = logins.SIZE,
                           symbols: bool = True) -> dict[str, Any]:
-        """The `logins` tool (need 151), an owner's room's alone: the saved logins by name, site and user (logins.listed), or
+        """The `logins` tool (need 151), an owner's room's alone: the saved logins by name and site (logins.listed), or
         op make, a new one whose password the daemon draws and writes (logins.make), so the room signs up for a site account
         through the browser by the login's name and no one sees the password. The log line names the login and its site."""
         if room not in self.rooms or not self.owner(room):
@@ -349,6 +350,103 @@ class Yerkd:
         r = await asyncio.to_thread(paycards.save, self.private, name, number, expiry, cvc, holder, postal)
         log.info("room %s: /card %s %s", room, "saved" if r["ok"] else "refused", f"{r['name']} ending {r['last4']}" if r["ok"] else "")
         return r
+
+    def saved_parts(self, name: str, part: str) -> tuple[str, str, dict[str, str]] | str:
+        """(kind, name, the parts asked) of the card or login the owner saved as `name` (the `saved` tool and /saved), or the
+        words of why not: only the private folder's secrets/NAME.card and NAME.login, by the plug-in's name rule (trimmed, lower
+        case, a .card or .login suffix off, which picks the kind), each read as paycards.said reads one. `part` empty: every
+        part of the kind in the file's order, an empty one left out. A name saved as both kinds needs its part or its suffix."""
+        n, part = name.strip().lower(), part.strip().lower()
+        kind = next((k for k in SAVED_PARTS if n.endswith(f".{k}")), "")
+        n = n.removesuffix(f".{kind}") if kind else n
+        if not logins.NAME.fullmatch(n):
+            return words.SAVED_NONE
+        found = {k: v for k in ([kind] if kind else SAVED_PARTS) if (v := (paycards.parts if k == "card" else logins.parts)(self.private, n)) is not None}
+        if not found:
+            return words.SAVED_NONE
+        if len(found) > 1 and len(found := {k: v for k, v in found.items() if part in SAVED_PARTS[k]}) != 1:   # both: the part picks
+            return words.SAVED_BOTH.format(name=n)
+        (k, kept), = found.items()
+        if part and part not in SAVED_PARTS[k]:
+            return words.SAVED_PART.format(kind=k, part=part[:40], parts=", ".join(SAVED_PARTS[k]))
+        if not (asked := {p: v for p, v in kept.items() if v.strip() and (not part or p == part)}):
+            return words.SAVED_BLANK.format(kind=k, name=n, part=part)
+        return k, n, asked
+
+    def saved_refusal(self, room: str) -> str:
+        """Why the `saved` tool offers nothing for `room` now, or "": the daemon's own call, never the tool's arguments or a
+        message's words. The room is one of the daemon's (the install's secret calls as room ""), the owner's alone, on
+        Discord (its adapter has offer), and its running turn holds a message, every one the owner's own typed in Discord:
+        the sender Discord's author id set (owner) on a Discord id, digits only (a page's is page-ROOM-N), read under the
+        room's lock as said_in_turn reads it. A person's, a test webhook's or Yerk's own message anywhere in it refuses it."""
+        if room not in self.rooms:
+            return words.SAVED_NOT_ROOM
+        if not self.owner(room):
+            return words.SAVED_SHARED
+        if getattr(self.channels.get(room), "offer", None) is None:
+            return words.SAVED_NO_DISCORD
+        with self.rooms[room].lock:
+            turn = list(self.rooms[room].inflight)
+        bad = next((m for m in turn if m.sender != "owner" or not paycards.digits(m.id)), None) if turn else Inbound("", "", "")
+        return words.SAVED_TURN.format(why=words.SAVED_WHY.get(bad.sender, words.SAVED_WHY["person"])) if bad else ""
+
+    async def tool_saved(self, room: str, name: str = "", part: str = "") -> dict[str, Any]:
+        """The `saved` tool: a card or a login the owner saved, offered to the owner alone by a button in the room (the room's
+        adapter's offer), only once saved_refusal finds nothing and saved_parts has found it; the values read for that check
+        are dropped here, and the owner's tap reads them again (DiscordChannel._tap). The answer names what was offered by
+        kind, name and part, never a value, nor the offer's token."""
+        asked = f"{name.strip()[:60]} ({part.strip()[:20] or 'every part'})"
+        if why := self.saved_refusal(room):
+            return self.saved_count(room, "refused", asked, why)
+        if not name.strip():
+            return self.saved_list(room)
+        got = self.saved_parts(name, part)
+        if isinstance(got, str):
+            return self.saved_count(room, "refused", asked, got)
+        from .channels.discord import OFFER_LIFE                # how long the owner's tap is answered
+        kind, n, parts = got[0], got[1], list(got[2])
+        del got                                            # the values: read for the check alone, never kept or sent
+        what = f"{kind} {n} ({', '.join(parts)})"
+        try:
+            await self.channels[room].offer(room, kind, n, part.strip().lower(), parts)
+        except watch.Failed as e:
+            return self.saved_count(room, "failed", what, words.SAVED_FAILED.format(why=e))
+        self.saved_count(room, "offered", what)
+        return {"ok": True, "offered": words.SAVED_OFFERED.format(kind=kind, name=n, parts=", ".join(parts), n=f"{OFFER_LIFE:g}")}
+
+    def saved_list(self, room: str) -> dict[str, Any]:
+        """The `saved` tool with no name, behind saved_refusal as an offer is: what the owner saved, by name, never a value, each
+        card with its brand and last four (paycards.said), each login with its site, off the plain NAME.card and NAME.login
+        files of the shapes save writes and nothing else in secrets/; or that nothing is saved yet and how to save one."""
+        folder = self.private / "secrets"
+        got = [f"card {p.stem}: {s}" for p in sorted(folder.glob("*.card")) if (s := paycards.said(self.private, p.stem))]
+        got += [f"login {p.stem}: {v['site']}" for p in sorted(folder.glob("*.login")) if (v := logins.parts(self.private, p.stem))]
+        self.saved_count(room, "listed", f"{len(got)} saved")
+        return {"ok": True, "saved": got} if got else {"ok": True, "saved": [], "line": words.SAVED_NOTHING}
+
+    def saved_shown(self, room: str, name: str, part: str) -> tuple[str, str, dict[str, str]] | str:
+        """/saved (DiscordChannel._command): saved_parts for the owner's eyes alone, the interaction's own check (the owner, in
+        a room's own channel) standing for saved_refusal's, which the tool's call never skips; counted as that call is."""
+        got = self.saved_parts(name, part)
+        if isinstance(got, str):
+            self.saved_count(room, "refused", f"{name.strip()[:60]} ({part.strip()[:20] or 'every part'})", got, tool="/saved")
+        else:
+            self.saved_count(room, "sent", f"{got[0]} {got[1]} ({', '.join(got[2])})", tool="/saved")
+        return got
+
+    def saved_count(self, room: str, decision: str, what: str, why: str = "", tool: str = "mcp__yerk__saved") -> dict[str, Any]:
+        """One call of `saved` or /saved, or a tap on an offer, counted with no model (the first week is counted off it): a
+        gates row, gate saved, its decision offered, shown (a tap), lapsed (an offer no one tapped), sent (/saved), listed,
+        refused or failed, the detail the kind, name and part only, the rule why not; and one journal line. Never a value,
+        never an offer's token. Returns the refusal the room is answered with."""
+        r = self.rooms.get(room)
+        self.ledger.gate(room=room, session_id=r.rp.session_id if r and r.rp else "", turn=r.turn_key if r else "", gate="saved",
+                         decision=decision, tool=tool, rule=why, detail=what)
+        said = {"sent": f"{what}, shown to the owner by /saved", "offered": f"{what}, offered to the owner", "listed": "the list",
+                "shown": f"{what}, shown to the owner by a tap", "lapsed": f"{what}, the offer ended untapped",
+                "refused": f"{what}, a tap refused: {why}" if tool == "button" else f"refused: {why}"}.get(decision, f"{what}, {why}")
+        log.info("saved: %s, %s", room or "no room", said)
+        return {"ok": False, "error": why}
 
     def secrets_at(self) -> tuple[list[Path], list[Path]]:
         """(folders, files) no room reads or sends: both secrets folders; every room's token files, each account's token
@@ -2479,7 +2577,8 @@ class Yerkd:
         dc = DiscordChannel(token, owner, [int(x) for x in d.get("test_senders", [])], self.ledger,
                             guard=guard, state=self.state, capture=self.daily.capture,
                             daemon=self if flag(d.get("commands"), True) else None, taste=self.taste_heard, word=self.texting_word,
-                            assistants=assistants(self.conf, frozenset({owner, *(i for n, c in self.room_confs.items() for i in people(n, c))})))
+                            assistants=assistants(self.conf, frozenset({owner, *(i for n, c in self.room_confs.items() for i in people(n, c))})),
+                            reveal=max(float(d.get("reveal_seconds", 300)), 0.0))
         for name, conf in self.room_confs.items():
             kind, _, cid = str(conf.get("channel", "")).partition(":")
             wk, _, wid = str(conf.get("watch", "")).partition(":")     # read as the room's own, never written to

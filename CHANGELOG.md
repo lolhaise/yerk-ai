@@ -25,8 +25,9 @@ files into pieces changes.
   left as they were, so your own login is replaced by `/login` alone. A bad name, a site that is no host name, an empty
   or multi-line user and a length outside 8 to 64 are each one line, and nothing is written. Only an owner's room lists
   or makes one; a person's room gets one line.
-- With no op, `logins` lists the saved logins, yours from `/login` and the ones a room made, by name, site and user, the
-  day each was saved and the room that made it, never a password nor its length. Given a page's address, it keeps to
+- With no op, `logins` lists the saved logins, yours from `/login` and the ones a room made, by name and site, the day
+  each was saved and the room that made it, never a user (`saved` and `/saved` show it to you
+  alone) nor a password nor its length. Given a page's address, it keeps to
   the logins the browser types on that page (the login's site or a subdomain of it), so a room on a sign-in page can
   tell whether a login is saved for it. For an account you have whose password is not saved, the words say the ways:
   you save it with `/login`, or the site's own reset sets a new password made this way.
@@ -43,15 +44,46 @@ files into pieces changes.
   its file 0600 and no answer or log line holding its password; the drawn password's rules over 1,000 draws; never over
   a saved login or a link, each bad part one line with nothing written; the list with and without a page; an owner's
   room alone, an unknown op one line; the tool on every room's allow list and its entry's six parts), and
-  tests/test_hooks_mcp.py's list of the preloaded tools takes `logins` and its schema (twenty-eight tools). 8 breaks
+  tests/test_hooks_mcp.py's list of the preloaded tools takes `logins` and its schema (twenty-nine tools, beside `saved`). 8 breaks
   of the change, 8 red.
-- **Upgrading:** budgets.toml's `yerk_tools` line rises by 1,125 to 36,700 and the session start's total to 139,132, the
-  new tool's entry as Claude Code counts it; `[code] lines` 41,443 to 41,569; `[per_message.on_hit] recall` 2,500 to
+- **Upgrading:** budgets.toml's `yerk_tools` line rises by 1,119 to 37,726 and the session start's total to 140,158, the
+  new tool's entry as Claude Code counts it; `[code] lines` 41,812 to 41,934; `[per_message.on_hit] recall` 2,500 to
   2,600 and `[per_message] cap` 6,150 to 6,250, so the answer to "what can you do" still rides whole with this ability's
   name and transcripts's both in. Each has its dated note; an install that
   keeps its own budgets.toml raises them the same way. Attach the hands plug-in at its version with these words.
 
 ## 2026-12-05
+
+### a-saved-secret-to-its-owner-2026-12-05 (asked in your own room, a saved card's or login's detail is shown to you alone by a tap)
+
+- Asked in your own room for a detail of a card you saved with /card (its number, expiry or security code) or of a login
+  you saved with /login (its user or password), the room can now offer it to you: Yerk AI posts one message in that room
+  naming the card or login and the part, never the value, with a button, "Show it to me". Your own tap is answered by a
+  message only you see, each value hidden until you tap it, deleted after five minutes; the post then says it was shown.
+  If Yerk AI restarts inside those five minutes, that answer stays on your own screen until you dismiss it, and it is
+  never in the channel's history. The room's answer says what was offered, never the value, and the value is in no
+  transcript, log or ledger. Nothing is ever sent to your direct messages, so a room that reads them never holds a value.
+- The button is yours alone and works once: anyone else's tap is told only the owner can use it, and the offer stays
+  yours; a second tap, a tap after five minutes, or one in another channel is refused, and nothing is read for it. An
+  offer no one taps ends after five minutes, its button gone and a line saying to ask again; a restart keeps each offer
+  until then, and a tap after the restart is answered once, as before.
+- It is offered only when every message of the room's running turn is yours, typed in Discord, in a room that is yours
+  alone. Anyone else's message in that turn, a test webhook's, Yerk AI's own (a job, a note, a worker's report) or one
+  from the room's page refuses it, and so does a shared or family room; the room says why. A page or an email read in
+  your own turn that makes the room ask can only offer your own secret to you.
+- Asked with no name, the room hears what is saved: each card with its brand and last four, each login with its site.
+  A name nothing is saved under is said as that, so the room never guesses where a secret sits.
+- `/saved` shows a saved card's or login's detail to you alone in a room's own channel, with no room and no direct
+  message, and deletes that answer after the same five minutes, with the same exception for a restart inside them.
+- The journal and the ledger's gates table count each ask, tap and end (offered, shown, listed, refused, failed, lapsed,
+  and /saved's) with no model: the room, the kind, the name and the part only, never a value or the button's token.
+- The tests: 37 (63 cases) in tests/test_saved.py, and the tool list's test in tests/test_hooks_mcp.py names the new
+  tool. 50 breaks of the change, 50 red.
+- **Upgrading:** `[discord] reveal_seconds` in yerkd.toml is optional: the seconds before the answer to your tap (and
+  /saved's) is deleted (default 300; 0 keeps it). An offer lives five minutes whatever it says. A live offer is one row
+  of `secrets/offers.json` in the state folder (0600, no value); it is gone with the last offer. budgets.toml's
+  `yerk_tools` line rises by 1,032 to 36,607 and the session start's total to 139,039, the `saved` tool's entry; an
+  install that keeps its own budgets.toml raises both, and `[code] lines` to this tree's count.
 
 ### need-2026-12-05-149 (every video on a profile as transcripts, in one run)
 

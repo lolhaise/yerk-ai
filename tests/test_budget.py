@@ -351,8 +351,10 @@ def test_claude_codes_parts_as_the_rooms_send_them_fit_their_lines_and_what_is_l
     # 2026-12-04, need-2026-12-04-147: 135,750 to 136,426, the `unsend` tool's entry (676 as sent)
     # 2026-12-05, an-event-is-over-with-its-day-2026-12-05: 136,426 to 136,959, the `remember` tool's `event` and its sentence (533 as sent)
     # 2026-12-05, need-2026-12-05-149: 136,959 to 138,007, the `transcripts` tool's entry (1,048 as sent)
-    # 2026-12-06, need-2026-12-05-151: 138,007 to 139,132, the `logins` tool's entry (1,125 as sent)
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 139132
+    # 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: 138,007 to 138,955, the `saved` tool's entry (948 as sent)
+    # 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: 138,955 to 139,039, the `saved` tool's description: a button, not a direct message (84 more)
+    # 2026-12-06, need-2026-12-05-151: 139,039 to 140,158, the `logins` tool's entry (1,119 as sent)
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 140158
 
 
 def room_sent(tmp_path, tools, file="# Yerk AI mechanics\n- an example line"):
@@ -878,11 +880,13 @@ def test_the_rulebook_line_keeps_about_1000_over_the_largest_room_text_and_what_
     lowered, to 135,750 (a-mail-watch-2026-12-04); then Yerk AI's tools (676, the `unsend` tool's entry), no other line lowered,
     to 136,426 (need-2026-12-04-147); then Yerk AI's tools (533, the `remember` tool's `event` and its sentence), no other line
     lowered, to 136,959 (an-event-is-over-with-its-day-2026-12-05); then Yerk AI's tools (1,048, the `transcripts`
-    tool's entry), no other line lowered, to 138,007 (need-2026-12-05-149); then Yerk AI's tools (1,125, the `logins` tool's
-    entry), no other line lowered, to 139,132 (need-2026-12-05-151)."""
+    tool's entry), no other line lowered, to 138,007 (need-2026-12-05-149); then Yerk AI's tools (948, the `saved` tool's entry), no
+    other line lowered, to 138,955 (a-saved-secret-to-its-owner-2026-12-05); then Yerk AI's tools (84, the `saved` tool's
+    description: a button in the room, never a direct message), no other line lowered, to 139,039 (the same branch); then Yerk AI's
+    tools (1,119, the `logins` tool's entry), no other line lowered, to 140,158 (need-2026-12-05-151)."""
     s = budgets()["session_start"]
     assert 900 <= s["appended"]["rulebook"] - LIVE_RULEBOOK <= 1400 and s["appended"]["rules"] == 16000
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 139132
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 140158
     private = tmp_path / "private"
     shutil.copytree(EXAMPLE_PRIVATE, private)
     (private / "rulebook.md").write_text("r" * (LIVE_RULEBOOK - 1) + "\n")

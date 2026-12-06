@@ -517,6 +517,7 @@ how = [
   "Signed in by name, as the browser's type takes login and part, user or password, and the plug-in reads the file itself, so the value is in no tool call's arguments and no reply; a name not saved lists the saved ones by name and site.",
   "Only on the login's own site over https, its host or a subdomain of it, the password only into a password field and the user only into a text field, never on a payment page; the plug-in scrubs every saved password from every line it returns after.",
   "A login the owner sends in a message or a picture instead is never typed out, filed in memory or copied by the room, which asks them to save it with /login and to delete the message.",
+  "A saved login's detail (its user, its password) is shown to the owner alone: when the owner's own message asks in a room that is theirs alone, the `saved` tool posts a button there and the owner's tap is answered where only they see it; or by /saved, seen by them only; deleted after five minutes, never through a room or a direct message.",
 ]
 tier = "free"
 needs = "the owner's Discord rooms for /login, and the browser ability with type's login in its plug-in for the sign-in"
@@ -530,9 +531,9 @@ asked_as = ["save my login", "save my password", "keep my password", "store my p
 # tell had a saved login; it may not choose, type or see a password, and only the owner's /login wrote one.
 [abilities.site-accounts]
 state = "built"
-what = "Opens a site account for the owner, or signs in to one, through the browser ability's browser with no room ever seeing its password: the logins tool lists the saved logins by name, site and user, and makes a new one whose password the daemon draws, which the browser types by name into the sign-up's fields."
+what = "Opens a site account for the owner, or signs in to one, through the browser ability's browser with no room ever seeing its password: the logins tool lists the saved logins by name and site, and makes a new one whose password the daemon draws, which the browser types by name into the sign-up's fields."
 how = [
-  "Listed: the logins tool with no op names each saved login, the owner's own from /login and the ones a room made, by name, site and user, the day it was saved and the room that made it; given a page's address, only those the browser types on that page. Never a password, nor its length.",
+  "Listed: the logins tool with no op names each saved login, the owner's own from /login and the ones a room made, by name and site, the day it was saved and the room that made it; given a page's address, only those the browser types on that page. Never a user, shown to the owner alone as a password is (the logins ability), nor a password, nor its length.",
   "Made: op make takes a name, the sign-up page's address and the user, the email or name the site signs in with; the daemon draws the password from the system's randomness, 16 characters unless the site's rule asks for 8 to 64, with both cases, a digit and a symbol (or letters and digits only, when the site takes no symbol), a letter first, no character three times running and no look-alike characters, and writes it as /login does, NAME.login in the private folder's secrets, 0600 in a 0700 folder.",
   "Never over a login: a name already saved, a link in its place too, is refused and left as it was, so the owner's own login is replaced by /login alone; only an owner's room lists or makes one.",
   "Typed unseen: the browser's type takes the login by its name, the user into the email field and the password into each password field, a confirm field too, only on the login's own site over https (the logins ability); the plug-in, the seen tool and the doctor look for a made password as for a saved one.",
@@ -557,6 +558,7 @@ how = [
   "The total shown first: the purchase is one browser call, pay, naming the card, the store's host, the total and the pay button's words, and the money gate holds every add-on call whose action is pay until the owner says approve in the room, shown to them in plain words with the total first (pay, the total, the store; the card by its name, brand and last four; the button pressed), or as the exact call when it holds more; a worker's is refused.",
   "The pay, in the plug-in: the tab on the store's own site over https, a payment page, its total read off the page equal to the one approved, every card field's spot off a new picture on a card field or inside a payment service's frame, then each part of the card typed there unseen, the total read again and the one pay button pressed; any check that fails pays nothing and says why.",
   "Unseen: the card is in no call's arguments, reply, ledger line or picture (a tab it went into takes no picture and lists no fields while on the store's site); the plug-in reads it itself and scrubs its number from every line it returns, and a store's own pages after the click (a code on the owner's phone) are theirs, by the tab hold.",
+  "A saved card's detail (its number, expiry or security code) is shown to the owner alone: when the owner's own message asks in a room that is theirs alone, the `saved` tool posts a button there and the owner's tap is answered where only they see it; or by /saved, seen by them only; deleted after five minutes, never through a room or a direct message.",
 ]
 tier = "free"
 needs = "the owner's Discord rooms for /card, and the browser ability with pay in its plug-in"

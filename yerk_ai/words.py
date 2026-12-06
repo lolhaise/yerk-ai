@@ -1444,14 +1444,16 @@ COMMANDS = {"model": "this room's model or account, from the next reply", "effor
             "new": "a new session in this room; memory stays", "stop": "end the running turn now",
             "status": "what runs now", "fast": "fast mode for this room, on or off, from the next reply",
             "login": "save a site's login for the browser; no room sees it",
-            "card": "save a card the browser may pay with; no room sees it"}
+            "card": "save a card the browser may pay with; no room sees it",
+            "saved": "a card's or a login's detail you saved, seen by you alone"}
 CHOICE = {"model": "an account, a model or both, the account first; default clears both", "effort": "a thinking level, or default", "account": "an account by name, or default",
           "fast": "on or off; leave it out for this room's state",
           "name": "a short name for it, such as example", "site": "the site you sign in on, such as example.com",
           "user": "the user name or email you sign in with", "password": "the password; only the secrets folder keeps it",
           "card": "a short name for the card, such as everyday", "number": "the card's number",
           "expiry": "its expiry, MM/YY", "cvc": "the 3 or 4 digits on its back", "holder": "the name on the card",
-          "postal": "the billing postal code"}
+          "postal": "the billing postal code", "part": "one part, such as cvc or password; leave it out for every part",
+          "saved": "the name you saved it under, such as everyday"}      # /saved's `name`
 # /login (need 127, logins.py): the owner's alone, a reply only they see; never the password, nor its length
 LOGIN_SAVED = "login {name} saved, for {site}\nuser {user}\nthe password is in the secrets folder\nthe browser types it by name, unseen"
 LOGIN_REPLACED = "login {name} replaced, for {site}\nuser {user}\nthe new password is in the secrets folder"
@@ -1470,7 +1472,7 @@ LOGIN_MAKE_USER = "not saved: the user is one line, the email or name the site s
 LOGIN_MAKE_SIZE = "not saved: a password is {fewest} to {longest} characters, as the site's own rule says"
 LOGIN_TAKEN = "not saved: a login named {name} is saved already, and make never writes over one: list them, or use a new name"
 LOGIN_MADE = ("login {name} made for {site}, user {user}, its password new and seen by no one, in the secrets folder (the owner "
-              "reads it there or replaces it with /login). Type it with the browser's type, login {name}, part password, into "
+              "sees it with /saved or replaces it with /login). Type it with the browser's type, login {name}, part password, into "
               "each password field the form has, its confirm field too, and the user with part user.")
 # /card (need 140, paycards.py): the owner's alone, a reply only they see; never the number, the expiry or the cvc
 CARD_SAVED = "card {name} saved: {brand} ending {last4}\nonly a buy you approve uses it,\nits total shown to you first\nno room sees it"
@@ -1491,6 +1493,37 @@ FAST_NOW, FAST_SAID = "this room: fast mode {setting}", "Claude Code reports: {s
 FAST_LOST, FAST_OUT = "fast mode is not running\n{why}\nreplies run at standard speed", "account {account} is out of usage credits"
 FAST_ROOMS, FAST_CHOICES = "fast mode on: {rooms}", "not a choice: {choice}\nthe choices: on, off"
 NOT_OWNER, NOT_A_ROOM = "only the owner can use this", "this channel is not a Yerk room"
+# a saved card or login (Yerkd.saved_parts): by its name and part only, never a value, in a room's answer or a journal line
+SAVED_NONE = "nothing is saved under that name; the owner saves a card with /card and a login with /login"
+SAVED_BOTH = "not shown: {name} is saved as a card and as a login; name the part, or end the name in .card or .login"
+SAVED_PART = "not shown: a {kind} has no part {part}; its parts: {parts}"
+SAVED_BLANK = "not shown: {kind} {name} holds no {part}"
+SAVED_NOTHING = "nothing is saved yet; the owner saves a card with /card and a login with /login"
+# the `saved` tool (Yerkd.tool_saved): only when every message of the running turn is the owner's own, typed in Discord, in
+# a room that is the owner's alone; each refusal says why, and the answer names what was offered by name and part, never a value
+SAVED_NOT_ROOM = "not shown: only a room asks for a saved secret, in a turn of the owner's own"
+SAVED_SHARED = "not shown: this room is not the owner's alone, so it never asks for a saved secret"
+SAVED_NO_DISCORD = "not shown: this room is not on Discord, so no button reaches the owner from it"
+SAVED_TURN = "not shown: {why}; only a turn of the owner's own messages, typed in Discord, shows a saved secret"
+SAVED_WHY = {"person": "someone else's message is in this turn", "test-webhook": "a test webhook's message is in this turn",
+             "yerk": "Yerk's own message is in this turn, from a job, a note or a worker's report",
+             "owner": "a message from the room's page is in this turn", "": "no message is in this turn"}
+SAVED_FAILED = "not shown: {why}; /saved in this room shows it to the owner alone"
+# the offer (DiscordChannel.offer): one post in the room naming what by kind, name and part, never a value, with one button;
+# the owner's tap is answered where only he sees it (_tap), and the post then says it was shown, or that the offer ended
+SAVED_OFFER = "{kind} {name} ({parts}): tap the button to see it. Only you can, and the offer ends in {n} seconds."
+SAVED_BUTTON = "Show it to me"
+SAVED_SHOWN = "{kind} {name} ({parts}): shown to you alone."
+SAVED_ENDED = "{kind} {name} ({parts}): not shown, the offer ended. Ask again."
+SAVED_SPENT = "that offer is spent or ended; ask the room again"
+SAVED_UNKNOWN = "an offer not on file"      # a tap's count, its token in no row (never the token itself)
+SAVED_OFFERED = ("offered to the owner by a button in this room, never shown here: {kind} {name} ({parts}); he sees it alone when he "
+                 "taps, within {n} seconds")
+SAVED_NO_TAP = "[discord] commands is off, so no tap on a button is answered here"
+SAVED_POST_REFUSED, SAVED_POST_LOST = "Discord refused the offer's post ({status})", "Discord did not answer"
+SAVED_UNKEPT = "the offer could not be kept in the state folder ({why})"
+# the parts shown (channels/discord.py revealed, a tap's answer or /saved's): name and kind, a line per part in spoiler marks, then this
+REVEAL_GONE, REVEAL_KEPT = "this message is deleted in {n} seconds", "this message stays until you delete it"
 NO_OWNER = "set [discord] owner in yerkd.toml"       # every command, while yerkd.toml names no owner
 WATCHED = "{room} answers in <#{own}>, not here"     # a channel a room watches: read, never written to
 NEW_NEXT = "new session from the next message\nmemory stays"

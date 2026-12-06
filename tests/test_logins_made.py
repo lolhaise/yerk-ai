@@ -1,4 +1,4 @@
-"""Checks the `logins` tool: an owner's room lists the saved site logins by name, site and user, and makes a new one for an
+"""Checks the `logins` tool: an owner's room lists the saved site logins by name and site, and makes a new one for an
 account it opens, its password drawn by the daemon and written where /login writes one, so the browser plug-in types it by
 name and no room sees it. This is need 151. The wall the ask hit: a sign-up wanted a new password and a sign-in a saved
 login, and the room may not choose, type or see a password, could not tell whether a login was saved, and had no way to
@@ -50,8 +50,8 @@ class Sixteenth(date):
 @pytest.mark.parametrize("day", [date, Sixteenth], ids=["today", "a-16th"])
 def test_the_wall_a_room_finds_no_login_for_the_page_makes_one_and_never_sees_its_password(y, tmp_path, caplog, monkeypatch, day):
     """The ask's wall, walked: the room asks whether a login is saved for the sign-up page (none), makes one, and finds it
-    listed by name, site and user; the password is in the file the browser plug-in reads, 0600 in a 0700 folder, and in no
-    answer, no log line and no listing, nor is its length. Walked today and on a 16th: the `saved` day is the file's own
+    listed by name and site; the password is in the file the browser plug-in reads, 0600 in a 0700 folder, and in no
+    answer, no log line and no listing, nor is its length, and the listing names no user, the owner's alone (`saved`). Walked today and on a 16th: the `saved` day is the file's own
     date, so the length is looked for in the listing's other fields, which are pinned whole, and never in that date."""
     monkeypatch.setattr(logins, "date", day)
     caplog.set_level(logging.DEBUG)
@@ -65,11 +65,11 @@ def test_the_wall_a_room_finds_no_login_for_the_page_makes_one_and_never_sees_it
     assert stat.S_IMODE(f.stat().st_mode) == 0o600 and stat.S_IMODE(f.parent.stat().st_mode) == 0o700
     assert [p.name for p in f.parent.iterdir()] == ["example.login"]               # no temporary file left beside it
     listed = call(y, site=f"https://www.{SITE}/signin")
-    assert listed["logins"] == [{"name": "example", "site": SITE, "user": USER, "saved": kept["saved"], "made": ROOM}]
+    assert listed["logins"] == [{"name": "example", "site": SITE, "saved": kept["saved"], "made": ROOM}]
     assert listed["line"] == words.LOGINS_LISTED.format(n=1, names=f"example ({SITE})")
     said = json.dumps([made, listed]) + caplog.text
     shown = json.dumps([{k: v for k, v in e.items() if k != "saved"} for e in listed["logins"]])   # a date's digits hold any length
-    assert pw not in said and pw[:6] not in said and str(len(pw)) not in shown
+    assert pw not in said and pw[:6] not in said and str(len(pw)) not in shown and USER not in json.dumps(listed)
     assert logins.passwords(y.private) == (pw,)               # the `seen` refusal and the doctor's secrets check look for it too
     assert (y.private / "secrets").resolve() in y.secrets_at()[0]               # the wall stands: every room's Read denies it
 
@@ -108,7 +108,7 @@ def test_make_never_writes_over_a_login_and_refuses_a_bad_name_site_user_or_leng
 
 
 def test_the_list_names_every_saved_login_never_a_password_and_keeps_to_a_pages_site_when_given_one(y, tmp_path):
-    """No op lists the owner's own and the made ones alike, a made one naming its room; with a page, only the logins the
+    """No op lists the owner's own and the made ones alike, a made one naming its room, never a user; with a page, only the logins the
     browser types there (the page on the login's site or a subdomain of it). None saved, or a page that is no host, is a line."""
     assert call(y) == {"ok": True, "logins": [], "line": words.LOGINS_NONE}
     assert call(y, site="not a site") == {"ok": False, "line": words.LOGIN_SITE}
@@ -117,7 +117,7 @@ def test_the_list_names_every_saved_login_never_a_password_and_keeps_to_a_pages_
     assert re.fullmatch(r"[a-zA-Z0-9]{24}", password(tmp_path, "example-library"))
     every = call(y, "list")
     assert [(x["name"], x["site"], x["made"]) for x in every["logins"]] == [("example", "example.com", ""), ("example-library", SITE, ROOM)]
-    assert PASSWORD not in json.dumps(every) and password(tmp_path, "example-library") not in json.dumps(every)
+    assert PASSWORD not in json.dumps(every) and password(tmp_path, "example-library") not in json.dumps(every) and USER not in json.dumps(every)
     assert [x["name"] for x in call(y, site=f"https://{SITE}/x")["logins"]] == ["example", "example-library"]   # a subdomain
     assert [x["name"] for x in call(y, site="example.com")["logins"]] == ["example"]
     assert call(y, site="other.example.net")["logins"] == [] and call(y, site="notexample.com")["logins"] == []
