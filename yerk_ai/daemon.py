@@ -954,11 +954,11 @@ class Yerkd:
             folder = transcripts.folder_for(self.state / "rooms" / room / "work" / transcripts.FOLDER, got["name"])
         except watch.Failed as e:
             return {"ok": False, "error": str(e)}
-        groq, openai = self.private / transcribe.GROQ_KEY, self.memory.embeddings_key
-        name = transcripts.engine(groq, openai)[0]
+        groq, openai, deep = self.private / transcribe.GROQ_KEY, self.memory.embeddings_key, self.private / transcribe.DEEPINFRA_KEY
+        name = transcripts.engine(groq, openai, deep)[0]
         todo = [v for v in got["videos"] if not (folder / f"{v['id']}.txt").is_file()]
         usd, minutes = transcripts.estimate(todo, name), round(sum(v["seconds"] or transcripts.GUESS for v in todo) / 60)
-        engine = transcribe.PASSES[name][1] if name else words.TRANSCRIPTS_NO_ENGINE
+        engine = f"{name}/{transcribe.PASSES[name][1]}" if name else words.TRANSCRIPTS_NO_ENGINE    # its host too, as its spend rows say
         if usd > transcribe.GATE_USD and not (owner_yes or uncapped(self.budgets)):
             return {"ok": False, "error": words.TRANSCRIPTS_OVER_GATE.format(n=len(todo), minutes=minutes, usd=usd, engine=engine)}
         self.transcribing[room] = (got["name"], len(todo))
@@ -977,7 +977,8 @@ class Yerkd:
         for its next run either way."""
         try:
             r = await asyncio.to_thread(transcripts.run, url, got["videos"], folder, self.private / transcribe.GROQ_KEY,
-                                        self.memory.embeddings_key, self.booker(room, "transcripts"), self.stopping, line)
+                                        self.memory.embeddings_key, self.booker(room, "transcripts"), self.stopping, line,
+                                        deepinfra_key=self.private / transcribe.DEEPINFRA_KEY)
         except Exception as e:                           # the room hears of it, never a run that ends unsaid
             log.exception("transcripts: %s, %s broke", room, got["name"])
             r = {"ok": False, "error": words.line(str(e) or type(e).__name__, 160)}

@@ -586,7 +586,7 @@ TRANSCRIPTS_TOO_BIG = "its sound alone is more than one request to the engine ma
 TRANSCRIPTS_AT_LINE = ("not heard: the run stopped at the US$1 a call spends without the owner's yes; the files written stay, and the "
                        "same call with `owner_yes` true hears the rest")
 TRANSCRIPTS_STOPPED = "Yerk AI stopped before it was read; a call on the same profile takes it up"
-TRANSCRIPTS_NO_ENGINE = "no engine (no Groq or OpenAI key: a video with no captions gets no file)"
+TRANSCRIPTS_NO_ENGINE = "no engine (no DeepInfra, Groq or OpenAI key: a video with no captions gets no file)"
 TRANSCRIPTS_LINKS = "the {n} links given"
 TRANSCRIPTS_FIRST, TRANSCRIPTS_SINCE = " (first: {why})", ", since {check}"     # TRANSCRIPTS_DONE's why and check, when there is one
 TRANSCRIPTS_ALL_HEAD = "Every video of {url} with words: {n} of {of}, each with its own head line, in the profile's order"

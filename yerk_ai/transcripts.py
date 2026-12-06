@@ -7,6 +7,7 @@ turn at its end. A video is read the cheapest way it can be: its own captions, f
 sound alone, streamed by yt-dlp into ffmpeg and out as a 16 kHz mono mp3 held in memory, never a video or a sound file on
 the disk. Short clips are glued into CHUNK-second files with GAP seconds of silence between them, so a provider's least
 seconds billed a request (Groq's 10) is paid once a chunk, not once a clip, and each glued chunk is heard in ONE pass, by
+the cheapest engine whose key is there (engine): DeepInfra's whisper-large-v3-turbo (US$0.012 an hour), else
 Groq's whisper-large-v3-turbo when its key is there (US$0.04 an hour), else OpenAI's whisper-1; no frames, no second pass,
 no speakers, no tone. The sound is played to the engine SPEED times as fast when a check shows its words hold: the first
 chunk of a run with more than one is heard at 1x, its files written from that reading, then again at SPEED; the faster
@@ -143,10 +144,11 @@ def folder_for(root: Path, name: str) -> Path:
     return folder
 
 
-def engine(groq_key: Path, openai_key: Path) -> tuple[str, str]:
-    """The one pass's engine and its key: Groq's when it is there (the cheapest), else OpenAI's; ("", "") with neither."""
-    for name, path in (("groq", groq_key), ("openai", openai_key)):
-        if secret := transcribe.key(path):
+def engine(groq_key: Path, openai_key: Path, deepinfra_key: Path | None = None) -> tuple[str, str]:
+    """The one pass's engine and its key, the cheapest whose key is there: DeepInfra's (Groq's model at under a third of
+    its price), else Groq's, else OpenAI's; ("", "") with none."""
+    for name, path in (("deepinfra", deepinfra_key), ("groq", groq_key), ("openai", openai_key)):
+        if path and (secret := transcribe.key(path)):
             return name, secret
     return "", ""
 
@@ -313,14 +315,14 @@ def write_video(folder: Path, v: dict[str, Any], source: str, lines: list[tuple[
 
 
 def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, openai_key: Path, book: Book,
-        stop: threading.Event | None = None, line: float = float("inf")) -> dict[str, Any]:
+        stop: threading.Event | None = None, line: float = float("inf"), deepinfra_key: Path | None = None) -> dict[str, Any]:
     """The background run, blocking: each video not done before read PULLS at once (captions, else its sound), the sound
     glued as it comes and each full chunk heard beside the pulls, the first of several at both speeds (the check), each
     video's file written as its words are in, then the one file of them all. Once `stop` is set (the daemon stopping) no
     video is pulled and no chunk heard, each counted failed, so the run ends with the pulls under way. Each request's
     dollars are held against `line` (the gate it was let through) before it is sent: once one would pass it, no more is
     heard. Returns the counts, the speed heard at, the check's words, the dollars and each video that failed with why."""
-    exe, (name, secret) = shutil.which("yt-dlp"), engine(groq_key, openai_key)
+    exe, (name, secret) = shutil.which("yt-dlp"), engine(groq_key, openai_key, deepinfra_key)
     if not exe:
         return {"ok": False, "error": words.WATCH_NO_YTDLP}
     todo = [v for v in videos if not (folder / f"{v['id']}.txt").is_file()]

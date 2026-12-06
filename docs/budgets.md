@@ -1135,7 +1135,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-06, need-2026-12-05-151: main merged in (need-2026-12-06-152 landed first), every line of both sides kept and none folded to fit: daemon.py took the two sides' changes in places apart (main's plugin_reads and spec_for's code line, this branch's tool_logins and the allow list). No other size moved. 41,954: main's 41,823 plus this branch's own 131 (the 41,943 above less 41,812).
 
-- `lines = 41954`
+2026-12-06, need-2026-12-06-154: the transcripts tool's one pass is heard on DeepInfra's whisper-large-v3-turbo, Groq's model at under a third of its price, when its key (secrets/deepinfra.key) is there, ahead of Groq's, else OpenAI's (a room asked for a cheaper engine for the tool found no entry for a host selling that model for less), not folded to fit: transcribe.py 4 (PASSES' DeepInfra line and its two-line comment, DEEPINFRA_KEY), transcripts.py 2 (the module's line naming the order, engine's docstring a line longer), daemon.py 1 (run's DeepInfra key on a line of its own). 41,961: main's 41,954 plus 7.
+
+- `lines = 41961`
 
 ## Uncapped
 

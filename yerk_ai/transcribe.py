@@ -59,6 +59,9 @@ BUSY, QUICK = (429, 500, 502, 503, 504), 30    # QUICK seconds: a busy answer in
 PASSES = {                   # engine: (url, model, list price a second, least seconds billed a request), read 2026-10-21
     "openai": ("https://api.openai.com/v1/audio/transcriptions", "whisper-1", 0.006 / 60, 0),       # its pricing page
     "groq": ("https://api.groq.com/openai/v1/audio/transcriptions", "whisper-large-v3-turbo", 0.04 / 3600, 10),   # its docs
+    # Groq's model on DeepInfra's OpenAI-compatible endpoint: US$0.0002 a minute, no least, on its model page, read 2026-12-06. The
+    # transcripts tool's engine alone (transcripts.engine), never one of run's passes: its key is not handed to run.
+    "deepinfra": ("https://api.deepinfra.com/v1/openai/audio/transcriptions", "openai/whisper-large-v3-turbo", 0.0002 / 60, 0),
 }
 MUSE = ("https://api.meta.ai/v1/asr/transcribe", "muse-voice-transcribe-1.0", 0.18 / 3600, 0)   # PASSES' shape: Meta's page
 WINDOW, STEP = 120, 60       # seconds, Muse timed 2026-11-12: 16 requests at once took 41 to 62 s on 120 s windows (8 at once on
@@ -73,6 +76,7 @@ SPACE = (0.2, 0.5)                      # seconds of silence in a splice after e
 APART = 5                               # a window heard two letters as two voices when each spoke this long in it: now and then Muse
                                         # gives one voice a second letter for 2 or 3 s (2.1 and 2.6 s that day), and that is no second voice
 GROQ_KEY, META_KEY, GEMINI_KEY = "secrets/groq.key", "secrets/meta.key", "secrets/gemini.key"
+DEEPINFRA_KEY = "secrets/deepinfra.key"      # the transcripts tool's engine ahead of Groq's (transcripts.engine)
 TONE = ("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent", "gemini-3.8-flash")
 TONE_RATES, TONE_CHANGE = ((0.75e-6, 3.75e-6), (1.5e-6, 7.5e-6)), "2027-01-01"   # US$ a token in (audio as text) and out
                              # (thinking as output), read 2026-11-27 on its pricing page; the second from TONE_CHANGE on
@@ -545,7 +549,7 @@ def run(audio: Path, openai_key: Path, groq_key: Path, book: Book, owner_yes: bo
     secrets = {e: key(p) for e, p in (("openai", openai_key), ("groq", groq_key), ("meta", meta_key), ("gemini", gemini_key)) if p}
     if not secrets["openai"]:
         return {"ok": False, "error": words.NO_SPEECH_KEY}
-    engines, why = [e for e in PASSES if secrets[e]], "" if secrets.get("meta") else words.NO_META_KEY
+    engines, why = [e for e in PASSES if secrets.get(e)], "" if secrets.get("meta") else words.NO_META_KEY     # with a key given
     try:
         with tempfile.TemporaryDirectory(prefix=".transcribe-", dir=audio.parent) as tmp:
             parts = chunks(audio, Path(tmp))

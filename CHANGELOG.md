@@ -9,6 +9,29 @@ files into pieces changes.
 
 ## 2026-12-06
 
+### need-2026-12-06-154 (the transcripts tool hears on DeepInfra, at under a third of Groq's price, when its key is there)
+
+- A `transcripts` run hears a video with no captions on DeepInfra's whisper-large-v3-turbo when a DeepInfra key is in
+  the private folder, at `secrets/deepinfra.key`: the model Groq runs, at US$0.0002 a minute of sound (about US$0.012
+  an hour, under a third of Groq's US$0.04), with no least seconds a request on its page. The run takes the cheapest
+  engine whose key is there, read at each call: DeepInfra's, then Groq's, then the OpenAI key's whisper-1.
+- DeepInfra is called on its OpenAI-compatible endpoint with the request Groq and OpenAI get (verbose_json, in
+  English), and its segments are read as theirs are: one it marks as near silence is dropped, one with no such marks is
+  kept. Its spend rows read `deepinfra/openai/whisper-large-v3-turbo`, and the tool's start line and its US$1 hold name
+  the engine with its host the same way (`groq/whisper-large-v3-turbo`, `openai/whisper-1`), so a room never reads
+  DeepInfra's model name as OpenAI's own engine. With no key at all, the start line names all three.
+- `transcribe`, and `watch`'s sound, are as they were: whisper-1, with Groq's second pass when its key is there; the
+  DeepInfra key is not read for them.
+- The tests: 4 new in tests/test_transcripts.py (the engine order with each key there or not, DeepInfra's request and
+  its answer read, a run with both keys heard on DeepInfra at its price, the tool reading the key from the private
+  folder and naming its host), and the estimate is checked against what a run books on DeepInfra too.
+- Why: a room asked for a cheaper engine for the tool found Groq's the cheapest it had, and no entry for a host selling
+  Groq's model for less; it filed the need rather than call one of its own.
+
+**Upgrading**: nothing to change. To use it, put a DeepInfra API key on the first line of `secrets/deepinfra.key` in the
+private folder, 0600; the next run reads it, and without one a run goes on Groq or OpenAI as before. budgets.toml:
+`[code] lines` 41,954 to 41,961; an install that keeps its own budgets.toml raises it.
+
 ### need-2026-12-05-150 (a job card takes a click on a board whose Pay filter only opens a list)
 
 - A room can click a job card on a job board's search results page now, when the board shows a Pay filter: a posting's
