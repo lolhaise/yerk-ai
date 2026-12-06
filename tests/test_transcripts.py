@@ -151,7 +151,7 @@ def test_the_tool_holds_a_costly_run_for_the_owner_and_a_started_one_asks_the_ro
     asyncio.run(go())
 
 
-SAID = {"1x": "the quick fox ran past the old mill", "holds": "the quick fox ran past the mill", "lost": "the quick fox ran the mill"}
+SAID = {"1x": "the quick fox ran past the old mill", "holds": "the quick fox ran past the mill", "lost": "the quick fox ran by the mill"}
 
 
 @FFMPEG
@@ -163,7 +163,7 @@ def test_the_speed_check_keeps_its_paid_1x_reading_and_the_rest_go_at_the_fastes
     monkeypatch.setattr(transcripts, "faster", lambda mp3, s, cwd: mp3 if s == 1 else f"{s:g}x|".encode() + mp3)
     sent, rows = [], []
 
-    def hear(name, secret, mp3, n):                 # 2x keeps 6 of the 8 words (86%, under HOLD), "holds" 7 of them (93%)
+    def hear(name, secret, mp3, n):                 # "lost" keeps 6 of the 8 words (80%, under HOLD), "holds" 7 of them (93%)
         at = next((x for x in ("2x", "1.5x") if mp3.startswith(f"{x}|".encode())), "1x")
         sent.append((n, at))
         if says.get(at) == "fails":
@@ -185,7 +185,7 @@ def test_the_speed_check_keeps_its_paid_1x_reading_and_the_rest_go_at_the_fastes
     paid = ["transcripts chunk 1 at 1x"] + [f"transcripts chunk 1 at {x}" for x in tried if says[x] != "fails"]
     assert rows[:len(paid)] == paid and sorted(rows[len(paid):]) == [f"transcripts chunk {n} at {kept}" for n in (2, 3)]
     assert r["check"] == ", then ".join(f"the first chunk's {x} check was not heard (HTTP 503 from the placeholder engine)" if says[x] == "fails"
-                                        else f"the first chunk heard at 1x and {x} shared {dict(holds=93, lost=86)[says[x]]}% of its words" for x in tried)
+                                        else f"the first chunk heard at 1x and {x} shared {dict(holds=93, lost=80)[says[x]]}% of its words" for x in tried)
 
 
 def test_two_calls_from_one_room_at_once_start_one_run(tmp_path, monkeypatch):
@@ -478,7 +478,7 @@ def mp3_bytes(seconds):
 
 def booked(tmp_path, monkeypatch, engine, videos, clips, sent=None, runs=None):
     """What the module's real run books on `engine`, its pulls stood in (each page answered, each sound `clips[id]`) and the
-    stand-in engine saying other words at 2x, so the run stays at 1x, the most it books; each request's mp3 length in `sent`."""
+    stand-in engine saying other words at 2x and 1.5x, so the run stays at 1x, the most it books; each request's mp3 length in `sent`."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(transcripts, "run_quiet", lambda argv, timeout, cwd: (0, json.dumps({"id": argv[-1].rsplit("/", 1)[-1], "title": "c"}), ""))
     monkeypatch.setattr(transcripts, "sound", lambda exe, info: clips[json.loads(info.read_text())["id"]])
