@@ -37,10 +37,11 @@ files into pieces changes.
   glued beside it down, and no chunk glues more than one request carries.
 - A call with `links` shows how many on the room's card, and a call while a run with nothing left to do is ending is
   told a run is going, not a listing.
-- The tests: 32 in tests/test_transcripts.py, offline (a fake yt-dlp, real ffmpeg, a fake engine; nothing sent, no
+- The tests: 33 in tests/test_transcripts.py, offline (a fake yt-dlp, real ffmpeg, a fake engine; nothing sent, no
   key read), among them the speed check holding, failing and disagreeing, two calls from one room at once, a stop, a
   site whose sound comes in pieces, every program started in a folder of its own, the cost line, a long clip, the
-  estimate against what the real run books on 200 lists, and a run with your yes heard whole past US$1.
+  estimate against what the real run books on 200 lists, a run with your yes heard whole past US$1, and a stop at
+  the line that no later, smaller request gets past.
 - **Upgrading:** budgets.toml's `yerk_tools` line rises by 1,048 to 35,575 and the session start's total to 138,007,
   the `transcripts` tool's entry, and `[code] lines` by 578 to 41,443; an install that keeps its own budgets.toml raises
   all three. yt-dlp and ffmpeg on the daemon's PATH, as `watch` has them.

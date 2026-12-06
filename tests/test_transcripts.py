@@ -283,7 +283,10 @@ def test_no_program_of_the_module_starts_without_a_working_folder_of_its_own(tmp
     sites = {"--flat-playlist": "listing", "--no-playlist": "page", "--write-subs": "captions", "-o - --no-part": "sound",
              "pipe:0 -vn": "its ffmpeg", "anullsrc": "silence", "atempo": "faster"}
     seen = {site for argv, _ in started for flag, site in sites.items() if flag in argv}
-    assert seen == set(sites.values()) and all(cwd is not None and str(home) != str(cwd) for _, cwd in started)
+    own = [(home / str(cwd)).resolve() for _, cwd in started if cwd is not None]     # the run's, a pull's, the listing's or the silence's
+    tops = (folder.resolve(), transcripts.Path(transcripts.tempfile.gettempdir()).resolve())
+    assert seen == set(sites.values()) and len(own) == len(started) and all(
+        any(p.name.startswith(".transcripts-") and p.parent in tops for p in (c, *c.parents)) for c in own)
 
 
 def test_only_a_web_address_reaches_yt_dlp_and_always_after_a_double_dash(tmp_path, monkeypatch):
@@ -540,3 +543,18 @@ def test_a_clip_past_carry_less_the_silence_after_it_fails_alone_said_at_that_si
     booked(tmp_path / "run", monkeypatch, "groq", videos, {"0": sized(most), "1": sized(most + 1)}, None, runs)
     line = "its sound alone is more than one request to the engine may carry (past 23.99 MB), so it was not heard"
     assert (runs[0]["heard"], runs[0]["failed"]) == (1, [(VIDEO.format(n=1), line)])
+
+
+@FFMPEG
+def test_once_a_request_is_refused_at_the_line_no_later_smaller_one_of_the_run_is_heard(tmp_path, monkeypatch):
+    fake_ytdlp(tmp_path, monkeypatch, captioned=(), long={"1": 5})
+    monkeypatch.setattr(transcripts, "CHUNK", 0.25)      # each clip a chunk of its own: 7.164 s, its check 3.582 s, then 3.168 s each
+    monkeypatch.setitem(transcripts.transcribe.PASSES, "openai", (*transcripts.transcribe.PASSES["openai"][:2], 0.1, 0))   # US$0.10 a second
+    sent = []
+    monkeypatch.setattr(transcripts, "hear", lambda name, secret, mp3, n: sent.append(n) or [{"start": 0.2, "end": 0.8, "text": "said"}])
+    key = tmp_path / "openai.key"
+    key.write_text("placeholder-key\n")
+    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    line = 0.1 * (7.164 + 3.4)                           # the check would pass it, the next chunk alone would not
+    r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, tmp_path / "none.key", key, lambda *a: None, None, line)
+    assert (sent, r["heard"], [why for _, why in r["failed"]]) == ([1], 1, [words.TRANSCRIPTS_AT_LINE] * 2)
