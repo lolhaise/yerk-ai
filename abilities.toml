@@ -517,6 +517,7 @@ how = [
   "Signed in by name, as the browser's type takes login and part, user or password, and the plug-in reads the file itself, so the value is in no tool call's arguments and no reply; a name not saved lists the saved ones by name and site.",
   "Only on the login's own site over https, its host or a subdomain of it, the password only into a password field and the user only into a text field, never on a payment page; the plug-in scrubs every saved password from every line it returns after.",
   "A login the owner sends in a message or a picture instead is never typed out, filed in memory or copied by the room, which asks them to save it with /login and to delete the message.",
+  "A saved login's detail (its user, its password) is shown to the owner alone: when the owner's own message asks in a room that is theirs alone, the `saved` tool posts a button there and the owner's tap is answered where only they see it; or by /saved, seen by them only; deleted after five minutes, never through a room or a direct message.",
 ]
 tier = "free"
 needs = "the owner's Discord rooms for /login, and the browser ability with type's login in its plug-in for the sign-in"
@@ -537,6 +538,7 @@ how = [
   "The total shown first: the purchase is one browser call, pay, naming the card, the store's host, the total and the pay button's words, and the money gate holds every add-on call whose action is pay until the owner says approve in the room, shown to them in plain words with the total first (pay, the total, the store; the card by its name, brand and last four; the button pressed), or as the exact call when it holds more; a worker's is refused.",
   "The pay, in the plug-in: the tab on the store's own site over https, a payment page, its total read off the page equal to the one approved, every card field's spot off a new picture on a card field or inside a payment service's frame, then each part of the card typed there unseen, the total read again and the one pay button pressed; any check that fails pays nothing and says why.",
   "Unseen: the card is in no call's arguments, reply, ledger line or picture (a tab it went into takes no picture and lists no fields while on the store's site); the plug-in reads it itself and scrubs its number from every line it returns, and a store's own pages after the click (a code on the owner's phone) are theirs, by the tab hold.",
+  "A saved card's detail (its number, expiry or security code) is shown to the owner alone: when the owner's own message asks in a room that is theirs alone, the `saved` tool posts a button there and the owner's tap is answered where only they see it; or by /saved, seen by them only; deleted after five minutes, never through a room or a direct message.",
 ]
 tier = "free"
 needs = "the owner's Discord rooms for /card, and the browser ability with pay in its plug-in"
