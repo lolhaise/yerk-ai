@@ -501,8 +501,13 @@ def test_the_morning_stamp_holds_the_pack_under_its_own_key_and_the_start_size_l
     # 2026-12-04, a-mail-watch-2026-12-04: 135,383 to 135,750, the `schedule` tool's sentence on a mail watch (367 as sent)
     # 2026-12-04, need-2026-12-04-147: 135,750 to 136,426, the `unsend` tool's entry (676 as sent)
     # 2026-12-05, an-event-is-over-with-its-day-2026-12-05: 136,426 to 136,959, the `remember` tool's `event` and its sentence (533 as sent)
-    assert b["session_start"]["total"] == 136959 and context.PACK not in b["session_start"]["appended"]
-    assert b[context.FIRST] == {context.PACK: 6000, "due": 2400} and b["per_message"]["cap"] == 6150   # need-2026-12-04-146: the recall line's 100
+    # 2026-12-05, need-2026-12-05-149: 136,959 to 138,007, the `transcripts` tool's entry (1,048 as sent)
+    # 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: 138,007 to 138,955, the `saved` tool's entry (948 as sent)
+    # 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: 138,955 to 139,039, the `saved` tool's description: a button, not a direct message (84 more)
+    # 2026-12-06, need-2026-12-06-152: 139,039 to 139,139, the mechanics line's 100 for the code line's clause on a plug-in's checkout
+    # 2026-12-06, need-2026-12-05-151: 139,139 to 140,258, the `logins` tool's entry (1,119 as sent)
+    assert b["session_start"]["total"] == 140258 and context.PACK not in b["session_start"]["appended"]
+    assert b[context.FIRST] == {context.PACK: 6000, "due": 2400} and b["per_message"]["cap"] == 6250   # need-2026-12-04-146 and need-2026-12-06-152 (need-2026-12-05-151 on the same 100): the recall line's 100 each
 
 
 def test_the_start_size_counts_every_part_of_a_start_and_leaves_out_the_first_messages_key_alone():

@@ -643,15 +643,16 @@ def test_registration_is_exactly_these_commands_on_exactly_the_rooms_guilds(y, t
     asyncio.run(dc.register())
     assert [(app, g) for app, g, _ in bot.puts] == [(4242, 1), (4242, 2)]   # one overwrite per guild
     sent = bot.puts[0][2]
-    assert bot.puts[1][2] == sent and [c["name"] for c in sent] == ["model", "effort", "new", "stop", "status", "fast", "login", "card"]
+    assert bot.puts[1][2] == sent and [c["name"] for c in sent] == ["model", "effort", "new", "stop", "status", "fast", "login", "card", "saved"]
     assert [c["value"] for c in sent[5]["options"][0]["choices"]] == ["on", "off"]          # /fast: its two choices
     assert sent[0]["options"][0]["autocomplete"] is True and "choices" not in sent[0]["options"][0]   # suggested to the owner alone
     assert [c["value"] for c in sent[1]["options"][0]["choices"]] == [*EFFORTS, "default"]
     assert [o["name"] for o in sent[0]["options"]] == ["model", "account"] and len(sent[1]["options"]) == 1
     assert "choices" not in sent[0]["options"][1] and "two" not in json.dumps(sent) and "five" not in json.dumps(sent)   # no account name for the guild
     assert all(len(c["description"]) <= 100 and c["type"] == 1 for c in sent)
-    assert all(len(o["description"]) <= 100 and o["required"] == (c["name"] == "login" or c["name"] == "card" and o["name"] in ("card", "number", "expiry", "cvc"))
-               for c in sent for o in c["options"])   # /login's four and /card's four alone
+    assert all(len(o["description"]) <= 100 and o["required"] == (c["name"] == "login" or c["name"] == "card" and o["name"] in ("card", "number", "expiry", "cvc")
+                                                                  or c["name"] == "saved" and o["name"] == "name")
+               for c in sent for o in c["options"])   # /login's four, /card's four and /saved's name alone
     off = Bot({ROOM_CH: 1})                                    # [discord] commands = false
     dc = DiscordChannel("t", OWNER, [], y.ledger, client=off, daemon=None)
     dc.add_room(ROOM_CH, NS(name="r"))

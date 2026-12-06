@@ -35,7 +35,10 @@
 - Files: one path (`send_file`): a snapshot under a new name in the room's outbox, size and type
   checked against what the bot can send (measured, BOT_UPLOAD), the message id recorded, a
   visible notice on any miss that names the limit (in exact bytes only where MB would read the same).
-- Slash commands (/model, /effort, /new, /stop, /status, /fast): on connect exactly this install's, on the
+- A saved card's or login's detail (the `saved` tool, on the owner's own word): one post in the room naming it, never a
+  value, with one button; the owner's tap is answered where only the owner sees it, deleted after `[discord]
+  reveal_seconds`; the offer's token only in the state's secrets until its tap or its end. Never a direct message.
+- Slash commands (/model, /effort, /new, /stop, /status, /fast, /login, /card, /saved): on connect exactly this install's, on the
   guilds its rooms live in, never global; the owner's only, in a room only, each the daemon method
   the room's tool or `yerk` command calls; every answer ephemeral, inside Discord's three seconds;
   /status's from what is on hand, the meters asked now edited into it once they come.
@@ -46,9 +49,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import json
 import logging
 import mimetypes
 import re
+import secrets
 import shutil
 import sqlite3
 import time
@@ -65,7 +70,7 @@ import discord
 from discord.http import handle_message_parameters
 
 from .. import addons, files as extracted, pictures, status, transcribe, watch, words
-from ..config import EFFORTS, uncapped
+from ..config import EFFORTS, uncapped, write_private
 from ..ledger import OPEN, Ledger
 from ..lifted.loopguard import LoopGuard
 from ..lifted.split import split_message
@@ -89,6 +94,8 @@ BOT_UPLOAD = 20 * 1024 * 1024
 VOICE_FLAG = 1 << 13  # IS_VOICE_MESSAGE: one audio attachment, no content (Discord's Message Resource, read 2026-10-22)
 REPLY_MAX = 300
 QUICK = 1.0           # seconds a slash command may take before its answer is deferred (Discord gives three)
+TOKEN_LIFE = 900.0    # seconds an interaction's token lives: its answer can be edited or deleted till then
+OFFER_LIFE = 300.0    # seconds a saved secret's offer (its button in the room) answers the owner's tap; then it ends
 RETRY = 60.0          # seconds before a channel is read again after a message the ledger could not take (disk-full drill b)
 SETTLE = 30.0         # seconds another assistant's message sits with no edit or delete before it is filed (its card never is)
 ANSWER_SETTLE = 6.0   # seconds its message sits with no edit before it is the answer a held message waits for
@@ -101,6 +108,8 @@ ANSWER_MAX = 2500     # characters of the answer the room reads, its whitespace 
 SAID = (discord.MessageType.default, discord.MessageType.reply)   # what a person types; the rest are Discord's lines
 LOST = (aiohttp.ClientError, OSError, asyncio.TimeoutError)        # a post that died on the connection, taken or not
 CUT = (aiohttp.ClientError, asyncio.TimeoutError)                  # a file's download cut off or timed out: once more (stage)
+OFFERS = "offers.json"     # in the state's secrets: each live offer of a saved secret, its token, room, post and due; no value
+OFFER_ID = "yerk-saved:"  # an offer's button: its custom_id is this and the offer's single-use token
 
 
 class DeliveryFailed(RuntimeError):
@@ -117,8 +126,17 @@ def commands() -> list[dict[str, Any]]:
     opts = {"model": pick("model", None) + pick("account", []), "effort": pick("effort", [*EFFORTS, "default"]), "fast": pick("fast", ["on", "off"]),
             "login": [{"type": 3, "name": n, "description": words.CHOICE[n], "required": True} for n in ("name", "site", "user", "password")],
             "card": [{"type": 3, "name": n, "description": words.CHOICE[n], "required": n in ("card", "number", "expiry", "cvc")}
-                     for n in ("card", "number", "expiry", "cvc", "holder", "postal")]}
+                     for n in ("card", "number", "expiry", "cvc", "holder", "postal")],
+            "saved": [{"type": 3, "name": n, "description": words.CHOICE["saved" if n == "name" else n], "required": n == "name"} for n in ("name", "part")]}
     return [{"type": 1, "name": n, "description": what, "options": opts.get(n, [])} for n, what in words.COMMANDS.items()]
+
+
+def revealed(kind: str, name: str, parts: dict[str, str], wait: float) -> str:
+    """A saved card's or login's parts as the owner reads them (the answer to the owner's tap on a `saved` offer, /saved's
+    answer): its name and kind, a line per part with its value inside Discord's spoiler marks, shown once tapped, then when
+    the message goes."""
+    gone = words.REVEAL_GONE.format(n=f"{wait:g}") if wait else words.REVEAL_KEPT
+    return "\n".join([f"{name} ({kind})", *(f"{p} ||{v}||" for p, v in parts.items()), gone])
 
 
 def upload_limit(ch: Any) -> int:
@@ -255,8 +273,10 @@ class DiscordChannel:
     def __init__(self, token: str, owner: int | None, test_senders: list[int], ledger: Ledger,
                  client: Any = None, guard: LoopGuard | None = None, state: Path | None = None,
                  capture: Callable[..., bool] | None = None, daemon: Any = None, taste: Callable[[str, str], Any] | None = None,
-                 assistants: frozenset[int] = frozenset(), word: Callable[[str, str, str, str | None], Awaitable[bool]] | None = None):
+                 assistants: frozenset[int] = frozenset(), word: Callable[[str, str, str, str | None], Awaitable[bool]] | None = None,
+                 reveal: float = 300.0):
         self.token, self.owner, self.test_senders, self.ledger = token, owner, set(test_senders), ledger
+        self.reveal_s, self.clock = reveal, time.time   # [discord] reveal_seconds: a saved secret's shown answer stays this long
         self.assistants = assistants              # other assistants' user ids: filed where a room watches, never answered
         self.settling: dict[str, asyncio.TimerHandle] = {}   # message id -> an assistant's message waiting to settle
         self.kept: dict[str, asyncio.Future[list[dict[str, Any]]]] = {}   # an assistant's message id -> its files saved (_keep)
@@ -281,7 +301,7 @@ class DiscordChannel:
         self.edits: dict[str, str] = {}           # message id -> the edit already taken (its edited_at)
         self.people: dict[int, frozenset[int]] = {}   # channel id -> the user ids answered there besides the owner
         self.known: dict[int, str] = {}           # user id -> the name the server shows them by (_meet), once fetched
-        self.after_recover: list[Callable[[], Awaitable[None]]] = []   # once, after the rooms recovered
+        self.after_recover: list[Callable[[], Awaitable[None]]] = [self.resume_offers]   # once, after the rooms recovered
         self.typing: dict[str, asyncio.Task[None]] = {}   # room name -> its typing refresh, while nothing is visible
         self.retry: set[int] = set()              # channels read again in RETRY s: a message the ledger could not take
         if client is None:
@@ -913,9 +933,11 @@ class DiscordChannel:
 
     async def on_interaction(self, it: Any) -> None:
         """A slash command: the owner's only, in a room only; anyone else, or any other channel, gets one
-        ephemeral line. Off (`daemon` None): left to whatever else answers."""
+        ephemeral line. A tap on a saved secret's offer: _tap. Off (`daemon` None): left to whatever else answers."""
         if self.daemon is not None and it.type == discord.InteractionType.autocomplete:
             return await self._suggest(it)
+        if self.daemon is not None and it.type == discord.InteractionType.component:
+            return await self._tap(it)
         if self.daemon is None or it.type != discord.InteractionType.application_command:
             return
         data = it.data or {}
@@ -931,6 +953,23 @@ class DiscordChannel:
             await it.response.send_message(f"{words.NOT_DONE} {words.WATCHED.format(room=room.name, own=own)}", ephemeral=True)
         else:
             await self._answer(it, self._command(str(data.get("name", "")), room.name, args))
+            if data.get("name") == "saved":           # the owner's eyes alone, and only for a while
+                self._forget(it)
+
+    def _forget(self, it: Any, what: str = "/saved's answer") -> None:
+        """/saved's answer (or a tap's on an offer, _tap) deleted after `reveal_s` seconds while its token lives (TOKEN_LIFE):
+        0 keeps it, and a wait past the token's life deletes nothing, said in the journal."""
+        if 0 < self.reveal_s <= TOKEN_LIFE:
+            asyncio.get_running_loop().call_later(self.reveal_s, lambda: asyncio.ensure_future(self._unsay(it, what)))
+        elif self.reveal_s:
+            log.warning("saved: %s stays: [discord] reveal_seconds %g is past its token's %g s", what, self.reveal_s, TOKEN_LIFE)
+
+    async def _unsay(self, it: Any, what: str = "/saved's answer") -> None:
+        try:
+            await it.delete_original_response()
+            log.info("saved: %s, taken back", what)
+        except (discord.HTTPException, *LOST) as e:
+            log.warning("saved: %s not taken back: %s", what, type(e).__name__)
 
     async def _suggest(self, it: Any) -> None:
         """/model's picker as the owner types in a room's own channel (Yerkd.model_picks); anyone else, anywhere else, is offered nothing."""
@@ -969,6 +1008,9 @@ class DiscordChannel:
             r = await d.card_save(room, args.get("card", ""), args.get("number", ""), args.get("expiry", ""), args.get("cvc", ""),
                                   args.get("holder", ""), args.get("postal", ""))
             return f"{words.DONE if r['ok'] else words.NOT_DONE} {r['line']}"
+        if name == "saved":      # the owner's eyes alone: never a room's turn, never a direct message; on_interaction deletes it
+            got = d.saved_shown(room, args.get("name", ""), args.get("part", ""))
+            return f"{words.NOT_DONE} {got}" if isinstance(got, str) else revealed(got[0], got[1], got[2], self.reveal_s if self.reveal_s <= TOKEN_LIFE else 0)
         if name in ("new", "stop"):
             r = await (d.room_new(room) if name == "new" else d.room_stop(room))
             return f"{words.DONE if r['ok'] else words.PLAIN} {r['line']}"
@@ -1296,6 +1338,147 @@ class DiscordChannel:
                              chars=len(text), body=text or None)
         self._file(room, str(mid), "yerk", text or words.UNSENT, edited=True)
         return str(mid)
+
+    async def offer(self, room: str, kind: str, name: str, part: str, parts: list[str]) -> None:
+        """A saved card's or login's offer to the owner (Yerkd.tool_saved): one post in `room`'s own channel naming it by kind,
+        name and part, never a value, with one button whose custom_id is OFFER_ID and a single-use token. The button goes as
+        the post's components alone, no view kept in the library's store, so the tap is on_interaction's to answer, after a
+        restart as before. Its row (token, room, kind, name, the part asked, the post's id, due) is kept in OFFERS until the
+        owner's tap (_tap) or OFFER_LIFE's end (lapse: a timer on this loop, or the next start's pass). A post Discord refuses
+        or a lost connection raises watch.Failed in words, and no row is kept; so does a channel with no tap to answer it."""
+        if self.daemon is None:                            # [discord] commands off: no interaction is answered here
+            raise watch.Failed(words.SAVED_NO_TAP)
+        token, what = secrets.token_urlsafe(16), {"kind": kind, "name": name, "parts": ", ".join(parts)}
+        view = discord.ui.View(timeout=None)
+        view.add_item(discord.ui.Button(label=words.SAVED_BUTTON, custom_id=OFFER_ID + token, style=discord.ButtonStyle.primary))
+        text = words.SAVED_OFFER.format(**what, n=f"{OFFER_LIFE:g}")
+        try:
+            ch = await self._channel(room)
+            with handle_message_parameters(content=text, view=view, allowed_mentions=discord.AllowedMentions.none()) as params:
+                post = (await self.client.http.send_message(ch.id, params=params))["id"]
+        except discord.HTTPException as e:
+            raise watch.Failed(words.SAVED_POST_REFUSED.format(status=e.status)) from None
+        except LOST:
+            raise watch.Failed(words.SAVED_POST_LOST) from None
+        self.ledger.outbound(room=room, channel=str(ch.id), kind="saved-offer", message_id=str(post), chars=len(text), body=text)
+        row = {"token": token, "room": room, "kind": kind, "name": name, "part": part, "parts": parts, "post": str(post),
+               "due": self.clock() + OFFER_LIFE}
+        try:
+            self.keep_offers([*self.offers(), row])
+        except OSError as e:                               # an offer not kept is no offer: its button goes at once
+            await self._end(row, words.SAVED_ENDED)
+            raise watch.Failed(words.SAVED_UNKEPT.format(why=type(e).__name__)) from None
+        asyncio.get_running_loop().call_later(OFFER_LIFE, lambda: asyncio.ensure_future(self.lapse(1.0)))
+
+    def offers(self) -> list[dict[str, Any]]:
+        """The rows of OFFERS: each live offer of a saved secret, by its token; none with no state folder."""
+        try:
+            rows = json.loads((self.state / "secrets" / OFFERS).read_text()) if self.state else []
+        except (OSError, ValueError):
+            return []
+        return [r for r in rows if isinstance(r, dict) and isinstance(r.get("token"), str) and isinstance(r.get("due"), (int, float))] \
+            if isinstance(rows, list) else []
+
+    def keep_offers(self, rows: list[dict[str, Any]]) -> None:
+        """OFFERS written whole or not at all, 0600 in the state's secrets, which no room reads; gone with its last row."""
+        if self.state is None:
+            return
+        (folder := self.state / "secrets").mkdir(mode=0o700, parents=True, exist_ok=True)
+        if rows:
+            write_private(folder / OFFERS, json.dumps(rows) + "\n")
+        else:
+            (folder / OFFERS).unlink(missing_ok=True)
+
+    async def _tap(self, it: Any) -> None:
+        """A tap on a saved secret's offer (offer's button), in this order, each refusal one ephemeral line and nothing read
+        from the private folder: no owner set; not the owner (the offer stays his); not the offer's room's own channel (as a
+        command is refused there); a token not in OFFERS, spent or past its due. The owner's first tap in time marks the row
+        spent in OFFERS first, so a failure after it still leaves it spent; then the parts are read again (Yerkd.saved_parts)
+        and answered as a NEW ephemeral message through _answer, never an edit of the post the channel sees, deleted after
+        `reveal_s` as /saved's is; then the post loses its button. A custom_id not of OFFER_ID is not this code's: no answer."""
+        if not (cid := str((it.data or {}).get("custom_id", ""))).startswith(OFFER_ID):
+            return
+        room, token = self.rooms.get(int(it.channel_id or 0)), cid.removeprefix(OFFER_ID)
+        rows = self.offers()
+        row = next((r for r in rows if r["token"] == token), None)
+        if self.owner is None:
+            why = words.NO_OWNER
+        elif getattr(it.user, "id", None) != self.owner:
+            why = words.NOT_OWNER
+        elif room is None:
+            why = words.NOT_A_ROOM
+        elif (own := self.names[room.name]) != int(it.channel_id):
+            why = words.WATCHED.format(room=room.name, own=own)
+        elif row is not None and row.get("room") != room.name and row.get("room") in self.names:
+            why = words.WATCHED.format(room=row["room"], own=self.names[str(row["room"])])
+        elif row is None or row.get("room") != room.name or row.get("spent") or float(row["due"]) <= self.clock():
+            why = words.SAVED_SPENT
+        else:
+            why = ""
+        if why:
+            self._count(room.name if room else "", "refused", row, why)
+            return await it.response.send_message(f"{words.NOT_DONE} {why}", ephemeral=True)
+        assert row is not None and room is not None
+        row["spent"] = True
+        try:
+            self.keep_offers(rows)                         # spent in the file before any file of the private folder opens
+        except OSError as e:
+            log.warning("saved: an offer's tap not taken, its spent mark not written: %s", type(e).__name__)
+            return await it.response.send_message(f"{words.NOT_DONE} {words.NOT_RUN}", ephemeral=True)
+        shown: list[str] = []
+
+        async def read() -> str:
+            got = self.daemon.saved_parts(f"{row['name']}.{row['kind']}", str(row.get("part", "")))
+            if isinstance(got, str):
+                shown.append(got)
+                return f"{words.NOT_DONE} {got}"
+            shown.append("")
+            return revealed(got[0], got[1], got[2], self.reveal_s if self.reveal_s <= TOKEN_LIFE else 0)
+        await self._answer(it, read())
+        self._forget(it, "the tap's answer")
+        if shown == [""]:
+            self._count(room.name, "shown", row)
+        else:                                              # nothing there to show, or the reader failed
+            self._count(room.name, "refused", row, shown[0] if shown else words.NOT_RUN.replace("\n", "; "))
+        await self._end(row, words.SAVED_SHOWN if shown == [""] else words.SAVED_ENDED)
+
+    async def lapse(self, late: float = 0.0) -> None:
+        """Each offer past its due by `clock` (and `late` seconds, so its own timer never fires a hair early) ended: its post
+        edited by its id, its button gone, a line that the offer ended, and its row out of OFFERS (_end)."""
+        for r in [r for r in self.offers() if float(r["due"]) <= self.clock() + late]:
+            if await self._end(r, words.SAVED_ENDED) and not r.get("spent"):
+                self._count(str(r.get("room", "")), "lapsed", r, tool="mcp__yerk__saved")
+
+    async def resume_offers(self) -> None:
+        """At the first on_ready: each offer the last process left past its due ended, and each still live on a timer of its own."""
+        await self.lapse()
+        for r in self.offers():
+            asyncio.get_running_loop().call_later(max(float(r["due"]) - self.clock(), 0.0), lambda: asyncio.ensure_future(self.lapse(1.0)))
+
+    def _count(self, room: str, decision: str, row: dict[str, Any] | None, why: str = "", tool: str = "button") -> None:
+        """A tap or an offer's end counted as the tool's call is (Yerkd.saved_count): one journal line and one gates row, its
+        detail the offer's kind, name and part only, never a value nor its token."""
+        if self.daemon is not None:
+            what = f"{row.get('kind')} {row.get('name')} ({', '.join(map(str, row.get('parts') or []))})" if row else words.SAVED_UNKNOWN
+            self.daemon.saved_count(room, decision, what, why, tool=tool)
+
+    async def _end(self, row: dict[str, Any], line: str) -> bool:
+        """An offer's post edited by its id, after a restart too: `line` in place of the offer and no button; then its row out
+        of OFFERS. A post already gone, or a room no longer this install's, counts as ended; an edit Discord did not take
+        keeps the row for the next pass (its timer's, another offer's, or the next start's)."""
+        text = line.format(kind=row.get("kind"), name=row.get("name"), parts=", ".join(map(str, row.get("parts") or [])))
+        try:
+            ch = await self._channel(str(row["room"]))
+            await ch.get_partial_message(int(row["post"])).edit(content=text[:MAX], view=None)
+            self.ledger.outbound(room=str(row["room"]), channel=str(ch.id), kind="saved-offer-edit", message_id=str(row["post"]),
+                                 chars=len(text), body=text[:MAX])
+        except (discord.NotFound, KeyError):
+            pass
+        except (discord.HTTPException, *LOST, TypeError, ValueError) as e:
+            log.warning("saved: %s %s's offer not ended yet: %s", row.get("kind"), row.get("name"), type(e).__name__)
+            return False
+        self.keep_offers([r for r in self.offers() if r.get("token") != row.get("token")])
+        return True
 
     async def edit_post(self, room: str, message_id: str, text: str) -> None:
         """A post of its own in `room`'s channel edited by its id, after a restart too (a text card, texting/holds.py)."""

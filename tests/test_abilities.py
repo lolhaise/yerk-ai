@@ -1144,6 +1144,7 @@ NO_ABILITY = {
     "uv": "`yerk add` uses uv's pip when it is there, else this Python's own; a worker's sandbox binds it when it is there",
     "wslview": "the page opener (page-switch, show): a [page] open setting first, then the platform's own, more than a PATH lookup",
     "xdg-open": "the same opener on a Linux desktop",
+    "ionice": "transcripts runs its pulls in the idle I/O class when ionice is there, else under nice alone: the run works without it",
 }
 VIA = {"pdflatex": "render.py"}     # looked up through a variable: render.engine's default program, which(prog)
 

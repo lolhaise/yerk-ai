@@ -30,7 +30,7 @@ from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from . import (beat, context, curate, deletes, deploy, docs, doctor, due, emails, evidence, gates, github, hooks, inbox, jobs, location, logins, mcp_server,
-               memory, mentions, needs, paycards, pictures, pipeline, render, shape, status, taste, texts, transcribe, usage, voice_note, watch, workers)
+               memory, mentions, needs, paycards, pictures, pipeline, render, shape, status, taste, texts, transcribe, transcripts, usage, voice_note, watch, workers)
 from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
 from .channels import page
 from .channels.page import Page
@@ -43,7 +43,7 @@ from .lifted.classify import FailureTable
 from .lifted.loopguard import LoopGuard
 from .lifted.systemd_notify import notify
 from .meters import Meters
-from .room import MIDTURN, Channel, Inbound, Room
+from .room import HARNESS, MIDTURN, Channel, Inbound, Room
 from .texting import check as tcheck, hands as thands, holds as tholds, intake as tintake, link as tlink, people as tpeople, \
     sender as tsender, writer as twriter
 from . import abilities, addons, words   # STYLE.md: what a room reads
@@ -52,9 +52,11 @@ log = logging.getLogger("yerk.daemon")
 YERK_TOOLS = ["mcp__yerk__send", "mcp__yerk__hold", "mcp__yerk__recall", "mcp__yerk__read_memory",
               "mcp__yerk__remember", "mcp__yerk__worker", "mcp__yerk__schedule", "mcp__yerk__settings", "mcp__yerk__transcribe",
               "mcp__yerk__voice_note", "mcp__yerk__seen", "mcp__yerk__render", "mcp__yerk__watch", "mcp__yerk__need", texts.TOOL, deletes.TOOL, emails.TOOL,
-              "mcp__yerk__github_state", "mcp__yerk__page", "mcp__yerk__texts",
-              "mcp__yerk__attachments", "mcp__yerk__zoom", "mcp__yerk__texting", "mcp__yerk__show", "mcp__yerk__people", "mcp__yerk__unsend"]
+              "mcp__yerk__github_state", "mcp__yerk__page", "mcp__yerk__texts", "mcp__yerk__transcripts",
+              "mcp__yerk__attachments", "mcp__yerk__zoom", "mcp__yerk__texting", "mcp__yerk__show", "mcp__yerk__people", "mcp__yerk__unsend",
+              "mcp__yerk__saved", "mcp__yerk__logins"]
 UNSEND_MOST = 20       # the messages one `unsend` call takes back, each read and then deleted or edited on its own
+SAVED_PARTS = {"card": paycards.PARTS, "login": logins.PARTS}   # what the `saved` tool's tap and /saved show of each kind, in order
 # A shell room's sandbox when rooms.toml gives it no [rooms.NAME.sandbox] table: unsandboxed, a Read deny stops `cat` and
 # the Read tool, but a script, grep or redirect read every secret (Claude Code 2.1.304, PR 66's cold read, 2026-10-21)
 SANDBOX = {"enabled": True, "autoAllowBashIfSandboxed": True}
@@ -187,6 +189,8 @@ class Yerkd:
         self.worded: set[str] = set()                            # inbound ids whose approval word was used
         self.released: set[tuple[str, str]] = set()              # (room, call) a gate released for a tool the daemon runs (text, email, delete): once
         self.later: set[asyncio.Task[Any]] = set()               # a gate's notice, posted beside the hook's answer
+        self.transcribing: dict[str, tuple[str, int]] = {}       # a room's transcripts run now: its profile's name, its videos
+        self.stopping = threading.Event()        # set at a stop: a transcripts run pulls and hears no more (transcripts.run)
         self.held_files: dict[str, Path] = {}                    # room -> a held call's exact text too long to show
         self.timing: list[tuple[str, dict[str, Any]]] = []       # hook and tool timings, written in batches
         self.timing_lock = threading.Lock()
@@ -216,7 +220,7 @@ class Yerkd:
         hooks.record(self.state, name, "session_start", "", {p.name: p.size for p in parts}, "", file=str(ctx))
         token = secrets.token_hex(16)                      # this process's credential, bound with its session
         header = write_private(rdir / "hook-header", f"{mcp_server.HEADER}: {token}\n")    # curl reads it: never in an argv
-        code = [*self.code_reads(), *self.worker_reads(name), *self.docs_reads(name)] if self.owner(name) else []   # the checkout that runs, each worker's folder, Yerk's docs: a claim checked there
+        code = [*self.code_reads(), *self.plugin_reads(), *self.worker_reads(name), *self.docs_reads(name)] if self.owner(name) else []   # the checkouts that run, each worker's folder, Yerk's docs
         settings: dict[str, Any] = {"permissions": {"allow": [f"Read(/{layer}/**)", *code, *YERK_TOOLS, *conf.get("allow", [])],
                                                     "deny": self.never_read()}, "hooks": hooks.settings_for(f"{self.url}/hook", header)}
         shell = conf.get("sandbox", dict(SANDBOX) if SHELLS & set(conf.get("tools") or []) else None)   # Claude Code's own
@@ -324,6 +328,21 @@ class Yerkd:
         log.info("room %s: /login %s %s", room, "saved" if r["ok"] else "refused", f"{r['name']} for {r['site']}" if r["ok"] else "")
         return r
 
+    async def tool_logins(self, room: str, op: str = "", name: str = "", site: str = "", user: str = "", length: int = logins.SIZE,
+                          symbols: bool = True) -> dict[str, Any]:
+        """The `logins` tool (need 151), an owner's room's alone: the saved logins by name and site (logins.listed), or
+        op make, a new one whose password the daemon draws and writes (logins.make), so the room signs up for a site account
+        through the browser by the login's name and no one sees the password. The log line names the login and its site."""
+        if room not in self.rooms or not self.owner(room):
+            return {"ok": False, "line": words.LOGINS_OWNER_ROOMS}
+        if op not in ("", "list", "make"):
+            return {"ok": False, "line": words.LOGINS_OPS}
+        if op != "make":
+            return await asyncio.to_thread(logins.listed, self.private, site)
+        r = await asyncio.to_thread(logins.make, self.private, name, site, user, room, length, symbols)
+        log.info("logins: %s, make %s", room, f"{r['name']} for {r['site']}" if r["ok"] else "refused")
+        return r
+
     async def card_save(self, room: str, name: str, number: str, expiry: str, cvc: str, holder: str = "", postal: str = "") -> dict[str, Any]:
         """/card (need 140): a card the owner approves for buying, saved as NAME.card in the private folder's secrets, which no
         room reads; the browser plug-in's pay types it, on the owner's word for one total. The log line names the card and its
@@ -331,6 +350,103 @@ class Yerkd:
         r = await asyncio.to_thread(paycards.save, self.private, name, number, expiry, cvc, holder, postal)
         log.info("room %s: /card %s %s", room, "saved" if r["ok"] else "refused", f"{r['name']} ending {r['last4']}" if r["ok"] else "")
         return r
+
+    def saved_parts(self, name: str, part: str) -> tuple[str, str, dict[str, str]] | str:
+        """(kind, name, the parts asked) of the card or login the owner saved as `name` (the `saved` tool and /saved), or the
+        words of why not: only the private folder's secrets/NAME.card and NAME.login, by the plug-in's name rule (trimmed, lower
+        case, a .card or .login suffix off, which picks the kind), each read as paycards.said reads one. `part` empty: every
+        part of the kind in the file's order, an empty one left out. A name saved as both kinds needs its part or its suffix."""
+        n, part = name.strip().lower(), part.strip().lower()
+        kind = next((k for k in SAVED_PARTS if n.endswith(f".{k}")), "")
+        n = n.removesuffix(f".{kind}") if kind else n
+        if not logins.NAME.fullmatch(n):
+            return words.SAVED_NONE
+        found = {k: v for k in ([kind] if kind else SAVED_PARTS) if (v := (paycards.parts if k == "card" else logins.parts)(self.private, n)) is not None}
+        if not found:
+            return words.SAVED_NONE
+        if len(found) > 1 and len(found := {k: v for k, v in found.items() if part in SAVED_PARTS[k]}) != 1:   # both: the part picks
+            return words.SAVED_BOTH.format(name=n)
+        (k, kept), = found.items()
+        if part and part not in SAVED_PARTS[k]:
+            return words.SAVED_PART.format(kind=k, part=part[:40], parts=", ".join(SAVED_PARTS[k]))
+        if not (asked := {p: v for p, v in kept.items() if v.strip() and (not part or p == part)}):
+            return words.SAVED_BLANK.format(kind=k, name=n, part=part)
+        return k, n, asked
+
+    def saved_refusal(self, room: str) -> str:
+        """Why the `saved` tool offers nothing for `room` now, or "": the daemon's own call, never the tool's arguments or a
+        message's words. The room is one of the daemon's (the install's secret calls as room ""), the owner's alone, on
+        Discord (its adapter has offer), and its running turn holds a message, every one the owner's own typed in Discord:
+        the sender Discord's author id set (owner) on a Discord id, digits only (a page's is page-ROOM-N), read under the
+        room's lock as said_in_turn reads it. A person's, a test webhook's or Yerk's own message anywhere in it refuses it."""
+        if room not in self.rooms:
+            return words.SAVED_NOT_ROOM
+        if not self.owner(room):
+            return words.SAVED_SHARED
+        if getattr(self.channels.get(room), "offer", None) is None:
+            return words.SAVED_NO_DISCORD
+        with self.rooms[room].lock:
+            turn = list(self.rooms[room].inflight)
+        bad = next((m for m in turn if m.sender != "owner" or not paycards.digits(m.id)), None) if turn else Inbound("", "", "")
+        return words.SAVED_TURN.format(why=words.SAVED_WHY.get(bad.sender, words.SAVED_WHY["person"])) if bad else ""
+
+    async def tool_saved(self, room: str, name: str = "", part: str = "") -> dict[str, Any]:
+        """The `saved` tool: a card or a login the owner saved, offered to the owner alone by a button in the room (the room's
+        adapter's offer), only once saved_refusal finds nothing and saved_parts has found it; the values read for that check
+        are dropped here, and the owner's tap reads them again (DiscordChannel._tap). The answer names what was offered by
+        kind, name and part, never a value, nor the offer's token."""
+        asked = f"{name.strip()[:60]} ({part.strip()[:20] or 'every part'})"
+        if why := self.saved_refusal(room):
+            return self.saved_count(room, "refused", asked, why)
+        if not name.strip():
+            return self.saved_list(room)
+        got = self.saved_parts(name, part)
+        if isinstance(got, str):
+            return self.saved_count(room, "refused", asked, got)
+        from .channels.discord import OFFER_LIFE                # how long the owner's tap is answered
+        kind, n, parts = got[0], got[1], list(got[2])
+        del got                                            # the values: read for the check alone, never kept or sent
+        what = f"{kind} {n} ({', '.join(parts)})"
+        try:
+            await self.channels[room].offer(room, kind, n, part.strip().lower(), parts)
+        except watch.Failed as e:
+            return self.saved_count(room, "failed", what, words.SAVED_FAILED.format(why=e))
+        self.saved_count(room, "offered", what)
+        return {"ok": True, "offered": words.SAVED_OFFERED.format(kind=kind, name=n, parts=", ".join(parts), n=f"{OFFER_LIFE:g}")}
+
+    def saved_list(self, room: str) -> dict[str, Any]:
+        """The `saved` tool with no name, behind saved_refusal as an offer is: what the owner saved, by name, never a value, each
+        card with its brand and last four (paycards.said), each login with its site, off the plain NAME.card and NAME.login
+        files of the shapes save writes and nothing else in secrets/; or that nothing is saved yet and how to save one."""
+        folder = self.private / "secrets"
+        got = [f"card {p.stem}: {s}" for p in sorted(folder.glob("*.card")) if (s := paycards.said(self.private, p.stem))]
+        got += [f"login {p.stem}: {v['site']}" for p in sorted(folder.glob("*.login")) if (v := logins.parts(self.private, p.stem))]
+        self.saved_count(room, "listed", f"{len(got)} saved")
+        return {"ok": True, "saved": got} if got else {"ok": True, "saved": [], "line": words.SAVED_NOTHING}
+
+    def saved_shown(self, room: str, name: str, part: str) -> tuple[str, str, dict[str, str]] | str:
+        """/saved (DiscordChannel._command): saved_parts for the owner's eyes alone, the interaction's own check (the owner, in
+        a room's own channel) standing for saved_refusal's, which the tool's call never skips; counted as that call is."""
+        got = self.saved_parts(name, part)
+        if isinstance(got, str):
+            self.saved_count(room, "refused", f"{name.strip()[:60]} ({part.strip()[:20] or 'every part'})", got, tool="/saved")
+        else:
+            self.saved_count(room, "sent", f"{got[0]} {got[1]} ({', '.join(got[2])})", tool="/saved")
+        return got
+
+    def saved_count(self, room: str, decision: str, what: str, why: str = "", tool: str = "mcp__yerk__saved") -> dict[str, Any]:
+        """One call of `saved` or /saved, or a tap on an offer, counted with no model (the first week is counted off it): a
+        gates row, gate saved, its decision offered, shown (a tap), lapsed (an offer no one tapped), sent (/saved), listed,
+        refused or failed, the detail the kind, name and part only, the rule why not; and one journal line. Never a value,
+        never an offer's token. Returns the refusal the room is answered with."""
+        r = self.rooms.get(room)
+        self.ledger.gate(room=room, session_id=r.rp.session_id if r and r.rp else "", turn=r.turn_key if r else "", gate="saved",
+                         decision=decision, tool=tool, rule=why, detail=what)
+        said = {"sent": f"{what}, shown to the owner by /saved", "offered": f"{what}, offered to the owner", "listed": "the list",
+                "shown": f"{what}, shown to the owner by a tap", "lapsed": f"{what}, the offer ended untapped",
+                "refused": f"{what}, a tap refused: {why}" if tool == "button" else f"refused: {why}"}.get(decision, f"{what}, {why}")
+        log.info("saved: %s, %s", room or "no room", said)
+        return {"ok": False, "error": why}
 
     def secrets_at(self) -> tuple[list[Path], list[Path]]:
         """(folders, files) no room reads or sends: both secrets folders; every room's token files, each account's token
@@ -354,6 +470,17 @@ class Yerkd:
         entries around the private and state folders when it holds one (a clone's example layer). Rules, never an --add-dir,
         which Claude Code's sandbox opens to the room's shell for writing; never_read's denies still beat them."""
         return [f"Read(/{p}/**)" if p.is_dir() else f"Read(/{p})" for p in around(REPO.resolve(), [self.private.resolve(), self.state.resolve()])]
+
+    def plugin_reads(self) -> list[str]:
+        """Read rules opening each plug-in's code, the checkout its rooms run (needs.plugins: an add-on whose code is a local git
+        repository of its own), to an owner room's Read, Grep and Glob as code_reads opens Yerk's (need 152: a room asked to check
+        a plug-in worker's claim about the code its rooms run had its Grep of that checkout refused, the worker's own worktree
+        the one copy open): each checkout whole, or its entries around the private and state folders when it holds one; none
+        inside them but one `yerk add` keeps in the state folder's addons/, whole, and none that is or holds the home folder.
+        Rules, never an --add-dir; never_read's denies still beat them."""
+        own, home, kept = [self.private.resolve(), self.state.resolve()], Path.home().resolve(), (self.state / addons.DIR).resolve()
+        tops = [t for t in (Path(p["repo"]) for p in needs.plugins(self.room_confs, REPO).values()) if not home.is_relative_to(t)]
+        return [f"Read(/{p}/**)" if p.is_dir() else f"Read(/{p})" for t in tops for p in ([t] if t.parent == kept else around(t, own))]
 
     def worktree_reads(self) -> list[str]:
         """Read rules opening each worker's git worktrees (workers.WORKTREES in its folder under the workers' root) to an owner
@@ -793,6 +920,82 @@ class Yerkd:
                 if r["ok"] else r["error"][:160])
         log.info("watch: %s, %s", room, said)
         return r
+
+    async def tool_transcripts(self, room: str, url: str, links: list[str], owner_yes: bool = False, most: int = 0) -> dict[str, Any]:
+        """The `transcripts` tool: a profile's videos listed off the loop now (transcripts.listing; `links` in its place, a
+        list of video links), the most the run can cost said and held past transcribe's US$1 gate for the owner's yes, and
+        the run started on the loop as a task (transcripts.run off it): one run a room at a time, each paid chunk a spend
+        row under transcripts, and at its end one harness turn in the room, alone, with what it made (words.TRANSCRIPTS_DONE)."""
+        if room not in self.rooms:
+            return {"ok": False, "error": words.WATCH_NO_ROOM.format(room=room)}
+        if url.strip() and links:
+            return {"ok": False, "error": words.TRANSCRIPTS_BOTH}
+        if (busy := self.transcribing.get(room)) is not None:
+            return {"ok": False, "error": (words.TRANSCRIPTS_LISTING if busy[1] < 0 else words.TRANSCRIPTS_RUNNING).format(name=busy[0], n=busy[1])}
+        most = max(1, min(transcripts.MOST, int(most) or transcripts.MOST))
+        if links:
+            given = [x.strip() for x in links if watch.is_link(str(x))]
+            if not given:
+                return {"ok": False, "error": words.TRANSCRIPTS_NO_LINKS}
+            got: dict[str, Any] = {"ok": True, "name": f"links-{hashlib.sha1(' '.join(given).encode()).hexdigest()[:10]}", "videos": [
+                {"id": watch.slug(x), "url": x, "title": "", "seconds": None} for x in dict.fromkeys(given)][:most]}
+        elif not watch.is_link(url):
+            return {"ok": False, "error": words.WATCH_NOT_LINK.format(given=words.no_paths(url.strip())[:120])}
+        else:
+            self.transcribing[room] = (url.strip()[:200], -1)    # claimed before the listing's await (-1: listing): a second call is refused
+            try:
+                got = await asyncio.to_thread(transcripts.listing, url.strip(), most)
+            finally:
+                self.transcribing.pop(room, None)
+        if not got["ok"]:
+            log.info("transcripts: %s, %s", room, got["error"][:160])
+            return got
+        try:
+            folder = transcripts.folder_for(self.state / "rooms" / room / "work" / transcripts.FOLDER, got["name"])
+        except watch.Failed as e:
+            return {"ok": False, "error": str(e)}
+        groq, openai = self.private / transcribe.GROQ_KEY, self.memory.embeddings_key
+        name = transcripts.engine(groq, openai)[0]
+        todo = [v for v in got["videos"] if not (folder / f"{v['id']}.txt").is_file()]
+        usd, minutes = transcripts.estimate(todo, name), round(sum(v["seconds"] or transcripts.GUESS for v in todo) / 60)
+        engine = transcribe.PASSES[name][1] if name else words.TRANSCRIPTS_NO_ENGINE
+        if usd > transcribe.GATE_USD and not (owner_yes or uncapped(self.budgets)):
+            return {"ok": False, "error": words.TRANSCRIPTS_OVER_GATE.format(n=len(todo), minutes=minutes, usd=usd, engine=engine)}
+        self.transcribing[room] = (got["name"], len(todo))
+        line = float("inf") if owner_yes or uncapped(self.budgets) else transcribe.GATE_USD     # the run books no more than it was let
+        task = asyncio.get_running_loop().create_task(self.transcripts_run(room, url.strip() or words.TRANSCRIPTS_LINKS.format(
+            n=len(got["videos"])), got, folder, line))
+        self.later.add(task)
+        task.add_done_callback(self.later.discard)
+        log.info("transcripts: %s, %s, %d videos (%d to do), up to US$%.2f", room, got["name"], len(got["videos"]), len(todo), usd)
+        return {"ok": True, "videos": len(got["videos"]), "to_do": len(todo), "most_usd": round(usd, 2), "folder": str(folder),
+                "line": words.TRANSCRIPTS_STARTED.format(n=len(got["videos"]), name=got["name"], before=len(got["videos"]) - len(todo),
+                                                         usd=usd, engine=engine, folder=folder)}
+
+    async def transcripts_run(self, room: str, url: str, got: dict[str, Any], folder: Path, line: float) -> None:
+        """The run off the loop, then its one turn in the room (a run that broke says why in its turn); the room is free
+        for its next run either way."""
+        try:
+            r = await asyncio.to_thread(transcripts.run, url, got["videos"], folder, self.private / transcribe.GROQ_KEY,
+                                        self.memory.embeddings_key, self.booker(room, "transcripts"), self.stopping, line)
+        except Exception as e:                           # the room hears of it, never a run that ends unsaid
+            log.exception("transcripts: %s, %s broke", room, got["name"])
+            r = {"ok": False, "error": words.line(str(e) or type(e).__name__, 160)}
+        finally:
+            self.transcribing.pop(room, None)
+        if r["ok"]:
+            fails = r["failed"]
+            text = words.TRANSCRIPTS_DONE.format(
+                name=got["name"], got=r["captions"] + r["heard"] + r["before"], n=r["videos"], captions=r["captions"], heard=r["heard"],
+                before=r["before"], failed=len(fails), why=words.TRANSCRIPTS_FIRST.format(why=fails[0][1]) if fails else "", speed=f"{r['speed']:g}",
+                check=words.TRANSCRIPTS_SINCE.format(check=r["check"]) if r["check"] else "", usd=r["usd"], engine=r["engine"] or words.TRANSCRIPTS_NO_ENGINE,
+                all=transcripts.ALL, folder=r["folder"])
+        else:
+            text = words.TRANSCRIPTS_BROKE.format(name=got["name"], why=r["error"])
+        log.info("transcripts: %s, %s", room, text[:200])
+        mid = f"transcripts-{int(time.time() * 1000)}"
+        self.ledger.inbound_add(mid, room, "transcripts", HARNESS, len(text))
+        self.workers.ask(room, Inbound(mid, HARNESS, text, cap=self.workers.conf.relay_reply, alone=True))
 
     async def tool_attachments(self, room: str, message: str, name: str) -> dict[str, Any]:
         """The `attachments` tool: the files an earlier Discord message carries saved again to the calling room's inbox by its
@@ -2308,6 +2511,7 @@ class Yerkd:
                 t.result()                                # a task that raised: its error ends the daemon
             return
         notify("STOPPING=1")
+        self.stopping.set()
         cut = await asyncio.gather(*(asyncio.to_thread(r.shutdown) for r in self.rooms.values()))
         self.page.close()                         # every live page's feed ends, so an open tab never holds the stop
         log.info("stopping: %d room(s) closed, %d turn(s) cut; a cut turn's messages run again once at the next start",
@@ -2384,7 +2588,8 @@ class Yerkd:
         dc = DiscordChannel(token, owner, [int(x) for x in d.get("test_senders", [])], self.ledger,
                             guard=guard, state=self.state, capture=self.daily.capture,
                             daemon=self if flag(d.get("commands"), True) else None, taste=self.taste_heard, word=self.texting_word,
-                            assistants=assistants(self.conf, frozenset({owner, *(i for n, c in self.room_confs.items() for i in people(n, c))})))
+                            assistants=assistants(self.conf, frozenset({owner, *(i for n, c in self.room_confs.items() for i in people(n, c))})),
+                            reveal=max(float(d.get("reveal_seconds", 300)), 0.0))
         for name, conf in self.room_confs.items():
             kind, _, cid = str(conf.get("channel", "")).partition(":")
             wk, _, wid = str(conf.get("watch", "")).partition(":")     # read as the room's own, never written to

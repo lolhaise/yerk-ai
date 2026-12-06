@@ -108,6 +108,7 @@ STEP = {"bash": "running a command", "read": "reading {what}", "read_memory": "r
         "websearch": "searching the web for {what}", "web_search": "searching the web for {what}", "send": "sending {what}",
         "remember": "filing a note", "hold": "waiting for {what}", "settings": "switching to {what}", "transcribe": "transcribing {what}",
         "voice_note": "making a voice note", "seen": "filing a picture", "need": "filing what it needs", "watch": "watching a video on {what}",
+        "transcripts": "listing the videos on {what}",
         "github_state": "checking {what} on GitHub", "texts": "reading the owner's texts",
         "zoom": "zooming in on {what}", "show": "putting {what} on your screen",
         "todowrite": "updating the plan", "task": "handing off {what}", "agent": "handing off {what}", "toolsearch": "loading a tool"}
@@ -115,6 +116,7 @@ WORKER_STEP = {"start": "starting a worker", "list": "listing the workers", "sto
                "report": "reading worker {id}'s report"}
 JOB_STEP = {"add": "scheduling job {name}", "remove": "removing job {name}", "list": "listing the jobs"}
 WATCH_FILE = "watching the video {what}"  # a watch call on a video file sent to the room, by its plain name
+TRANSCRIPTS_LINKS_STEP = "listing {n} video link(s)"     # a transcripts call with `links` in place of a profile's url
 MESSAGE_TO, NOTES, DAY_NOTES, FACT_FILE = "a message to {room}", "your notes", "the {day} notes", "{name}'s file"
 FILES = {"open-loops.md": "your open items", "MEMORY.md": "the pinned notes", "pinned.md": "the pinned notes", "rules.md": "the rules"}
 ANOTHER_WAY = "that did not work, trying another way"       # two or more failed steps in a row, as one row
@@ -558,6 +560,40 @@ WATCH_NO_FILES = "that message has no file attached, so there is nothing to watc
 WATCH_TOO_BIG = "past the 300 MB a watch takes, so not saved: {names}"
 WATCH_NOT_SAVED = "{name} could not be saved from Discord, so there is nothing to watch ({why})"
 WATCH_MORE = "that message has {n} more video(s), saved: watch each with its path: {paths}"
+# every video on a profile as transcripts (transcripts.py): the listing's misses, each video's file, the run's start and end
+TRANSCRIPTS_INSTAGRAM = ("Instagram shows a profile's list of posts to a signed-in reader only, and the profile is read logged out, so "
+                         "nothing was listed: give `links`, the profile's reel and post links, and each is read the same way")
+TRANSCRIPTS_NOT_LISTED = "the profile's videos could not be listed: {why}"
+TRANSCRIPTS_ONE_VIDEO = "that link is one video, not a profile: watch is the way to one video's frames and transcript"
+TRANSCRIPTS_NONE = "the profile lists no video, so there is nothing to transcribe"
+TRANSCRIPTS_NO_LINKS = "`links` takes the web addresses of videos, http:// or https://, and none of those given is one"
+TRANSCRIPTS_BOTH = "transcripts takes a profile's link or a list of video links, one of the two"
+TRANSCRIPTS_RUNNING = "this room's transcripts of {name} are still running, {n} videos; the room is told when they end"
+TRANSCRIPTS_LISTING = "this room is listing {name} for its transcripts now; call again once that run has ended"
+TRANSCRIPTS_OVER_GATE = ("not started: {n} videos, up to {minutes} min of sound, could cost up to US${usd:.2f} on {engine}, past the US$1 "
+                         "a call spends only with the owner's yes; say so, then call again with `owner_yes` true")
+TRANSCRIPTS_STARTED = ("started: {n} videos of {name} ({before} done before), up to about US${usd:.2f} on {engine}, the files in "
+                       "{folder}; it runs in the background and this room is asked a turn when it ends, so say it started and end the turn")
+TRANSCRIPTS_HEAD = "{title} | {url} | {seconds} s | {source}"
+TRANSCRIPTS_CAPTIONS = "the video's own captions, read free"
+TRANSCRIPTS_HEARD = "its sound heard in one pass at {speed}x speed"
+TRANSCRIPTS_PAID = "transcripts chunk {n} at {speed}x"
+TRANSCRIPTS_CHECK = "the first chunk heard at 1x and {speed}x shared {share}% of its words"
+TRANSCRIPTS_CHECK_FAILED = "the first chunk's {speed}x check was not heard ({why})"
+TRANSCRIPTS_NOT_HEARD = "its chunk was not heard: {why}"
+TRANSCRIPTS_PIECES = "the site serves this video's sound in pieces this tool does not read, since it never keeps sound on the disk"
+TRANSCRIPTS_TOO_BIG = "its sound alone is more than one request to the engine may carry (past {mb} MB), so it was not heard"
+TRANSCRIPTS_AT_LINE = ("not heard: the run stopped at the US$1 a call spends without the owner's yes; the files written stay, and the "
+                       "same call with `owner_yes` true hears the rest")
+TRANSCRIPTS_STOPPED = "Yerk AI stopped before it was read; a call on the same profile takes it up"
+TRANSCRIPTS_NO_ENGINE = "no engine (no Groq or OpenAI key: a video with no captions gets no file)"
+TRANSCRIPTS_LINKS = "the {n} links given"
+TRANSCRIPTS_FIRST, TRANSCRIPTS_SINCE = " (first: {why})", ", since {check}"     # TRANSCRIPTS_DONE's why and check, when there is one
+TRANSCRIPTS_ALL_HEAD = "Every video of {url} with words: {n} of {of}, each with its own head line, in the profile's order"
+TRANSCRIPTS_DONE = ("[transcripts of {name} finished] {got} of {n} videos have a file ({captions} from captions, {heard} heard, "
+                    "{before} done before), {failed} failed{why}; heard at {speed}x{check}; US${usd:.2f} on {engine}. One file a "
+                    "video and the one file of them all, {all}, are in {folder}. [tell the room in your own voice, in a few lines]")
+TRANSCRIPTS_BROKE = "[transcripts of {name} stopped] {why}. [tell the room in your own voice, in a line]"
 # the files of an earlier Discord message saved again (the attachments tool, the adapter's files); a miss Discord gives is watch's
 ATTACH_NO_ROOM = "there is no room {room}, so there is no inbox to save a file in"
 ATTACH_NOTHING = "give the message's id or its link, or the name of a file this room posted"
@@ -1408,14 +1444,16 @@ COMMANDS = {"model": "this room's model or account, from the next reply", "effor
             "new": "a new session in this room; memory stays", "stop": "end the running turn now",
             "status": "what runs now", "fast": "fast mode for this room, on or off, from the next reply",
             "login": "save a site's login for the browser; no room sees it",
-            "card": "save a card the browser may pay with; no room sees it"}
+            "card": "save a card the browser may pay with; no room sees it",
+            "saved": "a card's or a login's detail you saved, seen by you alone"}
 CHOICE = {"model": "an account, a model or both, the account first; default clears both", "effort": "a thinking level, or default", "account": "an account by name, or default",
           "fast": "on or off; leave it out for this room's state",
           "name": "a short name for it, such as example", "site": "the site you sign in on, such as example.com",
           "user": "the user name or email you sign in with", "password": "the password; only the secrets folder keeps it",
           "card": "a short name for the card, such as everyday", "number": "the card's number",
           "expiry": "its expiry, MM/YY", "cvc": "the 3 or 4 digits on its back", "holder": "the name on the card",
-          "postal": "the billing postal code"}
+          "postal": "the billing postal code", "part": "one part, such as cvc or password; leave it out for every part",
+          "saved": "the name you saved it under, such as everyday"}      # /saved's `name`
 # /login (need 127, logins.py): the owner's alone, a reply only they see; never the password, nor its length
 LOGIN_SAVED = "login {name} saved, for {site}\nuser {user}\nthe password is in the secrets folder\nthe browser types it by name, unseen"
 LOGIN_REPLACED = "login {name} replaced, for {site}\nuser {user}\nthe new password is in the secrets folder"
@@ -1423,6 +1461,20 @@ LOGIN_NAME = "not saved: name it in lowercase letters,\ndigits and hyphens, such
 LOGIN_SITE = "not saved: the site is the address you\nsign in on, such as example.com"
 LOGIN_EMPTY = "not saved: the user and the password\neach take one line"
 LOGIN_LINK = "not saved: {name} in the secrets folder\nis no plain file"
+LOGIN_UNWRITTEN = "not saved: the secrets folder would not\ntake the file; the login is as it was"
+# the `logins` tool (need 151, logins.py): a room's, an owner room's alone; never a password, nor its length
+LOGINS_OWNER_ROOMS = "the logins are the owner's: only an owner's room lists them or makes one"
+LOGINS_OPS = "op is make, or none to list the saved logins"
+LOGINS_LISTED = "{n} saved: {names}. The browser's type takes one by its name as login, and part user or password."
+LOGINS_NONE = "no login is saved: make one for a new account, or the owner saves their own with /login"
+LOGINS_NONE_THERE = ("no saved login is for {site}: make one for a new account there; for an account the owner has, they save "
+                     "its login with /login, or the site's own reset sets a new password you make")
+LOGIN_MAKE_USER = "not saved: the user is one line, the email or name the site signs in with"
+LOGIN_MAKE_SIZE = "not saved: a password is {fewest} to {longest} characters, as the site's own rule says"
+LOGIN_TAKEN = "not saved: a login named {name} is saved already, and make never writes over one: list them, or use a new name"
+LOGIN_MADE = ("login {name} made for {site}, user {user}, its password new and seen by no one, in the secrets folder (the owner "
+              "sees it with /saved or replaces it with /login). Type it with the browser's type, login {name}, part password, into "
+              "each password field the form has, its confirm field too, and the user with part user.")
 # /card (need 140, paycards.py): the owner's alone, a reply only they see; never the number, the expiry or the cvc
 CARD_SAVED = "card {name} saved: {brand} ending {last4}\nonly a buy you approve uses it,\nits total shown to you first\nno room sees it"
 CARD_REPLACED = "card {name} replaced: {brand} ending {last4}\nthe old one is gone from the secrets folder"
@@ -1442,6 +1494,37 @@ FAST_NOW, FAST_SAID = "this room: fast mode {setting}", "Claude Code reports: {s
 FAST_LOST, FAST_OUT = "fast mode is not running\n{why}\nreplies run at standard speed", "account {account} is out of usage credits"
 FAST_ROOMS, FAST_CHOICES = "fast mode on: {rooms}", "not a choice: {choice}\nthe choices: on, off"
 NOT_OWNER, NOT_A_ROOM = "only the owner can use this", "this channel is not a Yerk room"
+# a saved card or login (Yerkd.saved_parts): by its name and part only, never a value, in a room's answer or a journal line
+SAVED_NONE = "nothing is saved under that name; the owner saves a card with /card and a login with /login"
+SAVED_BOTH = "not shown: {name} is saved as a card and as a login; name the part, or end the name in .card or .login"
+SAVED_PART = "not shown: a {kind} has no part {part}; its parts: {parts}"
+SAVED_BLANK = "not shown: {kind} {name} holds no {part}"
+SAVED_NOTHING = "nothing is saved yet; the owner saves a card with /card and a login with /login"
+# the `saved` tool (Yerkd.tool_saved): only when every message of the running turn is the owner's own, typed in Discord, in
+# a room that is the owner's alone; each refusal says why, and the answer names what was offered by name and part, never a value
+SAVED_NOT_ROOM = "not shown: only a room asks for a saved secret, in a turn of the owner's own"
+SAVED_SHARED = "not shown: this room is not the owner's alone, so it never asks for a saved secret"
+SAVED_NO_DISCORD = "not shown: this room is not on Discord, so no button reaches the owner from it"
+SAVED_TURN = "not shown: {why}; only a turn of the owner's own messages, typed in Discord, shows a saved secret"
+SAVED_WHY = {"person": "someone else's message is in this turn", "test-webhook": "a test webhook's message is in this turn",
+             "yerk": "Yerk's own message is in this turn, from a job, a note or a worker's report",
+             "owner": "a message from the room's page is in this turn", "": "no message is in this turn"}
+SAVED_FAILED = "not shown: {why}; /saved in this room shows it to the owner alone"
+# the offer (DiscordChannel.offer): one post in the room naming what by kind, name and part, never a value, with one button;
+# the owner's tap is answered where only he sees it (_tap), and the post then says it was shown, or that the offer ended
+SAVED_OFFER = "{kind} {name} ({parts}): tap the button to see it. Only you can, and the offer ends in {n} seconds."
+SAVED_BUTTON = "Show it to me"
+SAVED_SHOWN = "{kind} {name} ({parts}): shown to you alone."
+SAVED_ENDED = "{kind} {name} ({parts}): not shown, the offer ended. Ask again."
+SAVED_SPENT = "that offer is spent or ended; ask the room again"
+SAVED_UNKNOWN = "an offer not on file"      # a tap's count, its token in no row (never the token itself)
+SAVED_OFFERED = ("offered to the owner by a button in this room, never shown here: {kind} {name} ({parts}); he sees it alone when he "
+                 "taps, within {n} seconds")
+SAVED_NO_TAP = "[discord] commands is off, so no tap on a button is answered here"
+SAVED_POST_REFUSED, SAVED_POST_LOST = "Discord refused the offer's post ({status})", "Discord did not answer"
+SAVED_UNKEPT = "the offer could not be kept in the state folder ({why})"
+# the parts shown (channels/discord.py revealed, a tap's answer or /saved's): name and kind, a line per part in spoiler marks, then this
+REVEAL_GONE, REVEAL_KEPT = "this message is deleted in {n} seconds", "this message stays until you delete it"
 NO_OWNER = "set [discord] owner in yerkd.toml"       # every command, while yerkd.toml names no owner
 WATCHED = "{room} answers in <#{own}>, not here"     # a channel a room watches: read, never written to
 NEW_NEXT = "new session from the next message\nmemory stays"

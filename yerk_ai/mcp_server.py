@@ -2,10 +2,11 @@
 # official Python SDK) and the send tool's shape are adapted from Hermes Agent v0.22.2,
 # mcp_serve.py (create_mcp_server, messages_send), https://github.com/NousResearch/hermes-agent
 # Copyright (c) 2025 Nous Research. MIT License. See NOTICE.
-"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: twenty-six tools (send,
-unsend, hold, recall, read_memory, remember, worker, schedule, settings, transcribe, voice_note, seen, render, watch, need, text, email, delete, github_state,
-page, texts, texting, attachments, zoom, show, people). Transcribe, voice_note, watch, text, email, github_state, attachments and unsend are here and
-not plug-ins because the daemon has the network (github_state the token, unsend the bot) and a room's shell has none, seen because no owner
+"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: twenty-nine tools (send,
+unsend, hold, recall, read_memory, remember, worker, schedule, settings, transcribe, voice_note, seen, render, watch, transcripts, need, text, email, delete, github_state,
+page, texts, texting, attachments, zoom, show, people, saved, logins). Transcribe, voice_note, watch, transcripts, text, email, github_state, attachments, unsend
+and saved are here and not plug-ins because the daemon has the network (github_state the token, unsend and saved the bot) and a room's shell has none, saved
+also because only the daemon reads the secrets and no room may, logins because no room writes the secrets folder, seen because no owner
 room has a Write tool, render because LibreOffice needs a writable /tmp a room's sandbox does not give (and LaTeX a sandbox of its own, a shell or
 none), delete because that sandbox mounts all but the room's folders read-only, zoom because ffmpeg in a room's shell waits on an approval no
 one gives mid-turn, and show because that shell reaches no screen. A worker gets none of it: with [workers] yerk_tools its own stdio server
@@ -84,6 +85,7 @@ class Daemon(Protocol):
     async def tool_voice_note(self, room: str, script: str, name: str = "", owner_yes: bool = False) -> dict[str, Any]: ...
     async def tool_render(self, room: str, path: str, width: int = 1200, scale: int = 2) -> dict[str, Any]: ...
     async def tool_watch(self, room: str, url: str, frames: int = 6, owner_yes: bool = False, path: str = "") -> dict[str, Any]: ...
+    async def tool_transcripts(self, room: str, url: str, links: list[str], owner_yes: bool = False, most: int = 0) -> dict[str, Any]: ...
     async def tool_seen(self, room: str, path: str, text: str, shows: str) -> dict[str, Any]: ...
     async def tool_need(self, room: str, asked: str, tried: str, needed: str, shadow: str = "") -> dict[str, Any]: ...
     async def tool_text(self, room: str, to: str, text: str) -> dict[str, Any]: ...
@@ -97,6 +99,9 @@ class Daemon(Protocol):
     async def tool_zoom(self, room: str, path: str, x0: float, y0: float, x1: float, y1: float) -> dict[str, Any]: ...
     async def tool_show(self, room: str, path: str, screen: str = "") -> dict[str, Any]: ...
     async def tool_people(self, room: str, op: str, person: str = "", said: str = "") -> dict[str, Any]: ...
+    async def tool_saved(self, room: str, name: str = "", part: str = "") -> dict[str, Any]: ...
+    async def tool_logins(self, room: str, op: str = "", name: str = "", site: str = "", user: str = "", length: int = 16,
+                          symbols: bool = True) -> dict[str, Any]: ...
 
 
 def caller_room(ctx: Context) -> str:
@@ -185,6 +190,18 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         `send` returned it or the [m:] of its day-log line, or its link. Only Yerk's own posts there, never a person's message
         or another channel's. Returns what was taken back and why any was not."""
         return json.dumps(await daemon.tool_unsend(caller_room(ctx), messages, text))
+
+    @mcp.tool()
+    async def saved(name: str = "", part: str = "", *, ctx: Context) -> str:
+        """Shows the owner a card or a login he saved himself with /card or /login, to him alone: it posts a button in this
+        room, and when he taps it the detail appears where only he can see it and is gone in minutes. Call it when he asks
+        for one's detail (a card's number, expiry or security code; a login's user or password), with its `name` and the
+        `part` he asked for (empty: every part). It works only when every message of this turn is his own and this room is
+        his alone; the answer says what was offered, never the value, so never type a value yourself. Asked for a saved
+        secret, never say where it sits or that it exists without this tool's answer: "nothing is saved under that name" is
+        an answer, and /card or /login saves one. With no `name`: what is saved, by name, a card's brand and last four, a
+        login's site."""
+        return json.dumps(await daemon.tool_saved(caller_room(ctx), name, part))
 
     @mcp.tool()
     async def hold(wait_for: str, reason: str, *, ctx: Context) -> str:
@@ -320,6 +337,17 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         return json.dumps(await daemon.tool_people(caller_room(ctx), op, person, said))
 
     @mcp.tool()
+    async def logins(op: str = "", name: str = "", site: str = "", user: str = "", length: int = 16, symbols: bool = True, *,
+                     ctx: Context) -> str:
+        """The owner's site logins, so you sign in or open a new account for them in the browser and never see a password.
+        No op lists the saved ones by name and site (`site`, a page's address, keeps those for that page). op `make`
+        saves a new login for an account you are opening: `name` (lowercase letters, digits, hyphens), `site` (the sign-up
+        page's address), `user` (the email or name the site signs in with); its password is drawn by the daemon, `length`
+        characters (16 unless the site's rule says other) with both cases, a digit and a symbol unless `symbols` is false.
+        A saved name is never made again. Then the browser's type with that login types each part unseen. Say its `line`."""
+        return json.dumps(await daemon.tool_logins(caller_room(ctx), op, name, site, user, length, symbols))
+
+    @mcp.tool()
     async def transcribe(path: str, owner_yes: bool = False, *, ctx: Context) -> str:
         """A voice note or recording as text, since you take in sound only this way: `path` is the file's saved path from
         its [attachment] line, or another audio file in this room's folders. The daemon transcribes it and returns the
@@ -361,6 +389,16 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         attached to a Discord message is watched from the message's link as `url` (discord.com/channels/SERVER/CHANNEL/MESSAGE),
         saved to this room's inbox first; a message in a channel this room does not read is refused."""
         return json.dumps(await daemon.tool_watch(caller_room(ctx), url, frames, owner_yes, path))
+
+    @mcp.tool()
+    async def transcripts(url: str = "", links: list[str] | None = None, owner_yes: bool = False, most: int = 0, *, ctx: Context) -> str:
+        """Every video on a profile as text in one run, never watch once a video: `url` is the profile's link (a TikTok
+        account, a YouTube channel, any page yt-dlp lists), or `links` a list of video links (Instagram lists a profile to a
+        signed-in reader only); `most` keeps the newest that many. The daemon lists them now and answers with the count and
+        the most it costs; the run goes on in the background, reading each video's own captions free, else hearing its sound
+        once, and this room is asked a turn when it ends, with one file a video and one of them all under transcripts/. Past
+        US$1 it waits for the owner's yes: call again with `owner_yes` true."""
+        return json.dumps(await daemon.tool_transcripts(caller_room(ctx), url, list(links or []), owner_yes, most))
 
     async def seen(path: str, text: str, shows: str, *, ctx: Context) -> str:
         """After you Read a picture sent to you and before your answer: file what you read on it, so a later recall finds

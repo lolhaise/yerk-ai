@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 136959`
+- `total = 140258`
 
 ## [session_start.claude_code]
 
@@ -182,9 +182,23 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-05, an-event-is-over-with-its-day-2026-12-05: the `remember` tool gains `event`, its last parameter, and one sentence after the one on what might happen then (`event`, with a `due` by its day and no `owes`, true when the thing takes place on that day and no hour was given: over when its day ends as a line with an hour is; a thing still to be done, sent or answered by that day, or one the room is not sure of, never is): remember's description 4,005 to 4,475 characters as Claude Code counts them, its entry 4,990 to 5,523 (533 more: the sentence, its space and four line ends as JSON escapes, 474; the parameter's property, 59), each measured on main f7a0447e and on this tree the same way, the entry's name, description and input schema as compact JSON, all 26 from 32,104 to 32,637; so about 34,527 on the 33,994 above. The line is that count, no other line was lowered to pay for it, the total rose by the 533 (to 136,959 on main's 136,426).
 
+2026-12-05, need-2026-12-05-149: a twenty-seventh tool, `transcripts` (a room asked for the words of every video on a profile had `watch`, one link a call, and no way to list a profile's videos): its entry 1,048 characters as Claude Code counts them, measured on this tree the way the lines above were, the entry's name, description and input schema as compact JSON, all 26 others at 32,637 as on main and all 27 at 33,685; so about 35,575 on the 34,527 above. The line is that count, no other line was lowered to pay for it, the total rose by the 1,048 (to 138,007 on main's 136,959).
+
+2026-12-05, a-saved-secret-to-its-owner-2026-12-05: a twenty-seventh tool, `saved` (a room asked by the owner for a saved card's security code or a login's user could do nothing: it cannot read the secrets folder, and must not): its entry 948 characters as Claude Code counts them, measured on this tree the way the lines above were, the entry's name, description and input schema as compact JSON, all 26 others at 32,637 as before and all 27 at 33,585; so about 35,475 on the 34,527 above. The line is that count, no other line was lowered to pay for it, the total rose by the 948 (to 137,907 on main's 136,959).
+
+2026-12-05, a-saved-secret-to-its-owner-2026-12-05: the `saved` tool's description says it shows the secret by a button in the room, tapped by the owner alone, never a direct message: its entry 84 characters more as Claude Code counts them, measured the way the lines above were (the entry's name, description and input schema as compact JSON) on this tree and on the build's earlier head c40f6ed0 in one environment, 959 to 1,043 there (that environment counts every entry 11 more than the notes above did: 1,032 in theirs; the 26 others did not move); so about 35,559 on the 35,475 above. The line is that count, no other line was lowered to pay for it, the total rose by the 84 (to 137,991).
+
+2026-12-06, a-saved-secret-to-its-owner-2026-12-05: main merged in (need-2026-12-05-149 landed first), `saved` and `transcripts` each a twenty-seventh tool, so 28 now: each entry as its own note above counts it, the merge moving neither (the 1,048 and the 1,032), all 27 others at 33,685 as on main and all 28 at 34,717; so about 36,607 on main's 35,575 above. The line is that count, no other line was lowered to pay for it, the total rose by the 1,032 (to 139,039 on main's 138,007).
+
+2026-12-06, need-2026-12-06-152: the mechanics line rose by the 100 for the code line's plug-in clause (its line below); no part could pay, so the total rose by the 100 (to 139,139 on main's 139,039).
+
+2026-12-06, need-2026-12-05-151: main merged in (a-saved-secret-to-its-owner-2026-12-05 landed first), so `logins` is a twenty-ninth tool beside `saved` (a room opening a site account for the owner met a sign-up that wanted a new password and a sign-in it could not tell had a saved login, and it may not choose, type or see a password), its list naming no user, which main shows the owner alone: its entry 1,119 characters as Claude Code counts them, measured on this tree the way the lines above were, the entry's name, description and input schema as compact JSON, all 28 others at 34,717 as on main and all 29 at 35,836; so about 37,726 on main's 36,607 above. The line is that count, no other line was lowered to pay for it, the total rose by the 1,119 (to 140,158 on main's 139,039).
+
+2026-12-06, need-2026-12-05-151: main merged in (need-2026-12-06-152 landed first), the `logins` entry and the mechanics line's 100 each as its own note above counts it, the merge moving neither: this line stays 37,726 (main left it at 36,607) and the mechanics line 9,100 (this branch left it at 9,000). No other line was lowered to pay for either, the total rose by the 1,119 (to 140,258 on main's 139,139).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 34527`
+- `yerk_tools = 37726`
 - `deferred_tool_names = 4380`
 - `mcp__hands__ = 13741`
 - `mcp__web-ladder__web_image = 913`
@@ -248,7 +262,9 @@ Yerk AI's own parts, joined into the one file passed by --append-system-prompt-f
 
 2026-11-29, need-2026-11-29-141: the docs line's Yerk (`docs/yerk/`, Yerk's own docs as the checkout that runs has them, which yerkd copies into the docs root at its start, so `read_memory` reads them in every room and an owner room's Read and Grep all four; a room whose privacy is not owner, asked how Yerk is built and what each tool is for, found no Yerk docs in its own folders and kept out of the checkout its rules open to owner rooms only) took the mechanics file to 8,870, 8,994 with a checkout's path of 130 characters; so 9,000. No part was measured again to pay for it, so the total rose by the 100, to 139,413 on main's 139,313.
 
-- `mechanics = 9000`
+2026-12-06, need-2026-12-06-152: the code line's clause (a plug-in's code is the checkout its rooms run, which `worker` report names as a branch's `repo`, open to an owner room's Read and Grep like Yerk's own, so a claim on how a plug-in does a thing is checked there; a room asked to check a plug-in worker's claim about the code its rooms run had its Grep of that checkout refused, the worker's own worktree the one copy open) took the mechanics file to 8,965, 9,089 with a checkout's path of 130 characters; so 9,100, a checkout's path of up to 141. No part was measured again to pay for it, so the total rose by the 100, to 139,139 on main's 139,039.
+
+- `mechanics = 9100`
 - `persona = 11800`
 - `rulebook = 14000`
 - `room_voice = 5500`
@@ -282,7 +298,13 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-04, need-2026-12-04-146: 6,050 to 6,150, the recall part's 100 below.
 
-- `cap = 6150`
+2026-12-06, need-2026-12-06-152: 6,150 to 6,250, the recall part's 100 below.
+
+2026-12-06, need-2026-12-05-151: 6,150 to 6,250, the recall part's 100 below.
+
+2026-12-06, need-2026-12-05-151: main merged in (need-2026-12-06-152 landed first), 6,250 still: the two lines above are the one 100, the recall part's last note below says why.
+
+- `cap = 6250`
 
 ## [per_message.parts]
 
@@ -315,7 +337,13 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-04, need-2026-12-04-146: 2,500. On a fresh install (no key, none of the programs) the answer to "what can you do" sat 2 characters under 2,400 on main d14dad78 (2,398 as the recall part renders it); held-branch's name (why a branch of Yerk's repository has not reached GitHub, from the box's GitHub sync's own log) takes it 11 over, 2,411, and the census rides whole or not at all; so 100 more again, room for about seven names. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 100.
 
-- `recall = 2500`
+2026-12-06, need-2026-12-06-152: 2,600. On a fresh install (no key, none of the programs) the answer to "what can you do" sat at 2,500 to the character on main fd922cae (as the recall part renders it, its head line in); plugin-code's name (an owner room's Read, Grep and Glob on each plug-in's checkout, the code its rooms run) takes it 13 over, 2,513, and the census rides whole or not at all; so 100 more again, room for about seven names. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 100.
+
+2026-12-06, need-2026-12-05-151: 2,600. On a fresh install (no key, none of the programs) the answer to "what can you do" sat at 2,500 on main 06b7bbc7 (2,500 as the recall part renders it, transcripts's name in); site-accounts's name (a room makes or signs in to a site account and never sees its password) takes it 15 over, 2,515, and the census rides whole or not at all; so 100 more again, room for about six names. Each need's branch fit alone: the two met when main was folded in. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 100.
+
+2026-12-06, need-2026-12-05-151: main merged in (need-2026-12-06-152 landed first), 2,600 still. With both names in, plugin-code's and site-accounts's, the answer to "what can you do" on a fresh install sits at 2,528 as the recall part renders it (the 2,500 of the two notes above plus their 13 and 15), 72 under the line, and rides whole: the two notes' 100 is the same room, paid once. The cap above stays with it.
+
+- `recall = 2600`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 
@@ -1067,7 +1095,47 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-05, an-event-is-over-with-its-day-2026-12-05: the `remember` tool's sentence on `event`, as its docstring wraps it: mcp_server.py 4. Not folded to fit. 40,865: the 40,861 above plus 4.
 
-- `lines = 40865`
+2026-12-05, need-2026-12-05-149: `transcripts`, every video on a profile as text in one run from its link, one file a video and one of them all (a room asked for the words of every video on a profile had `watch`, one link a call, and no way to list a profile), not folded to fit: transcripts.py 392 (the new module: the listing, captions first, the sound streamed into memory and glued, the one pass and its speed check, the files), daemon.py 71 (tool_transcripts and transcripts_run with their blank lines, the run's table, the import line), words.py 25 (the TRANSCRIPTS_ lines, their comment and the card's verb), mcp_server.py 11 (the tool 9, its Daemon line 1, the module's words 1). 41,364: main's 40,865 plus 499.
+
+2026-12-05, need-2026-12-05-149: the speed check files its paid 1x reading before it hears the chunk at 2x, and a 2x step that fails leaves the run at 1x with nothing lost; two calls from one room no longer both start (the room is claimed before the listing's await); the pulls are capped at PULLS across every room's run; a stopping daemon pulls and hears no more; a pull yt-dlp did not finish is never heard as the whole video; the gap's silence is made when a chunk is glued, so a run all captions needs no ffmpeg, not folded to fit: transcripts.py 13 (the module's docstring 2, PULLING and its hold 3, run's `stop` and its docstring 2, its two checks 6), daemon.py 7 (the claim and its release 4, the stop's event and its set 2, the links' head wrapped 1), words.py 5 (TRANSCRIPTS_LISTING, _CHECK_FAILED, _NO_ENGINE, _LINKS, _STOPPED). 41,389: the 41,364 above plus 25.
+
+2026-12-05, need-2026-12-05-149: nothing of a video's sound is written (each pull in a folder of its own, the sound step in a read-only one, HLS and DASH piped through ffmpeg, a site kept in pieces failed in words); only a web address reaches yt-dlp, after --; the estimate counts each glued gap, the least billed and the check's chunk; a run never books past the line it was let through; a clip too big for one request fails alone; a card row for links, and a run ending is not answered as a listing, not folded to fit: transcripts.py 32 (the pull's folder, the stream flags and the read-only sound folder 5, the tab's check 1, the estimate 4, the line held a request 15, CARRY and the chunk heard before a clip would pass it 7), words.py 6 (TRANSCRIPTS_PIECES, _LINKS_STEP, _FIRST and _SINCE, _AT_LINE 2, _TOO_BIG), card.py 2 (the links row), daemon.py 1 (the line handed to the run). 41,430: the 41,389 above plus 41.
+
+2026-12-05, need-2026-12-05-149: the estimate counts each glued gap at the silence's own bytes and each clip's mp3 rounding, and each chunk counts the gap the same way, so no request passes CARRY, not folded to fit: transcripts.py 13 (pause and its blank lines 10, OVER 1, the estimate's line for both 1, the import 1), words.py 0 (_TOO_BIG's size from CARRY). 41,443: 41,430 plus 13.
+
+2026-12-05, a-saved-secret-to-its-owner-2026-12-05: a saved card's or login's parts read back by its name and part for the owner's eyes alone (the `saved` tool and /saved), never a room's, each file read as paycards.said reads one, not folded to fit: paycards.py 16 (parts 15 with its blank lines, PARTS 1), logins.py 17 (parts 16 with its blank lines, PARTS 1), daemon.py 23 (saved_parts 22 with its blank line, SAVED_PARTS 1), words.py 5 (four lines and their comment). 40,926: main's 40,865 plus 61.
+
+2026-12-05, a-saved-secret-to-its-owner-2026-12-05: the `saved` tool, a twenty-seventh: the daemon decides from the running turn's messages (every one the owner's own, typed in Discord, in a room that is the owner's alone) and sends the parts by one direct message to the owner, taken back after [discord] reveal_seconds by a timer or the next start's sweep, its ids only in a 0600 pending file in the state's secrets, not folded to fit: channels/discord.py 69 (reveal, pending, pend and sweep 55 with their blank lines, revealed 7, the start's sweep 3, the constructor's `reveal` 2, REVEALS 1, json's import 1), daemon.py 36 (saved_refusal 17, tool_saved 17, YERK_TOOLS 1, the channel's `reveal` 1), words.py 16 (the refusals, the answer and the message's last line, with their comments), mcp_server.py 13 (the handler 11 with its blank line, its protocol line 1, the count's list 1), config.py 2 (reveal_seconds' words). 41,062: the 40,926 above plus 136.
+
+2026-12-05, a-saved-secret-to-its-owner-2026-12-05: each `saved` call counted with no model, one journal line and one gates row (sent, refused, failed; a take-back's too), the kind, name and part only, never a value or an id; and the start's sweep a recovery step of its own, so a pending row that cannot be read never stops a start, not folded to fit: daemon.py 14 (saved_count 11 with its blank line, tool_saved's rows 3), channels/discord.py 5 (resume 7 with its blank line, on_ready's sweep 3 out, the take-back's row 1). 41,081: the 41,062 above plus 19.
+
+2026-12-05, a-saved-secret-to-its-owner-2026-12-05: the `saved` tool with no name lists what is saved, by name, each card's brand and last four and each login's site, never a value, behind the same check as a send, not folded to fit: daemon.py 12 (saved_list 10 with its blank line, tool_saved's branch 2), words.py 1 (SAVED_NOTHING). 41,094: the 41,081 above plus 13.
+
+2026-12-05, a-saved-secret-to-its-owner-2026-12-05: /saved, the second door: the owner's own slash command in a room's own channel shows a saved card's or login's parts ephemerally, no room, no turn, no direct message, and deletes that answer after [discord] reveal_seconds while its token lives, not folded to fit: channels/discord.py 22 (_forget 8 and _unsay 7 with their blank lines, _command's branch 3, on_interaction's 2, TOKEN_LIFE 1, the command's options 1), daemon.py 11 (saved_shown 10 with its blank line, the journal's word for it 1), words.py 2 (the command, its options). 41,129: the 41,094 above plus 35.
+
+2026-12-05, a-saved-secret-to-its-owner-2026-12-05: channels/discord.py's module docstring names /login, /card and /saved beside the other slash commands and says where a saved secret's direct message goes: 2, not folded to fit. 41,131: the 41,129 above plus 2.
+
+2026-12-05, a-saved-secret-to-its-owner-2026-12-05: the secret is shown by a tap, never sent by direct message (a room may read the owner's direct messages): channels/discord.py's reveal, pending, pend, resume and sweep out, the offer, its file and the tap in, not folded to fit: channels/discord.py 68 (offer 30, offers 8, keep_offers 10, _tap 44, lapse 6, resume_offers 5 and _end 18 with their blank lines, OFFER_LIFE, OFFERS, OFFER_ID, the import and on_interaction's branch 6, _forget's label 0; the direct message's road 59 out), daemon.py 2 (tool_saved), words.py 12 (the offer's post, button, ends, the spent tap, the answer and the misses, with their comments). 41,213: the 41,131 above plus 82.
+
+2026-12-05, a-saved-secret-to-its-owner-2026-12-05: each tap and each offer's end counted by one journal line and one gates row, never a value or the token, not folded to fit: channels/discord.py 15 (_count 7 with its blank line, _tap's and lapse's rows 8), daemon.py 2 (the journal's words for shown and lapsed), words.py 1 (an offer not on file). 41,231: the 41,213 above plus 18.
+
+2026-12-05, a-saved-secret-to-its-owner-2026-12-05: the words: every refusal says "not shown", the direct message's answer and misses out (words.py 4 fewer), the tool's description one line longer (mcp_server.py 1). 41,228: the 41,231 above less 3.
+
+2026-12-05, a-saved-secret-to-its-owner-2026-12-05: the docstrings that named the direct message now name the tap: channels/discord.py 2 (the module's and revealed's, a line each), paycards.py 1 (parts'), not folded to fit. 41,231: the 41,228 above plus 3.
+
+2026-12-05, a-saved-secret-to-its-owner-2026-12-05: the module docstrings of paycards.py and logins.py name parts() and whom it reads for: paycards.py 1, logins.py 2, not folded to fit. 41,234: the 41,231 above plus 3.
+
+2026-12-06, a-saved-secret-to-its-owner-2026-12-05: main merged in (need-2026-12-05-149 landed first), every line of both sides kept and none folded to fit: the two tool lists and mcp_server.py's module docstring name both new tools on the lines the two sides gave them. No other size moved. 41,812: main's 41,443 plus this branch's own 369 (the 41,234 above less 40,865).
+
+2026-12-06, need-2026-12-06-152: an owner room's Read, Grep and Glob reach each plug-in's checkout, the code its rooms run, as they reach Yerk's own (a room asked to check a plug-in worker's claim about that code had its Grep there refused), not folded to fit: daemon.py 11 (plugin_reads 10 with its blank line, spec_for's list on the line it had). 41,823: main's 41,812 plus 11.
+
+2026-12-06, need-2026-12-05-151: the `logins` tool, an owner's room lists the saved site logins by name and site, never a user, and makes a new one whose password the daemon draws, so the browser types it by name into a sign-up and no one sees it (a room opening a site account for the owner could not tell whether a login was saved, and had no way to save one with a password it may not choose or see), not folded to fit, main merged in: logins.py 81 (read, the one reader of a login's file, which kept, and so passwords and listed, and main's parts now share, parts 7 lines shorter; on; listed; drawn; make; write, which took save's own writing, save 8 lines shorter; SIZE, KINDS and their comment; the module's paragraph on the need; two imports), daemon.py 15 (tool_logins and its blank line; the allow list names it on saved's line), mcp_server.py 13 (the tool 11 with its decorator and blank line, its Daemon lines 2; the module's words on the lines main gave saved), words.py 13 (the LOGINS_ and LOGIN_ lines and their comment). 41,934: main's 41,812 plus 122.
+
+2026-12-06, need-2026-12-05-151, its fix (D2): two writers of one login name shared one temporary file, so a make beside a make or the owner's /login could be told it wrote what the file did not hold; write takes a temporary file of its own (mkstemp) and removes only that, and a write the folder refuses is one line, never an exception, not folded to fit: logins.py 8 (two imports; write 2; make's refusal 1; save's 3), words.py 1 (LOGIN_UNWRITTEN). 41,943: 41,934 plus 9.
+
+2026-12-06, need-2026-12-05-151: main merged in (need-2026-12-06-152 landed first), every line of both sides kept and none folded to fit: daemon.py took the two sides' changes in places apart (main's plugin_reads and spec_for's code line, this branch's tool_logins and the allow list). No other size moved. 41,954: main's 41,823 plus this branch's own 131 (the 41,943 above less 41,812).
+
+- `lines = 41954`
 
 ## Uncapped
 

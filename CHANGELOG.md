@@ -7,7 +7,7 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
-## 2026-12-05
+## 2026-12-06
 
 ### need-2026-12-05-150 (a job card takes a click on a board whose Pay filter only opens a list)
 
@@ -24,7 +24,7 @@ files into pieces changes.
   make a payment), and click never presses one, confirmed or not", as an app's Upgrade in its own top bar is. A board
   that writes the pay range it filters by in its search address takes one there. A click whose words are outward, such
   as an Apply button, still asks for your word.
-- The plug-in's change is on its branch `need-2026-12-05-150` (d644c10, over its main c20c368): 316 offline cases, three
+- The plug-in's change is on its branch `need-2026-12-05-150` (935411e, over its main c65cc77): 327 offline cases, three
   new, one of them running the page probe in Playwright's headless shell on board pages it writes, whose Pay filter read
   as a pay button on main. Its tool entries are unchanged, so no budgets.toml line moves. `yerk explain pay-filters` has
   the ability, found by asks such as "click a job card" and "pay filter"; docs/GUIDE.md's Add-ons line names it beside
@@ -39,8 +39,171 @@ files into pieces changes.
   by a search address made narrow for it, rather than click past the wall.
 
 **Upgrading**: merge this before, or with, the plug-in's deploy, which fast-forwards hands-mcp's main to
-`need-2026-12-05-150` (d644c10). A room clicks such a board's job cards from its next process start after that. Nothing
+`need-2026-12-05-150` (935411e). A room clicks such a board's job cards from its next process start after that. Nothing
 in rooms.toml, yerkd.toml or budgets.toml changes.
+
+### need-2026-12-05-151 (a room opens a site account for you, or signs in to one, and never sees its password)
+
+- A room can now make a login for a site account it opens for you: `logins`, a new tool every owner room has, with op
+  `make`, a name, the sign-up page's address and the user (the email or name the site signs in with). The daemon draws
+  the password from the system's randomness and writes it where `/login` writes yours, `NAME.login` in the private
+  folder's secrets (0600, in a 0700 folder), and the browser types it by that name into the sign-up's password field
+  and its confirm field, so no room, reply or log line ever holds it. Before, a room sent to a sign-up that wanted a new
+  password stopped there: it may not choose, type or see a password, and only your own `/login` wrote a login.
+- The password: 16 characters unless the site's own rule asks for 8 to 64 (`length`), with both cases, a digit and a
+  symbol, or letters and digits only when the site takes no symbol (`symbols` false); a letter first, a letter or digit
+  last, no character three times running, and none of l, o, 0, 1, I and O, so you can read it off the file unmistaken
+  when you want it on another device. The file notes the day and the room that made it.
+- A make never writes over a login: a name already saved, yours or a room's, and a link in its place are refused and
+  left as they were, so your own login is replaced by `/login` alone. A bad name, a site that is no host name, an empty
+  or multi-line user and a length outside 8 to 64 are each one line, and nothing is written. Only an owner's room lists
+  or makes one; a person's room gets one line.
+- With no op, `logins` lists the saved logins, yours from `/login` and the ones a room made, by name and site, the day
+  each was saved and the room that made it, never a user (`saved` and `/saved` show it to you
+  alone) nor a password nor its length. Given a page's address, it keeps to
+  the logins the browser types on that page (the login's site or a subdomain of it), so a room on a sign-in page can
+  tell whether a login is saved for it. For an account you have whose password is not saved, the words say the ways:
+  you save it with `/login`, or the site's own reset sets a new password made this way.
+- A made password is looked for as a saved one is: the `seen` tool refuses a picture's words that hold it, the doctor's
+  secrets check finds it in a file, and the browser plug-in scrubs it from everything it returns. Sending the sign-up or
+  the sign-in is still an outward click that waits for your word.
+- The hands plug-in (its own branch need-2026-12-05-151): its `type` refusal for a login name that is not saved now names
+  both ways, Yerk's `logins` tool, which lists them and makes a new one, and your own `/login`, where it named
+  `/login` alone; the browser entry names a login as a name from that tool, 6 characters shorter, so no budgets.toml line
+  moves for it. A new case types a made login, its `saved` and `made` fields beside, into a sign-up's password and
+  confirm fields, with no reply or ledger line holding it (320 cases).
+- The `site-accounts` entry in abilities.toml says how, so a room asked to make an account answers from it.
+- Two writes of one login name at the same instant no longer swap files: before, a room's two makes of one new name, or a
+  make beside your own first `/login` of that name, shared one temporary file, so a caller could be told it wrote what the
+  file did not hold (once, `/login` said saved while the file held the room's made login). Each write now has a temporary
+  file of its own and removes only that one: of two makes one is made and the other told the name is taken, and your
+  `/login` always holds what it said. A write the secrets folder refuses is one line back, never an error with a path.
+- The hands plug-in, on its branch: a page that prints what you type (a strength meter, a confirm's echo) could hand a
+  typed password back to the room spaced, a character a line, in groups, in part or reversed. Now every result from the tab
+  the password went into, while the browser has it on that login's site, takes the password out in any of those forms,
+  and that tab takes no picture there at all. Every other page still loses the whole password only, so an ordinary word
+  that happens to be in your password is not blanked everywhere.
+- The fix's tests: 6 new in tests/test_logins_made.py (two makes of one name at one instant, 200 rounds: one made, one
+  told taken, no temporary file left; `/login` beside a make, 200 rounds: the file holds yours every time; a temporary
+  file a crash left under the old name, never linked nor removed; a folder that refuses the write, one line for make and
+  save; a user with a carriage return or 513 characters refused, and the log line holding no user; make's link stays a
+  link when a login appears after its check). 8 breaks of the fix, 8 red. The plug-in's suite: 4 new cases, and eleven
+  shot cases and the README's count take the new rule (324 cases).
+- The tests: 6 new in tests/test_logins_made.py (the wall the room met, walked: no login for the page, one made, listed,
+  its file 0600 and no answer or log line holding its password; the drawn password's rules over 1,000 draws; never over
+  a saved login or a link, each bad part one line with nothing written; the list with and without a page; an owner's
+  room alone, an unknown op one line; the tool on every room's allow list and its entry's six parts), and
+  tests/test_hooks_mcp.py's list of the preloaded tools takes `logins` and its schema (twenty-nine tools, beside `saved`). 8 breaks
+  of the change, 8 red.
+- **Upgrading:** budgets.toml's `yerk_tools` line rises by 1,119 to 37,726 and the session start's total to 140,258, the
+  new tool's entry as Claude Code counts it; `[code] lines` 41,823 to 41,954; `[per_message.on_hit] recall` 2,500 to
+  2,600 and `[per_message] cap` 6,150 to 6,250, so the answer to "what can you do" still rides whole with this ability's
+  name and transcripts's both in. Each has its dated note; an install that
+  keeps its own budgets.toml raises them the same way. Attach the hands plug-in at its version with these words.
+
+### need-2026-12-06-152 (an owner room reads each plug-in's code, the checkout its rooms run)
+
+- An owner room reads each plug-in's own code now, the checkout its rooms run. Its Read, Grep and Glob reached Yerk's
+  own checkout and each worker's folder, so a room asked to check a plug-in worker's claim about the code its rooms run
+  had its Grep of the plug-in's checkout refused; the one copy open to it was the worker's own worktree, which is not
+  what runs.
+- Every owner room's settings now carry one more read rule for each plug-in: an add-on whose code is a local git
+  repository of its own, found as the needs pipeline finds one (a room's mcp server whose command or an argument is a
+  file in a git checkout on a branch, never Yerk's own checkout). The rule opens the checkout whole, as Yerk's own is
+  opened, so a Grep or a Glob rooted at it is answered: a rule for each entry around its git folder would refuse that
+  Grep, and a deny there would reach the room's shell too, which runs git in the checkout. Never an added folder its
+  shell could write, and the secrets' denies still beat it.
+- Every owner room gets it, sealed or not, whether it runs the plug-in itself or relays a worker's claim about it. A
+  room whose privacy is not owner reads its own folders only, as before, even one that runs the plug-in, and a trusted
+  room's shell stays walled off it.
+- A checkout that holds the private or the state folder is opened around them, each other entry by a rule of its own.
+  One inside them is opened nowhere, but an add-on `yerk add` keeps in the state folder's `addons/` folder, which is
+  opened whole. A checkout that is or holds the home folder is opened nowhere.
+- The mechanics' code line says a plug-in's code is the checkout its rooms run, which the `worker` report names as a
+  branch's `repo`, open to an owner room's Read and Grep beside Yerk's own, so a claim on how a plug-in does a thing is
+  checked there. New ability entry `plugin-code` (`yerk explain plugin-code`), found by asks such as "read the plug-in's
+  code" and "the plug-in's main"; the guide's "Yerk knows its harness" says so.
+- The tests: 8 in tests/test_plugin_code_read.py. Five breaks of the change, each red: the rule off (6 red), the rule
+  left out of a room's settings (5), the home folder's guard off (1), the `yerk add` case off (1), the mechanics line
+  as it was (1). The capped assembly test_uncapped.py compares byte for byte is retaken, the mechanics line its only
+  change (the recall part's 2,600 holds the same lines); the budget tests name the new numbers.
+- **Upgrading**: nothing to change; each owner room's next process start writes the rule. budgets.toml: the mechanics
+  line 9,000 to 9,100 for the code line's clause, the session start's total 139,039 to 139,139, the per-message recall
+  line 2,500 to 2,600 and its cap 6,150 to 6,250 (with `plugin-code`'s name in, "what can you do" on a fresh install
+  came to 2,513 and rides whole or not at all; a message's recall on a hit may run 100 characters longer), and
+  `[code] lines` 41,812 to 41,823.
+
+## 2026-12-05
+
+### a-saved-secret-to-its-owner-2026-12-05 (asked in your own room, a saved card's or login's detail is shown to you alone by a tap)
+
+- Asked in your own room for a detail of a card you saved with /card (its number, expiry or security code) or of a login
+  you saved with /login (its user or password), the room can now offer it to you: Yerk AI posts one message in that room
+  naming the card or login and the part, never the value, with a button, "Show it to me". Your own tap is answered by a
+  message only you see, each value hidden until you tap it, deleted after five minutes; the post then says it was shown.
+  If Yerk AI restarts inside those five minutes, that answer stays on your own screen until you dismiss it, and it is
+  never in the channel's history. The room's answer says what was offered, never the value, and the value is in no
+  transcript, log or ledger. Nothing is ever sent to your direct messages, so a room that reads them never holds a value.
+- The button is yours alone and works once: anyone else's tap is told only the owner can use it, and the offer stays
+  yours; a second tap, a tap after five minutes, or one in another channel is refused, and nothing is read for it. An
+  offer no one taps ends after five minutes, its button gone and a line saying to ask again; a restart keeps each offer
+  until then, and a tap after the restart is answered once, as before.
+- It is offered only when every message of the room's running turn is yours, typed in Discord, in a room that is yours
+  alone. Anyone else's message in that turn, a test webhook's, Yerk AI's own (a job, a note, a worker's report) or one
+  from the room's page refuses it, and so does a shared or family room; the room says why. A page or an email read in
+  your own turn that makes the room ask can only offer your own secret to you.
+- Asked with no name, the room hears what is saved: each card with its brand and last four, each login with its site.
+  A name nothing is saved under is said as that, so the room never guesses where a secret sits.
+- `/saved` shows a saved card's or login's detail to you alone in a room's own channel, with no room and no direct
+  message, and deletes that answer after the same five minutes, with the same exception for a restart inside them.
+- The journal and the ledger's gates table count each ask, tap and end (offered, shown, listed, refused, failed, lapsed,
+  and /saved's) with no model: the room, the kind, the name and the part only, never a value or the button's token.
+- The tests: 37 (63 cases) in tests/test_saved.py, and the tool list's test in tests/test_hooks_mcp.py names the new
+  tool. 50 breaks of the change, 50 red.
+- **Upgrading:** `[discord] reveal_seconds` in yerkd.toml is optional: the seconds before the answer to your tap (and
+  /saved's) is deleted (default 300; 0 keeps it). An offer lives five minutes whatever it says. A live offer is one row
+  of `secrets/offers.json` in the state folder (0600, no value); it is gone with the last offer. budgets.toml's
+  `yerk_tools` line rises by 1,032 to 36,607 and the session start's total to 139,039, the `saved` tool's entry; an
+  install that keeps its own budgets.toml raises both, and `[code] lines` to this tree's count.
+
+### need-2026-12-05-149 (every video on a profile as transcripts, in one run)
+
+- A new room tool, `transcripts`: a profile's link (a TikTok account, a YouTube channel, any page yt-dlp lists) gives
+  every video's words in one run, one file a video and one file of them all under transcripts/ in the room's work
+  folder. It lists the profile in the turn, says the count and the most it can cost (past US$1 it waits for your yes),
+  and runs on in the background; the room is asked a turn when it ends.
+- Each video is read the cheapest way: its own captions, free; else its sound alone, streamed into memory (no video or
+  sound file is written), glued with other short clips into 14-minute chunks and heard in one pass on Groq when its key
+  is there. The first of several chunks is heard at 1x and its files written from that reading, then it is heard at 2x:
+  2x is kept for the rest only when the two agree on 90% of words, and a 2x step that fails leaves the run at 1x with
+  nothing lost. The pulls run at the lowest CPU and disk priority, 12 at once however many rooms run. An Instagram
+  profile, which lists only to a signed-in reader, is said so, and the tool takes the videos' own links in its place.
+- One run a room at a time: a second call while the first is still listing the profile or running is told so. A pull
+  cut short is a failed video, never part of its sound heard as the whole. With no Groq or OpenAI key the start says
+  that only the videos with captions get a file. A stop of Yerk AI mid-run pulls and hears no more: the files written
+  stay, the room is not told, and a call on the same profile takes up the rest.
+- No sound touches the disk on any site: each pull runs in a folder of its own, and its sound step in one it cannot
+  write to. A site that serves its sound in HLS or DASH pieces is streamed through ffmpeg into memory; a site whose
+  sound would still be kept in pieces on the disk is a failed video, said so. Only a web address reaches yt-dlp, and
+  always after `--`: a channel's tab with none is skipped.
+- The cost said before a run counts each clip's sound as its mp3 is, the silence glued after it at its own length, the
+  engine's least billed once and the speed check's whole chunk. On every list tried of up to 300 clips it was never
+  under what the run booked; where clips shorter than an engine's least are each heard alone between long ones, the run
+  pays that least on each such request and can book under a tenth of a percent more. A run started
+  without your yes stops hearing before a request would take it past US$1: the files written stay, the videos left
+  fail with that said, and the same call with `owner_yes` true hears the rest. A video too big for one request (past
+  23.99 MB of sound, the 24 MB a request carries less the silence after it) fails alone and never takes the clips
+  glued beside it down, and no chunk glues more than one request carries.
+- A call with `links` shows how many on the room's card, and a call while a run with nothing left to do is ending is
+  told a run is going, not a listing.
+- The tests: 33 in tests/test_transcripts.py, offline (a fake yt-dlp, real ffmpeg, a fake engine; nothing sent, no
+  key read), among them the speed check holding, failing and disagreeing, two calls from one room at once, a stop, a
+  site whose sound comes in pieces, every program started in a folder of its own, the cost line, a long clip, the
+  estimate against what the real run books on 200 lists, a run with your yes heard whole past US$1, and a stop at
+  the line that no later, smaller request gets past.
+- **Upgrading:** budgets.toml's `yerk_tools` line rises by 1,048 to 35,575 and the session start's total to 138,007,
+  the `transcripts` tool's entry, and `[code] lines` by 578 to 41,443; an install that keeps its own budgets.toml raises
+  all three. yt-dlp and ffmpeg on the daemon's PATH, as `watch` has them.
 
 ### an-event-is-over-with-its-day-2026-12-05 (a day off, a game or a meeting with no hour leaves a room's due list when its day ends)
 
