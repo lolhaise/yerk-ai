@@ -35,7 +35,9 @@
 - Files: one path (`send_file`): a snapshot under a new name in the room's outbox, size and type
   checked against what the bot can send (measured, BOT_UPLOAD), the message id recorded, a
   visible notice on any miss that names the limit (in exact bytes only where MB would read the same).
-- Slash commands (/model, /effort, /new, /stop, /status, /fast): on connect exactly this install's, on the
+- A saved card's or login's detail (the `saved` tool, on the owner's own word): one direct message to the owner,
+  never by a room's road, its ids only in the state's secrets until it is deleted after `[discord] reveal_seconds`.
+- Slash commands (/model, /effort, /new, /stop, /status, /fast, /login, /card, /saved): on connect exactly this install's, on the
   guilds its rooms live in, never global; the owner's only, in a room only, each the daemon method
   the room's tool or `yerk` command calls; every answer ephemeral, inside Discord's three seconds;
   /status's from what is on hand, the meters asked now edited into it once they come.

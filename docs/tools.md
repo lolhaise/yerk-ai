@@ -1,6 +1,6 @@
 # Tools
 
-The 26 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
+The 27 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
 
 Written by `yerk docs own` from yerk_ai/mcp_server.py (build) and workers.WORKER_TOOLS; change those and run it again, never this page.
 
@@ -27,6 +27,21 @@ or another channel's. Returns what was taken back and why any was not.
 
 - `messages`: list of string, required
 - `text`: string, default ""
+
+## saved
+
+```text
+Sends the owner a card or a login he saved himself with /card or /login to his own Discord direct messages, never to
+this room. Call it when he asks for one's detail (a card's number, expiry or security code; a login's user or
+password), with its `name` and the `part` he asked for (empty: every part). It goes only when every message of this
+turn is his own and this room is his alone; the answer says what was sent, never the value, so never type a value
+yourself. Asked for a saved secret, never say where it sits or that it exists without this tool's answer: "nothing is
+saved under that name" is an answer, and /card or /login saves one. With no `name`: what is saved, by name, a card's
+brand and last four, a login's site.
+```
+
+- `name`: string, default ""
+- `part`: string, default ""
 
 ## hold
 

@@ -1077,7 +1077,11 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: the `saved` tool with no name lists what is saved, by name, each card's brand and last four and each login's site, never a value, behind the same check as a send, not folded to fit: daemon.py 12 (saved_list 10 with its blank line, tool_saved's branch 2), words.py 1 (SAVED_NOTHING). 41,094: the 41,081 above plus 13.
 
-- `lines = 41094`
+2026-12-05, a-saved-secret-to-its-owner-2026-12-05: /saved, the second door: the owner's own slash command in a room's own channel shows a saved card's or login's parts ephemerally, no room, no turn, no direct message, and deletes that answer after [discord] reveal_seconds while its token lives, not folded to fit: channels/discord.py 22 (_forget 8 and _unsay 7 with their blank lines, _command's branch 3, on_interaction's 2, TOKEN_LIFE 1, the command's options 1), daemon.py 11 (saved_shown 10 with its blank line, the journal's word for it 1), words.py 2 (the command, its options). 41,129: the 41,094 above plus 35.
+
+2026-12-05, a-saved-secret-to-its-owner-2026-12-05: channels/discord.py's module docstring names /login, /card and /saved beside the other slash commands and says where a saved secret's direct message goes: 2, not folded to fit. 41,131: the 41,129 above plus 2.
+
+- `lines = 41131`
 
 ## Uncapped
 

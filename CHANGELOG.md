@@ -9,6 +9,31 @@ files into pieces changes.
 
 ## 2026-12-05
 
+### a-saved-secret-to-its-owner-2026-12-05 (asked in your own room, a saved card's or login's detail comes to your direct messages)
+
+- Asked in your own room for a detail of a card you saved with /card (its number, expiry or security code) or of a login
+  you saved with /login (its user or password), the room can now have it sent to you: Yerk AI sends it to your own Discord
+  direct messages, each value hidden until you tap it, and takes that message back after five minutes. The room's answer
+  says what was sent, by name and part, never the value, and the value is in no transcript, log or ledger.
+- It goes only when every message of the room's running turn is yours, typed in Discord, in a room that is yours alone.
+  Anyone else's message in that turn, a test webhook's, Yerk AI's own (a job, a note, a worker's report) or one from the
+  room's page refuses it, and so does a shared or family room; the room says why. A page or an email read in your own
+  turn that makes the room ask can only send your own secret to you.
+- Asked with no name, the room hears what is saved: each card with its brand and last four, each login with its site.
+  A name nothing is saved under is said as that, so the room never guesses where a secret sits.
+- `/saved` shows a saved card's or login's detail to you alone in a room's own channel, with no room and no direct
+  message, and deletes that answer after the same five minutes.
+- With direct messages from server members off, or the bot blocked, the room says the message was not sent and that
+  /saved works with none.
+- The journal and the ledger's gates table count each ask (sent, listed, refused, failed, taken back) with no model:
+  the room, the kind, the name and the part only.
+- The tests: 25 (42 cases) new in tests/test_saved.py, and the tool list's test in tests/test_hooks_mcp.py names the new
+  tool. 25 breaks of the change, 25 red.
+- **Upgrading:** `[discord] reveal_seconds` in yerkd.toml is optional: the seconds before the message is deleted
+  (default 300; 0 keeps it). budgets.toml's `yerk_tools` line rises by 948 to 35,475 and the session start's total to
+  137,907, the `saved` tool's entry; an install that keeps its own budgets.toml raises both, and `[code] lines` to this
+  tree's count.
+
 ### an-event-is-over-with-its-day-2026-12-05 (a day off, a game or a meeting with no hour leaves a room's due list when its day ends)
 
 - A thing that takes place on a day with no hour given (a day off, a holiday, a game, a meeting whose hour nobody said)
