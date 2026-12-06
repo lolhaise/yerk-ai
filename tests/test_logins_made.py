@@ -8,6 +8,7 @@ import json
 import logging
 import re
 import stat
+from datetime import date
 
 import pytest
 from test_logins import PASSWORD, secret
@@ -39,10 +40,20 @@ def password(tmp_path, name="example"):
     return json.loads(secret(tmp_path, name).read_text())["password"]
 
 
-def test_the_wall_a_room_finds_no_login_for_the_page_makes_one_and_never_sees_its_password(y, tmp_path, caplog):
+class Sixteenth(date):
+    """A month's 16th, the day the listing's `saved` date holds the digits of a drawn password's length."""
+    @classmethod
+    def today(cls):
+        return cls(2026, 12, 16)
+
+
+@pytest.mark.parametrize("day", [date, Sixteenth], ids=["today", "a-16th"])
+def test_the_wall_a_room_finds_no_login_for_the_page_makes_one_and_never_sees_its_password(y, tmp_path, caplog, monkeypatch, day):
     """The ask's wall, walked: the room asks whether a login is saved for the sign-up page (none), makes one, and finds it
     listed by name, site and user; the password is in the file the browser plug-in reads, 0600 in a 0700 folder, and in no
-    answer, no log line and no listing, nor is its length."""
+    answer, no log line and no listing, nor is its length. Walked today and on a 16th: the `saved` day is the file's own
+    date, so the length is looked for in the listing's other fields, which are pinned whole, and never in that date."""
+    monkeypatch.setattr(logins, "date", day)
     caplog.set_level(logging.DEBUG)
     page = f"https://{SITE}/account/new?step=1"
     assert call(y, site=page) == {"ok": True, "logins": [], "line": words.LOGINS_NONE_THERE.format(site=SITE)}
@@ -57,7 +68,8 @@ def test_the_wall_a_room_finds_no_login_for_the_page_makes_one_and_never_sees_it
     assert listed["logins"] == [{"name": "example", "site": SITE, "user": USER, "saved": kept["saved"], "made": ROOM}]
     assert listed["line"] == words.LOGINS_LISTED.format(n=1, names=f"example ({SITE})")
     said = json.dumps([made, listed]) + caplog.text
-    assert pw not in said and pw[:6] not in said and str(len(pw)) not in json.dumps(listed["logins"])
+    shown = json.dumps([{k: v for k, v in e.items() if k != "saved"} for e in listed["logins"]])   # a date's digits hold any length
+    assert pw not in said and pw[:6] not in said and str(len(pw)) not in shown
     assert logins.passwords(y.private) == (pw,)               # the `seen` refusal and the doctor's secrets check look for it too
     assert (y.private / "secrets").resolve() in y.secrets_at()[0]               # the wall stands: every room's Read denies it
 
