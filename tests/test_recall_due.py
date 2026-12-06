@@ -45,6 +45,7 @@ def yerkd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **kw: bool) -> Yerkd:
     """The example layer's daemon in TZ, its clock at NOW."""
     y = install(tmp_path, **kw)
     y.memory = replace(y.memory, tz=TZ)
+    y.daily.tz = TZ             # its day log in the same zone, as the daemon builds its log from its own settings
     clock(monkeypatch)
     return y
 
@@ -283,3 +284,11 @@ def test_the_part_with_one_near_and_one_further_out_is_the_part_its_last_line_sa
     assert rows == [due.HEAD.format(at="2019-03-12 20:00", days=7), f"- {on(3)}: Example library (memory/facts/example-dates.md:3)",
                     "(1 more open, not shown; `recall` with `since` and `until` lists what is due in a range)"]
     assert due.MORE == "({} more open, not shown; `recall` with `since` and `until` lists what is due in a range)"
+
+
+def test_the_example_daemon_in_tz_keeps_its_day_log_in_that_zone_too(tmp_path, monkeypatch):
+    """`remember` files a day-log line through the daemon's log and then reads it in the file named by the settings' own day,
+    on the real clock. A daemon whose settings were moved to TZ with its log left in the layer's zone has the two a day apart
+    for every hour the layer's day is ahead of TZ's, and a filing made then finds no file: the helper moves both."""
+    y = yerkd(tmp_path, monkeypatch)
+    assert y.daily.tz == y.memory.tz == TZ

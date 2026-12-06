@@ -9,6 +9,45 @@ files into pieces changes.
 
 ## 2026-12-05
 
+### need-2026-12-05-149 (every video on a profile as transcripts, in one run)
+
+- A new room tool, `transcripts`: a profile's link (a TikTok account, a YouTube channel, any page yt-dlp lists) gives
+  every video's words in one run, one file a video and one file of them all under transcripts/ in the room's work
+  folder. It lists the profile in the turn, says the count and the most it can cost (past US$1 it waits for your yes),
+  and runs on in the background; the room is asked a turn when it ends.
+- Each video is read the cheapest way: its own captions, free; else its sound alone, streamed into memory (no video or
+  sound file is written), glued with other short clips into 14-minute chunks and heard in one pass on Groq when its key
+  is there. The first of several chunks is heard at 1x and its files written from that reading, then it is heard at 2x:
+  2x is kept for the rest only when the two agree on 90% of words, and a 2x step that fails leaves the run at 1x with
+  nothing lost. The pulls run at the lowest CPU and disk priority, 12 at once however many rooms run. An Instagram
+  profile, which lists only to a signed-in reader, is said so, and the tool takes the videos' own links in its place.
+- One run a room at a time: a second call while the first is still listing the profile or running is told so. A pull
+  cut short is a failed video, never part of its sound heard as the whole. With no Groq or OpenAI key the start says
+  that only the videos with captions get a file. A stop of Yerk AI mid-run pulls and hears no more: the files written
+  stay, the room is not told, and a call on the same profile takes up the rest.
+- No sound touches the disk on any site: each pull runs in a folder of its own, and its sound step in one it cannot
+  write to. A site that serves its sound in HLS or DASH pieces is streamed through ffmpeg into memory; a site whose
+  sound would still be kept in pieces on the disk is a failed video, said so. Only a web address reaches yt-dlp, and
+  always after `--`: a channel's tab with none is skipped.
+- The cost said before a run counts each clip's sound as its mp3 is, the silence glued after it at its own length, the
+  engine's least billed once and the speed check's whole chunk. On every list tried of up to 300 clips it was never
+  under what the run booked; where clips shorter than an engine's least are each heard alone between long ones, the run
+  pays that least on each such request and can book under a tenth of a percent more. A run started
+  without your yes stops hearing before a request would take it past US$1: the files written stay, the videos left
+  fail with that said, and the same call with `owner_yes` true hears the rest. A video too big for one request (past
+  23.99 MB of sound, the 24 MB a request carries less the silence after it) fails alone and never takes the clips
+  glued beside it down, and no chunk glues more than one request carries.
+- A call with `links` shows how many on the room's card, and a call while a run with nothing left to do is ending is
+  told a run is going, not a listing.
+- The tests: 33 in tests/test_transcripts.py, offline (a fake yt-dlp, real ffmpeg, a fake engine; nothing sent, no
+  key read), among them the speed check holding, failing and disagreeing, two calls from one room at once, a stop, a
+  site whose sound comes in pieces, every program started in a folder of its own, the cost line, a long clip, the
+  estimate against what the real run books on 200 lists, a run with your yes heard whole past US$1, and a stop at
+  the line that no later, smaller request gets past.
+- **Upgrading:** budgets.toml's `yerk_tools` line rises by 1,048 to 35,575 and the session start's total to 138,007,
+  the `transcripts` tool's entry, and `[code] lines` by 578 to 41,443; an install that keeps its own budgets.toml raises
+  all three. yt-dlp and ffmpeg on the daemon's PATH, as `watch` has them.
+
 ### an-event-is-over-with-its-day-2026-12-05 (a day off, a game or a meeting with no hour leaves a room's due list when its day ends)
 
 - A thing that takes place on a day with no hour given (a day off, a holiday, a game, a meeting whose hour nobody said)
