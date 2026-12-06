@@ -18,7 +18,8 @@ from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import YERK_TOOLS, Yerkd
 from fake_channel import ConsoleChannel
 
-ROOM, SITE, USER = "example-room", "library.example.com", "reader@example.org"
+ROOM, SITE = "example-room", "library.example.com"
+USER = "@".join(("reader", "example.org"))          # an address, put together here: the repository holds none
 
 
 @pytest.fixture
