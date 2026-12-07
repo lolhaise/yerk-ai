@@ -1628,7 +1628,7 @@ def statuses(hub, given: list, sha: str = "a" * 40) -> None:
     hub.routes[("GET", f"/repos/{SLUG}/commits/{sha}/status")] = (200, {"state": "pending", "statuses": given})
 
 
-@pytest.mark.parametrize("how", ["kept", "unlink", "garbled", "a list", "a wrong type", "a folder"])
+@pytest.mark.parametrize("how", ["kept", "unlink", "garbled", "a list", "a wrong type", "a wrong held", "a folder"])
 def test_hold_a_lost_or_unreadable_record_makes_no_need_stuck_and_its_clocks_start_again_once_one_is_read(pipe, how):
     y, rec, hub, units, rooms = pipe
     kept = y.state / pipeline.KEPT
@@ -1640,8 +1640,9 @@ def test_hold_a_lost_or_unreadable_record_makes_no_need_stuck_and_its_clocks_sta
     assert row(y, day)["state"] == "pr" and row(y, day)["epoch"] == "e1"
     if how == "unlink":
         kept.unlink()
-    elif how in ("garbled", "a list", "a wrong type"):
-        kept.write_text({"garbled": "{", "a list": "[]", "a wrong type": json.dumps({"held": False, "since": "x", "total": 1})}[how])
+    elif how in ("garbled", "a list", "a wrong type", "a wrong held"):
+        kept.write_text({"garbled": "{", "a list": "[]", "a wrong type": json.dumps({"held": False, "since": "x", "total": 1}),
+                         "a wrong held": json.dumps({"held": "no", "since": 0, "total": 1, "epoch": "e1"})}[how])
     elif how == "a folder":
         kept.unlink()
         kept.mkdir()
