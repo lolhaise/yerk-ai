@@ -1159,7 +1159,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-07, need-2026-12-06-154: squashed onto main after need-2026-12-06-153, every line of both sides kept and none folded to fit: run takes main's `accounts` and this need's `deepinfra_key`, the key on a line of its own since the two do not fit main's line (1 line neither side had); the daemon hands one run both, the accounts by position and the key by keyword, and its start line names the engine with its host beside main's pace and signed-in words; TRANSCRIPTS_NO_ENGINE names the three keys below main's signed-in lines. No other size moved. 42,295: the 42,287 above plus this need's own 7 (the 41,961 above less 41,954) plus run's signature's 1.
 
-- `lines = 42295`
+2026-12-07, need-2026-12-07-160: 42,295 to 42,391, a person's room's own logins (logins.py: own, rooms, folders, dotenv, browser and the room-aware list and make; the daemon's tool and five lines of words). No other size moved.
+
+- `lines = 42391`
 
 ## Uncapped
 
