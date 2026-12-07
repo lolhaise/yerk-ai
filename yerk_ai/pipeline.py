@@ -49,6 +49,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import math
 import os
 import re
 import subprocess
@@ -174,19 +175,59 @@ class Pipeline:
         """The waiter's command for a builder's or a fix worker's brief (needs.waiter), for a usable hold only."""
         return needs.waiter({**self.conf(), "hold": self.hold()}, REPO)
 
-    def kept(self) -> dict[str, Any]:
-        """What the pipeline keeps of the hold in the state folder (KEPT): held at the last tick, since when, and the seconds
-        every hold before it lasted; none when it was never written or cannot be read."""
-        with contextlib.suppress(OSError, ValueError):
-            if isinstance(k := json.loads((self.y.state / KEPT).read_text()), dict):
-                return k
-        return {}
+    def kept(self) -> dict[str, Any] | None:
+        """What the pipeline keeps of the hold in the state folder (KEPT): held at the last tick, since when, the seconds
+        every hold before it lasted, the record's `epoch` (each clock on a row keeps the one it started under) and a refused
+        path's why; {} when there is no such file, None when one is there and cannot be read as it (garbled, of the wrong
+        shape, a folder): nothing then counts on it (`count`)."""
+        try:
+            k = json.loads((self.y.state / KEPT).read_text())
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError):
+            return None
+        if not isinstance(k, dict) or not isinstance(k.get("held", False), bool) or not all(isinstance(k.get(x, ""), str) for x in ("epoch", "refused")):
+            return None
+        nums = [k.get(x, 0) for x in ("since", "total")]
+        return k if all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0 for v in nums) else None
 
-    def run(self, now: float) -> float:
-        """`now` less every second the machine was held as the ticks saw it (KEPT): the checks clocks' own time, which
-        stands still while held."""
-        k = self.kept()
+    async def keep(self, k: dict[str, Any]) -> bool:
+        """KEPT written (a temp file and a rename); False when it cannot be, as with a folder at its path: never a raise."""
+        try:
+            await asyncio.to_thread(write_private, self.y.state / KEPT, json.dumps(k))
+        except OSError as e:
+            log.info("needs: the hold's record could not be written: %s", e)
+            return False
+        return True
+
+    def run(self, now: float, k: dict[str, Any] | None) -> float | None:
+        """`now` less every second the machine was held as the ticks saw it (KEPT, as `kept` read it): the checks clocks'
+        own time, which stands still while held; None when the record cannot be read."""
+        if k is None:
+            return None
         return now - float(k.get("total") or 0) - (max(0.0, now - float(k.get("since") or now)) if k.get("held") else 0.0)
+
+    def start(self, now: float) -> dict[str, Any]:
+        """A head's two clocks started on its row: the clocks' time now and the epoch of the record it counts on; nothing
+        when the record cannot be read (the first tick that can read it starts them, `count`)."""
+        k = self.kept()
+        return {} if (run := self.run(now, k)) is None else {"seen": run, "reached": 0, "epoch": str((k or {}).get("epoch") or "")}
+
+    def count(self, r: dict[str, Any], now: float) -> tuple[float | None, dict[str, Any]]:
+        """The clocks' time now for the need `r` and what its row needs to count on it: (None, {}) while the record cannot
+        be read; (None, its clocks started again) when the record was written anew since they started (lost and found
+        missing, or unreadable and rewritten: its `epoch` is not theirs), so they run late, never early; else the time, and
+        for a row from before the two clocks its `seen` (its since) and the record's epoch, so a later loss is seen too."""
+        k = self.kept()
+        if (run := self.run(now, k)) is None or k is None:
+            return None, {}
+        epoch = str(k.get("epoch") or "")
+        if "seen" not in r:
+            return run, {"seen": float(r.get("since") or now), "epoch": epoch}
+        if str(r.get("epoch") or "") != epoch:
+            log.info("needs: need %s of %s: the hold's record was written anew, so its checks clocks start again", r.get("n"), r.get("day"))
+            return None, {"seen": run, "reached": run if r.get("checks") else 0, "epoch": epoch}
+        return run, {}
 
     async def turn(self) -> bool:
         """Held now, and a hold that begins or ends said once in the machine room: the turn kept first (KEPT), then said, so
@@ -195,7 +236,12 @@ class Pipeline:
         setting or its why changes."""
         now, on, k = self.now(), self.held(), self.kept()
         raw, why = str(self.conf().get("hold") or ""), self.refused()
-        new, lines, mark = dict(k), [], f"{raw}\n{why}" if why else ""
+        mark = f"{raw}\n{why}" if why else ""
+        if k is None or (not k and self.lost()):         # unreadable, or gone after it was written: written anew as it is now,
+            await self.keep({"held": on, "since": now if on else 0, "total": 0.0, "epoch": uuid.uuid4().hex[:12], "refused": mark})
+            return on                                    # no line (whether one was said is not known), no clock counted on it
+        k = k or {"held": False, "since": 0, "total": 0.0, "epoch": uuid.uuid4().hex[:12], "refused": ""}    # a first record
+        new, lines = dict(k), []
         if on != bool(k.get("held")):
             total = float(k.get("total") or 0) + (0.0 if on else max(0.0, now - float(k.get("since") or now)))
             new.update({"held": on, "since": now if on else 0, "total": total})
@@ -203,11 +249,17 @@ class Pipeline:
         if mark != str(k.get("refused") or ""):
             new["refused"] = mark
             lines += [words.NEED_HOLD_REFUSED.format(path=words.line(raw, 200), why=why)] if why else []
-        if new != k:
-            await asyncio.to_thread(write_private, self.y.state / KEPT, json.dumps(new))
+        if (new != k or not (self.y.state / KEPT).exists()) and not await self.keep(new):
+            return on
         for line in lines:
             await self.say(line)
         return on
+
+    def lost(self) -> bool:
+        """A need's clock started on a record of the hold (`epoch` on its row): one was written, so none there now is lost."""
+        with contextlib.suppress(needs.Unreadable):
+            return any("epoch" in r for r in needs.load(self.y.state))
+        return True
 
     def account(self) -> str:
         return str(self.conf().get("account") or dict(self.y.conf.get("curate", {})).get("account") or "")
@@ -337,8 +389,7 @@ class Pipeline:
         if r["state"] == "built":
             p = await asyncio.to_thread(github.pr_for, repo, str(r.get("branch")), tok)
             if p["ok"] and p["number"]:
-                await self.set(r, {"state": "pr", "pr": p["number"], "head": p["head"], "since": now, "seen": self.run(now), "reached": 0,
-                                   "checks": {}}, "built")
+                await self.set(r, {"state": "pr", "pr": p["number"], "head": p["head"], "since": now, **self.start(now), "checks": {}}, "built")
                 await self.say(words.NEED_SEEN.format(n=needs.called(self.y.state, r), pr=p["number"]))
             elif now - since > NO_PR:
                 await self.stop(r, "stuck", f"no pull request seen from {r.get('branch')} in {words.span(NO_PR)}")
@@ -352,22 +403,26 @@ class Pipeline:
             await self.set(r, {"state": "merged", "merged_at": now, "merge": p.get("sha") or ""}, "pr")
             return await self.say(self.merged(r))
         if p["head"] != r.get("head"):                   # a new head (a fix commit): both its clocks start again
-            r = await self.set(r, {"head": p["head"], "since": now, "seen": self.run(now), "reached": 0, "checks": {}}, "pr") or r
+            r = await self.set(r, {"head": p["head"], "since": now, **self.start(now), "checks": {}}, "pr") or r
             since = now
         c = await asyncio.to_thread(github.checks, repo, str(r["head"]), tok)
         if not c["ok"]:
             return log.info("needs: PR %s checks: %s", r["pr"], c["error"])
         ctx: dict[str, list[str]] = c["contexts"]
-        run, seen = self.run(now), float(r.get("seen") or since)        # a row from before the two clocks: its since
-        reached = float(r.get("reached") or 0) or (seen if r.get("checks") else 0.0) or (run if ctx else 0.0)
-        if ctx != r.get("checks") or reached != float(r.get("reached") or 0):     # the first status seen: the checks clock starts
-            r = await self.set(r, {"checks": ctx, "reached": reached}, "pr") or r
+        run, fresh = self.count(r, now)                  # None: not counted this tick (the hold's record lost or unreadable)
+        r = {**r, **fresh}
+        seen = float(r.get("seen") or since)             # a row from before the two clocks: its since
+        reached = float(r.get("reached") or 0) or (seen if r.get("checks") else 0.0) or ((run or 0.0) if ctx else 0.0)
+        if ctx != r.get("checks") or reached != float(r.get("reached") or 0) or fresh:   # the first status seen: the checks clock starts
+            r = await self.set(r, {**fresh, "checks": ctx, "reached": reached}, "pr") or r
         if (red := {k: v for k, v in ctx.items() if v[0] in RED}):
             k = int(r.get("fixes") or 0)
             await self.fix(r, "\n".join(f"- {k}: {s} ({d})" for k, (s, d) in sorted(red.items())),
                            f"checks red after {k} fix{'es' * (k != 1)}: {', '.join(sorted(red))}")
         elif len(ctx) >= int(self.conf().get("contexts") or 7) and all(v[0] == "success" for v in ctx.values()):
             await self.read(r)
+        elif run is None:                                # nothing counted this tick: no need stuck on a clock
+            return
         elif not reached and run - seen > hold.minutes(self.conf().get("reach_minutes"), REACH) * 60:   # the box never reached it
             await self.stop(r, "stuck", words.NEED_REACH_NEVER.format(head=str(r["head"])[:7], span=words.span(run - seen)), on="reach")
         elif reached and run - reached > float(self.conf().get("checks_minutes") or 40) * 60:     # the final ones counted, the pending named
