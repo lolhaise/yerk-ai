@@ -586,3 +586,49 @@ def test_the_naming_card_names_a_person_on_the_reply_list_as_the_list_has_them(t
     asyncio.run(y.control({"discord": {"key": "alex", "first": "Someone", "id": C1}}))
     assert chans["owner-room"].posts == [f"DRY Discord · {NAME} · read this conversation as Alex's? reply: yes · no"]
     assert reply(f) == kept
+
+
+# ---- F3: a naming card no longer kept says so -------------------------------------------------------------------------------
+
+def test_a_reply_to_a_naming_card_gone_with_a_restart_gets_one_fixed_line_and_starts_no_turn(tmp_path):
+    y, rooms, f, tool, dm, chans = on(tmp_path)
+    asyncio.run(y.control({"discord": {"key": "dana", "first": "Dana", "id": C1}}))
+    card = chans["owner-room"].posts[0]
+    y.discord_asked.clear()                                                    # a restart: the card was in memory only
+    for room, sender, quoted in (("owner-room", "alex", card), ("example-room", "owner", card), ("owner-room", "owner", ""),
+                                 ("owner-room", "owner", f"DRY Discord · {NAME} · not added, nothing written"),
+                                 ("owner-room", "owner", "a card of another kind; reply: yes · no")):
+        assert asyncio.run(y.texting_word(room, sender, "yes", "card-1", quoted)) is False, (room, sender, quoted)
+    assert asyncio.run(y.texting_word("owner-room", "owner", "yes", None, card)) is False
+    assert len(chans["owner-room"].posts) == 1
+    assert asyncio.run(y.texting_word("owner-room", "owner", "yes", "card-1", card)) is True
+    assert chans["owner-room"].posts[1:] == ["Discord · that card is gone (Yerk restarted since it was asked); ask again and reply to the new one"]
+    assert not y.discord_list.exists() and runs(dm) == [["read", C1, "--name-only"]]
+
+
+def test_the_channel_hands_over_the_words_of_its_own_card_alone(tmp_path):
+    from types import SimpleNamespace as NS
+
+    import discord
+
+    from test_discord import BOT, OWNER, ROOM_CH, Client, Msg, Room
+    from yerk_ai.channels.discord import DiscordChannel
+    from yerk_ai.ledger import Ledger
+    heard = []
+
+    async def word(room, sender, text, ref, **kw):
+        heard.append((text, ref, kw))
+        return True
+    client = Client()
+    d = DiscordChannel("token", OWNER, [], Ledger(tmp_path / "l.sqlite"), client=client, state=tmp_path, word=word)
+    d.add_room(ROOM_CH, Room(tmp_path))
+    ch = client.chans[ROOM_CH]
+    card = f"DRY Discord · {NAME} · read this conversation as Dana's? reply: yes · no"
+
+    def reply(mid, author, resolved=True):
+        m = Msg(ch, mid, "yes")
+        m.type, m.reference = discord.MessageType.reply, NS(message_id=500, resolved=Msg(ch, 500, card, author=author) if resolved else None)
+        return m
+    for m in (reply(1, BOT), reply(2, OWNER), reply(3, BOT, resolved=False), Msg(ch, 4, "yes")):
+        asyncio.run(d.on_message(m))
+    assert heard == [("yes", "500", {"quoted": card}), ("yes", "500", {}), ("yes", "500", {}), ("yes", None, {})]

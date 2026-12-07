@@ -202,6 +202,11 @@ def shape(out: str, name_only: bool) -> dict[str, Any]:
     return {"name": name, "messages": got}
 
 
+def naming(text: str, mark: str) -> bool:
+    """Whether `text` is a naming card as posted (DISCORD_CONFIRM, before the owner's answer edits it)."""
+    return text.startswith(f"{mark} Discord · ") and text.endswith("reply: yes · no")
+
+
 class Reader:
     """`node <dm> read <id> [--name-only]`: no shell, its stdin closed, 90 s at most (dm.mjs's own longest road is under 60), one
     run at a time. Past the limit: SIGTERM, so dm.mjs closes its tab and lets its lease go, up to `stop` seconds for it to end,
