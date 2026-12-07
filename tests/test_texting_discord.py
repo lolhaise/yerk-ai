@@ -175,6 +175,34 @@ def test_the_candidate_is_proven_before_the_write_so_a_header_not_to_the_letter_
     assert tdiscord.load(f)["dana"].ids == (C1,)
 
 
+def test_a_candidate_that_does_not_load_is_never_written(tmp_path):
+    f = dlist(tmp_path, f'conversations = {{ dana = {{ first = "Dana", ids = ["{C1}"] }} }}\n')   # a new key's table cannot follow
+    kept, mtime = f.read_bytes(), f.stat().st_mtime_ns
+    assert tdiscord.add(f, "erin", "Erin", C2, "s") == (False, words.DISCORD_UNWRITTEN.format(file="discord.toml", key="erin"))
+    assert (f.read_bytes(), f.stat().st_mtime_ns) == (kept, mtime) and tdiscord.load(f)["dana"].ids == (C1,)
+    assert not (f.parent / tdiscord.LOG).exists()
+
+
+def test_two_adds_at_once_are_one_after_the_other_and_both_land(tmp_path, monkeypatch):
+    import threading
+    import time
+    real = tdiscord.write_private
+
+    def slow(path, data, mode=0o600):
+        time.sleep(0.3)
+        return real(path, data, mode)
+    monkeypatch.setattr(tdiscord, "write_private", slow)
+    f = tmp_path / "texting" / "discord.toml"
+    got: list[tuple[bool, str]] = []
+    ts = [threading.Thread(target=lambda k=k, c=c: got.append(tdiscord.add(f, k, k.title(), c, "s"))) for k, c in (("dana", C1), ("erin", C2))]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert [ok for ok, _ in got] == [True, True] and set(tdiscord.load(f)) == {"dana", "erin"}
+    assert len((f.parent / tdiscord.LOG).read_text().splitlines()) == 2
+
+
 def test_a_write_that_lands_wrong_is_put_back_byte_for_byte(tmp_path, monkeypatch):
     real = tdiscord.write_private
     for text in (ONE, None):
