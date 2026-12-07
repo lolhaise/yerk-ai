@@ -597,8 +597,8 @@ TRANSCRIPTS_STOPPED = "Yerk AI stopped before it was read; a call on the same pr
 TRANSCRIPTS_NO_ENGINE = "no engine (no Groq or OpenAI key: a video with no captions gets no file)"
 TRANSCRIPTS_LINKS = "the {n} links given"
 TRANSCRIPTS_FILE = "the {n} links in {name}"
-TRANSCRIPTS_MOST, TRANSCRIPTS_SINCE = " (most common, {n} of them: {why})", ", since {check}"     # TRANSCRIPTS_DONE's why and check, when there is one
-TRANSCRIPTS_WALL = ("; then the site's bot check came ({why}), so the run stopped there and left {left} videos unpulled: the same call "
+TRANSCRIPTS_ONLY, TRANSCRIPTS_MOST, TRANSCRIPTS_SINCE = " ({why})", " (most common, {n} of them: {why})", ", since {check}"    # DONE's why, check
+TRANSCRIPTS_WALL = ("; then the site's bot check came ({why}), so the run stopped there and left {left} video{s} unpulled: the same call "
                     "takes up only those, best an hour or more from now, and while the check is up it stops again at its first video")
 TRANSCRIPTS_ALL_HEAD = "Every video of {url} with words: {n} of {of}, each with its own head line, in the profile's order"
 TRANSCRIPTS_DONE = ("[transcripts of {name} finished] {got} of {n} videos have a file ({captions} from captions, {heard} heard, "

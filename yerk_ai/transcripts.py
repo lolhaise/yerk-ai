@@ -61,7 +61,7 @@ FORMAT = "ba/w"              # its sound alone where the site offers it, else th
 STREAM = ("--downloader", "m3u8,dash:ffmpeg", "--downloader-args", "ffmpeg_o:-movflags +frag_keyframe+empty_moov")   # HLS, DASH: piped, never in pieces
 KINDS = ("json3", "vtt", "srt")    # caption files read, the first a page offers
 CUE = re.compile(r"(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{3})\s*-->\s*(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{3})")
-WALL = re.compile(r"not a bot|captcha|rate-limited|HTTP Error 429|Too Many Requests", re.I)    # a site's bot check or rate limit, as yt-dlp says it
+WALL = re.compile(r"not a bot|captcha|rate-limited|HTTP Error 429|Too Many Requests|try again later", re.I)    # a bot check or rate limit, as yt-dlp says it
 HEAD = re.compile(r"^\[[^\]\s]+\] [^:\s]+: ")    # yt-dlp's "[site] <id>: " before its words, which names the one video
 TICK = 1.0                   # seconds at most a pull waiting its site's turn goes before it looks again for a stop or the wall
 Book = transcribe.Book
@@ -414,6 +414,8 @@ def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, op
     def pulled(v: dict[str, Any], tmp: Path) -> tuple[dict[str, Any], str, Any]:
         PULLING.acquire()                                # one of PULLS reads across every room's run, held to its end
         try:
+            if stop.is_set() or state["wall"]:           # stopped or walled while it waited for a read: never pulled
+                return (v, "failed", words.TRANSCRIPTS_STOPPED) if stop.is_set() else (v, "left", state["wall"])
             with tempfile.TemporaryDirectory(dir=tmp) as here:     # the pull's own folder, its every program run in it, gone at its end
                 code, out, err = run_quiet([exe, "-J", "--no-playlist", "--no-warnings", "--", v["url"]], PULL_TIMEOUT, here)
                 if code or not out.strip().startswith("{"):

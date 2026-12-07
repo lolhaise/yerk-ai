@@ -1004,7 +1004,7 @@ what = "The transcripts tool paced for YouTube: fewer of its videos pulled at on
 how = [
   "Paced: YouTube's videos (youtube.com and youtu.be links) are pulled 2 at once, each started 15 s after the one before, in one line for every room's run: about 240 an hour, under the about 300 an hour yt-dlp's wiki gives a signed-out reader, as its own `-t sleep` waits 10 to 20 s a video; other sites keep 12 at once with no pause.",
   "Said at the start: a paced run's start line says the least time its pulls take (500 videos, about 2 hours), so the room can say how long the run takes.",
-  "Stopped at the bot check: the first video a site answers with its bot check or its rate limit (not a bot, a captcha, rate-limited, HTTP 429, too many requests), on its page or on its captions, stops the run: no pull starts after it, the pulls under way end, what was pulled is still heard and filed, and captions refused there are never paid for as sound.",
+  "Stopped at the bot check: the first video a site answers with its bot check or its rate limit (not a bot, a captcha, rate-limited, HTTP 429, too many requests, and try again later, YouTube's own answer past its rate limit), on its page or on its captions, stops the run: no pull starts after it, the pulls under way end, what was pulled is still heard and filed, and captions refused there are never paid for as sound.",
   "Left for later: the videos not read are left, never counted failed; the same call later takes up only those, since a video with a file is never pulled again, and while the check is up it stops again at its first video.",
   "An age check is no bot check: a video that asks a signed-in reader to confirm an age fails alone, and the run goes on.",
   "Most common failure: the finish note names the reason most videos failed for and how many, each read without the video's own id, and the bot check apart with the videos it left.",
@@ -1015,7 +1015,7 @@ programs = ["yt-dlp"]
 price = "none: the pace and the stop cost nothing, and a run stopped at the bot check pays for nothing it did not hear"
 free_path = "this is the free path"
 asked_as = ["confirm you're not a bot", "youtube bot check", "youtube's bot check", "rate-limited by youtube", "transcripts paced",
-            "whole youtube channel"]
+            "whole youtube channel", "this content isn't available, try again later"]
 
 # need-2026-11-18-111: a room sent an Instagram reel to watch met watch's "Instagram sent an empty media response" twice (the
 # account limits who sees its posts, and watch reads logged out, as yt-dlp does); the owner's signed-in browser loaded the

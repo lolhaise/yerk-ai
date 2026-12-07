@@ -1143,7 +1143,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-06, need-2026-12-06-155: main merged in (need-2026-12-06-157 landed first), every line of both sides kept and none folded to fit: transcripts.py and daemon.py took the two sides' changes in places apart (main's from_file, `path` and the file's run name; this branch's Pace, WALL, most_failed and the finish note's bot check), and words.py keeps main's TRANSCRIPTS_FILE beside this branch's TRANSCRIPTS_MOST, which took the place of TRANSCRIPTS_FIRST. No other size moved. 42,077: main's 42,000 plus this branch's own 77 (the 42,031 above less 41,954).
 
-- `lines = 42077`
+2026-12-07, need-2026-12-06-155: YouTube's own rate-limit answer ("This content isn't available, try again later") added to WALL, so a run past the limit stops as at the bot check, and a pull that waited for one of PULLING's reads looks again for a stop or the wall once it has one, so none starts after the wall while another room's run holds the reads; the finish note says one failure and one video left in the singular. Not folded to fit: transcripts.py 2 (the look once the read is had), daemon.py 1 (the finish note's why, one failed or more). No other size moved. 42,080: the 42,077 above plus 3.
+
+- `lines = 42080`
 
 ## Uncapped
 

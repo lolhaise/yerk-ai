@@ -1004,10 +1004,11 @@ class Yerkd:
             self.transcribing.pop(room, None)
         if r["ok"]:
             fails, (why, most) = r["failed"], transcripts.most_failed(r["failed"])
+            why = (words.TRANSCRIPTS_MOST if len(fails) > 1 else words.TRANSCRIPTS_ONLY).format(n=most, why=why) if fails else ""
             text = words.TRANSCRIPTS_DONE.format(
                 name=got["name"], got=r["captions"] + r["heard"] + r["before"], n=r["videos"], captions=r["captions"], heard=r["heard"],
-                before=r["before"], failed=len(fails), why=words.TRANSCRIPTS_MOST.format(n=most, why=why) if fails else "", speed=f"{r['speed']:g}",
-                wall=words.TRANSCRIPTS_WALL.format(why=r["wall"], left=r["left"]) if r["wall"] else "",
+                before=r["before"], failed=len(fails), why=why, speed=f"{r['speed']:g}",
+                wall=words.TRANSCRIPTS_WALL.format(why=r["wall"], left=r["left"], s="" if r["left"] == 1 else "s") if r["wall"] else "",
                 check=words.TRANSCRIPTS_SINCE.format(check=r["check"]) if r["check"] else "", usd=r["usd"], engine=r["engine"] or words.TRANSCRIPTS_NO_ENGINE,
                 all=transcripts.ALL, folder=r["folder"])
         else:

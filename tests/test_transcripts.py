@@ -573,12 +573,22 @@ def test_once_a_request_is_refused_at_the_line_no_later_smaller_one_of_the_run_i
 
 def test_a_paced_sites_pulls_start_apart_never_more_at_once_than_its_pace_and_a_stop_ends_the_wait(monkeypatch):
     monkeypatch.setattr(transcripts, "TICK", 0.05)
-    pace, starts, under, most, lock = transcripts.Pace(2, 0.1), [], [0], [0], threading.Lock()
+
+    class Seen(transcripts.Pace):                   # each turn's start read where the pace sets it, under its own lock
+        @property
+        def last(self) -> float:
+            return self.at
+
+        @last.setter
+        def last(self, at: float) -> None:
+            self.at = at
+            starts.append(at)
+    starts: list[float] = []
+    pace, under, most, lock = Seen(2, 0.1), [0], [0], threading.Lock()
 
     def pull():                                     # each room's run takes its turn from the one pace of the site
         assert pace.turn(lambda: False)
         with lock:
-            starts.append(time.monotonic())
             under[0] += 1
             most[0] = max(most[0], under[0])
         time.sleep(0.35)
@@ -590,8 +600,8 @@ def test_a_paced_sites_pulls_start_apart_never_more_at_once_than_its_pace_and_a_
         t.start()
     for t in pulls:
         t.join()
-    starts.sort()
-    assert most[0] == 2 and len(starts) == 5 and min(b - a for a, b in zip(starts, starts[1:])) > 0.08
+    starts.pop(0)                                   # the pace's own -inf, set as it was made
+    assert most[0] == 2 and len(starts) == 5 and min(b - a for a, b in zip(starts, starts[1:])) >= 0.1 - 1e-9
     stop, slow = threading.Event(), transcripts.Pace(1, 60.0)
     assert slow.turn(stop.is_set)                   # the first starts at once
     threading.Timer(0.1, stop.set).start()
@@ -641,6 +651,38 @@ def test_the_first_bot_check_stops_the_run_and_the_same_call_later_pulls_only_th
     again = transcripts.run(PROFILE, videos, folder, tmp_path / "none.key", tmp_path / "none.key", lambda *a: None)
     assert (again["before"], again["captions"], again["left"], again["wall"]) == (2, 4, 0, "")
     assert [args[-1] for _, args in calls(bin_)[listed:] if "--no-playlist" in args] == [VIDEO.format(n=n) for n in (3, 4, 5, 6)]
+
+
+def test_youtubes_own_rate_limit_answer_stops_the_run_like_its_bot_check(tmp_path, monkeypatch):
+    """YouTube's answer past its rate limit, the line yt-dlp's wiki names its rate-limit section for, is a wall as its bot
+    check is: said alone, or with the advice yt-dlp adds after it, on a session or an account."""
+    limit = "ERROR: [youtube] 3: Video unavailable. This content isn't available, try again later."
+    for said in (limit, limit + " The current session has been rate-limited by YouTube for up to an hour.",
+                 limit.replace("isn't", "isn’t") + " Your account has been rate-limited by YouTube for up to an hour."):
+        assert transcripts.WALL.search(said)
+    assert not transcripts.WALL.search("ERROR: [youtube] 3: Sign in to confirm your age. This video may be inappropriate for some users.")
+    bin_ = fake_ytdlp(tmp_path, monkeypatch, n=6, captioned=tuple("123456"), said={"3": limit})
+    monkeypatch.setattr(transcripts, "PULLS", 1)
+    monkeypatch.setattr(transcripts, "PACED", {"youtu": transcripts.Pace(1, 0.0)})     # YouTube's pace, without its 15 s
+    tube = [{"id": str(n), "url": f"https://youtu.be/{n}", "title": "", "seconds": 1.0} for n in range(1, 7)]
+    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "youtube-placeholder")
+    r = transcripts.run("https://www.youtube.com/@placeholder", tube, folder, tmp_path / "none.key", tmp_path / "none.key", lambda *a: None)
+    assert [args[-1] for _, args in calls(bin_) if "--no-playlist" in args] == [f"https://youtu.be/{n}" for n in (1, 2, 3)]
+    assert (r["captions"], r["failed"], r["left"], r["wall"]) == (2, [], 4, "Video unavailable. This content isn't available, try again later.")
+
+
+def test_a_pull_waiting_for_a_read_when_the_bot_check_comes_is_never_pulled(tmp_path, monkeypatch):
+    """Another room's run holding every read but one: this run's second pull waits for it, past its own look for the wall,
+    and the first meets the bot check meanwhile, so the second never starts."""
+    bot = "ERROR: [tiktok] {n}: Sign in to confirm you're not a bot."
+    bin_ = fake_ytdlp(tmp_path, monkeypatch, n=2, captioned=("1", "2"), said={n: bot.format(n=n) for n in ("1", "2")})
+    monkeypatch.setattr(transcripts, "PULLING", threading.BoundedSemaphore(1))
+    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    videos = transcripts.listing(PROFILE)["videos"]
+    listed = len(calls(bin_))
+    r = transcripts.run(PROFILE, videos, folder, tmp_path / "none.key", tmp_path / "none.key", lambda *a: None)
+    assert len([args for _, args in calls(bin_)[listed:] if "--no-playlist" in args]) == 1
+    assert (r["captions"], r["failed"], r["left"], r["wall"]) == (0, [], 2, "Sign in to confirm you're not a bot.")
 
 
 def test_captions_refused_at_the_bot_check_stop_the_run_and_are_never_paid_for_as_sound(tmp_path, monkeypatch):
@@ -696,7 +738,7 @@ def test_a_bot_check_in_the_finish_note_says_how_many_were_left_and_the_way_to_t
         while y.later:
             await asyncio.gather(*list(y.later))
     asyncio.run(go())
-    assert ("2 of 9 videos have a file (2 from captions, 0 heard, 0 done before), 1 failed (most common, 1 of them: w); then the site's "
+    assert ("2 of 9 videos have a file (2 from captions, 0 heard, 0 done before), 1 failed (w); then the site's "
             "bot check came (Sign in to confirm you're not a bot.), so the run stopped there and left 6 videos unpulled: the same call "
             "takes up only those, best an hour or more from now, and while the check is up it stops again at its first video; heard at 1x") in asked[0]
 
