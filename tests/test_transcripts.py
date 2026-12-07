@@ -22,7 +22,7 @@ import time
 
 import pytest
 
-from yerk_ai import card, transcripts, words
+from yerk_ai import card, signin, transcripts, words
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
 from fake_channel import ConsoleChannel
@@ -141,14 +141,14 @@ def test_the_tool_holds_a_costly_run_for_the_owner_and_a_started_one_asks_the_ro
     y.add_room("example-room", ConsoleChannel())
     many = [{"id": str(i), "url": VIDEO.format(n=i), "title": "", "seconds": 600.0} for i in range(400)]
     monkeypatch.setattr(transcripts, "listing", lambda url, most, accounts: {"ok": True, "name": "tiktok-placeholder", "videos": many[:most]})
-    monkeypatch.setattr(transcripts, "engine", lambda g, o: ("groq", "placeholder"))
+    monkeypatch.setattr(transcripts, "engine", lambda *keys: ("groq", "placeholder"))
     asked = []
     monkeypatch.setattr(y.workers, "ask", lambda room, msg: asked.append((room, msg.text)))
 
     async def go():
         held = await y.tool_transcripts("example-room", PROFILE, [], False, 0)
         assert not held["ok"] and "past the US$1" in held["error"] and not asked
-        monkeypatch.setattr(transcripts, "run", lambda *a: {"ok": True, "folder": "f", "all": "a", "videos": 3, "before": 0, "captions": 1,
+        monkeypatch.setattr(transcripts, "run", lambda *a, **k: {"ok": True, "folder": "f", "all": "a", "videos": 3, "before": 0, "captions": 1,
                                                             "heard": 2, "failed": [], "speed": 2.0, "check": "c", "usd": 0.01, "engine": "groq",
                                                             "left": 0, "wall": ""})
         started = await y.tool_transcripts("example-room", PROFILE, [], False, 3)
@@ -208,9 +208,9 @@ def test_two_calls_from_one_room_at_once_start_one_run(tmp_path, monkeypatch):
         time.sleep(0.3)
         return {"ok": True, "name": "tiktok-placeholder", "videos": few}
     monkeypatch.setattr(transcripts, "listing", slow)
-    monkeypatch.setattr(transcripts, "engine", lambda g, o: ("groq", "placeholder"))
+    monkeypatch.setattr(transcripts, "engine", lambda *keys: ("groq", "placeholder"))
     runs = []
-    monkeypatch.setattr(transcripts, "run", lambda *a: runs.append(a) or {
+    monkeypatch.setattr(transcripts, "run", lambda *a, **k: runs.append(a) or {
         "ok": True, "folder": "f", "all": "a", "videos": 3, "before": 0, "captions": 3, "heard": 0, "failed": [], "speed": 1.0, "check": "",
         "usd": 0.0, "engine": "groq", "left": 0, "wall": ""})
     monkeypatch.setattr(y.workers, "ask", lambda room, msg: None)
@@ -494,6 +494,176 @@ def test_a_request_not_heard_gives_back_the_dollars_it_held_against_the_line(tmp
     assert (r["heard"], r["usd"]) == (heard, usd) and ("placeholder engine" in r["check"]) == fails
 
 
+# The wall: the tool's one pass had two engines, Groq's whisper-large-v3-turbo at US$0.04 an hour and OpenAI's whisper-1,
+# and no entry for a host selling Groq's same model for less, so a room asked for a cheaper engine had none to pick.
+def test_the_engine_is_the_cheapest_whose_key_is_there_deepinfra_then_groq_then_openai(tmp_path):
+    keys = {e: tmp_path / f"{e}.key" for e in ("deepinfra", "groq", "openai")}
+    for e, path in keys.items():
+        path.write_text(f"placeholder-{e}-key\n")
+    assert transcripts.engine(keys["groq"], keys["openai"], keys["deepinfra"]) == ("deepinfra", "placeholder-deepinfra-key")
+    keys["deepinfra"].write_text("\n")                    # an empty key file is no key
+    assert transcripts.engine(keys["groq"], keys["openai"], keys["deepinfra"]) == ("groq", "placeholder-groq-key")
+    keys["deepinfra"].unlink()
+    assert transcripts.engine(keys["groq"], keys["openai"], keys["deepinfra"]) == ("groq", "placeholder-groq-key")
+    assert transcripts.engine(keys["groq"], keys["openai"]) == ("groq", "placeholder-groq-key")      # no DeepInfra path given
+    keys["groq"].unlink()
+    assert transcripts.engine(keys["groq"], keys["openai"], keys["deepinfra"]) == ("openai", "placeholder-openai-key")
+    keys["openai"].unlink()
+    assert transcripts.engine(keys["groq"], keys["openai"], keys["deepinfra"]) == ("", "")
+    passes = transcripts.transcribe.PASSES               # the order is the price's: Groq's model, a third of its price, no least
+    assert sorted(("openai", "groq", "deepinfra"), key=lambda e: passes[e][2]) == ["deepinfra", "groq", "openai"]
+    assert passes["deepinfra"][1] == f"openai/{passes['groq'][1]}" and passes["deepinfra"][2] * 3 < passes["groq"][2] and passes["deepinfra"][3] == 0
+
+
+def test_deepinfra_hears_a_chunk_on_its_openai_compatible_endpoint_and_its_answer_reads_as_groqs_does(monkeypatch):
+    sent = []
+    said = {"text": "A placeholder line. Thank you.", "segments": [{"id": 0, "start": 0.0, "end": 2.5, "text": " A placeholder line."},
+            {"id": 1, "start": 2.5, "end": 4.0, "text": " Thank you.", "no_speech_prob": 0.95, "avg_logprob": -1.2}]}
+    monkeypatch.setattr(transcripts.transcribe, "send", lambda url, model, secret, edge, body, timeout: sent.append((url, model, secret, body)) or said)
+    got = transcripts.hear("deepinfra", "placeholder-deepinfra-key", b"\xff\xf3 a placeholder mp3", 7)
+    assert got == [{"start": 0.0, "end": 2.5, "text": "A placeholder line."}]      # a segment with no marks kept, a near-silent one dropped
+    [(url, model, secret, body)] = sent
+    assert (url, model, secret) == ("https://api.deepinfra.com/v1/openai/audio/transcriptions", "openai/whisper-large-v3-turbo", "placeholder-deepinfra-key")
+    assert all(f'name="{k}"\r\n\r\n{v}\r\n'.encode() in body for k, v in (("model", model), ("response_format", "verbose_json"), ("language", "en")))
+    assert b'filename="chunk-0007.mp3"' in body and b"\xff\xf3 a placeholder mp3" in body
+
+
+@FFMPEG
+def test_with_a_deepinfra_key_beside_groqs_the_run_hears_on_deepinfra_and_books_its_price(tmp_path, monkeypatch):
+    fake_ytdlp(tmp_path, monkeypatch, captioned=())
+    heard, rows = [], []
+    monkeypatch.setattr(transcripts, "hear", lambda name, secret, mp3, n: heard.append((name, secret, len(mp3))) or [
+        {"start": 0.2, "end": 0.8, "text": "a placeholder line"}])
+    for e in ("deepinfra", "groq"):
+        (tmp_path / f"{e}.key").write_text(f"placeholder-{e}-key\n")
+    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, tmp_path / "groq.key", tmp_path / "none.key",
+                        lambda e, usd, note: rows.append((e, usd)), deepinfra_key=tmp_path / "deepinfra.key")
+    [(name, secret, size)] = heard                       # three one-second clips glued into one chunk, heard once
+    assert (r["ok"], r["engine"], r["heard"], name, secret) == (True, "deepinfra", 3, "deepinfra", "placeholder-deepinfra-key")
+    price, groq = transcripts.transcribe.PASSES["deepinfra"][2], transcripts.transcribe.PASSES["groq"]
+    assert rows == [("deepinfra/openai/whisper-large-v3-turbo", pytest.approx(size / transcripts.BYTES * price))]
+    assert r["usd"] == round(rows[0][1], 4) and rows[0][1] < max(size / transcripts.BYTES, groq[3]) * groq[2] / 3
+
+
+def test_the_tool_reads_the_deepinfra_key_in_the_private_folder_first_and_names_its_host(tmp_path, monkeypatch):
+    shutil.copytree(EXAMPLE_PRIVATE, private := tmp_path / "private")
+    (private / "secrets").mkdir(exist_ok=True)
+    for name in ("deepinfra", "groq"):
+        (private / "secrets" / f"{name}.key").write_text(f"placeholder-{name}-key\n")
+    (state := tmp_path / "state").mkdir()
+    y = Yerkd(private, state)
+    y.add_room("example-room", ConsoleChannel())
+    few = [{"id": str(i), "url": VIDEO.format(n=i), "title": "", "seconds": 600.0} for i in range(3)]
+    monkeypatch.setattr(transcripts, "listing", lambda url, most, accounts: {"ok": True, "name": "tiktok-placeholder", "videos": few[:most]})
+    runs = []
+    monkeypatch.setattr(transcripts, "run", lambda *a, **k: runs.append(k) or {
+        "ok": True, "folder": "f", "all": "a", "videos": 3, "before": 0, "captions": 0, "heard": 3, "failed": [], "speed": 1.0, "check": "",
+        "usd": 0.01, "engine": "deepinfra", "left": 0, "wall": ""})
+    asked = []
+    monkeypatch.setattr(y.workers, "ask", lambda room, msg: asked.append(msg.text))
+
+    async def go():
+        started = await y.tool_transcripts("example-room", PROFILE, [], False, 0)
+        while y.later:
+            await asyncio.gather(*list(y.later))
+        return started
+    started = asyncio.run(go())
+    assert started["ok"] and started["most_usd"] == round(transcripts.estimate(few, "deepinfra"), 2)
+    assert "on deepinfra/openai/whisper-large-v3-turbo" in started["line"] and "on deepinfra." in asked[0]
+    assert runs == [{"deepinfra_key": private / transcripts.transcribe.DEEPINFRA_KEY}]
+
+
+# Where the needs meet each other and main: the speed check on DeepInfra, on a paced or signed-in run, one run's keys.
+@FFMPEG
+def test_the_speed_checks_every_request_goes_to_deepinfra_booked_at_its_price_and_the_estimate_is_never_under_it(tmp_path, monkeypatch):
+    fake_ytdlp(tmp_path, monkeypatch, captioned=())
+    monkeypatch.setattr(transcripts, "CHUNK", 0.25)      # each one-second clip a chunk of its own: chunk 1 is the check
+    monkeypatch.setattr(transcripts, "faster", lambda mp3, s, cwd: mp3 if s == 1 else f"{s:g}x|".encode() + mp3)
+    sent, rows = [], []
+
+    def hear(name, secret, mp3, n):                 # 2x keeps 80% of the words, under HOLD, so 1.5x is heard too and holds (93%)
+        at = next((x for x in ("2x", "1.5x") if mp3.startswith(f"{x}|".encode())), "1x")
+        sent.append((n, at, name, secret, len(mp3) - (0 if at == "1x" else len(at) + 1)))     # the glued chunk's bytes, as held
+        return [{"start": 0.2, "end": 0.8, "text": SAID[{"1x": "1x", "2x": "lost", "1.5x": "holds"}[at]]}]
+    monkeypatch.setattr(transcripts, "hear", hear)
+    for e in ("deepinfra", "groq"):
+        (tmp_path / f"{e}.key").write_text(f"placeholder-{e}-key\n")
+    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    videos = transcripts.listing(PROFILE)["videos"]
+    r = transcripts.run(PROFILE, videos, folder, tmp_path / "groq.key", tmp_path / "none.key",
+                        lambda e, usd, note: rows.append((note, e, usd)), deepinfra_key=tmp_path / "deepinfra.key")
+    price = transcripts.transcribe.PASSES["deepinfra"][2]
+    assert (r["engine"], r["speed"], {(name, secret) for _, _, name, secret, _ in sent}) == ("deepinfra", 1.5, {("deepinfra", "placeholder-deepinfra-key")})
+    assert [(n, at) for n, at, *_ in sent[:3]] == [(1, "1x"), (1, "2x"), (1, "1.5x")] and sorted((n, at) for n, at, *_ in sent[3:]) == [(2, "1.5x"), (3, "1.5x")]
+    assert sorted(rows) == sorted((f"transcripts chunk {n} at {at}", "deepinfra/openai/whisper-large-v3-turbo",
+                                   pytest.approx(size / transcripts.BYTES / float(at[:-1]) * price)) for n, at, _, _, size in sent)
+    assert 0 < sum(usd for *_, usd in rows) <= transcripts.estimate(videos, "deepinfra")
+
+
+@FFMPEG
+@pytest.mark.parametrize("signed", [False, True])
+def test_a_paced_or_signed_in_run_hears_the_whole_check_first_and_a_wall_after_it_keeps_the_speed_it_chose(tmp_path, monkeypatch, signed):
+    fake_ytdlp(tmp_path, monkeypatch, n=0, captioned=(), long={"1": 3}, said={"3": "ERROR: [youtube] 3: Sign in to confirm you're not a bot."})
+    monkeypatch.setattr(transcripts, "PULLS", 1)
+    monkeypatch.setattr(transcripts, "PACED", {"youtu": transcripts.Pace(1, 0.0)})     # YouTube's pace, without its 15 s
+    for knob, value in (("APART", (0.0, 0.0)), ("TICK", 0.02), ("_TURNS", {}), ("_LAST", {})):     # the account's turn, without its waits
+        monkeypatch.setattr(signin, knob, value)
+    monkeypatch.setattr(transcripts, "CHUNK", 1.0)       # 8,000 bytes at 2x: video 1's 3 s fill chunk 1 alone, video 2's 1 s is heard after the wall
+    monkeypatch.setattr(transcripts, "faster", lambda mp3, s, cwd: mp3 if s == 1 else f"{s:g}x|".encode() + mp3)
+    sent = []
+
+    def hear(name, secret, mp3, n):                 # 2x keeps 80% of the words, under HOLD, so 1.5x is heard too and holds (93%)
+        at = next((x for x in ("2x", "1.5x") if mp3.startswith(f"{x}|".encode())), "1x")
+        sent.append((n, at)) or time.sleep(1.0 if at == "2x" else 0.0)     # a slow check: every pull after it is in first
+        return [{"start": 0.2, "end": 0.8, "text": SAID[{"1x": "1x", "2x": "lost", "1.5x": "holds"}[at]]}]
+    monkeypatch.setattr(transcripts, "hear", hear)
+    (key := tmp_path / "groq.key").write_text("placeholder-key\n")
+    (cookies := tmp_path / "youtube.cookies").write_text("# Netscape HTTP Cookie File\n")
+    cookies.chmod(0o600)
+    tube = [{"id": str(n), "url": f"https://youtu.be/{n}", "title": "", "seconds": 1.0} for n in range(1, 5)]
+    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "youtube-placeholder")
+    r = transcripts.run("https://www.youtube.com/@placeholder", tube, folder, key, tmp_path / "none.key", lambda *a: None, None, float("inf"),
+                        {"youtube": cookies} if signed else None)
+    assert sent == [(1, "1x"), (1, "2x"), (1, "1.5x"), (2, "1.5x")]      # the check whole before chunk 2, which goes at what it chose
+    assert (r["heard"], r["failed"], r["left"], r["speed"]) == (2, [], 2, 1.5)
+    assert r["wall"] == "Sign in to confirm you're not a bot." + (words.TRANSCRIPTS_WALLED if signed else "")
+    assert r["check"] == words.TRANSCRIPTS_CHECK_THEN.join(words.TRANSCRIPTS_CHECK.format(speed=x, share=s) for x, s in (("2", 80), ("1.5", 93)))
+    assert "at 1.5x speed" in (folder / "2.txt").read_text() and sorted(p.name for p in folder.iterdir()) == ["1.txt", "2.txt", transcripts.ALL]
+
+
+def test_one_run_is_handed_the_saved_accounts_and_the_deepinfra_key_and_its_start_line_names_the_host_beside_the_pace(tmp_path, monkeypatch):
+    shutil.copytree(EXAMPLE_PRIVATE, private := tmp_path / "private")
+    (private / "secrets").mkdir(exist_ok=True)
+    (private / "secrets" / "deepinfra.key").write_text("placeholder-deepinfra-key\n")
+    (state := tmp_path / "state").mkdir()
+    y = Yerkd(private, state)
+    y.add_room("example-room", ConsoleChannel())
+    y.room_confs["example-room"]["privacy"] = "owner"
+    cookies = private / "secrets" / f"tiktok{signin.SUFFIX}"
+    monkeypatch.setattr(signin, "accounts", lambda p: {"tiktok": cookies})
+    tube = [{"id": f"y{i}", "url": f"https://youtu.be/placeholder{i}", "title": "", "seconds": 60.0} for i in range(3)]
+    tok = [{"id": str(i), "url": VIDEO.format(n=i), "title": "", "seconds": 60.0} for i in range(2)]
+    monkeypatch.setattr(transcripts, "listing", lambda url, most, accounts: {"ok": True, "name": "tiktok-placeholder", "videos": tube + tok})
+    handed = []
+    monkeypatch.setattr(transcripts, "run", lambda *a, **k: handed.append((a[8], k)) or {
+        "ok": True, "folder": "f", "all": "a", "videos": 5, "before": 0, "captions": 5, "heard": 0, "failed": [], "speed": 1.0, "check": "",
+        "usd": 0.0, "engine": "deepinfra", "left": 0, "wall": ""})
+    monkeypatch.setattr(y.workers, "ask", lambda room, msg: None)
+
+    async def go():
+        started = await y.tool_transcripts("example-room", PROFILE, [], False, 0)
+        while y.later:
+            await asyncio.gather(*list(y.later))
+        return started
+    started = asyncio.run(go())
+    signed = words.TRANSCRIPTS_SIGNED.format(sites="tiktok", low=signin.APART[0], high=signin.APART[1], took=words.span(signin.APART[0]))
+    assert started["ok"] and started["line"] == words.TRANSCRIPTS_STARTED.format(
+        n=5, name="tiktok-placeholder", before=0, usd=transcripts.estimate(tube + tok, "deepinfra"), engine="deepinfra/openai/whisper-large-v3-turbo",
+        paced=words.TRANSCRIPTS_PACED.format(took=words.span(transcripts.paced(tube))), signed=signed, folder=started["folder"])
+    assert handed == [({"tiktok": cookies}, {"deepinfra_key": private / transcripts.transcribe.DEEPINFRA_KEY})]
+
+
 class Sized(bytes):
     """A clip's mp3 that holds one byte and says it is `n` long: run counts, glues and books a clip by its length alone, so a
     list of hundreds of long clips runs through the real run in memory a few bytes deep."""
@@ -525,17 +695,17 @@ def booked(tmp_path, monkeypatch, engine, videos, clips, sent=None, runs=None):
     monkeypatch.setattr(transcripts, "hear", lambda name, secret, mp3, n: (sent if sent is not None else []).append(len(mp3)) or [
         {"start": 0.1, "end": 0.4, "text": "other words entirely" if mp3.startswith(b"FAST") else "the same words said"}])
     (key := tmp_path / f"{engine}.key").write_text("placeholder-key\n")
-    groq, openai = (key, tmp_path / "none.key") if engine == "groq" else (tmp_path / "none.key", key)
+    keys = {e: key if e == engine else tmp_path / "none.key" for e in ("deepinfra", "groq", "openai")}
     rows: list[float] = []
     folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
-    r = transcripts.run(PROFILE, videos, folder, groq, openai, lambda e, usd, note: rows.append(usd))
+    r = transcripts.run(PROFILE, videos, folder, keys["groq"], keys["openai"], lambda e, usd, note: rows.append(usd), deepinfra_key=keys["deepinfra"])
     assert r["ok"] and r["engine"] == engine and r["speed"] == 1.0
     (runs if runs is not None else []).append(r)
     return sum(rows)
 
 
 @FFMPEG
-@pytest.mark.parametrize("engine", ["groq", "openai"])
+@pytest.mark.parametrize("engine", ["deepinfra", "groq", "openai"])
 def test_the_estimate_is_never_under_what_the_run_books_when_the_first_chunk_holds_nearly_every_clip(tmp_path, monkeypatch, engine):
     bin_ = fake_ytdlp(tmp_path, monkeypatch, n=0, long={"t": 5.695})
     (pull := tmp_path / "pull").mkdir()
@@ -567,14 +737,14 @@ def test_a_call_with_the_owners_yes_is_handed_no_line_and_its_run_books_past_it_
     fake_ytdlp(tmp_path, monkeypatch, captioned=())
     monkeypatch.setattr(transcripts, "CHUNK", 0.25)      # three one-clip chunks, chunk 1 the check: four requests
     monkeypatch.setitem(transcripts.transcribe.PASSES, "groq", (*transcripts.transcribe.PASSES["groq"][:2], 0.06, 10))   # US$0.60 each
-    monkeypatch.setattr(transcripts, "engine", lambda g, o: ("groq", "placeholder"))
+    monkeypatch.setattr(transcripts, "engine", lambda *keys: ("groq", "placeholder"))
     monkeypatch.setattr(transcripts, "faster", lambda mp3, s, cwd: mp3)
     monkeypatch.setattr(transcripts, "hear", lambda name, secret, mp3, n: [{"start": 0.2, "end": 0.8, "text": "the same words said"}])
     y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
     y.add_room("example-room", ConsoleChannel())
     monkeypatch.setattr(y.workers, "ask", lambda room, msg: None)
     real, runs = transcripts.run, []
-    monkeypatch.setattr(transcripts, "run", lambda *a: runs.append((a[7], real(*a))) or runs[-1][1])
+    monkeypatch.setattr(transcripts, "run", lambda *a, **k: runs.append((a[7], real(*a, **k))) or runs[-1][1])
 
     async def go():
         assert (await y.tool_transcripts("example-room", PROFILE, [], True, 0))["ok"]
@@ -679,8 +849,8 @@ def test_youtube_is_paced_in_every_rooms_run_and_its_run_is_said_to_take_at_leas
     y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
     y.add_room("example-room", ConsoleChannel())
     monkeypatch.setattr(transcripts, "listing", lambda url, most, accounts: {"ok": True, "name": "youtube-placeholder", "videos": tube[:most]})
-    monkeypatch.setattr(transcripts, "engine", lambda g, o: ("", ""))
-    monkeypatch.setattr(transcripts, "run", lambda *a: {"ok": False, "error": "placeholder"})
+    monkeypatch.setattr(transcripts, "engine", lambda *keys: ("", ""))
+    monkeypatch.setattr(transcripts, "run", lambda *a, **k: {"ok": False, "error": "placeholder"})
     monkeypatch.setattr(y.workers, "ask", lambda room, msg: None)
 
     async def go():
@@ -787,8 +957,8 @@ def test_a_bot_check_in_the_finish_note_says_how_many_were_left_and_the_way_to_t
     y.add_room("example-room", ConsoleChannel())
     few = [{"id": str(i), "url": VIDEO.format(n=i), "title": "", "seconds": 1.0} for i in range(9)]
     monkeypatch.setattr(transcripts, "listing", lambda url, most, accounts: {"ok": True, "name": "tiktok-placeholder", "videos": few})
-    monkeypatch.setattr(transcripts, "engine", lambda g, o: ("", ""))
-    monkeypatch.setattr(transcripts, "run", lambda *a: {
+    monkeypatch.setattr(transcripts, "engine", lambda *keys: ("", ""))
+    monkeypatch.setattr(transcripts, "run", lambda *a, **k: {
         "ok": True, "folder": "f", "all": "a", "videos": 9, "before": 0, "captions": 2, "heard": 0, "failed": [(VIDEO.format(n=8), "w")],
         "speed": 1.0, "check": "", "usd": 0.0, "engine": "", "left": 6, "wall": "Sign in to confirm you're not a bot."})
     asked = []
