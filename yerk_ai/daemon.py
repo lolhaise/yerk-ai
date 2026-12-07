@@ -331,16 +331,19 @@ class Yerkd:
 
     async def tool_logins(self, room: str, op: str = "", name: str = "", site: str = "", user: str = "", length: int = logins.SIZE,
                           symbols: bool = True) -> dict[str, Any]:
-        """The `logins` tool (need 151), an owner's room's alone: the saved logins by name and site (logins.listed), or
-        op make, a new one whose password the daemon draws and writes (logins.make), so the room signs up for a site account
-        through the browser by the login's name and no one sees the password. The log line names the login and its site."""
-        if room not in self.rooms or not self.owner(room):
-            return {"ok": False, "line": words.LOGINS_OWNER_ROOMS}
+        """The `logins` tool (need 151): the saved logins by name and site (logins.listed), or op make, a new one whose
+        password the daemon draws and writes (logins.make), so the room signs up for a site account through the browser by
+        the login's name and no one sees the password. An owner's room's are the owner's; a person's room's are its own (need
+        160: logins.own, never the owner's nor another room's), typed by its own browser from its browser.env. The log line
+        names the login and its site."""
+        if room not in self.rooms:
+            return {"ok": False, "line": words.LOGINS_NO_ROOM}
         if op not in ("", "list", "make"):
             return {"ok": False, "line": words.LOGINS_OPS}
+        mine = "" if self.owner(room) else room
         if op != "make":
-            return await asyncio.to_thread(logins.listed, self.private, site)
-        r = await asyncio.to_thread(logins.make, self.private, name, site, user, room, length, symbols)
+            return await asyncio.to_thread(logins.listed, self.private, site, mine)
+        r = await asyncio.to_thread(logins.make, self.private, name, site, user, room, length, symbols, mine)
         log.info("logins: %s, make %s", room, f"{r['name']} for {r['site']}" if r["ok"] else "refused")
         return r
 

@@ -9,6 +9,18 @@ files into pieces changes.
 
 ## 2026-12-07
 
+### need-2026-12-07-160 (a person's room opens or signs in to site accounts for its own person, its passwords unseen)
+- The `logins` tool works in a person's room now, on that room's own logins: `private/secrets/rooms/ROOM/NAME.login`,
+0600 in 0700 folders no room reads. It lists and makes those alone, never yours and never another room's; your rooms
+list yours as before. Before, every room but yours was refused, so a password could only have come through chat.
+- Each make in a person's room writes the room's `browser.env` beside its logins, every login as `NAME_USER` and
+`NAME_PASSWORD` in the dotenv shape a browser add-on reads its secrets from (Playwright MCP's `--secrets`): the room
+types the name, the browser types the value and says the name back. The seen tool and the doctor look for these
+passwords too.
+- **Upgrading:** to have a person's room's browser type its logins, start that room's browser add-on with
+`private/secrets/rooms/ROOM/browser.env` as its secrets file. It reads the file when it starts, so a login made in a
+session types from the browser's next start; it checks no site, as hands does for yours.
+
 ### transcripts-speed-and-engine-2026-12-07 (the transcripts speed check's middle speed and its DeepInfra engine folded onto its pace and signed-in reads)
 
 - Needs 153 and 154, each built on the `transcripts` tool before main paced YouTube, stopped a run at a site's bot

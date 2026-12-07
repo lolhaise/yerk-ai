@@ -1,0 +1,100 @@
+"""Checks a person's room's own logins: the `logins` tool in a room whose privacy is not owner lists and makes that room's
+logins alone, kept apart from the owner's in the secrets no room reads, and writes them as the room's browser.env, so the
+room's own browser types a login by its name and no one sees the password. This is need 160. The wall the ask hit: a
+person's room, asked to open and sign in to site accounts for its own person, met `logins` refusing every room but the
+owner's, so a password would have landed in chat. Every name, site, user and room here is a placeholder."""
+import asyncio
+import json
+import stat
+
+import pytest
+from test_logins import PASSWORD
+
+from yerk_ai import logins, words
+from yerk_ai.accounts import Account
+from yerk_ai.config import EXAMPLE_PRIVATE
+from yerk_ai.daemon import Yerkd
+from fake_channel import ConsoleChannel
+
+OWNER, PERSON, OTHER = "example-room", "person-room", "second-person-room"
+SITE = "jobs.example.com"
+USER = "@".join(("applicant", "example.org"))       # an address, put together here: the repository holds none
+
+
+@pytest.fixture
+def y(tmp_path):
+    """The example daemon with its owner room and two person's rooms, its private folder's secrets in the test's folder."""
+    d = Yerkd(EXAMPLE_PRIVATE, tmp_path, only_account=Account("one", tmp_path / "cfg1"))
+    d.private = tmp_path / "private"
+    for room, who in ((PERSON, 31), (OTHER, 32)):
+        d.room_confs[room] = {**d.room_confs[OWNER], "privacy": "family", "people": [who]}
+    for room in (OWNER, PERSON, OTHER):
+        d.add_room(room, ConsoleChannel())
+    return d
+
+
+def call(y, room, op="", **kw):
+    return asyncio.run(y.tool_logins(room, op, **kw))
+
+
+def kept(tmp_path, room, name="example"):
+    return json.loads((tmp_path / "private" / "secrets" / "rooms" / room / f"{name}.login").read_text())
+
+
+def test_the_wall_a_person_room_makes_its_own_login_and_its_browser_types_it_by_name_unseen(y, tmp_path):
+    """The ask's wall, walked: the person's room, refused before, makes a login for a job site's sign-up; it is kept in the
+    room's own folder in the secrets (0600 in 0700 folders), never beside the owner's, and the room's browser.env holds its
+    two parts by name, the answer naming those names and never the password; the room's list has it, the owner's has not."""
+    page = f"https://{SITE}/careers/apply?job=1"
+    assert call(y, PERSON, site=page) == {"ok": True, "logins": [], "line": words.LOGINS_NONE_THERE_OWN.format(site=SITE)}
+    made = call(y, PERSON, "make", name="example-jobs", site=page, user=USER)
+    line = words.LOGIN_MADE_OWN.format(name="example-jobs", site=SITE, user=USER, user_env="EXAMPLE_JOBS_USER",
+                                       password_env="EXAMPLE_JOBS_PASSWORD")
+    assert made == {"ok": True, "name": "example-jobs", "site": SITE, "user": USER, "line": line}
+    login = kept(tmp_path, PERSON, "example-jobs")
+    pw = login["password"]
+    assert (login["site"], login["user"], login["made"]) == (SITE, USER, PERSON) and len(pw) == logins.SIZE
+    folder = tmp_path / "private" / "secrets" / "rooms" / PERSON
+    env = folder / logins.ENV
+    assert env.read_text() == f"EXAMPLE_JOBS_USER='{USER}'\nEXAMPLE_JOBS_PASSWORD='{pw}'\n"
+    for f in (folder / "example-jobs.login", env):
+        assert stat.S_IMODE(f.stat().st_mode) == 0o600
+    for d in (folder, folder.parent, folder.parent.parent):
+        assert stat.S_IMODE(d.stat().st_mode) == 0o700
+    assert sorted(p.name for p in folder.iterdir()) == [logins.ENV, "example-jobs.login"]     # no temporary file beside them
+    assert not (tmp_path / "private" / "secrets" / "example-jobs.login").exists()
+    listed = call(y, PERSON)
+    assert [(x["name"], x["site"], x["made"]) for x in listed["logins"]] == [("example-jobs", SITE, PERSON)]
+    assert listed["line"] == words.LOGINS_LISTED_OWN.format(n=1, names=f"example-jobs ({SITE}: EXAMPLE_JOBS_USER, EXAMPLE_JOBS_PASSWORD)")
+    assert pw not in json.dumps([made, listed]) and USER not in json.dumps(listed)
+    assert call(y, OWNER)["logins"] == [] and logins.passwords(y.private) == (pw,)    # the `seen` refusal and the doctor see it
+
+
+def test_each_room_keeps_to_its_own_logins_the_owners_and_another_persons_never_listed_made_over_or_typed(y, tmp_path):
+    """The owner's login, a person's and a second person's of one name stay three logins: each room lists its own, a make
+    of a name taken in that room alone is refused, and each person's browser.env holds that room's login only."""
+    assert logins.save(y.private, "example", SITE, USER, PASSWORD)["ok"]
+    assert call(y, PERSON, "make", name="example", site=SITE, user=USER)["ok"]
+    assert call(y, OTHER, "make", name="example", site=SITE, user=USER)["ok"]
+    assert call(y, PERSON, "make", name="example", site=SITE, user=USER) == {"ok": False, "line": words.LOGIN_TAKEN.format(name="example")}
+    assert [x["made"] for x in call(y, OWNER)["logins"]] == [""]
+    assert [x["made"] for x in call(y, PERSON)["logins"]] == [PERSON] and [x["made"] for x in call(y, OTHER)["logins"]] == [OTHER]
+    mine, theirs = kept(tmp_path, PERSON)["password"], kept(tmp_path, OTHER)["password"]
+    assert len({PASSWORD, mine, theirs}) == 3 and json.loads((tmp_path / "private" / "secrets" / "example.login").read_text())["password"] == PASSWORD
+    for room, pw, not_pw in ((PERSON, mine, theirs), (OTHER, theirs, mine)):
+        text = (tmp_path / "private" / "secrets" / "rooms" / room / logins.ENV).read_text()
+        assert pw in text and not_pw not in text and PASSWORD not in text
+    assert set(logins.passwords(y.private)) == {PASSWORD, mine, theirs}
+
+
+def test_the_secrets_file_carries_each_value_unchanged_and_a_link_in_the_rooms_place_takes_nothing(y, tmp_path):
+    """A value is quoted by the first quote it does not hold, so dotenv reads it back as it is; one no quote can carry is
+    left out with its login. A link where a room's folder goes is refused, nothing written through it."""
+    assert [logins.dotenv(v) for v in ("a#b c", "it's", "it's \"x\"", "a'b\"c`d")] == ["'a#b c'", '"it\'s"', "`it's \"x\"`", None]
+    assert logins.dotenv("it's a\\b") == "`it's a\\b`" and logins.env("a-b-2", "password") == "A_B_2_PASSWORD"
+    (tmp_path / "elsewhere").mkdir()
+    rooms = tmp_path / "private" / "secrets" / "rooms"
+    rooms.mkdir(parents=True)
+    (rooms / PERSON).symlink_to(tmp_path / "elsewhere")
+    assert call(y, PERSON, "make", name="example", site=SITE, user=USER) == {"ok": False, "line": words.LOGIN_UNWRITTEN}
+    assert list((tmp_path / "elsewhere").iterdir()) == [] and logins.rooms(y.private) == []

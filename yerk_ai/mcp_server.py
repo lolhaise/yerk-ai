@@ -340,7 +340,8 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
     @mcp.tool()
     async def logins(op: str = "", name: str = "", site: str = "", user: str = "", length: int = 16, symbols: bool = True, *,
                      ctx: Context) -> str:
-        """The owner's site logins, so you sign in or open a new account for them in the browser and never see a password.
+        """This room's site logins (an owner's room's the owner's, a person's room's its own), so you sign in or open a new
+        account in the browser and never see a password.
         No op lists the saved ones by name and site (`site`, a page's address, keeps those for that page). op `make`
         saves a new login for an account you are opening: `name` (lowercase letters, digits, hyphens), `site` (the sign-up
         page's address), `user` (the email or name the site signs in with); its password is drawn by the daemon, `length`

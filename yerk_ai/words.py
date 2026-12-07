@@ -1485,8 +1485,9 @@ LOGIN_SITE = "not saved: the site is the address you\nsign in on, such as exampl
 LOGIN_EMPTY = "not saved: the user and the password\neach take one line"
 LOGIN_LINK = "not saved: {name} in the secrets folder\nis no plain file"
 LOGIN_UNWRITTEN = "not saved: the secrets folder would not\ntake the file; the login is as it was"
-# the `logins` tool (need 151, logins.py): a room's, an owner room's alone; never a password, nor its length
-LOGINS_OWNER_ROOMS = "the logins are the owner's: only an owner's room lists them or makes one"
+# the `logins` tool (need 151, logins.py): an owner's room's are the owner's, a person's room's its own (need 160); never a
+# password, nor its length
+LOGINS_NO_ROOM = "no room made this call, so no logins are its own to list or make"
 LOGINS_OPS = "op is make, or none to list the saved logins"
 LOGINS_LISTED = "{n} saved: {names}. The browser's type takes one by its name as login, and part user or password."
 LOGINS_NONE = "no login is saved: make one for a new account, or the owner saves their own with /login"
@@ -1498,6 +1499,17 @@ LOGIN_TAKEN = "not saved: a login named {name} is saved already, and make never 
 LOGIN_MADE = ("login {name} made for {site}, user {user}, its password new and seen by no one, in the secrets folder (the owner "
               "sees it with /saved or replaces it with /login). Type it with the browser's type, login {name}, part password, into "
               "each password field the form has, its confirm field too, and the user with part user.")
+# a person's room's own logins (need 160): kept apart from the owner's, typed by its own browser from browser.env by name
+LOGINS_LISTED_OWN = ("{n} of this room's own: {names}. This room's browser types a login's part when you type its name, "
+                     "such as the one after the user or the password, as the text.")
+LOGINS_NONE_OWN = "this room has no login of its own: make one for a new account"
+LOGINS_NONE_THERE_OWN = ("no login of this room's is for {site}: make one for a new account there; for an account the person "
+                         "has, the site's own reset sets a new password you make")
+LOGIN_MADE_OWN = ("login {name} made for {site}, user {user}, its password new and seen by no one, kept in this room's own "
+                  "secrets. Type {password_env} as the text into each password field the form has, its confirm field too, "
+                  "and {user_env} into the user field: this room's browser types each value in its place and says the name "
+                  "back, never the value. It reads its secrets when it starts, so if it types the name itself, stop: the login "
+                  "is typed from its next start.")
 # /card (need 140, paycards.py): the owner's alone, a reply only they see; never the number, the expiry or the cvc
 CARD_SAVED = "card {name} saved: {brand} ending {last4}\nonly a buy you approve uses it,\nits total shown to you first\nno room sees it"
 CARD_REPLACED = "card {name} replaced: {brand} ending {last4}\nthe old one is gone from the secrets folder"

@@ -14,7 +14,14 @@ Need 151: a room asked to open a site account for the owner met a sign-up that w
 not tell had a saved login; it may not choose, type or see a password, and only the owner's /login wrote one. So the
 `logins` tool lists the saved ones by name and site, never a user, the owner's alone as a password is (listed), and makes a
 new one whose password is drawn here, from the system's randomness, and written as save writes one (make), never over a
-name already saved: the room types it into the sign-up's fields through the browser by the login's name, and no one sees it."""
+name already saved: the room types it into the sign-up's fields through the browser by the login's name, and no one sees it.
+
+Need 160: a person's room, asked to open or sign in to job-site accounts for its own person, met `logins` refusing every room
+but the owner's, so the password would have landed in chat. Now a room whose privacy is not owner has logins of its own,
+secrets/rooms/ROOM/NAME.login (own): it lists and makes those alone, never the owner's and never another room's, and each make
+writes the room's browser.env beside them (browser), every login of the room's as NAME_USER and NAME_PASSWORD in the dotenv
+shape a browser add-on reads its secrets from (Playwright MCP's --secrets), so the room's own browser types one by that name,
+unseen, and its replies name the secret, never the value."""
 from __future__ import annotations
 
 import contextlib
@@ -38,6 +45,7 @@ PARTS = ("site", "user", "password")                # a login's parts, in the or
 SIZE, FEWEST, LONGEST = 16, 8, 64                   # a drawn password's characters: unless a site's rule asks other, and the range
 # a drawn password's kinds, l, o, 0, 1, I and O left out so the owner reads one off the file unmistaken; symbols most sites take
 KINDS = ("abcdefghijkmnpqrstuvwxyz", "ABCDEFGHJKLMNPQRSTUVWXYZ", "23456789", "!@#$%*")
+ROOMS, ENV = "rooms", "browser.env"                 # under secrets/: a person's room's own logins; its browser's secrets file
 
 
 def site(raw: str) -> str:
@@ -50,8 +58,20 @@ def site(raw: str) -> str:
     return s if HOST.fullmatch(s) else ""
 
 
-def path(private: Path, name: str) -> Path:
-    return private / "secrets" / f"{name}.login"
+def own(private: Path, room: str = "") -> Path:
+    """Where a room's logins are kept: the owner's in secrets/ ("", an owner's room), a person's room's in secrets/rooms/ROOM,
+    a folder of its own that no other room lists, makes in or types from; every one inside the secrets no room reads."""
+    return private / "secrets" / ROOMS / room if room else private / "secrets"
+
+
+def path(private: Path, name: str, room: str = "") -> Path:
+    return own(private, room) / f"{name}.login"
+
+
+def env(name: str, part: str) -> str:
+    """A login's part as its room's browser names it in browser.env: example-jobs's password is EXAMPLE_JOBS_PASSWORD (NAME
+    holds no underscore, so two logins never share one)."""
+    return f"{name.upper().replace('-', '_')}_{part.upper()}"
 
 
 def read(p: Path) -> dict[str, Any] | None:
@@ -67,11 +87,18 @@ def read(p: Path) -> dict[str, Any] | None:
     return login if isinstance(login, dict) and all(isinstance(login.get(k), str) for k in PARTS) else None
 
 
-def kept(private: Path) -> Iterator[tuple[str, dict[str, Any]]]:
-    """Each saved login, its name and what its file holds (read), the one reader passwords, listed and parts share."""
-    for p in sorted((private / "secrets").glob("*.login"), key=lambda p: p.stem):     # by name, as the plug-in lists them
+def kept(private: Path, room: str = "") -> Iterator[tuple[str, dict[str, Any]]]:
+    """Each saved login of a room's (own), its name and what its file holds (read), the one reader passwords, listed and parts
+    share."""
+    for p in sorted(own(private, room).glob("*.login"), key=lambda p: p.stem):     # by name, as the plug-in lists them
         if (login := read(p)) is not None:
             yield p.stem, login
+
+
+def rooms(private: Path) -> list[str]:
+    """The person's rooms that keep logins of their own: each plain folder under secrets/rooms whose name is a room's."""
+    top = private / "secrets" / ROOMS
+    return sorted(p.name for p in top.iterdir() if NAME.fullmatch(p.name) and p.is_dir() and not p.is_symlink()) if top.is_dir() else []
 
 
 def passwords(private: Path) -> tuple[str, ...]:
@@ -80,7 +107,7 @@ def passwords(private: Path) -> tuple[str, ...]:
     word would be found in ordinary text; its end spaces off, as text holds what shows. The longest first, so one inside
     another is swapped after it. Never logged, never in an answer."""
     out = set[str]()
-    for _, login in kept(private):
+    for _, login in (x for room in ("", *rooms(private)) for x in kept(private, room)):     # the owner's and each person's
         pw = login["password"].strip()
         if len(pw) >= LONG or len(pw) >= LOOKED and any(not c.isalpha() and not c.isspace() for c in pw):   # a digit or a symbol
             out.add(pw)
@@ -101,17 +128,23 @@ def on(host: str, login_site: str) -> bool:
     return host == login_site or host.endswith("." + login_site)
 
 
-def listed(private: Path, where: str = "") -> dict[str, Any]:
-    """The `logins` tool with no op: each saved login by name and site, the day it was saved and the room that made it ("" for
-    the owner's own /login), never its user, shown to the owner alone (parts), nor its password nor its length; with `where`, a
-    page's address or host, only those the browser types on that page."""
+def listed(private: Path, where: str = "", room: str = "") -> dict[str, Any]:
+    """The `logins` tool with no op: each saved login of the room's (own) by name and site, the day it was saved and the room
+    that made it ("" for the owner's own /login), never its user, shown to the owner alone (parts), nor its password nor its
+    length; with `where`, a page's address or host, only those the browser types on that page. A person's room's line names
+    each login's two names in its browser.env, which its own browser types."""
     host = site(where) if where.strip() else ""
     if where.strip() and not host:
         return {"ok": False, "line": words.LOGIN_SITE}
     out = [{"name": n, "site": k["site"], "saved": str(k.get("saved", "")), "made": str(k.get("made", ""))}
-           for n, k in kept(private) if not host or on(host, k["site"].lower())]
-    line = words.LOGINS_LISTED.format(n=len(out), names=", ".join(f"{x['name']} ({x['site']})" for x in out)) if out else (
-        words.LOGINS_NONE_THERE.format(site=host) if host else words.LOGINS_NONE)
+           for n, k in kept(private, room) if not host or on(host, k["site"].lower())]
+    if room:
+        line = words.LOGINS_LISTED_OWN.format(n=len(out), names=", ".join(
+            f"{x['name']} ({x['site']}: {env(x['name'], 'user')}, {env(x['name'], 'password')})" for x in out)) if out else (
+            words.LOGINS_NONE_THERE_OWN.format(site=host) if host else words.LOGINS_NONE_OWN)
+    else:
+        line = words.LOGINS_LISTED.format(n=len(out), names=", ".join(f"{x['name']} ({x['site']})" for x in out)) if out else (
+            words.LOGINS_NONE_THERE.format(site=host) if host else words.LOGINS_NONE)
     return {"ok": True, "logins": out, "line": line}
 
 
@@ -127,18 +160,18 @@ def drawn(size: int = SIZE, symbols: bool = True) -> str:
             return s
 
 
-def write(private: Path, name: str, login: dict[str, str], new: bool) -> None:
+def write(private: Path, name: str, login: dict[str, str], new: bool, room: str = "") -> None:
     """The file whole or not at all: written beside it at 0600 in a 0700 folder, under a temporary name of this call's own
     that no other writer can name (mkstemp: O_CREAT, O_EXCL and O_NOFOLLOW), so two writers of one name never swap files,
     then moved over the one there (save's), or linked in where none is (make's: FileExistsError when a file, a link or a
-    folder took the name meanwhile). It removes its own temporary file alone, never another's."""
-    folder = private / "secrets"
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    folder took the name meanwhile). It removes its own temporary file alone, never another's. `room`: a person's room's own
+    folder (folders)."""
+    folder = folders(private, room)
     fd, tmp = tempfile.mkstemp(dir=folder, prefix=f".{name}.", suffix=".login.tmp")
     try:
         with os.fdopen(fd, "w") as f:
             f.write(json.dumps(login) + "\n")
-        (os.link if new else os.replace)(tmp, path(private, name))
+        (os.link if new else os.replace)(tmp, path(private, name, room))
     except BaseException:
         os.unlink(tmp)
         raise
@@ -147,11 +180,54 @@ def write(private: Path, name: str, login: dict[str, str], new: bool) -> None:
             os.unlink(tmp)
 
 
-def make(private: Path, name: str, where: str, user: str, room: str, size: int = SIZE, symbols: bool = True) -> dict[str, Any]:
+def folders(private: Path, room: str = "") -> Path:
+    """A room's logins folder (own), made where it is not: secrets/ and, for a person's room, rooms/ and ROOM/ under it, each
+    0700 as it is made, so secrets/rooms is never left at the umask's mode; a link or a file in their place is refused
+    (NotADirectoryError), as no login is written through one."""
+    folder = private / "secrets"
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for part in (ROOMS, room) if room else ():
+        folder = folder / part
+        with contextlib.suppress(FileExistsError):
+            folder.mkdir(mode=0o700)
+        if folder.is_symlink() or not folder.is_dir():
+            raise NotADirectoryError(part)
+    return folder
+
+
+def dotenv(value: str) -> str | None:
+    """A value as a dotenv line carries it unchanged: between the first of ' " ` it holds none of (a value is one line, MOST
+    at most; a double-quoted one with no backslash, which dotenv reads as an escape there); None when no quote can."""
+    q = next((c for c in "'\"`" if c not in value and not (c == '"' and "\\" in value)), None)
+    return None if q is None else f"{q}{value}{q}"
+
+
+def browser(private: Path, room: str) -> int:
+    """A person's room's browser.env beside its logins (own), written whole as write writes a login (0600, under a temporary
+    name of its own, moved over the one there): each of the room's logins as NAME_USER and NAME_PASSWORD (env), so a browser
+    add-on that reads its secrets from it types a login's part by that name and its replies name the secret, never the value.
+    How many logins it holds; one with a value no line can carry (dotenv) is left out whole."""
+    keys = PARTS[1:]
+    lines = [f"{env(n, k)}={dotenv(login[k])}" for n, login in kept(private, room) if all(dotenv(login[x]) for x in keys) for k in keys]
+    folder = folders(private, room)
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".browser.", suffix=".env.tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write("".join(x + "\n" for x in lines))
+        os.replace(tmp, folder / ENV)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+    return len(lines) // len(keys)
+
+
+def make(private: Path, name: str, where: str, user: str, room: str, size: int = SIZE, symbols: bool = True,
+         mine: str = "") -> dict[str, Any]:
     """The `logins` tool's make: a new login for a site account a room opens for the owner, its password drawn here and
     written as save writes one, with the room that made it, so the browser types it by name and no one sees it. A new name
     only, never over a login saved or made before: the owner's own is replaced by /login alone. The line back names the
-    login, its site and its user, never the password."""
+    login, its site and its user, never the password. `mine`, a person's room's name: the login is that room's own (own) and
+    its browser.env is written again with it (browser), the line naming the two names that room's browser types."""
     name, host = name.strip().lower().removesuffix(".login"), site(where)
     if not NAME.fullmatch(name):
         return {"ok": False, "line": words.LOGIN_NAME}
@@ -163,14 +239,18 @@ def make(private: Path, name: str, where: str, user: str, room: str, size: int =
         return {"ok": False, "line": words.LOGIN_MAKE_SIZE.format(fewest=FEWEST, longest=LONGEST)}
     login = {"site": host, "user": user.strip(), "password": drawn(size, symbols), "saved": date.today().isoformat(), "made": room}
     try:
-        if os.path.lexists(path(private, name)):
+        if os.path.lexists(path(private, name, mine)):
             raise FileExistsError
-        write(private, name, login, new=True)
+        write(private, name, login, new=True, room=mine)
+        if mine:
+            browser(private, mine)
     except OSError as e:                                 # the name taken (the link refused), or the folder refused the file
-        taken = isinstance(e, FileExistsError) and os.path.lexists(path(private, name))
+        taken = isinstance(e, FileExistsError) and os.path.lexists(path(private, name, mine))
         return {"ok": False, "line": words.LOGIN_TAKEN.format(name=name) if taken else words.LOGIN_UNWRITTEN}
-    return {"ok": True, "name": name, "site": host, "user": login["user"],
-            "line": words.LOGIN_MADE.format(name=name, site=host, user=login["user"])}
+    said = (words.LOGIN_MADE_OWN.format(name=name, site=host, user=login["user"], user_env=env(name, "user"),
+                                        password_env=env(name, "password")) if mine
+            else words.LOGIN_MADE.format(name=name, site=host, user=login["user"]))
+    return {"ok": True, "name": name, "site": host, "user": login["user"], "line": said}
 
 
 def save(private: Path, name: str, where: str, user: str, password: str) -> dict[str, Any]:
