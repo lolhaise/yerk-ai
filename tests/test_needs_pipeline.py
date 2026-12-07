@@ -1804,3 +1804,18 @@ def test_fold_with_the_fixes_spent_the_owed_fold_is_cleared_by_the_hold_for_a_pe
     asyncio.run(y.pipeline.tick())
     r = row(y, day)
     assert (r["state"], r["why"], r.get("owed") or []) == ("held", words.NEED_FOLD_HELD, [])
+
+
+def test_fold_a_fix_whose_start_is_under_way_is_not_started_again_by_a_tick_or_a_second_call(pipe, monkeypatch):
+    y, rec, hub, units, rooms = pipe
+    day = stuck_on_checks(y, hub)
+    needs.update(y.memory, y.state, day, 1, {"state": "pr", "owed": [words.NEED_FOLD, words.NEED_FOLD_HELD]})
+    statuses(hub, GREEN)
+    starts = len(y.workers.launcher.calls)
+    y.pipeline.fixing.add((day, 1))                     # late's own start of it, awaiting
+    asyncio.run(y.pipeline.fix(row(y, day), words.NEED_FOLD, words.NEED_FOLD_HELD))
+    asyncio.run(y.pipeline.tick())
+    assert len(y.workers.launcher.calls) == starts and row(y, day)["state"] == "pr" and row(y, day)["owed"]
+    y.pipeline.fixing.clear()
+    asyncio.run(y.pipeline.tick())
+    assert len(y.workers.launcher.calls) == starts + 1 and row(y, day)["state"] == "fixing" and not y.pipeline.fixing
