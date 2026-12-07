@@ -117,6 +117,7 @@ WORKER_STEP = {"start": "starting a worker", "list": "listing the workers", "sto
 JOB_STEP = {"add": "scheduling job {name}", "remove": "removing job {name}", "list": "listing the jobs"}
 WATCH_FILE = "watching the video {what}"  # a watch call on a video file sent to the room, by its plain name
 TRANSCRIPTS_LINKS_STEP = "listing {n} video link(s)"     # a transcripts call with `links` in place of a profile's url
+TRANSCRIPTS_FILE_STEP = "listing the video links in {what}"     # a transcripts call with `path`, a file of links, by its plain name
 MESSAGE_TO, NOTES, DAY_NOTES, FACT_FILE = "a message to {room}", "your notes", "the {day} notes", "{name}'s file"
 FILES = {"open-loops.md": "your open items", "MEMORY.md": "the pinned notes", "pinned.md": "the pinned notes", "rules.md": "the rules"}
 ANOTHER_WAY = "that did not work, trying another way"       # two or more failed steps in a row, as one row
@@ -562,12 +563,18 @@ WATCH_NOT_SAVED = "{name} could not be saved from Discord, so there is nothing t
 WATCH_MORE = "that message has {n} more video(s), saved: watch each with its path: {paths}"
 # every video on a profile as transcripts (transcripts.py): the listing's misses, each video's file, the run's start and end
 TRANSCRIPTS_INSTAGRAM = ("Instagram shows a profile's list of posts to a signed-in reader only, and the profile is read logged out, so "
-                         "nothing was listed: give `links`, the profile's reel and post links, and each is read the same way")
+                         "nothing was listed: {way}")
+TRANSCRIPTS_INSTAGRAM_BROWSER = ("your browser tool's reels action lists its reels signed in: give it this profile's link, then call "
+                                 "transcripts with the file of their links it saves as `path`")
+TRANSCRIPTS_INSTAGRAM_NO_BROWSER = "give `links`, the profile's reel and post links, and each is read the same way"
 TRANSCRIPTS_NOT_LISTED = "the profile's videos could not be listed: {why}"
 TRANSCRIPTS_ONE_VIDEO = "that link is one video, not a profile: watch is the way to one video's frames and transcript"
 TRANSCRIPTS_NONE = "the profile lists no video, so there is nothing to transcribe"
 TRANSCRIPTS_NO_LINKS = "`links` takes the web addresses of videos, http:// or https://, and none of those given is one"
-TRANSCRIPTS_BOTH = "transcripts takes a profile's link or a list of video links, one of the two"
+TRANSCRIPTS_BOTH = "transcripts takes a profile's link, a list of video links or a file of them as `path`, one of the three"
+TRANSCRIPTS_NOT_HERE = "{name} is outside this room's folders; transcripts reads a file of links from this room's own"
+TRANSCRIPTS_NO_FILE = "there is no file {name} in this room's folders"
+TRANSCRIPTS_FILE_NO_LINKS = "{name} holds no video's web address on a line of its own, so nothing was listed"
 TRANSCRIPTS_RUNNING = "this room's transcripts of {name} are still running, {n} videos; the room is told when they end"
 TRANSCRIPTS_LISTING = "this room is listing {name} for its transcripts now; call again once that run has ended"
 TRANSCRIPTS_OVER_GATE = ("not started: {n} videos, up to {minutes} min of sound, could cost up to US${usd:.2f} on {engine}, past the US$1 "
@@ -589,6 +596,7 @@ TRANSCRIPTS_AT_LINE = ("not heard: the run stopped at the US$1 a call spends wit
 TRANSCRIPTS_STOPPED = "Yerk AI stopped before it was read; a call on the same profile takes it up"
 TRANSCRIPTS_NO_ENGINE = "no engine (no Groq or OpenAI key: a video with no captions gets no file)"
 TRANSCRIPTS_LINKS = "the {n} links given"
+TRANSCRIPTS_FILE = "the {n} links in {name}"
 TRANSCRIPTS_MOST, TRANSCRIPTS_SINCE = " (most common, {n} of them: {why})", ", since {check}"     # TRANSCRIPTS_DONE's why and check, when there is one
 TRANSCRIPTS_WALL = ("; then the site's bot check came ({why}), so the run stopped there and left {left} videos unpulled: the same call "
                     "takes up only those, best an hour or more from now, and while the check is up it stops again at its first video")

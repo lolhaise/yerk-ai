@@ -8,7 +8,7 @@
 # The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and
 # Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 [session_start]
-total = 140258
+total = 140820
 
 # Load order, most stable first, so the cached start of the prompt survives.
 # The first parts are Claude Code's own (its default prompt, the built-in tools
@@ -525,12 +525,18 @@ total = 140258
 # mechanics line's 100 each as its own note above counts it, the merge moving neither: this line stays 37,726 (main
 # left it at 36,607) and the mechanics line 9,100 (this branch left it at 9,000). No other line was lowered to pay for
 # either, the total rose by the 1,119 (to 140,258 on main's 139,139).
+# 2026-12-06, need-2026-12-06-157: `transcripts` takes `path`, a file of video links in the room's folders, and the hands
+# plug-in's browser gains `reels` (an Instagram profile's reels grid scrolled signed in, each tile's link saved for that
+# `path`), since Instagram lists a profile to a signed-in reader only. Measured the ways the lines above were: Yerk AI's
+# tools 35,836 on main to 35,993 on this tree (the transcripts entry 1,048 to 1,205), so 37,726 to 37,883; the plug-in's
+# own count of its entries 13,636 to 14,029 bytes (its branch need-2026-12-06-157, 7fd4254), 405 more as a room's JSON
+# spaces them, so 13,741 to 14,146. No other line was lowered to pay for either, the total rose by the 562 (to 140,820).
 [session_start.claude_code]
 claude_code_prompt = 10966
 builtin_tools = 12132
-yerk_tools = 37726
+yerk_tools = 37883
 deferred_tool_names = 4380
-mcp__hands__ = 13741
+mcp__hands__ = 14146
 mcp__web-ladder__web_image = 913
 skills = 0
 
@@ -866,6 +872,7 @@ drops = [
     "2026-10-22: 116 to 98, the index grew under the bench from Oct 19 to Oct 21 (the import put 259 days of old chats in the day logs, 126,415 chunks; the texts, mail, wiki and Workbot roots and five more): 18 answers crowded out of the top six, every one still whole in one chunk; Oct 19's code scores today's index the same 99 of 164 as today's; the record weight gives 6 back",
     "2026-11-04: 105 to 103, the index grew under the bench from Nov 1 to Nov 4: 2 answers crowded out of the top six by day-log lines written since the Nov 1 run, one by two lines of Nov 4 on the same event (written that evening: the same commit had passed this test at a deploy that afternoon), one by a line of Nov 1 that shares its word; both still whole in one chunk, fifth and eighth when twelve are asked for; the commit the daemon ran before the change under test scores the index the same 103 of 164",
     "2026-11-26: self 8 to 6, the index grew under the bench from Nov 22 to Nov 26: two answers out of the top six, one under four chunks of two README files a room's work folder took in on Nov 24, one under an attachment's text read on Nov 26 and old day-log chunks reordered as the day's lines moved the word counts; the first sits at the edge, so the set read 7, 6 and 6 in three runs within two minutes while lines came in. No code moved between the deploy whose run passed that morning and the one refused that afternoon (a web plug-in change, no Python file), and it was read by hand before this note (the paths above each answer and their dates)",
+    "2026-12-06: 104 to 102, the index grew under the bench from Nov 29 to Dec 6: the text read off 841 pictures went in that week (1,856 chunks) and the text extracted from 41 Excel files and 13 PDFs (27,904 chunks), with 11 README files and the week's day-log lines. One answer left the top six by the weekly run of Dec 6 (103): still whole in one chunk, twelfth when twelve are asked for, under another chunk of its own day file, a picture's text, a day file of that week and eight chunks of older files. A second left once, in the check of a deploy that morning while the index wrote a pass (32 chunks in, 30 out): 102, one under what the ratchet lets by, and the deploy was refused. The weekly run and a run by hand five minutes after the refusal missed the same answers, 103 both times, and the same commit passed this check at its next deploy fourteen minutes on (a login tool's change, no memory code). No search or index code moved between the two weekly runs (memory.py changed only where a room files a line and reads a due day; the index and embeddings modules not at all), and it was read by hand before this note (the kind of file above each answer, by rank)",
 ]
 
 [files]
@@ -2716,6 +2723,12 @@ secs = 60
 # 2026-12-06, need-2026-12-05-151: main merged in (need-2026-12-06-152 landed first), every line of both sides kept and
 # none folded to fit: daemon.py took the two sides' changes in places apart (main's plugin_reads and spec_for's code
 # line, this branch's tool_logins and the allow list). No other size moved. 41,954: main's 41,823 plus this branch's own 131 (the 41,943 above less 41,812).
+# 2026-12-06, need-2026-12-06-157: `transcripts` takes `path`, a file of video links in the room's folders (the hands
+# plug-in's reels action saves an Instagram profile's), its run named for the file so a second list pays only what is new,
+# and an Instagram profile is said with the browser's way, not folded to fit: transcripts.py 16 (from_file and its blank
+# lines; FILE_BYTES; listing's `shut` and its docstring), daemon.py 17 (tool_transcripts's `path`, its checks, the read
+# and the way; its docstring), words.py 8 (the way's two lines, the file's four, its step), mcp_server.py 3 (`path` and
+# its words), card.py 2 (the file's row). 42,000: 41,954 plus 46.
 # 2026-12-06, need-2026-12-06-155: `transcripts` paced for YouTube, its pulls 2 at once and each started 15 s after the one
 # before in one line for every room's run (Pace, PACED); the first video a site answers with its bot check or its rate
 # limit (WALL) stops the run, no pull starting after it, the rest left for a later run and captions refused there never
@@ -2727,4 +2740,9 @@ secs = 60
 # line 1; the docstrings 4, the module's 2 and run's 2; the imports 3), daemon.py 3 (the start line's pace 2, the finish
 # note's bot check 1), words.py 3 (TRANSCRIPTS_PACED 1, TRANSCRIPTS_WALL 2). No other size moved. 42,031: main's 41,954
 # plus 77.
-lines = 42031
+# 2026-12-06, need-2026-12-06-155: main merged in (need-2026-12-06-157 landed first), every line of both sides kept and
+# none folded to fit: transcripts.py and daemon.py took the two sides' changes in places apart (main's from_file, `path`
+# and the file's run name; this branch's Pace, WALL, most_failed and the finish note's bot check), and words.py keeps
+# main's TRANSCRIPTS_FILE beside this branch's TRANSCRIPTS_MOST, which took the place of TRANSCRIPTS_FIRST. No other
+# size moved. 42,077: main's 42,000 plus this branch's own 77 (the 42,031 above less 41,954).
+lines = 42077

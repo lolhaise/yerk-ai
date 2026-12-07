@@ -26,16 +26,40 @@ files into pieces changes.
   named the first failure; a run stopped at the bot check says so apart, with the site's words and how many it left.
 - Why: a run on a long channel pulled 12 at once, met YouTube's bot check within minutes, went on through every video
   after it, and named an earlier age-locked video as its failure, so the real reason took a second run to read.
-- The tests: 6 new in tests/test_transcripts.py (39 there now), offline: the pace's starts apart, its cap at once and a
+- The tests: 6 new in tests/test_transcripts.py (41 there now), offline: the pace's starts apart, its cap at once and a
   stop ending a wait; YouTube's one pace for both its hosts and the start line's least time; a bot check on a page
   stopping the run, the same call later pulling only the videos it left; captions refused at the bot check never pulled
   as sound or paid; the finish note naming the most common failure past an age check; and its bot-check clause.
 - `yerk explain transcripts-paced` has the ability, found by asks such as "youtube bot check" and "whole youtube
   channel"; the transcripts entry's Light step and docs/GUIDE.md's Video files paragraph name it.
 
-**Upgrading**: budgets.toml's `[code] lines` rises by 77 to 42,031; an install that keeps its own budgets.toml raises it
+**Upgrading**: budgets.toml's `[code] lines` rises by 77 to 42,077; an install that keeps its own budgets.toml raises it
 too. The tool's entry is unchanged, so no session line moves. Nothing in rooms.toml or yerkd.toml changes. A run under
 way at the deploy stops with the daemon, as before, and the same call takes up the rest.
+
+### need-2026-12-06-157 (an Instagram profile's every reel as text)
+
+- `transcripts` takes `path`, a file of video links one a line in the room's folders, beside a profile's link and
+  `links`; its run is named for the file, so a second, longer list of the same profile pays only for the new videos.
+- An Instagram profile, which lists only to a signed-in reader, is said with the way past it: in a room with the hands
+  plug-in's browser, its new `reels` action scrolls the profile's reels grid in the signed-in browser and saves each
+  reel's link for `path` (hands' branch need-2026-12-06-157).
+- **Upgrading:** budgets.toml's `yerk_tools` 37,883, `mcp__hands__` 14,146, `total` 140,820 and the code ceiling 42,000
+  (each with its dated note); an install with its own budgets.toml takes the same lines.
+
+### recall-note-2026-12-06 (the recall ratchet's fall of Dec 6 named, so a deploy is not refused at its edge)
+
+- `yerk deploy` goes through at the recall ratchet's edge again on the install it was written on. On Dec 6 it refused
+  a change at the fast tests and passed the same commit fourteen minutes later: the recall bench read 102 of 164 in the
+  top six inside that deploy's check, where the four weekly runs before read 104, 104, 104 and 103, one under what the
+  ratchet lets by.
+- The index did that, not a change. The text read off 841 pictures and extracted from 41 Excel files and 13 PDFs went
+  in that week; one answer left the top six for good, still whole in one chunk and twelfth when twelve are asked for,
+  and a second left once, while the index wrote a pass, and was back five minutes later. No search or index code moved
+  between the two weekly runs.
+- A dated note under `[recall]` `drops` in budgets.toml names the fall, as the ratchet asks: a run at 101 or more
+  passes while the 104 is among the four runs before, one at 100 is still refused, and the other two kinds of question
+  are held as they were. Nothing changes for a room, and no code moves.
 
 ### need-2026-12-05-150 (a job card takes a click on a board whose Pay filter only opens a list)
 

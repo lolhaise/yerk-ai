@@ -89,7 +89,8 @@ def test_a_profile_lists_its_videos_and_a_reel_profile_or_one_video_is_said_with
     assert transcripts.listing(PROFILE, most=2)["videos"][-1]["id"] == "2"
     runs = (bin_ / "runs.jsonl").read_text().count("\n")
     shut = transcripts.listing("https://www.instagram.com/placeholder.maker/")
-    assert shut == {"ok": False, "error": words.TRANSCRIPTS_INSTAGRAM} and (bin_ / "runs.jsonl").read_text().count("\n") == runs
+    assert shut == {"ok": False, "error": words.TRANSCRIPTS_INSTAGRAM.format(way=words.TRANSCRIPTS_INSTAGRAM_NO_BROWSER), "shut": True}
+    assert (bin_ / "runs.jsonl").read_text().count("\n") == runs
     knobs = json.loads((bin_ / "knobs.json").read_text())
     (bin_ / "knobs.json").write_text(json.dumps({**knobs, "listing": {"_type": "video", "id": "1"}}))
     assert transcripts.listing(VIDEO.format(n=1)) == {"ok": False, "error": words.TRANSCRIPTS_ONE_VIDEO}
@@ -698,3 +699,55 @@ def test_a_bot_check_in_the_finish_note_says_how_many_were_left_and_the_way_to_t
     assert ("2 of 9 videos have a file (2 from captions, 0 heard, 0 done before), 1 failed (most common, 1 of them: w); then the site's "
             "bot check came (Sign in to confirm you're not a bot.), so the run stopped there and left 6 videos unpulled: the same call "
             "takes up only those, best an hour or more from now, and while the check is up it stops again at its first video; heard at 1x") in asked[0]
+
+
+def test_a_file_of_links_a_browser_saved_runs_in_its_profiles_folder_and_a_longer_one_takes_only_whats_new(tmp_path, monkeypatch):
+    """The wall: an Instagram profile lists to a signed-in reader only, and a room's browser add-on lists its reels signed
+    in, saving their links a line each in the room's work folder (the hands plug-in's reels action). transcripts takes
+    that file as `path`: its run is named for the file's stem, so a second, longer list of the same profile pays only for
+    the new link; a file outside the room's folders, one not there, one with no link and a call with two ways are said."""
+    fake_ytdlp(tmp_path, monkeypatch, captioned=("1", "2", "3"))
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    y.add_room("example-room", ConsoleChannel())
+    monkeypatch.setattr(y.workers, "ask", lambda room, msg: None)
+    saved = tmp_path / "rooms" / "example-room" / "work" / "hands-reels" / "instagram-example.maker.txt"
+    saved.parent.mkdir(parents=True)
+
+    async def go(n):
+        saved.write_text("".join(VIDEO.format(n=i) + "\n" for i in range(1, n + 1)) + "a line that is no link\n")
+        started = await y.tool_transcripts("example-room", "", [], False, 0, str(saved))
+        while y.later:
+            await asyncio.gather(*list(y.later))
+        return started
+    first = asyncio.run(go(2))
+    assert first["ok"] and (first["videos"], first["to_do"]) == (2, 2) and first["folder"].endswith("/transcripts/instagram-examplemaker")
+    second = asyncio.run(go(3))
+    assert second["ok"] and (second["videos"], second["to_do"]) == (3, 1) and second["folder"] == first["folder"]
+    head = (transcripts.Path(second["folder"]) / transcripts.ALL).read_text().splitlines()[0]
+    assert head == "Every video of the 3 links in instagram-example.maker.txt with words: 3 of 3, each with its own head line, in the profile's order"
+    assert card.step("mcp__yerk__transcripts", {"path": str(saved)}) == "listing the video links in instagram-example.maker"
+    (outside := tmp_path / "elsewhere.txt").write_text(VIDEO.format(n=1) + "\n")
+    (empty := saved.with_name("instagram-nobody.txt")).write_text("no link here\n")
+
+    async def refused():
+        return [await y.tool_transcripts("example-room", "", [], False, 0, str(f)) for f in (outside, saved.with_name("gone.txt"), empty)] + [
+            await y.tool_transcripts("example-room", PROFILE, [], False, 0, str(saved))]
+    assert [r["error"] for r in asyncio.run(refused())] == [
+        words.TRANSCRIPTS_NOT_HERE.format(name="elsewhere.txt"), words.TRANSCRIPTS_NO_FILE.format(name="gone.txt"),
+        words.TRANSCRIPTS_FILE_NO_LINKS.format(name="instagram-nobody.txt"), words.TRANSCRIPTS_BOTH]
+
+
+def test_an_instagram_profile_is_said_with_the_browsers_reels_way_in_a_room_that_browses_else_links(tmp_path, monkeypatch):
+    """A room whose allow names an add-on's browser tool, its server in its mcp tables, is told its reels action lists the
+    profile signed in and saves the file `path` takes; a room with none is told to give `links`. Nothing reaches yt-dlp."""
+    bin_ = fake_ytdlp(tmp_path, monkeypatch)
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    y.add_room("example-room", ConsoleChannel())
+    gram = "https://www.instagram.com/example.maker/"
+    plain = asyncio.run(y.tool_transcripts("example-room", gram, [], False, 0))
+    assert plain == {"ok": False, "error": words.TRANSCRIPTS_INSTAGRAM.format(way=words.TRANSCRIPTS_INSTAGRAM_NO_BROWSER)}
+    y.room_confs["example-room"] = {**y.room_confs["example-room"], "mcp": {"example-hands": {"command": "placeholder"}},
+                                    "allow": [*y.room_confs["example-room"].get("allow", []), "mcp__example-hands__browser"]}
+    browsing = asyncio.run(y.tool_transcripts("example-room", gram, [], False, 0))
+    assert browsing == {"ok": False, "error": words.TRANSCRIPTS_INSTAGRAM.format(way=words.TRANSCRIPTS_INSTAGRAM_BROWSER)}
+    assert "reels action" in browsing["error"] and "`path`" in browsing["error"] and not (bin_ / "runs.jsonl").exists()
