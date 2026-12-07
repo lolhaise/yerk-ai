@@ -1137,7 +1137,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-06, discord-dm-read (BUILD 29, the first piece): one of the owner's Discord direct-message conversations read on their word by the hands plug-in's dm.mjs into a DRY card in the [texting] report room, nothing sent, no tool added, not folded to fit: texting/discord.py 103 (new: settings, shape, Reader, card), daemon.py 97 (discord_start, discord_read, discord_add, discord_answer, discord_on_word, the naming card's reply in texting_word, the op in tool_texting, /control's discord, three fields and an import), people.py 61 (discord on Person and in load, by_discord, discord_text, add_discord), words.py 22 (the DISCORD_ lines; help and ops name the op), cli.py 20 (discord-add, its key and --first, texting_discord_add); intake.py's one guard on its line. 42,257: main's 41,954 plus 303.
 
-- `lines = 42257`
+2026-12-06, discord-dm-read, the fix round (F1, F2, F4): the Discord list is a file of its own and the reply list is never written, not folded to fit: people.py and intake.py back to main's bytes (-61); texting/discord.py +141 (the list's Conversations, list_path, parse, load, by_id, added and add, and the reader's SIGTERM, its 5 s and then the kill); daemon.py +14 (the list at the start, the naming card's first, the yes's write and the op on the list, an empty word never a yes); words.py +3 (DISCORD_UNWRITTEN, DISCORD_LIST_BAD, stopped). 42,354: 42,257 plus 97.
+
+- `lines = 42354`
 
 ## Uncapped
 

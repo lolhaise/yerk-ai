@@ -203,6 +203,7 @@ class Yerkd:
         self.texting_to = ""                                           # the one room texting may show anything in (texting_room)
         self.discord_to = ""                                           # Discord's DRY cards' one room, [texting] report (discord_start)
         self.discord_reader: tdiscord.Reader | None = None             # dm.mjs, run on the owner's word alone
+        self.discord_list = Path()                                     # the Discord list's file (texting/discord.py), never the reply list
         self.discord_asked: dict[str, tuple[str, str, str, str]] = {}  # a naming card's id: (key, first, id, name), in memory only
 
     def worker_reach(self) -> list[tuple[Path, str]]:
@@ -1259,14 +1260,21 @@ class Yerkd:
         return self.holds is not None and await self.holds.word(room, sender, text, ref)
 
     def discord_start(self) -> None:
-        """[texting.discord] (texting/discord.py): mode dry with a dm, and a [texting] report room that is an owner room with no
-        people, makes the reader and names that room as the one its cards go to; else nothing of Discord runs (live, a mode no
-        one knows or no such room: one log line)."""
+        """[texting.discord] (texting/discord.py): mode dry with a dm, a [texting] report room that is an owner room with no
+        people, and a Discord list that loads, makes the reader and names that room as the one its cards go to; else nothing of
+        Discord runs (live, a mode no one knows, no such room or a list that does not load: one log line). Texting's own start
+        never reads the Discord list."""
         conf = dict(self.conf.get("texting") or {})
         dm, line = tdiscord.settings(conf)
         report = str(conf.get("report") or "")
+        self.discord_list = tdiscord.list_path(self.private, conf)
         if dm is not None and (not self.owner(report) or self.room_confs[report].get("people")):
             dm, line = None, words.DISCORD_OFF
+        if dm is not None:
+            try:
+                tdiscord.load(self.discord_list)
+            except (OSError, ValueError) as e:
+                dm, line = None, words.DISCORD_LIST_BAD.format(why=e)
         if line:
             log.error("texting: %s", line)
         self.discord_reader, self.discord_to = (tdiscord.Reader(dm), report) if dm is not None else (None, "")
@@ -1285,21 +1293,26 @@ class Yerkd:
 
     async def discord_add(self, req: dict[str, Any]) -> dict[str, Any]:
         """`yerk texting discord-add KEY --first NAME`, the id on its stdin (/control's `discord`): the conversation's name read
-        alone (--name-only) and ONE card in discord_to asking the owner whether it is NAME's, kept in memory until their reply to
-        that card (discord_answer). Nothing is written here."""
+        alone (--name-only) and ONE card in discord_to asking the owner whether it is NAME's (the Discord list's first for a key
+        on it, else the reply list's, which is read for that alone and never written), kept in memory until their reply to that
+        card (discord_answer). Nothing is written here."""
         key, first, conv = str(req.get("key") or ""), " ".join(str(req.get("first") or "").split()), str(req.get("id") or "")
         if self.discord_reader is None:
             return {"ok": False, "line": words.DISCORD_OFF}
         if not re.fullmatch(r"[a-z0-9_-]{1,40}", key) or not 0 < len(first) <= 40 or not tdiscord.DIGITS.fullmatch(conv):
             return {"ok": False, "line": words.DISCORD_BAD_ADD}
         try:
-            who = await asyncio.to_thread(tpeople.load, tpeople.path(self.private, dict(self.conf.get("texting") or {})), False)
+            convs = await asyncio.to_thread(tdiscord.load, self.discord_list)
         except (OSError, ValueError) as e:
-            return {"ok": False, "line": str(e)}
-        if (other := who.by_discord(conv)) is not None:
+            return {"ok": False, "line": words.DISCORD_LIST_BAD.format(why=e)}
+        if (other := tdiscord.by_id(convs, conv)) is not None:
             return {"ok": False, "line": words.DISCORD_SAME.format(first=other.first) if other.key == key
                     else words.DISCORD_TAKEN.format(key=other.key)}
-        first = who.people[key].first if key in who.people else first
+        try:
+            who = await asyncio.to_thread(tpeople.load, tpeople.path(self.private, dict(self.conf.get("texting") or {})), False)
+        except (OSError, ValueError):
+            who = None
+        first = convs[key].first if key in convs else who.people[key].first if who is not None and key in who.people else first
         got = await self.discord_reader.read(conv, name_only=True)
         log.info("texting discord: %s, naming, %s", key, got.get("refused") or "read")
         if "refused" in got:
@@ -1311,19 +1324,20 @@ class Yerkd:
         return {"ok": True, "line": words.DISCORD_ASKED.format(room=self.discord_to)}
 
     async def discord_answer(self, ref: str, text: str) -> bool:
-        """The owner's reply to a naming card: first word yes (or the approval word), the conversation put on the reply list
-        (people.add_discord), read and shown as its card; no or skip, nothing written. Any other word is no answer (False)."""
+        """The owner's reply to a naming card: first word yes (or the approval word), the conversation put on the Discord list
+        (texting/discord.py add; the reply list is never written), read and shown as its card; no or skip, nothing written. Any
+        other word is no answer (False), and so is an empty one, even where the approval word is empty."""
         said = text.strip().split(None, 1)
         first = said[0].casefold().strip(".,!:;") if said else ""
-        if first not in ("yes", "no", "skip", self.gates.word.casefold()):
+        if not first or first not in ("yes", "no", "skip", self.gates.word.casefold()):
             return False
         key, name_first, conv, name = self.discord_asked.pop(ref)
         mark = words.TEXTING_CARD_MARK["dry"]
         if first in ("no", "skip"):
             await self.texting_show(self.discord_to, words.DISCORD_DECLINED.format(mark=mark, name=name), ref)
             return True
-        ok, line = await asyncio.to_thread(tpeople.add_discord, tpeople.path(self.private, dict(self.conf.get("texting") or {})), key,
-                                           name_first, conv, f"{self.discord_to} card:{ref} {datetime.now(self.memory.tz):%Y-%m-%d}")
+        ok, line = await asyncio.to_thread(tdiscord.add, self.discord_list, key, name_first, conv,
+                                           f"{self.discord_to} card:{ref} {datetime.now(self.memory.tz):%Y-%m-%d}")
         if not ok:
             await self.texting_show(self.discord_to, line)
             return True
@@ -1363,7 +1377,7 @@ class Yerkd:
         if op == "discord":                                   # BUILD 29: their conversation into a DRY card here, a fixed line back
             if self.owner_said(room, said) is None:
                 return {"ok": False, "line": words.TEXTING_NOT_SAID}
-            out = await self.discord_on_word(file, person)
+            out = await self.discord_on_word(person)
             return {"ok": out == "read", "line": words.DISCORD_TOOL[out if out in ("read", "unshown", "none") else "refused"]}
         if op not in tpeople.OPS:
             return {"ok": False, "line": words.TEXTING_OPS}
@@ -1373,14 +1387,14 @@ class Yerkd:
         log.info("texting: %s %s %s: %s", op, person, value[:40], "changed" if ok else "not changed")
         return {"ok": ok, "line": line}
 
-    async def discord_on_word(self, file: Path, key: str) -> str:
-        """The texting tool's `discord`: `key`'s first Discord conversation on the list read into its card (discord_read); none
-        (nothing opened) when Discord is off, they are not on the list or have none."""
+    async def discord_on_word(self, key: str) -> str:
+        """The texting tool's `discord`: `key`'s first conversation on the Discord list read into its card (discord_read); none
+        (nothing opened) when Discord is off or `key` is not on that list."""
         try:
-            p = (await asyncio.to_thread(tpeople.load, file, False)).people.get(key) if self.discord_reader is not None else None
+            c = (await asyncio.to_thread(tdiscord.load, self.discord_list)).get(key) if self.discord_reader is not None else None
         except (OSError, ValueError):
-            p = None
-        return await self.discord_read(p.key, p.discord[0]) if p is not None and p.discord else "none"
+            c = None
+        return await self.discord_read(c.key, c.ids[0]) if c is not None else "none"
 
     def owner_said(self, room: str, said: str) -> Inbound | None:
         """The owner's own message in `room`'s running turn holding `said` (spacing and case aside), read where said_in_turn

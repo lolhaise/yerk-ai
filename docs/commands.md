@@ -264,8 +264,8 @@ taste: the taste judge replayed over the owner's complaints and the replies they
 sheets --check: the reply list and each person's sheet read, nothing written; one line, with its file, for each that does not load, a sheet missing and a file no one names; exit 1 then. replay --since DAY: past threads through the writer and the check as of each cut, the plan only without --run; counts printed, each cut beside what went in one private file, nothing sent
 
 - `ACTION`: one of sheets, replay, discord-add
-- `[KEY]`: discord-add: the person's key on the reply list (new or not); the conversation's id on stdin
-- `--first FIRST`: discord-add: their first name, for a person new to the list
+- `[KEY]`: discord-add: the conversation's key on the Discord list (new or not); its id on stdin
+- `--first FIRST`: discord-add: their first name, for a key new to the Discord list
 - `--check`: sheets: needed
 - `--since SINCE`: replay: the first day a cut may fall on, YYYY-MM-DD (needed)
 - `--person PERSON`: replay: one person's key on the reply list, not everyone with a sheet

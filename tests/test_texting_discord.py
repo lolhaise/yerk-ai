@@ -20,7 +20,7 @@ from yerk_ai import words
 from yerk_ai.texting import discord as tdiscord, people
 
 from test_gates import Rec
-from test_texting_people import LIST, REPLY, daemon, write
+from test_texting_people import daemon
 
 C1, C2, C3 = "4" * 18, "5" * 19, "6" * 20          # conversation ids, built
 M = ["7" * 17 + str(n) for n in range(1, 4)]        # message ids, built
@@ -83,6 +83,11 @@ def on(tmp_path: Path, table: str = TABLE, discord: str = 'mode = "dry"', full: 
     return y, rooms, f, tool, dm, chans
 
 
+def reply(f: Path) -> tuple[bytes, int]:
+    """The reply list as it is on disk: its bytes and its mtime, which nothing of Discord's ever changes."""
+    return f.read_bytes(), f.stat().st_mtime_ns
+
+
 def card_of(got: dict, tz) -> str:
     def t(s: str) -> str:
         return datetime.fromisoformat(s.replace("Z", "+00:00")).astimezone(tz).strftime("%a %H:%M")
@@ -91,77 +96,108 @@ def card_of(got: dict, tz) -> str:
                       *(f"> {m['side']} {t(m['at'])} {m['text']}" + (" [attached, not read]" if m["attached"] else "") for m in ms)])
 
 
-# ---- D4: the reply list ------------------------------------------------------------------------------------------------------
+# ---- F1 (the fix round): the Discord list, a file of its own; the reply list is never written --------------------------------
 
-def test_a_discord_only_person_loads_and_a_file_with_none_loads_as_before(tmp_path):
-    before = people.load(write(tmp_path, LIST))
-    assert all(p.discord == () for p in before.people.values())
-    who = people.load(write(tmp_path, LIST + f'\n[people.dana]\nfirst = "Dana"\ndiscord = ["{C1}", "{C2}"]\n'))
-    dana = who.people["dana"]
-    assert dana.handles == () and dana.discord == (C1, C2) and dana.first == "Dana" and not dana.release
-    assert who.by_discord(C1) is dana and who.by_discord(C2) is dana and who.by_discord(C3) is None and who.by_discord("") is None
-    assert {k: p for k, p in who.people.items() if k != "dana"} == before.people
-    assert who.by_handle("") is None and all(who.by_handle(h) is not dana for h in ("", C1, "+15550000101"))
-    both = people.load(write(tmp_path, LIST.replace('handles = ["+15550000102"]', f'handles = ["+15550000102"]\ndiscord = ["{C3}"]')))
-    assert both.people["beta"].handles == ("+15550000102",) and both.by_discord(C3) is both.people["beta"]
+def dlist(tmp_path: Path, text: str, mode: int = 0o600) -> Path:
+    (d := tmp_path / "texting").mkdir(parents=True, exist_ok=True)
+    (f := d / "discord.toml").write_text(text)
+    f.chmod(mode)
+    return f
 
 
-@pytest.mark.parametrize("bad", ['discord = ["12345"]', f'discord = ["{C3}1"]', f'discord = "{C1}"', 'discord = [12345]',
-                                 f'discord = [" {C1}"]', 'discord = []', f'handles = []\ndiscord = ["{C2}x"]',
-                                 f'discord = ["{C1}"]\nhandles = "+15550000103"'])
-def test_a_bad_discord_id_fails_the_load_naming_the_key(tmp_path, bad):
-    with pytest.raises(ValueError, match="people.casey"):
-        people.load(write(tmp_path, LIST + f'\n[people.casey]\n{bad}\n'))
+ONE = f'[conversations.dana]\nfirst = "Dana"\nids = ["{C1}"]\n# kept as written\n'
 
 
-def test_an_id_under_two_people_fails_the_load_naming_the_second(tmp_path):
-    with pytest.raises(ValueError, match=r"people\.casey: discord"):
-        people.load(write(tmp_path, LIST + f'\n[people.dana]\ndiscord = ["{C1}"]\n\n[people.casey]\ndiscord = ["{C2}", "{C1}"]\n'))
+def test_the_discord_list_absent_is_empty_and_loads_by_key_with_the_whole_id(tmp_path):
+    assert tdiscord.load(tmp_path / "texting" / "discord.toml") == {}
+    assert tdiscord.list_path(tmp_path, {}) == tmp_path / "texting" / "discord.toml"
+    assert tdiscord.list_path(tmp_path, {"discord": {"list": "elsewhere/d.toml"}}) == tmp_path / "elsewhere" / "d.toml"
+    got = tdiscord.load(dlist(tmp_path, ONE + f'\n[conversations.erin-2]\nfirst = "  Erin   B "\nids = ["{C2}", "{C3}"]\n'))
+    assert got == {"dana": tdiscord.Conversations("dana", "Dana", (C1,)), "erin-2": tdiscord.Conversations("erin-2", "Erin B", (C2, C3))}
+    assert tdiscord.by_id(got, C1) is got["dana"] and tdiscord.by_id(got, C3) is got["erin-2"]
+    for no in ("", C1[:-1], C1 + "4", "x" + C1, None):
+        assert tdiscord.by_id(got, no) is None, no
 
 
-def test_add_discord_writes_as_change_writes_and_a_refusal_keeps_every_byte(tmp_path):
-    f = write(tmp_path, REPLY)
-    log = f.parent / people.LOG
-    ok, line = people.add_discord(f, "dana", "  Dana ", C1, "owner-room card:card-1 2026-12-06")
-    assert (ok, line) == (True, words.DISCORD_ADDED.format(first="Dana"))
+def test_a_discord_list_others_can_read_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="discord.toml must be 0600"):
+        tdiscord.load(dlist(tmp_path, ONE, 0o644))
+
+
+@pytest.mark.parametrize("bad, key", [(f'[conversations.Dana]\nfirst = "D"\nids = ["{C1}"]\n', "Dana"),
+                                      (f'[conversations."a b"]\nfirst = "D"\nids = ["{C1}"]\n', "a b"),
+                                      ('[conversations.dana]\nfirst = "D"\nids = ["12345"]\n', "dana"),
+                                      (f'[conversations.dana]\nfirst = "D"\nids = ["{C3}1"]\n', "dana"),
+                                      (f'[conversations.dana]\nfirst = "D"\nids = "{C1}"\n', "dana"),
+                                      ('[conversations.dana]\nfirst = "D"\nids = []\n', "dana"),
+                                      (f'[conversations.dana]\nids = ["{C1}"]\n', "dana"),
+                                      (f'[conversations.dana]\nfirst = "D"\nids = ["{C1}"]\n\n[conversations.erin]\nfirst = "E"\nids = ["{C2}", "{C1}"]\n', "erin")])
+def test_a_bad_key_a_bad_id_or_an_id_under_two_keys_fails_the_load_naming_the_key_never_the_id(tmp_path, bad, key):
+    with pytest.raises(ValueError, match=re.escape(f"conversations.{key}")) as e:
+        tdiscord.load(dlist(tmp_path, bad))
+    assert not re.search(r"\d{5}", str(e.value))
+
+
+def test_add_writes_0600_reads_back_and_logs_one_line_with_no_id_and_no_name(tmp_path):
+    f = tmp_path / "texting" / "discord.toml"
+    log = f.parent / tdiscord.LOG
+    assert tdiscord.add(f, "dana", "  Dana ", C1, "owner-room card:card-1 2026-12-06") == (True, words.DISCORD_ADDED.format(first="Dana"))
     assert stat.S_IMODE(f.stat().st_mode) == 0o600 and stat.S_IMODE(log.stat().st_mode) == 0o600
-    who = people.load(f, sheets=False)
-    assert who.people["dana"] == people.Person("dana", "Dana", (), "", False, (C1,))
-    assert f.read_text().startswith(REPLY) and "# kept as written" in f.read_text()
+    assert f.read_text() == f'[conversations.dana]\nfirst = "Dana"\nids = ["{C1}"]\n'
     rows = [json.loads(x) for x in log.read_text().splitlines()]
-    assert len(rows) == 1 and rows[0]["person"] == "dana" and rows[0]["op"] == "discord" and rows[0]["source"].startswith("owner-room card:")
+    assert len(rows) == 1 and set(rows[0]) == {"at", "key", "what", "source", "before", "after"}
+    assert (rows[0]["key"], rows[0]["what"], rows[0]["source"]) == ("dana", "a conversation added", "owner-room card:card-1 2026-12-06")
     assert C1 not in log.read_text() and "Dana" not in log.read_text()
-    ok, _ = people.add_discord(f, "alex", "ignored", C2, "s")                 # a person with handles: the id beside them
-    alex = people.load(f, sheets=False).people["alex"]
-    assert ok and alex.discord == (C2,) and alex.handles == ("+15550000101",) and alex.first == "Alex"
-    ok, _ = people.add_discord(f, "alex", "Alex", C3, "s")
-    assert ok and people.load(f, sheets=False).people["alex"].discord == (C2, C3)
-    kept, n = f.read_bytes(), len(log.read_text().splitlines())
+    assert tdiscord.add(f, "dana", "ignored", C2, "s") == (True, words.DISCORD_ADDED.format(first="Dana"))   # beside the first
+    assert tdiscord.add(f, "erin", "Erin", C3, "s")[0] and tdiscord.load(f) == {
+        "dana": tdiscord.Conversations("dana", "Dana", (C1, C2)), "erin": tdiscord.Conversations("erin", "Erin", (C3,))}
+    kept, mtime, n = f.read_bytes(), f.stat().st_mtime_ns, len(log.read_text().splitlines())
     for key, first, conv, want in (("dana", "Dana", C1, words.DISCORD_SAME.format(first="Dana")),
                                    ("beta", "Beta", C1, words.DISCORD_TAKEN.format(key="dana")),
                                    ("Dana", "Dana", "9" * 18, words.DISCORD_BAD_ADD), ("dana", "", "9" * 18, words.DISCORD_BAD_ADD),
                                    ("dana", "Dana", "9" * 16, words.DISCORD_BAD_ADD), ("dana", "Dana", f"https://x/{C1}", words.DISCORD_BAD_ADD),
                                    ("dana", "x" * 41, "9" * 18, words.DISCORD_BAD_ADD)):
-        assert people.add_discord(f, key, first, conv, "s") == (False, want), (key, first)
-    assert f.read_bytes() == kept and len(log.read_text().splitlines()) == n
-    (tmp_path / "two").mkdir()
-    g = write(tmp_path / "two", REPLY.replace('release = false\n', f'release = false\ndiscord = [\n  "{C1}",\n]\n'))   # over two lines
-    held = g.read_bytes()
-    assert people.add_discord(g, "beta", "Beta", C2, "s") == (False, words.TEXTING_UNREAD.format(file="people.toml"))
-    assert g.read_bytes() == held and not (g.parent / people.LOG).exists()
+        assert tdiscord.add(f, key, first, conv, "s") == (False, want), (key, first)
+    assert (f.read_bytes(), f.stat().st_mtime_ns, len(log.read_text().splitlines())) == (kept, mtime, n)
+    g = dlist(tmp_path / "keep", ONE, 0o600)
+    assert tdiscord.add(g, "erin", "Erin", C2, "s")[0] and g.read_text().startswith(ONE + "\n[conversations.erin]\n")
 
 
-def test_a_discord_only_person_is_never_taken_off_an_imessage_row(tmp_path):
-    from yerk_ai.texting import intake
-    who = people.load(write(tmp_path, REPLY + f'\n[people.dana]\nfirst = "Dana"\ndiscord = ["{C1}"]\n'), sheets=False)
+@pytest.mark.parametrize("text", [ONE.replace("[conversations.dana]", "[conversations.dana]   # a made-up note"),
+                                  ONE.replace("[conversations.dana]", '[conversations."dana"]'),
+                                  ONE.replace(f'ids = ["{C1}"]', f'ids = [\n  "{C1}",\n]'),
+                                  f'[conversations]\ndana = {{ first = "Dana", ids = ["{C1}"] }}\n'])
+def test_the_candidate_is_proven_before_the_write_so_a_header_not_to_the_letter_is_refused_with_nothing_written(tmp_path, text):
+    f = dlist(tmp_path, text)
+    kept, mtime = f.read_bytes(), f.stat().st_mtime_ns
+    assert tdiscord.add(f, "dana", "Dana", C2, "s") == (False, words.DISCORD_UNWRITTEN.format(file="discord.toml", key="dana"))
+    assert (f.read_bytes(), f.stat().st_mtime_ns) == (kept, mtime) and not (f.parent / tdiscord.LOG).exists()
+    assert tdiscord.load(f)["dana"].ids == (C1,)
 
-    class Rows:
-        def inbound_open(self, room):
-            return [{"channel": "imessage:dana", "sender": "dana", "message_id": "g1", "created": 1.0}]
-    took = intake.Intake.__new__(intake.Intake)
-    took.people, took.ledger, took.clock, took.bursts = who, Rows(), lambda: 5.0, {}
-    took.recover()
-    assert took.bursts == {}
+
+def test_a_write_that_lands_wrong_is_put_back_byte_for_byte(tmp_path, monkeypatch):
+    real = tdiscord.write_private
+    for text in (ONE, None):
+        f = dlist(tmp_path / str(text is None), text) if text else tmp_path / "new" / "texting" / "discord.toml"
+        kept = f.read_bytes() if text else None
+        landed = []
+
+        def wrong(path, data, mode=0o600):
+            landed.append(data)
+            return real(path, (data.replace(C2, C3) if isinstance(data, str) and not landed[1:] else data), mode)
+        monkeypatch.setattr(tdiscord, "write_private", wrong)
+        assert tdiscord.add(f, "dana", "Dana", C2, "s") == (False, words.TEXTING_UNREAD.format(file="discord.toml"))
+        assert (f.read_bytes() if text else f.exists()) == (kept if text else False)
+        assert not (f.parent / tdiscord.LOG).exists()
+        monkeypatch.setattr(tdiscord, "write_private", real)
+
+
+def test_a_list_that_does_not_load_writes_nothing_and_says_why(tmp_path):
+    f = dlist(tmp_path, ONE + f'\n[conversations.erin]\nfirst = "E"\nids = ["{C1}"]\n')
+    kept = f.read_bytes()
+    ok, line = tdiscord.add(f, "zoe", "Zoe", C3, "s")
+    assert not ok and line.startswith(words.DISCORD_LIST_BAD.format(why="")) and "conversations.erin" in line
+    assert f.read_bytes() == kept
 
 
 # ---- D5, D6: the settings, the reader, the card -------------------------------------------------------------------------------
@@ -212,20 +248,20 @@ def test_the_module_names_nothing_that_sends():
 def test_the_naming_card_asks_once_and_only_the_owners_yes_to_that_card_writes_reads_and_shows(tmp_path, caplog):
     caplog.set_level(logging.INFO)
     y, rooms, f, tool, dm, chans = on(tmp_path)
-    kept = f.read_bytes()
+    kept = reply(f)
     got = asyncio.run(y.control({"discord": {"key": "dana", "first": "Dana", "id": C1}}))
     assert got == {"ok": True, "line": words.DISCORD_ASKED.format(room="owner-room")}
     assert chans["owner-room"].posts == ["DRY Discord · Sam Example · read this conversation as Dana's? reply: yes · no"]
-    assert runs(dm) == [["read", C1, "--name-only"]] and f.read_bytes() == kept and not (f.parent / people.LOG).exists()
+    assert runs(dm) == [["read", C1, "--name-only"]] and reply(f) == kept and not y.discord_list.exists()
     mid = "card-1"
     # not taken: another card's reply, no reply, a person's, another room's, a word that is no answer
     for room, sender, text, ref in (("owner-room", "owner", "yes", "card-9"), ("owner-room", "owner", "yes", None),
                                     ("owner-room", "alex", "yes", mid), ("example-room", "owner", "yes", mid),
                                     ("owner-room", "owner", "maybe later", mid)):
         assert asyncio.run(y.texting_word(room, sender, text, ref)) is False, (room, sender, text, ref)
-    assert f.read_bytes() == kept and runs(dm) == [["read", C1, "--name-only"]] and len(chans["owner-room"].posts) == 1
+    assert reply(f) == kept and not y.discord_list.exists() and runs(dm) == [["read", C1, "--name-only"]] and len(chans["owner-room"].posts) == 1
     assert asyncio.run(y.texting_word("owner-room", "owner", "Yes.", mid)) is True
-    assert people.load(f, sheets=False).people["dana"].discord == (C1,)
+    assert tdiscord.load(y.discord_list) == {"dana": tdiscord.Conversations("dana", "Dana", (C1,))} and reply(f) == kept
     assert runs(dm) == [["read", C1, "--name-only"], ["read", C1]]
     assert chans["owner-room"].posts[1:] == [f"edit {mid}: DRY Discord · Sam Example · Dana's now", card_of(READ, y.memory.tz)]
     assert all(not c.posts for n, c in chans.items() if n != "owner-room")
@@ -239,14 +275,14 @@ def test_the_approval_word_is_a_yes_and_no_or_skip_writes_nothing(tmp_path):
     y, rooms, f, tool, dm, chans = on(tmp_path)
     asyncio.run(y.control({"discord": {"key": "dana", "first": "Dana", "id": C1}}))
     assert asyncio.run(y.texting_word("owner-room", "owner", f"{y.gates.word} it", "card-1")) is True
-    assert people.load(f, sheets=False).people["dana"].discord == (C1,)
+    assert tdiscord.load(y.discord_list)["dana"].ids == (C1,)
     for word in ("no", "Skip"):
-        kept, n = f.read_bytes(), len(chans["owner-room"].posts)
+        kept, n = y.discord_list.read_bytes(), len(chans["owner-room"].posts)
         out = asyncio.run(y.control({"discord": {"key": "erin", "first": "Erin", "id": C2}}))
         assert out["ok"], out
         mid = f"card-{n + 1}"
         assert asyncio.run(y.texting_word("owner-room", "owner", word, mid)) is True
-        assert f.read_bytes() == kept and "erin" not in people.load(f, sheets=False).people
+        assert y.discord_list.read_bytes() == kept and "erin" not in tdiscord.load(y.discord_list)
         assert chans["owner-room"].posts[-1] == f"edit {mid}: DRY Discord · Sam Example · not added, nothing written"
         assert runs(dm)[-1] == ["read", C2, "--name-only"]
 
@@ -256,7 +292,7 @@ def test_the_control_refuses_a_bad_ask_a_taken_id_and_an_id_on_file_with_nothing
     for req in ({"key": "Dana", "first": "Dana", "id": C1}, {"key": "dana", "first": "", "id": C1}, {"key": "dana", "first": "Dana", "id": "12"},
                 {"key": "dana", "first": "Dana", "id": f"/channels/@me/{C1}"}):
         assert asyncio.run(y.control({"discord": req})) == {"ok": False, "line": words.DISCORD_BAD_ADD}
-    people.add_discord(f, "beta", "Beta", C1, "s")
+    tdiscord.add(y.discord_list, "beta", "Beta", C1, "s")
     assert asyncio.run(y.control({"discord": {"key": "dana", "first": "Dana", "id": C1}})) == {
         "ok": False, "line": words.DISCORD_TAKEN.format(key="beta")}
     assert asyncio.run(y.control({"discord": {"key": "beta", "first": "Beta", "id": C1}})) == {
@@ -299,7 +335,7 @@ def test_cards_go_to_report_alone_even_while_texting_shows_its_own_elsewhere(tmp
     table = '[texting]\nmode = "dry"\nreport = "owner-room"\ndry_report = "example-room"\n'
     y, rooms, f, tool, dm, chans = on(tmp_path, table=table)
     assert (y.texting_to, y.discord_to) == ("example-room", "owner-room")
-    people.add_discord(f, "dana", "Dana", C1, "s")
+    tdiscord.add(y.discord_list, "dana", "Dana", C1, "s")
     assert asyncio.run(y.discord_read("dana", C1)) == "read"
     assert chans["owner-room"].posts == [card_of(READ, y.memory.tz)] and not chans["example-room"].posts and not chans["person-room"].posts
     assert asyncio.run(y.texting_show("person-room", "x")) == ""
@@ -313,7 +349,7 @@ def test_cards_go_to_report_alone_even_while_texting_shows_its_own_elsewhere(tmp
 def test_the_op_reads_only_on_the_owners_words_and_answers_one_fixed_line(tmp_path):
     from yerk_ai.room import Inbound
     y, rooms, f, tool, dm, chans = on(tmp_path)
-    people.add_discord(f, "dana", "Dana", C1, "s")
+    tdiscord.add(y.discord_list, "dana", "Dana", C1, "s")
     order = "read my Discord with Dana"
     rooms["owner-room"].inflight = [Inbound("m1", "owner", order)]
     assert tool("owner-room", "discord", "dana") == {"ok": False, "line": words.TEXTING_NOT_SAID}
@@ -333,7 +369,7 @@ def test_the_op_reads_only_on_the_owners_words_and_answers_one_fixed_line(tmp_pa
     assert tool("person-room", "discord", "dana", said=order) == {"ok": False, "line": words.TEXTING_ONLY}
     assert runs(dm) == [["read", C1]] and len(chans["owner-room"].posts) == 1
     off, offrooms, offf, offtool, offdm, _ = on(tmp_path / "off", discord="")
-    people.add_discord(offf, "dana", "Dana", C1, "s")
+    tdiscord.add(off.discord_list, "dana", "Dana", C1, "s")
     offrooms["owner-room"].inflight = [Inbound("m4", "owner", order)]
     assert offtool("owner-room", "discord", "dana", said=order) == {"ok": False, "line": words.DISCORD_TOOL["none"]}
     assert runs(offdm) == []
@@ -342,7 +378,7 @@ def test_the_op_reads_only_on_the_owners_words_and_answers_one_fixed_line(tmp_pa
 def test_a_refused_read_says_why_in_report_alone_and_the_tool_line_stays_fixed(tmp_path):
     from yerk_ai.room import Inbound
     y, rooms, f, tool, dm, chans = on(tmp_path, full={"refused": "not-two"})
-    people.add_discord(f, "dana", "Dana", C1, "s")
+    tdiscord.add(y.discord_list, "dana", "Dana", C1, "s")
     rooms["owner-room"].inflight = [Inbound("m1", "owner", "read my Discord with Dana")]
     assert tool("owner-room", "discord", "dana", said="read my Discord with Dana") == {"ok": False, "line": words.DISCORD_TOOL["refused"]}
     assert chans["owner-room"].posts == [words.DISCORD_NOT_READ.format(why=words.DISCORD_WHY["not-two"])]
@@ -352,3 +388,173 @@ def test_help_and_ops_name_the_op(tmp_path):
     assert "`discord`" in words.TEXTING_HELP and "discord" in words.TEXTING_OPS
     y, rooms, f, tool, dm, chans = on(tmp_path)
     assert tool("owner-room", "help") == {"ok": True, "line": words.TEXTING_HELP}
+
+
+# ---- F1: the reply list is never written; a Discord list that does not load turns Discord off alone ---------------------------
+
+def test_the_reply_list_is_never_written_by_discord_add_a_yes_a_no_the_op_or_a_refused_add(tmp_path):
+    from yerk_ai.room import Inbound
+    y, rooms, f, tool, dm, chans = on(tmp_path)
+    kept = reply(f)
+    every = sorted(x.relative_to(f.parent) for x in f.parent.rglob("*"))
+    asyncio.run(y.control({"discord": {"key": "alex", "first": "Alex", "id": C1}}))      # a key on the reply list too
+    assert asyncio.run(y.texting_word("owner-room", "owner", "yes", "card-1")) is True
+    asyncio.run(y.control({"discord": {"key": "erin", "first": "Erin", "id": C2}}))
+    assert asyncio.run(y.texting_word("owner-room", "owner", "no", "card-4")) is True
+    assert asyncio.run(y.control({"discord": {"key": "beta", "first": "Beta", "id": C1}}))["ok"] is False
+    assert tdiscord.add(y.discord_list, "beta", "Beta", C1, "s")[0] is False
+    rooms["owner-room"].inflight = [Inbound("m1", "owner", "read my Discord with Alex")]
+    assert tool("owner-room", "discord", "alex", said="read my Discord with Alex") == {"ok": True, "line": words.DISCORD_TOOL["read"]}
+    assert reply(f) == kept and tdiscord.load(y.discord_list) == {"alex": tdiscord.Conversations("alex", "Alex", (C1,))}
+    assert sorted(x.relative_to(f.parent) for x in f.parent.rglob("*")) == sorted([*every, Path("discord.toml"), Path("discord.log")])
+    assert not (f.parent / people.LOG).exists()
+
+
+@pytest.mark.parametrize("bad, mode", [(ONE, 0o644), (f'[conversations.dana]\nfirst = "D"\nids = ["{C1}x"]\n', 0o600)])
+def test_a_discord_list_that_does_not_load_turns_discord_off_with_one_line_and_texting_starts_as_before(tmp_path, caplog, bad, mode):
+    y0, *_ = on(tmp_path / "good")
+    t = y0.texting()
+    want = (y0.texting_to, [type(c).__name__ for c in t])
+    for c in t:
+        c.close()
+    (tmp_path / "bad").mkdir()
+    priv = tmp_path / "bad" / "private" / "texting"
+    priv.mkdir(parents=True)
+    (priv / "discord.toml").write_text(bad)
+    (priv / "discord.toml").chmod(mode)
+    caplog.clear()
+    y, rooms, f, tool, dm, chans = on(tmp_path / "bad")
+    assert y.discord_reader is None and y.discord_to == ""
+    said = [r.getMessage() for r in caplog.records if "Discord" in r.getMessage()]
+    assert len(said) == 1 and said[0].startswith("texting: " + words.DISCORD_LIST_BAD.format(why=""))
+    t = y.texting()
+    assert (y.texting_to, [type(c).__name__ for c in t]) == want
+    for c in t:
+        c.close()
+    assert asyncio.run(y.control({"discord": {"key": "dana", "first": "Dana", "id": C2}})) == {"ok": False, "line": words.DISCORD_OFF}
+    assert runs(dm) == []
+
+
+# ---- F2: the reader's stop lets dm.mjs clean up ----------------------------------------------------------------------------------
+
+STUBBORN = """import pathlib, signal, sys, time
+here = pathlib.Path(__file__).parent
+def stop(*_):
+    (here / "marker").write_text("term")
+    if {ignore}:
+        return
+    time.sleep(0.5)
+    (here / "marker").write_text("term, cleaned up")
+    sys.exit(1)
+signal.signal(signal.SIGTERM, stop)
+(here / "started").write_text("yes")
+for _ in range(600):
+    time.sleep(0.1)
+"""
+
+
+def stub(tmp_path: Path, ignore: bool) -> Path:
+    (d := tmp_path / f"stub-{ignore}").mkdir()
+    (d / "dm.mjs").write_text(STUBBORN.format(ignore=ignore))
+    return d / "dm.mjs"
+
+
+def test_the_timeout_sends_sigterm_first_and_waits_for_the_stand_in_to_clean_up(tmp_path):
+    dm = stub(tmp_path, ignore=False)
+    r = tdiscord.Reader(dm, node=sys.executable, timeout=1.0)
+    assert r.stop == 5.0 and tdiscord.TIMEOUT == 90.0
+    assert asyncio.run(r.read(C1)) == {"refused": "timeout"}
+    assert (dm.parent / "started").exists() and (dm.parent / "marker").read_text() == "term, cleaned up"
+
+
+def test_a_stand_in_that_ignores_sigterm_is_killed_inside_7_s(tmp_path):
+    import time
+    dm = stub(tmp_path, ignore=True)
+    r = tdiscord.Reader(dm, node=sys.executable, timeout=1.0)
+    t0 = time.monotonic()
+    assert asyncio.run(r.read(C1)) == {"refused": "timeout"}
+    took = time.monotonic() - t0
+    assert (dm.parent / "marker").read_text() == "term" and 1.0 + 4.0 < took < 1.0 + 7.0, took
+
+
+def test_stopped_is_one_of_dm_mjs_own_words_with_its_line():
+    assert "stopped" in tdiscord.CODES and words.DISCORD_WHY["stopped"] == "the read was stopped"
+    assert tdiscord.shape(json.dumps({"refused": "stopped"}), False) == {"refused": "stopped"}
+
+
+# ---- F4: an empty approval word is never a yes --------------------------------------------------------------------------------
+
+def test_an_empty_or_punctuation_reply_is_no_yes_even_where_the_approval_word_is_empty(tmp_path):
+    import dataclasses
+    y, rooms, f, tool, dm, chans = on(tmp_path)
+    y.gates = dataclasses.replace(y.gates, word="")
+    asyncio.run(y.control({"discord": {"key": "dana", "first": "Dana", "id": C1}}))
+    for text in ("", "   ", "...", "!", ".,!:;"):
+        assert asyncio.run(y.texting_word("owner-room", "owner", text, "card-1")) is False, repr(text)
+    assert not y.discord_list.exists() and "card-1" in y.discord_asked and runs(dm) == [["read", C1, "--name-only"]]
+    assert asyncio.run(y.texting_word("owner-room", "owner", "yes", "card-1")) is True
+    assert tdiscord.load(y.discord_list)["dana"].ids == (C1,)
+
+
+# ---- F5: the judge's six, moved to the Discord list ---------------------------------------------------------------------------
+
+def test_a_key_on_the_list_under_a_header_with_a_trailing_comment_is_refused_and_the_list_still_loads(tmp_path):
+    f = dlist(tmp_path, ONE.replace("[conversations.dana]", "[conversations.dana]   # a made-up note"))
+    held, mtime = f.read_bytes(), f.stat().st_mtime_ns
+    assert tdiscord.add(f, "dana", "Dana", C2, "s") == (False, words.DISCORD_UNWRITTEN.format(file="discord.toml", key="dana"))
+    assert (f.read_bytes(), f.stat().st_mtime_ns) == (held, mtime) and tdiscord.load(f)["dana"].ids == (C1,)
+    assert not (f.parent / tdiscord.LOG).exists()
+
+
+def test_the_timeout_answers_at_once_on_a_long_stand_in(tmp_path):
+    import time
+    slow = tdiscord.Reader(fake_dm(tmp_path, sleep=30), node=sys.executable, timeout=0.5)
+    t0 = time.monotonic()
+    assert asyncio.run(slow.read(C1)) == {"refused": "timeout"}
+    assert time.monotonic() - t0 < 10
+
+
+def test_a_no_ends_the_card_so_a_later_yes_to_it_writes_nothing(tmp_path):
+    y, rooms, f, tool, dm, chans = on(tmp_path)
+    asyncio.run(y.control({"discord": {"key": "dana", "first": "Dana", "id": C1}}))
+    kept = reply(f)
+    assert asyncio.run(y.texting_word("owner-room", "owner", "no", "card-1")) is True
+    assert asyncio.run(y.texting_word("owner-room", "owner", "yes", "card-1")) is False
+    assert reply(f) == kept and not y.discord_list.exists() and runs(dm) == [["read", C1, "--name-only"]]
+
+
+def test_a_look_up_takes_the_whole_id_never_a_prefix(tmp_path):
+    longer = "4" * 19
+    convs = tdiscord.load(dlist(tmp_path, f'[conversations.dana]\nfirst = "Dana"\nids = ["{longer}"]\n'))
+    assert tdiscord.by_id(convs, C1) is None and tdiscord.by_id(convs, longer) is convs["dana"]
+    assert tdiscord.add(tmp_path / "texting" / "discord.toml", "erin", "Erin", C1, "s")[0]
+
+
+COUNTED = """import pathlib, sys, time
+here = pathlib.Path(__file__).parent
+with open(here / "order", "a") as f:
+    f.write("start ")
+time.sleep(0.3)
+with open(here / "order", "a") as f:
+    f.write("end ")
+print('{"name": "Sam Example"}')
+"""
+
+
+def test_two_reads_at_once_run_one_after_the_other(tmp_path):
+    (d := tmp_path / "counted").mkdir()
+    (d / "dm.mjs").write_text(COUNTED)
+    r = tdiscord.Reader(d / "dm.mjs", node=sys.executable)
+
+    async def both():
+        return await asyncio.gather(r.read(C1, name_only=True), r.read(C2, name_only=True))
+    assert asyncio.run(both()) == [{"name": NAME}, {"name": NAME}]
+    assert (d / "order").read_text() == "start end start end "
+
+
+def test_the_naming_card_names_a_person_on_the_reply_list_as_the_list_has_them(tmp_path):
+    y, rooms, f, tool, dm, chans = on(tmp_path)
+    kept = reply(f)
+    asyncio.run(y.control({"discord": {"key": "alex", "first": "Someone", "id": C1}}))
+    assert chans["owner-room"].posts == [f"DRY Discord · {NAME} · read this conversation as Alex's? reply: yes · no"]
+    assert reply(f) == kept

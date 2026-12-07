@@ -1158,8 +1158,8 @@ def parser() -> argparse.ArgumentParser:
                         "replay --since DAY: past threads through the writer and the check as of each cut, the plan only without "
                         "--run; counts printed, each cut beside what went in one private file, nothing sent")
     tx.add_argument("action", choices=["sheets", "replay", "discord-add"])
-    tx.add_argument("key", nargs="?", help="discord-add: the person's key on the reply list (new or not); the conversation's id on stdin")
-    tx.add_argument("--first", help="discord-add: their first name, for a person new to the list")
+    tx.add_argument("key", nargs="?", help="discord-add: the conversation's key on the Discord list (new or not); its id on stdin")
+    tx.add_argument("--first", help="discord-add: their first name, for a key new to the Discord list")
     tx.add_argument("--check", action="store_true", help="sheets: needed")
     tx.add_argument("--since", help="replay: the first day a cut may fall on, YYYY-MM-DD (needed)")
     tx.add_argument("--person", help="replay: one person's key on the reply list, not everyone with a sheet")

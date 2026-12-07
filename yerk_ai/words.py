@@ -717,8 +717,8 @@ TEXTING_ONLY = "this tool works only in the owner's texting room"      # a perso
 TEXTING_HELP = ("Texting as the owner. Read a person's sheet (op `sheet`), a day of their texts and decisions (`log`, `value` "
                 "YYYY-MM-DD, default today) or the newest reason (`why`); or change their sheet: `open` or `close` a class, `knows` "
                 "or `forget` a fact, `release` on or off, each with `said`: the owner's own words in this turn, three or more. `discord`, "
-                "with `said` too: the person's Discord conversation on file read into a DRY card in this room, nothing sent. `person` "
-                "is their key on the reply list.")
+                "with `said` too: the conversation on the Discord list under `person` read into a DRY card in this room, nothing sent. "
+                "`person` is their key on the reply list (for `discord`, on the Discord list).")
 TEXTING_NOT_SAID = "not changed: no message of the owner's in this turn has those words; `said` is three or more of the owner's own, as they wrote them"
 TEXTING_NO_ONE = "no one on the reply list is {key}; on it: {keys}"
 TEXTING_NOT_CLASS, TEXTING_ON_OFF = "not changed: {value} is not a class; the classes: {classes}", "not changed: release is on or off"
@@ -809,15 +809,18 @@ DISCORD_LIVE = "[texting.discord] mode live is refused: Discord runs dry or not 
 DISCORD_MODE = "[texting.discord] mode is off or dry, not {mode}: nothing of Discord runs"
 DISCORD_OFF = "Discord is off: [texting.discord] needs mode dry, dm the path of dm.mjs, and a [texting] report room that is an owner room"
 DISCORD_BAD_ADD = "not changed: the key is up to 40 lowercase letters, digits, - or _, the first name up to 40 characters, the id 17 to 20 digits"
-DISCORD_SAME, DISCORD_TAKEN = "not changed: {first} already has that conversation", "not changed: that conversation is {key}'s on the reply list"
-DISCORD_ADDED = "added: {first}'s Discord conversation is on the reply list; in sheets.log"
+DISCORD_SAME, DISCORD_TAKEN = "not changed: {first} already has that conversation", "not changed: that conversation is {key}'s on the Discord list"
+DISCORD_ADDED = "added: {first}'s Discord conversation is on the Discord list; in discord.log"
+DISCORD_UNWRITTEN = "not changed: {key} is in {file} in a form this does not add to ([conversations.{key}] alone on its line, ids on one line), so it is as it was"
+DISCORD_LIST_BAD = "the Discord list does not load, so nothing of Discord runs or is written: {why}"
 DISCORD_ASKED, DISCORD_UNSHOWN = "asked: the card is in {room}; nothing is written until the owner replies yes to it", "not asked: the card did not go"
 DISCORD_NOT_READ = "Discord · not read: {why}; nothing shown"
 DISCORD_WHY = {"room": "it was asked from inside a room", "args": "the id was not 17 to 20 digits", "held": "the PC is busy",
                "brake": "the browser brake is held or stopped by hand", "browser": "the browser did not answer",
                "no-thread": "the conversation did not load in 20 s", "left": "the page went somewhere else",
                "changed": "the page is not as it was read before", "not-two": "it is not a two-person conversation",
-               "no-name": "the other side has no message there", "timeout": "the read took over 90 s", "answer": "the answer was not a read's"}
+               "no-name": "the other side has no message there", "timeout": "the read took over 90 s", "answer": "the answer was not a read's",
+               "stopped": "the read was stopped"}
 DISCORD_TOOL = {"read": "read: the card is in this room", "none": "nothing opened: Discord is off, or no Discord conversation is on file for that person",
                 "unshown": "read, but the card did not go; nothing shown", "refused": "not read: the line in this room says why; nothing shown"}
 TEXTING_STALE = "not sent: a text to {first}, due {at}\nthe Mac was out of reach for {minutes} min"
