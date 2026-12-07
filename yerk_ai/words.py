@@ -1068,6 +1068,8 @@ NEED_FOLD_HELD = "its head does not hold origin/main, and its fixes are spent"
 NEED_HOLD_BEGIN = WORKING + " the machine is held: no need's builder, fix, cold read or deploy starts, each waits and starts by itself once the hold ends"
 NEED_HOLD_END = WORKING + " the machine's hold ended: the needs that waited start again by themselves"
 NEED_QUEUED_HELD = WORKING + " need {n} from {room}: {ability}; queued while the machine is held"
+NEED_LET_GO = (WORKING + " need {n} no longer keeps the queue shut: its checks are still not all in {span} after it was stuck, so "
+               "the next need may start; it goes on by itself once they come\n{why}")           # [needs] reach_minutes past its stuck
 NEED_HOLD_REFUSED = NOT_DONE + " [needs] hold {path} is not used, so nothing waits on it and no worker sees it: {why}"
 HOLD_WAITED = "nothing was started: the machine is held, and still was after {span} of waiting (exit {code})"   # the waiter's one line
 NEED_MERGED = DONE + " need {n}: PR {pr} merged; the deploy is next"

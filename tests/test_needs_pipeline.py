@@ -1838,3 +1838,60 @@ def test_hold_a_first_line_of_thousands_of_digits_holds_nothing_and_the_filing_a
     p = subprocess.run([sys.executable, "-m", "yerk_ai.hold", "--file", str(f), "--wait", "0", "--", sys.executable, "-c", "raise SystemExit(4)"],
                        capture_output=True, text=True, timeout=60)
     assert (p.returncode, p.stderr) == (4, "")          # the waiter runs the command: no traceback, no 75
+
+
+# fix round 1: a need waiting on its checks keeps the queue shut for at most [needs] reach_minutes, not held, after its stuck
+def test_queue_a_need_waiting_on_checks_that_never_all_come_lets_the_queue_go_past_reach_minutes_once_said_and_late_still_takes_it(pipe, tmp_path):
+    y, rec, hub, units, rooms = pipe
+    day = stuck_on_checks(y, hub, [dict(s) for s in GREEN[:5]])      # five final and green of [needs] contexts 7
+    at = row(y, day)["stuck_at"]
+    n2 = need(y, "her-room", "post a reel", "no upload tool", "upload a video")["n"]
+    assert row(y, day, n2)["state"] == "queued"
+    base = time.time()
+    f = hold_on(y, tmp_path, base + 100 * 60)            # held from minute 100 to 400: not counted toward the bound
+    for m in (100, 200, 300, 400):
+        y.pipeline.now = lambda m=m: base + m * 60
+        hold_on(y, tmp_path, base + m * 60)
+        asyncio.run(y.pipeline.tick())
+    f.unlink()
+    for m in (420, 600):                                 # not held since its stuck: 59 min before the hold, 180 after, 239
+        y.pipeline.now = lambda m=m: base + m * 60
+        asyncio.run(y.pipeline.tick())
+    assert (row(y, day)["state"], row(y, day)["on"], row(y, day, n2)["state"]) == ("stuck", "checks", "queued") and row(y, day)["stuck_at"] == at
+    let = [x for x in rec.lines if "no longer keeps the queue shut" in x]
+    assert let == []
+    for m in (602, 700):                                 # 241 min: past [needs] reach_minutes
+        y.pipeline.now = lambda m=m: base + m * 60
+        asyncio.run(y.pipeline.tick())
+    r = row(y, day)
+    assert (r["state"], r["on"], row(y, day, n2)["state"]) == ("stuck", "", "building")
+    let = [x for x in rec.lines if "no longer keeps the queue shut" in x]
+    assert len(let) == 1 and let[0] == words.NEED_LET_GO.format(n=1, span=let[0].split("all in ")[1].split(" after")[0], why=r["why"])
+    assert let[0].startswith(f"{words.WORKING} need 1 no longer keeps the queue shut: its checks are still not all in 4 h ")
+    assert let[0].endswith(" after it was stuck, so the next need may start; it goes on by itself once they come\n" + r["why"])
+    y.pipeline.now = time.time
+    statuses(hub, GREEN)                                 # its checks come: late takes it up once need 2 is out of flight
+    asyncio.run(y.pipeline.stop(row(y, day, n2), "held", "a reason"))
+    assert row(y, day)["state"] in ("pr", "reading")
+
+
+def test_queue_a_need_stuck_on_its_checks_before_the_bound_counts_from_the_first_tick_that_sees_it(pipe):
+    y, rec, hub, units, rooms = pipe
+    day = stuck_on_checks(y, hub)
+    needs.update(y.memory, y.state, day, 1, {"stuck_at": None})          # as a row stuck before the bound
+    rows = needs.load(y.state)
+    for r in rows:
+        r.pop("stuck_at", None)
+    (y.state / needs.STORE).write_text(json.dumps(rows))
+    n2 = need(y, "her-room", "post a reel", "no upload tool", "upload a video")["n"]
+    base = time.time()
+    y.pipeline.now = lambda: base + 10 * 60
+    asyncio.run(y.pipeline.tick())
+    assert "stuck_at" in row(y, day) and row(y, day, n2)["state"] == "queued"
+    y.pipeline.now = lambda: base + 249 * 60
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day, n2)["state"] == "queued"
+    y.pipeline.now = lambda: base + 251 * 60
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day, n2)["state"] == "building" and row(y, day)["on"] == ""
+

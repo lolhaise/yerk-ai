@@ -339,8 +339,10 @@ class Pipeline:
         """Held (a person decides) or stuck, with why; the next queued need starts. `deeper` is the row's own field of a need
         that waits for the deeper check (`waits`), so a program finds those; any other stop clears one an earlier hold left.
         `on` is a stuck need's wait on its checks (ON, `waiting`), cleared the same way."""
+        k = self.kept() if on else None                  # a wait on its checks: when, in the clocks' time, for its bound (`release`)
+        at = {} if (run := self.run(self.now(), k)) is None else {"stuck_at": run, "epoch": str((k or {}).get("epoch") or "")}
         await self.set(r, {"state": state, "why": why, "worker": "", **({"deeper": deeper or {}} if deeper or r.get("deeper") else {}),
-                           **({"on": on} if on or r.get("on") else {}), **({"owed": []} if r.get("owed") else {})})
+                           **({"on": on} if on or r.get("on") else {}), **({"owed": []} if r.get("owed") else {}), **at})
         await self.say((words.NEED_HELD if state == "held" else words.NEED_STUCK).format(
             n=needs.called(self.y.state, r), ability=words.line(str(r["ability"]), 80), why=why))
         await self.next()
@@ -378,8 +380,27 @@ class Pipeline:
                 await self.checked(r, tok, repo)
             elif r.get("state") in ("merged", "deploying") and r.get("merged_at"):
                 await self.ship(r, tok)
+        await self.release()
         await self.pickup()
         await self.next()
+
+    async def release(self) -> None:
+        """A need waiting on its checks (`waiting`) keeps the queue shut for at most [needs] reach_minutes of the clocks' time
+        (not held) after it was stuck: past that it lets the queue go, said once with why, and `late` still takes it up once
+        its checks come. One stuck so before the bound, or whose record of the hold was written anew since, counts from now;
+        nothing counts while the record cannot be read."""
+        k, now = self.kept(), self.now()
+        if (run := self.run(now, k)) is None or k is None:
+            return
+        epoch, bound = str(k.get("epoch") or ""), hold.minutes(self.conf().get("reach_minutes"), REACH) * 60
+        for r in needs.load(self.y.state):
+            if not waiting(r):
+                continue
+            if "stuck_at" not in r or str(r.get("epoch") or "") != epoch:
+                await self.set(r, {"stuck_at": run, "epoch": epoch}, "stuck")
+            elif run - float(r["stuck_at"]) > bound and await self.set(r, {"on": ""}, "stuck"):
+                await self.say(words.NEED_LET_GO.format(n=needs.called(self.y.state, r), span=words.span(run - float(r["stuck_at"])),
+                                                        why=words.line(str(r.get("why") or "").splitlines()[0] if r.get("why") else "", 160)))
 
     async def checked(self, r: dict[str, Any], tok: str, repo: str) -> None:
         if not (tok and repo):
