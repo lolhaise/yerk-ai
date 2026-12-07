@@ -7,7 +7,35 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-12-07
+
+### transcripts-speed-and-engine-2026-12-07 (the transcripts speed check's middle speed folded onto its pace and signed-in reads)
+
+- Need 153, built on the `transcripts` tool before main paced YouTube, stopped a run at a site's bot check, read sites
+  signed in and took a file of links, lands on that tool as one: main's pace, wall, signed-in reads and file of links
+  are as they were, and its speed check and one-second gap work on them. No sentence of either side changed meaning.
+- The tests: every test of main's and of the need's passes as written; none of main's pinned the gap, the check or a
+  cost the need moved. 2 new in tests/test_transcripts.py pin what the need's own left open: a 2x check refused at the
+  US$1 line is the whole check line, with no 1.5x clause after it, and a chunk is full at the fastest speed's length,
+  never the slowest's.
+
+**Upgrading**: budgets.toml's `[code] lines` rises by 5 to 42,287 for need 153, whose entry names no ceiling; an install
+that keeps its own budgets.toml raises it too.
+
 ## 2026-12-06
+
+### need-2026-12-06-153 (transcripts try 1.5x when 2x loses words, and glue a shorter silence between clips)
+
+- A `transcripts` run has a middle speed. The first chunk is still heard at 1x and its files written from that
+  reading, then at 2x; when 2x keeps under 90% of the words, or is not heard, the same chunk is heard at 1.5x, and the
+  rest of the run goes at the first of the two that holds. Before, a run whose 2x check failed went at 1x for all of
+  it; 1.5x costs a third less than 1x. When neither holds the run stays at 1x with nothing lost, as before, and a check
+  that would pass the US$1 line is not heard, nor is anything after it.
+- The silence glued after each clip in a chunk is one second (1.08 s as encoded) where it was two (2.088 s), so a run
+  pays about half as much for its gaps; heard at 2x it is still more than half a second, so a line never runs from one
+  video into the next.
+- The end-of-run line says each speed the check tried and how many of the words it kept, the faster first. The cost
+  said before a run counts the check's chunk at both speeds.
 
 ### need-2026-12-06-156 (transcripts signed in, with the cookies of a spare account, paced so it is not flagged)
 

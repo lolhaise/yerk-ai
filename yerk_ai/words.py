@@ -590,6 +590,7 @@ TRANSCRIPTS_HEARD = "its sound heard in one pass at {speed}x speed"
 TRANSCRIPTS_PAID = "transcripts chunk {n} at {speed}x"
 TRANSCRIPTS_CHECK = "the first chunk heard at 1x and {speed}x shared {share}% of its words"
 TRANSCRIPTS_CHECK_FAILED = "the first chunk's {speed}x check was not heard ({why})"
+TRANSCRIPTS_CHECK_THEN = ", then "     # between two speeds' checks of the first chunk, the faster first
 TRANSCRIPTS_NOT_HEARD = "its chunk was not heard: {why}"
 TRANSCRIPTS_PIECES = "the site serves this video's sound in pieces this tool does not read, since it never keeps sound on the disk"
 TRANSCRIPTS_TOO_BIG = "its sound alone is more than one request to the engine may carry (past {mb} MB), so it was not heard"

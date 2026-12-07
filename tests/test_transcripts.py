@@ -117,7 +117,7 @@ def test_a_profile_run_reads_captions_free_glues_the_rest_into_one_heard_chunk_a
 
     def hear(name, secret, mp3, n):                 # the paid pass: a line in the middle of each glued second of sound
         sent.append(len(mp3))
-        return [{"start": 0.2, "end": 0.8, "text": "first said"}, {"start": 3.2, "end": 3.8, "text": "second said"}]
+        return [{"start": 0.2, "end": 0.8, "text": "first said"}, {"start": 2.4, "end": 3.0, "text": "second said"}]
     monkeypatch.setattr(transcripts, "hear", hear)
     key = tmp_path / "groq.key"
     key.write_text("placeholder-key\n")
@@ -162,36 +162,41 @@ def test_the_tool_holds_a_costly_run_for_the_owner_and_a_started_one_asks_the_ro
     asyncio.run(go())
 
 
+SAID = {"1x": "the quick fox ran past the old mill", "holds": "the quick fox ran past the mill", "lost": "the quick fox ran by the mill"}
+
+
 @FFMPEG
-@pytest.mark.parametrize("fast_says, speed", [("same", 2.0), ("fails", 1.0), ("differs", 1.0)])
-def test_the_speed_check_keeps_its_paid_1x_reading_and_the_rest_go_at_2x_only_when_it_holds(tmp_path, monkeypatch, fast_says, speed):
+@pytest.mark.parametrize("says, speed", [({"2x": "holds"}, 2.0), ({"2x": "lost", "1.5x": "holds"}, 1.5), ({"2x": "fails", "1.5x": "holds"}, 1.5),
+                                         ({"2x": "lost", "1.5x": "lost"}, 1.0), ({"2x": "fails", "1.5x": "fails"}, 1.0)])
+def test_the_speed_check_keeps_its_paid_1x_reading_and_the_rest_go_at_the_fastest_speed_that_holds(tmp_path, monkeypatch, says, speed):
     fake_ytdlp(tmp_path, monkeypatch, captioned=())
     monkeypatch.setattr(transcripts, "CHUNK", 0.25)      # each one-second clip a chunk of its own: chunk 1 is the check
-    monkeypatch.setattr(transcripts, "faster", lambda mp3, s, cwd: mp3 if s == 1 else b"FAST" + mp3)
+    monkeypatch.setattr(transcripts, "faster", lambda mp3, s, cwd: mp3 if s == 1 else f"{s:g}x|".encode() + mp3)
     sent, rows = [], []
 
-    def hear(name, secret, mp3, n):
-        fast = mp3.startswith(b"FAST")
-        sent.append((n, "2x" if fast else "1x"))
-        if fast and fast_says == "fails":
+    def hear(name, secret, mp3, n):                 # "lost" keeps 6 of the 8 words (80%, under HOLD), "holds" 7 of them (93%)
+        at = next((x for x in ("2x", "1.5x") if mp3.startswith(f"{x}|".encode())), "1x")
+        sent.append((n, at))
+        if says.get(at) == "fails":
             raise transcripts.transcribe.Failed("HTTP 503 from the placeholder engine")
-        said = "other words entirely here" if fast and fast_says == "differs" else "the same words said"
-        return [{"start": 0.1, "end": 0.4, "text": said}] if fast else [{"start": 0.2, "end": 0.8, "text": said}]
+        return [{"start": 0.2, "end": 0.8, "text": SAID["1x"]}] if at == "1x" else [{"start": 0.1, "end": 0.4, "text": SAID[says[at]]}]
     monkeypatch.setattr(transcripts, "hear", hear)
     key = tmp_path / "groq.key"
     key.write_text("placeholder-key\n")
     folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     videos = transcripts.listing(PROFILE)["videos"]
     r = transcripts.run(PROFILE, videos, folder, key, tmp_path / "none.key", lambda e, usd, note: rows.append(note))
+    tried, kept = list(says), f"{speed:g}x"              # 2x first; 1.5x only when 2x does not hold
     assert r["ok"] and (r["heard"], r["failed"], r["speed"]) == (3, [], speed)
-    assert sent[:2] == [(1, "1x"), (1, "2x")] and sorted(sent[2:]) == [(2, f"{speed:g}x"), (3, f"{speed:g}x")]
-    assert all("the same words said" in (folder / f"{n}.txt").read_text() for n in ("2", "3"))
-    assert "the same words said" in (folder / "1.txt").read_text() and "at 1x speed" in (folder / "1.txt").read_text()
+    assert sent[:1 + len(tried)] == [(1, "1x"), *((1, x) for x in tried)] and sorted(sent[1 + len(tried):]) == [(2, kept), (3, kept)]
+    assert all(SAID[says.get(kept, "1x")] in (folder / f"{n}.txt").read_text() for n in ("2", "3"))
+    assert all(f"at {kept} speed" in (folder / f"{n}.txt").read_text() for n in ("2", "3"))
+    assert SAID["1x"] in (folder / "1.txt").read_text() and "at 1x speed" in (folder / "1.txt").read_text()
     assert sorted(p.name for p in folder.iterdir()) == ["1.txt", "2.txt", "3.txt", transcripts.ALL]
-    paid = ["transcripts chunk 1 at 1x"] + ([] if fast_says == "fails" else ["transcripts chunk 1 at 2x"])
-    assert rows[:len(paid)] == paid and sorted(rows[len(paid):]) == [f"transcripts chunk {n} at {speed:g}x" for n in (2, 3)]
-    assert ("was not heard" in r["check"]) == (fast_says == "fails")
-    assert ("placeholder engine" if fast_says == "fails" else "shared") in r["check"]
+    paid = ["transcripts chunk 1 at 1x"] + [f"transcripts chunk 1 at {x}" for x in tried if says[x] != "fails"]
+    assert rows[:len(paid)] == paid and sorted(rows[len(paid):]) == [f"transcripts chunk {n} at {kept}" for n in (2, 3)]
+    assert r["check"] == ", then ".join(f"the first chunk's {x} check was not heard (HTTP 503 from the placeholder engine)" if says[x] == "fails"
+                                        else f"the first chunk heard at 1x and {x} shared {dict(holds=93, lost=80)[says[x]]}% of its words" for x in tried)
 
 
 def test_two_calls_from_one_room_at_once_start_one_run(tmp_path, monkeypatch):
@@ -250,7 +255,7 @@ def test_a_video_whose_sound_comes_in_pieces_fails_in_words_with_nothing_written
     def hear(name, secret, mp3, n):                 # heard once every pull has ended: the run's own folder holds none of theirs
         sent.append(n)
         left.extend(str(p) for p in folder.glob(".transcripts-*/*"))
-        return [{"start": 0.2, "end": 0.8, "text": "first said"}, {"start": 3.2, "end": 3.8, "text": "second said"}]
+        return [{"start": 0.2, "end": 0.8, "text": "first said"}, {"start": 2.4, "end": 3.0, "text": "second said"}]
     monkeypatch.setattr(transcripts, "hear", hear)
     key = tmp_path / "groq.key"
     key.write_text("placeholder-key\n")
@@ -327,8 +332,8 @@ def test_the_estimate_counts_each_glued_gap_the_least_billed_and_the_check(tmp_p
     price, least = transcripts.transcribe.PASSES["groq"][2], transcripts.transcribe.PASSES["groq"][3]
     glued = (transcripts.OVER + len(transcripts.silence(transcripts.GAP, tmp_path))) / transcripts.BYTES * len(lengths)   # as run glues
     sound = sum(s or transcripts.GUESS for s in lengths) + glued      # each clip, its mp3's most past its length, the silence after it
-    full = transcripts.CHUNK * transcripts.SPEED + max(s or transcripts.GUESS for s in lengths) + glued
-    check = min(sound, full) / transcripts.SPEED     # the check's chunk: all of a short run, else what fills a chunk and its gaps
+    full = transcripts.CHUNK * transcripts.SPEEDS[0] + max(s or transcripts.GUESS for s in lengths) + glued
+    check = min(sound, full) * (1 / 2 + 1 / 1.5)     # the check's chunk at 2x and 1.5x: all of a short run, else what fills a chunk
     assert transcripts.estimate(videos, "groq") == pytest.approx((sound + least + check) * price)
     assert transcripts.estimate(videos, "") == 0.0
 
@@ -338,7 +343,7 @@ def test_a_pull_cut_short_fails_its_video_alone_and_its_neighbours_are_heard(tmp
     fake_ytdlp(tmp_path, monkeypatch, captioned=(), cut=["2"])
     sent = []
     monkeypatch.setattr(transcripts, "hear", lambda name, secret, mp3, n: sent.append(n) or [
-        {"start": 0.2, "end": 0.8, "text": "first said"}, {"start": 3.2, "end": 3.8, "text": "second said"}])
+        {"start": 0.2, "end": 0.8, "text": "first said"}, {"start": 2.4, "end": 3.0, "text": "second said"}])
     key = tmp_path / "groq.key"
     key.write_text("placeholder-key\n")
     folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
@@ -399,17 +404,73 @@ def test_a_run_stops_hearing_before_a_request_would_book_past_the_line_it_was_le
 
 
 @FFMPEG
-@pytest.mark.parametrize("seconds, failed, chunks", [(5, ["2"], [1]), (3, [], [1, 1, 2, 3])])
-def test_one_long_clip_never_takes_its_neighbours_down(tmp_path, monkeypatch, seconds, failed, chunks):
-    fake_ytdlp(tmp_path, monkeypatch, captioned=(), long={"2": seconds})
-    monkeypatch.setattr(transcripts, "CARRY", 26_000)    # a one-second clip and its gap twice fit, five seconds alone do not
+def test_a_slower_check_that_would_pass_the_line_is_not_heard_and_neither_is_any_chunk_after_it(tmp_path, monkeypatch):
+    fake_ytdlp(tmp_path, monkeypatch, captioned=())
+    monkeypatch.setattr(transcripts, "CHUNK", 0.25)      # three one-clip chunks, chunk 1 the check, US$0.60 a request
+    monkeypatch.setitem(transcripts.transcribe.PASSES, "groq", (*transcripts.transcribe.PASSES["groq"][:2], 0.06, 10))
+    monkeypatch.setattr(transcripts, "faster", lambda mp3, s, cwd: mp3 if s == 1 else f"{s:g}x|".encode() + mp3)
+    sent = []
+
+    def hear(name, secret, mp3, n):                 # 2x keeps under HOLD of the words, so 1.5x is next
+        sent.append((n, next((x for x in ("2x", "1.5x") if mp3.startswith(f"{x}|".encode())), "1x")))
+        return [{"start": 0.1, "end": 0.4, "text": SAID["lost" if sent[-1][1] == "2x" else "1x"]}]
+    monkeypatch.setattr(transcripts, "hear", hear)
+    key = tmp_path / "groq.key"
+    key.write_text("placeholder-key\n")
+    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, key, tmp_path / "none.key", lambda *a: None, None, 1.5)
+    assert (sent, r["heard"], r["speed"], r["usd"]) == ([(1, "1x"), (1, "2x")], 1, 1.0, pytest.approx(1.2))     # 1x and 2x only
+    assert r["check"].endswith(f", then the first chunk's 1.5x check was not heard ({words.TRANSCRIPTS_AT_LINE})")
+    assert [why for _, why in r["failed"]] == [words.TRANSCRIPTS_AT_LINE] * 2
+
+
+@FFMPEG
+def test_a_2x_check_refused_at_the_line_is_the_whole_check_line_and_no_slower_check_is_tried(tmp_path, monkeypatch):
+    fake_ytdlp(tmp_path, monkeypatch, captioned=())
+    monkeypatch.setattr(transcripts, "CHUNK", 0.25)      # three one-clip chunks, chunk 1 the check, US$0.60 a request
+    monkeypatch.setitem(transcripts.transcribe.PASSES, "groq", (*transcripts.transcribe.PASSES["groq"][:2], 0.06, 10))
+    sent = []
+    monkeypatch.setattr(transcripts, "hear", lambda name, secret, mp3, n: sent.append(n) or [{"start": 0.2, "end": 0.8, "text": "said"}])
+    key = tmp_path / "groq.key"
+    key.write_text("placeholder-key\n")
+    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, key, tmp_path / "none.key", lambda *a: None, None, 1.0)
+    assert (sent, r["heard"], r["speed"], r["usd"]) == ([1], 1, 1.0, pytest.approx(0.6))     # 1x alone: 2x would book US$1.20
+    assert r["check"] == words.TRANSCRIPTS_CHECK_FAILED.format(speed="2", why=words.TRANSCRIPTS_AT_LINE)     # no 1.5x clause after it
+
+
+@FFMPEG
+def test_the_silence_glued_between_two_clips_is_a_second_and_more_than_half_of_one_as_heard_at_the_fastest_speed():
+    transcripts.pause.cache_clear()
+    gap = len(transcripts.pause()) / transcripts.BYTES     # whole mp3 frames: 1.08 s, where 2 s of it were 2.088 s
+    assert 1.0 <= gap < 1.1 and gap / max(transcripts.SPEEDS) > 0.5
+
+
+@FFMPEG
+def test_a_chunk_is_full_at_the_fastest_speeds_length_never_the_slowest(tmp_path, monkeypatch):
+    fake_ytdlp(tmp_path, monkeypatch, captioned=())
+    monkeypatch.setattr(transcripts, "CHUNK", 1.25)      # full at 10,000 bytes at 2x, three one-second clips; two fill 1.5x's 7,500
     sent = []
     monkeypatch.setattr(transcripts, "hear", lambda name, secret, mp3, n: sent.append(n) or [{"start": 0.2, "end": 0.8, "text": "said"}])
     key = tmp_path / "groq.key"
     key.write_text("placeholder-key\n")
     folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, key, tmp_path / "none.key", lambda *a: None)
-    big = "its sound alone is more than one request to the engine may carry (past 0.02 MB), so it was not heard"     # at 26,000
+    assert (sent, r["heard"], r["speed"]) == ([1, 1], 3, 2.0)       # one chunk of all three, heard at 1x and at 2x: no chunk 2
+
+
+@FFMPEG
+@pytest.mark.parametrize("seconds, failed, chunks", [(5, ["2"], [1]), (3, [], [1, 1, 2, 3])])
+def test_one_long_clip_never_takes_its_neighbours_down(tmp_path, monkeypatch, seconds, failed, chunks):
+    fake_ytdlp(tmp_path, monkeypatch, captioned=(), long={"2": seconds})
+    monkeypatch.setattr(transcripts, "CARRY", 20_000)    # a one-second clip and its gap twice fit, five seconds alone do not
+    sent = []
+    monkeypatch.setattr(transcripts, "hear", lambda name, secret, mp3, n: sent.append(n) or [{"start": 0.2, "end": 0.8, "text": "said"}])
+    key = tmp_path / "groq.key"
+    key.write_text("placeholder-key\n")
+    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, key, tmp_path / "none.key", lambda *a: None)
+    big = "its sound alone is more than one request to the engine may carry (past 0.02 MB), so it was not heard"     # at 20,000
     assert r["failed"] == [(VIDEO.format(n=n), big) for n in failed] and r["heard"] == 3 - len(failed) and sorted(sent) == chunks
 
 
@@ -456,7 +517,7 @@ def mp3_bytes(seconds):
 
 def booked(tmp_path, monkeypatch, engine, videos, clips, sent=None, runs=None):
     """What the module's real run books on `engine`, its pulls stood in (each page answered, each sound `clips[id]`) and the
-    stand-in engine saying other words at 2x, so the run stays at 1x, the most it books; each request's mp3 length in `sent`."""
+    stand-in engine saying other words at 2x and 1.5x, so the run stays at 1x, the most it books; each request's mp3 length in `sent`."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(transcripts, "run_quiet", lambda argv, timeout, cwd: (0, json.dumps({"id": argv[-1].rsplit("/", 1)[-1], "title": "c"}), ""))
     monkeypatch.setattr(transcripts, "sound", lambda exe, info, signed=None: clips[json.loads(info.read_text())["id"]])
@@ -532,7 +593,7 @@ def test_a_chunk_of_the_smallest_real_clips_never_makes_a_request_larger_than_ca
     videos = [{"id": str(k), "url": VIDEO.format(n=k), "title": "", "seconds": 0.01} for k in range(30)]
     sent: list[int] = []
     booked(tmp_path / "run", monkeypatch, "groq", videos, {v["id"]: least for v in videos}, sent)
-    assert len(sent) == 5 and max(sent) <= transcripts.CARRY      # chunks of 9, 9, 9 and 3, the first heard twice
+    assert len(sent) == 6 and max(sent) <= transcripts.CARRY      # chunks of 9, 9, 9 and 3, the first at 1x, 2x and 1.5x
 
 
 def test_carry_is_the_engines_cap_less_the_room_kept_for_the_requests_form(monkeypatch):
@@ -552,21 +613,21 @@ def test_a_clip_past_carry_less_the_silence_after_it_fails_alone_said_at_that_si
     videos = [{"id": str(k), "url": VIDEO.format(n=k), "title": "", "seconds": 1.0} for k in range(2)]
     runs: list[dict] = []
     booked(tmp_path / "run", monkeypatch, "groq", videos, {"0": sized(most), "1": sized(most + 1)}, None, runs)
-    line = "its sound alone is more than one request to the engine may carry (past 23.99 MB), so it was not heard"
+    line = "its sound alone is more than one request to the engine may carry (past 24.00 MB), so it was not heard"
     assert (runs[0]["heard"], runs[0]["failed"]) == (1, [(VIDEO.format(n=1), line)])
 
 
 @FFMPEG
 def test_once_a_request_is_refused_at_the_line_no_later_smaller_one_of_the_run_is_heard(tmp_path, monkeypatch):
     fake_ytdlp(tmp_path, monkeypatch, captioned=(), long={"1": 5})
-    monkeypatch.setattr(transcripts, "CHUNK", 0.25)      # each clip a chunk of its own: 7.164 s, its check 3.582 s, then 3.168 s each
+    monkeypatch.setattr(transcripts, "CHUNK", 0.25)      # each clip a chunk of its own: 6.156 s, its check 3.078 s, then 2.16 s each
     monkeypatch.setitem(transcripts.transcribe.PASSES, "openai", (*transcripts.transcribe.PASSES["openai"][:2], 0.1, 0))   # US$0.10 a second
     sent = []
     monkeypatch.setattr(transcripts, "hear", lambda name, secret, mp3, n: sent.append(n) or [{"start": 0.2, "end": 0.8, "text": "said"}])
     key = tmp_path / "openai.key"
     key.write_text("placeholder-key\n")
     folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
-    line = 0.1 * (7.164 + 3.4)                           # the check would pass it, the next chunk alone would not
+    line = 0.1 * (6.156 + 2.6)                           # the check would pass it, the next chunk alone would not
     r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, tmp_path / "none.key", key, lambda *a: None, None, line)
     assert (sent, r["heard"], [why for _, why in r["failed"]]) == ([1], 1, [words.TRANSCRIPTS_AT_LINE] * 2)
 

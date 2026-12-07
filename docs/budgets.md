@@ -1151,7 +1151,11 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-07, need-2026-12-06-156: an Instagram profile listed by the saved account names each reel's file as from_file names its link (watch.slug, instagram-<code>), so the hands plug-in's reels file of the same profile and this list share the run's folder and each reel's file and no reel is pulled and paid twice; the saved accounts are handed to an owner's room alone, a person's room reading logged out, as logins are an owner's room's alone. Not folded to fit: signin.py 2 (the reel's link line 1, instagram's docstring 1), daemon.py 1 (tool_transcripts' docstring); words.py's Instagram ways keep their lines. 42,282: 42,279 plus 3.
 
-- `lines = 42282`
+2026-12-06, need-2026-12-06-153: the transcripts speed check has a middle speed: when the first chunk heard at 2x keeps under HOLD of its 1x words, or is not heard, it is heard again at 1.5x, and the first speed that holds is kept for the rest (a run whose 2x check failed went at 1x, with nothing between); and the silence glued after each clip is 1 s (1.08 s of mp3) where it was 2 s (2.088 s), so a run pays about half as much for its gaps, not folded to fit: transcripts.py 4 (the check a loop over SPEEDS: what each speed said, its share reset, the speed kept and the stop at the first that holds or at the line), words.py 1 (TRANSCRIPTS_CHECK_THEN). No other size moved. 41,959: main's 41,954 plus 5.
+
+2026-12-07, need-2026-12-06-153: squashed onto main (need-2026-12-06-157, need-2026-12-06-155 and need-2026-12-06-156 landed first), every line of both sides kept and none folded to fit: transcripts.py's module docstring and run's docstring say the need's check at each of SPEEDS beside main's pace, wall and signed-in reads, in main's lines; the check's loop, SPEEDS, GAP, pause's bytes and the estimate are the need's, on main's run. No other size moved. 42,287: main's 42,282 plus this need's own 5 (the 41,959 above less 41,954).
+
+- `lines = 42287`
 
 ## Uncapped
 
