@@ -421,6 +421,28 @@ why_not = "Not in this repo: it is part of the browser plug-in an install attach
 asked_as = ["i'll pay on that page myself", "let me do the captcha myself", "i'll sign in there myself", "give me that tab",
             "put that tab on my screen", "keep your hands off that tab", "i'm done with the tab"]
 
+# need-2026-12-07-159: a room filling job applications on its person's word met a reCAPTCHA picture challenge on one site's
+# send and "reCAPTCHA verification failed" twice on another's, both on a full page, which the browser's bot-check rule
+# never named, as it named only a page whose own content never loaded. The room left both checks alone and gave the
+# person the two applications to finish by hand.
+[abilities.form-checks]
+state = "described"
+what = "Sends a filled form, such as a job application, when the site puts a robot check (a reCAPTCHA) in front of its send: the browser names the check after the click that met it, and the person passes it on the same tab, the form as filled, through tab-hold, since the browser never solves a check or passes itself off as a person."
+how = [
+  "The check named on a full page too: a check's own frame drawn at least 200 by 200 in front of the page (its picture challenge; a reCAPTCHA by its host and path, or hCaptcha, Cloudflare's or Arkose's), or the page's own words that its check refused this browser (reCAPTCHA verification failed, an invalid captcha, flagged as possible spam), on open, on read and after a click; the widget's own box, its badge and the words that a page is protected by reCAPTCHA name nothing.",
+  "The note after the click: what the check guards has not gone through, the browser neither solves a check nor spoofs one, and another send from it meets the same check, so the room stops sending.",
+  "The person's step on the same tab: on the owner's word, hold puts that tab on the owner's screen with the form as filled, the owner passes the check and sends it, and release gives the tab back; a read then says whether it went (its confirmation), never taken as sent before that.",
+  "A page that refuses the person there too: theirs to send from their own browser, the room giving what it filled; a room whose browser has no hold to give, such as a person's room's own, has no way past the check yet and says so, never retrying it.",
+]
+tier = "free"
+needs = "the browser ability's plug-in at a version that names a check in front of a form, and tab-hold on the computer its profile runs on"
+price = "none"
+free_path = "this is the free path"
+why_not = "It rides on the browser ability and tab-hold, plug-in actions an install attaches, not code in this repo; an install whose browser plug-in names a check in front of a form has the way, and a room whose form send meets a robot check names it and asks the owner to take that tab, never solving the check, retrying the send or improvising a way of its own."
+asked_as = ["recaptcha", "captcha on the application", "captcha on submit", "robot check on the form", "recaptcha verification failed",
+            "captcha verification failed", "picture challenge", "i'm not a robot", "submit past the captcha", "captcha in front of the submit",
+            "application blocked by a captcha", "flagged as possible spam"]
+
 # need-2026-11-14-97: a room asked to check a store's live stock met a retailer's product page empty behind a captcha
 # frame in the automated browser, and, handed an opaque empty page, improvised off a photo of the stock box instead of
 # naming the wall; filed 2026-11-14. PR 81's cold read: the first cut called the check a wall never worked around while it

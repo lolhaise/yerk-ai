@@ -9,6 +9,35 @@ files into pieces changes.
 
 ## 2026-12-07
 
+### need-2026-12-07-159 (a robot check in front of a form's send is named, and the owner passes it on the same tab)
+
+- A room whose form send meets a robot check is told so now, in the reply to the click that met it: a reCAPTCHA picture
+  challenge, or hCaptcha's, Cloudflare's or Arkose's, drawn at least 200 by 200 in front of the page, or the page's own
+  words that its check refused the browser ("reCAPTCHA verification failed", an invalid captcha, "flagged as possible
+  spam"). The hands plug-in's browser named a bot-check only on a page whose own content never loaded, so a challenge
+  over a filled application, or an invisible check's refusal under it, came back as a click that landed and nothing more.
+  The widget's own box, its badge and a page's "protected by reCAPTCHA" line name nothing.
+- The note says what the check guards has not gone through, that the browser neither solves a check nor passes itself
+  off as a person, and that another send from it meets the same check; then the way: on your word, `hold` puts that tab
+  on your screen with the form as filled, you pass the check and send it, and after `release` a read of the tab says
+  whether it went, never taken as sent before that. A page that refuses you there too is yours to send from your own
+  browser. web_fetch, which reads pages and sends no form, is not named for it. Open and read name the same checks.
+- The plug-in's change is on its branch `need-2026-12-07-159` (3549f34, over its main 65429cb): 335 offline cases,
+  three new: the rule (the challenge, the refusal in the page's words, and the box, the badge and the protected-by line
+  that are none), a click on a form's send meeting each case, and the page probe in Playwright's headless shell on an
+  application form it writes, whose challenge, kept hidden as the widget keeps it, names nothing until it is shown.
+  Its tool entries are unchanged. `yerk
+  explain form-checks` has the ability, found by asks such as "recaptcha verification failed" and "picture challenge";
+  docs/GUIDE.md's Add-ons line names it beside `form-files`.
+- Why: a room filling job applications on its person's word met a picture challenge on one site's send and a refusal
+  twice on another's, left both checks alone and filed the need. A room whose own browser has no hold to give (a
+  person's room's own browser) still has no way past such a check; the entry says so.
+
+**Upgrading**: merge this before, or with, the plug-in's deploy, which fast-forwards hands-mcp's main to
+`need-2026-12-07-159` (3549f34). budgets.toml's `[per_message.on_hit] recall` rises by 100 to 2,700 and
+`[per_message] cap` by the same 100 to 6,350: on a fresh install the answer to "what can you do" goes 7 over the old
+line with this name. An install that keeps its own budgets.toml raises them too.
+
 ### transcripts-speed-and-engine-2026-12-07 (the transcripts speed check's middle speed and its DeepInfra engine folded onto its pace and signed-in reads)
 
 - Needs 153 and 154, each built on the `transcripts` tool before main paced YouTube, stopped a run at a site's bot
