@@ -293,24 +293,23 @@ def test_a_stuck_need_whose_checks_came_late_waits_while_another_need_is_in_flig
     y.pipeline.now = lambda: time.time() + 41 * 60
     asyncio.run(y.pipeline.tick())
     n2 = need(y, "her-room", "post a reel", "no upload tool", "upload a video")["n"]
-    assert row(y, day)["state"] == "stuck" and row(y, day, n2)["state"] == "building"     # stuck is not in flight: need 2 starts
+    assert row(y, day)["state"] == "stuck" and row(y, day, n2)["state"] == "queued"       # stuck on its checks: the queue stays shut (D4)
+    assert asyncio.run(y.need_build({"day": day, "n": n2}))["ok"]                         # need 2 built by hand: in flight
     hub.routes[status] = (200, {"state": "success", "statuses": GREEN})
     said, calls = list(rec.lines), len(hub.calls)
     asyncio.run(y.pipeline.tick())
     asyncio.run(y.pipeline.tick())                       # all in and green, need 2 in flight: it stays stuck and says nothing
     assert row(y, day)["state"] == "stuck" and rec.lines == said and not [c for c in hub.calls[calls:] if "/status" in c[1]]
-    asyncio.run(y.pipeline.stop(row(y, day, n2), "held", "a reason"))
 
     def built_meanwhile(method, path, tok, body=None):    # need 2 built again by hand while its checks are read
         if path.endswith("/status"):
             needs.update(y.memory, y.state, day, n2, {"state": "building", "worker": "w2"})
         return hub(method, path, tok, body)
     monkeypatch.setattr(github, "api", built_meanwhile)
-    asyncio.run(y.pipeline.tick())
+    asyncio.run(y.pipeline.stop(row(y, day, n2), "held", "a reason"))
     assert row(y, day)["state"] == "stuck" and row(y, day, n2)["state"] == "building"
     monkeypatch.setattr(github, "api", hub)
-    asyncio.run(y.pipeline.stop(row(y, day, n2), "held", "a reason"))
-    asyncio.run(y.pipeline.tick())                       # the tick that finds the flight empty brings it back
+    asyncio.run(y.pipeline.stop(row(y, day, n2), "held", "a reason"))     # the stop that finds the flight empty brings it back
     assert row(y, day)["state"] == "pr" and rec.lines[-1] == words.NEED_LATE.format(n=1, pr=7)
 
 
@@ -1446,3 +1445,84 @@ def test_clocks_time_held_counts_toward_neither_a_hold_in_the_middle_moves_the_s
     assert row(y, day)["state"] == "stuck" and row(y, day)["why"].startswith(
         "checks never came: 2 of 7 in 40 min " if clock == "checks" else "checks never reached its head: no status on aaaaaaa in 4 h 0 min")
     assert rec.lines.count(words.NEED_HOLD_BEGIN) == 1 and rec.lines.count(words.NEED_HOLD_END) == 1
+
+
+# D4: a need waiting on its checks keeps the queue shut, and a stuck need with final checks goes first
+def stuck_on_checks(y, hub, statuses: list | None = None) -> str:
+    """Need 1 at PR 7, its head's first statuses seen, then stuck on its checks 41 minutes on; the clock back to now after."""
+    day = need(y, "example-room", *ASK)["day"]
+    to_pr(y, hub, day)
+    hub.routes[("GET", f"/repos/{SLUG}/commits/{'a' * 40}/status")] = (200, {"state": "pending", "statuses": GREEN[:2] if statuses is None else statuses})
+    asyncio.run(y.pipeline.tick())
+    y.pipeline.now = lambda: time.time() + 41 * 60
+    asyncio.run(y.pipeline.tick())
+    y.pipeline.now = time.time
+    assert row(y, day)["state"] == "stuck" and pipeline.waiting(row(y, day))
+    return day
+
+
+@pytest.mark.parametrize("other", ["held", "stuck"])
+def test_queue_a_need_stuck_on_its_checks_keeps_it_shut_at_a_stop_and_a_tick_and_one_held_or_stuck_otherwise_does_not(pipe, other):
+    y, rec, hub, units, rooms = pipe
+    day = stuck_on_checks(y, hub)
+    n2 = need(y, "her-room", "post a reel", "no upload tool", "upload a video")["n"]
+    assert row(y, day, n2)["state"] == "queued" and rec.lines[-1] == words.NEED_QUEUED.format(n=2, room="her-room", ability="upload a video", behind=1)
+    n3 = need(y, "her-room", "what does this voice memo say", "no audio tool", "hear a voice memo")["n"]
+    assert asyncio.run(y.need_build({"day": day, "n": n2}))["ok"]         # need 2 by hand, then stopped: its stop starts none
+    asyncio.run(y.pipeline.stop(row(y, day, n2), "held", "a reason"))
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day, n3)["state"] == "queued" and not row(y, day, n3).get("worker")
+    if other == "held":                                  # a person's: its stop starts the queued one
+        asyncio.run(y.pipeline.stop(row(y, day), "held", "a person decides"))
+    else:                                                # stuck for another reason: the tick starts it
+        asyncio.run(y.pipeline.set(row(y, day), {"why": "its builder failed twice, last: it exited 1", "on": ""}))
+        assert row(y, day)["state"] == "stuck" and not pipeline.waiting(row(y, day))
+        asyncio.run(y.pipeline.tick())
+    assert row(y, day, n3)["state"] == "building" and row(y, day, n3)["worker"]
+
+
+def test_queue_a_need_stuck_because_the_checks_never_reached_it_or_stuck_so_before_the_field_keeps_it_shut_too(pipe):
+    y, rec, hub, units, rooms = pipe
+    day, t0 = need(y, "example-room", *ASK)["day"], time.time()
+    at(y, t0)
+    to_pr(y, hub, day)
+    hub.routes[("GET", f"/repos/{SLUG}/commits/{'a' * 40}/status")] = (200, {"state": "pending", "statuses": []})
+    at(y, t0 + 241 * 60)
+    asyncio.run(y.pipeline.tick())
+    assert (row(y, day)["state"], row(y, day)["on"]) == ("stuck", "reach") and pipeline.waiting(row(y, day))
+    at(y, time.time())
+    n2 = need(y, "her-room", "post a reel", "no upload tool", "upload a video")["n"]
+    assert row(y, day, n2)["state"] == "queued"
+    old = {"state": "stuck", "why": "checks never came: 0 of 7 in 1 h 31 min on aaaaaaa"}      # stuck before `on` was kept
+    assert pipeline.waiting(old) and not pipeline.waiting({**old, "on": ""}) and not pipeline.waiting({**old, "state": "held"})
+    assert not pipeline.waiting({"state": "stuck", "why": "no pull request seen from need-x in 20 min"})
+
+
+def test_queue_late_revives_a_stuck_need_that_is_the_only_one_in_flight(pipe):
+    y, rec, hub, units, rooms = pipe
+    day = stuck_on_checks(y, hub)
+    assert [(r["day"], r["n"]) for r in y.pipeline.flight(starting=True)] == [(day, 1)] and y.pipeline.flight() == []
+    hub.routes[("GET", f"/repos/{SLUG}/commits/{'a' * 40}/status")] = (200, {"state": "success", "statuses": GREEN})
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "pr" and rec.lines[-1] == words.NEED_LATE.format(n=1, pr=7)
+
+
+@pytest.mark.parametrize("where", ["stop", "tick"])
+def test_queue_a_stuck_need_with_final_checks_is_taken_up_before_a_queued_need_at_a_stop_and_in_a_tick(pipe, where):
+    y, rec, hub, units, rooms = pipe
+    day = stuck_on_checks(y, hub)
+    n2 = need(y, "her-room", "post a reel", "no upload tool", "upload a video")["n"]
+    n3 = need(y, "her-room", "what does this voice memo say", "no audio tool", "hear a voice memo")["n"]
+    assert asyncio.run(y.need_build({"day": day, "n": n2}))["ok"]         # need 2 in flight by hand
+    hub.routes[("GET", f"/repos/{SLUG}/commits/{'a' * 40}/status")] = (200, {"state": "success", "statuses": GREEN})
+    if where == "stop":
+        asyncio.run(y.pipeline.stop(row(y, day, n2), "held", "a reason"))
+    else:                                                # need 2 stopped inside the tick, after need 1's row was passed
+        asyncio.run(y.pipeline.set(row(y, day, n2), {"state": "pr", "pr": 8, "head": "e" * 40, "fixes": 2, "fix_cap": 2}))
+        hub.routes[("GET", f"/repos/{SLUG}/pulls/8")] = (200, {"head": {"sha": "e" * 40}, "merged": False, "state": "open"})
+        hub.routes[("GET", f"/repos/{SLUG}/commits/{'e' * 40}/status")] = (200, {"state": "failure", "statuses": [
+            *GREEN[:6], {"context": "ci/g", "state": "failure"}]})
+        asyncio.run(y.pipeline.tick())
+        assert row(y, day, n2)["state"] == "held"
+    assert row(y, day)["state"] == "pr" and rec.lines[-1] == words.NEED_LATE.format(n=1, pr=7)
+    assert row(y, day, n3)["state"] == "queued" and not row(y, day, n3).get("worker")

@@ -3,7 +3,9 @@ merged, deployed and live with no person in the loop, except a change to a sensi
 itself this way: one need at a time (two open PRs that both move the code ceiling or the CHANGELOG conflict), the rest queued.
 
 - Start ([needs] auto, default true; false is the hand road of needs.py exactly): a new need starts its builder when no need
-  is in flight (needs.FLIGHT), else it is queued; a need that reaches live, held or stuck starts the oldest queued one. A
+  is in flight (needs.FLIGHT, and for a start a need stuck waiting on its checks too, `waiting`, so none is built off a main
+  without it), else it is queued; a need that reaches live, held or stuck first takes up a stuck need whose checks are all
+  in and final (`late`, oldest first), and only when none was, starts the oldest queued one. A
   builder that fails starts once more; failed twice, the need is stuck; one cut off by a stop nobody asked for (a box
   shutdown) is queued, uncounted, and the next tick starts it; one that died for memory is held with that, never started
   again by itself (workers.for_memory: it would only run out again). A need still filed that no build ever claimed (filed
@@ -76,6 +78,15 @@ SENSITIVE = (
     ".github/", "pyproject.toml", "uv.lock", "units/",                # what checks a change, what code is pulled in, what runs on the box
     "plugin:hands")                                                   # it drives the owner's own browser
 BASE, SHA = "origin/main", re.compile(r"[0-9a-f]{7,64}")   # what a change is read against; a head git may be handed
+ON = ("checks", "reach")                                    # a need stuck so waits on its checks (`waiting`)
+
+
+def waiting(r: dict[str, Any]) -> bool:
+    """Stuck because its head's checks never came or never reached it (`on`, set by Pipeline.checked; a row stuck so before
+    the field, by its why): it keeps the queue shut, since a need built meanwhile would be built off a main without it."""
+    if r.get("state") != "stuck":
+        return False
+    return r["on"] in ON if "on" in r else str(r.get("why") or "").startswith(words.NEED_CHECKS_NEVER.partition("{")[0])
 
 
 class Units:
@@ -131,10 +142,11 @@ class Pipeline:
     def auto(self) -> bool:
         return flag(self.conf().get("auto"), True)
 
-    def flight(self) -> list[dict[str, Any]]:
-        """The needs on the road; a merged one only when it has a merge time (one merged before the pipeline is done)."""
-        return [r for r in needs.load(self.y.state) if r.get("state") in needs.FLIGHT
-                and (r.get("state") != "merged" or r.get("merged_at"))]
+    def flight(self, starting: bool = False, but: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+        """The needs on the road; a merged one only when it has a merge time (one merged before the pipeline is done); for
+        starting a new need, one stuck waiting on its checks too (`waiting`); never `but`, the need that asks."""
+        return [r for r in needs.load(self.y.state) if (r.get("state") in needs.FLIGHT and (r.get("state") != "merged" or r.get("merged_at"))
+                or starting and waiting(r)) and (but is None or (r["day"], r["n"]) != (but["day"], but["n"]))]
 
     def room(self) -> str:
         """Where a need's worker cards and lines go: the machine room, else the owner's first room."""
@@ -189,7 +201,7 @@ class Pipeline:
     async def filed(self, r: dict[str, Any], room: str) -> None:
         """A new need (not folded, not again): its builder starts when none is in flight, else it is queued."""
         ab = words.line(str(r["ability"]), 80)
-        if (busy := [x for x in self.flight() if (x["day"], x["n"]) != (r["day"], r["n"])]) or self.held():
+        if (busy := self.flight(starting=True, but=r)) or self.held():
             await self.set(r, {"state": "queued"}, "filed")
             return await self.say(words.NEED_QUEUED.format(n=needs.called(self.y.state, r), room=room, ability=ab,
                                                           behind=needs.called(self.y.state, busy[0])) if busy else
@@ -198,10 +210,13 @@ class Pipeline:
         await self.y.need_build({"day": r["day"], "n": r["n"]})
 
     async def next(self) -> None:
-        """The oldest queued need starts when none is in flight. The pick has no await in it, so two at once pick the same
-        need and need_build's claim lets one start it; never under the tick's lock, since a worker that fails to launch runs
-        the hooks (and so this) inside its start."""
-        if not self.auto() or self.held() or self.flight():
+        """The oldest queued need starts when none is in flight and none waits on its checks, after a stuck need whose checks
+        are all in and final is taken up first (`revive`): a queued one only when none was. The pick has no await in it, so
+        two at once pick the same need and need_build's claim lets one start it; never under the tick's lock, since a worker
+        that fails to launch runs the hooks (and so this) inside its start."""
+        if self.held() or self.flight():
+            return
+        if await self.revive() or not self.auto() or self.flight(starting=True):
             return
         q = sorted((r for r in needs.load(self.y.state) if r.get("state") == "queued"), key=lambda r: (str(r["day"]), int(r["n"])))
         if q and (await self.y.need_build({"day": q[0]["day"], "n": q[0]["n"]})).get("ok"):
@@ -241,10 +256,12 @@ class Pipeline:
                     lambda x: x.get("state") == "building" and not x.get("worker")):
                 log.info("needs: need %s of %s was claimed and its builder never started, so it is queued again", r["n"], r["day"])
 
-    async def stop(self, r: dict[str, Any], state: str, why: str, deeper: dict[str, Any] | None = None) -> None:
+    async def stop(self, r: dict[str, Any], state: str, why: str, deeper: dict[str, Any] | None = None, on: str = "") -> None:
         """Held (a person decides) or stuck, with why; the next queued need starts. `deeper` is the row's own field of a need
-        that waits for the deeper check (`waits`), so a program finds those; any other stop clears one an earlier hold left."""
-        await self.set(r, {"state": state, "why": why, "worker": "", **({"deeper": deeper or {}} if deeper or r.get("deeper") else {})})
+        that waits for the deeper check (`waits`), so a program finds those; any other stop clears one an earlier hold left.
+        `on` is a stuck need's wait on its checks (ON, `waiting`), cleared the same way."""
+        await self.set(r, {"state": state, "why": why, "worker": "", **({"deeper": deeper or {}} if deeper or r.get("deeper") else {}),
+                           **({"on": on} if on or r.get("on") else {})})
         await self.say((words.NEED_HELD if state == "held" else words.NEED_STUCK).format(
             n=needs.called(self.y.state, r), ability=words.line(str(r["ability"]), 80), why=why))
         await self.next()
@@ -277,8 +294,6 @@ class Pipeline:
         for r in rows:
             if r.get("state") in ("built", "pr"):
                 await self.checked(r, tok, repo)
-            elif r.get("state") == "stuck" and r.get("pr") and r.get("head") and tok and repo:
-                await self.late(r, tok, repo)
             elif r.get("state") in ("merged", "deploying") and r.get("merged_at"):
                 await self.ship(r, tok)
             elif r.get("state") == "fixing" and r.get("owed") and not r.get("worker") and not held:   # a fix first the hold kept
@@ -328,26 +343,38 @@ class Pipeline:
         elif len(ctx) >= int(self.conf().get("contexts") or 7) and all(v[0] == "success" for v in ctx.values()):
             await self.read(r)
         elif not reached and run - seen > hold.minutes(self.conf().get("reach_minutes"), REACH) * 60:   # the box never reached it
-            await self.stop(r, "stuck", words.NEED_REACH_NEVER.format(head=str(r["head"])[:7], span=words.span(run - seen)))
+            await self.stop(r, "stuck", words.NEED_REACH_NEVER.format(head=str(r["head"])[:7], span=words.span(run - seen)), on="reach")
         elif reached and run - reached > float(self.conf().get("checks_minutes") or 40) * 60:     # the final ones counted, the pending named
             wait = ", ".join(sorted(k for k, v in ctx.items() if v[0] not in ("success", *RED)))
             await self.stop(r, "stuck", words.NEED_CHECKS_NEVER.format(
                 final=sum(v[0] in ("success", *RED) for v in ctx.values()), of=int(self.conf().get("contexts") or 7),
-                span=words.span(run - reached), head=str(r["head"])[:7]) + words.NEED_CHECKS_PENDING.format(names=wait) * bool(wait))
+                span=words.span(run - reached), head=str(r["head"])[:7]) + words.NEED_CHECKS_PENDING.format(names=wait) * bool(wait), on="checks")
 
-    async def late(self, r: dict[str, Any], tok: str, repo: str) -> None:
-        """A stuck need with a PR whose head's checks have all come in since, each final: PR again, and the next tick reads it
-        as any other, green the cold read and red a fix (2026-11-09: need 81 sat stuck with all seven green). Only when no
-        other need is in flight, the queue's own test (two in flight edit the same lines of the same bookkeeping files), read
-        before the checks and again after them, since a need can start while they are read; until then it stays stuck and
-        says nothing more."""
-        if self.flight():
-            return
+    async def revive(self) -> bool:
+        """Each stuck need with a PR, oldest first, taken up when its head's checks are all in and final (`late`): True when
+        one was, so no queued need starts before it (next)."""
+        tok = await asyncio.to_thread(github.token, self.y.private)
+        repo = await asyncio.to_thread(github.slug, REPO, str(self.conf().get("repo") or "")) if tok else ""
+        for r in sorted(needs.load(self.y.state), key=lambda r: (str(r["day"]), int(r["n"]))) if tok and repo else ():
+            if r.get("state") == "stuck" and r.get("pr") and r.get("head") and await self.late(r, tok, repo):
+                return True
+        return False
+
+    async def late(self, r: dict[str, Any], tok: str, repo: str) -> bool:
+        """A stuck need with a PR whose head's checks have all come in since, each final: PR again (True), and the next tick
+        reads it as any other, green the cold read and red a fix (2026-11-09: need 81 sat stuck with all seven green). Only
+        when no other need is in flight, the queue's own test (two in flight edit the same lines of the same bookkeeping
+        files) and never counting this need, read before the checks and again after them, since a need can start while they
+        are read; until then it stays stuck and says nothing more."""
+        if self.flight(but=r):
+            return False
         c = await asyncio.to_thread(github.checks, repo, str(r["head"]), tok)
         ctx: dict[str, list[str]] = c.get("contexts") or {}
-        if c["ok"] and len(ctx) >= int(self.conf().get("contexts") or 7) and all(v[0] in ("success", *RED) for v in ctx.values()) and not self.flight():
+        if c["ok"] and len(ctx) >= int(self.conf().get("contexts") or 7) and all(v[0] in ("success", *RED) for v in ctx.values()) and not self.flight(but=r):
             await self.set(r, {"state": "pr", "checks": ctx}, "stuck")
             await self.say(words.NEED_LATE.format(n=needs.called(self.y.state, r), pr=r["pr"]))
+            return True
+        return False
 
     async def heads(self, r: dict[str, Any]) -> dict[str, dict[str, str]]:
         """The need's plug-in branches as they stand: need-DAY-N, the name its briefs give, in each plug-in repository the
