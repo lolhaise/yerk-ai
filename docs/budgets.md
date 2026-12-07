@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 140258`
+- `total = 140820`
 
 ## [session_start.claude_code]
 
@@ -196,11 +196,13 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-06, need-2026-12-05-151: main merged in (need-2026-12-06-152 landed first), the `logins` entry and the mechanics line's 100 each as its own note above counts it, the merge moving neither: this line stays 37,726 (main left it at 36,607) and the mechanics line 9,100 (this branch left it at 9,000). No other line was lowered to pay for either, the total rose by the 1,119 (to 140,258 on main's 139,139).
 
+2026-12-06, need-2026-12-06-157: `transcripts` takes `path`, a file of video links in the room's folders, and the hands plug-in's browser gains `reels` (an Instagram profile's reels grid scrolled signed in, each tile's link saved for that `path`), since Instagram lists a profile to a signed-in reader only. Measured the ways the lines above were: Yerk AI's tools 35,836 on main to 35,993 on this tree (the transcripts entry 1,048 to 1,205), so 37,726 to 37,883; the plug-in's own count of its entries 13,636 to 14,029 bytes (its branch need-2026-12-06-157, 7fd4254), 405 more as a room's JSON spaces them, so 13,741 to 14,146. No other line was lowered to pay for either, the total rose by the 562 (to 140,820).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 37726`
+- `yerk_tools = 37883`
 - `deferred_tool_names = 4380`
-- `mcp__hands__ = 13741`
+- `mcp__hands__ = 14146`
 - `mcp__web-ladder__web_image = 913`
 - `skills = 0`
 
@@ -1135,7 +1137,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-06, need-2026-12-05-151: main merged in (need-2026-12-06-152 landed first), every line of both sides kept and none folded to fit: daemon.py took the two sides' changes in places apart (main's plugin_reads and spec_for's code line, this branch's tool_logins and the allow list). No other size moved. 41,954: main's 41,823 plus this branch's own 131 (the 41,943 above less 41,812).
 
-- `lines = 41954`
+2026-12-06, need-2026-12-06-157: `transcripts` takes `path`, a file of video links in the room's folders (the hands plug-in's reels action saves an Instagram profile's), its run named for the file so a second list pays only what is new, and an Instagram profile is said with the browser's way, not folded to fit: transcripts.py 16 (from_file and its blank lines; FILE_BYTES; listing's `shut` and its docstring), daemon.py 17 (tool_transcripts's `path`, its checks, the read and the way; its docstring), words.py 8 (the way's two lines, the file's four, its step), mcp_server.py 3 (`path` and its words), card.py 2 (the file's row). 42,000: 41,954 plus 46.
+
+- `lines = 42000`
 
 ## Uncapped
 

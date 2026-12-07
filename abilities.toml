@@ -983,7 +983,7 @@ how = [
   "Glued: short clips are joined into 14-minute chunks with silence between, so a provider's least billed seconds are paid once a chunk, and each chunk is heard in one pass (Groq when its key is there, else OpenAI).",
   "Faster when it holds: the first of several chunks is heard at 1x, its files written from that reading, then at 2x; 2x is kept for the rest only when the two share 90% of their words, and a 2x check that fails leaves the run at 1x with nothing lost.",
   "Light: 12 videos at once across every room's run, under nice and the idle disk class, ffmpeg on one thread; a video with a file already is never pulled or paid again.",
-  "Instagram: a profile there lists only to a signed-in reader, so the reply says so and takes `links`, the videos' own links, in its place.",
+  "Instagram: a profile there lists only to a signed-in reader, so the reply says so with the way past it: in a room with the hands plug-in's browser, its `reels` action scrolls the profile's reels grid in the signed-in browser and saves each tile's link, one a line, in the room's work folder; transcripts takes that file as `path`, its run named for the profile, so a second list pays only for what is new. A room with no browser gives `links`, the videos' own links.",
 ]
 tier = "key"
 keys = ["groq|openai"]

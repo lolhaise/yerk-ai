@@ -50,6 +50,7 @@ BYTES = 4000                 # bytes a second of the 16 kHz mono 32 kbit/s mp3 f
 OVER = 576                   # bytes a clip's mp3 runs past its length at most: 4 frames of 144 (measured 0.072 to 0.124 s, 3.4 frames)
 GUESS = 60                   # seconds a video the listing gives no length counts for in the estimate
 LIST_TIMEOUT, PULL_TIMEOUT = 600, 300    # seconds the listing, and one video's read, may take before it is killed
+FILE_BYTES = 1 << 20         # the most of a file of links read: 5000 links of 200 characters
 NICE = ("nice", "-n", "19", "ionice", "-c", "3")     # the lowest CPU and disk priority, the owner's machine first
 FORMAT = "ba/w"              # its sound alone where the site offers it, else the smallest file that has it
 STREAM = ("--downloader", "m3u8,dash:ffmpeg", "--downloader-args", "ffmpeg_o:-movflags +frag_keyframe+empty_moov")   # HLS, DASH: piped, never in pieces
@@ -102,12 +103,13 @@ def entries(page: dict[str, Any]) -> list[dict[str, Any]]:
 
 def listing(url: str, most: int = MOST) -> dict[str, Any]:
     """The profile's videos by one `yt-dlp --flat-playlist -J`, nothing downloaded: {"ok", "name", "videos"} or {"ok":
-    False, "error"} in words. An Instagram profile, which yt-dlp cannot list logged out, is said so with the way past it;
-    a link to one video is no profile, and says watch is its way."""
+    False, "error"} in words. An Instagram profile, which yt-dlp cannot list logged out, is said so, marked `shut` for the
+    daemon to name the way past it (a room's browser add-on lists it signed in, from_file then); a link to one video is no
+    profile, and says watch is its way."""
     if not (exe := shutil.which("yt-dlp")):
         return {"ok": False, "error": words.WATCH_NO_YTDLP}
     if watch.INSTAGRAM.fullmatch((h := watch.urlsplit(url).hostname or "")) and not watch.POST.match(watch.urlsplit(url).path):
-        return {"ok": False, "error": words.TRANSCRIPTS_INSTAGRAM}
+        return {"ok": False, "error": words.TRANSCRIPTS_INSTAGRAM.format(way=words.TRANSCRIPTS_INSTAGRAM_NO_BROWSER), "shut": True}
     with tempfile.TemporaryDirectory(prefix=".transcripts-") as here:    # the listing's calls run in a folder of their own
         try:
             code, out, err = run_quiet([exe, "--flat-playlist", "-J", "--no-warnings", "--playlist-end", str(max(1, most)), "--", url], LIST_TIMEOUT, here)
@@ -131,6 +133,20 @@ def listing(url: str, most: int = MOST) -> dict[str, Any]:
     name = str(page.get("uploader_id") or page.get("title") or page.get("id") or "profile")
     return {"ok": True, "name": f"{watch.site(watch.urlsplit(url)) or h}-{re.sub(r'[^A-Za-z0-9_-]', '', name)[:watch.SLUG] or 'profile'}",
             "title": str(page.get("title") or name), "videos": videos}
+
+
+def from_file(p: Path, most: int = MOST) -> dict[str, Any]:
+    """A file of video links in the profile's order, one a line (the hands plug-in's reels action saves an Instagram profile's
+    as hands-reels/instagram-<name>.txt), as listing's answer: each line that is a link, once, the first `most`; its run named
+    for the file's stem, so the list of a profile its browser saved runs in the folder a listing of it would, and a second
+    list of it takes only what is new. Its first FILE_BYTES alone are read."""
+    with p.open("rb") as f:
+        text = f.read(FILE_BYTES).decode(errors="replace")
+    given = [x.strip() for x in text.splitlines() if watch.is_link(x)]
+    if not given:
+        return {"ok": False, "error": words.TRANSCRIPTS_FILE_NO_LINKS.format(name=p.name)}
+    return {"ok": True, "name": re.sub(r"[^A-Za-z0-9_-]", "", p.stem)[:watch.SLUG] or "links", "videos": [
+        {"id": watch.slug(x), "url": x, "title": "", "seconds": None} for x in dict.fromkeys(given)][:max(1, most)]}
 
 
 def folder_for(root: Path, name: str) -> Path:
