@@ -507,7 +507,8 @@ def test_the_morning_stamp_holds_the_pack_under_its_own_key_and_the_start_size_l
     # 2026-12-06, need-2026-12-06-152: 139,039 to 139,139, the mechanics line's 100 for the code line's clause on a plug-in's checkout
     # 2026-12-06, need-2026-12-05-151: 139,139 to 140,258, the `logins` tool's entry (1,119 as sent)
     # 2026-12-06, need-2026-12-06-157: 140,258 to 140,820, `transcripts`'s `path` (157) and the hands browser's `reels` (405)
-    assert b["session_start"]["total"] == 140820 and context.PACK not in b["session_start"]["appended"]
+    # 2026-12-07, need-2026-12-07-158: 140,820 to 142,220, the web plug-in's `web_browser` entry in the other entries (1,400)
+    assert b["session_start"]["total"] == 142220 and context.PACK not in b["session_start"]["appended"]
     assert b[context.FIRST] == {context.PACK: 6000, "due": 2400} and b["per_message"]["cap"] == 6250   # need-2026-12-04-146 and need-2026-12-06-152 (need-2026-12-05-151 on the same 100): the recall line's 100 each
 
 
