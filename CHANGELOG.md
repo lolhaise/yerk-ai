@@ -7,7 +7,66 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-12-07
+
+### transcripts-speed-and-engine-2026-12-07 (the transcripts speed check's middle speed and its DeepInfra engine folded onto its pace and signed-in reads)
+
+- Needs 153 and 154, each built on the `transcripts` tool before main paced YouTube, stopped a run at a site's bot
+  check, read sites signed in and took a file of links, land on that tool together: main's pace, wall, signed-in reads
+  and file of links are as they were, and the speed check, the one-second gap and the DeepInfra engine work on them.
+  One run takes both the saved accounts and the DeepInfra key, and the daemon hands it the two. No sentence of any side
+  changed meaning.
+- The tests: every test of main's and of the two needs' passes. The stand-ins of each side that the other's new
+  arguments met take them (`engine`'s third key, `run`'s key by keyword, `listing`'s accounts), and the need's stand-in
+  run returns main's `left` and `wall`. 2 new in tests/test_transcripts.py pin what need 153's own left open: a 2x check
+  refused at the US$1 line is the whole check line, with no 1.5x clause after it, and a chunk is full at the fastest
+  speed's length, never the slowest's. 3 more show where the needs meet: the check's every request heard on DeepInfra
+  and booked at its price, never past the estimate; a paced run and a signed-in one hear the whole check before any
+  later chunk, and one stopped at the bot check after its first chunk keeps the speed the check chose; one run handed
+  both the saved accounts and the DeepInfra key, its start line naming the engine with its host beside the pace and the
+  signed-in words.
+
+**Upgrading**: budgets.toml's `[code] lines` rises by 5 to 42,287 for need 153, whose entry names no ceiling, and need
+154's entry gives the rest: 1 of its 8 is `run`'s signature, which takes the two new arguments on a line of its own. An
+install that keeps its own budgets.toml raises it too.
+
 ## 2026-12-06
+
+### need-2026-12-06-154 (the transcripts tool hears on DeepInfra, at under a third of Groq's price, when its key is there)
+
+- A `transcripts` run hears a video with no captions on DeepInfra's whisper-large-v3-turbo when a DeepInfra key is in
+  the private folder, at `secrets/deepinfra.key`: the model Groq runs, at US$0.0002 a minute of sound (about US$0.012
+  an hour, under a third of Groq's US$0.04), with no least seconds a request on its page. The run takes the cheapest
+  engine whose key is there, read at each call: DeepInfra's, then Groq's, then the OpenAI key's whisper-1.
+- DeepInfra is called on its OpenAI-compatible endpoint with the request Groq and OpenAI get (verbose_json, in
+  English), and its segments are read as theirs are: one it marks as near silence is dropped, one with no such marks is
+  kept. Its spend rows read `deepinfra/openai/whisper-large-v3-turbo`, and the tool's start line and its US$1 hold name
+  the engine with its host the same way (`groq/whisper-large-v3-turbo`, `openai/whisper-1`), so a room never reads
+  DeepInfra's model name as OpenAI's own engine. With no key at all, the start line names all three.
+- `transcribe`, and `watch`'s sound, are as they were: whisper-1, with Groq's second pass when its key is there; the
+  DeepInfra key is not read for them.
+- The tests: 4 new in tests/test_transcripts.py (the engine order with each key there or not, DeepInfra's request and
+  its answer read, a run with both keys heard on DeepInfra at its price, the tool reading the key from the private
+  folder and naming its host), and the estimate is checked against what a run books on DeepInfra too.
+- Why: a room asked for a cheaper engine for the tool found Groq's the cheapest it had, and no entry for a host selling
+  Groq's model for less; it filed the need rather than call one of its own.
+
+**Upgrading**: nothing to change. To use it, put a DeepInfra API key on the first line of `secrets/deepinfra.key` in the
+private folder, 0600; the next run reads it, and without one a run goes on Groq or OpenAI as before. budgets.toml:
+`[code] lines` 42,287 to 42,295; an install that keeps its own budgets.toml raises it.
+
+### need-2026-12-06-153 (transcripts try 1.5x when 2x loses words, and glue a shorter silence between clips)
+
+- A `transcripts` run has a middle speed. The first chunk is still heard at 1x and its files written from that
+  reading, then at 2x; when 2x keeps under 90% of the words, or is not heard, the same chunk is heard at 1.5x, and the
+  rest of the run goes at the first of the two that holds. Before, a run whose 2x check failed went at 1x for all of
+  it; 1.5x costs a third less than 1x. When neither holds the run stays at 1x with nothing lost, as before, and a check
+  that would pass the US$1 line is not heard, nor is anything after it.
+- The silence glued after each clip in a chunk is one second (1.08 s as encoded) where it was two (2.088 s), so a run
+  pays about half as much for its gaps; heard at 2x it is still more than half a second, so a line never runs from one
+  video into the next.
+- The end-of-run line says each speed the check tried and how many of the words it kept, the faster first. The cost
+  said before a run counts the check's chunk at both speeds.
 
 ### need-2026-12-06-156 (transcripts signed in, with the cookies of a spare account, paced so it is not flagged)
 

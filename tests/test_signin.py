@@ -320,8 +320,8 @@ def test_the_started_line_says_a_signed_in_run_is_paced_and_an_owners_room_alone
     monkeypatch.setattr(signin, "accounts", lambda private: {"tiktok": cookies})
     listed, handed = [], []
     monkeypatch.setattr(transcripts, "listing", lambda url, most, accounts: listed.append(accounts) or {"ok": True, "name": "tiktok-placeholder", "videos": few})
-    monkeypatch.setattr(transcripts, "engine", lambda g, o: ("groq", "placeholder"))
-    monkeypatch.setattr(transcripts, "run", lambda *a: handed.append(a[-1]) or {
+    monkeypatch.setattr(transcripts, "engine", lambda *keys: ("groq", "placeholder"))
+    monkeypatch.setattr(transcripts, "run", lambda *a, **k: handed.append(a[-1]) or {
         "ok": True, "folder": "f", "all": "a", "videos": 5, "before": 0, "captions": 5, "heard": 0, "failed": [], "speed": 1.0, "check": "",
         "usd": 0.0, "engine": "groq", "left": 0, "wall": ""})
     monkeypatch.setattr(y.workers, "ask", lambda room, msg: None)
