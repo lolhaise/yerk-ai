@@ -111,14 +111,16 @@ def filed(a: dict[str, Any]) -> str:
 
 
 def said(r: dict[str, Any]) -> str:
-    """Its state in words: filed, queued, building WORKER, built on branch B (no PR seen yet), PR N and its checks, fixing
-    PR N (k of the cap), cold read of PR N, held: why, stuck: why, merged, deploying, live."""
+    """Its state in words: filed, queued (and what it waits behind), building WORKER, built on branch B (no PR seen yet), PR N
+    and its checks (and a fix owed), fixing PR N (k of the cap its fix started with), cold read of PR N, held: why, stuck:
+    why, merged, deploying, live."""
     st, last, pr = str(r.get("state", "filed")), f", last build {r['last']}" if r.get("last") else "", r.get("pr")
     ran, plug = [v[0] for v in dict(r.get("checks") or {}).values()], with_plugins(r)
-    return {"queued": "queued, it starts when the need in flight is live, held or stuck",
+    return {"queued": "queued behind a need in flight, a need waiting on its checks or the machine's hold; it starts by itself",
             "building": f"building {r.get('worker')}", "built": f"built on branch {r.get('branch')}{plug}",
-            "pr": f"PR {pr}" + (f", checks {ran.count('success')} of {len(ran)} passed" if ran else "") + plug,
-            "fixing": f"fixing PR {pr}, fix {r.get('fixes')} of {r.get('fix_cap', 2)}, {r.get('worker')}",
+            "pr": f"PR {pr}" + (f", checks {ran.count('success')} of {len(ran)} passed" if ran else "") + plug
+                  + (", a fix owed: it starts on the first tick the machine is not held" if r.get("owed") else ""),
+            "fixing": f"fixing PR {pr}, fix {r.get('fixes')}" + (f" of {r['fix_cap']}" if r.get("fix_cap") else "") + f", {r.get('worker')}",
             "reading": f"cold read of PR {pr}{plug}, {r.get('worker')}", "held": f"held: {' '.join(str(r.get('why')).splitlines())}",
             "stuck": f"stuck: {r.get('why')}",
             "merged": f"merged, PR {pr}", "deploying": f"merged, PR {pr}, deploying", "live": f"live, PR {pr}"}.get(st, "filed" + last)

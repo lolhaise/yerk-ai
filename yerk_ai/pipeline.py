@@ -477,7 +477,8 @@ class Pipeline:
         if c["ok"] and len(ctx) >= int(self.conf().get("contexts") or 7) and all(v[0] in ("success", *RED) for v in ctx.values()) and not self.flight(but=r):
             owed = [words.NEED_FOLD, words.NEED_FOLD_HELD] if await asyncio.to_thread(self.behind, r) else []
             r = await self.set(r, {"state": "pr", "checks": ctx, **({"owed": owed} if owed else {})}, "stuck") or {**r, "state": "pr", "owed": owed}
-            await self.say(words.NEED_LATE.format(n=needs.called(self.y.state, r), pr=r["pr"]))
+            if not owed or int(r.get("fixes") or 0) < int(self.conf().get("fix_cap") or 2):     # spent: only the held line
+                await self.say(words.NEED_LATE.format(n=needs.called(self.y.state, r), pr=r["pr"]))
             if owed:                                     # main moved while it waited: folded in before its cold read, owed
                 await self.fix(r, *owed)                 # on the row with its PR, so a hold or a raise leaves it for a tick
             return True

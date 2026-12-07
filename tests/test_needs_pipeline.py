@@ -849,7 +849,7 @@ def test_the_list_words_every_state(tmp_path, capsys):
             "fixes": 1, "fix_cap": 2, "why": "a reason"}
     said = {s: needs.said({**base, "n": i, "state": s}) for i, s in enumerate(
         ["filed", "queued", "building", "built", "pr", "fixing", "reading", "held", "stuck", "merged", "deploying", "live"], 1)}
-    assert said == {"filed": "filed", "queued": "queued, it starts when the need in flight is live, held or stuck",
+    assert said == {"filed": "filed", "queued": "queued behind a need in flight, a need waiting on its checks or the machine's hold; it starts by itself",
                     "building": "building w1", "built": "built on branch need-x", "pr": "PR 7", "fixing": "fixing PR 7, fix 1 of 2, w1",
                     "reading": "cold read of PR 7, w1", "held": "held: a reason", "stuck": "stuck: a reason", "merged": "merged, PR 7",
                     "deploying": "merged, PR 7, deploying", "live": "live, PR 7"}
@@ -1895,3 +1895,60 @@ def test_queue_a_need_stuck_on_its_checks_before_the_bound_counts_from_the_first
     asyncio.run(y.pipeline.tick())
     assert row(y, day, n2)["state"] == "building" and row(y, day)["on"] == ""
 
+
+# fix round 1: the two live breaks of the cold read get their tests, and the words say what is true
+def test_revive_with_auto_off_a_stuck_need_whose_checks_came_is_still_taken_up(pipe):
+    y, rec, hub, units, rooms = pipe
+    day = stuck_on_checks(y, hub)
+    y.conf["needs"]["auto"] = False
+    statuses(hub, GREEN)
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] in ("pr", "reading") and words.NEED_LATE.format(n=1, pr=7) in rec.lines
+
+
+def test_checks_a_row_from_before_the_two_clocks_with_statuses_keeps_its_since(pipe):
+    y, rec, hub, units, rooms = pipe
+    day = need(y, "example-room", *ASK)["day"]
+    to_pr(y, hub, day)
+    rows = needs.load(y.state)
+    base = time.time()
+    for r in rows:                                       # as the daemon before this build left it: since, and statuses seen
+        if r["n"] == 1:
+            for x in ("seen", "reached", "epoch"):
+                r.pop(x, None)
+            r.update({"since": base - 39 * 60, "checks": {"ci/a": ["pending", ""]}})
+    (y.state / needs.STORE).write_text(json.dumps(rows))
+    statuses(hub, [{"context": "ci/a", "state": "pending"}])
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "pr" and row(y, day)["seen"] == row(y, day)["reached"] == base - 39 * 60
+    y.pipeline.now = lambda: base + 2 * 60               # 41 min after its since: stuck on its checks, counted from the since
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "stuck" and row(y, day)["why"].startswith("checks never came: 0 of 7 in 41 min on aaaaaaa")
+
+
+def test_the_list_says_an_owed_fix_as_owed_and_a_fixing_one_with_the_cap_its_fix_started_with(pipe, tmp_path):
+    y, rec, hub, units, rooms = pipe
+    y.conf["needs"]["fix_cap"] = 5
+    day = need(y, "example-room", *ASK)["day"]
+    to_pr(y, hub, day)
+    statuses(hub, GREEN)
+    asyncio.run(y.pipeline.tick())
+    f = hold_on(y, tmp_path)
+    end(y, row(y, day)["worker"], "fix first: the new tool has no test for an empty post")
+    assert needs.said(row(y, day)) == "PR 7, checks 7 of 7 passed, a fix owed: it starts on the first tick the machine is not held"
+    f.unlink()
+    asyncio.run(y.pipeline.tick())
+    r = row(y, day)
+    assert needs.said(r) == f"fixing PR 7, fix 1 of 5, {r['worker']}"
+    assert needs.said({**r, "fix_cap": None}) == f"fixing PR 7, fix 1, {r['worker']}"
+
+
+def test_fold_with_the_fixes_spent_no_goes_on_line_comes_before_the_held_line(pipe, monkeypatch):
+    y, rec, hub, units, rooms = pipe
+    day = stuck_on_checks(y, hub)
+    needs.update(y.memory, y.state, day, 1, {"fixes": 2})
+    monkeypatch.setattr(y.pipeline, "behind", lambda r: True)
+    statuses(hub, GREEN)
+    asyncio.run(y.pipeline.tick())
+    assert words.NEED_LATE.format(n=1, pr=7) not in rec.lines
+    assert rec.lines[-1] == words.NEED_HELD.format(n=1, ability=ASK[2], why=words.NEED_FOLD_HELD)
