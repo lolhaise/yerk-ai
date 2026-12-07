@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -224,4 +225,11 @@ def test_the_reader_never_raises_and_a_first_line_of_more_than_20_digits_holds_n
         f.write_text("0" * (digits - len(str(int(NOW)))) + f"{int(NOW)}\nin use\n")
         assert hold.held(f, 10, NOW) is held, digits
     f.write_text("9" * 20 + "\n")                                     # a time past any clock: future, never held
+    assert hold.held(f, 10, NOW) is False
+
+
+def test_the_readers_parse_is_inside_its_try_even_without_the_digit_bound(tmp_path, monkeypatch):
+    f = tmp_path / "hold"
+    f.write_text("1" * 5000 + "\n")                     # past Python's own digit limit for int(): a raise, were it outside
+    monkeypatch.setattr(hold, "WHOLE", re.compile(r"[0-9]+"))
     assert hold.held(f, 10, NOW) is False
