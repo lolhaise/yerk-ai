@@ -1028,7 +1028,8 @@ how = [
   "A copy a call: each yt-dlp call on that site is handed the cookies as a copy of its own in a 0700 folder beside the saved file, removed when the call ends, so yt-dlp's write-back never touches the saved file and no room's folder holds one.",
   "Paced: the account's videos are read one at a time across every room's run, each started 10 to 20 s after the one before ended (yt-dlp's own `-t sleep` waits), in the place of YouTube's signed-out pace (yerk explain transcripts-paced), and yt-dlp waits 0.75 s between its requests inside a call; the start line says the least time that takes.",
   "Stopped at the wall: the first video the site answers with its sign-in check, bot check or rate limit though signed in stops the run as the bot check does (yerk explain transcripts-paced): the videos after it are left for a later call, and the finish note says the account's cookies may need saving again.",
-  "Instagram: a profile's link lists its reels, newest first, by Instagram's own web API with the account's cookies (yt-dlp's reader of a profile is marked broken), 12 a page and 3 to 7 s between pages; each reel is then read by yt-dlp with the same cookies.",
+  "Instagram: a profile's link lists its reels, newest first, by Instagram's own web API with the account's cookies (yt-dlp's reader of a profile is marked broken), 12 a page and 3 to 7 s between pages; each reel is then read by yt-dlp with the same cookies, its file named instagram-<code> as the browser's `reels` file names it, so a profile read both ways in its one folder pays for each reel once.",
+  "An owner's room's alone: the saved account lists and reads in an owner's room only, as `logins` does; a person's room reads every site logged out, and its Instagram reply names the browser's `reels` and `links`.",
   "No account saved: the site is read logged out as before, and an Instagram profile's reply names this way beside the browser's `reels` and `links`.",
 ]
 tier = "free"

@@ -930,7 +930,8 @@ class Yerkd:
         loop as a task (transcripts.run off it): one run a room at a time, each paid chunk a spend row under transcripts, and
         at its end one harness turn in the room, alone, with what it made (words.TRANSCRIPTS_DONE). An Instagram profile,
         listed to a signed-in reader only, is said with the way past it: the room's browser add-on's reels action when it
-        has one (watch.browses), which saves the profile's reel links for `path`, else `links`."""
+        has one (watch.browses), which saves the profile's reel links for `path`, else `links`. The owner's saved accounts
+        (signin.accounts) list and read in an owner's room alone, as logins are its alone: a person's room reads logged out."""
         if room not in self.rooms:
             return {"ok": False, "error": words.WATCH_NO_ROOM.format(room=room)}
         p = Path(path).expanduser().resolve() if path.strip() else None
@@ -959,7 +960,7 @@ class Yerkd:
         else:
             self.transcribing[room] = (url.strip()[:200], -1)    # claimed before the listing's await (-1: listing): a second call is refused
             try:
-                got = await asyncio.to_thread(transcripts.listing, url.strip(), most, signin.accounts(self.private))
+                got = await asyncio.to_thread(transcripts.listing, url.strip(), most, signin.accounts(self.private) if self.owner(room) else {})
             finally:
                 self.transcribing.pop(room, None)
         if got.pop("shut", False):                     # an Instagram profile: the way past it, by the room's own tools
@@ -986,7 +987,7 @@ class Yerkd:
         self.later.add(task)
         task.add_done_callback(self.later.discard)
         log.info("transcripts: %s, %s, %d videos (%d to do), up to US$%.2f", room, got["name"], len(got["videos"]), len(todo), usd)
-        held = signin.accounts(self.private)             # a site read signed in: one at a time, so its least time is said
+        held = signin.accounts(self.private) if self.owner(room) else {}     # read signed in: one at a time, its least time said
         paced = {s: sum(signin.site(v["url"]) == s for v in todo) for s in sorted({signin.site(v["url"]) for v in todo} & set(held))}
         signed = words.TRANSCRIPTS_SIGNED.format(sites=", ".join(paced), low=signin.APART[0], high=signin.APART[1], took=words.span(
             signin.APART[0] * max(0, max(paced.values()) - 1))) if paced else ""
@@ -1002,7 +1003,7 @@ class Yerkd:
         try:
             r = await asyncio.to_thread(transcripts.run, url, got["videos"], folder, self.private / transcribe.GROQ_KEY,
                                         self.memory.embeddings_key, self.booker(room, "transcripts"), self.stopping, line,
-                                        signin.accounts(self.private))
+                                        signin.accounts(self.private) if self.owner(room) else {})     # an owner's room's alone
         except Exception as e:                           # the room hears of it, never a run that ends unsaid
             log.exception("transcripts: %s, %s broke", room, got["name"])
             r = {"ok": False, "error": words.line(str(e) or type(e).__name__, 160)}

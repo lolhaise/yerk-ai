@@ -239,8 +239,9 @@ def test_an_instagram_profile_lists_its_reels_by_the_saved_account_page_by_page_
     got = transcripts.listing(REELS, accounts={"instagram": cookies})
     assert got["ok"] and got["name"] == "instagram-placeholdermaker" and not runs(bin_)
     assert [(v["id"], v["url"], v["seconds"], v["title"]) for v in got["videos"]] == [
-        ("PlaceA1", "https://www.instagram.com/reel/PlaceA1/", 12.5, "a placeholder caption"),
-        ("PlaceB2", "https://www.instagram.com/reel/PlaceB2/", 12.5, ""), ("PlaceC3", "https://www.instagram.com/reel/PlaceC3/", None, "a placeholder caption")]
+        ("instagram-PlaceA1", "https://www.instagram.com/reel/PlaceA1/", 12.5, "a placeholder caption"),
+        ("instagram-PlaceB2", "https://www.instagram.com/reel/PlaceB2/", 12.5, ""),
+        ("instagram-PlaceC3", "https://www.instagram.com/reel/PlaceC3/", None, "a placeholder caption")]
     assert calls[0][0].endswith("/users/web_profile_info/?username=placeholder.maker") and calls[0][1] is None
     assert [c[1] for c in calls[1:]] == [{"target_user_id": "12345", "page_size": "12", "include_feed_video": "true"},
                                          {"target_user_id": "12345", "page_size": "12", "include_feed_video": "true", "max_id": "cursor-1"}]
@@ -249,7 +250,27 @@ def test_an_instagram_profile_lists_its_reels_by_the_saved_account_page_by_page_
     assert head["Cookie"] == "csrftoken=placeholder-csrf; sessionid=placeholder-session"      # never another site's cookie
     calls.clear()
     monkeypatch.setattr(signin, "fetch", answers([{"items": [reel("PlaceA1"), reel("PlaceB2")], "paging_info": {"more_available": True, "max_id": "c"}}], calls))
-    assert [v["id"] for v in transcripts.listing(REELS, most=1, accounts={"instagram": cookies})["videos"]] == ["PlaceA1"] and len(calls) == 2
+    assert [v["id"] for v in transcripts.listing(REELS, most=1, accounts={"instagram": cookies})["videos"]] == ["instagram-PlaceA1"] and len(calls) == 2
+
+
+def test_a_profile_read_by_the_browsers_file_and_by_the_saved_account_shares_each_reels_file_so_none_is_pulled_twice(tmp_path, monkeypatch):
+    """The hands plug-in's reels file of a profile (from_file) and its list by the saved account name the run's folder and
+    each reel's file alike, so a profile read one way and then the other pulls only the reels it has not read."""
+    bin_ = fake_ytdlp(tmp_path, monkeypatch)
+    _, cookies = saved(tmp_path, "instagram")
+    (links := tmp_path / "instagram-placeholder.maker.txt").write_text("https://www.instagram.com/reel/PlaceA1/\nhttps://www.instagram.com/reel/PlaceB2/\n")
+    monkeypatch.setattr(signin, "fetch", answers([{"items": [reel("PlaceA1"), reel("PlaceB2"), reel("PlaceC3")], "paging_info": {}}], []))
+    by_file, by_account = transcripts.from_file(links), transcripts.listing(REELS, accounts={"instagram": cookies})
+    assert by_account["name"] == by_file["name"] and [v["id"] for v in by_account["videos"][:2]] == [v["id"] for v in by_file["videos"]]
+    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, by_file["name"])
+
+    def read(videos, **signed):
+        return transcripts.run(REELS, videos, folder, tmp_path / "none.key", tmp_path / "none.key", lambda *a: None, **signed)
+    got = [read(by_file["videos"]), read(by_account["videos"], accounts={"instagram": cookies}), read(by_file["videos"])]
+    assert [(r["before"], r["captions"]) for r in got] == [(0, 2), (2, 1), (2, 0)]
+    assert len([r for r in runs(bin_) if "-J" in r["args"]]) == 3          # each reel pulled once, whichever way it was listed
+    assert sorted(f.name for f in folder.glob("*.txt") if f.name != transcripts.ALL) == [
+        "instagram-PlaceA1.txt", "instagram-PlaceB2.txt", "instagram-PlaceC3.txt"]
 
 
 def test_an_instagram_listing_says_each_way_it_cannot_list_in_words(tmp_path, monkeypatch):
@@ -269,7 +290,7 @@ def test_an_instagram_listing_says_each_way_it_cannot_list_in_words(tmp_path, mo
     assert transcripts.listing(REELS, accounts={"instagram": cookies}) == {"ok": False, "error": words.TRANSCRIPTS_NOT_LISTED.format(why=str(refused))}
     monkeypatch.setattr(signin, "fetch", answers([{"items": [reel("PlaceA1")], "paging_info": {"more_available": True, "max_id": "c"}},
                                                   watch.Failed(words.SIGNIN_SAID.format(said="Please wait a few minutes before you try again."))], calls))
-    assert [v["id"] for v in transcripts.listing(REELS, accounts={"instagram": cookies})["videos"]] == ["PlaceA1"]   # what was listed is kept
+    assert [v["id"] for v in transcripts.listing(REELS, accounts={"instagram": cookies})["videos"]] == ["instagram-PlaceA1"]   # what was listed is kept
     assert transcripts.listing("https://www.instagram.com/explore/", accounts={"instagram": cookies})["error"] == words.SIGNIN_NO_PROFILE
 
 
@@ -287,9 +308,12 @@ def test_instagrams_refusals_reach_the_room_as_words(monkeypatch, code, body, sa
     assert str(e.value) == said and (code == 404 or signin.WALL.search(said) or "signed out" in said)
 
 
-def test_the_started_line_says_a_signed_in_run_is_paced_and_the_run_is_handed_the_accounts(tmp_path, monkeypatch):
+@pytest.mark.parametrize("privacy", ["owner", "family"])
+def test_the_started_line_says_a_signed_in_run_is_paced_and_an_owners_room_alone_is_handed_the_accounts(tmp_path, monkeypatch, privacy):
+    """The owner's saved accounts list and read in an owner's room only, as logins do: a person's room reads logged out."""
     y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
     y.add_room("example-room", ConsoleChannel())
+    y.room_confs["example-room"]["privacy"] = privacy
     few = [{"id": str(i), "url": VIDEO.format(n=i), "title": "", "seconds": 1.0} for i in range(5)]
     _, cookies = saved(tmp_path)
     monkeypatch.setattr(signin, "APART", (10.0, 20.0))
@@ -308,5 +332,8 @@ def test_the_started_line_says_a_signed_in_run_is_paced_and_the_run_is_handed_th
             await asyncio.gather(*list(y.later))
         return started
     started = asyncio.run(go())
-    assert started["ok"] and words.TRANSCRIPTS_SIGNED.format(sites="tiktok", low=10.0, high=20.0, took="40 s") in started["line"]
-    assert listed == [{"tiktok": cookies}] and handed == [{"tiktok": cookies}]
+    signed = words.TRANSCRIPTS_SIGNED.format(sites="tiktok", low=10.0, high=20.0, took="40 s")
+    if privacy == "owner":
+        assert started["ok"] and signed in started["line"] and listed == [{"tiktok": cookies}] and handed == [{"tiktok": cookies}]
+    else:
+        assert started["ok"] and "signed in" not in started["line"] and listed == [{}] and handed == [{}]

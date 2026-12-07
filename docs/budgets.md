@@ -1149,7 +1149,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-07, need-2026-12-06-156: main merged in (need-2026-12-06-157 and need-2026-12-06-155 landed first), every line of both sides kept and none folded to fit, the two ways one way where they met: main's PACED pace, WALL stop and `left` videos carry the signed-in reads (an account's turn in PACED's place, signin.WALL its wall, the wall's words saying the cookies may need saving), so the walls dict and its words went; Instagram's reply names the saved account beside main's browser way. transcripts.py 13 (the listing's account 2, the docstrings 3, off 3, one's account and its give 4, pulled's wall 1), daemon.py 6 (the start line's pace 4, the import line 1, the run's accounts 1), words.py 11 (TRANSCRIPTS_SIGNED 2, TRANSCRIPTS_WALLED now 1, the SIGNIN_ lines 5 and their comment 1, the Instagram ways 2), signin.py 169; the tool's entry keeps main's length, so no session line moves. 42,279: main's 42,080 plus this branch's own 199 (208 less 9).
 
-- `lines = 42279`
+2026-12-07, need-2026-12-06-156: an Instagram profile listed by the saved account names each reel's file as from_file names its link (watch.slug, instagram-<code>), so the hands plug-in's reels file of the same profile and this list share the run's folder and each reel's file and no reel is pulled and paid twice; the saved accounts are handed to an owner's room alone, a person's room reading logged out, as logins are an owner's room's alone. Not folded to fit: signin.py 2 (the reel's link line 1, instagram's docstring 1), daemon.py 1 (tool_transcripts' docstring); words.py's Instagram ways keep their lines. 42,282: 42,279 plus 3.
+
+- `lines = 42282`
 
 ## Uncapped
 

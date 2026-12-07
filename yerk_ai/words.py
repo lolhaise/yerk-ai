@@ -562,13 +562,13 @@ WATCH_TOO_BIG = "past the 300 MB a watch takes, so not saved: {names}"
 WATCH_NOT_SAVED = "{name} could not be saved from Discord, so there is nothing to watch ({why})"
 WATCH_MORE = "that message has {n} more video(s), saved: watch each with its path: {paths}"
 # every video on a profile as transcripts (transcripts.py): the listing's misses, each video's file, the run's start and end
-TRANSCRIPTS_INSTAGRAM = ("Instagram shows a profile's list of posts to a signed-in reader only, and no Instagram account is saved for "
-                         "transcripts, so nothing was listed: {way}")
+TRANSCRIPTS_INSTAGRAM = ("Instagram shows a profile's list of posts to a signed-in reader only, and this room has no Instagram account "
+                         "saved for transcripts, so nothing was listed: {way}")
 TRANSCRIPTS_INSTAGRAM_BROWSER = ("your browser tool's reels action lists its reels signed in: give it this profile's link, then call "
                                  "transcripts with the file of their links it saves as `path`; or the owner can save a spare account's "
-                                 "cookies (yerk explain transcripts-signed-in)")
-TRANSCRIPTS_INSTAGRAM_NO_BROWSER = ("the owner can save a spare account's cookies (yerk explain transcripts-signed-in), or give `links`, "
-                                    "the profile's reel and post links, and each is read the same way")
+                                 "cookies for an owner's room (yerk explain transcripts-signed-in)")
+TRANSCRIPTS_INSTAGRAM_NO_BROWSER = ("the owner can save a spare account's cookies for an owner's room (yerk explain transcripts-signed-in), "
+                                    "or give `links`, the profile's reel and post links, and each is read the same way")
 TRANSCRIPTS_NOT_LISTED = "the profile's videos could not be listed: {why}"
 TRANSCRIPTS_ONE_VIDEO = "that link is one video, not a profile: watch is the way to one video's frames and transcript"
 TRANSCRIPTS_NONE = "the profile lists no video, so there is nothing to transcribe"

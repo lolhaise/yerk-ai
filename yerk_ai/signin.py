@@ -130,7 +130,8 @@ def fetch(url: str, form: dict[str, str] | None, head: dict[str, str]) -> dict[s
 def instagram(url: str, cookies: Path, most: int, until: float = 600.0) -> dict[str, Any]:
     """An Instagram profile's reels, newest first, by Instagram's web API with the saved account's cookies, as
     transcripts.listing answers: its id by web_profile_info, then its reels a PAGE at a time, PAGES apart, until `most`, the
-    last page or `until` seconds have passed (what was listed kept). {"ok": False, "error"} in words when it cannot."""
+    last page or `until` seconds have passed (what was listed kept), each reel's id instagram-<code> as from_file names its
+    link, so the browser's file of the profile and this list share each reel's file. {"ok": False, "error"} in words when it cannot."""
     if not (m := USER.fullmatch(watch.urlsplit(url).path or "/")) or m.group(1).lower() in NOT_USER:
         return {"ok": False, "error": words.SIGNIN_NO_PROFILE}     # a link to no profile's page (explore, a post's own)
     name, have = m.group(1), jar(cookies, "instagram.com")
@@ -153,10 +154,11 @@ def instagram(url: str, cookies: Path, most: int, until: float = 600.0) -> dict[
             for item in page.get("items") or []:
                 media = item.get("media") if isinstance(item, dict) else None
                 code = str(media.get("code") or "") if isinstance(media, dict) else ""
-                if not isinstance(media, dict) or not re.fullmatch(r"[A-Za-z0-9_-]{5,80}", code) or any(v["id"] == code for v in videos):
+                link = f"https://www.instagram.com/reel/{code}/"     # its id as from_file's for the link (watch.slug): one file a reel either way
+                if not isinstance(media, dict) or not re.fullmatch(r"[A-Za-z0-9_-]{5,80}", code) or any(v["url"] == link for v in videos):
                     continue
                 d, said = media.get("video_duration"), media["caption"].get("text") if isinstance(media.get("caption"), dict) else ""
-                videos.append({"id": code, "url": f"https://www.instagram.com/reel/{code}/", "title": " ".join(str(said or "").split())[:200],
+                videos.append({"id": watch.slug(link), "url": link, "title": " ".join(str(said or "").split())[:200],
                                "seconds": float(d) if isinstance(d, (int, float)) and d > 0 else None})
             more = page.get("paging_info") or {}
             if not more.get("more_available") or not (cursor := str(more.get("max_id") or "")):
