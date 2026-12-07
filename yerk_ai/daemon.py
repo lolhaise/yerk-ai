@@ -1650,7 +1650,7 @@ class Yerkd:
             elif (fails := int(r.get("fails") or 0) + 1) >= 2:
                 await self.pipeline.stop({**r, "fails": fails}, "stuck", f"its builder failed twice, last: {how}")
             elif await asyncio.to_thread(needs.update, self.memory, self.state, day, n, {"fails": fails}):
-                await self.need_build({"day": day, "n": n})
+                await self.pipeline.again(day, n)        # queued instead while the machine is held ([needs] hold)
         return True
 
     async def tool_voice_note(self, room: str, script: str, name: str = "", owner_yes: bool = False) -> dict[str, Any]:

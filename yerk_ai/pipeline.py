@@ -30,12 +30,18 @@ itself this way: one need at a time (two open PRs that both move the code ceilin
   cannot run inside the daemon), after a `git fetch origin` that authenticates through git_askpass; deploying.
 - Live: a proven deploys row after the merge whose commit holds it: live, its branches dropped (`drop`), one line in the
   machine room and one in each room that filed it, each once; a deploy row that failed: held.
+- The hold ([needs] hold, hold.py; empty, as shipped, is none): while the machine's own file says it is in use, the pipeline
+  starts nothing of its own, no builder (a new need is queued, the queue waits, a failed builder's second start is queued), no
+  fix worker (a cold read's fix first is owed), no cold read and no deploy; workers already running go on, and each waiting
+  step starts on the first tick after the hold ends. The hand road (`yerk needs build`, `yerk deploy`) is never held. A hold's
+  beginning and end are one line each (`turn`), kept in KEPT so a daemon restart says neither twice.
 Every change is one line in the machine room, never a relay turn. With no GitHub token every GitHub step is skipped and one
 line says so; a person merges, runs `yerk needs done` and deploys, and live still follows the proven deploy."""
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import os
 import re
@@ -47,13 +53,13 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from . import github, needs, words, workers
+from . import github, hold, needs, words, workers
 from .config import REPO, flag, write_private
 
 log = logging.getLogger("yerk.needs")
 EVERY, NO_PR, READ_CAP = 120.0, 20 * 60.0, 30.0       # the watch's tick; no PR this long after the build; a reader's and a fixer's minutes
 LIVE_POLL, LIVE_CAP = 5.0, 20 * 60.0                  # a need's line to a room in a turn: looked at every 5 s, posted at 20 min at the latest
-UNIT = "yerk-deploy-"
+UNIT, KEPT = "yerk-deploy-", "needs-hold.json"            # the deploy unit; the pipeline's own record of a hold (Pipeline.turn)
 RED = ("failure", "error")
 # [needs] sensitive's default, each beside what going wrong there means: a path, a folder/ (every file below it) or
 # plugin:NAME (a branch in that plug-in); this file holds it, so it is on it. A change touching one waits for a deeper check.
@@ -131,6 +137,30 @@ class Pipeline:
         return next((r for r, c in self.y.room_confs.items() if c.get("role") == "machine" and r in self.y.channels),
                     next((r for r in self.y.rooms if self.y.owner(r)), ""))
 
+    def held(self) -> bool:
+        """[needs] hold: the machine is in use (hold.held, [needs] hold_minutes), so the pipeline starts nothing of its own."""
+        c = self.conf()
+        return hold.held(str(c.get("hold") or ""), hold.minutes(c.get("hold_minutes"), hold.MINUTES), self.now())
+
+    def kept(self) -> dict[str, Any]:
+        """What the pipeline keeps of the hold in the state folder (KEPT): held at the last tick, since when, and the seconds
+        every hold before it lasted; none when it was never written or cannot be read."""
+        with contextlib.suppress(OSError, ValueError):
+            if isinstance(k := json.loads((self.y.state / KEPT).read_text()), dict):
+                return k
+        return {}
+
+    async def turn(self) -> bool:
+        """Held now, and a hold that begins or ends said once in the machine room: the turn kept first (KEPT), then said, so
+        a daemon restart, or a line that could not be posted, never says it twice; an ending adds its length to the time held."""
+        now, on, k = self.now(), self.held(), self.kept()
+        if on == bool(k.get("held")):
+            return on
+        total = float(k.get("total") or 0) + (0.0 if on else max(0.0, now - float(k.get("since") or now)))
+        await asyncio.to_thread(write_private, self.y.state / KEPT, json.dumps({"held": on, "since": now if on else 0, "total": total}))
+        await self.say(words.NEED_HOLD_BEGIN if on else words.NEED_HOLD_END)
+        return on
+
     def account(self) -> str:
         return str(self.conf().get("account") or dict(self.y.conf.get("curate", {})).get("account") or "")
 
@@ -149,10 +179,11 @@ class Pipeline:
     async def filed(self, r: dict[str, Any], room: str) -> None:
         """A new need (not folded, not again): its builder starts when none is in flight, else it is queued."""
         ab = words.line(str(r["ability"]), 80)
-        if (busy := [x for x in self.flight() if (x["day"], x["n"]) != (r["day"], r["n"])]):
+        if (busy := [x for x in self.flight() if (x["day"], x["n"]) != (r["day"], r["n"])]) or self.held():
             await self.set(r, {"state": "queued"}, "filed")
             return await self.say(words.NEED_QUEUED.format(n=needs.called(self.y.state, r), room=room, ability=ab,
-                                                          behind=needs.called(self.y.state, busy[0])))
+                                                          behind=needs.called(self.y.state, busy[0])) if busy else
+                                  words.NEED_QUEUED_HELD.format(n=needs.called(self.y.state, r), room=room, ability=ab))
         await self.say(words.NEED_STARTS.format(n=needs.called(self.y.state, r), room=room, ability=ab))
         await self.y.need_build({"day": r["day"], "n": r["n"]})
 
@@ -160,7 +191,7 @@ class Pipeline:
         """The oldest queued need starts when none is in flight. The pick has no await in it, so two at once pick the same
         need and need_build's claim lets one start it; never under the tick's lock, since a worker that fails to launch runs
         the hooks (and so this) inside its start."""
-        if not self.auto() or self.flight():
+        if not self.auto() or self.held() or self.flight():
             return
         q = sorted((r for r in needs.load(self.y.state) if r.get("state") == "queued"), key=lambda r: (str(r["day"]), int(r["n"])))
         if q and (await self.y.need_build({"day": q[0]["day"], "n": q[0]["n"]})).get("ok"):
@@ -175,6 +206,15 @@ class Pipeline:
         for r in sorted(needs.load(self.y.state), key=lambda r: (str(r["day"]), int(r["n"]))):
             if r.get("state") == "filed" and not r.get("last") and "worker" not in r and await self.set(r, {"state": "queued"}, "filed"):
                 await self.say(words.NEED_PICKED_UP.format(n=r["n"], day=r["day"], room=r["asks"][0]["room"], ability=words.line(str(r["ability"]), 80)))
+
+    async def again(self, day: str, n: int) -> None:
+        """A failed builder's second start (Yerkd.need_built), queued instead while the machine is held: the queue starts it
+        on the first tick after the hold ends."""
+        if not self.held():
+            await self.y.need_build({"day": day, "n": n})
+        else:
+            await asyncio.to_thread(needs.update, self.y.memory, self.y.state, day, n, {"state": "queued", "worker": ""},
+                                    lambda x: x.get("state") == "filed")
 
     def begin(self) -> None:
         """The daemon's start, before any of its tasks: a need left building with no worker (need_build's claim, the daemon
@@ -221,6 +261,7 @@ class Pipeline:
             self.unread = True
             return
         self.unread = False
+        held = await self.turn()
         tok = await asyncio.to_thread(github.token, self.y.private)
         repo = await asyncio.to_thread(github.slug, REPO, str(self.conf().get("repo") or "")) if tok else ""
         for r in rows:
@@ -230,6 +271,8 @@ class Pipeline:
                 await self.late(r, tok, repo)
             elif r.get("state") in ("merged", "deploying") and r.get("merged_at"):
                 await self.ship(r, tok)
+            elif r.get("state") == "fixing" and r.get("owed") and not r.get("worker") and not held:   # a fix first the hold kept
+                await self.fix(r, *(str(x) for x in r["owed"][:2]))
         await self.pickup()
         await self.next()
 
@@ -327,15 +370,21 @@ class Pipeline:
         k, cap = int(r.get("fixes") or 0), int(self.conf().get("fix_cap") or 2)
         if k >= cap:
             return await self.stop(r, "held", held)
+        if self.held():                                  # red checks wait for the next tick; a cold read's fix first is owed
+            if r.get("state") == "reading":
+                await self.set(r, {"state": "fixing", "worker": "", "owed": [what, held]}, "reading")
+            return
         found, plugs = await asyncio.to_thread(needs.plugins, self.y.room_confs, REPO), await self.heads(r)
         out = await self.worker(r, "fix", needs.fix_brief({**r, "plugins": plugs}, REPO, str(self.conf().get("pr_check") or ""), what, found),
                                 ["reproduce it", "fix it in a new commit", "the checks green", "REPORT.md"])
         if not out.get("ok"):
             return await self.stop(r, "held", f"the fix worker did not start: {out.get('error')}")
-        await self.set(r, {"state": "fixing", "fixes": k + 1, "fix_cap": cap, "worker": out["id"]})
+        await self.set(r, {"state": "fixing", "fixes": k + 1, "fix_cap": cap, "worker": out["id"], "owed": []})
         await self.say(words.NEED_FIXING.format(n=needs.called(self.y.state, r), pr=r["pr"], k=k + 1, cap=cap, why=words.line(what.splitlines()[0], 120)))
 
     async def read(self, r: dict[str, Any]) -> None:
+        if self.held():                                  # the machine is held: the first tick after it reads the checks again
+            return
         r = await self.set(r, {"plugins": await self.heads(r)}) or r          # what the read reads is what the merge lands
         out = await self.worker(r, "read", needs.read_brief(r, REPO, str(self.conf().get("pr_check") or "")),
                                 ["worktree at the head", "the diff read against main", "the checks run", "REPORT.md: the verdict"])
@@ -429,6 +478,8 @@ class Pipeline:
             return
         if not tok or running is None or running or any(d.get("outcome") == "begun" and self.now() - float(d["at"]) < 7200 for d in rows):
             return                                       # no token: a person deploys; one deploy at a time, never two
+        if self.held():                                  # the machine is held: the first tick after it deploys
+            return
         uid = uuid.uuid4().hex[:6]
         if (why := await asyncio.to_thread(self.units.start, self.argv(uid, r))):
             return await self.stop(r, "held", f"deploy failed: the unit did not start: {why}")

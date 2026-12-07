@@ -1182,3 +1182,140 @@ def test_risk_p_a_head_that_is_no_sha_waits_and_is_never_handed_to_git(risk, tmp
     daemon_tree(y, tmp_path, {"yerk_ai/gates.py": "the gate\n"})
     assert y.pipeline.waits({"head": head, "plugins": {}}) == {"head": head, "paths": [], "plugins": [],
                                                               "unread": "its PR's head is no commit"}
+
+
+# [needs] hold (hold.py): while the machine's own file says it is in use, the pipeline starts nothing of its own; the hand
+# road is never held, and each waiting step starts on the first tick after the hold ends
+def hold_on(y, tmp_path: Path, at: float | None = None) -> Path:
+    """The machine held: [needs] hold a file under the test's own folder, written at `at` (the pipeline's now)."""
+    f = tmp_path / "machine" / "hold"
+    f.parent.mkdir(exist_ok=True)
+    f.write_text(f"{int(y.pipeline.now() if at is None else at)}\nin use\n")
+    y.conf["needs"]["hold"] = str(f)
+    return f
+
+
+def test_hold_a_new_need_is_queued_a_queued_one_waits_at_a_stop_and_each_tick_and_both_start_on_the_first_tick_after(pipe, tmp_path):
+    y, rec, hub, units, rooms = pipe
+    f = hold_on(y, tmp_path)
+    day = need(y, "example-room", *ASK)["day"]
+    assert row(y, day)["state"] == "queued" and y.workers.launcher.calls == []
+    assert rec.lines[-1] == words.NEED_QUEUED_HELD.format(n=1, room="example-room", ability=ASK[2])
+    for _ in range(2):
+        asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "queued" and y.workers.launcher.calls == []
+    f.unlink()
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "building" and len(y.workers.launcher.calls) == 1
+    n2 = need(y, "her-room", "post a reel", "no upload tool", "upload a video")["n"]
+    f = hold_on(y, tmp_path)
+    asyncio.run(y.pipeline.stop(row(y, day), "held", "a reason"))          # the stop's own next(): held, need 2 waits
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day, n2)["state"] == "queued" and not row(y, day, n2).get("worker")
+    f.write_text(f"{int(time.time()) - 601}\nin use\n")                     # stale: the writer stopped, the hold ended
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day, n2)["state"] == "building" and row(y, day, n2)["worker"]
+
+
+def test_hold_a_failed_builders_second_start_is_queued_and_starts_on_the_first_tick_after(pipe, tmp_path):
+    y, rec, hub, units, rooms = pipe
+    day = need(y, "example-room", *ASK)["day"]           # building before the hold: it goes on
+    f = hold_on(y, tmp_path)
+    end(y, row(y, day)["worker"], "no branch: the suite would not run", ok=False)
+    r = row(y, day)
+    assert (r["state"], int(r["fails"]), len(y.workers.launcher.calls)) == ("queued", 1, 1)
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "queued" and len(y.workers.launcher.calls) == 1
+    f.unlink()
+    asyncio.run(y.pipeline.tick())
+    r = row(y, day)
+    assert (r["state"], int(r["fails"]), len(y.workers.launcher.calls)) == ("building", 1, 2)
+    end(y, r["worker"], "no branch: the suite would not run", ok=False)   # its second failure counts: stuck, as ever
+    assert row(y, day)["state"] == "stuck"
+
+
+@pytest.mark.parametrize("red", [False, True])
+def test_hold_green_checks_get_no_cold_read_and_red_ones_no_fix_until_the_first_tick_after(pipe, tmp_path, red):
+    y, rec, hub, units, rooms = pipe
+    day = need(y, "example-room", *ASK)["day"]
+    to_pr(y, hub, day)
+    hub.routes[("GET", f"/repos/{SLUG}/commits/{'a' * 40}/status")] = (200, {"state": "failure", "statuses": [
+        *GREEN[:6], {"context": "ci/g", "state": "failure"}]} if red else {"state": "success", "statuses": GREEN})
+    f = hold_on(y, tmp_path)
+    for _ in range(2):
+        asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "pr" and len(y.workers.launcher.calls) == 1 and int(row(y, day).get("fixes") or 0) == 0
+    f.unlink()
+    asyncio.run(y.pipeline.tick())
+    r = row(y, day)
+    assert r["state"] == ("fixing" if red else "reading") and role(y, r["worker"])["role"] == ("fix" if red else "read")
+
+
+def test_hold_a_cold_reads_fix_first_is_owed_and_its_fix_starts_on_the_first_tick_after(pipe, tmp_path):
+    y, rec, hub, units, rooms = pipe
+    day = need(y, "example-room", *ASK)["day"]
+    to_pr(y, hub, day)
+    hub.routes[("GET", f"/repos/{SLUG}/commits/{'a' * 40}/status")] = (200, {"state": "success", "statuses": GREEN})
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "reading"             # the read started before the hold goes on to its end
+    f = hold_on(y, tmp_path)
+    end(y, row(y, day)["worker"], "fix first: the new tool has no test for an empty post")
+    asyncio.run(y.pipeline.tick())
+    r, starts = row(y, day), len(y.workers.launcher.calls)
+    assert (r["state"], r["worker"], int(r.get("fixes") or 0), starts) == ("fixing", "", 0, 2)
+    f.unlink()
+    asyncio.run(y.pipeline.tick())
+    r = row(y, day)
+    assert (r["state"], r["fixes"], len(y.workers.launcher.calls)) == ("fixing", 1, 3) and role(y, r["worker"])["role"] == "fix"
+    assert "the new tool has no test for an empty post" in (Path(y.ledger.worker_get(r["worker"])["staging"]) / "BRIEF.md").read_text()
+    asyncio.run(y.pipeline.tick())
+    assert len(y.workers.launcher.calls) == 3            # owed once: started once
+
+
+def test_hold_a_merged_need_does_not_deploy_until_the_first_tick_after(pipe, tmp_path):
+    y, rec, hub, units, rooms = pipe
+    day = need(y, "example-room", *ASK)["day"]
+    asyncio.run(y.pipeline.set(row(y, day), {"state": "merged", "pr": 7, "merged_at": time.time(), "merge": "c" * 40}))
+    f = hold_on(y, tmp_path)
+    for _ in range(2):
+        asyncio.run(y.pipeline.tick())
+    assert units.argv == [] and row(y, day)["state"] == "merged"
+    f.unlink()
+    asyncio.run(y.pipeline.tick())
+    assert len(units.argv) == 1 and row(y, day)["state"] == "deploying"
+
+
+def test_hold_the_hand_road_is_never_held(pipe, tmp_path):
+    y, rec, hub, units, rooms = pipe
+    hold_on(y, tmp_path)
+    day = need(y, "example-room", *ASK)["day"]
+    assert row(y, day)["state"] == "queued" and y.workers.launcher.calls == []
+    got = asyncio.run(y.need_build({"day": day, "n": 1}))  # yerk needs build DAY N
+    assert got["ok"] and row(y, day)["state"] == "building" and len(y.workers.launcher.calls) == 1
+
+
+def test_hold_its_beginning_and_its_end_are_said_once_each_across_ticks_and_a_daemon_restart(pipe, tmp_path):
+    y, rec, hub, units, rooms = pipe
+
+    def restart() -> None:                               # a fresh pipeline on the same state folder
+        fresh = pipeline.Pipeline(y)
+        fresh.units, fresh.tree = units, y.pipeline.tree
+        y.pipeline = fresh
+    f = hold_on(y, tmp_path)
+    for _ in range(3):
+        asyncio.run(y.pipeline.tick())
+    restart()
+    for _ in range(2):
+        hold_on(y, tmp_path)                             # its writer keeps it fresh
+        asyncio.run(y.pipeline.tick())
+    assert rec.lines.count(words.NEED_HOLD_BEGIN) == 1 and words.NEED_HOLD_END not in rec.lines
+    f.unlink()
+    for _ in range(3):
+        asyncio.run(y.pipeline.tick())
+    restart()
+    asyncio.run(y.pipeline.tick())
+    assert rec.lines.count(words.NEED_HOLD_BEGIN) == 1 and rec.lines.count(words.NEED_HOLD_END) == 1
+    assert rec.lines.index(words.NEED_HOLD_BEGIN) < rec.lines.index(words.NEED_HOLD_END)
+    y.conf["needs"]["hold"] = ""                         # no hold set: nothing said, nothing kept
+    asyncio.run(y.pipeline.tick())
+    assert rec.lines.count(words.NEED_HOLD_END) == 1 and not y.pipeline.held()
