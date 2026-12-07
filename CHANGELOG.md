@@ -30,8 +30,9 @@ files into pieces changes.
 - The read is the hands plug-in's `dm.mjs read`, a command the daemon runs and never a tool a room can call. It refuses
   inside a room, holds while your PC is busy, opens one background tab on that conversation's own address, checks the
   address before and after, and refuses the whole read when the page is not two people's or not as it was read. It
-  always cleans up: every wait has a limit, so a read ends inside a minute; if it takes too long Yerk asks it to stop
-  first, and it closes its tab and gives the browser back before it ends.
+  cleans up after itself: every wait has a limit, so a read ends inside a minute while the browser's brake answers as
+  it does (the brake's own calls keep their own, longer limits). Past 90 seconds Yerk asks the read to stop first, and
+  it has five seconds to close its tab and give the browser back before Yerk ends it.
 - `[texting.discord]` takes `mode` off or dry, `dm` (the path of dm.mjs) and `list`; live is refused at the start.
   Texting's own mode is untouched.
 

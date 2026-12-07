@@ -1,7 +1,7 @@
-"""Checks Discord direct messages, the first piece (BUILD 29): a Discord-only person on the reply list, the id put on it only on the
-owner's yes to one naming card, one conversation read by the plug-in's dm.mjs into a DRY card in the [texting] report room and
-nowhere else, the texting tool's `discord` op on the owner's own words, and nothing sent. dm.mjs is a made-up script here, run in
-node's place; every person, name and id is made up, and each id is built, never written out."""
+"""Checks Discord direct messages, the first piece (BUILD 29): the Discord list, a file of its own that a conversation goes on only on
+the owner's yes to one naming card, the reply list never written, one conversation read by the plug-in's dm.mjs into a DRY card in
+the [texting] report room and nowhere else, the texting tool's `discord` op on the owner's own words, and nothing sent. dm.mjs is a
+made-up script here, run in node's place; every person, name and id is made up, and each id is built, never written out."""
 from __future__ import annotations
 
 import asyncio
@@ -181,6 +181,15 @@ def test_a_candidate_that_does_not_load_is_never_written(tmp_path):
     assert tdiscord.add(f, "erin", "Erin", C2, "s") == (False, words.DISCORD_UNWRITTEN.format(file="discord.toml", key="erin"))
     assert (f.read_bytes(), f.stat().st_mtime_ns) == (kept, mtime) and tdiscord.load(f)["dana"].ids == (C1,)
     assert not (f.parent / tdiscord.LOG).exists()
+
+
+def test_a_candidate_that_loads_but_is_not_what_was_wanted_is_never_written(tmp_path, monkeypatch):
+    f = dlist(tmp_path, ONE)
+    kept, mtime = f.read_bytes(), f.stat().st_mtime_ns
+    monkeypatch.setattr(tdiscord, "added", lambda text, key, first, conv, there:      # loads, but holds another id than the one asked
+                        f'{text}\n[conversations.{key}]\nfirst = "{first}"\nids = ["{C3}"]\n')
+    assert tdiscord.add(f, "erin", "Erin", C2, "s") == (False, words.DISCORD_UNWRITTEN.format(file="discord.toml", key="erin"))
+    assert (f.read_bytes(), f.stat().st_mtime_ns) == (kept, mtime) and not (f.parent / tdiscord.LOG).exists()
 
 
 def test_two_adds_at_once_are_one_after_the_other_and_both_land(tmp_path, monkeypatch):
