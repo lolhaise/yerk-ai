@@ -20,30 +20,76 @@ files into pieces changes.
   ever holds one. A signed-in call's own files sit in that folder too, since a page's answer can carry the cookies.
 - Paced so the account is not flagged: the account's videos are read one at a time across every room's run, each started
   10 to 20 s after the one before ended (yt-dlp's own `-t sleep` waits), and yt-dlp waits 0.75 s between its requests
-  inside a call. Five hundred videos take an hour and a quarter or more, and the start line says the least time, so
-  the room can tell you.
-- The first video the site answers with its sign-in check, bot check or rate limit though signed in stops the account
-  for the run: the videos after it are not read, each said so with the site's words, and a later call takes them up.
-  The cookies may need saving again then.
+  inside a call. A site read signed in takes this pace in the place of YouTube's signed-out one (2 at once, 15 s apart,
+  need-2026-12-06-155). Five hundred videos take an hour and a quarter or more, and the start line says the least time,
+  so the room can tell you.
+- The first video the site answers with its sign-in check, bot check or rate limit though signed in stops the run as
+  YouTube's bot check does (need-2026-12-06-155): the videos after it are left, never counted failed, and a later call
+  takes them up. The finish note adds that the saved account's cookies may need saving again.
 - An Instagram profile's link now lists its reels with the Instagram account you saved, newest first, by Instagram's own
   web API (yt-dlp's reader of a profile is marked broken): 12 a page, 3 to 7 s between pages; each reel's sound is then
-  read by yt-dlp with the same cookies. With no Instagram account saved, the reply says how to save one and still takes
-  `links`, the reels' own links. A site with no account is read logged out, as before.
+  read by yt-dlp with the same cookies. With no Instagram account saved, the reply says how to save one beside the
+  browser's `reels` way (need-2026-12-06-157) and `links`, the reels' own links. A site with no account is read logged
+  out, as before.
 - Why: a run on a long YouTube channel met the site's bot check on every video with no way to sign in, and an Instagram
   profile could not be listed at all, its list of posts shown to a signed-in reader only.
-- The tests: tests/test_signin.py, 10 new (12 cases), offline (a fake yt-dlp and a stand-in for Instagram's web API, nothing sent):
+- The tests: tests/test_signin.py, 11 new (13 cases), offline (a fake yt-dlp and a stand-in for Instagram's web API, nothing sent):
   an account is its site's cookies file and a link or an empty file is none; the copy a call, 0600 in a 0700 folder
   beside the file and gone after; a signed-in run handing every call the cookies from outside the room's folder, one
-  video at a time; a run with no account for its site reading logged out; the first walled video stopping the account
-  with the rest left for a later call; a turn waiting out the one under way and the pause after it, and giving way to a
-  stop; an Instagram profile listed page by page with the account's cookies alone, never by yt-dlp; and each way it
-  cannot list said in words. Five stand-ins and checks in tests/test_transcripts.py take the new argument.
+  video at a time; a run with no account for its site reading logged out; the first walled video stopping the run with
+  the rest left for a later call; a turn waiting out the one under way and the pause after it, and giving way to a
+  stop; an Instagram profile listed page by page with the account's cookies alone, never by yt-dlp; each way it cannot
+  list said in words; and, where the paced run meets this one, a YouTube video read signed in waiting the account's turn,
+  never the signed-out pace, and a sign-in check stopping a run read signed in where logged out it fails its video
+  alone. Seven stand-ins and checks in tests/test_transcripts.py take the new argument.
 - `yerk explain transcripts-signed-in` has the ability, found by asks such as "instagram profile transcripts" and
   "youtube cookies"; the transcripts entry's Instagram step and docs/GUIDE.md's Video files section name it.
 
-**Upgrading**: budgets.toml's `[code] lines` rises by 208 to 42,162; an install that keeps its own budgets.toml raises it
+**Upgrading**: budgets.toml's `[code] lines` rises by 199 to 42,279; an install that keeps its own budgets.toml raises it
 too. The tool's entry keeps its length, so no session line moves. Nothing in rooms.toml or yerkd.toml changes: an
 account is a file you save in `secrets/`, read at the next call.
+
+### need-2026-12-06-155 (transcripts paced for YouTube and stopped at its bot check; the finish note names the most common failure)
+
+- A `transcripts` run no longer pulls YouTube's videos 12 at once with no pause. They go 2 at once (youtube.com and
+  youtu.be links alike), each started 15 s after the one before, in one line for every room's run: about 240 an hour,
+  under the about 300 an hour yt-dlp's wiki gives a reader that is not signed in, as its own `-t sleep` waits 10 to 20 s
+  between two videos. Other sites keep 12 at once with no pause. A long channel takes hours now, and the start line says
+  the least time its pulls take (500 videos, about 2 hours), so the room can tell you.
+- The first video a site answers with its bot check or its rate limit ("Sign in to confirm you're not a bot", a captcha,
+  "rate-limited", HTTP 429, Too Many Requests, and YouTube's own answer past its rate limit, "This content isn't
+  available, try again later"), on its page or on its captions, stops the run: no pull starts after it, a pull waiting
+  for one of the 12 reads while another room's run holds them included, the pulls under way end, and what was pulled is
+  still heard and filed. A video whose captions were refused there is never paid for as sound. The videos not read are
+  left, never counted failed: the same call later pulls only those, and while the check is up it stops again at its
+  first video. An age check is no bot check: that video fails alone and the run goes on.
+- The finish note names the reason most videos failed for and how many, each read without the video's own id, where it
+  named the first failure (one failure is named alone, and one video left is said in the singular); a run stopped at the
+  bot check says so apart, with the site's words and how many it left.
+- Why: a run on a long channel pulled 12 at once, met YouTube's bot check within minutes, went on through every video
+  after it, and named an earlier age-locked video as its failure, so the real reason took a second run to read.
+- The tests: 8 new in tests/test_transcripts.py (43 there now), offline: the pace's starts apart, its cap at once and a
+  stop ending a wait; YouTube's one pace for both its hosts and the start line's least time; a bot check on a page
+  stopping the run, the same call later pulling only the videos it left; captions refused at the bot check never pulled
+  as sound or paid; YouTube's rate-limit answer stopping a run of youtu.be links as the bot check does; a pull waiting
+  for a read when the bot check comes never started; the finish note naming the most common failure past an age check;
+  and its bot-check clause. The pace's test reads each start where the pace sets it, so a slow box cannot read a gap short.
+- `yerk explain transcripts-paced` has the ability, found by asks such as "youtube bot check" and "whole youtube
+  channel"; the transcripts entry's Light step and docs/GUIDE.md's Video files paragraph name it.
+
+**Upgrading**: budgets.toml's `[code] lines` rises by 80 to 42,080; an install that keeps its own budgets.toml raises it
+too. The tool's entry is unchanged, so no session line moves. Nothing in rooms.toml or yerkd.toml changes. A run under
+way at the deploy stops with the daemon, as before, and the same call takes up the rest.
+
+### need-2026-12-06-157 (an Instagram profile's every reel as text)
+
+- `transcripts` takes `path`, a file of video links one a line in the room's folders, beside a profile's link and
+  `links`; its run is named for the file, so a second, longer list of the same profile pays only for the new videos.
+- An Instagram profile, which lists only to a signed-in reader, is said with the way past it: in a room with the hands
+  plug-in's browser, its new `reels` action scrolls the profile's reels grid in the signed-in browser and saves each
+  reel's link for `path` (hands' branch need-2026-12-06-157).
+- **Upgrading:** budgets.toml's `yerk_tools` 37,883, `mcp__hands__` 14,146, `total` 140,820 and the code ceiling 42,000
+  (each with its dated note); an install with its own budgets.toml takes the same lines.
 
 ### recall-note-2026-12-06 (the recall ratchet's fall of Dec 6 named, so a deploy is not refused at its edge)
 

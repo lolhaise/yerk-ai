@@ -982,8 +982,8 @@ how = [
   "Sound alone: else yt-dlp streams the video into ffmpeg and out as a small mp3 held in memory, never a video or a sound file on the disk.",
   "Glued: short clips are joined into 14-minute chunks with silence between, so a provider's least billed seconds are paid once a chunk, and each chunk is heard in one pass (Groq when its key is there, else OpenAI).",
   "Faster when it holds: the first of several chunks is heard at 1x, its files written from that reading, then at 2x; 2x is kept for the rest only when the two share 90% of their words, and a 2x check that fails leaves the run at 1x with nothing lost.",
-  "Light: 12 videos at once across every room's run, under nice and the idle disk class, ffmpeg on one thread; a video with a file already is never pulled or paid again.",
-  "Instagram: a profile there lists only to a signed-in reader: with the account the owner saved for it (yerk explain transcripts-signed-in), else the reply says so and takes `links`, the videos' own links, in its place.",
+  "Light: 12 videos at once across every room's run (YouTube's paced, and a run stopped at a site's bot check: yerk explain transcripts-paced), under nice and the idle disk class, ffmpeg on one thread; a video with a file already is never pulled or paid again.",
+  "Instagram: a profile there lists only to a signed-in reader: with the account the owner saved for it, it is listed (yerk explain transcripts-signed-in); else the reply says so with the way past it: in a room with the hands plug-in's browser, its `reels` action scrolls the profile's reels grid in the signed-in browser and saves each tile's link, one a line, in the room's work folder; transcripts takes that file as `path`, its run named for the profile, so a second list pays only for what is new. A room with no browser gives `links`, the videos' own links.",
 ]
 tier = "key"
 keys = ["groq|openai"]
@@ -995,6 +995,28 @@ key = "secrets/groq.key, else the OpenAI key; the next run reads it"
 free_path = "videos with captions come without a key"
 asked_as = ["every video on a profile", "transcript of every video", "all the videos on this profile", "transcribe the whole profile"]
 
+# need-2026-12-06-155: a room's transcripts run on a long YouTube channel pulled 12 videos at once with no pause; YouTube
+# answered every pull with its bot check within minutes, the run went on through each video after it, and its finish note
+# named only the first failure, an age-locked video, so the real reason took a second run to read.
+[abilities.transcripts-paced]
+state = "built"
+what = "The transcripts tool paced for YouTube: fewer of its videos pulled at once and a pause between two starting, in one line for every room's run, the run stopped at the first bot check with the rest left for a later run, and the finish note naming the most common failure."
+how = [
+  "Paced: YouTube's videos (youtube.com and youtu.be links) are pulled 2 at once, each started 15 s after the one before, in one line for every room's run: about 240 an hour, under the about 300 an hour yt-dlp's wiki gives a signed-out reader, as its own `-t sleep` waits 10 to 20 s a video; other sites keep 12 at once with no pause.",
+  "Said at the start: a paced run's start line says the least time its pulls take (500 videos, about 2 hours), so the room can say how long the run takes.",
+  "Stopped at the bot check: the first video a site answers with its bot check or its rate limit (not a bot, a captcha, rate-limited, HTTP 429, too many requests, and try again later, YouTube's own answer past its rate limit), on its page or on its captions, stops the run: no pull starts after it, the pulls under way end, what was pulled is still heard and filed, and captions refused there are never paid for as sound.",
+  "Left for later: the videos not read are left, never counted failed; the same call later takes up only those, since a video with a file is never pulled again, and while the check is up it stops again at its first video.",
+  "An age check is no bot check: a video that asks a signed-in reader to confirm an age fails alone, and the run goes on.",
+  "Most common failure: the finish note names the reason most videos failed for and how many, each read without the video's own id, and the bot check apart with the videos it left.",
+]
+tier = "free"
+needs = "the transcripts tool (yt-dlp on the daemon's PATH)"
+programs = ["yt-dlp"]
+price = "none: the pace and the stop cost nothing, and a run stopped at the bot check pays for nothing it did not hear"
+free_path = "this is the free path"
+asked_as = ["confirm you're not a bot", "youtube bot check", "youtube's bot check", "rate-limited by youtube", "transcripts paced",
+            "whole youtube channel", "this content isn't available, try again later"]
+
 # need-2026-12-06-156: a room's transcripts run read every site logged out with no way to sign in: a long YouTube channel
 # met the site's bot check on every video, and an Instagram profile, whose list of posts shows to a signed-in reader only,
 # could not be listed at all.
@@ -1004,10 +1026,10 @@ what = "The transcripts tool signed in: yt-dlp reads a site with the cookies of 
 how = [
   "The account: a Netscape cookies.txt exported from a browser signed in to it, saved as the private folder's secrets/youtube.cookies or secrets/instagram.cookies (the site's name as in its links), 0600; no room reads it, and a spare account is the one to save, since a site may ban an account read this way.",
   "A copy a call: each yt-dlp call on that site is handed the cookies as a copy of its own in a 0700 folder beside the saved file, removed when the call ends, so yt-dlp's write-back never touches the saved file and no room's folder holds one.",
-  "Paced: the account's videos are read one at a time across every room's run, each started 10 to 20 s after the one before ended (yt-dlp's own `-t sleep` waits), and yt-dlp waits 0.75 s between its requests inside a call; the start line says the least time that takes.",
-  "Stopped at the wall: the first video the site answers with its sign-in check, bot check or rate limit though signed in stops the account for the run; the videos after it are not read, each said so, and a later call takes them up.",
+  "Paced: the account's videos are read one at a time across every room's run, each started 10 to 20 s after the one before ended (yt-dlp's own `-t sleep` waits), in the place of YouTube's signed-out pace (yerk explain transcripts-paced), and yt-dlp waits 0.75 s between its requests inside a call; the start line says the least time that takes.",
+  "Stopped at the wall: the first video the site answers with its sign-in check, bot check or rate limit though signed in stops the run as the bot check does (yerk explain transcripts-paced): the videos after it are left for a later call, and the finish note says the account's cookies may need saving again.",
   "Instagram: a profile's link lists its reels, newest first, by Instagram's own web API with the account's cookies (yt-dlp's reader of a profile is marked broken), 12 a page and 3 to 7 s between pages; each reel is then read by yt-dlp with the same cookies.",
-  "No account saved: the site is read logged out as before, and an Instagram profile's reply names this way and `links`.",
+  "No account saved: the site is read logged out as before, and an Instagram profile's reply names this way beside the browser's `reels` and `links`.",
 ]
 tier = "free"
 needs = "a spare account's cookies.txt saved as secrets/<site>.cookies in the private folder; yt-dlp on the daemon's PATH"

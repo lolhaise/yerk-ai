@@ -13,10 +13,12 @@ chunk of a run with more than one is heard at 1x, its files written from that re
 speed is kept for the rest only when the two share HOLD of their words, and a check that fails leaves the run at 1x with
 nothing lost. Each line goes back to its video by the middle of its time. The pulls run PULLS at once across every room's
 run (PULLING) under nice and ionice's idle class, ffmpeg on one thread, so the run waits on the network and never on the
-owner's machine. A video whose file is there already is never pulled or paid again, so a second run on the same profile
-takes only what is new. A site with an account the owner saved is read signed in with its cookies, its reads paced across
-every room's run, and an Instagram profile listed by the account (signin); the first video such a site answers with its
-sign-in or bot check stops the account's reads for the run, so it is never pressed past the wall.
+owner's machine; a site that meets a burst with its bot check (YouTube) is paced across every room's run too (PACED): fewer
+at once and a pause between two starting. The first video a site answers with its bot check or its rate limit (WALL) stops
+the run: no pull starts after it, and the rest are left for a later run. A video whose file is there already is never
+pulled or paid again, so a second run on the same profile takes only what is new. A site with an account the owner saved
+is read signed in with its cookies, paced by the account's turn in every room's run in PACED's place, and an Instagram
+profile listed by the account (signin); read signed in, the account's sign-in check is a wall too (signin.WALL).
 """
 from __future__ import annotations
 
@@ -31,7 +33,10 @@ import signal
 import subprocess
 import tempfile
 import threading
+import time
 import uuid
+from collections import Counter
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -52,12 +57,44 @@ BYTES = 4000                 # bytes a second of the 16 kHz mono 32 kbit/s mp3 f
 OVER = 576                   # bytes a clip's mp3 runs past its length at most: 4 frames of 144 (measured 0.072 to 0.124 s, 3.4 frames)
 GUESS = 60                   # seconds a video the listing gives no length counts for in the estimate
 LIST_TIMEOUT, PULL_TIMEOUT = 600, 300    # seconds the listing, and one video's read, may take before it is killed
+FILE_BYTES = 1 << 20         # the most of a file of links read: 5000 links of 200 characters
 NICE = ("nice", "-n", "19", "ionice", "-c", "3")     # the lowest CPU and disk priority, the owner's machine first
 FORMAT = "ba/w"              # its sound alone where the site offers it, else the smallest file that has it
 STREAM = ("--downloader", "m3u8,dash:ffmpeg", "--downloader-args", "ffmpeg_o:-movflags +frag_keyframe+empty_moov")   # HLS, DASH: piped, never in pieces
 KINDS = ("json3", "vtt", "srt")    # caption files read, the first a page offers
 CUE = re.compile(r"(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{3})\s*-->\s*(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{3})")
+WALL = re.compile(r"not a bot|captcha|rate-limited|HTTP Error 429|Too Many Requests|try again later", re.I)    # a bot check or rate limit, as yt-dlp says it
+HEAD = re.compile(r"^\[[^\]\s]+\] [^:\s]+: ")    # yt-dlp's "[site] <id>: " before its words, which names the one video
+TICK = 1.0                   # seconds at most a pull waiting its site's turn goes before it looks again for a stop or the wall
 Book = transcribe.Book
+
+
+class Pace:
+    """One site's pulls in every room's run: at most `most` under way, each started `apart` seconds after the one before it."""
+
+    def __init__(self, most: int, apart: float) -> None:
+        self.most, self.apart, self.under, self.last, self.ready = most, apart, 0, float("-inf"), threading.Condition()
+
+    def turn(self, off: Callable[[], bool]) -> bool:
+        """Waits for a pull's turn: True once it may start, end() owed after it; False as soon as off() is (the run stopped
+        or met the site's bot check), no turn taken."""
+        with self.ready:
+            while not off():
+                if (wait := self.last + self.apart - time.monotonic()) <= 0 and self.under < self.most:
+                    self.under, self.last = self.under + 1, time.monotonic()
+                    return True
+                self.ready.wait(min(wait, TICK) if wait > 0 else TICK)
+            return False
+
+    def end(self) -> None:
+        with self.ready:
+            self.under -= 1
+            self.ready.notify_all()
+
+
+YOUTUBE = Pace(2, 15.0)      # about 240 videos an hour: yt-dlp's wiki puts a signed-out reader's limit near 300 an hour,
+                             # and its `-t sleep` waits 10 to 20 s between two videos
+PACED = {"youtube": YOUTUBE, "youtu": YOUTUBE}      # by watch.site's label (youtube.com's, youtu.be's): one line for both
 
 
 def low() -> tuple[list[str], dict[str, str]]:
@@ -105,13 +142,14 @@ def entries(page: dict[str, Any]) -> list[dict[str, Any]]:
 def listing(url: str, most: int = MOST, accounts: dict[str, Path] | None = None) -> dict[str, Any]:
     """The profile's videos by one `yt-dlp --flat-playlist -J`, nothing downloaded, signed in where `accounts` has the
     site's: {"ok", "name", "videos"} or {"ok": False, "error"} in words. An Instagram profile, which yt-dlp cannot list, is
-    listed by its saved account (signin.instagram), else said so with the ways past it; a link to one video is no profile,
-    and says watch is its way."""
+    listed by its saved account (signin.instagram), else said so, marked `shut` for the daemon to name the ways past it (a
+    room's browser add-on lists it signed in, from_file then); a link to one video is no profile, and says watch is its way."""
     if not (exe := shutil.which("yt-dlp")):
         return {"ok": False, "error": words.WATCH_NO_YTDLP}
     account = (accounts or {}).get(signin.site(url))
     if watch.INSTAGRAM.fullmatch((h := watch.urlsplit(url).hostname or "")) and not watch.POST.match(watch.urlsplit(url).path):
-        return signin.instagram(url, account, most, until=LIST_TIMEOUT) if account else {"ok": False, "error": words.TRANSCRIPTS_INSTAGRAM}
+        return signin.instagram(url, account, most, until=LIST_TIMEOUT) if account else {
+            "ok": False, "error": words.TRANSCRIPTS_INSTAGRAM.format(way=words.TRANSCRIPTS_INSTAGRAM_NO_BROWSER), "shut": True}
     with signin.signed(account) as (signed, private), tempfile.TemporaryDirectory(prefix=".transcripts-", dir=private) as here:
         try:
             code, out, err = run_quiet([exe, "--flat-playlist", "-J", "--no-warnings", *signed, "--playlist-end", str(max(1, most)), "--", url], LIST_TIMEOUT, here)
@@ -135,6 +173,20 @@ def listing(url: str, most: int = MOST, accounts: dict[str, Path] | None = None)
     name = str(page.get("uploader_id") or page.get("title") or page.get("id") or "profile")
     return {"ok": True, "name": f"{watch.site(watch.urlsplit(url)) or h}-{re.sub(r'[^A-Za-z0-9_-]', '', name)[:watch.SLUG] or 'profile'}",
             "title": str(page.get("title") or name), "videos": videos}
+
+
+def from_file(p: Path, most: int = MOST) -> dict[str, Any]:
+    """A file of video links in the profile's order, one a line (the hands plug-in's reels action saves an Instagram profile's
+    as hands-reels/instagram-<name>.txt), as listing's answer: each line that is a link, once, the first `most`; its run named
+    for the file's stem, so the list of a profile its browser saved runs in the folder a listing of it would, and a second
+    list of it takes only what is new. Its first FILE_BYTES alone are read."""
+    with p.open("rb") as f:
+        text = f.read(FILE_BYTES).decode(errors="replace")
+    given = [x.strip() for x in text.splitlines() if watch.is_link(x)]
+    if not given:
+        return {"ok": False, "error": words.TRANSCRIPTS_FILE_NO_LINKS.format(name=p.name)}
+    return {"ok": True, "name": re.sub(r"[^A-Za-z0-9_-]", "", p.stem)[:watch.SLUG] or "links", "videos": [
+        {"id": watch.slug(x), "url": x, "title": "", "seconds": None} for x in dict.fromkeys(given)][:max(1, most)]}
 
 
 def folder_for(root: Path, name: str) -> Path:
@@ -165,6 +217,12 @@ def estimate(videos: list[dict[str, Any]], name: str) -> float:
     seconds = sum(lengths) + glued
     check = min(seconds, CHUNK * SPEED + max(lengths, default=0.0) + glued) / SPEED
     return (seconds + transcribe.PASSES[name][3] + check) * transcribe.PASSES[name][2] if name else 0.0
+
+
+def paced(videos: list[dict[str, Any]]) -> float:
+    """The least seconds the pulls of `videos` take at their sites' pace (PACED): until the slowest site's last one starts."""
+    n = Counter(PACED.get(watch.site(watch.urlsplit(v["url"]))) for v in videos)
+    return max((p.apart * (c - 1) for p, c in n.items() if p), default=0.0)
 
 
 def cues(text: str) -> list[tuple[float, float, str]]:
@@ -318,23 +376,23 @@ def write_video(folder: Path, v: dict[str, Any], source: str, lines: list[tuple[
 
 def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, openai_key: Path, book: Book,
         stop: threading.Event | None = None, line: float = float("inf"), accounts: dict[str, Path] | None = None) -> dict[str, Any]:
-    """The background run, blocking: each video not done before read PULLS at once (captions, else its sound), the sound
+    """The background run, blocking: each video not done before read PULLS at once (captions, else its sound), a paced
+    site's in its turn (PACED), a site in `accounts` read signed in, in the account's turn instead (signin.take), the sound
     glued as it comes and each full chunk heard beside the pulls, the first of several at both speeds (the check), each
     video's file written as its words are in, then the one file of them all. Once `stop` is set (the daemon stopping) no
-    video is pulled and no chunk heard, each counted failed, so the run ends with the pulls under way. Each request's
-    dollars are held against `line` (the gate it was let through) before it is sent: once one would pass it, no more is
-    heard. A site in `accounts` is read signed in, one video at a time in its turn (signin.take), and once one of its
-    videos meets its wall (signin.WALL) the rest of it are not read. Returns the counts, the speed heard at, the check's
-    words, the dollars and each video that failed with why."""
+    video is pulled and no chunk heard, each counted failed, so the run ends with the pulls under way; once a site answers
+    with its bot check (WALL; signed in, signin.WALL), no pull starts, each video not read left for a later run, and what
+    was pulled is still heard. Each request's dollars are held against `line` (the gate it was let through) before it is
+    sent: once one would pass it, no more is heard. Returns the counts, the speed heard at, the check's words, the
+    dollars, each video that failed with why, and the videos left at the bot check with its words."""
     exe, (name, secret) = shutil.which("yt-dlp"), engine(groq_key, openai_key)
     if not exe:
         return {"ok": False, "error": words.WATCH_NO_YTDLP}
     todo = [v for v in videos if not (folder / f"{v['id']}.txt").is_file()]
-    done: dict[str, Any] = {"captions": 0, "heard": 0, "failed": []}
+    done: dict[str, Any] = {"captions": 0, "heard": 0, "failed": [], "left": 0}
     lock, usd = threading.Lock(), [0.0]
-    state: dict[str, Any] = {"speed": 1.0, "check": "", "over": False}
+    state: dict[str, Any] = {"speed": 1.0, "check": "", "over": False, "wall": ""}
     chunk, stop = list[tuple[dict[str, Any], bytes]](), stop or threading.Event()
-    walls: dict[str, str] = {}                           # a signed-in site's wall, met: its account reads no more this run
 
     def held(seconds: float) -> float:
         """The dollars a request of `seconds` books, held against `line` before it is sent; 0.0 once one would pass it."""
@@ -347,22 +405,30 @@ def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, op
     def pay(cost: float, note: str) -> None:             # its dollars were held before the request
         book(f"{name}/{transcribe.PASSES[name][1]}", cost, note)
 
+    def off() -> bool:                                   # a turn waited for gives way to a stop or the wall
+        return stop.is_set() or bool(state["wall"])
+
     def one(v: dict[str, Any], tmp: Path) -> tuple[dict[str, Any], str, Any]:
         site = signin.site(v["url"])
-        account = (accounts or {}).get(site)             # signed in: its turn first, one read of the site at a time
-        if account and not signin.take(site, lambda: stop.is_set() or site in walls):
-            return v, "failed", words.TRANSCRIPTS_WALLED.format(site=site, why=walls[site]) if site in walls else words.TRANSCRIPTS_STOPPED
+        account = (accounts or {}).get(site)             # signed in: the account's turn, one read of the site at a time
+        pace = None if account else PACED.get(watch.site(watch.urlsplit(v["url"])))     # else a paced site's, in every room's run
+        turned = signin.take(site, off) if account else pace is not None and pace.turn(off)
         try:
-            return pulled(v, tmp, account)
+            if stop.is_set():
+                return v, "failed", words.TRANSCRIPTS_STOPPED
+            return (v, "left", state["wall"]) if state["wall"] else pulled(v, tmp, account)    # past the bot check: never pulled
         finally:
-            if account:
+            if turned and account:
                 signin.give(site)
+            elif turned and pace:
+                pace.end()
 
     def pulled(v: dict[str, Any], tmp: Path, account: Path | None) -> tuple[dict[str, Any], str, Any]:
-        if stop.is_set():
-            return v, "failed", words.TRANSCRIPTS_STOPPED
+        wall = signin.WALL if account else WALL          # signed in, the account's sign-in check is a wall too
         PULLING.acquire()                                # one of PULLS reads across every room's run, held to its end
         try:
+            if stop.is_set() or state["wall"]:           # stopped or walled while it waited for a read: never pulled
+                return (v, "failed", words.TRANSCRIPTS_STOPPED) if stop.is_set() else (v, "left", state["wall"])
             with signin.signed(account) as (signed, private), tempfile.TemporaryDirectory(dir=private or tmp) as here:   # its own, gone after
                 code, out, err = run_quiet([exe, "-J", "--no-playlist", "--no-warnings", *signed, "--", v["url"]], PULL_TIMEOUT, here)
                 if code or not out.strip().startswith("{"):
@@ -373,18 +439,22 @@ def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, op
                 write_private(info_file := Path(here) / "info.json", out)
                 key, ext = track(info)
                 if key:
-                    with contextlib.suppress(watch.Failed, OSError):
+                    try:
                         if got := read_captions(exe, info_file, key, ext, signed):
                             return v, "captions", got
+                    except (watch.Failed, OSError) as e:
+                        if wall.search(str(e)):          # its captions refused at the bot check: never paid for as sound
+                            raise
                 if not name:
                     raise watch.Failed(words.NO_SPEECH_KEY)
                 return v, "sound", sound(exe, info_file, signed)
         except (watch.Failed, ValueError, OSError, subprocess.SubprocessError) as e:
             why = words.no_paths(str(e))[:200] or words.WATCH_NO_WHY
-            if account and signin.WALL.search(why):     # signed in and still walled: the account reads no more this run
-                with lock:
-                    walls.setdefault(signin.site(v["url"]), why)
-            return v, "failed", why
+            if not wall.search(why):
+                return v, "failed", why
+            with lock:                                   # the first bot check stops the run: no pull starts after it
+                state["wall"] = state["wall"] or HEAD.sub("", why) + (words.TRANSCRIPTS_WALLED if account else "")
+            return v, "left", why
         finally:
             PULLING.release()
 
@@ -446,6 +516,8 @@ def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, op
             if how == "captions":
                 write_video(folder, v, words.TRANSCRIPTS_CAPTIONS, got)
                 done["captions"] += 1
+            elif how == "left":                          # at the bot check: no file, so a later run pulls it
+                done["left"] += 1
             elif how == "failed" or len(got) + len(pause()) > CARRY:     # a clip one request cannot carry fails alone, never glued
                 done["failed"].append((v, got if how == "failed" else words.TRANSCRIPTS_TOO_BIG.format(mb=f"{(CARRY - len(pause())) / 1e6:.2f}")))
             else:
@@ -461,7 +533,15 @@ def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, op
     combined = all_file(folder, url, videos)
     return {"ok": True, "folder": str(folder), "all": str(combined), "videos": len(videos), "before": len(videos) - len(todo),
             "captions": done["captions"], "heard": done["heard"], "failed": [(v["url"], why) for v, why in done["failed"]],
-            "speed": state["speed"], "check": state["check"], "usd": round(usd[0], 4), "engine": name}
+            "speed": state["speed"], "check": state["check"], "usd": round(usd[0], 4), "engine": name, "left": done["left"],
+            "wall": state["wall"]}
+
+
+def most_failed(failed: list[tuple[str, str]]) -> tuple[str, int]:
+    """The reason the most videos failed for and how many, each read without yt-dlp's "[site] <id>: " (HEAD); of a tie the
+    first met; ("", 0) for none."""
+    said = Counter(HEAD.sub("", why) for _, why in failed)
+    return said.most_common(1)[0] if said else ("", 0)
 
 
 def all_file(folder: Path, url: str, videos: list[dict[str, Any]]) -> Path:

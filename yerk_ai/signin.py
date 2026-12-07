@@ -40,9 +40,9 @@ APP = "936619743392459"      # Instagram's web app's id, the one yt-dlp's Instag
 AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 USER = re.compile(r"/([A-Za-z0-9._]{1,30})(?:/(?:reels|videos)?/?)?")    # a profile's path: its name, its reels tab or none
 NOT_USER = {"p", "reel", "reels", "tv", "stories", "explore", "accounts", "direct", "about", "legal", "developer"}
-# a site's sign-in check, bot check or rate limit, as yt-dlp and Instagram say it: met signed in, the account reads no more
+# a site's sign-in check, bot check or rate limit, as yt-dlp and Instagram say it (transcripts.WALL's and more): met signed in, the run stops
 WALL = re.compile(r"not a bot|captcha|rate.?limit|HTTP Error 429|Too Many Requests|login required|checkpoint|challenge_required|"
-                  r"wait a few minutes|cookies are no longer valid", re.I)
+                  r"wait a few minutes|try again later|cookies are no longer valid", re.I)
 _LOCK = threading.Lock()
 _TURNS: dict[str, threading.Lock] = {}     # one read at a time a signed-in site, in every room's run
 _LAST: dict[str, float] = {}               # when that site's last read ended, by time.monotonic
@@ -132,7 +132,7 @@ def instagram(url: str, cookies: Path, most: int, until: float = 600.0) -> dict[
     transcripts.listing answers: its id by web_profile_info, then its reels a PAGE at a time, PAGES apart, until `most`, the
     last page or `until` seconds have passed (what was listed kept). {"ok": False, "error"} in words when it cannot."""
     if not (m := USER.fullmatch(watch.urlsplit(url).path or "/")) or m.group(1).lower() in NOT_USER:
-        return {"ok": False, "error": words.TRANSCRIPTS_INSTAGRAM}
+        return {"ok": False, "error": words.SIGNIN_NO_PROFILE}     # a link to no profile's page (explore, a post's own)
     name, have = m.group(1), jar(cookies, "instagram.com")
     if not have.get("sessionid"):
         return {"ok": False, "error": words.SIGNIN_NO_SESSION}

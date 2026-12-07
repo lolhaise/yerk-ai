@@ -94,7 +94,7 @@ def test_twenty_nine_preloaded_tools_with_slim_schemas(tmp_path):
                           "voice_note", "seen", "render", "watch", "transcripts", "need", "text", "email", "delete",
                           "github_state", "page", "texts", "texting", "attachments", "zoom", "show", "people", "saved",
                           "logins"}
-    assert list(tools["transcripts"].inputSchema["properties"]) == ["url", "links", "owner_yes", "most"]
+    assert list(tools["transcripts"].inputSchema["properties"]) == ["url", "links", "owner_yes", "most", "path"]
     assert list(tools["logins"].inputSchema["properties"]) == ["op", "name", "site", "user", "length", "symbols"]
     assert list(tools["unsend"].inputSchema["properties"]) == ["messages", "text"]
     assert list(tools["saved"].inputSchema["properties"]) == ["name", "part"]

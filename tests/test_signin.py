@@ -155,18 +155,43 @@ def test_a_run_with_no_account_for_its_site_reads_logged_out_as_before(tmp_path,
     assert r["captions"] == 2 and not any("--cookies" in x["args"] or "--sleep-requests" in x["args"] for x in runs(bin_))
 
 
-def test_the_first_video_a_signed_in_site_walls_stops_the_account_and_the_rest_are_left_for_a_later_call(tmp_path, monkeypatch):
+def test_the_first_video_a_signed_in_site_walls_stops_the_run_and_the_rest_are_left_for_a_later_call(tmp_path, monkeypatch):
     bin_ = fake_ytdlp(tmp_path, monkeypatch, n=3, wall="Sign in to confirm you're not a bot.")
     _, cookies = saved(tmp_path)
     folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     videos = transcripts.listing(PROFILE, accounts={"tiktok": cookies})["videos"]
     r = transcripts.run(PROFILE, videos, folder, tmp_path / "none.key", tmp_path / "none.key", lambda *a: None, accounts={"tiktok": cookies})
     pages = [x for x in runs(bin_) if "-J" in x["args"] and "--flat-playlist" not in x["args"]]
-    assert len(pages) == 1 and len(r["failed"]) == 3                  # one video met the wall, the other two never pulled
-    why = sorted(w for _, w in r["failed"])
-    assert why[0].startswith("[tiktok] ") and "not a bot" in why[0] and "--cookies" not in why[0]
-    assert why[1] == why[2] == words.TRANSCRIPTS_WALLED.format(site="tiktok", why=why[0])
+    assert len(pages) == 1 and (r["failed"], r["left"]) == ([], 3)     # one video met the wall, the other two never pulled
+    assert r["wall"].startswith("Sign in to confirm you're not a bot") and "--cookies" not in r["wall"]     # its words, no video's id
+    assert r["wall"].endswith(words.TRANSCRIPTS_WALLED)                # met signed in: the cookies may need saving again
     assert not any(p.suffix == ".txt" and p.name != transcripts.ALL for p in folder.iterdir())     # no file: a later call takes them up
+
+
+def test_a_site_read_signed_in_takes_its_accounts_turn_in_the_place_of_youtubes_pace_and_its_sign_in_check_stops_the_run(tmp_path, monkeypatch):
+    """Where the paced run (need 155) meets the signed-in one: a YouTube video read signed in waits the account's turn, never
+    PACED's; and a sign-in check (signin.WALL, past transcripts.WALL) stops a run read signed in, where logged out it fails
+    its video alone."""
+    tube = [{"id": f"t{i}", "url": f"https://www.youtube.com/watch?v=placeholder{i}", "title": "", "seconds": 1.0} for i in range(3)]
+    fake_ytdlp(tmp_path, monkeypatch)
+    _, cookies = saved(tmp_path, "youtube")
+    turns: list = []
+    monkeypatch.setattr(transcripts.YOUTUBE, "turn", lambda off: pytest.fail("YouTube's signed-out pace taken signed in"))
+    monkeypatch.setattr(signin, "take", lambda name, off, real=signin.take: turns.append(name) or real(name, off))
+    r = transcripts.run("https://www.youtube.com/@placeholder", tube, transcripts.folder_for(tmp_path / "tube" / transcripts.FOLDER, "youtube-a"),
+                        tmp_path / "none.key", tmp_path / "none.key", lambda *a: None, accounts={"youtube": cookies})
+    assert (r["captions"], r["failed"], r["left"]) == (3, [], 0) and turns == ["youtube"] * 3
+    (tmp_path / "walled").mkdir()
+    fake_ytdlp(tmp_path / "walled", monkeypatch, n=3, wall="Login required to see this.")
+    assert not transcripts.WALL.search("Login required to see this.") and signin.WALL.search("Login required to see this.")
+    videos = transcripts.listing(PROFILE)["videos"]
+    out = transcripts.run(PROFILE, videos, transcripts.folder_for(tmp_path / "out" / transcripts.FOLDER, "tiktok-a"), tmp_path / "none.key",
+                          tmp_path / "none.key", lambda *a: None)
+    assert (len(out["failed"]), out["left"], out["wall"]) == (3, 0, "")        # logged out: each fails alone, as before
+    _, tik = saved(tmp_path, "tiktok")
+    r = transcripts.run(PROFILE, videos, transcripts.folder_for(tmp_path / "in" / transcripts.FOLDER, "tiktok-b"), tmp_path / "none.key",
+                        tmp_path / "none.key", lambda *a: None, accounts={"tiktok": tik})
+    assert (r["failed"], r["left"]) == ([], 3) and r["wall"] == "Login required to see this." + words.TRANSCRIPTS_WALLED
 
 
 def test_a_turn_waits_for_the_one_under_way_and_the_pause_after_it_and_gives_way_to_a_stop(monkeypatch):
@@ -231,8 +256,10 @@ def test_an_instagram_listing_says_each_way_it_cannot_list_in_words(tmp_path, mo
     fake_ytdlp(tmp_path, monkeypatch)
     _, cookies = saved(tmp_path, "instagram")
     calls: list = []
-    assert transcripts.listing(REELS) == {"ok": False, "error": words.TRANSCRIPTS_INSTAGRAM}      # no account: the way is said
-    assert "transcripts-signed-in" in words.TRANSCRIPTS_INSTAGRAM and "`links`" in words.TRANSCRIPTS_INSTAGRAM
+    assert transcripts.listing(REELS) == {"ok": False, "error": words.TRANSCRIPTS_INSTAGRAM.format(way=words.TRANSCRIPTS_INSTAGRAM_NO_BROWSER),
+                                          "shut": True}      # no account: the ways are said, the browser's by the daemon
+    assert all("transcripts-signed-in" in w for w in (words.TRANSCRIPTS_INSTAGRAM_BROWSER, words.TRANSCRIPTS_INSTAGRAM_NO_BROWSER))
+    assert "`links`" in words.TRANSCRIPTS_INSTAGRAM_NO_BROWSER and "`path`" in words.TRANSCRIPTS_INSTAGRAM_BROWSER
     _, bare = saved(tmp_path / "bare", "instagram", COOKIES.replace("sessionid", "not-a-session"))
     assert transcripts.listing(REELS, accounts={"instagram": bare}) == {"ok": False, "error": words.SIGNIN_NO_SESSION}
     monkeypatch.setattr(signin, "fetch", answers([], calls, user=False))
@@ -243,7 +270,7 @@ def test_an_instagram_listing_says_each_way_it_cannot_list_in_words(tmp_path, mo
     monkeypatch.setattr(signin, "fetch", answers([{"items": [reel("PlaceA1")], "paging_info": {"more_available": True, "max_id": "c"}},
                                                   watch.Failed(words.SIGNIN_SAID.format(said="Please wait a few minutes before you try again."))], calls))
     assert [v["id"] for v in transcripts.listing(REELS, accounts={"instagram": cookies})["videos"]] == ["PlaceA1"]   # what was listed is kept
-    assert transcripts.listing("https://www.instagram.com/explore/", accounts={"instagram": cookies})["error"] == words.TRANSCRIPTS_INSTAGRAM
+    assert transcripts.listing("https://www.instagram.com/explore/", accounts={"instagram": cookies})["error"] == words.SIGNIN_NO_PROFILE
 
 
 @pytest.mark.parametrize("code, body, said", [
@@ -272,7 +299,7 @@ def test_the_started_line_says_a_signed_in_run_is_paced_and_the_run_is_handed_th
     monkeypatch.setattr(transcripts, "engine", lambda g, o: ("groq", "placeholder"))
     monkeypatch.setattr(transcripts, "run", lambda *a: handed.append(a[-1]) or {
         "ok": True, "folder": "f", "all": "a", "videos": 5, "before": 0, "captions": 5, "heard": 0, "failed": [], "speed": 1.0, "check": "",
-        "usd": 0.0, "engine": "groq"})
+        "usd": 0.0, "engine": "groq", "left": 0, "wall": ""})
     monkeypatch.setattr(y.workers, "ask", lambda room, msg: None)
 
     async def go():
