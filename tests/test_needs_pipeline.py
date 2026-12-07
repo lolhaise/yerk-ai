@@ -16,7 +16,7 @@ from test_needs import ASK, FLYER, listed, need, ops, spoil, there, twins
 from test_pictures import Rec
 from test_slash import OWNER, run_discord
 
-from yerk_ai import cli, git_askpass, github, jobs, needs, pipeline, words
+from yerk_ai import cli, git_askpass, github, jobs, needs, pipeline, words, workers
 from yerk_ai.config import EXAMPLE_PRIVATE, REPO, head
 
 SLUG, TOK = "example-owner/example-repo", "tok-placeholder-0000"
@@ -1339,9 +1339,12 @@ def test_hold_set_the_builders_and_the_fix_workers_briefs_run_their_tests_throug
     from yerk_ai.daemon import Yerkd
     (tmp_path / "d").mkdir()
     d = Yerkd(EXAMPLE_PRIVATE, tmp_path / "d")           # the daemon's own launcher reads [needs] hold at each start
-    assert d.workers.launcher.hold() == "" and d.workers.launcher.shown() == []
+    mine = {"need": {"day": day, "n": 1}}
+    assert d.workers.launcher.hold() == "" and d.workers.launcher.shown(mine) == []
     d.conf.setdefault("needs", {})["hold"] = str(f)
-    assert d.workers.launcher.shown() == [f"BindReadOnlyPaths=-{f.parent}"]
+    assert d.workers.launcher.shown(mine) == [f"BindReadOnlyPaths=-{f.parent}"] and d.workers.launcher.shown({"room": "r"}) == []
+    d.conf["needs"]["hold"] = str(d.state / "x.hold")    # the daemon's own reading refuses its state folder
+    assert d.workers.launcher.hold() == "" and d.workers.launcher.shown(mine) == []
 
 
 # D3: two clocks a head, each in time not held: REACH from the first tick that saw the head to its first status, CHECKS from
@@ -1565,3 +1568,56 @@ def test_fold_a_revived_head_without_main_gets_the_fold_worker_first_and_one_wit
         assert r["state"] == "pr" and not r.get("fixes") and rec.lines[-1] == words.NEED_LATE.format(n=1, pr=7)
         asyncio.run(y.pipeline.tick())
         assert row(y, day)["state"] == "reading" and role(y, row(y, day)["worker"])["role"] == "read"
+
+
+# fix round 1: a [needs] hold path that cannot be safe holds nothing, binds nothing and prints no waiter, said once
+@pytest.mark.parametrize("where", ["the state folder", "a space", "a quote", "relative"])
+def test_hold_a_refused_path_holds_nothing_binds_nothing_prints_no_waiter_and_is_said_once_across_ticks_and_a_restart(pipe, tmp_path, where):
+    y, rec, hub, units, rooms = pipe
+    path, why = {"the state folder": (y.state / "x.hold", f"its folder {y.state} is or holds {y.state}"),
+                 "a space": (tmp_path / "ma chine" / "hold", "it holds a space, a quote, a backslash, a colon or a comma"),
+                 "a quote": (tmp_path / "it's" / "hold", "it holds a space, a quote, a backslash, a colon or a comma"),
+                 "relative": (Path("machine/hold"), "it is not an absolute path")}[where]
+    if path.is_absolute():                               # a fresh hold there: were it read, every start would wait
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(f"{int(y.pipeline.now())}\nin use\n")
+    y.conf["needs"]["hold"] = str(path)
+    line = words.NEED_HOLD_REFUSED.format(path=str(path), why=why)
+    assert line == f"{words.NOT_DONE} [needs] hold {path} is not used, so nothing waits on it and no worker sees it: {why}"
+    assert y.pipeline.hold() == "" and not y.pipeline.held() and y.pipeline.waiter() == ""
+    day = need(y, "example-room", *ASK)["day"]
+    assert row(y, day)["state"] == "building" and len(y.workers.launcher.calls) == 1
+    assert "yerk_ai.hold" not in staged(y, row(y, day)["worker"])
+    folder = Path(y.ledger.worker_get(row(y, day)["worker"])["staging"])
+    for home in ("open", "needs"):                       # the unit as with no hold set at all
+        env = {"YERK_TOKEN_FILE": str(tmp_path / "token")}
+        assert (workers.Systemd(y.state, y.hidden, workers.MEMORY_MAX, home, list, y.pipeline.hold).sandbox(folder, env)
+                == workers.Systemd(y.state, y.hidden, workers.MEMORY_MAX, home, list).sandbox(folder, env))
+    for _ in range(3):
+        asyncio.run(y.pipeline.tick())
+    fresh = pipeline.Pipeline(y)                         # a daemon restart: a fresh pipeline on the same state
+    fresh.units, fresh.tree = units, y.pipeline.tree
+    y.pipeline = fresh
+    for _ in range(2):
+        asyncio.run(y.pipeline.tick())
+    assert rec.lines.count(line) == 1 and words.NEED_HOLD_BEGIN not in rec.lines
+    y.conf["needs"]["hold"] = ""                         # unset, then refused again: said again, once
+    asyncio.run(y.pipeline.tick())
+    y.conf["needs"]["hold"] = str(path)
+    for _ in range(2):
+        asyncio.run(y.pipeline.tick())
+    assert rec.lines.count(line) == 2
+
+
+def test_hold_a_usable_path_still_holds_and_reaches_the_builders_brief_and_a_needs_unit(pipe, tmp_path):
+    y, rec, hub, units, rooms = pipe
+    f = hold_on(y, tmp_path)
+    assert y.pipeline.hold() == str(f) and y.pipeline.held() and y.pipeline.waiter() == needs.waiter(y.conf["needs"], REPO) != ""
+    asyncio.run(y.pipeline.tick())
+    assert not [x for x in rec.lines if "is not used" in x]
+    f.unlink()
+    day = need(y, "example-room", *ASK)["day"]
+    assert y.pipeline.waiter() in staged(y, row(y, day)["worker"])
+    folder = Path(y.ledger.worker_get(row(y, day)["worker"])["staging"])
+    unit = workers.Systemd(y.state, y.hidden, workers.MEMORY_MAX, "needs", list, y.pipeline.hold)
+    assert f"BindReadOnlyPaths=-{f.parent}" in unit.sandbox(folder, {"YERK_TOKEN_FILE": str(tmp_path / "token")})

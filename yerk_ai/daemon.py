@@ -172,12 +172,12 @@ class Yerkd:
         # start; secrets/ may be missing (Systemd.sandbox: a "-", or the worker's own token bound back when it is there)
         (state / "rooms").mkdir(parents=True, exist_ok=True)
         (sdir / "pages").mkdir(mode=0o700, parents=True, exist_ok=True)     # each live page's key (channels/page.py), a worker's never
+        self.hidden = (self.secret_file, state / "rooms", private / "secrets", sdir / "pages")
         self.workers = workers.Workers(self.ledger, workers.settings(state, dict(self.conf.get("workers", {})),
                                                                      self.budgets),
                                        self.accounts, self.cooldowns, self.rooms, self.channels, self.room_confs,
-                                       state=state, hidden=(self.secret_file, state / "rooms", private / "secrets", sdir / "pages"),
-                                       models=self.models, reach=self.worker_reach,
-                                       hold=lambda: str(dict(self.conf.get("needs", {})).get("hold") or ""))   # its folder seen: hold.py
+                                       state=state, hidden=self.hidden, models=self.models, reach=self.worker_reach,
+                                       hold=lambda: self.pipeline.hold())     # its folder seen by a need's workers: hold.py
         self.jobs = jobs.Jobs(private, state, self.ledger, dict(self.conf.get("jobs", {})), self.rooms, self.channels,
                               self.room_confs, self.conf, self.workers)
         self.workers.hooks.append(self.pictures_done)            # a pictures backfill batch: its line, then the next batch
@@ -1595,7 +1595,7 @@ class Yerkd:
         found = await asyncio.to_thread(needs.plugins, self.room_confs, REPO)      # the plug-in repositories a fix may live in
         there = await asyncio.to_thread(needs.ahead, found, f"need-{day}-{n}")
         out = await self.workers.start(self.pipeline.room(), needs.brief(row, REPO, str(conf.get("pr_check") or ""), found, there,
-                                                                         needs.waiter(conf, REPO)),
+                                                                         self.pipeline.waiter()),
                                        account=self.pipeline.account(), cap_minutes=float(conf.get("cap_minutes") or needs.CAP),
                                        tasks=list(needs.TASKS), more={"need": {"day": day, "n": n}})
         if out.get("ok") or not self.pipeline.auto():

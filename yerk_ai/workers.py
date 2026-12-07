@@ -78,7 +78,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Sequence
 
-from . import words
+from . import hold, words
 from .accounts import Account, Cooldowns, account_env, pick
 from .card import ROWS_SHOWN, short
 from .config import EFFORTS, PACKAGE, room_settings, uncapped
@@ -420,7 +420,7 @@ class Systemd:
         if self.state is None:
             return []
         if self.hides(spec := self._spec(folder)):
-            return [x for p in [*self.walled(spec, folder, env), *self.shown()] for x in ("-p", p)]
+            return [x for p in [*self.walled(spec, folder, env), *self.shown(spec)] for x in ("-p", p)]
         config = Path(env.get("CLAUDE_CONFIG_DIR") or folder)
         rw = [folder, *([config] if config != folder and config.is_relative_to(self.state) else [])]
         props = ["PrivateUsers=yes", f"ReadOnlyPaths={self.state}", *(f"ReadWritePaths={p}" for p in rw)]
@@ -443,13 +443,17 @@ class Systemd:
             props.append(f"TemporaryFileSystem={rooms}:ro")
             if back:
                 props.append(f"BindPaths=-{back}")
-        return [x for p in [*props, *self.shown()] for x in ("-p", p)]
+        return [x for p in [*props, *self.shown(spec)] for x in ("-p", p)]
 
-    def shown(self) -> list[str]:
+    def shown(self, spec: dict[str, Any]) -> list[str]:
         """[needs] hold's folder read-only, whatever else the unit hides, so a need worker's waiter (hold.py) reads the hold
-        its writer replaces there; nothing when no hold is set."""
-        f = str(self.hold() or "").strip()
-        return [f"BindReadOnlyPaths=-{Path(os.path.abspath(f)).parent}"] if f else []
+        its writer replaces there: only to a need's own workers (its builder, cold read and fix: the spec carries the need),
+        never a room's worker, a job or the pictures backfill; nothing when no hold is set or its path is not one a unit may
+        be shown (hold.usable: the daemon's own reading refuses the rest, this one with what the launcher knows)."""
+        f = str(self.hold() or "")
+        if not spec.get("need") or not f.strip() or hold.usable(f, [self.state] if self.state else [], self.hidden):
+            return []
+        return [f"BindReadOnlyPaths=-{Path(os.path.normpath(f)).parent}"]
 
     def walled(self, spec: dict[str, Any], folder: Path, env: dict[str, str]) -> list[str]:
         """A hidden home's unit: the home an empty read-only filesystem (systemd.exec's TemporaryFileSystem), the state folder

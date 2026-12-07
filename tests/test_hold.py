@@ -3,8 +3,12 @@ through. Every hold file here is under the test's own temporary folder, and ever
 from __future__ import annotations
 
 import json
+import os
+import shlex
 import subprocess
 import sys
+import time
+from pathlib import Path
 
 import pytest
 
@@ -103,7 +107,8 @@ def test_the_briefs_of_a_builder_and_a_fix_worker_send_every_test_run_through_th
     f = tmp_path / "machine" / "hold"
     conf = {"hold": str(f), "hold_minutes": 12, "hold_wait_minutes": "20"}
     cmd = needs.waiter(conf, REPO)
-    assert cmd == f"PYTHONPATH={REPO} {sys.executable} -P -m yerk_ai.hold --file {f} --minutes 12 --wait 20"
+    assert cmd == (f'YERK_HOLD_PYTHONPATH="${{PYTHONPATH-}}" PYTHONPATH={shlex.quote(str(REPO))} {shlex.quote(sys.executable)} -P -m '
+                   f"yerk_ai.hold --file {shlex.quote(str(f))} --minutes 12 --wait 20")
     line = needs.waits(cmd)
     assert line == (f"- The machine this runs on gives way while its owner uses it: run every test command (the suite, one test, the "
                     f"pr-check) through `{cmd} -- <command>`, as `{cmd} -- uv run pytest -q`. Its exit 75 means the machine is held "
@@ -118,14 +123,96 @@ def test_the_briefs_of_a_builder_and_a_fix_worker_send_every_test_run_through_th
     assert needs.waiter({"hold": str(f), "hold_minutes": "x"}, REPO).endswith(" --minutes 10 --wait 15")      # their defaults
 
 
-@pytest.mark.parametrize("home", ["open", "hidden"])
-def test_a_workers_unit_sees_the_hold_files_folder_read_only_whatever_else_it_hides_and_nothing_with_no_hold(tmp_path, home):
+SPECS = {"builder": {"need": {"day": "2026-01-02", "n": 4}}, "read": {"need": {"day": "2026-01-02", "n": 4, "role": "read"}},
+         "fix": {"need": {"day": "2026-01-02", "n": 4, "role": "fix"}}, "room": {"room": "r"}, "job": {"room": "r", "job": "nightly"},
+         "pictures": {"room": "r", "pictures": "a-batch", "bind": "r"}}
+
+
+@pytest.mark.parametrize("home", ["open", "hidden", "needs"])
+@pytest.mark.parametrize("who", list(SPECS))
+def test_a_needs_own_workers_unit_sees_the_hold_files_folder_read_only_and_no_other_workers_unit_and_nothing_with_no_hold(tmp_path, home, who):
     state, folder = tmp_path / "state", tmp_path / "state" / "workers" / "abc123"
     folder.mkdir(parents=True)
-    (folder / "worker.json").write_text(json.dumps({"room": "r"}))
+    (folder / "worker.json").write_text(json.dumps(SPECS[who]))
     f = tmp_path / "machine" / "hold"
     hidden = (state / "rooms",)
-    plain = workers.Systemd(state, hidden, workers.MEMORY_MAX, home, list).sandbox(folder, {})
-    empty = workers.Systemd(state, hidden, workers.MEMORY_MAX, home, list, lambda: "").sandbox(folder, {})
-    props = workers.Systemd(state, hidden, workers.MEMORY_MAX, home, list, lambda: str(f)).sandbox(folder, {})
-    assert empty == plain and props == [*plain, "-p", f"BindReadOnlyPaths=-{f.parent}"]
+    env = {"YERK_TOKEN_FILE": str(tmp_path / "token")}
+    plain = workers.Systemd(state, hidden, workers.MEMORY_MAX, home, list).sandbox(folder, env)
+    empty = workers.Systemd(state, hidden, workers.MEMORY_MAX, home, list, lambda: "").sandbox(folder, env)
+    props = workers.Systemd(state, hidden, workers.MEMORY_MAX, home, list, lambda: str(f)).sandbox(folder, env)
+    assert empty == plain
+    assert props == ([*plain, "-p", f"BindReadOnlyPaths=-{f.parent}"] if who in ("builder", "read", "fix") else plain)
+
+
+def refused(tmp_path: Path) -> dict[str, tuple[str, str]]:
+    """Each shape of [needs] hold that cannot be safe, as (path, why); the daemon's state, private and hidden folders made."""
+    state, private, home = tmp_path / "state", tmp_path / "private", Path.home()
+    (tmp_path / "to-home").symlink_to(home)
+    return {"relative": ("machine/hold", "it is not an absolute path"),
+            "tilde": ("~/machine/hold", "it is not an absolute path"),
+            **{f"char {c!r}": (str(tmp_path / f"ma{c}chine" / "hold"), "it holds a space, a quote, a backslash, a colon or a comma")
+               for c in (" ", "\t", "'", '"', "\\", ":", ",")},
+            "root": ("/hold", "its folder / is or holds /"),
+            "home": (str(home / "x.hold"), f"its folder {home} is or holds {home}"),
+            "above the home": (str(home.parent / "x.hold"), f"its folder {home.parent} is or holds {home}"),
+            "the home by a link": (str(tmp_path / "to-home" / "x.hold"), f"its folder {home} is or holds {home}"),
+            "home by dots": (f"{tmp_path}/{os.path.relpath(home / 'x.hold', tmp_path)}", f"its folder {home} is or holds {home}"),
+            "state": (str(state / "x.hold"), f"its folder {state} is or holds {state}"),
+            "above the state": (str(tmp_path / "x.hold"), f"its folder {tmp_path} is or holds {state}"),
+            "private": (str(private / "x.hold"), f"its folder {private} is or holds {private}"),
+            "hidden": (str(state / "rooms" / "x.hold"), f"its folder {state / 'rooms'} is or holds {state / 'rooms'}"),
+            "inside a hidden one": (str(state / "rooms" / "a" / "x.hold"), f"its folder {state / 'rooms' / 'a'} is inside {state / 'rooms'}, which no worker sees")}
+
+
+def test_a_hold_path_that_cannot_be_safe_is_refused_with_why_and_a_folder_of_its_own_is_not(tmp_path):
+    state, private = tmp_path / "state", tmp_path / "private"
+    for name, (path, why) in refused(tmp_path).items():
+        assert hold.usable(path, (state, private), (state / "rooms",)) == why, name
+    for ok in (tmp_path / "machine" / "hold", state / "machine" / "hold", private / "machine" / "hold", tmp_path / "rooms-not" / "hold"):
+        assert hold.usable(str(ok), (state, private), (state / "rooms",)) == "", ok
+    assert hold.usable("", (state,)) == hold.usable("   ", (state,)) == ""          # none set: nothing to refuse
+
+
+@pytest.mark.parametrize("home", ["open", "needs"])
+def test_a_refused_hold_path_binds_nothing_into_a_needs_own_workers_unit(tmp_path, home):
+    state, folder = tmp_path / "state", tmp_path / "state" / "workers" / "abc123"
+    folder.mkdir(parents=True)
+    (folder / "worker.json").write_text(json.dumps(SPECS["fix"]))
+    env = {"YERK_TOKEN_FILE": str(tmp_path / "token")}
+    plain = workers.Systemd(state, (state / "rooms",), workers.MEMORY_MAX, home, list).sandbox(folder, env)
+    for name, (path, _) in refused(tmp_path).items():
+        if name != "private":                            # the launcher knows no private folder: the daemon's reading refuses it
+            assert workers.Systemd(state, (state / "rooms",), workers.MEMORY_MAX, home, list, lambda p=path: p).sandbox(folder, env) == plain, name
+
+
+def test_the_waiters_command_quotes_every_part_and_a_shell_runs_it_waiting_and_giving_75(tmp_path, monkeypatch):
+    f, out = tmp_path / "machine" / "hold", tmp_path / "out"
+    f.parent.mkdir()
+    conf = {"hold": str(f), "hold_minutes": 10, "hold_wait_minutes": 0}
+    monkeypatch.setattr(sys, "executable", "/opt/a python/bin/py'3")
+    assert needs.waiter(conf, Path("/opt/the tree")) == ('YERK_HOLD_PYTHONPATH="${PYTHONPATH-}" PYTHONPATH=\'/opt/the tree\' '
+                                                         "'/opt/a python/bin/py'\"'\"'3' -P -m yerk_ai.hold --file "
+                                                         f"{f} --minutes 10 --wait 0")
+    monkeypatch.undo()
+    cmd = needs.waiter(conf, REPO)
+    f.write_text(f"{int(time.time())}\nin use\n")
+    p = subprocess.run(["bash", "-c", f"{cmd} -- {shlex.join(wrote(out))}"], capture_output=True, text=True, timeout=60)
+    assert (p.returncode, p.stdout, out.exists()) == (75, words.HOLD_WAITED.format(span="0 s", code=75) + "\n", False)
+    f.unlink()
+    p = subprocess.run(["bash", "-c", f"{cmd} -- {shlex.join(wrote(out))}"], capture_output=True, text=True, timeout=60)
+    assert (p.returncode, out.read_text()) == (3, "ran")
+    for bad in ("machine/hold", str(tmp_path / "ma chine" / "hold"), str(tmp_path / "it's" / "hold")):
+        assert needs.waiter({**conf, "hold": bad}, REPO) == ""          # never a broken command in a brief
+
+
+@pytest.mark.parametrize("caller", [None, "", "/the/callers/own"])
+def test_a_command_run_through_the_waiter_gets_the_callers_own_pythonpath_and_never_imports_the_daemons_checkout(tmp_path, caller):
+    tree = tmp_path / "daemon-tree"                     # the daemon's checkout: Yerk's own package and one module only it has
+    tree.mkdir()
+    (tree / "yerk_ai").symlink_to(Path(REPO) / "yerk_ai")
+    (tree / "only_in_the_daemons_tree.py").write_text("")
+    cmd = needs.waiter({"hold": str(tmp_path / "machine" / "hold")}, tree)
+    probe = [sys.executable, "-c", "import os, sys; print(os.environ.get('PYTHONPATH')); import only_in_the_daemons_tree"]
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", hold.CALLER)} | ({} if caller is None else {"PYTHONPATH": caller})
+    p = subprocess.run(["bash", "-c", f"{cmd} -- {shlex.join(probe)}"], capture_output=True, text=True, timeout=60, env=env, cwd=tmp_path)
+    assert p.stdout == f"{caller or None}\n" and p.returncode == 1 and "No module named 'only_in_the_daemons_tree'" in p.stderr

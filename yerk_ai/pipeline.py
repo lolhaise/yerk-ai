@@ -156,8 +156,23 @@ class Pipeline:
 
     def held(self) -> bool:
         """[needs] hold: the machine is in use (hold.held, [needs] hold_minutes), so the pipeline starts nothing of its own."""
-        c = self.conf()
-        return hold.held(str(c.get("hold") or ""), hold.minutes(c.get("hold_minutes"), hold.MINUTES), self.now())
+        return hold.held(self.hold(), hold.minutes(self.conf().get("hold_minutes"), hold.MINUTES), self.now())
+
+    def refused(self) -> str:
+        """Why [needs] hold's path is not used (hold.usable against the daemon's home, state and private folders and its
+        hidden paths), else ""."""
+        return hold.usable(str(self.conf().get("hold") or ""), (self.y.state, getattr(self.y, "private", "")),
+                           getattr(self.y, "hidden", ()))
+
+    def hold(self) -> str:
+        """[needs] hold's path, "" when none is set or it is refused (`refused`): a refused path holds nothing, no unit is
+        shown its folder (Systemd.shown) and no brief carries the waiter (`waiter`); `turn` says why once."""
+        f = str(self.conf().get("hold") or "")
+        return f if f.strip() and not self.refused() else ""
+
+    def waiter(self) -> str:
+        """The waiter's command for a builder's or a fix worker's brief (needs.waiter), for a usable hold only."""
+        return needs.waiter({**self.conf(), "hold": self.hold()}, REPO)
 
     def kept(self) -> dict[str, Any]:
         """What the pipeline keeps of the hold in the state folder (KEPT): held at the last tick, since when, and the seconds
@@ -175,13 +190,23 @@ class Pipeline:
 
     async def turn(self) -> bool:
         """Held now, and a hold that begins or ends said once in the machine room: the turn kept first (KEPT), then said, so
-        a daemon restart, or a line that could not be posted, never says it twice; an ending adds its length to the time held."""
+        a daemon restart, or a line that could not be posted, never says it twice; an ending adds its length to the time held.
+        A [needs] hold path that is refused (`refused`) is said once the same way, with why, kept as `refused` until the
+        setting or its why changes."""
         now, on, k = self.now(), self.held(), self.kept()
-        if on == bool(k.get("held")):
-            return on
-        total = float(k.get("total") or 0) + (0.0 if on else max(0.0, now - float(k.get("since") or now)))
-        await asyncio.to_thread(write_private, self.y.state / KEPT, json.dumps({"held": on, "since": now if on else 0, "total": total}))
-        await self.say(words.NEED_HOLD_BEGIN if on else words.NEED_HOLD_END)
+        raw, why = str(self.conf().get("hold") or ""), self.refused()
+        new, lines, mark = dict(k), [], f"{raw}\n{why}" if why else ""
+        if on != bool(k.get("held")):
+            total = float(k.get("total") or 0) + (0.0 if on else max(0.0, now - float(k.get("since") or now)))
+            new.update({"held": on, "since": now if on else 0, "total": total})
+            lines.append(words.NEED_HOLD_BEGIN if on else words.NEED_HOLD_END)
+        if mark != str(k.get("refused") or ""):
+            new["refused"] = mark
+            lines += [words.NEED_HOLD_REFUSED.format(path=words.line(raw, 200), why=why)] if why else []
+        if new != k:
+            await asyncio.to_thread(write_private, self.y.state / KEPT, json.dumps(new))
+        for line in lines:
+            await self.say(line)
         return on
 
     def account(self) -> str:
@@ -427,7 +452,7 @@ class Pipeline:
             return
         found, plugs = await asyncio.to_thread(needs.plugins, self.y.room_confs, REPO), await self.heads(r)
         out = await self.worker(r, "fix", needs.fix_brief({**r, "plugins": plugs}, REPO, str(self.conf().get("pr_check") or ""), what, found,
-                                                          needs.waiter(self.conf(), REPO)),
+                                                          self.waiter()),
                                 ["reproduce it", "fix it in a new commit", "the checks green", "REPORT.md"])
         if not out.get("ok"):
             return await self.stop(r, "held", f"the fix worker did not start: {out.get('error')}")
