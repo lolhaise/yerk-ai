@@ -308,7 +308,9 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-06, need-2026-12-05-151: main merged in (need-2026-12-06-152 landed first), 6,250 still: the two lines above are the one 100, the recall part's last note below says why.
 
-- `cap = 6250`
+2026-12-07, need-2026-12-07-158: 6,250 to 6,350, the recall part's 100 below.
+
+- `cap = 6350`
 
 ## [per_message.parts]
 
@@ -347,7 +349,9 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-06, need-2026-12-05-151: main merged in (need-2026-12-06-152 landed first), 2,600 still. With both names in, plugin-code's and site-accounts's, the answer to "what can you do" on a fresh install sits at 2,528 as the recall part renders it (the 2,500 of the two notes above plus their 13 and 15), 72 under the line, and rides whole: the two notes' 100 is the same room, paid once. The cap above stays with it.
 
-- `recall = 2600`
+2026-12-07, need-2026-12-07-158: 2,700. On a fresh install (no key, none of the programs) the answer to "what can you do" sat 6 characters under 2,600 on main a1dab798 (2,594 as the recall part renders it, the transcripts entry's DeepInfra in); room-browser's name (a browser of the room's own, for a form on its person's own accounts) takes it 8 over, 2,608, and the census rides whole or not at all; so 100 more again, room for about six names. Each side fit alone: the two met when main was folded in. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 100.
+
+- `recall = 2700`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 

@@ -29,7 +29,9 @@ files into pieces changes.
 **Upgrading**: a room uses it once its rooms.toml allow names `mcp__SERVER__web_browser` (SERVER the web plug-in's name
 in that room's mcp table); the machine needs what the fetch ladder's own browser needs, playwright-core and a Chromium,
 or CloakBrowser. budgets.toml: the other tool entries' line 4,380 to 5,780 and the session-start total 140,820 to
-142,220, each with its dated note.
+142,220, each with its dated note; and the per-message recall line 2,600 to 2,700 with the per-message cap 6,250 to
+6,350, since `room-browser`'s name took the answer to "what can you do" 8 over 2,600 on a fresh install once main's
+transcripts entry (DeepInfra) was in. An install that keeps its own budgets.toml raises them too.
 
 ### transcripts-speed-and-engine-2026-12-07 (the transcripts speed check's middle speed and its DeepInfra engine folded onto its pace and signed-in reads)
 
