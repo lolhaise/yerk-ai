@@ -1134,9 +1134,9 @@ test("the wall: a room whose limit on the server is short gets its run id, or it
   }
 });
 
-test("the server lists five tools under the names the rooms call, and bad research arguments are refused before any work", async () => {
-  assert.deepEqual(TOOLS.map((t) => t.name), ["web_fetch", "web_search", "web_research", "web_research_result", "web_image"]);
-  assert.deepEqual(TOOLS.map((t) => Object.keys(t.inputSchema.properties)), [["url", "max_chars"], ["query", "count", "freshness", "date_after", "date_before", "domain_filter", "country"], ["query", "effort", "schema", "system"], ["run_id"], ["url", "max_bytes"]]);
+test("the server lists six tools under the names the rooms call, and bad research arguments are refused before any work", async () => {
+  assert.deepEqual(TOOLS.map((t) => t.name), ["web_fetch", "web_search", "web_research", "web_research_result", "web_image", "web_browser"]);
+  assert.deepEqual(TOOLS.map((t) => Object.keys(t.inputSchema.properties)), [["url", "max_chars"], ["query", "count", "freshness", "date_after", "date_before", "domain_filter", "country"], ["query", "effort", "schema", "system"], ["run_id"], ["url", "max_bytes"], ["action", "url", "tab", "label", "nth", "value", "path", "confirmed", "max_chars"]]);
   const research = TOOLS.find((t) => t.name === "web_research");
   assert.match(research.description, /a list, a dig across many pages, or a named thing to verify and enrich, with sources; a single fact or page is web_search or web_fetch\. About US\$0\.10 a run at medium, up to 15 minutes/);
   assert.deepEqual(research.inputSchema.properties.effort.enum, ["minimal", "low", "medium", "high"]);
@@ -1146,7 +1146,7 @@ test("the server lists five tools under the names the rooms call, and bad resear
     assert.equal(textOf(await webResearch({ query: " " }, { at: WITH_EXA, deps: rdeps() })), "web_research refused: query must be a non-empty string.");
     assert.equal(textOf(await webResearch({ query: "x", schema: [1] }, { at: WITH_EXA, deps: rdeps() })), "web_research refused: schema must be a JSON Schema object.");
     assert.equal(textOf(await webResearchResult({ run_id: "../../etc" }, { at: WITH_EXA, deps: rdeps() })), "web_research_result refused: run_id must be what web_research gave: an Exa Agent run id (it starts agent_run_) or a run's reference (it starts yerk_).");
-    assert.equal(textOf(await callTool("web_nope", {})), "There is no tool named web_nope; this server has web_fetch, web_search, web_research, web_research_result and web_image.");
+    assert.equal(textOf(await callTool("web_nope", {})), "There is no tool named web_nope; this server has web_fetch, web_search, web_research, web_research_result, web_image and web_browser.");
     assert.equal(f.seen.length, 0);
   } finally {
     f.restore();

@@ -7,6 +7,30 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-12-07
+
+### need-2026-12-07-158 (a browser of the room's own, to fill in and send a form on its person's own accounts)
+
+- A room with people, which the owner's browser plug-in never serves since its profile holds the owner's sign-ins, had
+  the web plug-in's read, search and research and nothing it could click with, so a form on the person's own accounts
+  (a job application, a sign-up) could not be filled in, given a file or sent. The web plug-in gains `web_browser`: one
+  headless Chromium a room's process, on the engine its fetch ladder's own browser already uses, its profile in the
+  room's work folder under `browser/` with a `KEEP` so the nightly sweep leaves it, so a site the room signed in to
+  stays signed in and no other room's sign-ins, and none of the owner's, are in it.
+- Its actions: open, read, fields (a tab's controls by label, each marked when it sends the form), fill (text, an
+  option's words, or yes and no for a box), upload (a file of the room's own work folder by its real path, 20 MB at
+  most), click and close. A page's text comes back marked as a record, never an instruction.
+- Its walls, in code: a click that sends a form waits for `confirmed: true`, given only once the person heard the
+  filled fields read back and said yes in the room; a password field, a card field and a payment control are refused
+  (a sign-in goes by a code or a link the person reads in their own mail; money stays the owner's); an open of a
+  private address, or of a host that resolves to one, is refused, and so is every request to one.
+- `yerk explain room-browser` has it; docs/GUIDE.md, Web reach, says it whole.
+
+**Upgrading**: a room uses it once its rooms.toml allow names `mcp__SERVER__web_browser` (SERVER the web plug-in's name
+in that room's mcp table); the machine needs what the fetch ladder's own browser needs, playwright-core and a Chromium,
+or CloakBrowser. budgets.toml: the other tool entries' line 4,380 to 5,780 and the session-start total 140,820 to
+142,220, each with its dated note.
+
 ## 2026-12-06
 
 ### need-2026-12-06-156 (transcripts signed in, with the cookies of a spare account, paced so it is not flagged)

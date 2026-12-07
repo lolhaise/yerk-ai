@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 140820`
+- `total = 142220`
 
 ## [session_start.claude_code]
 
@@ -198,10 +198,12 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-06, need-2026-12-06-157: `transcripts` takes `path`, a file of video links in the room's folders, and the hands plug-in's browser gains `reels` (an Instagram profile's reels grid scrolled signed in, each tile's link saved for that `path`), since Instagram lists a profile to a signed-in reader only. Measured the ways the lines above were: Yerk AI's tools 35,836 on main to 35,993 on this tree (the transcripts entry 1,048 to 1,205), so 37,726 to 37,883; the plug-in's own count of its entries 13,636 to 14,029 bytes (its branch need-2026-12-06-157, 7fd4254), 405 more as a room's JSON spaces them, so 13,741 to 14,146. No other line was lowered to pay for either, the total rose by the 562 (to 140,820).
 
+2026-12-07, need-2026-12-07-158: the web plug-in's `web_browser` (a browser of the room's own, for a form on its person's own accounts, in a room the owner's browser plug-in never serves) is 1,363 as this tree builds it (its entry as compact JSON), about 1,400 as a room's JSON spaces it, sent in each room that attaches the plug-in and counted in the other entries' line with web-ladder's four, so 4,380 to 5,780. No other line was lowered to pay for it, the total rose by the 1,400 (to 142,220).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
 - `yerk_tools = 37883`
-- `deferred_tool_names = 4380`
+- `deferred_tool_names = 5780`
 - `mcp__hands__ = 14146`
 - `mcp__web-ladder__web_image = 913`
 - `skills = 0`

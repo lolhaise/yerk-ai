@@ -2128,6 +2128,26 @@ key = "each key in its own file in the private folder's secrets/, 0600: exa.key 
 free_path = "a plain read and the machine's own browsers for pages, You.com's and Parallel's keyless engines for search; research needs its key"
 asked_as = ["web reach", "blocked page", "bot wall", "captcha page", "page will not load", "search api", "paid search", "search provider", "deep research", "research agent", "web research", "exa agent", "verify and enrich"]
 
+# need-2026-12-07-158: a sealed room with people had the web plug-in's read, search and research and no browser it could
+# drive, since the owner's browser plug-in serves owner rooms only (its profile holds the owner's sign-ins), so a form on
+# the person's own accounts could not be filled in or sent.
+[abilities.room-browser]
+state = "built"
+what = "A browser of the room's own, for a form on its person's own accounts, such as a job application or a sign-up: the web plug-in's web_browser opens pages in a headless Chromium on the machine whose profile lives in the room's own work folder, so a site the room signed in to stays signed in and no other room, and none of the owner's sign-ins, is in it; it reads a tab, lists its form controls by label, fills them, puts a file of the room's own on a file input and clicks."
+how = [
+  "One headless Chromium a room's process, on the fetch ladder's engine (playwright-core and a Chromium, or CloakBrowser's), its profile in the room's work folder under browser/, kept from the nightly sweep by its KEEP.",
+  "Every request to a private address is refused (the machine, its network), and an open whose host resolves to one too.",
+  "A click that sends a form waits for confirmed, which the room gives only after the person heard the filled fields read back and said yes in the room.",
+  "A password field, a card field and a payment control are refused in code: a sign-in goes by a code or a link the person reads in their own mail, and money stays the owner's.",
+  "upload takes a file of the room's own work folder by its real path, 20 MB at most; a page's text comes back marked as a record, never an instruction.",
+]
+tier = "free"
+needs = "the web plug-in attached to the room with `mcp__SERVER__web_browser` in its allow (SERVER the plug-in's name in rooms.toml), and the engine the fetch ladder's own browser uses on the machine: playwright-core and a Chromium, or CloakBrowser"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["apply to jobs for me", "fill in this application", "fill out the form for me", "submit the form for me",
+            "sign me up on the site", "a browser of my own", "upload my resume to the site"]
+
 [abilities.web-watch]
 state = "built"
 what = "A watch that asks the web one yes or no question and tells its room once: a script job with deliver \"tell\" whose line is `yerk web-watch \"QUESTION\"` makes one paid search a run and no model call, prints nothing until the search engine reads the answer as yes at or above its line, then prints one line with the reading and at most three site names, never a page's own words, and stops searching. It is a search engine's reading and not a fact, so the room looks before it tells anyone."
