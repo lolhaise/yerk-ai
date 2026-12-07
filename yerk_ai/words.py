@@ -1060,6 +1060,10 @@ LINE_NONE = "{what}: no line was made"                              # its need m
 NO_CHANNEL_HERE = "this daemon has no channel for {room}"            # a worker's line, its room's channel not here
 NEED_CHECKS_NEVER, NEED_CHECKS_PENDING = "checks never came: {final} of {of} in {span} on {head}", ", still pending: {names}"
 NEED_REACH_NEVER = "checks never reached its head: no status on {head} in {span}"      # [needs] reach_minutes, time held not counted
+NEED_FOLD = ("origin/main moved while this need waited on its checks, and its head does not hold it: merge origin/main into the "
+             "branch in a new commit, keeping both sides of every conflict in the bookkeeping files (CHANGELOG.md, budgets.toml), "
+             "and change nothing else")                                          # a revived need's fold (Pipeline.late)
+NEED_FOLD_HELD = "its head does not hold origin/main, and its fixes are spent"
 # [needs] hold (hold.py): the machine is in use, so the pipeline starts nothing of its own; each line said once a hold
 NEED_HOLD_BEGIN = WORKING + " the machine is held: no need's builder, fix, cold read or deploy starts, each waits and starts by itself once the hold ends"
 NEED_HOLD_END = WORKING + " the machine's hold ended: the needs that waited start again by themselves"

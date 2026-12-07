@@ -1528,3 +1528,40 @@ def test_queue_a_stuck_need_with_final_checks_is_taken_up_before_a_queued_need_a
         assert row(y, day, n2)["state"] == "held"
     assert row(y, day)["state"] == "pr" and rec.lines[-1] == words.NEED_LATE.format(n=1, pr=7)
     assert row(y, day, n3)["state"] == "queued" and not row(y, day, n3).get("worker")
+
+
+# D5: a need taken up again whose head does not hold origin/main gets main folded in before its cold read
+@pytest.mark.parametrize("moved, spent", [(True, False), (False, False), (True, True)])
+def test_fold_a_revived_head_without_main_gets_the_fold_worker_first_and_one_with_main_goes_to_its_cold_read(pipe, tmp_path, moved, spent):
+    y, rec, hub, units, rooms = pipe
+    day = need(y, "example-room", *ASK)["day"]
+    tree = daemon_tree(y, tmp_path)
+    sha = commit(tree, tmp_path / "builder-wt", f"need-{day}-1", {"yerk_ai/new_tool.py": "x = 1\n"})
+    to_pr(y, hub, day, sha)
+    status = ("GET", f"/repos/{SLUG}/commits/{sha}/status")
+    hub.routes[status] = (200, {"state": "pending", "statuses": GREEN[:2]})
+    asyncio.run(y.pipeline.tick())
+    y.pipeline.now = lambda: time.time() + 41 * 60
+    asyncio.run(y.pipeline.tick())
+    y.pipeline.now = time.time
+    assert row(y, day)["state"] == "stuck"
+    if moved:                                            # another need merged while it waited: main moved on
+        (tree / "CHANGELOG.md").write_text("another need\n")
+        git(tree, "add", ".")
+        git(tree, *ID, "commit", "-q", "-m", "another need")
+        git(tree, "update-ref", "refs/remotes/origin/main", "main")
+    if spent:
+        asyncio.run(y.pipeline.set(row(y, day), {"fixes": 2}))
+    hub.routes[status] = (200, {"state": "success", "statuses": GREEN})
+    asyncio.run(y.pipeline.tick())
+    r = row(y, day)
+    if spent:
+        assert (r["state"], r["why"]) == ("held", words.NEED_FOLD_HELD) == ("held", "its head does not hold origin/main, and its fixes are spent")
+    elif moved:
+        assert (r["state"], r["fixes"]) == ("fixing", 1) and role(y, r["worker"])["role"] == "fix"
+        assert words.NEED_FOLD in staged(y, r["worker"]) and rec.lines[-2] == words.NEED_LATE.format(n=1, pr=7)
+        assert rec.lines[-1].startswith(words.NEED_FIXING.format(n=1, pr=7, k=1, cap=2, why="")[:-1])
+    else:
+        assert r["state"] == "pr" and not r.get("fixes") and rec.lines[-1] == words.NEED_LATE.format(n=1, pr=7)
+        asyncio.run(y.pipeline.tick())
+        assert row(y, day)["state"] == "reading" and role(y, row(y, day)["worker"])["role"] == "read"
