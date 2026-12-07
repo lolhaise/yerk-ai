@@ -375,7 +375,8 @@ class Pipeline:
                 await self.set(r, {"state": "fixing", "worker": "", "owed": [what, held]}, "reading")
             return
         found, plugs = await asyncio.to_thread(needs.plugins, self.y.room_confs, REPO), await self.heads(r)
-        out = await self.worker(r, "fix", needs.fix_brief({**r, "plugins": plugs}, REPO, str(self.conf().get("pr_check") or ""), what, found),
+        out = await self.worker(r, "fix", needs.fix_brief({**r, "plugins": plugs}, REPO, str(self.conf().get("pr_check") or ""), what, found,
+                                                          needs.waiter(self.conf(), REPO)),
                                 ["reproduce it", "fix it in a new commit", "the checks green", "REPORT.md"])
         if not out.get("ok"):
             return await self.stop(r, "held", f"the fix worker did not start: {out.get('error')}")

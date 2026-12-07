@@ -176,7 +176,8 @@ class Yerkd:
                                                                      self.budgets),
                                        self.accounts, self.cooldowns, self.rooms, self.channels, self.room_confs,
                                        state=state, hidden=(self.secret_file, state / "rooms", private / "secrets", sdir / "pages"),
-                                       models=self.models, reach=self.worker_reach)
+                                       models=self.models, reach=self.worker_reach,
+                                       hold=lambda: str(dict(self.conf.get("needs", {})).get("hold") or ""))   # its folder seen: hold.py
         self.jobs = jobs.Jobs(private, state, self.ledger, dict(self.conf.get("jobs", {})), self.rooms, self.channels,
                               self.room_confs, self.conf, self.workers)
         self.workers.hooks.append(self.pictures_done)            # a pictures backfill batch: its line, then the next batch
@@ -1593,7 +1594,8 @@ class Yerkd:
         row, conf = needs.find(needs.load(self.state), day, n) or {}, self.pipeline.conf()
         found = await asyncio.to_thread(needs.plugins, self.room_confs, REPO)      # the plug-in repositories a fix may live in
         there = await asyncio.to_thread(needs.ahead, found, f"need-{day}-{n}")
-        out = await self.workers.start(self.pipeline.room(), needs.brief(row, REPO, str(conf.get("pr_check") or ""), found, there),
+        out = await self.workers.start(self.pipeline.room(), needs.brief(row, REPO, str(conf.get("pr_check") or ""), found, there,
+                                                                         needs.waiter(conf, REPO)),
                                        account=self.pipeline.account(), cap_minutes=float(conf.get("cap_minutes") or needs.CAP),
                                        tasks=list(needs.TASKS), more={"need": {"day": day, "n": n}})
         if out.get("ok") or not self.pipeline.auto():

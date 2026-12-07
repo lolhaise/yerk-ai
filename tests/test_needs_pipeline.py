@@ -1319,3 +1319,23 @@ def test_hold_its_beginning_and_its_end_are_said_once_each_across_ticks_and_a_da
     y.conf["needs"]["hold"] = ""                         # no hold set: nothing said, nothing kept
     asyncio.run(y.pipeline.tick())
     assert rec.lines.count(words.NEED_HOLD_END) == 1 and not y.pipeline.held()
+
+
+def test_hold_set_the_builders_and_the_fix_workers_briefs_run_their_tests_through_the_waiter_and_the_unit_sees_its_folder(pipe, tmp_path):
+    y, rec, hub, units, rooms = pipe
+    f = hold_on(y, tmp_path, at=time.time() - 3600)      # set, and stale: nothing held, the briefs name it all the same
+    cmd = needs.waiter(y.conf["needs"], REPO)
+    assert f"-m yerk_ai.hold --file {f} --minutes 10 --wait 15" in cmd
+    day = need(y, "example-room", *ASK)["day"]
+    assert needs.waits(cmd) in staged(y, row(y, day)["worker"])
+    to_pr(y, hub, day)
+    hub.routes[("GET", f"/repos/{SLUG}/commits/{'a' * 40}/status")] = (200, {"state": "failure", "statuses": [
+        *GREEN[:6], {"context": "ci/g", "state": "failure"}]})
+    asyncio.run(y.pipeline.tick())
+    assert role(y, row(y, day)["worker"])["role"] == "fix" and needs.waits(cmd) in staged(y, row(y, day)["worker"])
+    from yerk_ai.daemon import Yerkd
+    (tmp_path / "d").mkdir()
+    d = Yerkd(EXAMPLE_PRIVATE, tmp_path / "d")           # the daemon's own launcher reads [needs] hold at each start
+    assert d.workers.launcher.hold() == "" and d.workers.launcher.shown() == []
+    d.conf.setdefault("needs", {})["hold"] = str(f)
+    assert d.workers.launcher.shown() == [f"BindReadOnlyPaths=-{f.parent}"]

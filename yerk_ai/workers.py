@@ -389,9 +389,9 @@ class Systemd:
     as its memory ceiling with no swap past it, and outlives a kill for memory (OOMPolicy=continue)."""
 
     def __init__(self, state: Path | None = None, hidden: Sequence[Path] = (), memory_max: str = MEMORY_MAX, home: str = "open",
-                 reach: Callable[[], Sequence[tuple[Path, str]]] | None = None):
+                 reach: Callable[[], Sequence[tuple[Path, str]]] | None = None, hold: Callable[[], str] | None = None):
         self.state, self.hidden, self.memory_max = state, tuple(hidden), memory_max
-        self.home, self.reach = home, reach or (lambda: ())
+        self.home, self.reach, self.hold = home, reach or (lambda: ()), hold or (lambda: "")
 
     def hides(self, spec: dict[str, Any]) -> bool:
         """[workers] home: "hidden" hides the home from every worker, "needs" from a need's builder, cold read and fix (their
@@ -420,7 +420,7 @@ class Systemd:
         if self.state is None:
             return []
         if self.hides(spec := self._spec(folder)):
-            return [x for p in self.walled(spec, folder, env) for x in ("-p", p)]
+            return [x for p in [*self.walled(spec, folder, env), *self.shown()] for x in ("-p", p)]
         config = Path(env.get("CLAUDE_CONFIG_DIR") or folder)
         rw = [folder, *([config] if config != folder and config.is_relative_to(self.state) else [])]
         props = ["PrivateUsers=yes", f"ReadOnlyPaths={self.state}", *(f"ReadWritePaths={p}" for p in rw)]
@@ -443,7 +443,13 @@ class Systemd:
             props.append(f"TemporaryFileSystem={rooms}:ro")
             if back:
                 props.append(f"BindPaths=-{back}")
-        return [x for p in props for x in ("-p", p)]
+        return [x for p in [*props, *self.shown()] for x in ("-p", p)]
+
+    def shown(self) -> list[str]:
+        """[needs] hold's folder read-only, whatever else the unit hides, so a need worker's waiter (hold.py) reads the hold
+        its writer replaces there; nothing when no hold is set."""
+        f = str(self.hold() or "").strip()
+        return [f"BindReadOnlyPaths=-{Path(os.path.abspath(f)).parent}"] if f else []
 
     def walled(self, spec: dict[str, Any], folder: Path, env: dict[str, str]) -> list[str]:
         """A hidden home's unit: the home an empty read-only filesystem (systemd.exec's TemporaryFileSystem), the state folder
@@ -1072,7 +1078,7 @@ class Workers:
     def __init__(self, ledger: Ledger, conf: Settings, accounts: list[Account], cooldowns: Cooldowns,
                  rooms: dict[str, Any], channels: dict[str, Any], room_confs: dict[str, dict[str, Any]],
                  launcher: Systemd | None = None, state: Path | None = None, hidden: Sequence[Path] = (), models: dict[str, str] | None = None,
-                 reach: Callable[[], Sequence[tuple[Path, str]]] | None = None):
+                 reach: Callable[[], Sequence[tuple[Path, str]]] | None = None, hold: Callable[[], str] | None = None):
         self.ledger, self.conf, self.accounts, self.cooldowns = ledger, conf, accounts, cooldowns
         self.state = state or conf.root.parent             # the daemon's state folder (a worker's tools reach it)
         self.rooms, self.channels, self.room_confs, self.models = rooms, channels, room_confs, models or {}
@@ -1080,7 +1086,7 @@ class Workers:
         # (the daemon's: the install's secret, every room's folder, the private layer's secrets/); Systemd.sandbox;
         # and every unit gets [workers] memory_max as its memory ceiling; with [workers] home hidden, the home is not there
         # but what `reach` names (the daemon's: its repositories, the toolchains, the gate)
-        self.launcher: Systemd = launcher or Systemd(self.state, hidden, conf.memory_max, conf.home, reach)
+        self.launcher: Systemd = launcher or Systemd(self.state, hidden, conf.memory_max, conf.home, reach, hold)
         self.gate: dict[str, Any] = {}       # the daemon's [gates] for a worker's hook: trash, private, external
         self.watch: Watch | None = None
         self.live: dict[str, dict[str, Any]] = {}      # id -> its ledger row, while its unit runs
