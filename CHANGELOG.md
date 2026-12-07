@@ -7,6 +7,29 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-12-07
+
+### transcripts-speed-and-engine-2026-12-07 (the transcripts speed check's middle speed and its DeepInfra engine folded onto its pace and signed-in reads)
+
+- Needs 153 and 154, each built on the `transcripts` tool before main paced YouTube, stopped a run at a site's bot
+  check, read sites signed in and took a file of links, land on that tool together: main's pace, wall, signed-in reads
+  and file of links are as they were, and the speed check, the one-second gap and the DeepInfra engine work on them.
+  One run takes both the saved accounts and the DeepInfra key, and the daemon hands it the two. No sentence of any side
+  changed meaning.
+- The tests: every test of main's and of the two needs' passes. The stand-ins of each side that the other's new
+  arguments met take them (`engine`'s third key, `run`'s key by keyword, `listing`'s accounts), and the need's stand-in
+  run returns main's `left` and `wall`. 2 new in tests/test_transcripts.py pin what need 153's own left open: a 2x check
+  refused at the US$1 line is the whole check line, with no 1.5x clause after it, and a chunk is full at the fastest
+  speed's length, never the slowest's. 3 more show where the needs meet: the check's every request heard on DeepInfra
+  and booked at its price, never past the estimate; a paced run and a signed-in one hear the whole check before any
+  later chunk, and one stopped at the bot check after its first chunk keeps the speed the check chose; one run handed
+  both the saved accounts and the DeepInfra key, its start line naming the engine with its host beside the pace and the
+  signed-in words.
+
+**Upgrading**: budgets.toml's `[code] lines` rises by 5 to 42,287 for need 153, whose entry names no ceiling, and need
+154's entry gives the rest: 1 of its 8 is `run`'s signature, which takes the two new arguments on a line of its own. An
+install that keeps its own budgets.toml raises it too.
+
 ## 2026-12-06
 
 ### discord-dm-read (one of your Discord conversations read on your word into a DRY card, nothing sent)
@@ -35,6 +58,129 @@ files into pieces changes.
   it has five seconds to close its tab and give the browser back before Yerk ends it.
 - `[texting.discord]` takes `mode` off or dry, `dm` (the path of dm.mjs) and `list`; live is refused at the start.
   Texting's own mode is untouched.
+
+### need-2026-12-06-154 (the transcripts tool hears on DeepInfra, at under a third of Groq's price, when its key is there)
+
+- A `transcripts` run hears a video with no captions on DeepInfra's whisper-large-v3-turbo when a DeepInfra key is in
+  the private folder, at `secrets/deepinfra.key`: the model Groq runs, at US$0.0002 a minute of sound (about US$0.012
+  an hour, under a third of Groq's US$0.04), with no least seconds a request on its page. The run takes the cheapest
+  engine whose key is there, read at each call: DeepInfra's, then Groq's, then the OpenAI key's whisper-1.
+- DeepInfra is called on its OpenAI-compatible endpoint with the request Groq and OpenAI get (verbose_json, in
+  English), and its segments are read as theirs are: one it marks as near silence is dropped, one with no such marks is
+  kept. Its spend rows read `deepinfra/openai/whisper-large-v3-turbo`, and the tool's start line and its US$1 hold name
+  the engine with its host the same way (`groq/whisper-large-v3-turbo`, `openai/whisper-1`), so a room never reads
+  DeepInfra's model name as OpenAI's own engine. With no key at all, the start line names all three.
+- `transcribe`, and `watch`'s sound, are as they were: whisper-1, with Groq's second pass when its key is there; the
+  DeepInfra key is not read for them.
+- The tests: 4 new in tests/test_transcripts.py (the engine order with each key there or not, DeepInfra's request and
+  its answer read, a run with both keys heard on DeepInfra at its price, the tool reading the key from the private
+  folder and naming its host), and the estimate is checked against what a run books on DeepInfra too.
+- Why: a room asked for a cheaper engine for the tool found Groq's the cheapest it had, and no entry for a host selling
+  Groq's model for less; it filed the need rather than call one of its own.
+
+**Upgrading**: nothing to change. To use it, put a DeepInfra API key on the first line of `secrets/deepinfra.key` in the
+private folder, 0600; the next run reads it, and without one a run goes on Groq or OpenAI as before. budgets.toml:
+`[code] lines` 42,287 to 42,295; an install that keeps its own budgets.toml raises it.
+
+### need-2026-12-06-153 (transcripts try 1.5x when 2x loses words, and glue a shorter silence between clips)
+
+- A `transcripts` run has a middle speed. The first chunk is still heard at 1x and its files written from that
+  reading, then at 2x; when 2x keeps under 90% of the words, or is not heard, the same chunk is heard at 1.5x, and the
+  rest of the run goes at the first of the two that holds. Before, a run whose 2x check failed went at 1x for all of
+  it; 1.5x costs a third less than 1x. When neither holds the run stays at 1x with nothing lost, as before, and a check
+  that would pass the US$1 line is not heard, nor is anything after it.
+- The silence glued after each clip in a chunk is one second (1.08 s as encoded) where it was two (2.088 s), so a run
+  pays about half as much for its gaps; heard at 2x it is still more than half a second, so a line never runs from one
+  video into the next.
+- The end-of-run line says each speed the check tried and how many of the words it kept, the faster first. The cost
+  said before a run counts the check's chunk at both speeds.
+
+### need-2026-12-06-156 (transcripts signed in, with the cookies of a spare account, paced so it is not flagged)
+
+- `transcripts` reads a site signed in when you save an account for it: a Netscape cookies.txt exported from a browser
+  signed in to that account, saved as `secrets/youtube.cookies` or `secrets/instagram.cookies` in the private folder
+  (the site's name as in its links, 0600). Save a spare account's, never your own: a site may ban an account read this
+  way, as yt-dlp's own wiki warns. For YouTube, export it from a private window you then close, so the browser never
+  changes the cookies under it. No room reads the file; each yt-dlp call on that site is handed a copy of its own in a
+  0700 folder beside it, removed when the call ends, so yt-dlp's write-back never touches your file and no room's folder
+  ever holds one. A signed-in call's own files sit in that folder too, since a page's answer can carry the cookies.
+- Paced so the account is not flagged: the account's videos are read one at a time across every room's run, each started
+  10 to 20 s after the one before ended (yt-dlp's own `-t sleep` waits), and yt-dlp waits 0.75 s between its requests
+  inside a call. A site read signed in takes this pace in the place of YouTube's signed-out one (2 at once, 15 s apart,
+  need-2026-12-06-155). Five hundred videos take an hour and 23 minutes or more, and the start line says the least time,
+  so the room can tell you.
+- The first video the site answers with its sign-in check, bot check or rate limit though signed in stops the run as
+  YouTube's bot check does (need-2026-12-06-155): the videos after it are left, never counted failed, and a later call
+  takes them up. The finish note adds that the saved account's cookies may need saving again.
+- An Instagram profile's link now lists its reels with the Instagram account you saved, newest first, by Instagram's own
+  web API (yt-dlp's reader of a profile is marked broken): 12 a page, 3 to 7 s between pages; each reel's sound is then
+  read by yt-dlp with the same cookies. With no Instagram account saved, the reply says how to save one beside the
+  browser's `reels` way (need-2026-12-06-157) and `links`, the reels' own links. A site with no account is read logged
+  out, as before.
+- Each reel listed by the account is named `instagram-<code>` in the run's folder, as the browser's `reels` file of the
+  same profile names it, so a profile read one way and then the other pulls and pays only for the reels not read yet.
+- The saved accounts are an owner's room's alone, as `logins` is: a person's room lists and reads every site logged
+  out, though you saved an account, and its Instagram reply names the browser's `reels` way and `links`.
+- Why: a run on a long YouTube channel met the site's bot check on every video with no way to sign in, and an Instagram
+  profile could not be listed at all, its list of posts shown to a signed-in reader only.
+- The tests: tests/test_signin.py, 12 new (15 cases), offline (a fake yt-dlp and a stand-in for Instagram's web API, nothing sent):
+  an account is its site's cookies file and a link or an empty file is none; the copy a call, 0600 in a 0700 folder
+  beside the file and gone after; a signed-in run handing every call the cookies from outside the room's folder, one
+  video at a time; a run with no account for its site reading logged out; the first walled video stopping the run with
+  the rest left for a later call; a turn waiting out the one under way and the pause after it, and giving way to a
+  stop; an Instagram profile listed page by page with the account's cookies alone, never by yt-dlp; each way it cannot
+  list said in words; a profile read from the browser's file and then by the account, and back, each reel pulled once;
+  an owner's room handed the accounts and a person's room none; and, where the paced run meets this one, a YouTube
+  video read signed in waiting the account's turn, never the signed-out pace, and a sign-in check stopping a run read
+  signed in where logged out it fails its video alone. Seven stand-ins and checks in tests/test_transcripts.py take the new argument.
+- `yerk explain transcripts-signed-in` has the ability, found by asks such as "instagram profile transcripts" and
+  "youtube cookies"; the transcripts entry's Instagram step and docs/GUIDE.md's Video files section name it.
+
+**Upgrading**: budgets.toml's `[code] lines` rises by 202 to 42,282; an install that keeps its own budgets.toml raises it
+too. The tool's entry keeps its length, so no session line moves. Nothing in rooms.toml or yerkd.toml changes: an
+account is a file you save in `secrets/`, read at the next call.
+
+### need-2026-12-06-155 (transcripts paced for YouTube and stopped at its bot check; the finish note names the most common failure)
+
+- A `transcripts` run no longer pulls YouTube's videos 12 at once with no pause. They go 2 at once (youtube.com and
+  youtu.be links alike), each started 15 s after the one before, in one line for every room's run: about 240 an hour,
+  under the about 300 an hour yt-dlp's wiki gives a reader that is not signed in, as its own `-t sleep` waits 10 to 20 s
+  between two videos. Other sites keep 12 at once with no pause. A long channel takes hours now, and the start line says
+  the least time its pulls take (500 videos, about 2 hours), so the room can tell you.
+- The first video a site answers with its bot check or its rate limit ("Sign in to confirm you're not a bot", a captcha,
+  "rate-limited", HTTP 429, Too Many Requests, and YouTube's own answer past its rate limit, "This content isn't
+  available, try again later"), on its page or on its captions, stops the run: no pull starts after it, a pull waiting
+  for one of the 12 reads while another room's run holds them included, the pulls under way end, and what was pulled is
+  still heard and filed. A video whose captions were refused there is never paid for as sound. The videos not read are
+  left, never counted failed: the same call later pulls only those, and while the check is up it stops again at its
+  first video. An age check is no bot check: that video fails alone and the run goes on.
+- The finish note names the reason most videos failed for and how many, each read without the video's own id, where it
+  named the first failure (one failure is named alone, and one video left is said in the singular); a run stopped at the
+  bot check says so apart, with the site's words and how many it left.
+- Why: a run on a long channel pulled 12 at once, met YouTube's bot check within minutes, went on through every video
+  after it, and named an earlier age-locked video as its failure, so the real reason took a second run to read.
+- The tests: 8 new in tests/test_transcripts.py (43 there now), offline: the pace's starts apart, its cap at once and a
+  stop ending a wait; YouTube's one pace for both its hosts and the start line's least time; a bot check on a page
+  stopping the run, the same call later pulling only the videos it left; captions refused at the bot check never pulled
+  as sound or paid; YouTube's rate-limit answer stopping a run of youtu.be links as the bot check does; a pull waiting
+  for a read when the bot check comes never started; the finish note naming the most common failure past an age check;
+  and its bot-check clause. The pace's test reads each start where the pace sets it, so a slow box cannot read a gap short.
+- `yerk explain transcripts-paced` has the ability, found by asks such as "youtube bot check" and "whole youtube
+  channel"; the transcripts entry's Light step and docs/GUIDE.md's Video files paragraph name it.
+
+**Upgrading**: budgets.toml's `[code] lines` rises by 80 to 42,080; an install that keeps its own budgets.toml raises it
+too. The tool's entry is unchanged, so no session line moves. Nothing in rooms.toml or yerkd.toml changes. A run under
+way at the deploy stops with the daemon, as before, and the same call takes up the rest.
+
+### need-2026-12-06-157 (an Instagram profile's every reel as text)
+
+- `transcripts` takes `path`, a file of video links one a line in the room's folders, beside a profile's link and
+  `links`; its run is named for the file, so a second, longer list of the same profile pays only for the new videos.
+- An Instagram profile, which lists only to a signed-in reader, is said with the way past it: in a room with the hands
+  plug-in's browser, its new `reels` action scrolls the profile's reels grid in the signed-in browser and saves each
+  reel's link for `path` (hands' branch need-2026-12-06-157).
+- **Upgrading:** budgets.toml's `yerk_tools` 37,883, `mcp__hands__` 14,146, `total` 140,820 and the code ceiling 42,000
+  (each with its dated note); an install with its own budgets.toml takes the same lines.
 
 ### recall-note-2026-12-06 (the recall ratchet's fall of Dec 6 named, so a deploy is not refused at its edge)
 

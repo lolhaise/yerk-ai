@@ -117,6 +117,7 @@ WORKER_STEP = {"start": "starting a worker", "list": "listing the workers", "sto
 JOB_STEP = {"add": "scheduling job {name}", "remove": "removing job {name}", "list": "listing the jobs"}
 WATCH_FILE = "watching the video {what}"  # a watch call on a video file sent to the room, by its plain name
 TRANSCRIPTS_LINKS_STEP = "listing {n} video link(s)"     # a transcripts call with `links` in place of a profile's url
+TRANSCRIPTS_FILE_STEP = "listing the video links in {what}"     # a transcripts call with `path`, a file of links, by its plain name
 MESSAGE_TO, NOTES, DAY_NOTES, FACT_FILE = "a message to {room}", "your notes", "the {day} notes", "{name}'s file"
 FILES = {"open-loops.md": "your open items", "MEMORY.md": "the pinned notes", "pinned.md": "the pinned notes", "rules.md": "the rules"}
 ANOTHER_WAY = "that did not work, trying another way"       # two or more failed steps in a row, as one row
@@ -561,37 +562,59 @@ WATCH_TOO_BIG = "past the 300 MB a watch takes, so not saved: {names}"
 WATCH_NOT_SAVED = "{name} could not be saved from Discord, so there is nothing to watch ({why})"
 WATCH_MORE = "that message has {n} more video(s), saved: watch each with its path: {paths}"
 # every video on a profile as transcripts (transcripts.py): the listing's misses, each video's file, the run's start and end
-TRANSCRIPTS_INSTAGRAM = ("Instagram shows a profile's list of posts to a signed-in reader only, and the profile is read logged out, so "
-                         "nothing was listed: give `links`, the profile's reel and post links, and each is read the same way")
+TRANSCRIPTS_INSTAGRAM = ("Instagram shows a profile's list of posts to a signed-in reader only, and this room has no Instagram account "
+                         "saved for transcripts, so nothing was listed: {way}")
+TRANSCRIPTS_INSTAGRAM_BROWSER = ("your browser tool's reels action lists its reels signed in: give it this profile's link, then call "
+                                 "transcripts with the file of their links it saves as `path`; or the owner can save a spare account's "
+                                 "cookies for an owner's room (yerk explain transcripts-signed-in)")
+TRANSCRIPTS_INSTAGRAM_NO_BROWSER = ("the owner can save a spare account's cookies for an owner's room (yerk explain transcripts-signed-in), "
+                                    "or give `links`, the profile's reel and post links, and each is read the same way")
 TRANSCRIPTS_NOT_LISTED = "the profile's videos could not be listed: {why}"
 TRANSCRIPTS_ONE_VIDEO = "that link is one video, not a profile: watch is the way to one video's frames and transcript"
 TRANSCRIPTS_NONE = "the profile lists no video, so there is nothing to transcribe"
 TRANSCRIPTS_NO_LINKS = "`links` takes the web addresses of videos, http:// or https://, and none of those given is one"
-TRANSCRIPTS_BOTH = "transcripts takes a profile's link or a list of video links, one of the two"
+TRANSCRIPTS_BOTH = "transcripts takes a profile's link, a list of video links or a file of them as `path`, one of the three"
+TRANSCRIPTS_NOT_HERE = "{name} is outside this room's folders; transcripts reads a file of links from this room's own"
+TRANSCRIPTS_NO_FILE = "there is no file {name} in this room's folders"
+TRANSCRIPTS_FILE_NO_LINKS = "{name} holds no video's web address on a line of its own, so nothing was listed"
 TRANSCRIPTS_RUNNING = "this room's transcripts of {name} are still running, {n} videos; the room is told when they end"
 TRANSCRIPTS_LISTING = "this room is listing {name} for its transcripts now; call again once that run has ended"
 TRANSCRIPTS_OVER_GATE = ("not started: {n} videos, up to {minutes} min of sound, could cost up to US${usd:.2f} on {engine}, past the US$1 "
                          "a call spends only with the owner's yes; say so, then call again with `owner_yes` true")
-TRANSCRIPTS_STARTED = ("started: {n} videos of {name} ({before} done before), up to about US${usd:.2f} on {engine}, the files in "
+TRANSCRIPTS_STARTED = ("started: {n} videos of {name} ({before} done before), up to about US${usd:.2f} on {engine}{paced}{signed}, the files in "
                        "{folder}; it runs in the background and this room is asked a turn when it ends, so say it started and end the turn")
+TRANSCRIPTS_PACED = ", taking at least {took} since the site is paced to stay under its bot check"     # a paced site's pulls (transcripts.PACED)
 TRANSCRIPTS_HEAD = "{title} | {url} | {seconds} s | {source}"
 TRANSCRIPTS_CAPTIONS = "the video's own captions, read free"
 TRANSCRIPTS_HEARD = "its sound heard in one pass at {speed}x speed"
 TRANSCRIPTS_PAID = "transcripts chunk {n} at {speed}x"
 TRANSCRIPTS_CHECK = "the first chunk heard at 1x and {speed}x shared {share}% of its words"
 TRANSCRIPTS_CHECK_FAILED = "the first chunk's {speed}x check was not heard ({why})"
+TRANSCRIPTS_CHECK_THEN = ", then "     # between two speeds' checks of the first chunk, the faster first
 TRANSCRIPTS_NOT_HEARD = "its chunk was not heard: {why}"
 TRANSCRIPTS_PIECES = "the site serves this video's sound in pieces this tool does not read, since it never keeps sound on the disk"
 TRANSCRIPTS_TOO_BIG = "its sound alone is more than one request to the engine may carry (past {mb} MB), so it was not heard"
 TRANSCRIPTS_AT_LINE = ("not heard: the run stopped at the US$1 a call spends without the owner's yes; the files written stay, and the "
                        "same call with `owner_yes` true hears the rest")
 TRANSCRIPTS_STOPPED = "Yerk AI stopped before it was read; a call on the same profile takes it up"
-TRANSCRIPTS_NO_ENGINE = "no engine (no Groq or OpenAI key: a video with no captions gets no file)"
+# transcripts signed in (signin.py): the started line's pace, the wall met signed in, an Instagram listing's misses
+TRANSCRIPTS_SIGNED = (", read signed in to {sites} by the saved account, one video at a time and {low:g} to {high:g} s apart so it is "
+                      "not flagged, so it takes at least {took}")
+TRANSCRIPTS_WALLED = "; it came though signed in, so the saved account's cookies may need saving again"     # TRANSCRIPTS_WALL's why, signed in
+SIGNIN_NO_SESSION = ("the saved Instagram cookies hold no signed-in session, so the profile was not listed: the owner exports them "
+                     "again from a browser signed in to the account")
+SIGNIN_REFUSED = "Instagram refused the saved account (HTTP {code}): it is signed out or checked, so its cookies need saving again"
+SIGNIN_NO_PROFILE = "Instagram has no profile by that name that the saved account can see"
+SIGNIN_SAID = "Instagram said: {said}"
+TRANSCRIPTS_NO_ENGINE = "no engine (no DeepInfra, Groq or OpenAI key: a video with no captions gets no file)"
 TRANSCRIPTS_LINKS = "the {n} links given"
-TRANSCRIPTS_FIRST, TRANSCRIPTS_SINCE = " (first: {why})", ", since {check}"     # TRANSCRIPTS_DONE's why and check, when there is one
+TRANSCRIPTS_FILE = "the {n} links in {name}"
+TRANSCRIPTS_ONLY, TRANSCRIPTS_MOST, TRANSCRIPTS_SINCE = " ({why})", " (most common, {n} of them: {why})", ", since {check}"    # DONE's why, check
+TRANSCRIPTS_WALL = ("; then the site's bot check came ({why}), so the run stopped there and left {left} video{s} unpulled: the same call "
+                    "takes up only those, best an hour or more from now, and while the check is up it stops again at its first video")
 TRANSCRIPTS_ALL_HEAD = "Every video of {url} with words: {n} of {of}, each with its own head line, in the profile's order"
 TRANSCRIPTS_DONE = ("[transcripts of {name} finished] {got} of {n} videos have a file ({captions} from captions, {heard} heard, "
-                    "{before} done before), {failed} failed{why}; heard at {speed}x{check}; US${usd:.2f} on {engine}. One file a "
+                    "{before} done before), {failed} failed{why}{wall}; heard at {speed}x{check}; US${usd:.2f} on {engine}. One file a "
                     "video and the one file of them all, {all}, are in {folder}. [tell the room in your own voice, in a few lines]")
 TRANSCRIPTS_BROKE = "[transcripts of {name} stopped] {why}. [tell the room in your own voice, in a line]"
 # the files of an earlier Discord message saved again (the attachments tool, the adapter's files); a miss Discord gives is watch's

@@ -85,7 +85,8 @@ class Daemon(Protocol):
     async def tool_voice_note(self, room: str, script: str, name: str = "", owner_yes: bool = False) -> dict[str, Any]: ...
     async def tool_render(self, room: str, path: str, width: int = 1200, scale: int = 2) -> dict[str, Any]: ...
     async def tool_watch(self, room: str, url: str, frames: int = 6, owner_yes: bool = False, path: str = "") -> dict[str, Any]: ...
-    async def tool_transcripts(self, room: str, url: str, links: list[str], owner_yes: bool = False, most: int = 0) -> dict[str, Any]: ...
+    async def tool_transcripts(self, room: str, url: str, links: list[str], owner_yes: bool = False, most: int = 0,
+                               path: str = "") -> dict[str, Any]: ...
     async def tool_seen(self, room: str, path: str, text: str, shows: str) -> dict[str, Any]: ...
     async def tool_need(self, room: str, asked: str, tried: str, needed: str, shadow: str = "") -> dict[str, Any]: ...
     async def tool_text(self, room: str, to: str, text: str) -> dict[str, Any]: ...
@@ -391,14 +392,16 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         return json.dumps(await daemon.tool_watch(caller_room(ctx), url, frames, owner_yes, path))
 
     @mcp.tool()
-    async def transcripts(url: str = "", links: list[str] | None = None, owner_yes: bool = False, most: int = 0, *, ctx: Context) -> str:
+    async def transcripts(url: str = "", links: list[str] | None = None, owner_yes: bool = False, most: int = 0, path: str = "", *,
+                          ctx: Context) -> str:
         """Every video on a profile as text in one run, never watch once a video: `url` is the profile's link (a TikTok
-        account, a YouTube channel, any page yt-dlp lists), or `links` a list of video links (Instagram lists a profile to a
-        signed-in reader only); `most` keeps the newest that many. The daemon lists them now and answers with the count and
+        account, a YouTube channel, any page yt-dlp lists), or `links` a list of video links, or `path` a file of them, one
+        a line, in this room's folders (Instagram lists a profile signed in only: the saved account, or a browser tool's
+        reels action); `most` keeps the newest that many. The daemon lists them now and answers with the count and
         the most it costs; the run goes on in the background, reading each video's own captions free, else hearing its sound
         once, and this room is asked a turn when it ends, with one file a video and one of them all under transcripts/. Past
         US$1 it waits for the owner's yes: call again with `owner_yes` true."""
-        return json.dumps(await daemon.tool_transcripts(caller_room(ctx), url, list(links or []), owner_yes, most))
+        return json.dumps(await daemon.tool_transcripts(caller_room(ctx), url, list(links or []), owner_yes, most, path))
 
     async def seen(path: str, text: str, shows: str, *, ctx: Context) -> str:
         """After you Read a picture sent to you and before your answer: file what you read on it, so a later recall finds

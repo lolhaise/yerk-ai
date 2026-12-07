@@ -30,7 +30,8 @@ from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from . import (beat, context, curate, deletes, deploy, docs, doctor, due, emails, evidence, gates, github, hooks, inbox, jobs, location, logins, mcp_server,
-               memory, mentions, needs, paycards, pictures, pipeline, render, shape, status, taste, texts, transcribe, transcripts, usage, voice_note, watch, workers)
+               memory, mentions, needs, paycards, pictures, pipeline, render, shape, signin, status, taste, texts, transcribe, transcripts, usage, voice_note,
+               watch, workers)
 from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
 from .channels import page
 from .channels.page import Page
@@ -926,32 +927,50 @@ class Yerkd:
         log.info("watch: %s, %s", room, said)
         return r
 
-    async def tool_transcripts(self, room: str, url: str, links: list[str], owner_yes: bool = False, most: int = 0) -> dict[str, Any]:
+    async def tool_transcripts(self, room: str, url: str, links: list[str], owner_yes: bool = False, most: int = 0,
+                               path: str = "") -> dict[str, Any]:
         """The `transcripts` tool: a profile's videos listed off the loop now (transcripts.listing; `links` in its place, a
-        list of video links), the most the run can cost said and held past transcribe's US$1 gate for the owner's yes, and
-        the run started on the loop as a task (transcripts.run off it): one run a room at a time, each paid chunk a spend
-        row under transcripts, and at its end one harness turn in the room, alone, with what it made (words.TRANSCRIPTS_DONE)."""
+        list of video links, or `path`, a file of them in the room's own folders by may_send's rule, transcripts.from_file),
+        the most the run can cost said and held past transcribe's US$1 gate for the owner's yes, and the run started on the
+        loop as a task (transcripts.run off it): one run a room at a time, each paid chunk a spend row under transcripts, and
+        at its end one harness turn in the room, alone, with what it made (words.TRANSCRIPTS_DONE). An Instagram profile,
+        listed to a signed-in reader only, is said with the way past it: the room's browser add-on's reels action when it
+        has one (watch.browses), which saves the profile's reel links for `path`, else `links`. The owner's saved accounts
+        (signin.accounts) list and read in an owner's room alone, as logins are its alone: a person's room reads logged out."""
         if room not in self.rooms:
             return {"ok": False, "error": words.WATCH_NO_ROOM.format(room=room)}
-        if url.strip() and links:
+        p = Path(path).expanduser().resolve() if path.strip() else None
+        if sum(map(bool, (url.strip(), links, p))) > 1:
             return {"ok": False, "error": words.TRANSCRIPTS_BOTH}
+        if p and not self.may_send(room, p):
+            return {"ok": False, "error": words.TRANSCRIPTS_NOT_HERE.format(name=p.name)}
+        if p and not p.is_file():
+            return {"ok": False, "error": words.TRANSCRIPTS_NO_FILE.format(name=p.name)}
         if (busy := self.transcribing.get(room)) is not None:
             return {"ok": False, "error": (words.TRANSCRIPTS_LISTING if busy[1] < 0 else words.TRANSCRIPTS_RUNNING).format(name=busy[0], n=busy[1])}
         most = max(1, min(transcripts.MOST, int(most) or transcripts.MOST))
-        if links:
+        if p:
+            try:
+                got: dict[str, Any] = await asyncio.to_thread(transcripts.from_file, p, most)
+            except OSError as e:
+                return {"ok": False, "error": words.TRANSCRIPTS_NOT_LISTED.format(why=words.no_paths(str(e))[:160] or words.WATCH_NO_WHY)}
+        elif links:
             given = [x.strip() for x in links if watch.is_link(str(x))]
             if not given:
                 return {"ok": False, "error": words.TRANSCRIPTS_NO_LINKS}
-            got: dict[str, Any] = {"ok": True, "name": f"links-{hashlib.sha1(' '.join(given).encode()).hexdigest()[:10]}", "videos": [
+            got = {"ok": True, "name": f"links-{hashlib.sha1(' '.join(given).encode()).hexdigest()[:10]}", "videos": [
                 {"id": watch.slug(x), "url": x, "title": "", "seconds": None} for x in dict.fromkeys(given)][:most]}
         elif not watch.is_link(url):
             return {"ok": False, "error": words.WATCH_NOT_LINK.format(given=words.no_paths(url.strip())[:120])}
         else:
             self.transcribing[room] = (url.strip()[:200], -1)    # claimed before the listing's await (-1: listing): a second call is refused
             try:
-                got = await asyncio.to_thread(transcripts.listing, url.strip(), most)
+                got = await asyncio.to_thread(transcripts.listing, url.strip(), most, signin.accounts(self.private) if self.owner(room) else {})
             finally:
                 self.transcribing.pop(room, None)
+        if got.pop("shut", False):                     # an Instagram profile: the way past it, by the room's own tools
+            got["error"] = words.TRANSCRIPTS_INSTAGRAM.format(way=words.TRANSCRIPTS_INSTAGRAM_BROWSER if watch.browses(self.room_confs[room])
+                                                              else words.TRANSCRIPTS_INSTAGRAM_NO_BROWSER)
         if not got["ok"]:
             log.info("transcripts: %s, %s", room, got["error"][:160])
             return got
@@ -959,40 +978,50 @@ class Yerkd:
             folder = transcripts.folder_for(self.state / "rooms" / room / "work" / transcripts.FOLDER, got["name"])
         except watch.Failed as e:
             return {"ok": False, "error": str(e)}
-        groq, openai = self.private / transcribe.GROQ_KEY, self.memory.embeddings_key
-        name = transcripts.engine(groq, openai)[0]
+        groq, openai, deep = self.private / transcribe.GROQ_KEY, self.memory.embeddings_key, self.private / transcribe.DEEPINFRA_KEY
+        name = transcripts.engine(groq, openai, deep)[0]
         todo = [v for v in got["videos"] if not (folder / f"{v['id']}.txt").is_file()]
         usd, minutes = transcripts.estimate(todo, name), round(sum(v["seconds"] or transcripts.GUESS for v in todo) / 60)
-        engine = transcribe.PASSES[name][1] if name else words.TRANSCRIPTS_NO_ENGINE
+        engine = f"{name}/{transcribe.PASSES[name][1]}" if name else words.TRANSCRIPTS_NO_ENGINE    # its host too, as its spend rows say
         if usd > transcribe.GATE_USD and not (owner_yes or uncapped(self.budgets)):
             return {"ok": False, "error": words.TRANSCRIPTS_OVER_GATE.format(n=len(todo), minutes=minutes, usd=usd, engine=engine)}
         self.transcribing[room] = (got["name"], len(todo))
         line = float("inf") if owner_yes or uncapped(self.budgets) else transcribe.GATE_USD     # the run books no more than it was let
-        task = asyncio.get_running_loop().create_task(self.transcripts_run(room, url.strip() or words.TRANSCRIPTS_LINKS.format(
-            n=len(got["videos"])), got, folder, line))
+        said = words.TRANSCRIPTS_FILE.format(n=len(got["videos"]), name=p.name) if p else words.TRANSCRIPTS_LINKS.format(n=len(got["videos"]))
+        task = asyncio.get_running_loop().create_task(self.transcripts_run(room, url.strip() or said, got, folder, line))
         self.later.add(task)
         task.add_done_callback(self.later.discard)
         log.info("transcripts: %s, %s, %d videos (%d to do), up to US$%.2f", room, got["name"], len(got["videos"]), len(todo), usd)
+        held = signin.accounts(self.private) if self.owner(room) else {}     # read signed in: one at a time, its least time said
+        paced = {s: sum(signin.site(v["url"]) == s for v in todo) for s in sorted({signin.site(v["url"]) for v in todo} & set(held))}
+        signed = words.TRANSCRIPTS_SIGNED.format(sites=", ".join(paced), low=signin.APART[0], high=signin.APART[1], took=words.span(
+            signin.APART[0] * max(0, max(paced.values()) - 1))) if paced else ""
+        took = transcripts.paced([v for v in todo if signin.site(v["url"]) not in held])    # a paced site's least, read signed out
         return {"ok": True, "videos": len(got["videos"]), "to_do": len(todo), "most_usd": round(usd, 2), "folder": str(folder),
                 "line": words.TRANSCRIPTS_STARTED.format(n=len(got["videos"]), name=got["name"], before=len(got["videos"]) - len(todo),
-                                                         usd=usd, engine=engine, folder=folder)}
+                                                         usd=usd, engine=engine, signed=signed, folder=folder,
+                                                         paced=words.TRANSCRIPTS_PACED.format(took=words.span(took)) if took else "")}
 
     async def transcripts_run(self, room: str, url: str, got: dict[str, Any], folder: Path, line: float) -> None:
         """The run off the loop, then its one turn in the room (a run that broke says why in its turn); the room is free
         for its next run either way."""
         try:
             r = await asyncio.to_thread(transcripts.run, url, got["videos"], folder, self.private / transcribe.GROQ_KEY,
-                                        self.memory.embeddings_key, self.booker(room, "transcripts"), self.stopping, line)
+                                        self.memory.embeddings_key, self.booker(room, "transcripts"), self.stopping, line,
+                                        signin.accounts(self.private) if self.owner(room) else {},     # an owner's room's alone
+                                        deepinfra_key=self.private / transcribe.DEEPINFRA_KEY)
         except Exception as e:                           # the room hears of it, never a run that ends unsaid
             log.exception("transcripts: %s, %s broke", room, got["name"])
             r = {"ok": False, "error": words.line(str(e) or type(e).__name__, 160)}
         finally:
             self.transcribing.pop(room, None)
         if r["ok"]:
-            fails = r["failed"]
+            fails, (why, most) = r["failed"], transcripts.most_failed(r["failed"])
+            why = (words.TRANSCRIPTS_MOST if len(fails) > 1 else words.TRANSCRIPTS_ONLY).format(n=most, why=why) if fails else ""
             text = words.TRANSCRIPTS_DONE.format(
                 name=got["name"], got=r["captions"] + r["heard"] + r["before"], n=r["videos"], captions=r["captions"], heard=r["heard"],
-                before=r["before"], failed=len(fails), why=words.TRANSCRIPTS_FIRST.format(why=fails[0][1]) if fails else "", speed=f"{r['speed']:g}",
+                before=r["before"], failed=len(fails), why=why, speed=f"{r['speed']:g}",
+                wall=words.TRANSCRIPTS_WALL.format(why=r["wall"], left=r["left"], s="" if r["left"] == 1 else "s") if r["wall"] else "",
                 check=words.TRANSCRIPTS_SINCE.format(check=r["check"]) if r["check"] else "", usd=r["usd"], engine=r["engine"] or words.TRANSCRIPTS_NO_ENGINE,
                 all=transcripts.ALL, folder=r["folder"])
         else:

@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 140258`
+- `total = 140820`
 
 ## [session_start.claude_code]
 
@@ -196,11 +196,13 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-06, need-2026-12-05-151: main merged in (need-2026-12-06-152 landed first), the `logins` entry and the mechanics line's 100 each as its own note above counts it, the merge moving neither: this line stays 37,726 (main left it at 36,607) and the mechanics line 9,100 (this branch left it at 9,000). No other line was lowered to pay for either, the total rose by the 1,119 (to 140,258 on main's 139,139).
 
+2026-12-06, need-2026-12-06-157: `transcripts` takes `path`, a file of video links in the room's folders, and the hands plug-in's browser gains `reels` (an Instagram profile's reels grid scrolled signed in, each tile's link saved for that `path`), since Instagram lists a profile to a signed-in reader only. Measured the ways the lines above were: Yerk AI's tools 35,836 on main to 35,993 on this tree (the transcripts entry 1,048 to 1,205), so 37,726 to 37,883; the plug-in's own count of its entries 13,636 to 14,029 bytes (its branch need-2026-12-06-157, 7fd4254), 405 more as a room's JSON spaces them, so 13,741 to 14,146. No other line was lowered to pay for either, the total rose by the 562 (to 140,820).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 37726`
+- `yerk_tools = 37883`
 - `deferred_tool_names = 4380`
-- `mcp__hands__ = 13741`
+- `mcp__hands__ = 14146`
 - `mcp__web-ladder__web_image = 913`
 - `skills = 0`
 
@@ -1135,13 +1137,37 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-06, need-2026-12-05-151: main merged in (need-2026-12-06-152 landed first), every line of both sides kept and none folded to fit: daemon.py took the two sides' changes in places apart (main's plugin_reads and spec_for's code line, this branch's tool_logins and the allow list). No other size moved. 41,954: main's 41,823 plus this branch's own 131 (the 41,943 above less 41,812).
 
+2026-12-06, need-2026-12-06-157: `transcripts` takes `path`, a file of video links in the room's folders (the hands plug-in's reels action saves an Instagram profile's), its run named for the file so a second list pays only what is new, and an Instagram profile is said with the browser's way, not folded to fit: transcripts.py 16 (from_file and its blank lines; FILE_BYTES; listing's `shut` and its docstring), daemon.py 17 (tool_transcripts's `path`, its checks, the read and the way; its docstring), words.py 8 (the way's two lines, the file's four, its step), mcp_server.py 3 (`path` and its words), card.py 2 (the file's row). 42,000: 41,954 plus 46.
+
+2026-12-06, need-2026-12-06-155: `transcripts` paced for YouTube, its pulls 2 at once and each started 15 s after the one before in one line for every room's run (Pace, PACED); the first video a site answers with its bot check or its rate limit (WALL) stops the run, no pull starting after it, the rest left for a later run and captions refused there never paid for as sound; the finish note names the most common failure where it named the first, and the start line says the least time a paced run takes (a run on a long channel pulled 12 at once with no pause, met the bot check within minutes and went on through every video after it), not folded to fit: transcripts.py 71 (WALL, HEAD and TICK 3; Pace, its turn and end with their blank lines 23; YOUTUBE and PACED with their blank lines 5; paced 6; one's turn, the pull split out as pulled 9; the captions' and the pull's bot check 8; the loop's left 2; most_failed 7 and the return's line 1; the docstrings 4, the module's 2 and run's 2; the imports 3), daemon.py 3 (the start line's pace 2, the finish note's bot check 1), words.py 3 (TRANSCRIPTS_PACED 1, TRANSCRIPTS_WALL 2). No other size moved. 42,031: main's 41,954 plus 77.
+
+2026-12-06, need-2026-12-06-155: main merged in (need-2026-12-06-157 landed first), every line of both sides kept and none folded to fit: transcripts.py and daemon.py took the two sides' changes in places apart (main's from_file, `path` and the file's run name; this branch's Pace, WALL, most_failed and the finish note's bot check), and words.py keeps main's TRANSCRIPTS_FILE beside this branch's TRANSCRIPTS_MOST, which took the place of TRANSCRIPTS_FIRST. No other size moved. 42,077: main's 42,000 plus this branch's own 77 (the 42,031 above less 41,954).
+
+2026-12-07, need-2026-12-06-155: YouTube's own rate-limit answer ("This content isn't available, try again later") added to WALL, so a run past the limit stops as at the bot check, and a pull that waited for one of PULLING's reads looks again for a stop or the wall once it has one, so none starts after the wall while another room's run holds the reads; the finish note says one failure and one video left in the singular. Not folded to fit: transcripts.py 2 (the look once the read is had), daemon.py 1 (the finish note's why, one failed or more). No other size moved. 42,080: the 42,077 above plus 3.
+
+2026-12-06, need-2026-12-06-156: `transcripts` signed in, yt-dlp reading a site with the cookies of an account the owner saves for it (secrets/<site>.cookies, each call handed a copy of its own outside the room's folder), the account's reads one at a time a site across every room's run and 10 to 20 s apart, the first video its site walls stopping the account for the run, and an Instagram profile's reels listed by Instagram's web API with the account (a run on a long channel met YouTube's bot check on every video, and an Instagram profile lists only to a signed-in reader, which the tool never was), not folded to fit: signin.py 169 (the new module: the accounts, the copy a call, the turn and its end, the cookie reader, the API's one call and the profile's listing), transcripts.py 22 (one split into its turn and pulled, the wall; the listing's account and Instagram's way; the signed words on the three yt-dlp reads; the docstrings), daemon.py 6 (the start line's pace 4, the import line 1, the run's accounts 1), words.py 11 (TRANSCRIPTS_SIGNED and TRANSCRIPTS_WALLED, the SIGNIN_ lines and their comment, TRANSCRIPTS_INSTAGRAM's way 1). No other size moved: the tool's entry keeps its length. 42,162: main's 41,954 plus 208.
+
+2026-12-07, need-2026-12-06-156: main merged in (need-2026-12-06-157 and need-2026-12-06-155 landed first), every line of both sides kept and none folded to fit, the two ways one way where they met: main's PACED pace, WALL stop and `left` videos carry the signed-in reads (an account's turn in PACED's place, signin.WALL its wall, the wall's words saying the cookies may need saving), so the walls dict and its words went; Instagram's reply names the saved account beside main's browser way. transcripts.py 13 (the listing's account 2, the docstrings 3, off 3, one's account and its give 4, pulled's wall 1), daemon.py 6 (the start line's pace 4, the import line 1, the run's accounts 1), words.py 11 (TRANSCRIPTS_SIGNED 2, TRANSCRIPTS_WALLED now 1, the SIGNIN_ lines 5 and their comment 1, the Instagram ways 2), signin.py 169; the tool's entry keeps main's length, so no session line moves. 42,279: main's 42,080 plus this branch's own 199 (208 less 9).
+
+2026-12-07, need-2026-12-06-156: an Instagram profile listed by the saved account names each reel's file as from_file names its link (watch.slug, instagram-<code>), so the hands plug-in's reels file of the same profile and this list share the run's folder and each reel's file and no reel is pulled and paid twice; the saved accounts are handed to an owner's room alone, a person's room reading logged out, as logins are an owner's room's alone. Not folded to fit: signin.py 2 (the reel's link line 1, instagram's docstring 1), daemon.py 1 (tool_transcripts' docstring); words.py's Instagram ways keep their lines. 42,282: 42,279 plus 3.
+
+2026-12-06, need-2026-12-06-153: the transcripts speed check has a middle speed: when the first chunk heard at 2x keeps under HOLD of its 1x words, or is not heard, it is heard again at 1.5x, and the first speed that holds is kept for the rest (a run whose 2x check failed went at 1x, with nothing between); and the silence glued after each clip is 1 s (1.08 s of mp3) where it was 2 s (2.088 s), so a run pays about half as much for its gaps, not folded to fit: transcripts.py 4 (the check a loop over SPEEDS: what each speed said, its share reset, the speed kept and the stop at the first that holds or at the line), words.py 1 (TRANSCRIPTS_CHECK_THEN). No other size moved. 41,959: main's 41,954 plus 5.
+
+2026-12-07, need-2026-12-06-153: squashed onto main (need-2026-12-06-157, need-2026-12-06-155 and need-2026-12-06-156 landed first), every line of both sides kept and none folded to fit: transcripts.py's module docstring and run's docstring say the need's check at each of SPEEDS beside main's pace, wall and signed-in reads, in main's lines; the check's loop, SPEEDS, GAP, pause's bytes and the estimate are the need's, on main's run. No other size moved. 42,287: main's 42,282 plus this need's own 5 (the 41,959 above less 41,954).
+
+2026-12-06, need-2026-12-06-154: the transcripts tool's one pass is heard on DeepInfra's whisper-large-v3-turbo, Groq's model at under a third of its price, when its key (secrets/deepinfra.key) is there, ahead of Groq's, else OpenAI's (a room asked for a cheaper engine for the tool found no entry for a host selling that model for less), not folded to fit: transcribe.py 4 (PASSES' DeepInfra line and its two-line comment, DEEPINFRA_KEY), transcripts.py 2 (the module's line naming the order, engine's docstring a line longer), daemon.py 1 (run's DeepInfra key on a line of its own). 41,961: main's 41,954 plus 7.
+
+2026-12-07, need-2026-12-06-154: squashed onto main after need-2026-12-06-153, every line of both sides kept and none folded to fit: run takes main's `accounts` and this need's `deepinfra_key`, the key on a line of its own since the two do not fit main's line (1 line neither side had); the daemon hands one run both, the accounts by position and the key by keyword, and its start line names the engine with its host beside main's pace and signed-in words; TRANSCRIPTS_NO_ENGINE names the three keys below main's signed-in lines. No other size moved. 42,295: the 42,287 above plus this need's own 7 (the 41,961 above less 41,954) plus run's signature's 1.
+
 2026-12-06, discord-dm-read (BUILD 29, the first piece): one of the owner's Discord direct-message conversations read on their word by the hands plug-in's dm.mjs into a DRY card in the [texting] report room, nothing sent, no tool added, not folded to fit: texting/discord.py 103 (new: settings, shape, Reader, card), daemon.py 97 (discord_start, discord_read, discord_add, discord_answer, discord_on_word, the naming card's reply in texting_word, the op in tool_texting, /control's discord, three fields and an import), people.py 61 (discord on Person and in load, by_discord, discord_text, add_discord), words.py 22 (the DISCORD_ lines; help and ops name the op), cli.py 20 (discord-add, its key and --first, texting_discord_add); intake.py's one guard on its line. 42,257: main's 41,954 plus 303.
 
 2026-12-06, discord-dm-read, the fix round (F1, F2, F4): the Discord list is a file of its own and the reply list is never written, not folded to fit: people.py and intake.py back to main's bytes (-61); texting/discord.py +141 (the list's Conversations, list_path, parse, load, by_id, added and add, and the reader's SIGTERM, its 5 s and then the kill); daemon.py +14 (the list at the start, the naming card's first, the yes's write and the op on the list, an empty word never a yes); words.py +3 (DISCORD_UNWRITTEN, DISCORD_LIST_BAD, stopped). 42,354: 42,257 plus 97.
 
 2026-12-06, discord-dm-read, the fix round (F3, F6): channels/discord.py +8 (own_text, the card's words handed to the word), daemon.py +6 (the gone naming card's one line), texting/discord.py +5 (naming), words.py +1 (DISCORD_GONE), config.py +4 ([texting] discord on the settings page, its mode, dm and list in its words). 42,378: 42,354 plus 24.
 
-- `lines = 42378`
+2026-12-07, discord-dm-read: main folded in (needs 153 to 157, at 42,295) beside the branch's own 424, not folded to fit: 42,719, the folded tree counted.
+
+- `lines = 42719`
 
 ## Uncapped
 
