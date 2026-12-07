@@ -1496,6 +1496,8 @@ def test_queue_a_need_stuck_because_the_checks_never_reached_it_or_stuck_so_befo
     old = {"state": "stuck", "why": "checks never came: 0 of 7 in 1 h 31 min on aaaaaaa"}      # stuck before `on` was kept
     assert pipeline.waiting(old) and not pipeline.waiting({**old, "on": ""}) and not pipeline.waiting({**old, "state": "held"})
     assert not pipeline.waiting({"state": "stuck", "why": "no pull request seen from need-x in 20 min"})
+    asyncio.run(y.pipeline.stop(row(y, day), "stuck", "its builder failed twice, last: it exited 1"))   # any other stop clears it
+    assert row(y, day)["on"] == "" and not pipeline.waiting(row(y, day)) and row(y, day, n2)["state"] == "building"
 
 
 def test_queue_late_revives_a_stuck_need_that_is_the_only_one_in_flight(pipe):
