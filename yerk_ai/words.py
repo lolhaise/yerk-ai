@@ -1059,6 +1059,7 @@ LINE_POSTED, LINE_NOT_POSTED = "{what}: its line went to the machine room", "{wh
 LINE_NONE = "{what}: no line was made"                              # its need merged meanwhile, or another worker's
 NO_CHANNEL_HERE = "this daemon has no channel for {room}"            # a worker's line, its room's channel not here
 NEED_CHECKS_NEVER, NEED_CHECKS_PENDING = "checks never came: {final} of {of} in {span} on {head}", ", still pending: {names}"
+NEED_REACH_NEVER = "checks never reached its head: no status on {head} in {span}"      # [needs] reach_minutes, time held not counted
 # [needs] hold (hold.py): the machine is in use, so the pipeline starts nothing of its own; each line said once a hold
 NEED_HOLD_BEGIN = WORKING + " the machine is held: no need's builder, fix, cold read or deploy starts, each waits and starts by itself once the hold ends"
 NEED_HOLD_END = WORKING + " the machine's hold ended: the needs that waited start again by themselves"

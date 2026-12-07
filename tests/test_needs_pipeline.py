@@ -237,6 +237,7 @@ def test_checks_that_never_come_are_stuck_and_a_new_head_restarts_the_clock(pipe
     day = need(y, "example-room", *ASK)["day"]
     to_pr(y, hub, day)
     hub.routes[("GET", f"/repos/{SLUG}/commits/{'a' * 40}/status")] = (200, {"state": "pending", "statuses": GREEN[:2]})
+    asyncio.run(y.pipeline.tick())                       # its first statuses seen: the checks clock starts (D3)
     y.pipeline.now = lambda: time.time() + 39 * 60
     asyncio.run(y.pipeline.tick())
     assert row(y, day)["state"] == "pr"
@@ -251,6 +252,7 @@ def test_the_stuck_line_counts_the_final_checks_and_names_the_pending_ones(pipe)
     to_pr(y, hub, day)
     hub.routes[("GET", f"/repos/{SLUG}/commits/{'a' * 40}/status")] = (200, {"state": "pending", "statuses": [
         *GREEN[:5], {"context": "ci/f", "state": "pending"}, {"context": "ci/g", "state": "pending"}]})
+    asyncio.run(y.pipeline.tick())                       # its first statuses seen: the checks clock starts (D3)
     y.pipeline.now = lambda: time.time() + 41 * 60
     asyncio.run(y.pipeline.tick())
     why = row(y, day)["why"]
@@ -264,6 +266,7 @@ def test_a_stuck_need_whose_checks_all_come_late_goes_back_to_pr_and_on_and_one_
     to_pr(y, hub, day)
     status = ("GET", f"/repos/{SLUG}/commits/{'a' * 40}/status")
     hub.routes[status] = (200, {"state": "pending", "statuses": [*GREEN[:6], {"context": "ci/g", "state": "pending"}]})
+    asyncio.run(y.pipeline.tick())                       # its first statuses seen: the checks clock starts (D3)
     y.pipeline.now = lambda: time.time() + 41 * 60
     asyncio.run(y.pipeline.tick())
     asyncio.run(y.pipeline.tick())                       # one still pending: it stays stuck
@@ -286,6 +289,7 @@ def test_a_stuck_need_whose_checks_came_late_waits_while_another_need_is_in_flig
     to_pr(y, hub, day)
     status = ("GET", f"/repos/{SLUG}/commits/{'a' * 40}/status")
     hub.routes[status] = (200, {"state": "pending", "statuses": GREEN[:6]})
+    asyncio.run(y.pipeline.tick())                       # its first statuses seen: the checks clock starts (D3)
     y.pipeline.now = lambda: time.time() + 41 * 60
     asyncio.run(y.pipeline.tick())
     n2 = need(y, "her-room", "post a reel", "no upload tool", "upload a video")["n"]
@@ -1339,3 +1343,106 @@ def test_hold_set_the_builders_and_the_fix_workers_briefs_run_their_tests_throug
     assert d.workers.launcher.hold() == "" and d.workers.launcher.shown() == []
     d.conf.setdefault("needs", {})["hold"] = str(f)
     assert d.workers.launcher.shown() == [f"BindReadOnlyPaths=-{f.parent}"]
+
+
+# D3: two clocks a head, each in time not held: REACH from the first tick that saw the head to its first status, CHECKS from
+# that status to all in and final; a new head starts both
+def at(y, t: float) -> None:
+    y.pipeline.now = lambda: t
+
+
+def test_clocks_no_status_past_checks_minutes_is_not_stuck_the_first_pending_starts_the_checks_clock_and_a_new_head_both(pipe):
+    y, rec, hub, units, rooms = pipe
+    day, t0 = need(y, "example-room", *ASK)["day"], time.time()
+    at(y, t0)
+    to_pr(y, hub, day)
+    status = ("GET", f"/repos/{SLUG}/commits/{'a' * 40}/status")
+    hub.routes[status] = (200, {"state": "pending", "statuses": []})          # the box has not reached the head
+    for minute in (41, 200):
+        at(y, t0 + minute * 60)
+        asyncio.run(y.pipeline.tick())
+        assert row(y, day)["state"] == "pr" and not row(y, day)["reached"]
+    hub.routes[status] = (200, {"state": "pending", "statuses": [{"context": "ci/a", "state": "pending"}]})
+    at(y, t0 + 201 * 60)
+    asyncio.run(y.pipeline.tick())                       # its first pending status: the checks clock starts here
+    assert (row(y, day)["state"], row(y, day)["reached"]) == ("pr", t0 + 201 * 60)
+    at(y, t0 + 241 * 60)
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "pr"
+    at(y, t0 + 241 * 60 + 1)
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["why"] == "checks never came: 0 of 7 in 40 min on aaaaaaa, still pending: ci/a"
+    assert row(y, day)["state"] == "stuck"
+
+
+def test_clocks_a_new_head_starts_both_again(pipe):
+    y, rec, hub, units, rooms = pipe
+    day, t0 = need(y, "example-room", *ASK)["day"], time.time()
+    at(y, t0)
+    to_pr(y, hub, day)
+    hub.routes[("GET", f"/repos/{SLUG}/commits/{'a' * 40}/status")] = (200, {"state": "pending", "statuses": GREEN[:2]})
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["reached"] == t0
+    hub.routes[("GET", f"/repos/{SLUG}/pulls/7")] = (200, {"head": {"sha": "b" * 40}, "merged": False, "state": "open"})
+    hub.routes[("GET", f"/repos/{SLUG}/commits/{'b' * 40}/status")] = (200, {"state": "pending", "statuses": []})
+    at(y, t0 + 30 * 60)
+    asyncio.run(y.pipeline.tick())                       # a fix commit: seen now, not reached
+    r = row(y, day)
+    assert (r["head"], r["seen"], r["reached"], r["checks"]) == ("b" * 40, t0 + 30 * 60, 0, {})
+    at(y, t0 + 30 * 60 + 240 * 60)
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "pr"
+
+
+@pytest.mark.parametrize("reach", [None, 60])
+def test_clocks_no_status_for_reach_minutes_is_stuck_with_the_line_that_the_checks_never_reached_the_head(pipe, reach):
+    y, rec, hub, units, rooms = pipe
+    if reach:
+        y.conf["needs"]["reach_minutes"] = reach
+    day, t0, m = need(y, "example-room", *ASK)["day"], time.time(), reach or 240
+    at(y, t0)
+    to_pr(y, hub, day)
+    hub.routes[("GET", f"/repos/{SLUG}/commits/{'a' * 40}/status")] = (200, {"state": "pending", "statuses": []})
+    at(y, t0 + m * 60)
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "pr"
+    at(y, t0 + m * 60 + 1)
+    asyncio.run(y.pipeline.tick())
+    why = words.NEED_REACH_NEVER.format(head="aaaaaaa", span=words.span(m * 60 + 1))
+    assert (row(y, day)["state"], row(y, day)["why"]) == ("stuck", why)
+    assert rec.lines[-1] == words.NEED_STUCK.format(n=1, ability=ASK[2], why=why)
+    assert words.NEED_REACH_NEVER.format(head="aaaaaaa", span="4 h 0 min") == "checks never reached its head: no status on aaaaaaa in 4 h 0 min"
+
+
+def held_for(y, tmp_path: Path, start: float, minutes: int) -> None:
+    """A hold of `minutes` from `start`, each tick in it seeing the file its writer keeps fresh; the tick after sees it gone."""
+    for m in range(0, minutes, 10):
+        at(y, start + m * 60)
+        hold_on(y, tmp_path)
+        asyncio.run(y.pipeline.tick())
+    (tmp_path / "machine" / "hold").unlink()
+    at(y, start + minutes * 60)
+    asyncio.run(y.pipeline.tick())
+
+
+@pytest.mark.parametrize("clock", ["reach", "checks"])
+def test_clocks_time_held_counts_toward_neither_a_hold_in_the_middle_moves_the_stuck_later_by_its_length(pipe, tmp_path, clock):
+    y, rec, hub, units, rooms = pipe
+    day, t0 = need(y, "example-room", *ASK)["day"], time.time()
+    at(y, t0)
+    to_pr(y, hub, day)
+    hub.routes[("GET", f"/repos/{SLUG}/commits/{'a' * 40}/status")] = (200, {"state": "pending", "statuses": GREEN[:2] if clock == "checks" else []})
+    asyncio.run(y.pipeline.tick())
+    held_for(y, tmp_path, t0 + 10 * 60, 30)
+    bound = (40 if clock == "checks" else 240) * 60
+    at(y, t0 + bound + 1)                                # past the bound by the wall clock, inside it by the time not held
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "pr"
+    at(y, t0 + bound + 30 * 60)
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "pr"
+    at(y, t0 + bound + 30 * 60 + 1)
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "stuck" and row(y, day)["why"].startswith(
+        "checks never came: 2 of 7 in 40 min " if clock == "checks" else "checks never reached its head: no status on aaaaaaa in 4 h 0 min")
+    assert rec.lines.count(words.NEED_HOLD_BEGIN) == 1 and rec.lines.count(words.NEED_HOLD_END) == 1

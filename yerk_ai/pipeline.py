@@ -11,8 +11,11 @@ itself this way: one need at a time (two open PRs that both move the code ceilin
   At the daemon's start a need left building with no worker (the daemon died between the claim and its start) is queued (`begin`).
 - The watch (`tick`: its own task every EVERY seconds, and once each time the channel connects): built, then its PR
   (github.pr_for), then PR; a PR's head's checks all in ([needs] contexts) and green: the cold read; one red: a fix worker
-  while fixes < [needs] fix_cap, else held; not all in within [needs] checks_minutes of the head: stuck, and PR again once
-  they are all in and final and no other need is in flight (`late`); no PR NO_PR after the build: stuck (the box's sync is down).
+  while fixes < [needs] fix_cap, else held. Two clocks a head, each in time not held (`run`), a new head starts both: no
+  status at all within [needs] reach_minutes of the first tick that saw the head (the box's CI posts pending on each context
+  as it starts a head, so none is a head it has not reached): stuck; not all in and final within [needs] checks_minutes of
+  the first tick that saw a status: stuck; either is PR again once they are all in and final and no other need is in flight
+  (`late`); no PR NO_PR after the build: stuck (the box's sync is down).
 - The cold read, a fresh worker and never the builder: `merge` merges with the head's sha (github.merge, the sha guard);
   `fix first: why` is a fix worker (it counts toward the cap) and the checks again; `unsure: why` is held. A fix worker:
   `fixed: sha` is PR again with its new head; `cannot: why` is held. A read or a fix cut off by a stop nobody asked for
@@ -58,6 +61,7 @@ from .config import REPO, flag, write_private
 
 log = logging.getLogger("yerk.needs")
 EVERY, NO_PR, READ_CAP = 120.0, 20 * 60.0, 30.0       # the watch's tick; no PR this long after the build; a reader's and a fixer's minutes
+REACH = 240.0                                         # [needs] reach_minutes: a head with no status this long is stuck
 LIVE_POLL, LIVE_CAP = 5.0, 20 * 60.0                  # a need's line to a room in a turn: looked at every 5 s, posted at 20 min at the latest
 UNIT, KEPT = "yerk-deploy-", "needs-hold.json"            # the deploy unit; the pipeline's own record of a hold (Pipeline.turn)
 RED = ("failure", "error")
@@ -149,6 +153,12 @@ class Pipeline:
             if isinstance(k := json.loads((self.y.state / KEPT).read_text()), dict):
                 return k
         return {}
+
+    def run(self, now: float) -> float:
+        """`now` less every second the machine was held as the ticks saw it (KEPT): the checks clocks' own time, which
+        stands still while held."""
+        k = self.kept()
+        return now - float(k.get("total") or 0) - (max(0.0, now - float(k.get("since") or now)) if k.get("held") else 0.0)
 
     async def turn(self) -> bool:
         """Held now, and a hold that begins or ends said once in the machine room: the turn kept first (KEPT), then said, so
@@ -286,7 +296,8 @@ class Pipeline:
         if r["state"] == "built":
             p = await asyncio.to_thread(github.pr_for, repo, str(r.get("branch")), tok)
             if p["ok"] and p["number"]:
-                await self.set(r, {"state": "pr", "pr": p["number"], "head": p["head"], "since": now, "checks": {}}, "built")
+                await self.set(r, {"state": "pr", "pr": p["number"], "head": p["head"], "since": now, "seen": self.run(now), "reached": 0,
+                                   "checks": {}}, "built")
                 await self.say(words.NEED_SEEN.format(n=needs.called(self.y.state, r), pr=p["number"]))
             elif now - since > NO_PR:
                 await self.stop(r, "stuck", f"no pull request seen from {r.get('branch')} in {words.span(NO_PR)}")
@@ -299,26 +310,30 @@ class Pipeline:
                 return await self.stop(r, "held", f"PR {r['pr']} was merged by a person; {why}")
             await self.set(r, {"state": "merged", "merged_at": now, "merge": p.get("sha") or ""}, "pr")
             return await self.say(self.merged(r))
-        if p["head"] != r.get("head"):                   # a new head (a fix commit): its checks' clock starts again
-            r = await self.set(r, {"head": p["head"], "since": now, "checks": {}}, "pr") or r
+        if p["head"] != r.get("head"):                   # a new head (a fix commit): both its clocks start again
+            r = await self.set(r, {"head": p["head"], "since": now, "seen": self.run(now), "reached": 0, "checks": {}}, "pr") or r
             since = now
         c = await asyncio.to_thread(github.checks, repo, str(r["head"]), tok)
         if not c["ok"]:
             return log.info("needs: PR %s checks: %s", r["pr"], c["error"])
         ctx: dict[str, list[str]] = c["contexts"]
-        if ctx != r.get("checks"):
-            r = await self.set(r, {"checks": ctx}, "pr") or r
+        run, seen = self.run(now), float(r.get("seen") or since)        # a row from before the two clocks: its since
+        reached = float(r.get("reached") or 0) or (seen if r.get("checks") else 0.0) or (run if ctx else 0.0)
+        if ctx != r.get("checks") or reached != float(r.get("reached") or 0):     # the first status seen: the checks clock starts
+            r = await self.set(r, {"checks": ctx, "reached": reached}, "pr") or r
         if (red := {k: v for k, v in ctx.items() if v[0] in RED}):
             k = int(r.get("fixes") or 0)
             await self.fix(r, "\n".join(f"- {k}: {s} ({d})" for k, (s, d) in sorted(red.items())),
                            f"checks red after {k} fix{'es' * (k != 1)}: {', '.join(sorted(red))}")
         elif len(ctx) >= int(self.conf().get("contexts") or 7) and all(v[0] == "success" for v in ctx.values()):
             await self.read(r)
-        elif now - since > float(self.conf().get("checks_minutes") or 40) * 60:     # the final ones counted, the pending named
+        elif not reached and run - seen > hold.minutes(self.conf().get("reach_minutes"), REACH) * 60:   # the box never reached it
+            await self.stop(r, "stuck", words.NEED_REACH_NEVER.format(head=str(r["head"])[:7], span=words.span(run - seen)))
+        elif reached and run - reached > float(self.conf().get("checks_minutes") or 40) * 60:     # the final ones counted, the pending named
             wait = ", ".join(sorted(k for k, v in ctx.items() if v[0] not in ("success", *RED)))
             await self.stop(r, "stuck", words.NEED_CHECKS_NEVER.format(
                 final=sum(v[0] in ("success", *RED) for v in ctx.values()), of=int(self.conf().get("contexts") or 7),
-                span=words.span(now - since), head=str(r["head"])[:7]) + words.NEED_CHECKS_PENDING.format(names=wait) * bool(wait))
+                span=words.span(run - reached), head=str(r["head"])[:7]) + words.NEED_CHECKS_PENDING.format(names=wait) * bool(wait))
 
     async def late(self, r: dict[str, Any], tok: str, repo: str) -> None:
         """A stuck need with a PR whose head's checks have all come in since, each final: PR again, and the next tick reads it
