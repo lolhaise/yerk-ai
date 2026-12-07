@@ -46,6 +46,7 @@ from .meters import Meters
 from .room import HARNESS, MIDTURN, Channel, Inbound, Room
 from .texting import check as tcheck, hands as thands, holds as tholds, intake as tintake, link as tlink, people as tpeople, \
     sender as tsender, writer as twriter
+from .texting import discord as tdiscord
 from . import abilities, addons, words   # STYLE.md: what a room reads
 
 log = logging.getLogger("yerk.daemon")
@@ -200,6 +201,9 @@ class Yerkd:
         self.link: Any = None                                         # the channel adapter: is it connected
         self.holds: tholds.Holds | None = None                         # texting's cards and the owner's word on them
         self.texting_to = ""                                           # the one room texting may show anything in (texting_room)
+        self.discord_to = ""                                           # Discord's DRY cards' one room, [texting] report (discord_start)
+        self.discord_reader: tdiscord.Reader | None = None             # dm.mjs, run on the owner's word alone
+        self.discord_asked: dict[str, tuple[str, str, str, str]] = {}  # a naming card's id: (key, first, id, name), in memory only
 
     def worker_reach(self) -> list[tuple[Path, str]]:
         """What a worker's unit gets back of a hidden home ([workers] home), read at each start: Yerk's own checkout and each
@@ -1233,9 +1237,9 @@ class Yerkd:
         return name
 
     async def texting_show(self, room: str, text: str, mid: str = "") -> str:
-        """A card (no `mid`), an edit of one, or a word's answer, in texting_room's room and nowhere else: its message id,
-        or "" when it did not go."""
-        if not room or room != self.texting_to or room not in self.channels:
+        """A card (no `mid`), an edit of one, or a word's answer, in texting_room's room and nowhere else (Discord's DRY cards:
+        discord_to, [texting] report, too): its message id, or "" when it did not go."""
+        if not room or room not in (self.texting_to, self.discord_to) or room not in self.channels:
             return ""
         try:
             if mid:
@@ -1248,8 +1252,84 @@ class Yerkd:
 
     async def texting_word(self, room: str, sender: str, text: str, ref: str | None) -> bool:
         """Asked by the channel before a message in a room's own channel starts a turn: True, it was the owner's word on a
-        text card and is answered there."""
+        text card, or their yes or no to a Discord naming card (discord_answer), and is answered there."""
+        if ref is not None and ref in self.discord_asked and room == self.discord_to and sender == "owner" and \
+                await self.discord_answer(ref, text):
+            return True
         return self.holds is not None and await self.holds.word(room, sender, text, ref)
+
+    def discord_start(self) -> None:
+        """[texting.discord] (texting/discord.py): mode dry with a dm, and a [texting] report room that is an owner room with no
+        people, makes the reader and names that room as the one its cards go to; else nothing of Discord runs (live, a mode no
+        one knows or no such room: one log line)."""
+        conf = dict(self.conf.get("texting") or {})
+        dm, line = tdiscord.settings(conf)
+        report = str(conf.get("report") or "")
+        if dm is not None and (not self.owner(report) or self.room_confs[report].get("people")):
+            dm, line = None, words.DISCORD_OFF
+        if line:
+            log.error("texting: %s", line)
+        self.discord_reader, self.discord_to = (tdiscord.Reader(dm), report) if dm is not None else (None, "")
+
+    async def discord_read(self, key: str, conv: str) -> str:
+        """One read of `key`'s conversation into its DRY card in discord_to, or the line saying why not: read, unshown or the
+        refusal's word. One journal line: the key, a count and the outcome, never the id, a name or a word."""
+        got = await self.discord_reader.read(conv) if self.discord_reader is not None else {"refused": "args"}
+        if "refused" in got:
+            out = str(got["refused"])
+            await self.texting_show(self.discord_to, words.DISCORD_NOT_READ.format(why=words.DISCORD_WHY.get(out, out)))
+        else:
+            out = "read" if await self.texting_show(self.discord_to, tdiscord.card(got, self.memory.tz)) else "unshown"
+        log.info("texting discord: %s, %d message(s), %s", key, len(got.get("messages") or ()), out)
+        return out
+
+    async def discord_add(self, req: dict[str, Any]) -> dict[str, Any]:
+        """`yerk texting discord-add KEY --first NAME`, the id on its stdin (/control's `discord`): the conversation's name read
+        alone (--name-only) and ONE card in discord_to asking the owner whether it is NAME's, kept in memory until their reply to
+        that card (discord_answer). Nothing is written here."""
+        key, first, conv = str(req.get("key") or ""), " ".join(str(req.get("first") or "").split()), str(req.get("id") or "")
+        if self.discord_reader is None:
+            return {"ok": False, "line": words.DISCORD_OFF}
+        if not re.fullmatch(r"[a-z0-9_-]{1,40}", key) or not 0 < len(first) <= 40 or not tdiscord.DIGITS.fullmatch(conv):
+            return {"ok": False, "line": words.DISCORD_BAD_ADD}
+        try:
+            who = await asyncio.to_thread(tpeople.load, tpeople.path(self.private, dict(self.conf.get("texting") or {})), False)
+        except (OSError, ValueError) as e:
+            return {"ok": False, "line": str(e)}
+        if (other := who.by_discord(conv)) is not None:
+            return {"ok": False, "line": words.DISCORD_SAME.format(first=other.first) if other.key == key
+                    else words.DISCORD_TAKEN.format(key=other.key)}
+        first = who.people[key].first if key in who.people else first
+        got = await self.discord_reader.read(conv, name_only=True)
+        log.info("texting discord: %s, naming, %s", key, got.get("refused") or "read")
+        if "refused" in got:
+            return {"ok": False, "line": words.DISCORD_NOT_READ.format(why=words.DISCORD_WHY.get(got["refused"], got["refused"]))}
+        mark = words.TEXTING_CARD_MARK["dry"]
+        if not (mid := await self.texting_show(self.discord_to, words.DISCORD_CONFIRM.format(mark=mark, name=got["name"], first=first))):
+            return {"ok": False, "line": words.DISCORD_UNSHOWN}
+        self.discord_asked[mid] = (key, first, conv, got["name"])
+        return {"ok": True, "line": words.DISCORD_ASKED.format(room=self.discord_to)}
+
+    async def discord_answer(self, ref: str, text: str) -> bool:
+        """The owner's reply to a naming card: first word yes (or the approval word), the conversation put on the reply list
+        (people.add_discord), read and shown as its card; no or skip, nothing written. Any other word is no answer (False)."""
+        said = text.strip().split(None, 1)
+        first = said[0].casefold().strip(".,!:;") if said else ""
+        if first not in ("yes", "no", "skip", self.gates.word.casefold()):
+            return False
+        key, name_first, conv, name = self.discord_asked.pop(ref)
+        mark = words.TEXTING_CARD_MARK["dry"]
+        if first in ("no", "skip"):
+            await self.texting_show(self.discord_to, words.DISCORD_DECLINED.format(mark=mark, name=name), ref)
+            return True
+        ok, line = await asyncio.to_thread(tpeople.add_discord, tpeople.path(self.private, dict(self.conf.get("texting") or {})), key,
+                                           name_first, conv, f"{self.discord_to} card:{ref} {datetime.now(self.memory.tz):%Y-%m-%d}")
+        if not ok:
+            await self.texting_show(self.discord_to, line)
+            return True
+        await self.texting_show(self.discord_to, words.DISCORD_CONFIRMED.format(mark=mark, name=name, first=name_first), ref)
+        await self.discord_read(key, conv)
+        return True
 
     def texting_recall(self, room: str, text: str) -> str:
         """What `room` is handed for `text`, for the writer's pack: its recall part as its hook renders it and its recall
@@ -1280,6 +1360,11 @@ class Yerkd:
         file = tpeople.path(self.private, conf)
         if op in ("sheet", "log", "why"):
             return await asyncio.to_thread(self.texting_read, file, op, person, value)
+        if op == "discord":                                   # BUILD 29: their conversation into a DRY card here, a fixed line back
+            if self.owner_said(room, said) is None:
+                return {"ok": False, "line": words.TEXTING_NOT_SAID}
+            out = await self.discord_on_word(file, person)
+            return {"ok": out == "read", "line": words.DISCORD_TOOL[out if out in ("read", "unshown", "none") else "refused"]}
         if op not in tpeople.OPS:
             return {"ok": False, "line": words.TEXTING_OPS}
         if (m := self.owner_said(room, said)) is None:
@@ -1287,6 +1372,15 @@ class Yerkd:
         ok, line = await asyncio.to_thread(tpeople.change, file, person, op, value, f"{room} m:{m.id} {datetime.now(self.memory.tz):%Y-%m-%d}")
         log.info("texting: %s %s %s: %s", op, person, value[:40], "changed" if ok else "not changed")
         return {"ok": ok, "line": line}
+
+    async def discord_on_word(self, file: Path, key: str) -> str:
+        """The texting tool's `discord`: `key`'s first Discord conversation on the list read into its card (discord_read); none
+        (nothing opened) when Discord is off, they are not on the list or have none."""
+        try:
+            p = (await asyncio.to_thread(tpeople.load, file, False)).people.get(key) if self.discord_reader is not None else None
+        except (OSError, ValueError):
+            p = None
+        return await self.discord_read(p.key, p.discord[0]) if p is not None and p.discord else "none"
 
     def owner_said(self, room: str, said: str) -> Inbound | None:
         """The owner's own message in `room`'s running turn holding `said` (spacing and case aside), read where said_in_turn
@@ -2420,6 +2514,8 @@ class Yerkd:
             return await self.pictures(dict(payload["pictures"]))
         if isinstance(payload.get("needs"), dict):      # `yerk needs build DAY N`
             return await self.need_build(dict(payload["needs"]))
+        if isinstance(payload.get("discord"), dict):    # `yerk texting discord-add KEY --first NAME`, the id on its stdin
+            return await self.discord_add(dict(payload["discord"]))
         if isinstance(payload.get("recall"), dict):     # a worker's read-only tools, from its own stdio server
             req = dict(payload["recall"])
             return await self.tool_recall(str(req.get("room", "")), str(req.get("query", "")), int(req.get("k") or memory.RECALL_K),
@@ -2613,6 +2709,7 @@ class Yerkd:
         self.link = dc
         poll = float(dict(self.conf.get("imessage") or {}).get("poll_seconds", inbox.POLL))
         checks = [self.refresh_inbox(poll)] if poll > 0 else []      # [imessage] poll_seconds = 0: the texts copy is off
+        self.discord_start()                             # [texting.discord]: a reader run on the owner's word, never a task
         tasks = [asyncio.create_task(c) for c in (self.serve_http(), self.reap(min(60.0, self.idle_seconds / 2)),
                                                    self.beat.tick(self.listening), self.keep_meters(), self.pipeline.watch(), *checks,
                                                    *self.texting(), dc.start())]

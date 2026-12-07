@@ -112,7 +112,7 @@ class Intake:
     def recover(self) -> None:
         """At a start: their texts a stop left in an open burst (received, never closed) gather again."""
         for r in self.ledger.inbound_open(ROOM):
-            if (p := self.people.people.get(str(r["channel"]).removeprefix("imessage:"))) is not None and r["sender"] == p.key:
+            if (p := self.people.people.get(str(r["channel"]).removeprefix("imessage:"))) is not None and r["sender"] == p.key and p.handles:
                 now = self.clock()
                 self.bursts.setdefault(p.key, Burst(now, now, p.handles[0])).texts.append((str(r["message_id"]), r["created"]))
 

@@ -1135,7 +1135,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-06, need-2026-12-05-151: main merged in (need-2026-12-06-152 landed first), every line of both sides kept and none folded to fit: daemon.py took the two sides' changes in places apart (main's plugin_reads and spec_for's code line, this branch's tool_logins and the allow list). No other size moved. 41,954: main's 41,823 plus this branch's own 131 (the 41,943 above less 41,812).
 
-- `lines = 41954`
+2026-12-06, discord-dm-read (BUILD 29, the first piece): one of the owner's Discord direct-message conversations read on their word by the hands plug-in's dm.mjs into a DRY card in the [texting] report room, nothing sent, no tool added, not folded to fit: texting/discord.py 103 (new: settings, shape, Reader, card), daemon.py 97 (discord_start, discord_read, discord_add, discord_answer, discord_on_word, the naming card's reply in texting_word, the op in tool_texting, /control's discord, three fields and an import), people.py 61 (discord on Person and in load, by_discord, discord_text, add_discord), words.py 22 (the DISCORD_ lines; help and ops name the op), cli.py 20 (discord-add, its key and --first, texting_discord_add); intake.py's one guard on its line. 42,257: main's 41,954 plus 303.
+
+- `lines = 42257`
 
 ## Uncapped
 

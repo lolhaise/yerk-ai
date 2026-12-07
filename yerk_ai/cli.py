@@ -719,6 +719,8 @@ def cmd_texting(a: argparse.Namespace) -> int:
     from . import words
     from .config import load_toml
     from .texting import people
+    if a.action == "discord-add":
+        return texting_discord_add(a)
     if not (a.check if a.action == "sheets" else a.since):
         print(words.REPLAY_NEEDS.format(action=a.action, flag="--check" if a.action == "sheets" else "--since YYYY-MM-DD"), file=sys.stderr)
         return 2
@@ -729,6 +731,22 @@ def cmd_texting(a: argparse.Namespace) -> int:
     bad = people.check(people.path(priv, dict(conf.get("texting") or {})))
     print("\n".join(bad) or "every sheet loads")
     return 1 if bad else 0
+
+
+def texting_discord_add(a: argparse.Namespace) -> int:
+    """`yerk texting discord-add KEY --first NAME` (BUILD 29): one Discord conversation's id, read from stdin alone (never an
+    argument or a file), to the running yerkd's /control, which reads its name and asks the owner on one card; the line back
+    printed, never the id. Exit 0 asked, 1 not, 2 no key, no first name or no id on stdin."""
+    import re
+
+    from . import words
+    conv = "" if sys.stdin.isatty() else sys.stdin.readline().strip()
+    if not a.key or not a.first or not re.fullmatch(r"\d{17,20}", conv):
+        print(words.DISCORD_BAD_ADD, file=sys.stderr)
+        return 2
+    out = _control(a.state, {"discord": {"key": a.key, "first": a.first, "id": conv}}, 150)
+    print(out.get("line") or out.get("error") or json.dumps(out))
+    return 0 if out.get("ok") else 1
 
 
 def texting_replay(a: argparse.Namespace, priv: Any, conf: dict[str, Any]) -> int:
@@ -1139,7 +1157,9 @@ def parser() -> argparse.ArgumentParser:
                         "with its file, for each that does not load, a sheet missing and a file no one names; exit 1 then. "
                         "replay --since DAY: past threads through the writer and the check as of each cut, the plan only without "
                         "--run; counts printed, each cut beside what went in one private file, nothing sent")
-    tx.add_argument("action", choices=["sheets", "replay"])
+    tx.add_argument("action", choices=["sheets", "replay", "discord-add"])
+    tx.add_argument("key", nargs="?", help="discord-add: the person's key on the reply list (new or not); the conversation's id on stdin")
+    tx.add_argument("--first", help="discord-add: their first name, for a person new to the list")
     tx.add_argument("--check", action="store_true", help="sheets: needed")
     tx.add_argument("--since", help="replay: the first day a cut may fall on, YYYY-MM-DD (needed)")
     tx.add_argument("--person", help="replay: one person's key on the reply list, not everyone with a sheet")

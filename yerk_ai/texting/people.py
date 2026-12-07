@@ -1,5 +1,6 @@
 """The reply list, the people texting may answer in the owner's name: `<private>/<[texting] people>` (default texting/people.toml), owner-only,
-read once at start. `[owner] name`, then one `[people.<key>]` a person: `first`, `handles` (numbers or Apple ID addresses), `sheet`, `release`. A
+read once at start. `[owner] name`, then one `[people.<key>]` a person: `first`, `handles` (numbers or Apple ID addresses), `sheet`, `release`,
+and `discord` (their Discord direct-message conversations' ids, 17 to 20 digits as strings; BUILD 29): a person has handles or discord or both. A
 handle is held in texts.handle's form, an address lowercased, so a chat's identifier matches it however Messages wrote it.
 Beside it each person's sheet (`sheet`, default people/<key>.toml): what may be said to them unasked and how the owner
 writes to them; none on file is no voice card and every class held. A sheet or the list changes only by `change`, on the
@@ -25,6 +26,7 @@ PEOPLE = "texting/people.toml"
 KEYS, PACING = ("open", "knows", "night", "reacts", "unanswered_share", "pacing", "voice"), (
     "weekday_day", "weekday_evening", "weekend_day", "weekend_evening", "active", "burst_gap")
 NIGHT, REACTS, OPS, LOG = ("hold", "answer"), ("love", "like"), ("open", "close", "knows", "forget", "release"), "sheets.log"
+DISCORD = re.compile(r"\d{17,20}")       # a Discord conversation's id, the digits of /channels/@me/<id>
 LOCK = threading.Lock()                   # one change at a time: a turn may call the tool twice at once
 
 
@@ -39,6 +41,7 @@ class Person:
     handles: tuple[str, ...]
     sheet: str = ""
     release: bool = False
+    discord: tuple[str, ...] = ()         # no handles and a discord id: a Discord-only person, never matched by a handle
 
 
 @dataclass(frozen=True)
@@ -65,6 +68,10 @@ class People:
         n = norm(h)
         return next((p for p in self.people.values() if n and n in p.handles), None)
 
+    def by_discord(self, conv: Any) -> Person | None:
+        c = str(conv or "")
+        return next((p for p in self.people.values() if DISCORD.fullmatch(c) and c in p.discord), None)
+
 
 def path(private: Path, conf: dict[str, Any]) -> Path:
     return private / str(conf.get("people") or PEOPLE)
@@ -75,17 +82,22 @@ def load(file: Path, sheets: bool = True) -> People:
     person by key, never a handle, or a sheet's file and line."""
     if stat.S_IMODE(file.stat().st_mode) & 0o077:
         raise ValueError(f"{file} must be 0600: others can read it")
-    raw, seen, people = load_toml(file), dict[str, str](), dict[str, Person]()
+    raw, seen, people, dseen = load_toml(file), dict[str, str](), dict[str, Person](), dict[str, str]()
     for key, p in dict(raw.get("people") or {}).items():
-        hs = p.get("handles") if isinstance(p, dict) else None
-        if not isinstance(p, dict) or not isinstance(hs, list) or not hs:
+        ds = p.get("discord", []) if isinstance(p, dict) else None
+        hs = p.get("handles", [] if ds else None) if isinstance(p, dict) else None
+        if not isinstance(p, dict) or not isinstance(hs, list) or not (hs or ds):
             raise ValueError(f"people.{key}: handles must be a list of numbers or addresses")
         for n in (norm(h) for h in hs):
             if not n or seen.setdefault(n, key) != key:
                 raise ValueError(f"people.{key}: a handle is not a number or an address, or is someone else's too")
+        if not isinstance(ds, list) or not all(isinstance(d, str) and DISCORD.fullmatch(d) and dseen.setdefault(d, key) == key
+                                               for d in ds):
+            raise ValueError(f"people.{key}: discord must be a list of conversation ids, 17 to 20 digits each, no one else's")
         if Path(at := str(p.get("sheet") or "")).is_absolute() or ".." in Path(at).parts:
             raise ValueError(f"people.{key}: sheet must be a path inside {file.parent.name}/")
-        people[key] = Person(key, str(p.get("first") or key), tuple(norm(h) for h in hs), at, p.get("release") is True)
+        people[key] = Person(key, str(p.get("first") or key), tuple(norm(h) for h in hs), at, p.get("release") is True,
+                             tuple(dict.fromkeys(ds)))
     return People(str(dict(raw.get("owner") or {}).get("name") or ""), people,
                   {k: sheet(sheet_file(file, p)) for k, p in people.items()} if sheets else {})
 
@@ -218,3 +230,52 @@ def change(file: Path, key: str, op: str, value: str, source: str) -> tuple[bool
         with os.fdopen(os.open(file.parent / LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a") as f:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
         return True, words.TEXTING_CHANGED.format(first=p.first, op=op, value=v)
+
+
+def discord_text(text: str, key: str, first: str, conv: str) -> str:
+    """The list's words with `conv` added to `key`'s discord (a new `[people.<key>]` table, `first` and `discord` alone, when they
+    are not on it), every other line as it was."""
+    lines = text.splitlines(keepends=True)
+    if (head := next((i for i, x in enumerate(lines) if x.strip() == f"[people.{key}]"), None)) is None:
+        gap = "" if not text or text.endswith("\n\n") else "\n" if text.endswith("\n") else "\n\n"
+        return f"{text}{gap}[people.{key}]\nfirst = {toml_value(first)}\ndiscord = {toml_value([conv])}\n"
+    end = next((i for i in range(head + 1, len(lines)) if lines[i].lstrip().startswith("[")), len(lines))
+    if (at := next((i for i in range(head + 1, end) if re.match(r"\s*discord\s*=", lines[i])), None)) is None:
+        return "".join([*lines[:head + 1], f"discord = {toml_value([conv])}\n", *lines[head + 1:]])
+    try:
+        was = tomllib.loads(lines[at]).get("discord")
+    except tomllib.TOMLDecodeError:
+        return text                               # written over more than one line: as it was, which the read-back refuses
+    return "".join([*lines[:at], f"discord = {toml_value([*(was if isinstance(was, list) else []), conv])}\n", *lines[at + 1:]])
+
+
+def add_discord(file: Path, key: str, first: str, conv: str, source: str) -> tuple[bool, str]:
+    """One Discord conversation put on the reply list as `key`'s, on the owner's yes to its card (`source`: where they said it):
+    `key` made a person of `first` and that id alone when not on the list (never a handle, so never an iMessage row), else the
+    id added to their `discord`. Written as `change` writes: whole through write_private in the file's own mode, read back (what
+    does not load, or not as asked, is put back byte for byte), one line of sheets.log that holds no id; (False, the one line why)
+    changes nothing."""
+    first, conv = " ".join(str(first).split()), str(conv)
+    if not re.fullmatch(r"[a-z0-9_-]{1,40}", key) or not DISCORD.fullmatch(conv) or not 0 < len(first) <= 40:
+        return False, words.DISCORD_BAD_ADD
+    with LOCK:
+        who = load(file, sheets=False)
+        if (other := who.by_discord(conv)) is not None:
+            return False, words.DISCORD_SAME.format(first=other.first) if other.key == key else words.DISCORD_TAKEN.format(key=other.key)
+        before, was = file.read_bytes(), who.people.get(key)
+        want = replace(was, discord=(*was.discord, conv)) if was else Person(key, first, (), "", False, (conv,))
+        write_private(file, discord_text(before.decode(), key, first, conv), stat.S_IMODE(file.stat().st_mode))
+        try:                                      # read back: what does not load, or not as asked, is put back
+            back = load(file, sheets=False)
+            if back.people.get(key) != want or {k: p for k, p in back.people.items() if k != key} != \
+                    {k: p for k, p in who.people.items() if k != key}:
+                raise ValueError(file.name)
+        except (OSError, ValueError):
+            write_private(file, before, stat.S_IMODE(file.stat().st_mode))
+            return False, words.TEXTING_UNREAD.format(file=file.name)
+        row = {"at": datetime.now().astimezone().isoformat(timespec="seconds"), "person": key, "op": "discord",
+               "value": "a conversation added", "source": source, "file": file.name,
+               "before": hashlib.sha256(before).hexdigest(), "after": hashlib.sha256(file.read_bytes()).hexdigest()}
+        with os.fdopen(os.open(file.parent / LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        return True, words.DISCORD_ADDED.format(first=want.first)
