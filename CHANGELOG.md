@@ -9,6 +9,50 @@ files into pieces changes.
 
 ## 2026-12-07
 
+### needs-hold-2026-12-07 (the needs pipeline gives way while the machine is in use: a hold file, the need workers' tests waiting on it, and checks clocks that count from the CI reaching the head)
+
+- `[needs] hold` names a file your machine's own program keeps fresh while the machine is in use. Its first line is a
+  whole number of seconds since the epoch, the time it was last written; a second line, if there, is a few words of why.
+  It holds only while that time is neither in the future nor older than `[needs] hold_minutes` (default 10): a file that
+  is missing, empty, unreadable, garbled, future-dated or stale holds nothing. Empty, as shipped, is no hold, and the
+  pipeline runs exactly as before. Keep the file in a folder of its own: a need worker's unit sees that folder read-only.
+- While it holds, the pipeline starts nothing of its own: a new need is queued, a queued one waits, a failed builder's
+  second start is queued, red checks get no fix worker, a cold read's `fix first` is kept for later, and no cold read
+  or deploy starts. Workers already running go on, and each waiting step starts on the first tick after the hold ends.
+  `yerk needs build` and `yerk deploy` by hand are never held. The machine room hears one line when a hold begins and
+  one when it ends, never twice for one hold, a daemon restart included.
+- With `hold` set, a need's builder and fix worker run every test command through
+  `python -m yerk_ai.hold --file F --minutes M --wait W -- <command>` (their briefs give the whole line): not held, it
+  runs the command and passes its exit status on; held, it looks again every 30 s up to `[needs] hold_wait_minutes`
+  (default 15), then prints one line and exits 75 without running the command. A worker that meets 75 waits five
+  minutes and runs it again, up to three times, then goes on with what needs no test run and says in its report's first
+  line that the tests could not run because the machine was held.
+- A pull request's head has two clocks now, each counting only time the machine was not held. A CI that posts `pending`
+  on each check as it starts a head leaves no status at all on a head it has not reached yet: the need waits up to
+  `[needs] reach_minutes` (default 240) for the first status, then is stuck with "checks never reached its head".
+  From that first status, `checks_minutes` (default 40) bounds the wait for all of them, as before. A new head (a fix
+  commit) starts both again. A need already on its checks when you upgrade keeps the clock it had.
+- A need stuck because its checks never came or never reached its head keeps the queue shut: no new need starts beside
+  it, so none is built off a main without it. A need held for a person, or stuck for any other reason, does not. Once
+  its checks are all in and final it is taken up again before any queued need starts, and when its head does not hold
+  origin/main by then, a fix worker folds main in first (it counts as one of the need's fixes).
+- The tests: 49 new. tests/test_hold.py (25) pins the reader on both sides of each edge (a fresh file, exactly
+  `hold_minutes` old and one second past it, one second in the future, missing, a folder at the path, bytes that are not
+  text, ten garbled first lines, an empty path), the waiter (the command run and its status passed on, by `main` and as
+  `python -m yerk_ai.hold`; held, thirty looks 30 s apart, the whole line and 75 with the command never run; a hold that
+  ends inside the wait), the briefs' whole line and its absence with no hold, and a unit's property list with and
+  without the hold's folder on both the open and the hidden-home road. tests/test_needs_pipeline.py (24) shows each start
+  held and taken up on the first tick after, the hand road never held, the two lines said once across ticks and a fresh
+  pipeline on the same state, the two clocks with a hold in the middle moving each stuck later by its length, the queue
+  kept shut by a need waiting on its checks and opened by one held or stuck otherwise, a final stuck need taken up before
+  a queued one at a stop and in a tick, and the fold before a revived need's cold read. Four tests of the old checks
+  clock now let one tick see the head's first statuses before they move the clock past `checks_minutes`, and the test of
+  a late need waiting on another builds that other need by hand, since a need stuck on its checks now queues a new one.
+
+**Upgrading**: nothing to do: `[needs] hold` is empty by default, and the pipeline runs as before. To use it, set it in
+yerkd.toml to a file in a folder of its own that your machine's own program keeps writing while the machine is in use.
+budgets.toml's `[code] lines` rises by 226 to 42,521 (its dated note names each file's share).
+
 ### transcripts-speed-and-engine-2026-12-07 (the transcripts speed check's middle speed and its DeepInfra engine folded onto its pace and signed-in reads)
 
 - Needs 153 and 154, each built on the `transcripts` tool before main paced YouTube, stopped a run at a site's bot

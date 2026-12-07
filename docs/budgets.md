@@ -1159,7 +1159,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-07, need-2026-12-06-154: squashed onto main after need-2026-12-06-153, every line of both sides kept and none folded to fit: run takes main's `accounts` and this need's `deepinfra_key`, the key on a line of its own since the two do not fit main's line (1 line neither side had); the daemon hands one run both, the accounts by position and the key by keyword, and its start line names the engine with its host beside main's pace and signed-in words; TRANSCRIPTS_NO_ENGINE names the three keys below main's signed-in lines. No other size moved. 42,295: the 42,287 above plus this need's own 7 (the 41,961 above less 41,954) plus run's signature's 1.
 
-- `lines = 42295`
+2026-12-07, needs-hold-2026-12-07: the needs pipeline gives way while the machine is in use, none of it folded to fit: hold.py 76 (the one reader of [needs] hold's file and the waiter a need worker runs its tests through), pipeline.py 103 (held, kept and turn, the hold's record and its two lines; the hold on each start of its own; run and the two checks clocks, REACH and CHECKS; waiting, flight's two tests, revive and late's answer; behind and the fold before a revived need's cold read; the module's lines on each), needs.py 20 (waiter and waits, the briefs' line), words.py 10 (seven lines), config.py 9 (four [needs] keys' words and checks_minutes' longer), workers.py 6 (shown, the hold's folder in a unit), daemon.py 2 (the brief's waiter, the launcher told the hold). 42,521: main's 42,295 plus 226.
+
+- `lines = 42521`
 
 ## Uncapped
 
