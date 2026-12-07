@@ -972,7 +972,7 @@ class Yerkd:
         held = signin.accounts(self.private)             # a site read signed in: one at a time, so its least time is said
         paced = {s: sum(signin.site(v["url"]) == s for v in todo) for s in sorted({signin.site(v["url"]) for v in todo} & set(held))}
         signed = words.TRANSCRIPTS_SIGNED.format(sites=", ".join(paced), low=signin.APART[0], high=signin.APART[1], took=words.span(
-            sum(signin.APART) / 2 * max(0, max(paced.values()) - 1))) if paced else ""
+            signin.APART[0] * max(0, max(paced.values()) - 1))) if paced else ""
         return {"ok": True, "videos": len(got["videos"]), "to_do": len(todo), "most_usd": round(usd, 2), "folder": str(folder),
                 "line": words.TRANSCRIPTS_STARTED.format(n=len(got["videos"]), name=got["name"], before=len(got["videos"]) - len(todo),
                                                          usd=usd, engine=engine, signed=signed, folder=folder)}

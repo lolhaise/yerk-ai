@@ -281,5 +281,5 @@ def test_the_started_line_says_a_signed_in_run_is_paced_and_the_run_is_handed_th
             await asyncio.gather(*list(y.later))
         return started
     started = asyncio.run(go())
-    assert started["ok"] and words.TRANSCRIPTS_SIGNED.format(sites="tiktok", low=10.0, high=20.0, took="1 min") in started["line"]
+    assert started["ok"] and words.TRANSCRIPTS_SIGNED.format(sites="tiktok", low=10.0, high=20.0, took="40 s") in started["line"]
     assert listed == [{"tiktok": cookies}] and handed == [{"tiktok": cookies}]

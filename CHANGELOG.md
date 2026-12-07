@@ -20,8 +20,8 @@ files into pieces changes.
   ever holds one. A signed-in call's own files sit in that folder too, since a page's answer can carry the cookies.
 - Paced so the account is not flagged: the account's videos are read one at a time across every room's run, each started
   10 to 20 s after the one before ended (yt-dlp's own `-t sleep` waits), and yt-dlp waits 0.75 s between its requests
-  inside a call. A thousand videos take four hours or more, and the start line says the least time, so the room can
-  tell you.
+  inside a call. Five hundred videos take an hour and a quarter or more, and the start line says the least time, so
+  the room can tell you.
 - The first video the site answers with its sign-in check, bot check or rate limit though signed in stops the account
   for the run: the videos after it are not read, each said so with the site's words, and a later call takes them up.
   The cookies may need saving again then.
