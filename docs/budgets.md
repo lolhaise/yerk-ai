@@ -1161,7 +1161,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-07, needs-hold-2026-12-07: the needs pipeline gives way while the machine is in use, none of it folded to fit: hold.py 76 (the one reader of [needs] hold's file and the waiter a need worker runs its tests through), pipeline.py 103 (held, kept and turn, the hold's record and its two lines; the hold on each start of its own; run and the two checks clocks, REACH and CHECKS; waiting, flight's two tests, revive and late's answer; behind and the fold before a revived need's cold read; the module's lines on each), needs.py 20 (waiter and waits, the briefs' line), words.py 10 (seven lines), config.py 9 (four [needs] keys' words and checks_minutes' longer), workers.py 6 (shown, the hold's folder in a unit), daemon.py 2 (the brief's waiter, the launcher told the hold). 42,521: main's 42,295 plus 226.
 
-- `lines = 42521`
+2026-12-07, needs-hold-2026-12-07, fix round 1 (the cold read's nine findings), none of it folded to fit: hold.py 35 (usable, the path's own check; the reader's parse inside its try and its digit bound; the caller's PYTHONPATH handed back), pipeline.py 112 (refused, hold and waiter; kept read as missing or unreadable, keep, start and count, the clocks' epoch; lost; turn's refusal line and its record written anew; the owed road as PR again and its one start; release, the bound on a need waiting on its checks, and its stuck_at), needs.py 7 (the waiter's command quoted; the list's words for an owed fix and a queued need), workers.py 4 (the bind for a need's own workers only), words.py 3 (the refusal's line and the queue's let-go line), config.py 3 (hold's and reach_minutes' words). 42,685: the 42,521 above plus 164.
+
+- `lines = 42685`
 
 ## Uncapped
 

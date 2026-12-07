@@ -48,10 +48,42 @@ files into pieces changes.
   a queued one at a stop and in a tick, and the fold before a revived need's cold read. Four tests of the old checks
   clock now let one tick see the head's first statuses before they move the clock past `checks_minutes`, and the test of
   a late need waiting on another builds that other need by hand, since a need stuck on its checks now queues a new one.
+- Fix round 1, from the cold read. A `hold` path that cannot be safe holds nothing and is shown to no worker: one that
+  is not absolute (`~` and relative ones too), holds a space, a quote, a backslash, a colon or a comma, or whose folder
+  is `/`, your home, Yerk's state or private folder or a path Yerk hides from every worker, holds one of them or lies
+  inside a hidden one. The machine room hears once why it is not used, a daemon restart included. Only a need's own
+  workers (its builder, cold read and fix) see the hold's folder; a room's worker, a scheduled job and the pictures
+  backfill never do. The waiter's command in a brief is quoted part by part, and a command run through it gets your own
+  `PYTHONPATH` back, so a test imports the worker's tree and never the daemon's checkout.
+- The pipeline's record of the hold (`needs-hold.json` in the state folder) carries an epoch, and each head's clocks keep
+  the one they started under. A record that is gone after one was written, garbled, of the wrong shape or a folder is
+  never counted as no time held: that tick no need goes stuck on a clock and no hold line is said, the record is written
+  anew where it can be, and the clocks that counted on the old one start again, so they run late, never early. A first
+  line of more than 20 digits in the hold file holds nothing, and the reader never raises.
+- A cold read's `fix first` while held, and a fold of main a revived need gets, are kept on the need as its PR with the
+  fix owed, never as fixing with no worker: the first tick not held starts it once, a hold that begins while the checks
+  are read or a failed start leaves it owed, and a daemon of an older version reads such a need as a PR to check again.
+  `yerk needs list` says a fix owed as owed, a fixing one with the cap its fix started with, and a queued one what it
+  waits behind; with the fixes spent, no "it goes on" line comes before the held line.
+- A need waiting on its checks keeps the queue shut for at most `[needs] reach_minutes` of time not held after it was
+  stuck. Past that the machine room hears once which need let the queue go and why, the next need may start, and the
+  stuck need is still taken up once its checks all come.
+- Fix round 1's tests: 52 new, each red before its change. tests/test_hold.py: each refused shape of the path and a
+  folder of its own, the bind for a need's builder, cold read and fix on three roads and never for a room's worker, a
+  job or the pictures backfill, nothing bound for a refused path, the quoted command run by a shell (75 held, the
+  command's status not held), the caller's `PYTHONPATH` handed back with the daemon's checkout unimportable, and the
+  reader at 20 digits and past them. tests/test_needs_pipeline.py: a refused path holding nothing and said once across
+  ticks and a restart; the record kept, gone, garbled, of the wrong shape or a folder, with no stuck and the clock
+  counting again after; a lost record while held saying no second beginning; the fold kept owed through a hold that
+  begins while the checks are read and through a raise, started once after, a restart included; the queue let go past
+  `reach_minutes` once, not before, with time held not counted; auto off still reviving a stuck need; a row from before
+  the two clocks keeping its since; the list's words. One test of the owed fix now finds it as its PR with `owed`, the
+  list's queued words are the new ones, and the unit test of the hold's folder names a need's worker in its spec.
 
 **Upgrading**: nothing to do: `[needs] hold` is empty by default, and the pipeline runs as before. To use it, set it in
-yerkd.toml to a file in a folder of its own that your machine's own program keeps writing while the machine is in use.
-budgets.toml's `[code] lines` rises by 226 to 42,521 (its dated note names each file's share).
+yerkd.toml to an absolute path, in a folder of its own, of a file your machine's own program keeps writing while the
+machine is in use. budgets.toml's `[code] lines` rises by 226 to 42,521, then by 164 to 42,685 for fix round 1
+(each dated note names each file's share).
 
 ### transcripts-speed-and-engine-2026-12-07 (the transcripts speed check's middle speed and its DeepInfra engine folded onto its pace and signed-in reads)
 
