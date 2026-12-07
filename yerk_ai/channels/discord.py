@@ -382,7 +382,7 @@ class DiscordChannel:
         what the owner's word on a card is read against once the card is no longer kept (daemon.Yerkd.texting_word)."""
         ref = getattr(m, "reference", None)
         got = getattr(ref, "resolved", None) if ref is not None and getattr(m, "type", None) == discord.MessageType.reply else None
-        return str(got.content or "") if hasattr(got, "content") and got.author.id == self._me() else ""
+        return str(got.content or "") if got is not None and hasattr(got, "content") and got.author.id == self._me() else ""
 
     def inbound_text(self, room: Room, m: Any, files: list[dict[str, Any]]) -> str:
         """What the room reads of a message it takes: said, and from the channel it watches, a line above it naming who
