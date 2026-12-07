@@ -7,6 +7,14 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-12-07
+
+### fish-s3-pro-free-2026-12-07 (voice notes ask Fish for s3-pro-free, the free model that replaced s2.1-pro-free)
+
+- Voice notes send `model: s3-pro-free`. Fish replaced `s2.1-pro-free` with it on 2026-12-02 at the same US$0 and routes the
+  old name to it meanwhile (its deprecations page, read 2026-12-07), so a note sounds the same and still costs only its
+  20-second check. abilities.toml and the guide name the new model.
+
 ## 2026-12-06
 
 ### need-2026-12-06-156 (transcripts signed in, with the cookies of a spare account, paced so it is not flagged)
