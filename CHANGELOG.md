@@ -11,7 +11,7 @@ files into pieces changes.
 
 ### discord-dm-read (one of your Discord conversations read on your word into a DRY card, nothing sent)
 
-- Pilot can read one of your Discord direct-message conversations, when you ask, and show it as a card in your texting
+- Yerk can read one of your Discord direct-message conversations, when you ask, and show it as a card in your texting
   room marked DRY: who, when, and each message on its own line, yours or theirs, with a mark where a message had files
   (never opened). Nothing is answered, drafted or sent, and the conversation list is never read.
 - A conversation goes on the reply list only on your yes. Its setup step, `yerk texting discord-add KEY --first NAME`
