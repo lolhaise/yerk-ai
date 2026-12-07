@@ -216,3 +216,12 @@ def test_a_command_run_through_the_waiter_gets_the_callers_own_pythonpath_and_ne
     env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", hold.CALLER)} | ({} if caller is None else {"PYTHONPATH": caller})
     p = subprocess.run(["bash", "-c", f"{cmd} -- {shlex.join(probe)}"], capture_output=True, text=True, timeout=60, env=env, cwd=tmp_path)
     assert p.stdout == f"{caller or None}\n" and p.returncode == 1 and "No module named 'only_in_the_daemons_tree'" in p.stderr
+
+
+def test_the_reader_never_raises_and_a_first_line_of_more_than_20_digits_holds_nothing(tmp_path):
+    f = tmp_path / "hold"
+    for digits, held in ((20, True), (21, False), (5000, False)):      # leading zeros: the same time, more digits
+        f.write_text("0" * (digits - len(str(int(NOW)))) + f"{int(NOW)}\nin use\n")
+        assert hold.held(f, 10, NOW) is held, digits
+    f.write_text("9" * 20 + "\n")                                     # a time past any clock: future, never held
+    assert hold.held(f, 10, NOW) is False

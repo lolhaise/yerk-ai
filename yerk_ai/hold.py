@@ -25,7 +25,7 @@ from typing import Callable, Iterable, Sequence
 from . import words
 
 MINUTES, WAIT_MINUTES, LOOK, WAITED = 10.0, 15.0, 30.0, 75   # [needs] hold_minutes, hold_wait_minutes; a look; EX_TEMPFAIL
-WHOLE = re.compile(r"[0-9]+")
+WHOLE = re.compile(r"[0-9]{1,20}")            # a first line of more digits is no time: it holds nothing
 BAD = re.compile(r"[\s'\"\\:,]")              # a unit property's separator, a shell's word end or quote: never in a hold's path
 CALLER = "YERK_HOLD_PYTHONPATH"                  # the caller's own PYTHONPATH, handed back to COMMAND (needs.waiter)
 
@@ -69,13 +69,13 @@ def held(path: str | Path, within: float = MINUTES, now: float | None = None) ->
     `now` nor more than `within` minutes before it. Anything else, an empty path too, is not held."""
     if not str(path or "").strip():
         return False
-    try:
+    try:                                         # the first line parsed inside: a reader that cannot read holds nothing
         first = (Path(path).read_text(encoding="utf-8").splitlines() or [""])[0].strip()
-    except (OSError, UnicodeDecodeError, ValueError):
+        if not WHOLE.fullmatch(first):
+            return False
+        age = (time.time() if now is None else now) - int(first)
+    except (OSError, UnicodeDecodeError, ValueError, OverflowError):
         return False
-    if not WHOLE.fullmatch(first):
-        return False
-    age = (time.time() if now is None else now) - int(first)
     return 0 <= age <= within * 60
 
 

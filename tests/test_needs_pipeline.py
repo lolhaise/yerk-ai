@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 import subprocess
+import sys
 import time
 import tomllib
 from pathlib import Path
@@ -1819,3 +1820,21 @@ def test_fold_a_fix_whose_start_is_under_way_is_not_started_again_by_a_tick_or_a
     y.pipeline.fixing.clear()
     asyncio.run(y.pipeline.tick())
     assert len(y.workers.launcher.calls) == starts + 1 and row(y, day)["state"] == "fixing" and not y.pipeline.fixing
+
+
+# fix round 1: the hold's reader never raises; a first line of thousands of digits holds nothing and stops nothing
+def test_hold_a_first_line_of_thousands_of_digits_holds_nothing_and_the_filing_and_the_ticks_go_on(pipe, tmp_path):
+    y, rec, hub, units, rooms = pipe
+    f = hold_on(y, tmp_path)
+    f.write_text("1" * 5000 + "\nin use\n")
+    assert y.pipeline.held() is False and asyncio.run(y.pipeline.turn()) is False
+    day = need(y, "example-room", *ASK)["day"]
+    assert row(y, day)["state"] == "building" and len(y.workers.launcher.calls) == 1
+    n2 = need(y, "her-room", "post a reel", "no upload tool", "upload a video")["n"]
+    asyncio.run(y.pipeline.stop(row(y, day), "held", "a reason"))
+    for _ in range(3):
+        asyncio.run(y.pipeline.tick())
+    assert (row(y, day)["state"], row(y, day, n2)["state"]) == ("held", "building") and words.NEED_HOLD_BEGIN not in rec.lines
+    p = subprocess.run([sys.executable, "-m", "yerk_ai.hold", "--file", str(f), "--wait", "0", "--", sys.executable, "-c", "raise SystemExit(4)"],
+                       capture_output=True, text=True, timeout=60)
+    assert (p.returncode, p.stderr) == (4, "")          # the waiter runs the command: no traceback, no 75
