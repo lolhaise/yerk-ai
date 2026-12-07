@@ -2729,4 +2729,26 @@ secs = 60
 # lines; FILE_BYTES; listing's `shut` and its docstring), daemon.py 17 (tool_transcripts's `path`, its checks, the read
 # and the way; its docstring), words.py 8 (the way's two lines, the file's four, its step), mcp_server.py 3 (`path` and
 # its words), card.py 2 (the file's row). 42,000: 41,954 plus 46.
-lines = 42000
+# 2026-12-06, need-2026-12-06-155: `transcripts` paced for YouTube, its pulls 2 at once and each started 15 s after the one
+# before in one line for every room's run (Pace, PACED); the first video a site answers with its bot check or its rate
+# limit (WALL) stops the run, no pull starting after it, the rest left for a later run and captions refused there never
+# paid for as sound; the finish note names the most common failure where it named the first, and the start line says
+# the least time a paced run takes (a run on a long channel pulled 12 at once with no pause, met the bot check within
+# minutes and went on through every video after it), not folded to fit: transcripts.py 71 (WALL, HEAD and TICK 3; Pace,
+# its turn and end with their blank lines 23; YOUTUBE and PACED with their blank lines 5; paced 6; one's turn, the pull
+# split out as pulled 9; the captions' and the pull's bot check 8; the loop's left 2; most_failed 7 and the return's
+# line 1; the docstrings 4, the module's 2 and run's 2; the imports 3), daemon.py 3 (the start line's pace 2, the finish
+# note's bot check 1), words.py 3 (TRANSCRIPTS_PACED 1, TRANSCRIPTS_WALL 2). No other size moved. 42,031: main's 41,954
+# plus 77.
+# 2026-12-06, need-2026-12-06-155: main merged in (need-2026-12-06-157 landed first), every line of both sides kept and
+# none folded to fit: transcripts.py and daemon.py took the two sides' changes in places apart (main's from_file, `path`
+# and the file's run name; this branch's Pace, WALL, most_failed and the finish note's bot check), and words.py keeps
+# main's TRANSCRIPTS_FILE beside this branch's TRANSCRIPTS_MOST, which took the place of TRANSCRIPTS_FIRST. No other
+# size moved. 42,077: main's 42,000 plus this branch's own 77 (the 42,031 above less 41,954).
+# 2026-12-07, need-2026-12-06-155: YouTube's own rate-limit answer ("This content isn't available, try again later")
+# added to WALL, so a run past the limit stops as at the bot check, and a pull that waited for one of PULLING's reads
+# looks again for a stop or the wall once it has one, so none starts after the wall while another room's run holds the
+# reads; the finish note says one failure and one video left in the singular. Not folded to fit: transcripts.py 2 (the
+# look once the read is had), daemon.py 1 (the finish note's why, one failed or more). No other size moved. 42,080: the
+# 42,077 above plus 3.
+lines = 42080
