@@ -103,6 +103,8 @@ def step(name: str, args: dict[str, Any]) -> str:
         what = " ".join(re.findall(r"\w+", os.path.splitext(str(args.get("pattern") or ""))[1]))   # **/*.md: md
     elif n == "watch" and path:               # a video file sent to the room, by its plain name
         return words.WATCH_FILE.format(what=plain(path))
+    elif n == "transcripts" and path:           # a file of video links, by its plain name
+        return words.TRANSCRIPTS_FILE_STEP.format(what=plain(path))
     elif n == "transcripts" and not str(args.get("url") or "").strip() and isinstance(args.get("links"), list):
         return words.TRANSCRIPTS_LINKS_STEP.format(n=len(args["links"]))     # a call with links: how many
     elif n in ("webfetch", "web_fetch", "fetch", "watch", "transcripts"):

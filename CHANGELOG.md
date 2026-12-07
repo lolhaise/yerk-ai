@@ -9,6 +9,16 @@ files into pieces changes.
 
 ## 2026-12-06
 
+### need-2026-12-06-157 (an Instagram profile's every reel as text)
+
+- `transcripts` takes `path`, a file of video links one a line in the room's folders, beside a profile's link and
+  `links`; its run is named for the file, so a second, longer list of the same profile pays only for the new videos.
+- An Instagram profile, which lists only to a signed-in reader, is said with the way past it: in a room with the hands
+  plug-in's browser, its new `reels` action scrolls the profile's reels grid in the signed-in browser and saves each
+  reel's link for `path` (hands' branch need-2026-12-06-157).
+- **Upgrading:** budgets.toml's `yerk_tools` 37,883, `mcp__hands__` 14,146, `total` 140,820 and the code ceiling 42,000
+  (each with its dated note); an install with its own budgets.toml takes the same lines.
+
 ### need-2026-12-05-150 (a job card takes a click on a board whose Pay filter only opens a list)
 
 - A room can click a job card on a job board's search results page now, when the board shows a Pay filter: a posting's
