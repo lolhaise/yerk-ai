@@ -9,6 +9,51 @@ files into pieces changes.
 
 ## 2026-12-06
 
+### need-2026-12-06-156 (transcripts signed in, with the cookies of a spare account, paced so it is not flagged)
+
+- `transcripts` reads a site signed in when you save an account for it: a Netscape cookies.txt exported from a browser
+  signed in to that account, saved as `secrets/youtube.cookies` or `secrets/instagram.cookies` in the private folder
+  (the site's name as in its links, 0600). Save a spare account's, never your own: a site may ban an account read this
+  way, as yt-dlp's own wiki warns. For YouTube, export it from a private window you then close, so the browser never
+  changes the cookies under it. No room reads the file; each yt-dlp call on that site is handed a copy of its own in a
+  0700 folder beside it, removed when the call ends, so yt-dlp's write-back never touches your file and no room's folder
+  ever holds one. A signed-in call's own files sit in that folder too, since a page's answer can carry the cookies.
+- Paced so the account is not flagged: the account's videos are read one at a time across every room's run, each started
+  10 to 20 s after the one before ended (yt-dlp's own `-t sleep` waits), and yt-dlp waits 0.75 s between its requests
+  inside a call. A site read signed in takes this pace in the place of YouTube's signed-out one (2 at once, 15 s apart,
+  need-2026-12-06-155). Five hundred videos take an hour and 23 minutes or more, and the start line says the least time,
+  so the room can tell you.
+- The first video the site answers with its sign-in check, bot check or rate limit though signed in stops the run as
+  YouTube's bot check does (need-2026-12-06-155): the videos after it are left, never counted failed, and a later call
+  takes them up. The finish note adds that the saved account's cookies may need saving again.
+- An Instagram profile's link now lists its reels with the Instagram account you saved, newest first, by Instagram's own
+  web API (yt-dlp's reader of a profile is marked broken): 12 a page, 3 to 7 s between pages; each reel's sound is then
+  read by yt-dlp with the same cookies. With no Instagram account saved, the reply says how to save one beside the
+  browser's `reels` way (need-2026-12-06-157) and `links`, the reels' own links. A site with no account is read logged
+  out, as before.
+- Each reel listed by the account is named `instagram-<code>` in the run's folder, as the browser's `reels` file of the
+  same profile names it, so a profile read one way and then the other pulls and pays only for the reels not read yet.
+- The saved accounts are an owner's room's alone, as `logins` is: a person's room lists and reads every site logged
+  out, though you saved an account, and its Instagram reply names the browser's `reels` way and `links`.
+- Why: a run on a long YouTube channel met the site's bot check on every video with no way to sign in, and an Instagram
+  profile could not be listed at all, its list of posts shown to a signed-in reader only.
+- The tests: tests/test_signin.py, 12 new (15 cases), offline (a fake yt-dlp and a stand-in for Instagram's web API, nothing sent):
+  an account is its site's cookies file and a link or an empty file is none; the copy a call, 0600 in a 0700 folder
+  beside the file and gone after; a signed-in run handing every call the cookies from outside the room's folder, one
+  video at a time; a run with no account for its site reading logged out; the first walled video stopping the run with
+  the rest left for a later call; a turn waiting out the one under way and the pause after it, and giving way to a
+  stop; an Instagram profile listed page by page with the account's cookies alone, never by yt-dlp; each way it cannot
+  list said in words; a profile read from the browser's file and then by the account, and back, each reel pulled once;
+  an owner's room handed the accounts and a person's room none; and, where the paced run meets this one, a YouTube
+  video read signed in waiting the account's turn, never the signed-out pace, and a sign-in check stopping a run read
+  signed in where logged out it fails its video alone. Seven stand-ins and checks in tests/test_transcripts.py take the new argument.
+- `yerk explain transcripts-signed-in` has the ability, found by asks such as "instagram profile transcripts" and
+  "youtube cookies"; the transcripts entry's Instagram step and docs/GUIDE.md's Video files section name it.
+
+**Upgrading**: budgets.toml's `[code] lines` rises by 202 to 42,282; an install that keeps its own budgets.toml raises it
+too. The tool's entry keeps its length, so no session line moves. Nothing in rooms.toml or yerkd.toml changes: an
+account is a file you save in `secrets/`, read at the next call.
+
 ### need-2026-12-06-155 (transcripts paced for YouTube and stopped at its bot check; the finish note names the most common failure)
 
 - A `transcripts` run no longer pulls YouTube's videos 12 at once with no pause. They go 2 at once (youtube.com and

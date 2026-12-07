@@ -562,11 +562,13 @@ WATCH_TOO_BIG = "past the 300 MB a watch takes, so not saved: {names}"
 WATCH_NOT_SAVED = "{name} could not be saved from Discord, so there is nothing to watch ({why})"
 WATCH_MORE = "that message has {n} more video(s), saved: watch each with its path: {paths}"
 # every video on a profile as transcripts (transcripts.py): the listing's misses, each video's file, the run's start and end
-TRANSCRIPTS_INSTAGRAM = ("Instagram shows a profile's list of posts to a signed-in reader only, and the profile is read logged out, so "
-                         "nothing was listed: {way}")
+TRANSCRIPTS_INSTAGRAM = ("Instagram shows a profile's list of posts to a signed-in reader only, and this room has no Instagram account "
+                         "saved for transcripts, so nothing was listed: {way}")
 TRANSCRIPTS_INSTAGRAM_BROWSER = ("your browser tool's reels action lists its reels signed in: give it this profile's link, then call "
-                                 "transcripts with the file of their links it saves as `path`")
-TRANSCRIPTS_INSTAGRAM_NO_BROWSER = "give `links`, the profile's reel and post links, and each is read the same way"
+                                 "transcripts with the file of their links it saves as `path`; or the owner can save a spare account's "
+                                 "cookies for an owner's room (yerk explain transcripts-signed-in)")
+TRANSCRIPTS_INSTAGRAM_NO_BROWSER = ("the owner can save a spare account's cookies for an owner's room (yerk explain transcripts-signed-in), "
+                                    "or give `links`, the profile's reel and post links, and each is read the same way")
 TRANSCRIPTS_NOT_LISTED = "the profile's videos could not be listed: {why}"
 TRANSCRIPTS_ONE_VIDEO = "that link is one video, not a profile: watch is the way to one video's frames and transcript"
 TRANSCRIPTS_NONE = "the profile lists no video, so there is nothing to transcribe"
@@ -579,7 +581,7 @@ TRANSCRIPTS_RUNNING = "this room's transcripts of {name} are still running, {n} 
 TRANSCRIPTS_LISTING = "this room is listing {name} for its transcripts now; call again once that run has ended"
 TRANSCRIPTS_OVER_GATE = ("not started: {n} videos, up to {minutes} min of sound, could cost up to US${usd:.2f} on {engine}, past the US$1 "
                          "a call spends only with the owner's yes; say so, then call again with `owner_yes` true")
-TRANSCRIPTS_STARTED = ("started: {n} videos of {name} ({before} done before), up to about US${usd:.2f} on {engine}{paced}, the files in "
+TRANSCRIPTS_STARTED = ("started: {n} videos of {name} ({before} done before), up to about US${usd:.2f} on {engine}{paced}{signed}, the files in "
                        "{folder}; it runs in the background and this room is asked a turn when it ends, so say it started and end the turn")
 TRANSCRIPTS_PACED = ", taking at least {took} since the site is paced to stay under its bot check"     # a paced site's pulls (transcripts.PACED)
 TRANSCRIPTS_HEAD = "{title} | {url} | {seconds} s | {source}"
@@ -594,6 +596,15 @@ TRANSCRIPTS_TOO_BIG = "its sound alone is more than one request to the engine ma
 TRANSCRIPTS_AT_LINE = ("not heard: the run stopped at the US$1 a call spends without the owner's yes; the files written stay, and the "
                        "same call with `owner_yes` true hears the rest")
 TRANSCRIPTS_STOPPED = "Yerk AI stopped before it was read; a call on the same profile takes it up"
+# transcripts signed in (signin.py): the started line's pace, the wall met signed in, an Instagram listing's misses
+TRANSCRIPTS_SIGNED = (", read signed in to {sites} by the saved account, one video at a time and {low:g} to {high:g} s apart so it is "
+                      "not flagged, so it takes at least {took}")
+TRANSCRIPTS_WALLED = "; it came though signed in, so the saved account's cookies may need saving again"     # TRANSCRIPTS_WALL's why, signed in
+SIGNIN_NO_SESSION = ("the saved Instagram cookies hold no signed-in session, so the profile was not listed: the owner exports them "
+                     "again from a browser signed in to the account")
+SIGNIN_REFUSED = "Instagram refused the saved account (HTTP {code}): it is signed out or checked, so its cookies need saving again"
+SIGNIN_NO_PROFILE = "Instagram has no profile by that name that the saved account can see"
+SIGNIN_SAID = "Instagram said: {said}"
 TRANSCRIPTS_NO_ENGINE = "no engine (no Groq or OpenAI key: a video with no captions gets no file)"
 TRANSCRIPTS_LINKS = "the {n} links given"
 TRANSCRIPTS_FILE = "the {n} links in {name}"

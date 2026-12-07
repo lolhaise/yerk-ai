@@ -16,7 +16,9 @@ run (PULLING) under nice and ionice's idle class, ffmpeg on one thread, so the r
 owner's machine; a site that meets a burst with its bot check (YouTube) is paced across every room's run too (PACED): fewer
 at once and a pause between two starting. The first video a site answers with its bot check or its rate limit (WALL) stops
 the run: no pull starts after it, and the rest are left for a later run. A video whose file is there already is never
-pulled or paid again, so a second run on the same profile takes only what is new.
+pulled or paid again, so a second run on the same profile takes only what is new. A site with an account the owner saved
+is read signed in with its cookies, paced by the account's turn in every room's run in PACED's place, and an Instagram
+profile listed by the account (signin); read signed in, the account's sign-in check is a wall too (signin.WALL).
 """
 from __future__ import annotations
 
@@ -39,7 +41,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from . import captions, transcribe, watch, words
+from . import captions, signin, transcribe, watch, words
 from .config import write_private
 
 FOLDER = "transcripts"       # under a room's work folder: a folder a profile
@@ -137,18 +139,20 @@ def entries(page: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
-def listing(url: str, most: int = MOST) -> dict[str, Any]:
-    """The profile's videos by one `yt-dlp --flat-playlist -J`, nothing downloaded: {"ok", "name", "videos"} or {"ok":
-    False, "error"} in words. An Instagram profile, which yt-dlp cannot list logged out, is said so, marked `shut` for the
-    daemon to name the way past it (a room's browser add-on lists it signed in, from_file then); a link to one video is no
-    profile, and says watch is its way."""
+def listing(url: str, most: int = MOST, accounts: dict[str, Path] | None = None) -> dict[str, Any]:
+    """The profile's videos by one `yt-dlp --flat-playlist -J`, nothing downloaded, signed in where `accounts` has the
+    site's: {"ok", "name", "videos"} or {"ok": False, "error"} in words. An Instagram profile, which yt-dlp cannot list, is
+    listed by its saved account (signin.instagram), else said so, marked `shut` for the daemon to name the ways past it (a
+    room's browser add-on lists it signed in, from_file then); a link to one video is no profile, and says watch is its way."""
     if not (exe := shutil.which("yt-dlp")):
         return {"ok": False, "error": words.WATCH_NO_YTDLP}
+    account = (accounts or {}).get(signin.site(url))
     if watch.INSTAGRAM.fullmatch((h := watch.urlsplit(url).hostname or "")) and not watch.POST.match(watch.urlsplit(url).path):
-        return {"ok": False, "error": words.TRANSCRIPTS_INSTAGRAM.format(way=words.TRANSCRIPTS_INSTAGRAM_NO_BROWSER), "shut": True}
-    with tempfile.TemporaryDirectory(prefix=".transcripts-") as here:    # the listing's calls run in a folder of their own
+        return signin.instagram(url, account, most, until=LIST_TIMEOUT) if account else {
+            "ok": False, "error": words.TRANSCRIPTS_INSTAGRAM.format(way=words.TRANSCRIPTS_INSTAGRAM_NO_BROWSER), "shut": True}
+    with signin.signed(account) as (signed, private), tempfile.TemporaryDirectory(prefix=".transcripts-", dir=private) as here:
         try:
-            code, out, err = run_quiet([exe, "--flat-playlist", "-J", "--no-warnings", "--playlist-end", str(max(1, most)), "--", url], LIST_TIMEOUT, here)
+            code, out, err = run_quiet([exe, "--flat-playlist", "-J", "--no-warnings", *signed, "--playlist-end", str(max(1, most)), "--", url], LIST_TIMEOUT, here)
             page = json.loads(out) if not code else None
         except (watch.Failed, ValueError, OSError) as e:
             return {"ok": False, "error": words.TRANSCRIPTS_NOT_LISTED.format(why=str(e) or words.WATCH_NO_WHY)}
@@ -159,7 +163,7 @@ def listing(url: str, most: int = MOST) -> dict[str, Any]:
         for tab in [e for e in page.get("entries") or [] if isinstance(e, dict) and str(e.get("ie_key") or "").endswith("Tab")
                     and watch.is_link(str(e.get("url") or ""))][:3]:     # a tab with no web address is never handed to yt-dlp
             with contextlib.suppress(watch.Failed, ValueError, OSError):    # a channel's tabs (its videos, its shorts) listed in turn
-                code, out, _ = run_quiet([exe, "--flat-playlist", "-J", "--no-warnings", "--playlist-end", str(max(1, most)), "--", str(tab["url"])],
+                code, out, _ = run_quiet([exe, "--flat-playlist", "-J", "--no-warnings", *signed, "--playlist-end", str(max(1, most)), "--", str(tab["url"])],
                                          LIST_TIMEOUT, here)
                 if not code and isinstance(got := json.loads(out), dict):
                     tab.update(entries=got.get("entries") or [], _type="playlist")
@@ -253,10 +257,10 @@ def track(info: dict[str, Any]) -> tuple[str, str]:
     return "", ""
 
 
-def read_captions(exe: str, info_file: Path, key: str, ext: str) -> list[tuple[float, float, str]]:
+def read_captions(exe: str, info_file: Path, key: str, ext: str, signed: list[str] | None = None) -> list[tuple[float, float, str]]:
     """The one track saved by yt-dlp from the -J answer, read into cues and deleted: json3 by captions.lines' parser
-    (its lines read back), the others by cues."""
-    code, _, err = run_quiet([exe, "--load-info-json", str(info_file), "--skip-download", "--no-warnings", "--write-subs",
+    (its lines read back), the others by cues; `signed`, signin.signed's words, when the site is read signed in."""
+    code, _, err = run_quiet([exe, "--load-info-json", str(info_file), *(signed or []), "--skip-download", "--no-warnings", "--write-subs",
                               "--write-auto-subs", "--sub-langs", key, "--sub-format", ext, "-o", str(info_file.with_suffix(""))], PULL_TIMEOUT,
                               info_file.parent)
     got = info_file.with_name(f"{info_file.stem}.{key}.{ext}")
@@ -270,7 +274,7 @@ def read_captions(exe: str, info_file: Path, key: str, ext: str) -> list[tuple[f
         got.unlink(missing_ok=True)
 
 
-def sound(exe: str, info_file: Path) -> bytes:
+def sound(exe: str, info_file: Path, signed: list[str] | None = None) -> bytes:
     """The video's sound alone as a 16 kHz mono 32 kbit/s mp3 in memory: yt-dlp writes the file to its standard output (HLS
     and DASH through ffmpeg, STREAM), ffmpeg reads it there and writes the mp3 to its own, both in a folder beside the info
     file made read-only first, so nothing of it is on the disk: a site yt-dlp would keep in pieces there fails in words."""
@@ -278,7 +282,7 @@ def sound(exe: str, info_file: Path) -> bytes:
         raise watch.Failed(words.WATCH_NO_FFMPEG)
     nice, env = low()
     (here := info_file.parent / "sound").mkdir(mode=0o500)
-    with subprocess.Popen([*nice, exe, "--load-info-json", str(info_file), "-f", FORMAT, *STREAM, "-o", "-", "--no-part", "--no-warnings", "--quiet"],
+    with subprocess.Popen([*nice, exe, "--load-info-json", str(info_file), *(signed or []), "-f", FORMAT, *STREAM, "-o", "-", "--no-part", "--no-warnings", "--quiet"],
                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, start_new_session=True, cwd=here) as y, \
          subprocess.Popen([*nice, ff, "-v", "error", "-threads", "1", "-i", "pipe:0", "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k",
                            "-write_xing", "0", "-id3v2_version", "0", "-f", "mp3", "pipe:1"], stdin=y.stdout, stdout=subprocess.PIPE,
@@ -371,15 +375,16 @@ def write_video(folder: Path, v: dict[str, Any], source: str, lines: list[tuple[
 
 
 def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, openai_key: Path, book: Book,
-        stop: threading.Event | None = None, line: float = float("inf")) -> dict[str, Any]:
+        stop: threading.Event | None = None, line: float = float("inf"), accounts: dict[str, Path] | None = None) -> dict[str, Any]:
     """The background run, blocking: each video not done before read PULLS at once (captions, else its sound), a paced
-    site's in its turn (PACED), the sound glued as it comes and each full chunk heard beside the pulls, the first of
-    several at both speeds (the check), each video's file written as its words are in, then the one file of them all.
-    Once `stop` is set (the daemon stopping) no video is pulled and no chunk heard, each counted failed, so the run ends
-    with the pulls under way; once a site answers with its bot check (WALL), no pull starts, each video not read left for
-    a later run, and what was pulled is still heard. Each request's dollars are held against `line` (the gate it was let
-    through) before it is sent: once one would pass it, no more is heard. Returns the counts, the speed heard at, the
-    check's words, the dollars, each video that failed with why, and the videos left at the bot check with its words."""
+    site's in its turn (PACED), a site in `accounts` read signed in, in the account's turn instead (signin.take), the sound
+    glued as it comes and each full chunk heard beside the pulls, the first of several at both speeds (the check), each
+    video's file written as its words are in, then the one file of them all. Once `stop` is set (the daemon stopping) no
+    video is pulled and no chunk heard, each counted failed, so the run ends with the pulls under way; once a site answers
+    with its bot check (WALL; signed in, signin.WALL), no pull starts, each video not read left for a later run, and what
+    was pulled is still heard. Each request's dollars are held against `line` (the gate it was let through) before it is
+    sent: once one would pass it, no more is heard. Returns the counts, the speed heard at, the check's words, the
+    dollars, each video that failed with why, and the videos left at the bot check with its words."""
     exe, (name, secret) = shutil.which("yt-dlp"), engine(groq_key, openai_key)
     if not exe:
         return {"ok": False, "error": words.WATCH_NO_YTDLP}
@@ -400,24 +405,32 @@ def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, op
     def pay(cost: float, note: str) -> None:             # its dollars were held before the request
         book(f"{name}/{transcribe.PASSES[name][1]}", cost, note)
 
+    def off() -> bool:                                   # a turn waited for gives way to a stop or the wall
+        return stop.is_set() or bool(state["wall"])
+
     def one(v: dict[str, Any], tmp: Path) -> tuple[dict[str, Any], str, Any]:
-        pace = PACED.get(watch.site(watch.urlsplit(v["url"])))      # a paced site's pull waits its turn in every room's run
-        turned = pace is not None and pace.turn(lambda: stop.is_set() or bool(state["wall"]))
+        site = signin.site(v["url"])
+        account = (accounts or {}).get(site)             # signed in: the account's turn, one read of the site at a time
+        pace = None if account else PACED.get(watch.site(watch.urlsplit(v["url"])))     # else a paced site's, in every room's run
+        turned = signin.take(site, off) if account else pace is not None and pace.turn(off)
         try:
             if stop.is_set():
                 return v, "failed", words.TRANSCRIPTS_STOPPED
-            return (v, "left", state["wall"]) if state["wall"] else pulled(v, tmp)    # past the bot check: never pulled
+            return (v, "left", state["wall"]) if state["wall"] else pulled(v, tmp, account)    # past the bot check: never pulled
         finally:
-            if pace and turned:
+            if turned and account:
+                signin.give(site)
+            elif turned and pace:
                 pace.end()
 
-    def pulled(v: dict[str, Any], tmp: Path) -> tuple[dict[str, Any], str, Any]:
+    def pulled(v: dict[str, Any], tmp: Path, account: Path | None) -> tuple[dict[str, Any], str, Any]:
+        wall = signin.WALL if account else WALL          # signed in, the account's sign-in check is a wall too
         PULLING.acquire()                                # one of PULLS reads across every room's run, held to its end
         try:
             if stop.is_set() or state["wall"]:           # stopped or walled while it waited for a read: never pulled
                 return (v, "failed", words.TRANSCRIPTS_STOPPED) if stop.is_set() else (v, "left", state["wall"])
-            with tempfile.TemporaryDirectory(dir=tmp) as here:     # the pull's own folder, its every program run in it, gone at its end
-                code, out, err = run_quiet([exe, "-J", "--no-playlist", "--no-warnings", "--", v["url"]], PULL_TIMEOUT, here)
+            with signin.signed(account) as (signed, private), tempfile.TemporaryDirectory(dir=private or tmp) as here:   # its own, gone after
+                code, out, err = run_quiet([exe, "-J", "--no-playlist", "--no-warnings", *signed, "--", v["url"]], PULL_TIMEOUT, here)
                 if code or not out.strip().startswith("{"):
                     raise watch.Failed(captions.said(err))
                 info = json.loads(out)
@@ -427,20 +440,20 @@ def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, op
                 key, ext = track(info)
                 if key:
                     try:
-                        if got := read_captions(exe, info_file, key, ext):
+                        if got := read_captions(exe, info_file, key, ext, signed):
                             return v, "captions", got
                     except (watch.Failed, OSError) as e:
-                        if WALL.search(str(e)):          # its captions refused at the bot check: never paid for as sound
+                        if wall.search(str(e)):          # its captions refused at the bot check: never paid for as sound
                             raise
                 if not name:
                     raise watch.Failed(words.NO_SPEECH_KEY)
-                return v, "sound", sound(exe, info_file)
+                return v, "sound", sound(exe, info_file, signed)
         except (watch.Failed, ValueError, OSError, subprocess.SubprocessError) as e:
             why = words.no_paths(str(e))[:200] or words.WATCH_NO_WHY
-            if not WALL.search(why):
+            if not wall.search(why):
                 return v, "failed", why
             with lock:                                   # the first bot check stops the run: no pull starts after it
-                state["wall"] = state["wall"] or HEAD.sub("", why)
+                state["wall"] = state["wall"] or HEAD.sub("", why) + (words.TRANSCRIPTS_WALLED if account else "")
             return v, "left", why
         finally:
             PULLING.release()

@@ -983,7 +983,7 @@ how = [
   "Glued: short clips are joined into 14-minute chunks with silence between, so a provider's least billed seconds are paid once a chunk, and each chunk is heard in one pass (Groq when its key is there, else OpenAI).",
   "Faster when it holds: the first of several chunks is heard at 1x, its files written from that reading, then at 2x; 2x is kept for the rest only when the two share 90% of their words, and a 2x check that fails leaves the run at 1x with nothing lost.",
   "Light: 12 videos at once across every room's run (YouTube's paced, and a run stopped at a site's bot check: yerk explain transcripts-paced), under nice and the idle disk class, ffmpeg on one thread; a video with a file already is never pulled or paid again.",
-  "Instagram: a profile there lists only to a signed-in reader, so the reply says so with the way past it: in a room with the hands plug-in's browser, its `reels` action scrolls the profile's reels grid in the signed-in browser and saves each tile's link, one a line, in the room's work folder; transcripts takes that file as `path`, its run named for the profile, so a second list pays only for what is new. A room with no browser gives `links`, the videos' own links.",
+  "Instagram: a profile there lists only to a signed-in reader: with the account the owner saved for it, it is listed (yerk explain transcripts-signed-in); else the reply says so with the way past it: in a room with the hands plug-in's browser, its `reels` action scrolls the profile's reels grid in the signed-in browser and saves each tile's link, one a line, in the room's work folder; transcripts takes that file as `path`, its run named for the profile, so a second list pays only for what is new. A room with no browser gives `links`, the videos' own links.",
 ]
 tier = "key"
 keys = ["groq|openai"]
@@ -1016,6 +1016,29 @@ price = "none: the pace and the stop cost nothing, and a run stopped at the bot 
 free_path = "this is the free path"
 asked_as = ["confirm you're not a bot", "youtube bot check", "youtube's bot check", "rate-limited by youtube", "transcripts paced",
             "whole youtube channel", "this content isn't available, try again later"]
+
+# need-2026-12-06-156: a room's transcripts run read every site logged out with no way to sign in: a long YouTube channel
+# met the site's bot check on every video, and an Instagram profile, whose list of posts shows to a signed-in reader only,
+# could not be listed at all.
+[abilities.transcripts-signed-in]
+state = "built"
+what = "The transcripts tool signed in: yt-dlp reads a site with the cookies of an account the owner saves for it (a spare Google account for YouTube's bot check, an Instagram account for a profile's reels and their sound), paced so the account is not flagged."
+how = [
+  "The account: a Netscape cookies.txt exported from a browser signed in to it, saved as the private folder's secrets/youtube.cookies or secrets/instagram.cookies (the site's name as in its links), 0600; no room reads it, and a spare account is the one to save, since a site may ban an account read this way.",
+  "A copy a call: each yt-dlp call on that site is handed the cookies as a copy of its own in a 0700 folder beside the saved file, removed when the call ends, so yt-dlp's write-back never touches the saved file and no room's folder holds one.",
+  "Paced: the account's videos are read one at a time across every room's run, each started 10 to 20 s after the one before ended (yt-dlp's own `-t sleep` waits), in the place of YouTube's signed-out pace (yerk explain transcripts-paced), and yt-dlp waits 0.75 s between its requests inside a call; the start line says the least time that takes.",
+  "Stopped at the wall: the first video the site answers with its sign-in check, bot check or rate limit though signed in stops the run as the bot check does (yerk explain transcripts-paced): the videos after it are left for a later call, and the finish note says the account's cookies may need saving again.",
+  "Instagram: a profile's link lists its reels, newest first, by Instagram's own web API with the account's cookies (yt-dlp's reader of a profile is marked broken), 12 a page and 3 to 7 s between pages; each reel is then read by yt-dlp with the same cookies, its file named instagram-<code> as the browser's `reels` file names it, so a profile read both ways in its one folder pays for each reel once.",
+  "An owner's room's alone: the saved account lists and reads in an owner's room only, as `logins` does; a person's room reads every site logged out, and its Instagram reply names the browser's `reels` and `links`.",
+  "No account saved: the site is read logged out as before, and an Instagram profile's reply names this way beside the browser's `reels` and `links`.",
+]
+tier = "free"
+needs = "a spare account's cookies.txt saved as secrets/<site>.cookies in the private folder; yt-dlp on the daemon's PATH"
+programs = ["yt-dlp"]
+price = "none: reading signed in costs nothing, and the transcripts tool's own price is unchanged"
+free_path = "this is the free path"
+asked_as = ["sign in to youtube for transcripts", "transcripts signed in", "instagram profile transcripts", "every reel on an instagram profile",
+            "youtube cookies", "instagram cookies"]
 
 # need-2026-11-18-111: a room sent an Instagram reel to watch met watch's "Instagram sent an empty media response" twice (the
 # account limits who sees its posts, and watch reads logged out, as yt-dlp does); the owner's signed-in browser loaded the

@@ -59,6 +59,7 @@ The program itself: the Python package behind the `yerk`, `yerkd` and `yerk-inde
 - `texts.py`: Sends one text (iMessage, else SMS) in your name from your Mac, once you have approved it.
 - `transcribe.py`: The transcribe tool: turns a voice note or recording into text with a time per segment, saved beside it.
 - `transcripts.py`: The transcripts tool: every video on a profile as text in one run, one file a video and one of them all.
+- `signin.py`: Reads a site for transcripts signed in, with a spare account's cookies you save, paced so the account is not flagged.
 - `unwrap.py`: Works out which commands a shell line would really run and what a delete would touch, for the safety gate.
 - `voice_note.py`: The voice_note tool: turns a script a room writes into a spoken voice note it can post to Discord.
 - `watch.py`: The watch tool: fetches a linked video's still frames and transcript, so a room answers off the video itself.
