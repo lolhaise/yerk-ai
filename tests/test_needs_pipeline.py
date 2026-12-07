@@ -1265,7 +1265,8 @@ def test_hold_a_cold_reads_fix_first_is_owed_and_its_fix_starts_on_the_first_tic
     end(y, row(y, day)["worker"], "fix first: the new tool has no test for an empty post")
     asyncio.run(y.pipeline.tick())
     r, starts = row(y, day), len(y.workers.launcher.calls)
-    assert (r["state"], r["worker"], int(r.get("fixes") or 0), starts) == ("fixing", "", 0, 2)
+    assert (r["state"], r["worker"], int(r.get("fixes") or 0), starts) == ("pr", "", 0, 2)          # owed on its PR, never fixing
+    assert r["owed"] == ["the new tool has no test for an empty post", "the cold read said fix first after 0 fixes: the new tool has no test for an empty post"]
     f.unlink()
     asyncio.run(y.pipeline.tick())
     r = row(y, day)
@@ -1717,3 +1718,89 @@ def test_hold_a_fresh_install_with_no_record_counts_a_held_total_of_zero_and_say
     hold_on(y, tmp_path)
     asyncio.run(y.pipeline.tick())
     assert rec.lines.count(words.NEED_HOLD_BEGIN) == 1
+
+
+# fix round 1: an owed step (a cold read's fix first while held, a fold late decides on) is PR again with `owed`, in one write
+def test_fold_a_hold_that_begins_while_late_reads_the_checks_keeps_the_fold_owed_and_starts_it_after_never_the_cold_read(pipe, tmp_path, monkeypatch):
+    y, rec, hub, units, rooms = pipe
+    day = stuck_on_checks(y, hub)
+    monkeypatch.setattr(y.pipeline, "behind", lambda r: True)          # main moved while it waited
+    statuses(hub, GREEN)
+
+    def api(method, path, tok, body=None):                            # the machine is held while the checks are read
+        if path.endswith("/status") and row(y, day)["state"] == "stuck":
+            hold_on(y, tmp_path)
+        return hub(method, path, tok, body)
+    monkeypatch.setattr(github, "api", api)
+    starts = len(y.workers.launcher.calls)
+    asyncio.run(y.pipeline.tick())
+    r = row(y, day)
+    assert (r["state"], r["worker"], r["owed"], len(y.workers.launcher.calls)) == ("pr", "", [words.NEED_FOLD, words.NEED_FOLD_HELD], starts)
+    for _ in range(2):                                   # held: neither the fold nor a cold read starts
+        hold_on(y, tmp_path)
+        asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "pr" and len(y.workers.launcher.calls) == starts
+    (tmp_path / "machine" / "hold").unlink()
+    asyncio.run(y.pipeline.tick())
+    r = row(y, day)
+    assert (r["state"], r["fixes"], r["owed"], role(y, r["worker"])["role"]) == ("fixing", 1, [], "fix") and words.NEED_FOLD in staged(y, r["worker"])
+    asyncio.run(y.pipeline.tick())
+    assert len(y.workers.launcher.calls) == starts + 1   # owed once: started once
+
+
+def test_fold_a_raise_inside_fix_leaves_the_fold_owed_and_the_next_tick_starts_it(pipe, monkeypatch):
+    y, rec, hub, units, rooms = pipe
+    day = stuck_on_checks(y, hub)
+    monkeypatch.setattr(y.pipeline, "behind", lambda r: True)
+    statuses(hub, GREEN)
+    calls = {"n": 0}
+
+    def plugins(*a, **k):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise OSError("a plug-in's repository could not be read")
+        return {}
+    monkeypatch.setattr(needs, "plugins", plugins)
+    starts = len(y.workers.launcher.calls)
+    asyncio.run(y.pipeline.tick())                       # the tick catches it: the fold stays owed on its PR
+    r = row(y, day)
+    assert (r["state"], r["worker"], r["owed"], len(y.workers.launcher.calls)) == ("pr", "", [words.NEED_FOLD, words.NEED_FOLD_HELD], starts)
+    asyncio.run(y.pipeline.tick())
+    r = row(y, day)
+    assert (r["state"], r["fixes"], role(y, r["worker"])["role"]) == ("fixing", 1, "fix") and words.NEED_FOLD in staged(y, r["worker"])
+    assert len(y.workers.launcher.calls) == starts + 1
+
+
+def test_hold_an_owed_fix_starts_once_after_a_daemon_restart_and_its_row_never_reads_as_fixing(pipe, tmp_path):
+    y, rec, hub, units, rooms = pipe
+    day = need(y, "example-room", *ASK)["day"]
+    to_pr(y, hub, day)
+    statuses(hub, GREEN)
+    asyncio.run(y.pipeline.tick())
+    f = hold_on(y, tmp_path)
+    end(y, row(y, day)["worker"], "fix first: the new tool has no test for an empty post")
+    r = row(y, day)
+    assert (r["state"], r["worker"], bool(r["owed"])) == ("pr", "", True) and r["state"] in needs.FLIGHT
+    fresh = pipeline.Pipeline(y)                         # a daemon restart: a fresh pipeline on the same state
+    fresh.units, fresh.tree = units, y.pipeline.tree
+    y.pipeline = fresh
+    y.pipeline.begin()
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "pr" and row(y, day)["owed"]
+    f.unlink()
+    n = len(y.workers.launcher.calls)
+    for _ in range(2):
+        asyncio.run(y.pipeline.tick())
+    r = row(y, day)
+    assert (r["state"], r["fixes"], r["owed"], len(y.workers.launcher.calls) - n) == ("fixing", 1, [], 1)
+
+
+def test_fold_with_the_fixes_spent_the_owed_fold_is_cleared_by_the_hold_for_a_person(pipe, monkeypatch):
+    y, rec, hub, units, rooms = pipe
+    day = stuck_on_checks(y, hub)
+    needs.update(y.memory, y.state, day, 1, {"fixes": 2})
+    monkeypatch.setattr(y.pipeline, "behind", lambda r: True)
+    statuses(hub, GREEN)
+    asyncio.run(y.pipeline.tick())
+    r = row(y, day)
+    assert (r["state"], r["why"], r.get("owed") or []) == ("held", words.NEED_FOLD_HELD, [])

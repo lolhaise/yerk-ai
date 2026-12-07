@@ -137,6 +137,7 @@ class Pipeline:
         self.y, self.units, self.now, self.tree = y, Units(), time.time, REPO
         self.lock = asyncio.Lock()
         self.unread = False                              # the store could not be read at the last tick: said once
+        self.fixing: set[tuple[str, int]] = set()       # the needs whose fix worker is being started now (`fix`): one start each
 
     def conf(self) -> dict[str, Any]:
         return dict(self.y.conf.get("needs", {}))
@@ -339,7 +340,7 @@ class Pipeline:
         that waits for the deeper check (`waits`), so a program finds those; any other stop clears one an earlier hold left.
         `on` is a stuck need's wait on its checks (ON, `waiting`), cleared the same way."""
         await self.set(r, {"state": state, "why": why, "worker": "", **({"deeper": deeper or {}} if deeper or r.get("deeper") else {}),
-                           **({"on": on} if on or r.get("on") else {})})
+                           **({"on": on} if on or r.get("on") else {}), **({"owed": []} if r.get("owed") else {})})
         await self.say((words.NEED_HELD if state == "held" else words.NEED_STUCK).format(
             n=needs.called(self.y.state, r), ability=words.line(str(r["ability"]), 80), why=why))
         await self.next()
@@ -370,12 +371,13 @@ class Pipeline:
         tok = await asyncio.to_thread(github.token, self.y.private)
         repo = await asyncio.to_thread(github.slug, REPO, str(self.conf().get("repo") or "")) if tok else ""
         for r in rows:
-            if r.get("state") in ("built", "pr"):
+            if r.get("state") == "pr" and r.get("owed"):  # a fix the hold kept, or one whose start failed: its first tick not held
+                if not held and (str(r["day"]), int(r["n"])) not in self.fixing:
+                    await self.fix(r, *(str(x) for x in list(r["owed"])[:2]))
+            elif r.get("state") in ("built", "pr"):
                 await self.checked(r, tok, repo)
             elif r.get("state") in ("merged", "deploying") and r.get("merged_at"):
                 await self.ship(r, tok)
-            elif r.get("state") == "fixing" and r.get("owed") and not r.get("worker") and not held:   # a fix first the hold kept
-                await self.fix(r, *(str(x) for x in r["owed"][:2]))
         await self.pickup()
         await self.next()
 
@@ -452,10 +454,11 @@ class Pipeline:
         c = await asyncio.to_thread(github.checks, repo, str(r["head"]), tok)
         ctx: dict[str, list[str]] = c.get("contexts") or {}
         if c["ok"] and len(ctx) >= int(self.conf().get("contexts") or 7) and all(v[0] in ("success", *RED) for v in ctx.values()) and not self.flight(but=r):
-            r = await self.set(r, {"state": "pr", "checks": ctx}, "stuck") or {**r, "state": "pr"}
+            owed = [words.NEED_FOLD, words.NEED_FOLD_HELD] if await asyncio.to_thread(self.behind, r) else []
+            r = await self.set(r, {"state": "pr", "checks": ctx, **({"owed": owed} if owed else {})}, "stuck") or {**r, "state": "pr", "owed": owed}
             await self.say(words.NEED_LATE.format(n=needs.called(self.y.state, r), pr=r["pr"]))
-            if await asyncio.to_thread(self.behind, r):  # main moved while it waited: folded in before its cold read
-                await self.fix(r, words.NEED_FOLD, words.NEED_FOLD_HELD)
+            if owed:                                     # main moved while it waited: folded in before its cold read, owed
+                await self.fix(r, *owed)                 # on the row with its PR, so a hold or a raise leaves it for a tick
             return True
         return False
 
@@ -501,17 +504,24 @@ class Pipeline:
         k, cap = int(r.get("fixes") or 0), int(self.conf().get("fix_cap") or 2)
         if k >= cap:
             return await self.stop(r, "held", held)
-        if self.held():                                  # red checks wait for the next tick; a cold read's fix first is owed
-            if r.get("state") == "reading":
-                await self.set(r, {"state": "fixing", "worker": "", "owed": [what, held]}, "reading")
+        if self.held():                                  # red checks wait for the next tick; a cold read's fix first is owed:
+            if r.get("state") == "reading":              # PR again with `owed`, one write, so main's own code reads a PR to check
+                await self.set(r, {"state": "pr", "worker": "", "owed": [what, held]}, "reading")
             return
-        found, plugs = await asyncio.to_thread(needs.plugins, self.y.room_confs, REPO), await self.heads(r)
-        out = await self.worker(r, "fix", needs.fix_brief({**r, "plugins": plugs}, REPO, str(self.conf().get("pr_check") or ""), what, found,
-                                                          self.waiter()),
-                                ["reproduce it", "fix it in a new commit", "the checks green", "REPORT.md"])
-        if not out.get("ok"):
-            return await self.stop(r, "held", f"the fix worker did not start: {out.get('error')}")
-        await self.set(r, {"state": "fixing", "fixes": k + 1, "fix_cap": cap, "worker": out["id"], "owed": []})
+        key = (str(r["day"]), int(r["n"]))
+        if key in self.fixing:                           # its start is under way (late's, or the tick's): one worker
+            return
+        self.fixing.add(key)
+        try:
+            found, plugs = await asyncio.to_thread(needs.plugins, self.y.room_confs, REPO), await self.heads(r)
+            out = await self.worker(r, "fix", needs.fix_brief({**r, "plugins": plugs}, REPO, str(self.conf().get("pr_check") or ""), what, found,
+                                                              self.waiter()),
+                                    ["reproduce it", "fix it in a new commit", "the checks green", "REPORT.md"])
+            if not out.get("ok"):
+                return await self.stop(r, "held", f"the fix worker did not start: {out.get('error')}")
+            await self.set(r, {"state": "fixing", "fixes": k + 1, "fix_cap": cap, "worker": out["id"], "owed": []})
+        finally:
+            self.fixing.discard(key)
         await self.say(words.NEED_FIXING.format(n=needs.called(self.y.state, r), pr=r["pr"], k=k + 1, cap=cap, why=words.line(what.splitlines()[0], 120)))
 
     async def read(self, r: dict[str, Any]) -> None:
