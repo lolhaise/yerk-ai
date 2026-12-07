@@ -25,7 +25,7 @@ MOST, TIMEOUT = 30, 90.0                     # the messages a read gives at most
 def settings(conf: dict[str, Any]) -> tuple[Path | None, str]:
     """[texting.discord] as (the dm.mjs to run, the line to log): a path only for mode dry with a dm; live, or a mode no one
     knows, is none and its line; absent or off is none and no line."""
-    d = conf.get("discord") if isinstance(conf.get("discord"), dict) else {}
+    d: dict[str, Any] = conf["discord"] if isinstance(conf.get("discord"), dict) else {}
     mode = str(d.get("mode") or "off")
     if mode == "live":
         return None, words.DISCORD_LIVE
