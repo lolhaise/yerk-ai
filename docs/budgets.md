@@ -1139,7 +1139,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-06, discord-dm-read, the fix round (F1, F2, F4): the Discord list is a file of its own and the reply list is never written, not folded to fit: people.py and intake.py back to main's bytes (-61); texting/discord.py +141 (the list's Conversations, list_path, parse, load, by_id, added and add, and the reader's SIGTERM, its 5 s and then the kill); daemon.py +14 (the list at the start, the naming card's first, the yes's write and the op on the list, an empty word never a yes); words.py +3 (DISCORD_UNWRITTEN, DISCORD_LIST_BAD, stopped). 42,354: 42,257 plus 97.
 
-- `lines = 42354`
+2026-12-06, discord-dm-read, the fix round (F3, F6): channels/discord.py +8 (own_text, the card's words handed to the word), daemon.py +6 (the gone naming card's one line), texting/discord.py +5 (naming), words.py +1 (DISCORD_GONE), config.py +4 ([texting] discord on the settings page, its mode, dm and list in its words). 42,378: 42,354 plus 24.
+
+- `lines = 42378`
 
 ## Uncapped
 
