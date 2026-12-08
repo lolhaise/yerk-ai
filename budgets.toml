@@ -2829,4 +2829,23 @@ secs = 60
 # epoch in memory for a hold the record could not take), words.py 2 (the folder's line), config.py 1 (hold's words),
 # daemon.py 1, needs.py 1 and workers.py 1 (each start's one listing, the waiter and the bind on the folder's check).
 # 42,902: the 42,788 above plus 114.
-lines = 42902
+# 2026-12-06, discord-dm-read (BUILD 29, the first piece): one of the owner's Discord direct-message conversations read on
+# their word by the hands plug-in's dm.mjs into a DRY card in the [texting] report room, nothing sent, no tool added, not
+# folded to fit: texting/discord.py 103 (new: settings, shape, Reader, card), daemon.py 97 (discord_start, discord_read,
+# discord_add, discord_answer, discord_on_word, the naming card's reply in texting_word, the op in tool_texting, /control's
+# discord, three fields and an import), people.py 61 (discord on Person and in load, by_discord, discord_text,
+# add_discord), words.py 22 (the DISCORD_ lines; help and ops name the op), cli.py 20 (discord-add, its key and --first,
+# texting_discord_add); intake.py's one guard on its line. 42,257: main's 41,954 plus 303.
+# 2026-12-06, discord-dm-read, the fix round (F1, F2, F4): the Discord list is a file of its own and the reply list is never
+# written, not folded to fit: people.py and intake.py back to main's bytes (-61); texting/discord.py +141 (the list's
+# Conversations, list_path, parse, load, by_id, added and add, and the reader's SIGTERM, its 5 s and then the kill);
+# daemon.py +14 (the list at the start, the naming card's first, the yes's write and the op on the list, an empty word
+# never a yes); words.py +3 (DISCORD_UNWRITTEN, DISCORD_LIST_BAD, stopped). 42,354: 42,257 plus 97.
+# 2026-12-06, discord-dm-read, the fix round (F3, F6): channels/discord.py +8 (own_text, the card's words handed to the
+# word), daemon.py +6 (the gone naming card's one line), texting/discord.py +5 (naming), words.py +1 (DISCORD_GONE),
+# config.py +4 ([texting] discord on the settings page, its mode, dm and list in its words). 42,378: 42,354 plus 24.
+# 2026-12-07, discord-dm-read: main folded in (needs 153 to 157, at 42,295) beside the branch's own 424, not folded to
+# fit: 42,719, the folded tree counted.
+# 2026-12-07, needs-hold-2026-12-07: main 99f6e598 folded in (discord-dm-read, BUILD 29, at 42,719) beside the branch's
+# own four rounds (226 + 164 + 103 + 114 = 607), not folded to fit: 43,326, the folded tree counted.
+lines = 43326
