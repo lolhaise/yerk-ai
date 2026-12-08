@@ -2211,8 +2211,10 @@ def test_hold_a_record_that_cannot_be_written_while_held_keeps_the_clocks_still_
     assert told(rec)[0] == (f"{words.NOT_DONE} the needs pipeline's record of the hold (needs-hold.json in the state folder) cannot be "
                             "written: No space left on device; until it can, the pipeline keeps it in memory, so a hold still stops "
                             "the checks clocks")
-    monkeypatch.setattr(pipeline, "write_private", real)     # room again: the record written, the hold's time still not counted
-    (machine(tmp_path) / "hold").unlink()
+    monkeypatch.setattr(pipeline, "write_private", real)     # room again: the record written at the next tick, still held
+    asyncio.run(y.pipeline.tick())
+    assert (json.loads((y.state / pipeline.KEPT).read_text())["held"], y.pipeline.mem) == (True, None)
+    (machine(tmp_path) / "hold").unlink()                # the hold ends: its time still not counted
     y.pipeline.now = lambda: base + 251 * 60
     asyncio.run(y.pipeline.tick())
     k = json.loads((y.state / pipeline.KEPT).read_text())
@@ -2254,3 +2256,20 @@ def test_queue_a_folder_at_the_records_path_still_lets_a_need_waiting_on_its_che
     asyncio.run(y.pipeline.tick())
     assert (row(y, day)["on"], row(y, day, n2)["state"], len(letgo(rec))) == ("", "building", 1)
     assert told(rec) == [words.NEED_HOLD_UNKEPT.format(name=pipeline.KEPT, why="Is a directory")] and (y.state / pipeline.KEPT).is_dir()
+
+
+def test_hold_a_refused_path_first_seen_while_the_record_cannot_be_written_is_said_once(pipe, monkeypatch):
+    y, rec, hub, units, rooms = pipe
+    asyncio.run(y.pipeline.tick())                       # a first record
+    real = pipeline.write_private
+
+    def full(p, text, *a, **k):
+        if Path(p).name == pipeline.KEPT:
+            raise OSError(28, "No space left on device")
+        return real(p, text, *a, **k)
+    monkeypatch.setattr(pipeline, "write_private", full)
+    y.conf["needs"]["hold"] = "machine/hold"             # refused: not absolute
+    for _ in range(3):
+        asyncio.run(y.pipeline.tick())
+    assert [x for x in rec.lines if "is not used" in x] == [pipeline.refusal("machine/hold", "it is not an absolute path")]
+    assert told(rec) == [words.NEED_HOLD_UNKEPT.format(name=pipeline.KEPT, why="No space left on device")]
