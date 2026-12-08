@@ -86,6 +86,7 @@ from . import hold, words
 from .accounts import Account, Cooldowns, account_env, pick
 from .card import ROWS_SHOWN, short
 from .config import EFFORTS, PACKAGE, clamped_window, room_settings, uncapped
+from .context import layer_dir
 from .engine import claude_bin
 from .gates import GATE_FILES
 from .ledger import Ledger
@@ -138,6 +139,8 @@ WALLS = ("PrivateTmp=yes", "PrivatePIDs=yes", "ProtectSystem=strict", "ProtectCo
 CHECK_UNIT, CHECK_ENV = "yerk-deploy-check-", ("HOME", "USER", "LOGNAME", "LANG", "PATH")   # a deploy's walled check (checked)
 CHECK_PASS = ("YERK_DENYLIST_FILE", "YERK_INDEX_SEEN")   # the two of the deploy's own variables its check is given, when set
 OWN_CONFIG = ".claude-home"     # a hidden worker's Claude config folder, in its own folder (Systemd.own)
+# a people room's worker (Yerkd.people): its cap at most; its uv cache, memory token, add-on tables and their sockets in its folder
+PEOPLE_CAP, OWN_UV, MEMORY_TOKEN, ADDONS, SOCKETS, ADDONS_UNIT = 45.0, ".uv-cache", "memory.token", "addons.json", "addons", "-addons"
 UNIT_GIT = ".git-unit"          # a hidden worker's worktree's .git from its end on (needs.tidy): out here it names another's record
 
 
@@ -415,8 +418,8 @@ class Systemd:
 
     def hides(self, spec: dict[str, Any]) -> bool:
         """[workers] home: "hidden" hides the home from every worker, "needs" from a need's builder, cold read and fix (their
-        spec carries the need: Workers.start), "open" from none."""
-        return self.home == "hidden" or (self.home == "needs" and bool(spec.get("need")))
+        spec carries the need: Workers.start), "open" from none; a people room's worker's (its spec says `people`) always."""
+        return bool(spec.get("people")) or self.home == "hidden" or (self.home == "needs" and bool(spec.get("need")))
 
     def own(self, folder: Path, env: dict[str, str]) -> dict[str, str]:
         """A hidden worker's environment, its two folders made: a Claude config folder of its own and the workers' uv cache. Its
@@ -1181,8 +1184,22 @@ class Workers:
             self.ledger.worker_set(row["id"], card=mid)
 
     # the tool and the command line
-    async def handle(self, caller: str, req: dict[str, Any]) -> dict[str, Any]:
-        if (action := str(req.get("action", ""))) == "start":
+    async def handle(self, caller: str, req: dict[str, Any], people: bool = False) -> dict[str, Any]:
+        """`people`: the caller is a room with people behind its own wall (the daemon's Yerkd.people, never the request's). It
+        starts for itself only, one at a time, on the install's own account order and its own model within PEOPLE_CAP; it
+        lists, reads and stops its own workers only, another room's answered as an id that is no worker's."""
+        action, wid = str(req.get("action", "")), str(req.get("id", ""))
+        if people and action in ("stop", "report") and (self.ledger.worker_get(wid) or {}).get("room") != caller:
+            return {"ok": False, "error": f"no worker {wid!r}"}
+        if people and action == "start":
+            running = next((r["id"] for r in self.ledger.workers(running=True) if r["room"] == caller), None)
+            if (line := words.WORKER_HERE_ACCOUNT if req.get("account") else words.WORKER_HERE_MODEL if req.get("model") else
+                    words.WORKER_HERE_BRIEF if req.get("brief_file") else words.WORKER_HERE_ONE.format(id=running) if running else ""):
+                return {"ok": False, "line": line}
+            return await self.start(caller, str(req.get("brief") or ""), cap_minutes=float(req.get("cap_minutes") or 0),
+                                    tasks=list(req.get("tasks") or []), effort=str(req.get("effort") or ""),
+                                    addons=[str(a) for a in req.get("addons") or []], people=True)
+        if action == "start":
             room = str(req.get("room") or caller) or (next(iter(self.rooms)) if len(self.rooms) == 1 else "")
             return await self.start(room, str(req.get("brief") or ""),
                                     str(req.get("brief_file") or ""), str(req.get("account") or ""),
@@ -1192,9 +1209,9 @@ class Workers:
         if action == "stop":
             return await self.stop(str(req.get("id", "")))
         if action == "list":
-            return {"ok": True, "workers": listing(self.ledger)}
+            return {"ok": True, "workers": listing(self.ledger, room=caller if people else "")}
         if action == "report":                           # its git reads off the loop
-            return await asyncio.to_thread(report, self.ledger, str(req.get("id", "")))
+            return await asyncio.to_thread(report, self.ledger, wid)
         return {"ok": False, "error": f"no action {action!r}; actions: start, list, stop, report"}
 
     # the machine's hold ([workers] hold, else [needs] hold): a worker's start waits in line while it holds
@@ -1229,12 +1246,14 @@ class Workers:
     async def start(self, room: str, brief: str = "", brief_file: str = "", account: str = "", model: str = "",
                     cap_minutes: float = 0.0, tasks: list[str] | None = None, job: str = "",
                     more: dict[str, Any] | None = None, effort: str = "", addons: list[str] | None = None,
-                    now: bool = False) -> dict[str, Any]:
+                    now: bool = False, people: bool = False) -> dict[str, Any]:
         """`more`: keys the daemon's own callers add to worker.json (never the tool's or the command line's), none replacing one.
         `now`: a run the owner asked for while the PC is held starts past the hold ([workers] hold), its account's line still
         its own.
         `addons`: the room's own add-on tools the worker gets (room_addons), refused whole when one is not given; the room's
-        worker_addons come with every start, whoever calls it (with_defaults)."""
+        worker_addons come with every start, whoever calls it (with_defaults).
+        `people`: a room with people behind its own wall started it (handle): its room's own model, no add-on, its cap PEOPLE_CAP
+        at most, its unit hidden with its room's layer."""
         if room not in self.rooms:
             return {"ok": False, "error": f"no room {room!r}; rooms: {', '.join(self.rooms)}"}
         if brief_file and not brief:
@@ -1245,22 +1264,27 @@ class Workers:
         if not brief.strip():
             return {"ok": False, "error": "a worker needs a brief: give `brief` (text) or `brief_file` (a path)"}
         live = room_settings(self.room_confs.get(room, {}), self.state, room, self.models)  # the room's live model and level
-        model = model or self.conf.model or live["model"][0]
+        model = live["model"][0] if people else model or self.conf.model or live["model"][0]
         if (effort := (effort or self.conf.effort or live["effort"][0]).strip().lower()) and effort not in EFFORTS:
             return {"ok": False, "error": f"no effort level {effort!r}; levels: {', '.join(EFFORTS)}"}
         if (acct := self._account(account, model)) is None:
             return {"ok": False, "error": f"no account {account or self.conf.account!r}; accounts: "
                                           f"{', '.join(a.name for a in self.accounts)}"}
+        conf, private = self.room_confs.get(room, {}), Path(self.private).resolve()
+        if people and (not self.private or private.is_relative_to(layer := layer_dir(private, conf)) or self.state.resolve().is_relative_to(layer)):
+            return {"ok": False, "error": f"room {room} has no layer of its own, and a worker from a room with people reads that alone"}
+        if people:                                          # its spec's from the start: its unit, its gate and its fence read them
+            more = {**(more or {}), "people": True, "layer": str(layer), "token_file": own_token(acct), "gate": self.gate}
         wid = uuid.uuid4().hex[:6]
         while self.ledger.worker_get(wid):
             wid = uuid.uuid4().hex[:6]
         d = self.conf.root / wid
-        given = room_addons(self.room_confs.get(room, {}), addons, wid, d) if addons else ({}, [])
+        given = ({}, []) if people else room_addons(conf, addons, wid, d) if addons else ({}, [])     # its add-ons: none yet
         if isinstance(given, str):
             return {"ok": False, "error": given}
-        given = with_defaults(self.room_confs.get(room, {}), given, wid, d)
+        given = given if people else with_defaults(conf, given, wid, d)
         d.mkdir(mode=0o700, parents=True)
-        cap = (cap_minutes or self.conf.cap_minutes) * 60
+        cap = (min(cap_minutes if cap_minutes > 0 else PEOPLE_CAP, PEOPLE_CAP) if people else cap_minutes or self.conf.cap_minutes) * 60
         report, tasks_md = d / REPORT, d / TASKS
         bind, yerk = str((more or {}).get("bind") or ""), [t for t in WORKER_TOOLS if t in self.conf.yerk_tools]   # one list: words, worker.json, server
         hide = self.launcher.hides({**(more or {}), "room": room})            # [workers] home: as the unit will read it
@@ -1289,6 +1313,8 @@ class Workers:
             "Yerk AI's own config are refused. Put what you could not do in your report.\n"
             + (f"- Not there for you, since your unit hides them: {', '.join(unseen)}. The brief names them; name them in your "
                "report's first lines, with what you did without them.\n" if unseen else "")
+            + (f"- A file meant for the room goes in its work folder, {self.state / 'rooms' / room / 'work'}: the one place the room "
+               "can read it.\n" if people else "")
             + "\n"
             f"The brief (also in {d / 'BRIEF.md'}):\n\n{brief.strip()}\n")
         sid = str(uuid.uuid4())
@@ -1686,13 +1712,14 @@ class Workers:
         return True
 
 
-def listing(ledger: Ledger, limit: int = 20) -> list[dict[str, Any]]:
-    """The newest workers, running or ended: what `worker list` and `yerk worker list` show."""
-    now = time.time()
+def listing(ledger: Ledger, limit: int = 20, room: str = "") -> list[dict[str, Any]]:
+    """The newest workers, running or ended: what `worker list` and `yerk worker list` show; `room`'s alone when given."""
+    now, rows = time.time(), ledger.workers(limit=1000 if room else limit)
+    rows = [r for r in rows if r["room"] == room][:limit] if room else rows
     return [{"id": r["id"], "room": r["room"], "account": r["account"], "unit": r["unit"], "job": r.get("job") or "",
              "state": r["exit"] or (words.WAITING_ACCOUNT if r.get("waiting") else "running"), "elapsed": took((r["finished"] or now) - r["started"]),
              "cap_minutes": r["cap"] / 60, "result": r["result"], "report": r["report"],
-             "relay": r["relay"], "relay_note": r["relay_note"]} for r in ledger.workers(limit=limit)]
+             "relay": r["relay"], "relay_note": r["relay_note"]} for r in rows]
 
 
 def worktrees(folder: Path) -> list[str]:

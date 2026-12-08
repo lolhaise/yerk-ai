@@ -158,6 +158,7 @@ def test_a_people_room_without_the_key_is_as_it_was(tmp_path, monkeypatch):
 
 
 def test_the_lines_a_people_room_can_hit_say_what_it_can_do_and_name_no_person():
-    for line in (words.WORKERS_OWNER_ONLY, words.JOBS_OWNER_ONLY, words.RULES_OWNER_ONLY, words.OWNER_ONLY):
+    for line in (words.WORKERS_OWNER_ONLY, words.JOBS_OWNER_ONLY, words.RULES_OWNER_ONLY, words.OWNER_ONLY, words.WORKER_HERE_ACCOUNT,
+                 words.WORKER_HERE_MODEL, words.WORKER_HERE_BRIEF, words.WORKER_HERE_ONE):
         assert "this room" in line, line
         assert not re.search(r"\b(owner|owner's|admin|main|ask|turn (?:it|that) on|switch)\b", line, re.I), line

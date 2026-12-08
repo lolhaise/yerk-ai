@@ -540,6 +540,11 @@ class Yerkd:
         """An owner room (rooms.toml privacy, "owner" when unset); a name that is no room is not one."""
         return room in self.room_confs and str(self.room_confs[room].get("privacy", "owner")) == "owner"
 
+    def people(self, room: str) -> bool:
+        """A room with people whose shell runs inside the daemon's wall (shell = "trusted"): its workers run behind a wall of
+        their own, its layer, its work folder and its own memory alone (workers.py), and it reaches its own workers only."""
+        return room in self.room_confs and not self.owner(room) and trusted(self.room_confs[room])
+
     def taste_heard(self, room: str, text: str) -> None:
         """The owner's message in a room's own channel: a verdict on the room's last reply joins the layer's taste.jsonl
         when the room is an owner room whose layer keeps one (taste.py)."""
@@ -1864,12 +1869,13 @@ class Yerkd:
             log.info("remember: a line by its day alone with no owes filed in %s, %s", room, "an event" if r.get("event") else "not an event")
         return {**r, "next": words.FILED_NEXT.format(clause=words.FILED_AT_MOST)} if r["ok"] else r
 
-    def owner_only(self, room: str, named: str) -> dict[str, Any] | None:
-        """A room's own call that would start or read a worker: the owner's rooms only (a worker runs as
-        the owner's user), and for the calling room only. None means go on; else the one line."""
+    def owner_only(self, room: str, named: str, action: str = "") -> dict[str, Any] | None:
+        """A room's own call that would start or read a worker: the owner's rooms (a worker runs as the owner's user) and a
+        people room's `worker` start, list, report and stop of its own (`action`; people), for the calling room only. None
+        means go on; else the one line."""
         if not room:                                   # the install's own callers keep every form
             return None
-        if not self.owner(room):
+        if not self.owner(room) and not (action in ("start", "list", "report", "stop") and self.people(room)):
             log.warning("workers: room %s is not an owner room; its worker call was refused", room)
             return {"ok": False, "line": words.WORKERS_OWNER_ONLY}
         if named and named != room:
@@ -1930,9 +1936,10 @@ class Yerkd:
 
     async def tool_worker(self, room: str, req: dict[str, Any]) -> dict[str, Any]:
         """The `worker` tool (rooms only: no server a worker is given holds it). `yerk worker` comes through
-        /control, which keeps every form, for any room."""
-        named = str(req.get("room") or "") if req.get("action") == "start" else ""
-        return self.owner_only(room, named) or await self.workers.handle(room, req)
+        /control, which keeps every form, for any room. A people room's call is its own workers' only (Workers.handle)."""
+        action = str(req.get("action") or "")
+        named = str(req.get("room") or "") if action == "start" else ""
+        return self.owner_only(room, named, action) or await self.workers.handle(room, req, people=self.people(room))
 
     async def tool_schedule(self, room: str, req: dict[str, Any]) -> dict[str, Any]:
         """The `schedule` tool (add, remove, list); the job runner's hand-offs come through /control. An agent,

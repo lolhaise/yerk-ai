@@ -322,6 +322,11 @@ FOLD = ("\"{text}\" came in while you were answering, and your reply does not sa
         "name, the thing), so the person can see it was read; a correction replaces the question it corrects.")
 FILLER = frozenset("yes no ok okay yeah yep nah nope ty thx thanks pls lol nvm sure cool bet idk wait hmm same".split())   # no content
 WORKER_OWN_ROOM = "a room starts workers for itself only, not for {room}"
+# a room with people behind its own wall (Yerkd.people) starts its own workers within these limits (Workers.handle)
+WORKER_HERE_ACCOUNT = "a worker from this room takes no account: start it again without one"
+WORKER_HERE_MODEL = "a worker from this room runs on this room's own model: start it again without one"
+WORKER_HERE_BRIEF = "a worker from this room takes its brief as text: give the brief, not a file"
+WORKER_HERE_ONE = "this room has worker {id} running or waiting already: one at a time, so wait for it or stop it first"
 # a start whose brief names a path the worker's unit hides (Systemd.unseen): said to the caller, never on a card (2026-11-18:
 # a brief named another room's work folder as a source, the start said nothing, and the worker ran one source short)
 WORKER_UNSEEN = ("this worker cannot see {paths}, and it runs without them: of the rooms' folders a worker sees only its own "

@@ -211,8 +211,8 @@ def test_a_worktree_git_cannot_read_is_one_line_and_the_report_still_answers(tmp
 
 def test_an_owner_rooms_worker_tool_gives_the_branches_and_a_persons_room_gets_no_report(tmp_path, monkeypatch):
     """Through the tool a room calls, the report comes with the branches, its git read off the daemon's loop; a room whose
-    privacy is not owner reads no worker's report, as before."""
-    home, private, state = layout(tmp_path, monkeypatch)
+    privacy is not owner reads no worker's report, as before (one without the trusted shell: a trusted one's is test_people_workers')."""
+    home, private, state = layout(tmp_path, monkeypatch, mom='tools = ["Read", "Grep", "Glob"]\n')
     y = Yerkd(private, state)
     plugin, d = repo(home / ".local" / "share" / "example-plugin"), y.workers.conf.root / WID
     git(plugin, "worktree", "add", "-q", str(d / "example-wt"), "-b", "example-branch", "main")
