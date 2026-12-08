@@ -248,6 +248,21 @@ def tools_added(before: str, after: str) -> list[str]:
     return [t for t in tomllib.loads(after).get("defaults", {}).get("allow", []) if t not in was]
 
 
+def taken_off(text: str) -> str:
+    """rooms.toml without what on browser wrote and nothing else: its marked [defaults.mcp.web] block, its four tools out of
+    [defaults]' own allow where addons.with_server put them (looked for to that table's end only: the same tool in a room's
+    own allow stays), then the [defaults] addons.with_server made when the file had none."""
+    new = addons.unmark(text, NAME)
+    if m := addons.ALLOW.search(new):
+        tail = re.search(r"^\[", new[m.end():], re.M)
+        end = m.end() + tail.start() if tail else len(new)
+        part = new[m.end():end]
+        for t in allow(NAME):
+            part = part.replace(f'"{t}", ', "", 1)
+        new = new[:m.end()] + part + new[end:]
+    return new if re.search(r"^\[defaults\.mcp\.", new, re.M) else new.replace(addons.DEFAULTS, "", 1)
+
+
 def off(private: Path, state: Path, dry: bool = False, say: Say = print) -> int:
     """`yerk setup off browser [--dry-run]`: the marked block and its allow lines out of rooms.toml, nothing else touched;
     0 off (or, dry, it would be), 2 refused."""
@@ -261,7 +276,7 @@ def off(private: Path, state: Path, dry: bool = False, say: Say = print) -> int:
         other = serving(text)
         say(f"{W.PLAIN} " + (W.SETUP_NOT_OURS.format(name=other) if other else W.SETUP_IS_OFF))
         return 0
-    new = addons.without_server(text, NAME, allow(NAME))
+    new = taken_off(text)
     if not dry:
         addons.write(path, new)
     say(W.step(W.SETUP_STEP, "off", dry, name=NAME))

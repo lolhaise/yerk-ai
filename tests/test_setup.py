@@ -184,6 +184,24 @@ def test_on_again_writes_nothing_off_puts_rooms_toml_back_byte_for_byte_and_a_dr
     assert capsys.readouterr().out.splitlines() == [f"{words.PLAIN} the browser is off: rooms.toml holds no lines yerk setup wrote; nothing written"]
 
 
+def test_off_takes_out_only_what_on_wrote_and_a_room_with_people_keeps_its_own_web_allow(layer):
+    """A room with people that runs the plug-in itself under the name web, as abilities.toml's room-browser needs line tells
+    it to, its own allow naming mcp__web__web_fetch first and sitting above the [defaults] that on appends. Off took each
+    tool's first occurrence anywhere in rooms.toml, so the room lost its own; it now looks in [defaults]' own table only."""
+    priv, state = layer
+    own = ["mcp__web__web_fetch", "mcp__web__web_browser"]
+    with (priv / "rooms.toml").open("a") as f:
+        f.write(PEOPLE_ROOM + f'allow = {json.dumps(own)}\n[rooms.her-room.mcp.web]\ntype = "stdio"\ncommand = "node"\n'
+                f'args = ["{setup.SERVER}", "--private", "{priv}", "--state", "{state}", "--room", "{{room}}"]\n')
+    path = priv / "rooms.toml"
+    before = path.read_bytes()
+    assert config.rooms(priv)["her-room"]["allow"] == own
+    assert setup.on(priv, state, run=stand_in()) == 0
+    assert config.rooms(priv)["her-room"]["allow"] == own and config.rooms(priv)["example-room"]["allow"][:4] == TOOLS
+    assert setup.off(priv, state) == 0
+    assert config.rooms(priv)["her-room"]["allow"] == own and path.read_bytes() == before
+
+
 LADDER = """
 [defaults]
 allow = ["mcp__web-ladder__web_fetch", "mcp__web-ladder__web_search", "mcp__web-ladder__web_image"{browser}]
