@@ -24,6 +24,20 @@ files into pieces changes.
 takes a key in its `env` table can lose it now, since Claude Code strips a variable whose name or value looks like a
 credential: have it read the key from a file instead.
 
+### card-keep-2026-12-08 (a Discord naming card waits for your reply through a restart, up to seven days)
+
+- A Discord naming card, the one `yerk texting discord-add` asks in the [texting] report room, now waits for your reply
+  through any number of Yerk restarts, a deploy's included, for up to seven days. Your yes or no is matched to its card
+  exactly as before, by the card your reply refers to, and nothing goes on the Discord list without your yes to that
+  card. Until now a restart dropped the card, and a yes to it got "that card is gone" with nothing written.
+- A card still unanswered seven days after it was asked is closed at Yerk's next start. A reply to it, or to a card
+  asked before this change, gets one line, `Discord · that card is no longer open (over 7 days old, or asked before
+  cards were kept); ask again and reply to the new one`, and writes nothing and starts no turn, as the old line did.
+- A start that kept or closed a card says how many in the journal, with no name and no id.
+
+**Upgrading**: nothing to do. The ledger gains one table (`naming_cards`) at its next start. Its schema version does
+not change, so an older Yerk opens the same ledger as before (it reads nothing of the new table).
+
 ### cc-337-reader-2026-12-08 (a room reads Claude Code 2.1.333 to 2.1.337 as it reads today's version: keep_alive lines, the ∷ mark, a worker's compaction window)
 
 - From 2.1.333 Claude Code sends a `keep_alive` line now and then while a turn runs. A room counts these and does
