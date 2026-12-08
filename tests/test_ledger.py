@@ -69,3 +69,24 @@ def test_every_write_of_an_id_list_writes_its_rows(tmp_path):
     rid = led.job_run_add(job="j", kind="script")
     led.job_run_set(rid, message_ids="a,b")
     assert links(led, "job_runs", rid, "message_ids") == ["a", "b"]
+
+
+def test_a_ledger_from_before_the_keep_alive_count_gains_it_and_reads_null_where_none_came(tmp_path):
+    """Guard: a ledger whose turns table has every column but the keep_alive count (as one made before it) gains each
+    column the code has when it opens, its old row reading NULL there; a turn that saw no keep_alive line writes NULL, so
+    a row from before and a row with none read alike."""
+    from yerk_ai.accounts import Account
+    from yerk_ai.engine import RoomProcess, RoomSpec, Turn
+    db = sqlite3.connect(tmp_path / "l.sqlite", isolation_level=None)
+    db.execute(f"CREATE TABLE turns (id INTEGER PRIMARY KEY, {', '.join(c for c in L.COLUMNS if c != 'keep_alive')})")
+    db.execute("INSERT INTO turns (room, outcome, started) VALUES ('r', 'ok', 100.0)")
+    db.execute(f"PRAGMA user_version = {L.MIGRATIONS[-1][0]}")
+    db.close()
+    led = L.Ledger(tmp_path / "l.sqlite")
+    assert set(L.COLUMNS) <= {r[1] for r in led.db.execute("PRAGMA table_info(turns)")}
+    old = led.rows(1)[0]
+    assert (old["room"], old["outcome"], old.get("keep_alive")) == ("r", "ok", None) and set(L.COLUMNS) <= set(old)
+    rp = RoomProcess(RoomSpec(room="r", model="m", cwd=tmp_path, tools=["Read"]), Account("one", tmp_path / "cfg"), tmp_path, ledger=led)
+    rp.record(Turn(started=200.0, ended=201.0, outcome="ok", text="done"))
+    new = led.rows(1)[0]
+    assert (new["started"], new["output_chars"], new.get("keep_alive")) == (200.0, 4, None) and set(L.COLUMNS) <= set(new)
