@@ -5,6 +5,7 @@ add-ons, its room's own worker_addons alone, are served from outside its unit. A
 import asyncio
 import json
 import os
+import re
 from pathlib import Path
 from types import SimpleNamespace as NS
 
@@ -144,6 +145,45 @@ def test_a_people_rooms_start_takes_no_account_or_model_is_capped_ignores_now_an
     go(w.stop(now["id"]))
     later, = go(p.y.tool_worker("family-room", ask))
     assert later["waiting"] == now["waiting"] and "past" not in w.live[later["id"]]
+
+
+def shut(q, gone, back):
+    """Hidden by a unit's properties: the deepest of its entries holding `q` shuts it (a .git shut inside a folder bound back)."""
+    hits = [(len(x.parts), kind) for kind, xs in (("gone", gone), ("back", back)) for x in xs if q == x or q.is_relative_to(x)]
+    return bool(hits) and max(hits)[1] == "gone"
+
+
+def test_a_people_workers_unit_binds_back_its_folders_layer_and_yerks_code_alone_and_its_question_agrees(tmp_path, monkeypatch):
+    p = people(tmp_path, monkeypatch)
+    p.y.workers.conf.yerk_tools = ["recall", "read_memory"]
+    out, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "x"}))
+    folder, env = Path(out["staging"]), p.units.calls[0]["env"]
+    token, work, layer = Path(env["YERK_TOKEN_FILE"]), p.state / "rooms" / "family-room" / "work", (p.private / "mom").resolve()
+    props = p.units.sandbox(folder, env)[1::2]
+    binds = [x for x in props if x.startswith(("BindPaths=", "BindReadOnlyPaths="))]
+    assert binds == [f"BindPaths={folder}", f"BindReadOnlyPaths=-{token}", f"BindPaths=-{work}", f"BindReadOnlyPaths={layer}",
+                     f"BindReadOnlyPaths={p.repo}", f"BindReadOnlyPaths={p.py}", f"BindReadOnlyPaths={p.site}", f"BindReadOnlyPaths={p.trash}",
+                     f"BindReadOnlyPaths={p.state / 'yerkd.json'}"] + [x for x in binds if x.startswith("BindReadOnlyPaths=/") and
+                                                                      not x.split("=", 1)[1].startswith(str(p.home))]
+    assert f"TemporaryFileSystem={p.repo / '.git'}:ro" in props
+    assert not any(".git" in x for x in binds) and not any(str(p.y.worker_secret_file) in x for x in props)
+    assert not any(x.endswith((str(p.home / ".cache" / "yerk" / "uv"), str(p.state / "docs"), str(p.home / "plug"), "pr-check")) for x in binds)
+    assert env["UV_CACHE_DIR"] == str(folder / workers.OWN_UV) and (folder / workers.OWN_UV).is_dir()
+    gone = [Path(re.sub(r"^\w+=-?|:ro$|:mode=0700$", "", x)) for x in props if x.startswith(("TemporaryFileSystem=", "InaccessiblePaths="))]
+    back = [Path(x.split("=", 1)[1].lstrip("-")) for x in binds]
+    samples = [p.home, p.home / ".ssh" / "id_ed25519", p.state / "ledger.sqlite", p.state / "docs" / "GUIDE.md", folder / "x.md", work / "a.md",
+               p.state / "rooms" / "work-room" / "work" / "b.md", p.private / "main" / "x.md", layer / "recipes.md", p.private / "rooms.toml",
+               p.repo / "README.md", p.repo / ".git" / "config", p.repo / ".git" / "objects" / "ab", p.home / "plug" / "x.py",
+               p.home / ".cache" / "yerk" / "uv" / "x", p.home / "tools" / "pr-check", p.state / "yerkd.json", p.y.worker_secret_file,
+               token, token.with_name("claude-a1.token"), p.py / "bin" / "python3", p.trash, Path("/usr/bin/git")]
+    spec = json.loads((folder / "worker.json").read_text())
+    asked = p.units.unseen("family-room", "", str(token), [str(q) for q in samples], spec, folder)
+    assert asked == [str(q) for q in samples if shut(q, gone, back)]
+    for q in (p.repo / ".git" / "config", p.home / "plug" / "x.py", p.home / ".cache" / "yerk" / "uv" / "x", p.state / "docs" / "GUIDE.md",
+              p.y.worker_secret_file, p.private / "main" / "x.md", p.state / "rooms" / "work-room" / "work" / "b.md"):
+        assert str(q) in asked, q
+    for q in (layer / "recipes.md", work / "a.md", p.repo / "README.md", folder / "x.md", p.state / "yerkd.json"):
+        assert str(q) not in asked, q
 
 
 def test_an_owner_rooms_worker_under_needs_is_as_it_was(tmp_path, monkeypatch):

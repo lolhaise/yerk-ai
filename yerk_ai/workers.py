@@ -205,10 +205,20 @@ def reach(repos: Sequence[Path], gate: str = "", trash: Sequence[str] = ()) -> l
     screenshot); and the pull request gate, read-only (every brief names it)."""
     data, cache = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share"), uv_cache().parents[1]
     out = [(Path(r), "repo") for r in repos] + [(Path(t), "ro") for x in ("uv", "uvx", *trash[:1]) if (t := shutil.which(x))]
-    sites = sorted({Path(site.getusersitepackages()), *(Path(site.getuserbase()) / "lib").glob("python3*/site-packages")})   # each python's
-    out += [(uv_cache(), "rw"), (data / "uv", "ro"), *((p, "ro") for p in sites),
+    out += [(uv_cache(), "rw"), (data / "uv", "ro"), *((p, "ro") for p in sites()),
             (Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or cache / "ms-playwright"), "ro")]
     return out + ([(Path(gate).expanduser(), "ro")] if gate else [])
+
+
+def sites() -> list[Path]:
+    """Each python's user site-packages, as a hidden unit binds them back read-only (reach, Systemd.back)."""
+    return sorted({Path(site.getusersitepackages()), *(Path(site.getuserbase()) / "lib").glob("python3*/site-packages")})
+
+
+def pythons() -> list[Path]:
+    """The python the daemon runs, as a people room's worker's unit binds it back read-only: its venv, its base install as
+    named and as resolved, and the install its interpreter's file resolves to."""
+    return list(dict.fromkeys(Path(p) for p in (sys.prefix, sys.base_prefix, Path(sys.base_prefix).resolve(), Path(sys.executable).resolve().parents[1])))
 
 
 def uv_cache() -> Path:
@@ -421,15 +431,16 @@ class Systemd:
         spec carries the need: Workers.start), "open" from none; a people room's worker's (its spec says `people`) always."""
         return bool(spec.get("people")) or self.home == "hidden" or (self.home == "needs" and bool(spec.get("need")))
 
-    def own(self, folder: Path, env: dict[str, str]) -> dict[str, str]:
-        """A hidden worker's environment, its two folders made: a Claude config folder of its own and the workers' uv cache. Its
+    def own(self, folder: Path, env: dict[str, str], spec: dict[str, Any] | None = None) -> dict[str, str]:
+        """A hidden worker's environment, its two folders made: a Claude config folder of its own and the workers' uv cache (a
+        people room's worker's, `spec` says, one in its own folder: the shared one is never bound back to it). Its
         account's config folder is not there for it: that one holds every room's transcripts on the account, and the settings and
         wrapper other programs run. Its login is its account's token file alone, so without one it does not start (OSError)."""
         if not env.get("YERK_TOKEN_FILE"):
             raise OSError("its account has no token file (accounts.toml, token), and a worker whose home is hidden has no other login")
         (folder / OWN_CONFIG).mkdir(mode=0o700, exist_ok=True)
-        uv_cache().mkdir(mode=0o700, parents=True, exist_ok=True)
-        return {**env, "CLAUDE_CONFIG_DIR": str(folder / OWN_CONFIG), "UV_CACHE_DIR": str(uv_cache())}
+        (cache := folder / OWN_UV if (spec or {}).get("people") else uv_cache()).mkdir(mode=0o700, parents=True, exist_ok=True)
+        return {**env, "CLAUDE_CONFIG_DIR": str(folder / OWN_CONFIG), "UV_CACHE_DIR": str(cache)}
 
     def sandbox(self, folder: Path, env: dict[str, str]) -> list[str]:
         """The state folder read-only; the worker's own folder writable, and its account's config
@@ -499,7 +510,8 @@ class Systemd:
             # prune` in here (a probe's model ran one by itself, 2026-11-24) would have dropped every other one's record
             props += [f"BindReadOnlyPaths={p}", *(f"BindPaths={p / '.git' / n}" for n in GIT_RW if (p / ".git" / n).exists()),
                       *([f"TemporaryFileSystem={p / '.git' / 'worktrees'}:mode=0700"] if (p / ".git" / "worktrees").is_dir() else [])]
-        props += [f"ReadOnlyPaths={folder / n}" for n in GATE_FILES if (folder / n).is_file()]
+        props += [f"ReadOnlyPaths={folder / n}" for n in (*GATE_FILES, MEMORY_TOKEN, ADDONS) if (folder / n).is_file()]
+        props += [f"TemporaryFileSystem={g}:ro" if g.is_dir() else f"InaccessiblePaths={g}" for g in self._gitless(spec)]
         for p in (h for h in self.hidden if not any(h.is_relative_to(r) for r in roots)):
             mine = bool(token) and Path(token).is_relative_to(p)
             props += [f"TemporaryFileSystem={p}:ro", f"BindReadOnlyPaths=-{token}"] if mine else [f"InaccessiblePaths=-{p}"]
@@ -513,10 +525,17 @@ class Systemd:
         folders (_kin) and, for a worker with yerk_tools, the two files its memory server reads (_server), all read-only; and
         what `reach` names. Never ~/.ssh, ~/.netrc, an account's folder (its own too), the owner's uv cache, the private folder,
         a workspace of the owner's, or the state's ledger, memory, texts, logs, web cache, trash, rooms or another need's or a
-        room's worker."""
+        room's worker. A people room's worker's (its spec says `people`): its own folder, its token, its room's work folder and
+        layer, Yerk's checkout (its .git shut: _gitless), the python the daemon runs, each python's site-packages, the trash a
+        delete becomes and yerkd.json for its memory server, the last six read-only; no repository's .git, uv cache, docs, kin,
+        gate or worker secret."""
         room, token, roots, state = self._bound(spec), env.get("YERK_TOKEN_FILE", ""), self._roots(), self.state or folder
         work = [(state / "rooms" / room / "work", "rw-")] if room and "/" not in room and room not in (".", "..") and not spec.get("need") else []
-        want = [(folder, "rw"), *([(Path(token), "ro-")] if token else []),
+        trash = shutil.which(t) if (t := str((dict(spec.get("gate") or {}).get("trash") or [""])[0])) else None
+        people = [(folder, "rw"), *([(Path(token), "ro-")] if token else []), *work, *([(Path(str(spec["layer"])), "ro")] if spec.get("layer") else []),
+                  (PACKAGE.parent, "ro"), *((p, "ro") for p in pythons()), *((p, "ro") for p in sites()), *([(Path(trash), "ro")] if trash else []),
+                  *([(state / "yerkd.json", "ro")] if spec.get("yerk_tools") else [])]     # its memory server's port; never the worker secret
+        want = people if spec.get("people") else [(folder, "rw"), *([(Path(token), "ro-")] if token else []),
                 *work, (state / "docs", "ro"), *((folder.parent / w, "ro") for w in self._kin(spec) if w != folder.name),
                 *(self._server() if spec.get("yerk_tools") else ()), *self.reach()]
         out: list[tuple[Path, str]] = []
@@ -524,6 +543,12 @@ class Systemd:
             if all(p != q for q, _ in out) and any(p.is_relative_to(r) for r in roots) and (how.endswith("-") or p.exists()):
                 out.append((p, how))
         return out
+
+    @staticmethod
+    def _gitless(spec: dict[str, Any]) -> list[Path]:
+        """What a people room's worker's unit shuts inside what it binds back: Yerk's checkout's .git (its history, its other
+        branches, its stash), wherever the checkout lives."""
+        return [g] if spec.get("people") and (g := PACKAGE.parent / ".git").exists() else []
 
     def _kin(self, spec: dict[str, Any]) -> list[str]:
         """The same need's workers (its builder, cold reads and fixes) by id, as the need's record keeps them (needs.update):
@@ -572,7 +597,7 @@ class Systemd:
         unit (walled) and the question (unseen) share for a hidden worker."""
         roots, token = self._roots(), env.get("YERK_TOKEN_FILE", "")
         backs = tuple(p for p, _ in self.back(spec, folder, env))
-        out = [(r, backs) for r in roots] + [(p, ()) for p, _ in DOORS if p.exists()]
+        out = [(r, backs) for r in roots] + [(p, ()) for p, _ in DOORS if p.exists()] + [(g, ()) for g in self._gitless(spec)]
         return out + [(h, (Path(token),) if token and Path(token).is_relative_to(h) else ()) for h in self.hidden
                       if not any(h.is_relative_to(r) for r in roots)]
 
@@ -1393,7 +1418,7 @@ class Workers:
         me = [sys.executable, "-P", "-m", "yerk_ai.workers"]    # -P: nothing in the folder can shadow an import
         try:
             if self.launcher.hides(spec := self.launcher._spec(d)):
-                env = self.launcher.own(d, env)
+                env = self.launcher.own(d, env, spec)
                 # said in its spec, here and never at the start: a worker in line launches under the setting of this moment, and
                 # the daemon runs no git in a folder a hidden unit wrote (hid)
                 (d / "worker.json").write_text(json.dumps({**spec, "hidden": True}, indent=1))
