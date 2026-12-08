@@ -47,7 +47,8 @@ give workers a file of their own, set `[workers] hold`.
   room's work folder under `browser/` with a `KEEP` so the nightly sweep leaves it, so a site the room signed in to
   stays signed in and no other room's sign-ins, and none of the owner's, are in it. A room has one profile, shared by
   everyone in the room: the plug-in is not told which person asks. The browser closes after the fetch settings'
-  `localIdleCloseMs` with no call, its profile kept, so a later open starts it again still signed in.
+  `browserIdleCloseMs` with no call (30 minutes unless set, so a filled form can wait for a person's yes; the fetch
+  ladder's own browser keeps its 2 minutes), its profile kept, so a later open starts it again still signed in.
 - Its actions: open, read, fields (a tab's controls by label, each marked when it sends the form, and the form's
   check), fill (text, an option's words, or yes and no for a box), upload (a file of the room's own work folder by its
   real path, 20 MB at most), click and close; six tabs at most, a page a tab opens one of them and named in the next

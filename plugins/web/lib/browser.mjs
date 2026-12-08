@@ -5,7 +5,8 @@
 // in the room's own work folder, browser/profile, so a site the room signed in to stays signed in across sessions and no
 // other room's process, the shared F2 profile or the owner's browser ever reads its cookies. A room has ONE profile, shared
 // by everyone in the room: the plug-in is not told which person asks. browser/KEEP keeps the nightly sweep off it. The
-// browser closes after localIdleCloseMs with no call, its profile kept, so a later open starts it again still signed in.
+// browser closes after browserIdleCloseMs with no call (30 minutes unless set: a filled form may wait that long on a
+// person's yes), its profile kept, so a later open starts it again still signed in.
 // The network wall (wall.mjs): every connection the browser makes goes through a proxy in this process, which refuses a
 // private address by name or by what the name resolves to, a redirect's next hop and the page's own requests included; an
 // engine that cannot take the proxy does not start. One guard (guard, below) runs on every call on a tab, before it acts and
@@ -291,11 +292,11 @@ export async function closeBrowser(why = "") {
   if (state.closing === closing) state.closing = null;
 }
 
-// No call for localIdleCloseMs: the browser closes, its profile kept.
+// No call for browserIdleCloseMs (its own, never the fetch ladder's two minutes): the browser closes, its profile kept.
 function idleLater(settings) {
   clearTimeout(state.idleTimer);
   state.idleTimer = null;
-  const ms = Number(settings?.localIdleCloseMs);
+  const ms = Number(settings?.browserIdleCloseMs);
   if (state.active || !state.context || !(ms > 0)) return;
   state.idleTimer = setTimeout(() => {
     if (!state.active) closeBrowser(`the room's browser closed after ${ms >= 1000 ? `${Math.round(ms / 1000)} s` : `${ms} ms`} with no call (its sign-ins are kept)`);

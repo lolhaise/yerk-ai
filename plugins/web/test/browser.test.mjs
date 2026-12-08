@@ -11,6 +11,7 @@ import { test } from "node:test";
 import { browse, card, closeBrowser, formCheck, launch, LOOPBACK, MOST_TABS, money, openable, password, pick, scan, sends, uploadable } from "../lib/browser.mjs";
 import { callTool, TOOLS } from "../lib/tools.mjs";
 import { judgeHost, REFUSAL, startWall } from "../lib/wall.mjs";
+import { resolveSettings } from "../lib/fetch/util.js";
 
 const PUBLIC = async () => [{ address: "203.0.113.7", family: 4 }];
 const GONE = /that page went on to a private address, which never opens here; the tab is closed/;
@@ -462,10 +463,14 @@ test("a page's own words come back only inside the record: its title, a label, a
 });
 
 test("the browser closes after its idle time with no call, its profile kept, and the next open starts it again", async () => {
+  // its own idle window: 30 minutes unless set, so a filled form can wait on a person's yes; the fetch ladder keeps its 2
+  assert.equal(resolveSettings({}).browserIdleCloseMs, 30 * 60 * 1000);
+  assert.equal(resolveSettings({ browserIdleCloseMs: 5 }).browserIdleCloseMs, 60000);
+  assert.equal(resolveSettings({}).localIdleCloseMs, 120000);
   const work = room();
   const b = fakeBrowser(structuredClone(FORM));
   await closeBrowser();
-  const settings = { localIdleCloseMs: 150 };
+  const settings = { browserIdleCloseMs: 150, localIdleCloseMs: 60 * 60 * 1000 };
   const first = await browse({ action: "open", url: "https://jobs.example.org/apply" }, { work, settings, deps: b.deps });
   const tab = /in tab (\d+)/.exec(first)[1];
   await new Promise((r) => setTimeout(r, 100));
