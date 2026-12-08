@@ -320,6 +320,12 @@ def test_the_reader_and_the_waiter_answer_at_once_on_a_fifo_a_device_or_a_folder
                        capture_output=True, text=True, timeout=30)
     assert (p.returncode, out.read_text()) == (3, "ran")
     assert hold.usable("/dev/zero") != "" and hold.usable(str(fifo)) != ""
+    w = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)         # a writer with a fresh time in the pipe: still never read
+    try:
+        os.write(w, f"{int(NOW)}\nin use\n".encode())
+        assert hold.held(fifo, 10, NOW) is False
+    finally:
+        os.close(w)
 
 
 def test_the_waiter_says_a_command_it_cannot_find_or_run_in_one_line_with_a_shells_127_or_126(tmp_path, capsys):
