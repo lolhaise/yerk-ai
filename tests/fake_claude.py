@@ -49,6 +49,9 @@ message and a success result echoing the text. Variations:
   lines waiting when a turn ended (seen live once: three one-character messages in one replay)
 - a line containing READ_ALONG: the answer is NO_REPLY on a line of its own (a room reading along, nothing to add)
 - a line containing CHATTY: a stream event every 0.3 s for about 2 s, then the answer
+- a line containing KEEP_ALIVE: what 2.1.333 on streams while a turn says nothing else, {"type": "keep_alive"} every 0.2 s
+  for FAKE_CLAUDE_KEEP_ALIVE seconds (default 3), a control request meanwhile answered, then the plain echo;
+  FAKE_CLAUDE_KEEP_ALIVE_AS (a JSON object) is streamed in its place
 - --resume with FAKE_CLAUDE_MISSING=1: "No conversation found" on stderr, exit 1
 - --model equal to FAKE_CLAUDE_BAD_MODEL: every line fails as model_not_found, "There's an issue
   with the selected model" (a model on the list that no account can run)
@@ -421,6 +424,14 @@ while True:
         for _ in range(7):
             out({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "."}}})
             time.sleep(0.3)
+    if "KEEP_ALIVE" in text:
+        end, beat = time.monotonic() + float(os.environ.get("FAKE_CLAUDE_KEEP_ALIVE") or 3), \
+            json.loads(os.environ.get("FAKE_CLAUDE_KEEP_ALIVE_AS") or '{"type": "keep_alive"}')
+        while time.monotonic() < end:
+            out(beat)
+            if select.select([sys.stdin], [], [], 0.2)[0] and (more := sys.stdin.readline()):
+                if (ask := json.loads(more)).get("type") == "control_request":   # the size asked while the beats come
+                    control(more, ask)
     if any(x.startswith("GROW:") for x in text.splitlines()):
         grow(text)
     answer(text)

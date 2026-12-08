@@ -47,6 +47,10 @@ CONTEXT = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_toke
 # 2026-11-11), and an alias is resolved by Claude Code, not here.
 FAST_MODELS, FAST_ON, FAST_WAIT = frozenset({"claude-fable-5-2"}), "/fast on", 60.0
 SIZE_WAIT = 15.0     # seconds RoomProcess.size waits for its answer (2.1.321 answered in 0.1 s, a session's first in 1.2 s)
+# Claude Code 2.1.333 on streams {"type": "keep_alive"} now and then, while a turn runs or a control request waits: a liveness
+# line with no payload that "receivers must ignore" (the Agent SDK's types). Read as an event it would restart a hung turn's
+# silence window for good, so it is this exact type alone that is never one (RoomProcess._read)
+KEEP_ALIVE = "keep_alive"
 
 
 def claude_bin() -> str:
@@ -269,6 +273,7 @@ class Turn:
                                                               # on: a mid-turn copy's trigger (Room._midturn), never the row's
     compacted: dict[str, Any] | None = None                   # a compaction's compact_metadata (pre_tokens, post_tokens)
     fast_note: str = ""                                       # "Fast mode disabled · Out of usage credits", once a turn while it lasts
+    keep_alive: int = 0                                       # the keep_alive lines that came while it was read (never events)
 
     def observe(self, t: float, ev: dict[str, Any]) -> None:
         kind = ev.get("type")
@@ -391,6 +396,7 @@ class RoomProcess:
         self.read_paths: set[str] = set()      # every file the process asked to Read (the Stop check reads it)
         self.fast_state = self.fast_said = ""  # fast_mode_state from its newest result; what its own /fast on was answered
         self.fast_lost = False                 # its own /fast on ended with no result: a late one would answer the next line
+        self.keep_alive = 0                    # the keep_alive lines _read dropped, this process's whole run
 
     def alive(self) -> bool:
         return self.proc is not None and self.proc.poll() is None
@@ -504,6 +510,9 @@ class RoomProcess:
                 ev = json.loads(raw)
             except ValueError:
                 ev = {"type": "_raw", "text": raw.decode(errors="replace")[:2000]}
+            if isinstance(ev, dict) and ev.get("type") == KEEP_ALIVE:   # counted, then gone: no log line, no observer, no event,
+                self.keep_alive += 1          # so a hung turn still ends on its silence (read_turn gives its turn the count)
+                continue
             self._note({"e": ev})
             if ev.get("type") == "control_response":
                 self.answers.put(ev)
@@ -548,7 +557,7 @@ class RoomProcess:
                   on_event: Callable[[Turn, dict[str, Any]], None] | None = None) -> Turn:
         """Consume events until the turn's result, `timeout` seconds of silence, the 8-hour ceiling, or the process exiting.
         `on_event` sees every event after the turn has observed it (the progress card's feed)."""
-        turn = Turn(started=started)
+        turn, kept = Turn(started=started), self.keep_alive
         deadline, ceiling = time.monotonic() + timeout, time.monotonic() + 8 * 3600     # silence ends a turn, never its length
         while turn.ended is None:
             if (item := self.next_event(min(deadline, ceiling) - time.monotonic())) is None:
@@ -565,6 +574,7 @@ class RoomProcess:
                 on_event(turn, ev)
         if turn.ended is None:
             turn.ended = time.time()
+        turn.keep_alive = self.keep_alive - kept
         if turn.result and turn.result.get("fast_mode_state") in ("on", "cooldown", "off"):   # what Claude Code reports
             self.fast_state = str(turn.result["fast_mode_state"])
         if turn.outcome == "ok" and not turn.text.strip():
@@ -621,7 +631,8 @@ class RoomProcess:
             ended=turn.ended, outcome=turn.outcome, failure=f.cls if f else None,
             action=f.action if f else None, output_chars=len(turn.text), models=",".join(turn.models),
             fallback_model=turn.fallback_model, accepted=len(turn.accepted), model=self.spec.model,
-            inbound=",".join(inbound) if inbound else None, source=f.source if f else None, context=turn.context or None, **extra)
+            inbound=",".join(inbound) if inbound else None, source=f.source if f else None, context=turn.context or None,
+            keep_alive=turn.keep_alive or None, **extra)
 
     def stderr_tail(self, n: int = 2000) -> str:
         """The last `n` bytes of stderr this process wrote: an earlier process's line (a session missing on a resume days
