@@ -286,6 +286,17 @@ every ability and its state on this install, one line each
 - `--private PRIVATE`: private folder (default: $YERK_PRIVATE, else the fake example layer)
 - `--state STATE`: state folder (default: $YERK_STATE, else ~/.local/state/yerk)
 
+### yerk setup ACTION [WHAT] [URL]
+
+an install checked (check: a line a part, ok or missing with the step that fixes it), the web plug-in's browser turned on or off in the owner rooms (on browser, off browser) and tried on a page
+
+- `ACTION`: one of check, on, off, probe
+- `[WHAT]`: on, off and probe: browser
+- `[URL]`: probe: the page it opens (default about:blank)
+- `--dry-run`: on, off: say each step it would take, write and run nothing
+- `--private PRIVATE`: private folder (default: $YERK_PRIVATE, else the fake example layer)
+- `--state STATE`: state folder (default: $YERK_STATE, else ~/.local/state/yerk)
+
 ### yerk add SOURCE
 
 an add-on into this install (a folder, a git URL, or an ability whose entry names its repo): fetched, checked against its own size, its package, server, tables and units in, its tests run

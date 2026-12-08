@@ -1,0 +1,375 @@
+"""`yerk setup`: a fresh install checked, and the web plug-in's browser turned on, off and proven. `check` says a line a part,
+ok or missing with the one step that fixes it (the private folder, Claude Code, Node, the plug-in's packages, the browser's
+engine as the plug-in itself resolves it, the browser on in an owner room), then three that never fail it (Discord,
+self-upgrades, bwrap); a secret file is never opened, only seen there or not. `on browser` installs the plug-in's packages
+and playwright-core's own Chromium, proves the browser on about:blank (`probe`, in a child) and writes the plug-in's server
+and its four tools under rooms.toml's [defaults] (addons.with_server: a marked block); a server of [defaults] that already
+runs the plug-in under another name gets only its missing allow lines. `off browser` takes the marked block and its allow
+lines out again, the packages and the Chromium kept. `probe browser` starts plugins/web/server.mjs over stdio as a room's
+Claude Code does and opens, reads and closes one page through a short MCP client of its own. `run` runs every subprocess
+but the probe's server (its stand-in in a test)."""
+from __future__ import annotations
+
+import json
+import os
+import queue
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import threading
+import time
+import tomllib
+from pathlib import Path
+from typing import Any, Callable
+
+from . import addons, words
+from .accounts import load_accounts
+from .config import EXAMPLE_PRIVATE, REPO, load_toml, rooms
+from .engine import claude_bin
+
+WEB = REPO / "plugins" / "web"
+SERVER = WEB / "server.mjs"
+NODE, PACKAGES = (22, 13), ("@modelcontextprotocol/sdk", "playwright-core")
+NAME, TOOLS = "web", ("web_fetch", "web_search", "web_image", "web_browser")
+PROBE_ROOM, BLANK, WAIT = "yerk-setup-probe", "about:blank", 120       # the probe's room, its page, its seconds a call
+TOKEN = Path("secrets") / "github.token"                                # github.TOKEN; seen there, never read here
+Say = Callable[[str], Any]
+
+# The plug-in's own answer to which engine it runs and whether it is there (util.js resolveSettings, local.js), with the
+# private web.json's fetch section as web_browser reads it; one JSON line, no path in it.
+ENGINE_JS = """
+import { readSettings, section } from %(common)s;
+import { localBrowserPresent } from %(local)s;
+import { resolveSettings } from %(util)s;
+const { conf } = readSettings({ private: process.argv[1] });
+const { browserbaseApiKey, browserbaseProjectId, ...rest } = section(conf, "fetch");
+const s = resolveSettings(rest);
+console.log(JSON.stringify({ engine: s.localBrowserEngine, present: localBrowserPresent(s) }));
+"""
+
+
+def allow(name: str) -> list[str]:
+    return [f"mcp__{name}__{t}" for t in TOOLS]
+
+
+def runs_plugin(server: Any) -> bool:
+    """A server table whose args run this checkout's plugins/web/server.mjs, under whatever name it has."""
+    args = server.get("args", []) if isinstance(server, dict) else []
+    return any(isinstance(a, str) and a.endswith("server.mjs") and Path(a).expanduser().resolve() == SERVER.resolve()
+               for a in args if isinstance(args, list))
+
+
+def node_version(run: addons.Run) -> tuple[int, ...] | None:
+    try:
+        said = run(["node", "--version"], capture_output=True, text=True, timeout=30).stdout or ""
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.match(r"v?(\d+)\.(\d+)", said.strip())
+    return (int(m[1]), int(m[2])) if m else None
+
+
+def engine(private: Path, run: addons.Run) -> dict[str, Any]:
+    """{engine, present} as the plug-in resolves it with the private web.json; {} when node could not say."""
+    lib = WEB / "lib"
+    js = ENGINE_JS % {k: json.dumps((lib / f).as_uri()) for k, f in (("common", "common.mjs"), ("local", "fetch/local.js"), ("util", "fetch/util.js"))}
+    try:
+        r = run(["node", "--input-type=module", "-e", js, str(private)], cwd=WEB, capture_output=True, text=True, timeout=60)
+        out = json.loads((r.stdout or "").strip().splitlines()[-1]) if r.returncode == 0 and (r.stdout or "").strip() else {}
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return {}
+    return out if isinstance(out, dict) else {}
+
+
+def on_in(private: Path) -> tuple[str, str]:
+    """(owner room, server name) of the first owner room whose servers run the plug-in with its web_browser allowed."""
+    for room, c in rooms(private).items():
+        if str(c.get("privacy", "owner")) != "owner" or not isinstance(c.get("mcp"), dict):
+            continue
+        for name, server in c["mcp"].items():
+            if runs_plugin(server) and f"mcp__{name}__web_browser" in (c.get("allow") or []):
+                return room, name
+    return "", ""
+
+
+def check(private: Path, state: Path, run: addons.Run = subprocess.run, say: Say = print) -> int:
+    """`yerk setup check`: 0 when the first six parts are ok, 1 when one is missing, 2 when the private folder cannot be read."""
+    W, bad = words, 0
+
+    def line(part: str, ok: bool, said: str = "", step: str = "") -> None:
+        nonlocal bad
+        bad += not ok
+        say(f"{W.DONE} " + W.SETUP_OK.format(part=W.SETUP_PARTS[part], said=f" ({said})" if said else "") if ok
+            else f"{W.NOT_DONE} " + W.SETUP_MISSING.format(part=W.SETUP_PARTS[part], why=said, step=step))
+    try:
+        mode = stat.S_IMODE(private.stat().st_mode)
+        sorted(private.iterdir())
+    except OSError as e:
+        say(f"{W.NOT_DONE} " + W.SETUP_MISSING.format(part=W.SETUP_PARTS["private"], why=W.SETUP_UNREAD.format(why=e.strerror or type(e).__name__),
+                                                      step=W.SETUP_MAKE.format(path=private)))
+        return 2
+    try:
+        rooms(private)
+        why = "" if mode == 0o700 else W.SETUP_MODE.format(mode=f"{mode:04o}")
+        line("private", not why, why, W.SETUP_CHMOD.format(path=private))
+    except (OSError, ValueError, SystemExit) as e:
+        line("private", False, W.no_paths(str(e).removeprefix("rooms.toml: ")) or type(e).__name__, W.SETUP_ROOMS)
+    try:
+        dirs = [(a.name, a.config_dir) for a in load_accounts(private / "accounts.toml")]
+    except (OSError, ValueError, KeyError, TypeError):
+        dirs = []
+    gone = next(((n, d) for n, d in dirs if not d.is_dir()), None)
+    if not shutil.which(claude_bin()):
+        line("claude", False, W.SETUP_NO_CLAUDE, W.SETUP_GET_CLAUDE)
+    elif not dirs or gone:
+        line("claude", False, W.SETUP_NO_ACCOUNT.format(name=gone[0], dir=gone[1]) if gone else W.SETUP_NO_ACCOUNTS,
+             W.SETUP_LOG_IN.format(dir=gone[1]) if gone else W.SETUP_ACCOUNTS)
+    else:
+        line("claude", True, W.SETUP_ACCOUNTS_N.format(n=len(dirs)))
+    v = node_version(run)
+    if v and v >= NODE:
+        line("node", True, f"v{v[0]}.{v[1]}")
+    else:
+        line("node", False, W.SETUP_NODE_OLD.format(v=f"v{v[0]}.{v[1]}") if v else W.SETUP_NO_NODE, W.SETUP_GET_NODE)
+    lost = [p for p in PACKAGES if not (WEB / "node_modules" / p / "package.json").is_file()]
+    line("packages", not lost, "" if not lost else W.SETUP_NO_PACKAGE.format(package=lost[0]), W.SETUP_ON)
+    said = engine(private, run) if v else {}
+    if said.get("present"):
+        line("engine", True, str(said.get("engine", "")))
+    else:
+        line("engine", False, W.SETUP_NO_ENGINE.format(engine=said["engine"]) if said.get("engine") else W.SETUP_NO_ANSWER, W.SETUP_ON)
+    try:
+        room, name = on_in(private)
+    except (OSError, ValueError, SystemExit):
+        room, name = "", ""
+    line("on", bool(room), W.SETUP_ON_IN.format(room=room, name=name) if room else W.SETUP_OFF, W.SETUP_ON)
+    named(private, say)
+    return 1 if bad else 0
+
+
+def named(private: Path, say: Say) -> None:
+    """The three lines that never fail the check: Discord's token file, self-upgrades (a GitHub login, and whether a filed
+    need starts its builder: pipeline.auto), bwrap. Each file seen there or not, never opened."""
+    W = words
+    try:
+        conf = load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
+    except (OSError, ValueError):
+        conf = {}
+    file = dict(conf.get("discord") or {}).get("token_file")
+    there = bool(file) and (private / str(file)).is_file()
+    say(f"{W.DONE} " + W.SETUP_NAMED.format(part=W.SETUP_PARTS["discord"], said=W.SETUP_DISCORD) if there
+        else f"{W.NOTHING} " + W.SETUP_NAMED.format(part=W.SETUP_PARTS["discord"], said=W.SETUP_NO_DISCORD))
+    tok = (private / TOKEN).is_file() and (private / TOKEN).stat().st_size > 0
+    auto = dict(conf.get("needs") or {}).get("auto")
+    starts = auto if isinstance(auto, bool) else tok
+    said = (W.SETUP_TOKEN if tok else W.SETUP_NO_TOKEN) + ": " + (W.SETUP_BUILDS if starts else W.SETUP_WAITS) \
+        + (W.SETUP_AUTO.format(auto=str(auto).lower()) if isinstance(auto, bool) else "")
+    say(f"{W.DONE if tok else W.NOTHING} " + W.SETUP_NAMED.format(part=W.SETUP_PARTS["upgrades"], said=said))
+    has = bool(shutil.which("bwrap"))
+    say(f"{W.DONE if has else W.NOTHING} " + W.SETUP_NAMED.format(part=W.SETUP_PARTS["bwrap"], said=W.SETUP_BWRAP if has else W.SETUP_NO_BWRAP))
+
+
+def server(private: Path, state: Path) -> dict[str, Any]:
+    """The plug-in's server as rooms.toml.example writes it, this install's folders filled, {room} left for each room."""
+    return {"type": "stdio", "command": "node", "args": [str(SERVER), "--private", str(private.resolve()), "--state", str(state), "--room", "{room}"],
+            "timeout": 180000, "alwaysLoad": True}
+
+
+def serving(text: str) -> str:
+    """The name of a [defaults] server of `text` that runs the plug-in, "" for none."""
+    base = tomllib.loads(text).get("defaults", {})
+    return next((n for n, s in dict(base.get("mcp", {}) if isinstance(base, dict) else {}).items() if runs_plugin(s)), "")
+
+
+def with_allow(text: str, tools: list[str]) -> str:
+    """rooms.toml with `tools` first in [defaults]' own allow, as addons.with_server puts an add-on's."""
+    if not tools:
+        return text
+    if not (m := addons.ALLOW.search(text)):
+        raise SystemExit("rooms.toml: [defaults] has no allow list: give it allow = [] and turn it on again")
+    return text[:m.end()] + "".join(f'"{t}", ' for t in tools) + text[m.end():]
+
+
+def on(private: Path, state: Path, dry: bool = False, run: addons.Run = subprocess.run, say: Say = print) -> int:
+    """`yerk setup on browser [--dry-run]`: 0 on (or, dry, it would be), 1 a step failed (rooms.toml as it was), 2 refused."""
+    W = words
+    if private.resolve() == EXAMPLE_PRIVATE.resolve():
+        say(f"{W.NOT_DONE} {W.NO_LAYER}")
+        return 2
+    path = private / "rooms.toml"
+    try:
+        text = path.read_text()
+        have = [str(t) for t in tomllib.loads(text).get("defaults", {}).get("allow", [])]
+        if name := serving(text):                                # on under some name: only its missing allow lines
+            new, key = with_allow(text, [t for t in allow(name) if t not in have]), "allow"
+        elif (name := NAME) in addons.servers(private):
+            raise SystemExit(W.SETUP_TAKEN.format(name=NAME))
+        else:
+            new, key = addons.with_server(text, NAME, server(private, state), allow(NAME)), "server"
+        rooms(private, text=new)                                 # the loaders that start yerkd refuse it here, else nothing
+    except (OSError, ValueError, SystemExit) as e:
+        say(f"{W.NOT_DONE} " + W.SETUP_NOT_ON.format(why=W.no_paths(str(e).removeprefix("rooms.toml: ")) or type(e).__name__))
+        return 1
+    v = NODE if dry else node_version(run)
+    if not v or v < NODE:
+        say(f"{W.NOT_DONE} " + W.SETUP_NOT_ON.format(why=W.SETUP_NODE_OLD.format(v=f"v{v[0]}.{v[1]}") if v else W.SETUP_NO_NODE))
+        return 1
+    say(W.step(W.SETUP_STEP, "node", dry, v="" if dry else f": v{v[0]}.{v[1]}"))
+    root = hasattr(os, "geteuid") and os.geteuid() == 0               # as root the installer adds Chromium's system libraries
+    steps = [("packages", ["npm", "ci", "--omit=dev"]),
+             ("chromium", ["node", str(WEB / "node_modules" / "playwright-core" / "cli.js"), "install", *(["--with-deps"] if root else []),
+                           "--no-shell", "chromium"]),
+             ("probe", [sys.executable, "-c", "import sys; from yerk_ai.cli import main; sys.exit(main(sys.argv[1:]))", "setup", "probe",
+                        "browser", BLANK, "--private", str(private), "--state", str(state)])]
+    for step, argv in steps:
+        said = ""
+        if not dry:
+            try:
+                r = run(argv, cwd=WEB, capture_output=True, text=True, timeout=1800)
+            except (OSError, subprocess.SubprocessError) as e:
+                say(f"{W.NOT_DONE} " + W.SETUP_NOT_ON.format(why=W.SETUP_FAILED.format(step=step, said=W.no_paths(str(e)))))
+                return 1
+            last = ((r.stdout or "").strip().splitlines() or (r.stderr or "").strip().splitlines() or [""])[-1]
+            if r.returncode:
+                said = last.removeprefix(W.NOT_DONE).strip() or f"exit {r.returncode}"
+                say(f"{W.NOT_DONE} " + W.SETUP_NOT_ON.format(why=W.SETUP_FAILED.format(step=step, said=W.no_paths(said))))
+                return 1
+            said = f": {last.removeprefix(W.DONE).strip()}" if step == "probe" and last else ""
+        say(W.step(W.SETUP_STEP, step, dry, said=said))
+    if new == text:
+        say(f"{W.DONE} " + W.SETUP_IS_ON.format(name=name))
+        return 0
+    if not dry:
+        addons.write(path, new)
+    say(W.step(W.SETUP_STEP, key, dry, name=name, n=len(tools_added(text, new))))
+    say(f"{W.PLAIN} {W.SETUP_DRY}" if dry else f"{W.DONE} {W.SETUP_RESTART}")
+    return 0
+
+
+def tools_added(before: str, after: str) -> list[str]:
+    was = set(tomllib.loads(before).get("defaults", {}).get("allow", []))
+    return [t for t in tomllib.loads(after).get("defaults", {}).get("allow", []) if t not in was]
+
+
+def off(private: Path, state: Path, dry: bool = False, say: Say = print) -> int:
+    """`yerk setup off browser [--dry-run]`: the marked block and its allow lines out of rooms.toml, nothing else touched;
+    0 off (or, dry, it would be), 2 refused."""
+    W = words
+    if private.resolve() == EXAMPLE_PRIVATE.resolve():
+        say(f"{W.NOT_DONE} {W.NO_LAYER}")
+        return 2
+    path = private / "rooms.toml"
+    text = path.read_text()
+    if addons.BEGIN.format(name=NAME) not in text:
+        other = serving(text)
+        say(f"{W.PLAIN} " + (W.SETUP_NOT_OURS.format(name=other) if other else W.SETUP_IS_OFF))
+        return 0
+    new = addons.without_server(text, NAME, allow(NAME))
+    if not dry:
+        addons.write(path, new)
+    say(W.step(W.SETUP_STEP, "off", dry, name=NAME))
+    say(f"{W.PLAIN} " + W.SETUP_KEPT.format(packages=WEB / "node_modules", chromium=W.SETUP_CHROMIUM))
+    say(f"{W.PLAIN} {W.SETUP_DRY}" if dry else f"{W.DONE} {W.SETUP_RESTART}")
+    return 0
+
+
+class Client:
+    """A short MCP client over a server's stdio: a request a line, its answer read off a reader thread by id."""
+
+    def __init__(self, argv: list[str], cwd: Path) -> None:
+        self.p = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        self.lines: queue.Queue[str | None] = queue.Queue()
+        self.n = 0
+        threading.Thread(target=self.read, daemon=True).start()
+
+    def read(self) -> None:
+        assert self.p.stdout is not None
+        for line in self.p.stdout:
+            self.lines.put(line)
+        self.lines.put(None)
+
+    def send(self, msg: dict[str, Any]) -> None:
+        assert self.p.stdin is not None
+        self.p.stdin.write(json.dumps({"jsonrpc": "2.0", **msg}) + "\n")
+        self.p.stdin.flush()
+
+    def ask(self, method: str, params: dict[str, Any], wait: float = WAIT) -> dict[str, Any]:
+        self.n += 1
+        self.send({"id": self.n, "method": method, "params": params})
+        end = time.monotonic() + wait
+        while (left := end - time.monotonic()) > 0:
+            try:
+                line = self.lines.get(timeout=left)
+            except queue.Empty:
+                break
+            if line is None:
+                raise RuntimeError(words.PROBE_GONE)
+            with_id = json.loads(line) if line.strip().startswith("{") else {}
+            if with_id.get("id") == self.n:
+                if "error" in with_id:
+                    raise RuntimeError(str(with_id["error"].get("message", with_id["error"])))
+                return dict(with_id.get("result") or {})
+        raise RuntimeError(words.PROBE_SLOW.format(s=int(wait)))
+
+    def call(self, args: dict[str, Any]) -> tuple[bool, str]:
+        """web_browser called: (refused, its text)."""
+        r = self.ask("tools/call", {"name": "web_browser", "arguments": args})
+        return bool(r.get("isError")), "\n".join(str(c.get("text", "")) for c in r.get("content", []) if isinstance(c, dict))
+
+    def close(self) -> None:
+        with_stdin = self.p.stdin
+        if with_stdin and not with_stdin.closed:
+            with_stdin.close()
+        try:
+            self.p.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+            self.p.wait()
+
+
+def read_page(text: str) -> tuple[str, int]:
+    """(title, length of its text) off a web_browser read's record."""
+    lines = text.splitlines()
+    at = next((i for i, x in enumerate(lines) if x.startswith("title: ")), -1)
+    if at < 0:
+        return "", 0
+    body = []
+    for x in lines[at + 2:]:
+        if x.startswith("<<<"):
+            break
+        body.append(x)
+    return lines[at][len("title: "):], len("\n".join(body).strip())
+
+
+def probe(private: Path, state: Path, url: str = BLANK, say: Say = print, argv: list[str] | None = None) -> int:
+    """`yerk setup probe browser [URL]`: the plug-in's server started as a room's Claude Code starts it, its web_browser
+    opening, reading and closing `url`; one line, 0 opened, 1 refused. The probe room's folder goes after, its profile with it.
+    `argv`: the server's command (its stand-in in a test)."""
+    W = words
+    cmd = argv or ["node", str(SERVER), "--private", str(private.resolve()), "--state", str(state), "--room", PROBE_ROOM]
+    c = None
+    try:
+        c = Client(cmd, WEB)
+        c.ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": PROBE_ROOM, "version": "1"}})
+        c.send({"method": "notifications/initialized"})
+        refused, text = c.call({"action": "open", "url": url})
+        if refused:
+            say(f"{W.NOT_DONE} " + W.PROBE_REFUSED.format(url=url, said=text))
+            return 1
+        tab = m[1] if (m := re.search(r" in tab (\d+)", text)) else "1"
+        refused, text = c.call({"action": "read", "tab": tab})
+        if refused:
+            say(f"{W.NOT_DONE} " + W.PROBE_REFUSED.format(url=url, said=text))
+            return 1
+        title, n = read_page(text)
+        c.call({"action": "close", "tab": tab})
+        say(f"{W.DONE} " + W.PROBE_OPENED.format(url=url, title=title, n=f"{n:,}"))
+        return 0
+    except (OSError, RuntimeError, ValueError) as e:
+        say(f"{W.NOT_DONE} " + W.PROBE_REFUSED.format(url=url, said=W.no_paths(str(e))))
+        return 1
+    finally:
+        if c:
+            c.close()
+        shutil.rmtree(state / "rooms" / PROBE_ROOM, ignore_errors=True)

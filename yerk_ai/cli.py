@@ -890,6 +890,20 @@ def cmd_add(a: argparse.Namespace) -> int:
     return (addons.add if a.cmd == "add" else addons.remove)(a.source, priv, state_dir(a.state), a.dry_run)
 
 
+def cmd_setup(a: argparse.Namespace) -> int:
+    """`yerk setup check`, `on browser`, `off browser` and `probe browser [URL]` (setup.py), each line a part or a step."""
+    from . import setup, words
+    if (a.what != "browser") if a.action != "check" else bool(a.what or a.url):
+        print(f"{words.NOT_DONE} {words.SETUP_WHAT}", file=sys.stderr)
+        return 2
+    priv, state = private_dir(a.private, quiet=a.action in ("on", "off")), state_dir(a.state)
+    if a.action == "check":
+        return setup.check(priv, state)
+    if a.action == "probe":
+        return setup.probe(priv, state, a.url or setup.BLANK)
+    return setup.on(priv, state, a.dry_run) if a.action == "on" else setup.off(priv, state, a.dry_run)
+
+
 def _settings(a: argparse.Namespace) -> list[dict[str, Any]]:
     from . import memory, words
     from .config import load_toml
@@ -1173,6 +1187,12 @@ def parser() -> argparse.ArgumentParser:
                     "its early, middle and late send time and its read of the thread at each; counts printed, one private file")
     tx.add_argument("--of", help="replay --sender: only the cuts this finished run's file marks released by the check")
     ab = sub.add_parser("abilities", help="every ability and its state on this install, one line each")
+    su = sub.add_parser("setup", help="an install checked (check: a line a part, ok or missing with the step that fixes it), the web "
+                        "plug-in's browser turned on or off in the owner rooms (on browser, off browser) and tried on a page")
+    su.add_argument("action", choices=["check", "on", "off", "probe"])
+    su.add_argument("what", nargs="?", default="", help="on, off and probe: browser")
+    su.add_argument("url", nargs="?", default="", help="probe: the page it opens (default about:blank)")
+    su.add_argument("--dry-run", action="store_true", help="on, off: say each step it would take, write and run nothing")
     ad = sub.add_parser("add", help="an add-on into this install (a folder, a git URL, or an ability whose entry names its repo): "
                         "fetched, checked against its own size, its package, server, tables and units in, its tests run")
     ad.add_argument("source")
@@ -1252,7 +1272,7 @@ def parser() -> argparse.ArgumentParser:
                     "with the commit before it, the newer ledger set aside: refused with rows written since unless --force")
     dp.add_argument("--dry-run", action="store_true", help="with --ledger-back: say what it would do, change nothing")
     dp.add_argument("--force", action="store_true", help="with --ledger-back: put the copy back over rows written since it")
-    for x in (ac, st, mo, rb, du, bn, ev, ab, ex, jb, sc, lc, rt, bk, rs, dc, dk, cu, dp, pc, fl, nd, ad, rm, cl, tx):
+    for x in (ac, st, mo, rb, du, bn, ev, ab, su, ex, jb, sc, lc, rt, bk, rs, dc, dk, cu, dp, pc, fl, nd, ad, rm, cl, tx):
         x.add_argument("--private", help="private folder (default: $YERK_PRIVATE, else "
                        + ("the running yerkd's own, from its unit)" if x is dp else "the fake example layer)"))
         x.add_argument("--state", help="state folder (default: $YERK_STATE, else ~/.local/state/yerk)")
@@ -1264,7 +1284,7 @@ def main(argv: list[str] | None = None) -> int:
     return int({"map": cmd_map, "setup-room": cmd_setup_room, "room": cmd_room, "import": cmd_room, "worker": cmd_worker, "pictures": cmd_pictures, "files": cmd_files,
                 "jobs": cmd_jobs, "schedule": cmd_schedule, "web-watch": cmd_web_watch, "mail-watch": cmd_mail_watch, "accounts": cmd_accounts, "status": cmd_status, "morning": cmd_morning,
                 "recall-bench": cmd_recall_bench, "due": cmd_due, "cards": cmd_cards, "bench": cmd_bench, "eval": cmd_eval, "abilities": cmd_abilities, "explain": cmd_explain, "config": cmd_config,
-                "add": cmd_add, "remove": cmd_add,
+                "add": cmd_add, "remove": cmd_add, "setup": cmd_setup,
                 "deploy": cmd_deploy, "retention": cmd_retention, "backup": cmd_backup, "restore": cmd_restore, "location": cmd_location,
                 "doctor": cmd_doctor,
                 "docs": cmd_docs,
