@@ -11,7 +11,7 @@ skipped and why), health (the daily call per account: pass or fail and the login
 the tamper rows of a changed setting; stalls (beat.py: each time the event loop was held more than 2 s, with its
 dump); deploys (deploy.py: each deploy and rollback, the commit before and after, and whether a person's turn was
 cut); spend (each paid call); calls (each call a room made in a reply, with the cites its turn read, and its fix:
-claim 19).
+claim 19); naming_cards (each Discord naming card asked, open until the owner's answer or its days pass, never deleted).
 
 Inbound states, after Hermes' delivery ledger (gateway/delivery_ledger.py, MIT): `received`
 (ledgered, nothing ran: run it plainly after a crash), `running` (sent to Claude Code: after a
@@ -118,7 +118,9 @@ CREATE TABLE IF NOT EXISTS texting (
   approval_id INTEGER, card TEXT, handed REAL, claimed TEXT, account TEXT, seconds REAL, tokens INTEGER, mode TEXT);
 CREATE TABLE IF NOT EXISTS message_links (
   tbl TEXT, row_key TEXT, col TEXT, message_id TEXT, pos INTEGER,
-  PRIMARY KEY (tbl, row_key, col, message_id))"""
+  PRIMARY KEY (tbl, row_key, col, message_id));
+CREATE TABLE IF NOT EXISTS naming_cards (
+  card TEXT PRIMARY KEY, key TEXT, first TEXT, conv TEXT, name TEXT, asked REAL, ended REAL, how TEXT)"""
 # the comma-joined id columns and the key column of their table: every write of one also writes its rows
 LINKED = {("turns", "inbound"): "id", ("inbound", "reply_ids"): "message_id", ("outbound", "inbound"): "id",
           ("deliveries", "inbound"): "key", ("job_runs", "message_ids"): "id", ("texting", "inbound"): "id"}
@@ -614,6 +616,24 @@ class Ledger:
 
     def texting_last(self, person: str) -> dict[str, Any] | None:
         return self._first("SELECT * FROM texting WHERE person = ? ORDER BY id DESC LIMIT 1", (person,))
+
+    def naming_add(self, card: str, key: str, first: str, conv: str, name: str) -> None:
+        """A Discord naming card asked (daemon.discord_add), open until naming_end or naming_expire; never deleted."""
+        self._insert("naming_cards", {"card": card, "key": key, "first": first, "conv": conv, "name": name, "asked": time.time()})
+
+    def naming_end(self, card: str, how: str) -> None:
+        """A naming card used up by the owner's answer: `how` yes or no."""
+        self._update("naming_cards", "card", card, {"ended": time.time(), "how": how})
+
+    def naming_expire(self, before: float) -> int:
+        """Every open naming card asked before `before` ended as expired; their count."""
+        with self.lock:
+            return int(self.db.execute("UPDATE naming_cards SET ended = ?, how = 'expired' WHERE ended IS NULL AND asked < ?",
+                                       (time.time(), before)).rowcount)
+
+    def naming_open(self) -> list[dict[str, Any]]:
+        """The naming cards still open, oldest first (daemon.discord_start loads them)."""
+        return self._select("SELECT * FROM naming_cards WHERE ended IS NULL ORDER BY asked, rowid", ())
 
     def job_run_get(self, run_id: int) -> dict[str, Any] | None:
         return self._first("SELECT * FROM job_runs WHERE id = ?", (run_id,))
