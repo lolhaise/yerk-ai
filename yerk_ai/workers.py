@@ -1581,7 +1581,7 @@ class Workers:
         rows = self.ledger.workers(running=True)
         for row in rows:
             d = Path(row["staging"])
-            if row.get("waiting"):                       # still in line: no unit yet, back in line
+            if row.get("waiting"):                       # still in line (its account, or the PC): no unit yet, back in line
                 self.live[row["id"]] = row
                 if self.watch:
                     self.watch.add(d)
@@ -1599,8 +1599,9 @@ class Workers:
                 await self.complete(row["id"], lost=not (d / EXIT).is_file())
         for u in sorted((units or set()) - {r["unit"] for r in rows}):
             log.warning("workers: unit %s is not in the ledger; left alone", u)
+        on = await self.held()                           # one held before the restart: its card the same, the PC's
         for i, r in enumerate(sorted((r for r in self.live.values() if r.get("waiting")), key=lambda r: float(r.get("queued") or 0)), 1):
-            r["line"] = i
+            r.update(line=i, held=on and not self.passes(r))
             await self._show(r)
         await self.next_in_line()
 

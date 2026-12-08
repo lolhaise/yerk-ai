@@ -387,3 +387,28 @@ def test_two_starts_in_line_in_the_same_millisecond_keep_the_order_they_came_in(
     w, got = asyncio.run(go())
     assert [r["id"] for r in w.in_line("one")] == [g["id"] for g in got] and [g["line"] for g in got] == [1, 2, 3, 4]
     assert [s.ledger.worker_get(g["id"])["queued"] for g in got] == [1000.0, 1000.001, 1000.002, 1000.003]
+
+
+def test_a_restart_while_held_keeps_the_worker_in_line_unlaunched_with_the_same_card_until_the_hold_ends(setup, pc):  # noqa: F811
+    s = setup
+    busy(pc)
+
+    async def go():
+        w = holding(s.make({"r": s.room()}, per_account=2), pc)    # room on its account: only the hold keeps it
+        out = await w.start("r", 'FAKE report="Kept in line"', account="one")
+        now = await w.start("r", 'FAKE report="Asked for now"', account="one", now=True)
+        before, n = {k: card(s, k) for k in (out["id"], now["id"])}, len(s.chan.cards)
+        w2 = holding(s.make({"r": s.room()}, per_account=2), pc)   # the daemon again, the same ledger
+        w2.begin(asyncio.get_running_loop())
+        await w2.reattach()
+        after = [c for c in s.chan.cards[n:] if c[0] == f"worker:{out['id']}"]
+        await w2.look()
+        held_still = (s.ledger.worker_get(out["id"])["waiting"], [c["unit"] for c in s.units.calls])
+        pc.unlink()
+        await w2.look()
+        return out, now, before, after, held_still, await ended(s.ledger, out["id"], relay=False)
+    out, now, before, after, held_still, row = asyncio.run(go())
+    assert [t for _, t, _ in after] == [before[out["id"]]]          # shown once again, as it was, never as an account wait
+    assert before[out["id"]].splitlines()[0] == f"{W.WORKING} worker waiting for room on the PC"
+    assert held_still == (1, [f"yerk-worker-{now['id']}"])         # the one given now started before the restart; it did not
+    assert row["exit"] == "done" and s.units.calls[-1]["unit"] == f"yerk-worker-{out['id']}"
