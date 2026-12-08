@@ -26,6 +26,7 @@ pytest runs every `test_*.py` file. Each is named after what it checks: a module
 
 ## The other files
 
+- `clean_install.sh`: the clean-install proof, for a throwaway Ubuntu 24.04 container or user only (it installs system packages): `tests/clean_install.sh URL REF` clones and installs Yerk AI as README.md's Install says, then says a labelled line per step: the browser before any setup, `yerk setup on browser` and `yerk setup check`, a page opened, the wall's refusal and the room-browser line of `yerk abilities`; pytest does not run it.
 - `conftest.py`: setup pytest applies to every test, so that none touches the real machine's timers, network address, screen or sandbox.
 - `contract/`: the contract probes in `probes.py`, short runs of the real Claude Code that you start by hand before an upgrade, to see it still behaves as Yerk AI expects. pytest does not collect them; `test_contract.py` runs one against the fake.
 - `fake_channel.py`, `fake_claude.py`, `fake_worker_claude.py`: stand-ins for a chat channel, for Claude Code in a room and for Claude Code in a worker.
