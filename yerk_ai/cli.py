@@ -893,14 +893,14 @@ def cmd_add(a: argparse.Namespace) -> int:
 def cmd_setup(a: argparse.Namespace) -> int:
     """`yerk setup check`, `on browser`, `off browser` and `probe browser [URL]` (setup.py), each line a part or a step."""
     from . import setup, words
-    if (a.what != "browser") if a.action != "check" else bool(a.what or a.url):
+    if (a.what != "browser" or (a.action == "probe") != bool(a.url)) if a.action != "check" else bool(a.what or a.url):
         print(f"{words.NOT_DONE} {words.SETUP_WHAT}", file=sys.stderr)
         return 2
     priv, state = private_dir(a.private, quiet=a.action in ("on", "off")), state_dir(a.state)
     if a.action == "check":
         return setup.check(priv, state)
     if a.action == "probe":
-        return setup.probe(priv, state, a.url or setup.BLANK)
+        return setup.probe(priv, state, a.url)
     return setup.on(priv, state, a.dry_run) if a.action == "on" else setup.off(priv, state, a.dry_run)
 
 
@@ -1191,7 +1191,7 @@ def parser() -> argparse.ArgumentParser:
                         "plug-in's browser turned on or off in the owner rooms (on browser, off browser) and tried on a page")
     su.add_argument("action", choices=["check", "on", "off", "probe"])
     su.add_argument("what", nargs="?", default="", help="on, off and probe: browser")
-    su.add_argument("url", nargs="?", default="", help="probe: the page it opens (default about:blank)")
+    su.add_argument("url", nargs="?", default="", help="probe: the page it opens, a public http or https address")
     su.add_argument("--dry-run", action="store_true", help="on, off: say each step it would take, write and run nothing")
     ad = sub.add_parser("add", help="an add-on into this install (a folder, a git URL, or an ability whose entry names its repo): "
                         "fetched, checked against its own size, its package, server, tables and units in, its tests run")

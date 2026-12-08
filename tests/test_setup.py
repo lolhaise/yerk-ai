@@ -29,8 +29,7 @@ def stand_in(engine: dict | None = None, node: str = "v22.13.0"):
             return subprocess.CompletedProcess(cmd, 0, node + "\n", "")
         if "--input-type=module" in cmd:
             return subprocess.CompletedProcess(cmd, 0, json.dumps(engine or {"engine": "chromium", "present": True}) + "\n", "")
-        said = f'{words.DONE} the browser opened about:blank: "", 0 characters' if "probe" in cmd else "done"
-        return subprocess.CompletedProcess(cmd, 0, said + "\n", "")
+        return subprocess.CompletedProcess(cmd, 0, "done\n", "")
     run.ran = []
     return run
 
@@ -128,30 +127,30 @@ def test_check_opens_no_secret_file_and_says_none(layer, bare, monkeypatch, caps
     assert not [f for f in files if f.is_file() and canary in f.read_text(errors="replace")]
 
 
-def test_on_runs_npm_the_installer_and_the_probe_from_the_plugins_folder_and_writes_the_server_under_defaults(layer, capsys):
+def test_on_runs_npm_then_the_installer_from_the_plugins_folder_and_writes_the_server_under_defaults(layer, tmp_path, monkeypatch, capsys):
     priv, state = layer
+    monkeypatch.chdir(tmp_path)                                  # a state folder named relative to here: node runs in the plug-in's
+    state = Path(state.name)
     with (priv / "rooms.toml").open("a") as f:
         f.write(PEOPLE_ROOM)
     run = stand_in()
     assert setup.on(priv, state, run=run) == 0
     web = [(c, cwd) for c, cwd in run.ran if cwd == setup.WEB]
-    assert [c[:3] for c, _ in web] == [["npm", "ci", "--omit=dev"], ["node", str(REPO / "plugins" / "web" / "node_modules" / "playwright-core" / "cli.js"), "install"],
-                                       [sys.executable, "-c", web[2][0][2]]]
-    assert web[1][0][-2:] == ["--no-shell", "chromium"] and web[2][0][-7:] == ["probe", "browser", "about:blank", "--private", str(priv), "--state", str(state)]
-    assert len(web) == 3 and run.ran[0][0] == ["node", "--version"]
+    assert [c[:3] for c, _ in web] == [["npm", "ci", "--omit=dev"], ["node", str(REPO / "plugins" / "web" / "node_modules" / "playwright-core" / "cli.js"), "install"]]
+    assert web[1][0][-2:] == ["--no-shell", "chromium"] and len(run.ran) == 3 and run.ran[0][0] == ["node", "--version"]
     text = (priv / "rooms.toml").read_text()
     assert "# add-on web: yerk add wrote these lines, yerk remove web takes them out\n[defaults.mcp.web]\n" in text
     base = config.load_toml(priv / "rooms.toml")["defaults"]
     assert base["allow"] == TOOLS
     assert base["mcp"]["web"] == {"type": "stdio", "command": "node", "timeout": 180000, "alwaysLoad": True,
-                                  "args": [str(REPO / "plugins" / "web" / "server.mjs"), "--private", str(priv.resolve()), "--state", str(state), "--room", "{room}"]}
+                                  "args": [str(REPO / "plugins" / "web" / "server.mjs"), "--private", str(priv.resolve()), "--state", str(tmp_path / "state"), "--room", "{room}"]}
     rs = config.rooms(priv)
     assert rs["example-room"]["mcp"]["web"]["args"][-1] == "example-room" and rs["example-room"]["allow"] == TOOLS
     assert "mcp" not in rs["her-room"] and "allow" not in rs["her-room"]
     out = capsys.readouterr().out.splitlines()
-    assert out[-2:] == [f"{words.DONE} wrote [defaults.mcp.web] and 4 allow line(s) in rooms.toml",
-                        f"{words.DONE} restart yerkd: the owner rooms get the browser at their next session"]
-    assert out[3] == f'{words.DONE} proved the browser on about:blank: the browser opened about:blank: "", 0 characters'
+    assert out == [f"{words.DONE} checked Node 22.13 or newer: v22.13", f"{words.DONE} installed the web plug-in's packages (npm ci --omit=dev in plugins/web)",
+                   f"{words.DONE} installed playwright-core's own Chromium", f"{words.DONE} wrote [defaults.mcp.web] and 4 allow line(s) in rooms.toml",
+                   f"{words.DONE} restart yerkd: the owner rooms get the browser at their next session; `yerk setup probe browser URL` tries it on a public page"]
 
 
 def test_on_again_writes_nothing_off_puts_rooms_toml_back_byte_for_byte_and_a_dry_run_of_each_runs_and_writes_nothing(layer, capsys):
@@ -162,7 +161,7 @@ def test_on_again_writes_nothing_off_puts_rooms_toml_back_byte_for_byte_and_a_dr
     assert setup.on(priv, state, dry=True, run=dry) == 0
     out = capsys.readouterr().out.splitlines()
     assert out == [f"{words.PLAIN} would check Node 22.13 or newer", f"{words.PLAIN} would install the web plug-in's packages (npm ci --omit=dev in plugins/web)",
-                   f"{words.PLAIN} would install playwright-core's own Chromium", f"{words.PLAIN} would prove the browser on about:blank",
+                   f"{words.PLAIN} would install playwright-core's own Chromium",
                    f"{words.PLAIN} would write [defaults.mcp.web] and 4 allow line(s) in rooms.toml", f"{words.PLAIN} dry run: nothing written, nothing run"]
     assert path.read_bytes() == before and dry.ran == []
     assert setup.on(priv, state, run=stand_in()) == 0
@@ -227,6 +226,9 @@ def test_on_and_off_on_the_fake_example_layer_are_refused_and_write_nothing(tmp_
     assert setup.off(EXAMPLE_PRIVATE, tmp_path / "state") == 2
     assert cli.main(["setup", "on", "browser", "--private", str(EXAMPLE_PRIVATE), "--state", str(tmp_path / "state"), "--dry-run"]) == 2
     assert capsys.readouterr().out.splitlines() == [f"{words.NOT_DONE} {words.NO_LAYER}"] * 3
+    assert cli.main(["setup", "probe", "browser", "--private", str(EXAMPLE_PRIVATE), "--state", str(tmp_path / "state")]) == 2
+    assert capsys.readouterr().err.splitlines() == [f"{words.NOT_DONE} yerk setup takes check, on browser, off browser or probe browser URL "
+                                                    "(a public http or https page: web_browser opens no other)"]
     assert (EXAMPLE_PRIVATE / "rooms.toml").read_bytes() == before
 
 

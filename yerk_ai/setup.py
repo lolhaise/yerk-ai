@@ -1,13 +1,13 @@
-"""`yerk setup`: a fresh install checked, and the web plug-in's browser turned on, off and proven. `check` says a line a part,
+"""`yerk setup`: a fresh install checked, and the web plug-in's browser turned on, off and tried. `check` says a line a part,
 ok or missing with the one step that fixes it (the private folder, Claude Code, Node, the plug-in's packages, the browser's
 engine as the plug-in itself resolves it, the browser on in an owner room), then three that never fail it (Discord,
 self-upgrades, bwrap); a secret file is never opened, only seen there or not. `on browser` installs the plug-in's packages
-and playwright-core's own Chromium, proves the browser on about:blank (`probe`, in a child) and writes the plug-in's server
-and its four tools under rooms.toml's [defaults] (addons.with_server: a marked block); a server of [defaults] that already
-runs the plug-in under another name gets only its missing allow lines. `off browser` takes the marked block and its allow
-lines out again, the packages and the Chromium kept. `probe browser` starts plugins/web/server.mjs over stdio as a room's
-Claude Code does and opens, reads and closes one page through a short MCP client of its own. `run` runs every subprocess
-but the probe's server (its stand-in in a test)."""
+and playwright-core's own Chromium and writes the plug-in's server and its four tools under rooms.toml's [defaults]
+(addons.with_server: a marked block); a server of [defaults] that already runs the plug-in under another name gets only its
+missing allow lines. It proves nothing on about:blank: web_browser opens a public http or https address only (browser.mjs
+openable). `off browser` takes the marked block and its allow lines out again, the packages and the Chromium kept. `probe
+browser URL` starts plugins/web/server.mjs over stdio as a room's Claude Code does and opens, reads and closes one page
+through a short MCP client of its own. `run` runs every subprocess but the probe's server (its stand-in in a test)."""
 from __future__ import annotations
 
 import json
@@ -17,7 +17,6 @@ import re
 import shutil
 import stat
 import subprocess
-import sys
 import threading
 import time
 import tomllib
@@ -33,7 +32,7 @@ WEB = REPO / "plugins" / "web"
 SERVER = WEB / "server.mjs"
 NODE, PACKAGES = (22, 13), ("@modelcontextprotocol/sdk", "playwright-core")
 NAME, TOOLS = "web", ("web_fetch", "web_search", "web_image", "web_browser")
-PROBE_ROOM, BLANK, WAIT = "yerk-setup-probe", "about:blank", 120       # the probe's room, its page, its seconds a call
+PROBE_ROOM, WAIT = "yerk-setup-probe", 120                              # the probe's room, its seconds a call
 TOKEN = Path("secrets") / "github.token"                                # github.TOKEN; seen there, never read here
 Say = Callable[[str], Any]
 
@@ -172,7 +171,7 @@ def named(private: Path, say: Say) -> None:
 
 def server(private: Path, state: Path) -> dict[str, Any]:
     """The plug-in's server as rooms.toml.example writes it, this install's folders filled, {room} left for each room."""
-    return {"type": "stdio", "command": "node", "args": [str(SERVER), "--private", str(private.resolve()), "--state", str(state), "--room", "{room}"],
+    return {"type": "stdio", "command": "node", "args": [str(SERVER), "--private", str(private.resolve()), "--state", str(state.resolve()), "--room", "{room}"],
             "timeout": 180000, "alwaysLoad": True}
 
 
@@ -219,9 +218,7 @@ def on(private: Path, state: Path, dry: bool = False, run: addons.Run = subproce
     root = hasattr(os, "geteuid") and os.geteuid() == 0               # as root the installer adds Chromium's system libraries
     steps = [("packages", ["npm", "ci", "--omit=dev"]),
              ("chromium", ["node", str(WEB / "node_modules" / "playwright-core" / "cli.js"), "install", *(["--with-deps"] if root else []),
-                           "--no-shell", "chromium"]),
-             ("probe", [sys.executable, "-c", "import sys; from yerk_ai.cli import main; sys.exit(main(sys.argv[1:]))", "setup", "probe",
-                        "browser", BLANK, "--private", str(private), "--state", str(state)])]
+                           "--no-shell", "chromium"])]
     for step, argv in steps:
         said = ""
         if not dry:
@@ -235,8 +232,7 @@ def on(private: Path, state: Path, dry: bool = False, run: addons.Run = subproce
                 said = last.removeprefix(W.NOT_DONE).strip() or f"exit {r.returncode}"
                 say(f"{W.NOT_DONE} " + W.SETUP_NOT_ON.format(why=W.SETUP_FAILED.format(step=step, said=W.no_paths(said))))
                 return 1
-            said = f": {last.removeprefix(W.DONE).strip()}" if step == "probe" and last else ""
-        say(W.step(W.SETUP_STEP, step, dry, said=said))
+        say(W.step(W.SETUP_STEP, step, dry))
     if new == text:
         say(f"{W.DONE} " + W.SETUP_IS_ON.format(name=name))
         return 0
@@ -342,12 +338,12 @@ def read_page(text: str) -> tuple[str, int]:
     return lines[at][len("title: "):], len("\n".join(body).strip())
 
 
-def probe(private: Path, state: Path, url: str = BLANK, say: Say = print, argv: list[str] | None = None) -> int:
-    """`yerk setup probe browser [URL]`: the plug-in's server started as a room's Claude Code starts it, its web_browser
+def probe(private: Path, state: Path, url: str, say: Say = print, argv: list[str] | None = None) -> int:
+    """`yerk setup probe browser URL`: the plug-in's server started as a room's Claude Code starts it, its web_browser
     opening, reading and closing `url`; one line, 0 opened, 1 refused. The probe room's folder goes after, its profile with it.
     `argv`: the server's command (its stand-in in a test)."""
     W = words
-    cmd = argv or ["node", str(SERVER), "--private", str(private.resolve()), "--state", str(state), "--room", PROBE_ROOM]
+    cmd = argv or ["node", str(SERVER), "--private", str(private.resolve()), "--state", str(state.resolve()), "--room", PROBE_ROOM]
     c = None
     try:
         c = Client(cmd, WEB)
@@ -372,4 +368,4 @@ def probe(private: Path, state: Path, url: str = BLANK, say: Say = print, argv: 
     finally:
         if c:
             c.close()
-        shutil.rmtree(state / "rooms" / PROBE_ROOM, ignore_errors=True)
+        shutil.rmtree(state.resolve() / "rooms" / PROBE_ROOM, ignore_errors=True)

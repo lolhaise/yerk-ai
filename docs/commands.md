@@ -292,7 +292,7 @@ an install checked (check: a line a part, ok or missing with the step that fixes
 
 - `ACTION`: one of check, on, off, probe
 - `[WHAT]`: on, off and probe: browser
-- `[URL]`: probe: the page it opens (default about:blank)
+- `[URL]`: probe: the page it opens, a public http or https address
 - `--dry-run`: on, off: say each step it would take, write and run nothing
 - `--private PRIVATE`: private folder (default: $YERK_PRIVATE, else the fake example layer)
 - `--state STATE`: state folder (default: $YERK_STATE, else ~/.local/state/yerk)
