@@ -58,7 +58,7 @@ give workers a file of their own, set `[workers] hold`.
   on your screen with the form as filled, you pass the check and send it, and after `release` a read of the tab says
   whether it went, never taken as sent before that. A page that refuses you there too is yours to send from your own
   browser. web_fetch, which reads pages and sends no form, is not named for it. Open and read name a challenge drawn.
-- The plug-in's change is on its branch `need-2026-12-07-159` (42770d2, over its main 65429cb): 336 offline cases,
+- The plug-in's change is on its branch `need-2026-12-07-159` (2ec627c, over its main 7cb62cf): 354 offline cases,
   four new: the rule (the challenge, the refusal in the page's words new since the look before a send, and the box, the
   badge, the protected-by line and the quiet pages that are none), a click on a form's send meeting each case, a page
   that carries a check's words before the click, a link to a help page and a thank-you page's spam line, which name
@@ -67,11 +67,11 @@ give workers a file of their own, set `[workers] hold`.
   `yerk explain form-checks` has the ability, found by asks such as "recaptcha verification failed" and "picture
   challenge"; docs/GUIDE.md's Add-ons line names it beside `form-files`.
 - Why: a room filling job applications on its person's word met a picture challenge on one site's send and a refusal
-  twice on another's, left both checks alone and filed the need. A room whose own browser has no hold to give (a
+  on another's, left both checks alone and filed the need. A room whose own browser has no hold to give (a
   person's room's own browser) still has no way past such a check; the entry says so.
 
 **Upgrading**: merge this before, or with, the plug-in's deploy, which fast-forwards hands-mcp's main to
-`need-2026-12-07-159` (42770d2). budgets.toml's `[per_message.on_hit] recall` rises by 100 to 2,700 and
+`need-2026-12-07-159` (2ec627c). budgets.toml's `[per_message.on_hit] recall` rises by 100 to 2,700 and
 `[per_message] cap` by the same 100 to 6,350: on a fresh install the answer to "what can you do" goes 7 over the old
 line with this name. An install that keeps its own budgets.toml raises them too.
 

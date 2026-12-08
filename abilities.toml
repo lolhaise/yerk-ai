@@ -422,7 +422,7 @@ asked_as = ["i'll pay on that page myself", "let me do the captcha myself", "i'l
             "put that tab on my screen", "keep your hands off that tab", "i'm done with the tab"]
 
 # need-2026-12-07-159: a room filling job applications on its person's word met a reCAPTCHA picture challenge on one site's
-# send and "reCAPTCHA verification failed" twice on another's, both on a full page, which the browser's bot-check rule
+# send and "reCAPTCHA verification failed" on another's, both on a full page, which the browser's bot-check rule
 # never named, as it named only a page whose own content never loaded. The room left both checks alone and gave the
 # person the two applications to finish by hand.
 [abilities.form-checks]
