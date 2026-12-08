@@ -20,6 +20,7 @@ epoch, the time its writer last wrote it; a second line, when there, is a few wo
 from __future__ import annotations
 
 import argparse
+import codecs
 import contextlib
 import contextvars
 import os
@@ -41,6 +42,7 @@ CALLER = "YERK_HOLD_PYTHONPATH"                  # the caller's own PYTHONPATH, 
 OWN_TMP = ("/tmp", "/var/tmp")                   # units/yerkd.service PrivateTmp=yes: the daemon's own, never the host's
 NOT_FOUND, NOT_RUN = 127, 126                    # a command not found, found and not runnable: as a shell gives
 NAMED, FIRST = 50, 256                           # a path a why names, in phone columns (words.line); the bytes the reader reads
+UTF16 = {codecs.BOM_UTF16_LE: "utf-16-le", codecs.BOM_UTF16_BE: "utf-16-be"}    # a file by its BOM, as Windows' Out-File writes
 
 
 class Reading:
@@ -161,10 +163,22 @@ def minutes(value: object, default: float) -> float:
     return m if m >= 0 else default
 
 
+def first(data: bytes) -> str:
+    """The first line of the bytes the reader read, stripped, and nothing after it ever decoded, so a why of any encoding or
+    length (cut mid-character at FIRST) never garbles the time: a UTF-16 file read by its BOM, else UTF-8 with its BOM
+    dropped; the line ends at the first newline or carriage return. A first line that is not text raises."""
+    if (enc := UTF16.get(data[:2])):
+        units = [data[i:i + 2] for i in range(2, len(data) - 1, 2)]
+        end = next((k for k, u in enumerate(units) if u in ("\n".encode(enc), "\r".encode(enc))), len(units))
+        return b"".join(units[:end]).decode(enc).strip()
+    return data.split(b"\n", 1)[0].split(b"\r", 1)[0].removeprefix(codecs.BOM_UTF8).decode("utf-8").strip()
+
+
 def held(path: str | Path, within: float = MINUTES, now: float | None = None) -> bool:
-    """The machine is held: `path` is a regular file whose first line, in its first FIRST bytes, is a whole number of
-    seconds since the epoch neither after `now` nor more than `within` minutes before it. Anything else, an empty path too,
-    is not held, and nothing but a regular file is read: opened without waiting, so a FIFO or a device answers at once."""
+    """The machine is held: `path` is a regular file whose first line, in its first FIRST bytes (`first`: UTF-8, with or
+    without a BOM, or UTF-16 by its BOM), is a whole number of seconds since the epoch neither after `now` nor more than
+    `within` minutes before it. Anything else, an empty path too, is not held, and nothing but a regular file is read:
+    opened without waiting, so a FIFO or a device answers at once."""
     if not str(path or "").strip():
         return False
     try:                                         # the first line parsed inside: a reader that cannot read holds nothing
@@ -173,10 +187,10 @@ def held(path: str | Path, within: float = MINUTES, now: float | None = None) ->
             data = os.read(fd, FIRST) if stat.S_ISREG(os.fstat(fd).st_mode) else b""
         finally:
             os.close(fd)
-        first = (data.decode("utf-8").splitlines() or [""])[0].strip()
-        if not WHOLE.fullmatch(first):
+        line = first(data)
+        if not WHOLE.fullmatch(line):
             return False
-        age = (time.time() if now is None else now) - int(first)
+        age = (time.time() if now is None else now) - int(line)
     except (OSError, UnicodeDecodeError, ValueError, OverflowError):
         return False
     return 0 <= age <= within * 60

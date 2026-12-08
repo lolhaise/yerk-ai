@@ -371,3 +371,37 @@ def test_one_reading_lists_each_hold_folder_once_and_a_closed_one_never_answers_
             assert hold.alone(str(d / "hold")) == why
         begun = contextvars.copy_context()               # as a task begun inside carries it
     assert hold.alone(str(d / "hold")) == "" and begun.run(hold.alone, str(d / "hold")) == ""   # closed: listed again
+
+
+# fix round 3: the reader reads the first line's time whatever the rest of the file holds, in UTF-8 with or without a BOM
+# or in UTF-16 by its BOM (Windows' own writers); the bytes after the first line are never decoded
+TIME = f"{int(NOW)}"
+WHYS = {"short latin-1 why": (TIME + "\n").encode() + "café".encode("latin-1"),
+        "BOM then time": b"\xef\xbb\xbf" + (TIME + "\nin use\n").encode(),
+        "BOM, CRLF": b"\xef\xbb\xbf" + (TIME + "\r\nin use\r\n").encode(),
+        "UTF-16 LE, CRLF (Out-File)": (TIME + "\r\nin use\r\n").encode("utf-16-le").join([b"\xff\xfe", b""]),
+        "UTF-16 BE": (TIME + "\nin use\n").encode("utf-16-be").join([b"\xfe\xff", b""]),
+        "UTF-16, a long why cut mid-pair": (TIME + "\n" + "\N{VIDEO GAME}" * 80).encode("utf-16-le").join([b"\xff\xfe", b""]),
+        "long why, CJK 3 bytes, offset 1": (TIME + "\nx" + "游戏中" * 60).encode(),
+        "long why, e-acute, cut mid-char": (TIME + "\nx" + "é" * 200).encode(),
+        "long why, e-acute, cut at a char": (TIME + "\n" + "é" * 200).encode(),
+        "long why, emoji 4 bytes, offset 1": (TIME + "\nx" + "\N{VIDEO GAME}" * 80).encode(),
+        "long ascii why": (TIME + "\n" + "x" * 400).encode(),
+        "a carriage return alone": (TIME + "\rin use\r").encode()}
+
+
+@pytest.mark.parametrize("name", list(WHYS))
+def test_the_reader_reads_the_first_lines_time_whatever_the_rest_of_the_file_holds(tmp_path, name):
+    f = tmp_path / "hold"
+    f.write_bytes(WHYS[name])
+    assert hold.held(f, 10, NOW) and hold.first(WHYS[name][:hold.FIRST]) == TIME, name
+    assert not hold.held(f, 10, NOW + 11 * 60)           # its time read, so stale all the same
+
+
+@pytest.mark.parametrize("data", [b"\xef\xbb\xbfsoon\n", b"\xef\xbb\xbf\xef\xbb\xbf" + TIME.encode(), "soon\r\n".encode("utf-16"),
+                                  b"\xff\xfe" + TIME.encode(), b"\xff\xfe" + ("1" * 21 + "\n").encode("utf-16-le"),
+                                  TIME.encode() + b"\xe9\n", b"\xe9" + TIME.encode() + b"\n", "﻿﻿".encode() + b"\n"])
+def test_the_reader_holds_nothing_on_a_garbled_first_line_in_any_of_its_encodings(tmp_path, data):
+    f = tmp_path / "hold"
+    f.write_bytes(data)
+    assert not hold.held(f, 10, NOW)
