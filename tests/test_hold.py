@@ -261,11 +261,11 @@ def test_the_waiters_command_quotes_every_part_and_a_shell_runs_it_waiting_and_g
     f, out = tmp_path / "machine" / "hold", tmp_path / "out"
     f.parent.mkdir()
     conf = {"hold": str(f), "hold_minutes": 10, "hold_wait_minutes": 0}
-    monkeypatch.setattr(sys, "executable", "/opt/a python/bin/py'3")
-    assert needs.waiter(conf, Path("/opt/the tree")) == ('YERK_HOLD_PYTHONPATH="${PYTHONPATH-}" PYTHONPATH=\'/opt/the tree\' '
-                                                         "'/opt/a python/bin/py'\"'\"'3' -P -m yerk_ai.hold --file "
-                                                         f"{f} --minutes 10 --wait 0")
-    monkeypatch.undo()
+    with monkeypatch.context() as m:                     # undone alone: host_tmp's own patch stays
+        m.setattr(sys, "executable", "/opt/a python/bin/py'3")
+        assert needs.waiter(conf, Path("/opt/the tree")) == ('YERK_HOLD_PYTHONPATH="${PYTHONPATH-}" PYTHONPATH=\'/opt/the tree\' '
+                                                             "'/opt/a python/bin/py'\"'\"'3' -P -m yerk_ai.hold --file "
+                                                             f"{f} --minutes 10 --wait 0")
     cmd = needs.waiter(conf, REPO)
     f.write_text(f"{int(time.time())}\nin use\n")
     p = subprocess.run(["bash", "-c", f"{cmd} -- {shlex.join(wrote(out))}"], capture_output=True, text=True, timeout=60)
