@@ -36,6 +36,7 @@ DIGITS = re.compile(r"\d{17,20}")            # a conversation's id, as dm.mjs ta
 KEY = re.compile(r"[a-z0-9_-]{1,40}")        # a key on the Discord list
 CODES = ("room", "args", "held", "brake", "browser", "no-thread", "left", "changed", "not-two", "no-name", "stopped")   # dm.mjs's own
 MOST, TIMEOUT, STOP = 30, 90.0, 5.0          # the messages a read gives at most; the seconds one run may take; a stop's grace
+CARD_DAYS = 7                                # the days a naming card waits for the owner's reply (the ledger's naming_cards)
 LIST, LOG = "texting/discord.toml", "discord.log"
 LOCK = threading.Lock()                      # one add at a time
 

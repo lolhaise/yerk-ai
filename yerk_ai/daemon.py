@@ -1325,6 +1325,12 @@ class Yerkd:
         if line:
             log.error("texting: %s", line)
         self.discord_reader, self.discord_to = (tdiscord.Reader(dm), report) if dm is not None else (None, "")
+        if dm is not None:                               # the naming cards asked before this start, past CARD_DAYS ended first
+            ended = self.ledger.naming_expire(time.time() - tdiscord.CARD_DAYS * 86400)
+            self.discord_asked = {r["card"]: (r["key"], r["first"], r["conv"], r["name"]) for r in self.ledger.naming_open()}
+            if self.discord_asked or ended:
+                log.info("texting discord: %d naming card(s) kept from before this start, %d ended past %d days",
+                         len(self.discord_asked), ended, tdiscord.CARD_DAYS)
 
     async def discord_read(self, key: str, conv: str) -> str:
         """One read of `key`'s conversation into its DRY card in discord_to, or the line saying why not: read, unshown or the
@@ -1341,8 +1347,9 @@ class Yerkd:
     async def discord_add(self, req: dict[str, Any]) -> dict[str, Any]:
         """`yerk texting discord-add KEY --first NAME`, the id on its stdin (/control's `discord`): the conversation's name read
         alone (--name-only) and ONE card in discord_to asking the owner whether it is NAME's (the Discord list's first for a key
-        on it, else the reply list's, which is read for that alone and never written), kept in memory until their reply to that
-        card (discord_answer). Nothing is written here."""
+        on it, else the reply list's, which is read for that alone and never written), kept in memory and in the ledger
+        (naming_cards) until their reply to that card (discord_answer) or tdiscord.CARD_DAYS. Nothing is written to the Discord
+        list here."""
         key, first, conv = str(req.get("key") or ""), " ".join(str(req.get("first") or "").split()), str(req.get("id") or "")
         if self.discord_reader is None:
             return {"ok": False, "line": words.DISCORD_OFF}
@@ -1368,6 +1375,7 @@ class Yerkd:
         if not (mid := await self.texting_show(self.discord_to, words.DISCORD_CONFIRM.format(mark=mark, name=got["name"], first=first))):
             return {"ok": False, "line": words.DISCORD_UNSHOWN}
         self.discord_asked[mid] = (key, first, conv, got["name"])
+        self.ledger.naming_add(mid, key, first, conv, got["name"])
         return {"ok": True, "line": words.DISCORD_ASKED.format(room=self.discord_to)}
 
     async def discord_answer(self, ref: str, text: str) -> bool:
@@ -1379,6 +1387,7 @@ class Yerkd:
         if not first or first not in ("yes", "no", "skip", self.gates.word.casefold()):
             return False
         key, name_first, conv, name = self.discord_asked.pop(ref)
+        self.ledger.naming_end(ref, "no" if first in ("no", "skip") else "yes")
         mark = words.TEXTING_CARD_MARK["dry"]
         if first in ("no", "skip"):
             await self.texting_show(self.discord_to, words.DISCORD_DECLINED.format(mark=mark, name=name), ref)
