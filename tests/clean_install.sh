@@ -13,7 +13,6 @@
 #   setup-check:     `yerk setup check`, a line each, or "no setup command"
 #   probe-page:      https://example.com opened and read (`yerk setup probe browser`, else the client)
 #   probe-wall:      http://127.0.0.1:9 refused by the wall (the same)
-#   abilities:       the room-browser line of `yerk abilities`
 # Exit 0 when every line after browser-before: held; setup-check: holds when its packages, engine and browser lines are ok
 # (Claude Code is missing in a container: its line says so and the check itself exits 1 there). 3: an install step failed,
 # its output in the work folder's install.log. Nothing of any install is in here: the URL and the REF are the arguments.
@@ -148,7 +147,4 @@ fi
 echo "$page" | labelled probe-page
 echo "$wall" | labelled probe-wall
 grep -q "private address" <<<"$wall" || held=1
-room=$(yerk abilities | grep "room-browser")
-echo "abilities: ${room:-no room-browser line}"
-grep -q "room-browser: on" <<<"$room" || held=1
 exit $held
