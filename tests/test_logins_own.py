@@ -212,7 +212,7 @@ def test_the_daemons_start_makes_each_person_rooms_browser_file_before_any_brows
     assert env.read_text() == "" and stat.S_IMODE(env.stat().st_mode) == 0o600
     assert all(stat.S_IMODE(f.stat().st_mode) == 0o700 for f in (folder, folder.parent))
     assert owner and logins.rooms(d.private) == [room] and not (d.private / "secrets" / logins.ENV).exists()
-    assert not (tmp_path / "argv.jsonl").exists()                   # no room's process started
+    assert all(r.rp is None for r in d.rooms.values())             # no room's process yet, so no browser either
     env.write_text("KEPT='as it was'\n")
     assert asyncio.run(d.browsers()) == "" and env.read_text() == "KEPT='as it was'\n"
     env.unlink()

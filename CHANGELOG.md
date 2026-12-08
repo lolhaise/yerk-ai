@@ -61,12 +61,13 @@ yerkd's restart. The room is told so, and to send no sign-up with it before then
 doctor look for every password of its logins. A room named `.` or `..`, or with a slash in its name, is no folder of
 its own in the secrets: `logins` there keeps none and says so, never reaching your logins or another room's.
 - **Upgrading:** to have a person's room's browser type its logins, start that room's browser add-on with
-`--secrets private/secrets/rooms/ROOM/browser.env` and `--image-responses omit` (both are Playwright MCP's own options, read in playwright-core 1.62.1; omit keeps a
-screenshot of a page that shows the password out of the room's replies, since only text replies are blanked, and the
-room reads pages by their text alone). The
-file must exist before the browser starts, as a missing one stops it (and a container's bind of a missing file makes a
-folder there): restart yerkd first, which makes it for every person's room. The browser reads it only when it starts,
-so a login made in a conversation types from its next start; it checks no site, as hands does for yours.
+`--secrets private/secrets/rooms/ROOM/browser.env` (in a container, that file bound in and its path there) and
+`--image-responses omit`. Both are in Playwright MCP's own help (0.0.86 has them). Omit keeps a screenshot of a page
+that shows the password out of the room's replies, since only text replies are blanked, and the room reads pages by
+their text alone. The file must exist before the browser starts, as a missing one stops it (and a container's bind of
+a missing file makes a folder there): restart yerkd first, which makes it for every person's room. The browser reads
+it only when it starts, so a login made in a conversation types from its next start; it checks no site, as hands does
+for yours.
 
 ### needs-hold-2026-12-07 (the needs pipeline gives way while the machine is in use: a hold file, the need workers' tests waiting on it, and checks clocks that count from the CI reaching the head)
 
