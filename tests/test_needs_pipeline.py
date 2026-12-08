@@ -2566,3 +2566,20 @@ def test_clocks_a_record_that_cannot_be_written_while_not_held_keeps_its_epoch_a
     y.conf["needs"]["hold"] = "relative/hold"            # a refusal: the record changes, not held, and cannot be written
     asyncio.run(y.pipeline.tick())
     assert y.pipeline.mem is not None and y.pipeline.mem["epoch"] == epoch and (row(y, day)["epoch"], row(y, day)["seen"]) == (epoch, seen)
+
+
+# fix round 3: a waiting need whose pull request a person merged takes the merged road at its bound, never a let-go
+def test_queue_a_waiting_need_whose_pr_a_person_merged_is_merged_at_its_bound_and_never_let_go(pipe):
+    y, rec, hub, units, rooms = pipe
+    day = stuck_on_checks(y, hub)
+    hub.routes[("GET", f"/repos/{SLUG}/pulls/7")] = (200, {"head": {"sha": "a" * 40}, "merged": True, "state": "closed",
+                                                          "merge_commit_sha": "e" * 40})
+    n, base, asked = len(rec.lines), time.time(), len(hub.calls)
+    y.pipeline.now = lambda: base + 2 * 3600             # inside its bound: it waits, its PR not read
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "stuck" and not [c for c in hub.calls[asked:] if c[1] == f"/repos/{SLUG}/pulls/7"]
+    y.pipeline.now = lambda: base + (41 + 245) * 60      # past it
+    asyncio.run(y.pipeline.tick())
+    r = row(y, day)
+    assert (r["state"], r["merge"], r["on"]) == ("merged", "e" * 40, "") and r["merged_at"] == base + (41 + 245) * 60
+    assert rec.lines[n:] == [words.NEED_MERGED.format(n=1, pr=7)] and letgo(rec) == []

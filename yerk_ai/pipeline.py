@@ -431,9 +431,10 @@ class Pipeline:
         (not held) after it was stuck: past that it lets the queue go, said once with why, and `late` still takes it up once
         its checks come. Its own checks are read first (as `late` reads them), so one whose checks are all in is never let
         go, whether or not another need is in flight: `late` takes it up now, or once that need leaves flight (`revive`),
-        and says so then. The let-go line says the queue opens only when no other need still keeps it shut, else it names
-        that one, whose own end opens it. One stuck so before the bound, or whose record of the hold was written anew since,
-        counts from now; nothing counts while the record cannot be read."""
+        and says so then. Its pull request is read too: one a person merged meanwhile takes `checked`'s merged road, never
+        a let-go saying its checks will come. The let-go line says the queue opens only when no other need still keeps it
+        shut, else it names that one, whose own end opens it. One stuck so before the bound, or whose record of the hold was
+        written anew since, counts from now; nothing counts while the record cannot be read."""
         k, now = self.kept(), self.now()
         if (run := self.run(now, k)) is None or k is None:
             return
@@ -447,6 +448,12 @@ class Pipeline:
                 if tok and repo and r.get("pr") and r.get("head") and self.final(c := await asyncio.to_thread(github.checks, repo, str(r["head"]), tok)):
                     await self.late(r, tok, repo, c)     # its checks are all in: it goes on, now or once the need in
                     continue                             # flight leaves, and is never let go
+                if tok and repo and r.get("pr") and (p := await asyncio.to_thread(github.pull, repo, int(r["pr"]), tok))["ok"] and p["merged"]:
+                    if (why := await self.lands(r)):     # merged by a person meanwhile: checked's road, the deploy and live
+                        await self.stop(r, "held", f"PR {r['pr']} was merged by a person; {why}")
+                    elif await self.set(r, {"state": "merged", "merged_at": now, "merge": p.get("sha") or "", "on": ""}, "stuck"):
+                        await self.say(self.merged(r))
+                    continue
                 if not await self.set(r, {"on": ""}, "stuck"):
                     continue
                 shut = sorted(self.flight(starting=True, but=r), key=lambda x: (str(x["day"]), int(x["n"])))
