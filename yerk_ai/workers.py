@@ -272,18 +272,27 @@ def walled_trash(gate: dict[str, Any], folder: Path) -> dict[str, Any]:
     return {**gate, "trash": [*t, "--trash-dir", str(folder / ".trash")]} if t and os.path.basename(t[0]) in ("trash", "trash-put") else gate
 
 
-def gate_settings(folder: Path, window: int = 0) -> Path:
+def gate_settings(folder: Path, window: int = 0, shell: dict[str, Any] | None = None) -> Path:
     """A worker's --settings: one PreToolUse hook on every tool call, the room's gates run as a local
     process (gates.py worker-hook: no daemon round trip, no secret) with the worker's folder as the root. A hook that
     cannot start, times out or dies (a checkout that does not import mid-deploy) blocks the call (`onFailure`), as a
     hook that cannot read it does: Claude Code lets the call through otherwise. `window`: its autoCompactWindow, set by
-    Yerk since Claude Code 2.1.334's own default for -p runs on a 1M model is near 400K (Workers.start); 0: no key."""
+    Yerk since Claude Code 2.1.334's own default for -p runs on a 1M model is near 400K (Workers.start); 0: no key. `shell`:
+    a people room's worker's sandbox (walled_shell)."""
     cmd = shlex.join(["env", f"PYTHONPATH={PACKAGE.parent}", sys.executable, "-P", "-m", "yerk_ai.gates", "worker-hook", str(folder)])
     path = folder / "settings.json"
     gate: dict[str, Any] = {"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [
         {"type": "command", "command": cmd, "timeout": 15, "onFailure": "block"}]}]}}
-    path.write_text(json.dumps({**gate, "autoCompactWindow": window} if window else gate, indent=1))
+    path.write_text(json.dumps({**gate, **({"autoCompactWindow": window} if window else {}), **({"sandbox": shell} if shell else {})}, indent=1))
     return path
+
+
+def walled_shell(conf: dict[str, Any], token: str) -> dict[str, Any]:
+    """A people room's worker's shell: the daemon's wall for a trusted room (daemon.WALL: no command outside it, no start
+    without it), its room's own network allowlist (none: no domain at all) and its account's token file denied a read."""
+    from .daemon import WALL                           # late: the daemon imports this module
+    net = dict(dict(conf.get("sandbox") or {}).get("network") or {"strictAllowlist": True, "allowedDomains": []})
+    return {**WALL, "network": net, "filesystem": {"denyRead": [token] if token else []}}
 
 
 def mcp_config(state: Path, room: str, tools: list[str], path: Path, servers: dict[str, Any] | None = None, token: str = "") -> Path:
@@ -843,7 +852,7 @@ def run(spec_path: Path) -> int:
     spec = json.loads(spec_path.read_text())
     tok = os.environ.get("YERK_TOKEN_FILE")
     account = Account(str(spec["account"]), Path(os.environ["CLAUDE_CONFIG_DIR"]), token_file=Path(tok) if tok else None)
-    env = account_env(account, {k: v for k, v in os.environ.items() if k in ENV_KEEP})
+    env = claude_env(spec, account)
     argv = [str(spec["claude"]), "-p", "--output-format", "stream-json", "--verbose", "--model", str(spec["model"]),
             "--session-id", str(spec["session_id"]), "--setting-sources", "", "--strict-mcp-config",
             "--tools", ",".join(spec["tools"]), "--disallowedTools", "Agent", "--permission-mode",
@@ -855,6 +864,13 @@ def run(spec_path: Path) -> int:
         argv += ["--settings", str(spec["settings"])]
     os.dup2(os.open(spec["prompt"], os.O_RDONLY), 0)         # the prompt on stdin; the opened fd closes on exec
     os.execvpe(argv[0], argv, env)
+
+
+def claude_env(spec: dict[str, Any], account: Account) -> dict[str, str]:
+    """claude's environment in the unit: the unit's own as ENV_KEEP allows it, on its account (account_env); a people room's
+    worker's with CLAUDE_CODE_SUBPROCESS_ENV_SCRUB too, so no command of its shell inherits its account's token."""
+    env = account_env(account, {k: v for k, v in os.environ.items() if k in ENV_KEEP})
+    return {**env, "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1"} if spec.get("people") else env
 
 
 def post(folder: Path) -> int:
@@ -1291,8 +1307,8 @@ class Workers:
         its own.
         `addons`: the room's own add-on tools the worker gets (room_addons), refused whole when one is not given; the room's
         worker_addons come with every start, whoever calls it (with_defaults).
-        `people`: a room with people behind its own wall started it (handle): its room's own model, no add-on, its cap PEOPLE_CAP
-        at most, its unit hidden with its room's layer and its memory server under a token of its own (token_room)."""
+        `people`: a room with people behind its own wall started it (handle): its room's own model and tools, no add-on, its
+        cap PEOPLE_CAP at most, its unit hidden with its room's layer and its memory server under a token of its own (token_room)."""
         if room not in self.rooms:
             return {"ok": False, "error": f"no room {room!r}; rooms: {', '.join(self.rooms)}"}
         if brief_file and not brief:
@@ -1358,11 +1374,12 @@ class Workers:
             f"The brief (also in {d / 'BRIEF.md'}):\n\n{brief.strip()}\n")
         sid = str(uuid.uuid4())
         spec = {"id": wid, "room": room, "account": acct.name, "model": model, "effort": effort, "session_id": sid,
-                "claude": shutil.which(claude_bin()) or claude_bin(), "tools": self.conf.tools,
+                "claude": shutil.which(claude_bin()) or claude_bin(),
+                "tools": [t for t in conf.get("tools") or [] if t in TOOLS] if people else self.conf.tools,
                 "permission_mode": self.conf.permission_mode, "prompt": str(prompt), "report": str(report),
                 "tasks": str(tasks_md), "cap": cap, "gate": walled_trash(self.gate, d) if hide else self.gate,
                 "settings": str(gate_settings(d, clamped_window(self.conf.compact_window) if self.conf.compact_window is not None
-                                              else self.window(room) if self.window else 0))}
+                                              else self.window(room) if self.window else 0, walled_shell(conf, own_token(acct)) if people else None))}
         spec.update({k: v for k, v in (more or {}).items() if k not in spec})
         if yerk:
             spec["yerk_tools"] = yerk

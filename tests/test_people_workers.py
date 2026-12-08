@@ -12,7 +12,7 @@ from types import SimpleNamespace as NS
 from test_trusted_room import TOOLS, layout
 from test_workers import Busy, Record
 
-from yerk_ai import workers
+from yerk_ai import gates, workers
 from yerk_ai import words as W
 from yerk_ai.accounts import store_token
 from yerk_ai.daemon import Yerkd
@@ -223,6 +223,37 @@ def test_a_people_workers_memory_token_reads_its_own_rooms_lines_alone_and_the_s
     assert check("/control", token) == auth
     go(p.y.workers.complete(out["id"]))                           # ended: its token opens nothing
     assert check("/control", token) is None
+
+
+def test_a_people_workers_shell_runs_in_its_rooms_wall_its_tools_are_its_rooms_and_its_gate_keeps_its_login(tmp_path, monkeypatch):
+    p = people(tmp_path, monkeypatch)
+    out, owners = go(p.y.tool_worker("family-room", {"action": "start", "brief": "x"}), p.y.tool_worker("work-room", {"action": "start", "brief": "y"}))
+    folder, token = Path(out["staging"]), str(p.y.accounts[0].token_file)
+    spec, theirs = (json.loads((Path(o["staging"]) / "worker.json").read_text()) for o in (out, owners))
+    settings = json.loads(Path(spec["settings"]).read_text())
+    assert settings["hooks"]["PreToolUse"][0]["hooks"][0]["onFailure"] == "block"
+    box = settings["sandbox"]
+    assert box["enabled"] is True and box["allowUnsandboxedCommands"] is False and box["failIfUnavailable"] is True
+    assert box["network"] == {"strictAllowlist": True, "allowedDomains": ["example.org"]} and box["filesystem"] == {"denyRead": [token]}
+    assert "sandbox" not in json.loads(Path(theirs["settings"]).read_text())
+    assert spec["tools"] == json.loads(TOOLS) and "WebFetch" not in spec["tools"] and "WebSearch" not in spec["tools"]
+    assert theirs["tools"] == workers.TOOLS
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(folder / workers.OWN_CONFIG))
+    acct = p.y.accounts[0]
+    assert workers.claude_env(spec, acct)["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] == "1"
+    assert "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB" not in workers.claude_env(theirs, acct)
+
+    def gate(s, tool, **ti):
+        return gates.worker_check({"tool_name": tool, "tool_input": ti, "cwd": str(folder)}, folder, s)
+    for tool, ti in (("Read", {"file_path": token}), ("Read", {"file_path": "/proc/1/environ"}), ("Read", {"file_path": "/proc/self/environ"}),
+                     ("Grep", {"pattern": "sk-", "path": str(Path(token).parent)}), ("Glob", {"pattern": "*", "path": "/sys/kernel"})):
+        said = gate(spec, tool, **ti)["hookSpecificOutput"]
+        assert said["permissionDecision"] == "deny" and said["permissionDecisionReason"] == (
+            f"Refused: {ti.get('file_path') or ti['path']} holds this worker's login or its processes' environment, and a worker "
+            "from a room with people never reads it. Go on with the brief without it."), (tool, ti)
+    (folder / "env").symlink_to("/proc/self/environ")
+    assert gate(spec, "Read", file_path=str(folder / "env"))["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert gate(spec, "Read", file_path=str(folder / "PROMPT.md")) == {} and gate(theirs, "Read", file_path="/proc/1/environ") == {}
 
 
 def test_an_owner_rooms_worker_under_needs_is_as_it_was(tmp_path, monkeypatch):
