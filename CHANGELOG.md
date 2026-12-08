@@ -9,6 +9,20 @@ files into pieces changes.
 
 ## 2026-12-08
 
+### need-2026-12-08-161 (the file a signed-in page's Download button makes, saved in the room's work folder)
+
+- In a room with the hands plug-in's browser, its new `download` action takes the file a control on one of the room's
+  tabs makes, such as a Download button with no link behind it (a script button that fetches the file with the page's
+  own session): by the control's label, and its nth where several share it, judged and clicked as a click by label is,
+  under every guard a click has. The file is caught in the page before the browser saves it on its own computer, read
+  there (the blob itself, or its address fetched by the page), so no cookie or token leaves the browser, and saved in
+  the room's work folder under `hands-downloads/`, its path in the reply for Read or the room's shell.
+- What it cannot take is said and nothing is saved: no file within 30 seconds, a control that leads to a page (the tab
+  stays where it was), a file on another site that does not let the page read it, the site's refusal, and a file over
+  100 MB (hands' branch need-2026-12-08-161).
+- **Upgrading:** budgets.toml's `mcp__hands__` 14,405 and `total` 142,659 (each with its dated note); an install with
+  its own budgets.toml takes the same lines.
+
 ### card-keep-2026-12-08 (a Discord naming card waits for your reply through a restart, up to seven days)
 
 - A Discord naming card, the one `yerk texting discord-add` asks in the [texting] report room, now waits for your reply
