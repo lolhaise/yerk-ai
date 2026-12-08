@@ -15,7 +15,7 @@ from types import SimpleNamespace as NS
 from test_trusted_room import TOOLS, layout
 from test_workers import ROOT, Busy, Record
 
-from yerk_ai import gates, jobs, mcp_server, workers
+from yerk_ai import gates, jobs, mcp_server, words, workers
 from yerk_ai import words as W
 from yerk_ai.accounts import store_token
 from yerk_ai.daemon import Yerkd
@@ -351,3 +351,17 @@ def test_an_owner_rooms_worker_under_needs_is_as_it_was(tmp_path, monkeypatch):
     assert cfg["browser"]["command"] == BROWSER["command"] and cfg["browser"]["env"]["YERK_WORK_DIR"] == str(folder)
     assert p.units.served == [] and not (folder / "addons.json").exists() and not (folder / "memory.token").exists()
     assert out["cap_minutes"] == 65
+
+
+def test_a_start_asking_for_an_add_on_its_room_gives_outside_its_worker_addons_is_refused_and_nothing_is_served(tmp_path, monkeypatch):
+    """A people room whose own mcp table and allow give an add-on that its worker_addons does not name: a start that asks for it is
+    refused with WORKER_HERE_ADDON and nothing is served or started; with worker_addons naming an add-on the room cannot give, the
+    same. Only the room's own worker_addons are given, never what its table alone offers (the judge's test, 2026-12-08)."""
+    p = people(tmp_path, monkeypatch)
+    room = p.y.room_confs["family-room"]
+    for named in ([], ["mcp__hands__mail"]):
+        p.y.room_confs["family-room"] = {**room, "allow": [*room.get("allow", []), "mcp__browser"], "mcp": {"browser": BROWSER},
+                                         "worker_addons": named}
+        out, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "x", "addons": ["browser"]}))
+        assert out == {"ok": False, "line": words.WORKER_HERE_ADDON.format(addons="none", name="browser")}, (named, out)
+        assert p.units.served == [] and p.units.calls == [], named
