@@ -2852,6 +2852,13 @@ secs = 60
 # config.py +4 ([texting] discord on the settings page, its mode, dm and list in its words). 42,378: 42,354 plus 24.
 # 2026-12-07, discord-dm-read: main folded in (needs 153 to 157, at 42,295) beside the branch's own 424, not folded to
 # fit: 42,719, the folded tree counted.
+# 2026-12-07, need-2026-12-07-160: 42,295 to 42,391, a person's room's own logins (logins.py: own, rooms, folders, dotenv,
+# browser and the room-aware list and make; the daemon's tool and five lines of words). No other size moved.
+# 2026-12-07, need-2026-12-07-160: main folded in (discord-dm-read, at 42,719) beside the branch's own 96, not folded
+# to fit: 42,815, the folded tree counted.
+# 2026-12-07, need-2026-12-07-160, the fix round: a person's room's every login is looked for by value, whatever its name,
+# not folded to fit: logins.py 11 (apart, own's refusal, rooms reads every plain folder), daemon.py 3 (the logins tool
+# refuses a person's room whose name is no folder of its own), words.py 2 (LOGINS_ROOM_NAME). 42,831: 42,815 plus 16.
 # 2026-12-07, needs-hold-2026-12-07: main 99f6e598 folded in (discord-dm-read, BUILD 29, at 42,719) beside the branch's
 # own four rounds (226 + 164 + 103 + 114 = 607), not folded to fit: 43,326, the folded tree counted.
 # 2026-12-08, worker-hold-2026-12-08: a worker's start waits in its account's line while the machine's hold file holds
@@ -2862,4 +2869,20 @@ secs = 60
 # hold_most's words), words.py 5 (the card's lines, the refusal), daemon.py 3 ([needs] and the private folder handed in,
 # the machine room's line, the hand road's builder past the hold), cli.py 2 (--now), mcp_server.py 2 (the tool's now),
 # ledger.py 1 (past). 43,441: main's 43,326 plus 115.
-lines = 43441
+# 2026-12-08, need-2026-12-07-160: main 17950a14 folded in (needs-hold-2026-12-07 and worker-hold-2026-12-08, at 43,441)
+# beside the branch's own 112 (96 + 16), not folded to fit: 43,553, the folded tree counted.
+# 2026-12-08, need-2026-12-07-160, the second fix round: a make is the login and its browser.env or neither, and every
+# person's room has its browser.env before its browser starts: logins.py 51 (ready, folded, lock, make's take-back and
+# its lock), daemon.py 27 (browsers at the start and at a person's room's logins call, its machine-room line once),
+# words.py 16 (the refusals, the half-saved line, the machine room's and the doctor's), doctor.py 7 (browser files).
+# 43,654: 43,553 plus 101.
+# 2026-12-08, need-2026-12-07-160, the second fix round: words.py 6, LOGIN_MADE_OWN saying a made login types only from
+# its room's browser's next start (the room's process starting again), never in the conversation that made it. 43,660:
+# 43,654 plus 6.
+# 2026-12-08, need-2026-12-07-160, the second fix round: words.py 2, LOGINS_LISTED_OWN saying what holds (the password
+# in no reply, list, card or file the room reads; the browser types it wherever the room asks, so only into its own
+# site's password fields). 43,662: 43,660 plus 2.
+# 2026-12-08, need-2026-12-07-160, the deeper check: words.py 2 and logins.py 2, the room's two lines and the module's
+# words saying what holds and no more (no list, card or file of Yerk's holds a password; the browser blanks only its
+# exact text, so the room reads a page with one typed by its text). 43,666: 43,662 plus 4.
+lines = 43666

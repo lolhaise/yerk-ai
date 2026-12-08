@@ -1539,8 +1539,11 @@ LOGIN_SITE = "not saved: the site is the address you\nsign in on, such as exampl
 LOGIN_EMPTY = "not saved: the user and the password\neach take one line"
 LOGIN_LINK = "not saved: {name} in the secrets folder\nis no plain file"
 LOGIN_UNWRITTEN = "not saved: the secrets folder would not\ntake the file; the login is as it was"
-# the `logins` tool (need 151, logins.py): a room's, an owner room's alone; never a password, nor its length
-LOGINS_OWNER_ROOMS = "the logins are the owner's: only an owner's room lists them or makes one"
+# the `logins` tool (need 151, logins.py): an owner's room's are the owner's, a person's room's its own (need 160); never a
+# password, nor its length
+LOGINS_NO_ROOM = "no room made this call, so no logins are its own to list or make"
+LOGINS_ROOM_NAME = ("this room's name is no folder of its own in the secrets (it is empty, . or .., or holds a slash), so it "
+                    "keeps no logins: the owner renames the room in rooms.toml")
 LOGINS_OPS = "op is make, or none to list the saved logins"
 LOGINS_LISTED = "{n} saved: {names}. The browser's type takes one by its name as login, and part user or password."
 LOGINS_NONE = "no login is saved: make one for a new account, or the owner saves their own with /login"
@@ -1552,6 +1555,43 @@ LOGIN_TAKEN = "not saved: a login named {name} is saved already, and make never 
 LOGIN_MADE = ("login {name} made for {site}, user {user}, its password new and seen by no one, in the secrets folder (the owner "
               "sees it with /saved or replaces it with /login). Type it with the browser's type, login {name}, part password, into "
               "each password field the form has, its confirm field too, and the user with part user.")
+# a person's room's own logins (need 160): kept apart from the owner's, typed by its own browser from browser.env by name
+LOGINS_LISTED_OWN = ("{n} of this room's own, each with the two names this room's browser types its user and its password "
+                     "by: {names}. No list, card or file of Yerk's holds a password: type its name as the text and the "
+                     "browser types the value in its place, wherever you ask, so type it only into its own site's password "
+                     "fields. The browser blanks a password's exact text in what it says back, not a page's own copies: on a "
+                     "page with one typed, read its text, never a screenshot, a script's result or a request's details.")
+LOGINS_NONE_OWN = "this room has no login of its own: make one for a new account"
+LOGINS_NONE_THERE_OWN = ("no login of this room's is for {site}: make one for a new account there; for an account the person "
+                         "has, the site's own reset sets a new password you make")
+# its browser reads browser.env at its own start, and starts with the room's process (engine: one claude -p a room), which
+# starts again after the idle close, a new model, effort or account, a move to a new session, or yerkd's restart
+LOGIN_MADE_OWN = ("login {name} made for {site}, user {user}, kept in this room's own secrets: its password is new, and no "
+                  "list, card or file of Yerk's holds it. This room's browser reads its secrets only when it starts, so it types "
+                  "this login only once it starts again, never in the conversation that made it. It starts again with this "
+                  "room's process: when the room has had no message long enough for that process to close, when its model, "
+                  "effort or account changes, when its session moves to a new one, or when Yerk restarts. So do not type it "
+                  "now and send no sign-up with it now: finish the sign-up then, typing {password_env} as the text into each "
+                  "password field of {site}'s own form, its confirm field too, and {user_env} into the user field. The "
+                  "browser types the value in its place wherever you ask, so type it only there; it blanks the value's exact "
+                  "text in what it says back, not a page's own copies, so on that page read its text, never a screenshot, a "
+                  "script's result or a request's details.")
+LOGIN_BROWSER_FOLDER = ("not saved: this room's browser file, browser.env in its secrets, is a folder, so its browser could take "
+                        "no login from it, and none was written. The owner removes that folder (yerk doctor names it); then "
+                        "make it again")
+LOGIN_BROWSER_UNWRITTEN = ("not saved: this room's browser file, browser.env in its secrets, could not be written, so the login "
+                           "was taken back out and nothing is kept; make it again")
+LOGIN_HALF = ("saved, its browser file not: login {name} is kept in this room's secrets, but browser.env, the file this room's "
+              "browser types from, could not be written and the login could not be taken back out, so the browser cannot type "
+              "it. Tell the owner: once this room's secrets take files again, the room's next make writes browser.env with "
+              "every login, {name} too")
+# a person's room's browser.env found a folder (logins.ready): the machine room's line, once a room, and the doctor's
+BROWSER_FOLDER = ("browser.env is a folder, not a file, in the secrets of {rooms}: such a room's browser types none of its logins "
+                  "and its logins make is refused; remove the folder, then restart yerkd, which makes the file before any "
+                  "room's browser starts")
+BROWSER_FOLDER_DOCTOR = ("browser files: room {room}'s browser.env in the secrets is a folder, not a file, so its browser types "
+                         "none of its logins and its make is refused; remove the folder, then restart yerkd, which makes the "
+                         "file before any room's browser starts")
 # /card (need 140, paycards.py): the owner's alone, a reply only they see; never the number, the expiry or the cvc
 CARD_SAVED = "card {name} saved: {brand} ending {last4}\nonly a buy you approve uses it,\nits total shown to you first\nno room sees it"
 CARD_REPLACED = "card {name} replaced: {brand} ending {last4}\nthe old one is gone from the secrets folder"
