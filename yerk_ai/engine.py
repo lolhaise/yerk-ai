@@ -89,6 +89,7 @@ class RoomSpec:
     token: str = ""                                          # this process's credential for /hook and /mcp (bound with the session)
     fast: bool = False                                       # the room's own /fast on; reaches Claude Code only by fast_reaches
     sizes: dict[str, int] | None = None                      # each appended part's characters in context_file (kept_start keeps them)
+    scrub: bool = False                                      # a room with people: Claude Code strips its credentials from its subprocesses
 
 
 def fast_reaches(spec: RoomSpec) -> bool:
@@ -461,7 +462,8 @@ class RoomProcess:
             self._note({"argv": self.argv(), "account": self.account.name, "session_id": self.session_id})
         err = open(self.stderr_path, "ab")
         self.stderr_from = err.seek(0, os.SEEK_END)   # the file keeps every process's lines; a turn is read by its own
-        self.proc = subprocess.Popen(self.argv(), cwd=self.spec.cwd, env={**account_env(self.account), "CLAUDE_CODE_MCP_ALLOWLIST_ENV": "1"},
+        self.proc = subprocess.Popen(self.argv(), cwd=self.spec.cwd, env={**account_env(self.account), "CLAUDE_CODE_MCP_ALLOWLIST_ENV": "1",
+                                     **({"CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1"} if self.spec.scrub else {})},   # scrubbed: Bash, hooks, stdio servers
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err)   # a stdio server: a baseline env, not ours
         err.close()
         threading.Thread(target=self._read, name=f"read-{self.spec.room}", daemon=True).start()
