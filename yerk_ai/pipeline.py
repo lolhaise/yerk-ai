@@ -212,12 +212,16 @@ class Pipeline:
     async def keep(self, k: dict[str, Any]) -> bool:
         """KEPT written (a temp file and a rename); False when it cannot be, as with a folder at its path or a full disk:
         never a raise. Then the record is kept in memory (`kept` reads it) and tried again each tick, and the machine room
-        told once a daemon run."""
+        told once a daemon run. A hold that begins while it cannot be written takes a new epoch in memory, so each clock
+        starts again under it, and a daemon restart that reads the old file (a full disk leaves it there, without the hold)
+        meets an epoch none of its rows started under and starts them again too: late, never early."""
         try:
             await asyncio.to_thread(write_private, self.y.state / KEPT, json.dumps(k))
         except OSError as e:
             log.info("needs: the hold's record could not be written: %s", e)
-            self.mem = dict(k)
+            began, self.mem = k.get("held") and not (self.mem or {}).get("held"), dict(k)
+            if began:                                    # the file holds no hold the memory does: never one epoch for both
+                self.mem["epoch"] = uuid.uuid4().hex[:12]
             if "written" not in self.told:
                 self.told.add("written")
                 await self.say(words.NEED_HOLD_UNKEPT.format(name=KEPT, why=words.line(e.strerror or str(e), 80)))

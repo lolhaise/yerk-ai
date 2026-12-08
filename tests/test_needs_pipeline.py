@@ -2216,10 +2216,10 @@ def test_hold_a_record_that_cannot_be_written_while_held_keeps_the_clocks_still_
     asyncio.run(y.pipeline.tick())
     k = json.loads((y.state / pipeline.KEPT).read_text())
     assert (k["held"], k["total"] >= 250 * 60 - 5, row(y, day)["state"], y.pipeline.mem) == (False, True, "pr", None)
-    y.pipeline.now = lambda: base + (251 + 237) * 60     # 238 min not held since its head was seen (1 before the hold): not yet
-    asyncio.run(y.pipeline.tick())
+    y.pipeline.now = lambda: base + (251 + 240) * 60     # a hold begun while it could not be written started its clocks again
+    asyncio.run(y.pipeline.tick())                       # (fix round 3): 240 min not held since, the minute before it not counted
     assert row(y, day)["state"] == "pr" and len(told(rec)) == 1
-    y.pipeline.now = lambda: base + (251 + 240) * 60     # 241: stuck, the hold's 250 min never counted
+    y.pipeline.now = lambda: base + (251 + 241) * 60     # 241: stuck, the hold's 250 min never counted
     asyncio.run(y.pipeline.tick())
     assert row(y, day)["state"] == "stuck" and row(y, day)["why"].startswith("checks never reached its head: no status on aaaaaaa in 4 h 1 min")
 
@@ -2511,3 +2511,58 @@ def test_hold_a_path_refused_only_by_the_daemons_hidden_paths_puts_no_waiter_in_
     asyncio.run(y.pipeline.tick())
     assert row(y, day)["state"] == "reading" and role(y, row(y, day)["worker"])["role"] == "read"
     assert "yerk_ai.hold" not in staged(y, row(y, day)["worker"])
+
+
+# fix round 3: a restart while the record cannot be written never counts the hold's time as time not held
+def test_clocks_a_restart_while_the_record_cannot_be_written_never_counts_the_holds_time_as_not_held(pipe, tmp_path, monkeypatch):
+    y, rec, hub, units, rooms = pipe
+    day = need(y, "example-room", *ASK)["day"]
+    to_pr(y, hub, day)
+    statuses(hub, [])                                    # the reach clock runs
+    base = time.time()
+    y.pipeline.now = lambda: base
+    asyncio.run(y.pipeline.tick())
+    real = pipeline.write_private
+
+    def full(p, text, *a, **k):                          # a full disk for the record alone: the old file stays, readable
+        if Path(p).name == pipeline.KEPT:
+            raise OSError(28, "No space left on device")
+        return real(p, text, *a, **k)
+
+    monkeypatch.setattr(pipeline, "write_private", full)
+    f = machine(tmp_path) / "hold"
+    for t in range(10, 211, 10):                         # held from minute 10 to minute 210, its writer keeping it fresh
+        y.pipeline.now = lambda t=t: base + t * 60
+        hold_on(y, tmp_path, at=base + t * 60)
+        asyncio.run(y.pipeline.tick())
+    f.unlink()                                           # the hold ends, the disk still full
+    y.pipeline.now = lambda: base + 211 * 60
+    asyncio.run(y.pipeline.tick())
+    old, mem = json.loads((y.state / pipeline.KEPT).read_text()), dict(y.pipeline.mem or {})
+    assert (old["total"], mem["held"]) == (0, False) and mem["total"] >= 200 * 60 and mem["epoch"] != old["epoch"]
+    assert row(y, day)["epoch"] == mem["epoch"] and row(y, day)["state"] == "pr"
+    fresh = pipeline.Pipeline(y)                         # a daemon restart: it reads the old file, its epoch none of the rows'
+    fresh.units, fresh.tree = units, y.pipeline.tree
+    y.pipeline = fresh
+    for t, state in ((215, "pr"), (454, "pr"), (456, "stuck")):      # 240 minutes not held, counted from its first tick
+        y.pipeline.now = lambda t=t: base + t * 60
+        asyncio.run(y.pipeline.tick())
+        assert row(y, day)["state"] == state, t
+    assert row(y, day)["why"] == words.NEED_REACH_NEVER.format(head="aaaaaaa", span=words.span(241 * 60))
+
+
+def test_clocks_a_record_that_cannot_be_written_while_not_held_keeps_its_epoch_and_no_clock_starts_again(pipe, monkeypatch):
+    y, rec, hub, units, rooms = pipe
+    day = need(y, "example-room", *ASK)["day"]
+    to_pr(y, hub, day)
+    statuses(hub, [])
+    asyncio.run(y.pipeline.tick())
+    epoch, seen = row(y, day)["epoch"], row(y, day)["seen"]
+
+    def full(p, text, *a, **k):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(pipeline, "write_private", full)
+    y.conf["needs"]["hold"] = "relative/hold"            # a refusal: the record changes, not held, and cannot be written
+    asyncio.run(y.pipeline.tick())
+    assert y.pipeline.mem is not None and y.pipeline.mem["epoch"] == epoch and (row(y, day)["epoch"], row(y, day)["seen"]) == (epoch, seen)
