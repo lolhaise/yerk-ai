@@ -29,9 +29,9 @@ from . import transcribe, words
 from .config import write_private
 
 # engine: (url, model, voice, list price in US$ a billed unit), read 2026-10-22: Fish bills UTF-8 bytes (its pricing page:
-# s2.1-pro-free US$0)
+# s2.1-pro-free US$0; since 2026-12-02 s3-pro-free, which replaced it at US$0, read 2026-12-07 on Fish's deprecations page)
 ENGINES = {
-    "fish": ("https://api.fish.audio/v1/tts", "s2.1-pro-free", "ca4ec67b92ae4d90829eb40dcd672312", 0.0),
+    "fish": ("https://api.fish.audio/v1/tts", "s3-pro-free", "ca4ec67b92ae4d90829eb40dcd672312", 0.0),
 }
 KEYS = {"fish": "secrets/fish.key"}
 UNIT = {"fish": "bytes"}
