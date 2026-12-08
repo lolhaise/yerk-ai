@@ -634,7 +634,7 @@ def worker_server(state: Path, room: str, tools: list[str], token: str = "") -> 
     async def call(payload: dict[str, Any]) -> str:
         import asyncio
         try:
-            return json.dumps(await asyncio.to_thread(post_control, state, payload, 60, True, token_file=token))
+            return json.dumps(await asyncio.to_thread(post_control, state, payload, 60, True, *(("control", token) if token else ())))
         except (OSError, ValueError) as e:
             return json.dumps({"ok": False, "error": f"the daemon did not answer: {e}"})
 

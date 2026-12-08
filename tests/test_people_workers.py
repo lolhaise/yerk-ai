@@ -15,7 +15,7 @@ from types import SimpleNamespace as NS
 from test_trusted_room import TOOLS, layout
 from test_workers import ROOT, Busy, Record
 
-from yerk_ai import gates, workers
+from yerk_ai import gates, jobs, mcp_server, workers
 from yerk_ai import words as W
 from yerk_ai.accounts import store_token
 from yerk_ai.daemon import Yerkd
@@ -90,6 +90,14 @@ def test_a_people_room_starts_its_own_worker_in_a_hidden_unit_and_one_without_th
     prompt = (folder / "PROMPT.md").read_text()
     work = p.state / "rooms" / "family-room" / "work"
     assert f"- A file meant for the room goes in its work folder, {work}: the one place the room can read it.\n" in prompt
+    go(p.y.workers.complete(out["id"]))
+    for layer in (".", "secrets", "secrets/keys", "memory", "main", str(p.state), str(p.state / "rooms" / "family-room")):   # not its own
+        p.y.room_confs["family-room"]["layer"] = layer
+        assert go(p.y.tool_worker("family-room", {"action": "start", "brief": "x"})) == [{"ok": False, "line": W.WORKERS_OWNER_ONLY}], layer
+        if layer not in ("memory", "main"):          # the launcher's own fence too, for a start that came past the daemon's
+            assert go(p.y.workers.start("family-room", "x", people=True)) == [{"ok": False, "error": (
+                "room family-room has no layer of its own, and a worker from a room with people reads that alone")}], layer
+    p.y.room_confs["family-room"]["layer"] = "mom"
     shut = tmp_path / "shut"                                    # a people room with no trusted shell: refused as on main
     q = people(shut, monkeypatch, mom='tools = ["Read", "Grep", "Glob"]\n')
     for req in ({"action": "start", "brief": "x"}, {"action": "list"}, {"action": "report", "id": out["id"]}, {"action": "stop", "id": out["id"]}):
@@ -199,6 +207,11 @@ def test_a_people_workers_memory_token_reads_its_own_rooms_lines_alone_and_the_s
     assert re.fullmatch(r"[0-9a-f]{32}", token) and kept.stat().st_mode & 0o777 == 0o600
     args = json.loads((folder / "mcp.json").read_text())["mcpServers"]["yerk"]["args"]
     assert args[-5:] == ["worker", str(p.state), "family-room", "recall,read_memory", str(kept)]
+    posted = []                                                    # its server sends that file's token; an owner's, the secret as before
+    monkeypatch.setattr(jobs, "post_control", lambda state, payload, *a: posted.append((payload, a)) or {"ok": True})
+    for token_file in (str(kept), ""):
+        asyncio.run(mcp_server.worker_server(p.state, "family-room", ["recall"], token_file).call_tool("recall", {"query": "x"}))
+    assert [a for _, a in posted] == [(60, True, "control", str(kept)), (60, True)] and posted[0][0]["recall"]["room"] == "family-room"
     asked = []
 
     async def recall(room, query, k, since="", until=""):
@@ -291,14 +304,18 @@ def test_a_people_workers_add_ons_are_its_rooms_own_served_from_outside_its_unit
     assert p.units.order[-2:] == [("serve", unit), ("start", out["unit"])]                # its add-ons first, then the worker
     go(p.y.workers.complete(out["id"]))
     assert p.units.order[-1] == ("stop", unit)
-    assert unit not in p.units.running()
+    listed = f"{out['unit']}.service loaded active running w\n{unit}.service loaded active running a\n"
+    monkeypatch.setattr(workers, "systemctl", lambda *a, **k: NS(stdout=listed, returncode=0))
+    assert workers.Systemd().running() == {out["unit"]}                  # its add-ons unit is no worker of the list
 
 
 def test_the_bridge_and_the_add_ons_entry_carry_a_line_both_ways(tmp_path):
     folder = tmp_path / "w"
     folder.mkdir()
-    echo = "import sys\nfor line in sys.stdin:\n    print('heard ' + line.strip(), flush=True)\n"
-    (folder / workers.ADDONS).write_text(json.dumps({"servers": {"echo": {"type": "stdio", "command": sys.executable, "args": ["-c", echo]}}}))
+    echo = "import os, sys\nfor line in sys.stdin:\n    print('heard ' + line.strip() + ' in ' + os.path.basename(os.getcwd()), flush=True)\n"
+    (folder / "work").mkdir()
+    (folder / workers.ADDONS).write_text(json.dumps({"servers": {"echo": {"type": "stdio", "command": sys.executable, "args": ["-c", echo],
+                                                                          "env": {"YERK_WORK_DIR": str(folder / "work")}}}}))
     entry = subprocess.Popen([sys.executable, "-P", "-m", "yerk_ai.workers", "addons", str(folder)], env={**os.environ, "PYTHONPATH": str(ROOT)},
                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     try:
@@ -309,9 +326,9 @@ def test_the_bridge_and_the_add_ons_entry_carry_a_line_both_ways(tmp_path):
         assert sock.is_socket() and sock.stat().st_mode & 0o777 == 0o600
         cfg = workers.bridge(folder, "echo")
         got = subprocess.run([cfg["command"], *cfg["args"]], input=b"hello there\n", capture_output=True, timeout=20)
-        assert got.stdout == b"heard hello there\n" and got.returncode == 0
+        assert got.stdout == b"heard hello there in work\n" and got.returncode == 0      # the add-on runs in its own work folder
         again = subprocess.run([cfg["command"], *cfg["args"]], input=b"once more\n", capture_output=True, timeout=20)
-        assert again.stdout == b"heard once more\n"                          # the next connection gets a server of its own
+        assert again.stdout == b"heard once more in work\n"                  # the next connection gets a server of its own
     finally:
         entry.kill()
         entry.wait()

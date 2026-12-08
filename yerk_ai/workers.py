@@ -981,7 +981,8 @@ def pump_addon(sock: socket.socket, table: dict[str, Any]) -> None:
     while True:
         conn, _ = sock.accept()
         try:
-            proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, cwd=str(table.get("cwd") or "") or None)
+            proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env,       # in its own work folder
+                                    cwd=str(table.get("cwd") or dict(table.get("env") or {}).get("YERK_WORK_DIR") or "") or None)
         except OSError as e:
             print(f"add-on {argv[0]!r} did not start: {e}", file=sys.stderr, flush=True)
             conn.close()
@@ -1459,8 +1460,10 @@ class Workers:
         if (acct := self._account(account, model)) is None:
             return {"ok": False, "error": f"no account {account or self.conf.account!r}; accounts: "
                                           f"{', '.join(a.name for a in self.accounts)}"}
-        conf, private = self.room_confs.get(room, {}), Path(self.private).resolve()
-        if people and (not self.private or private.is_relative_to(layer := layer_dir(private, conf)) or self.state.resolve().is_relative_to(layer)):
+        conf, private, state = self.room_confs.get(room, {}), Path(self.private).resolve(), self.state.resolve()
+        layer = layer_dir(private, conf)                    # a people room's worker reads it: it holds nothing else of the owner's
+        if people and (not self.private or any(h.is_relative_to(layer) for h in (private, state))
+                       or any(layer.is_relative_to(h) for h in (private / "secrets", state))):
             return {"ok": False, "error": f"room {room} has no layer of its own, and a worker from a room with people reads that alone"}
         if people:                                          # its spec's from the start: its unit, its gate and its fence read them
             more = {**(more or {}), "people": True, "layer": str(layer), "token_file": own_token(acct), "gate": self.gate}

@@ -541,9 +541,11 @@ class Yerkd:
         return room in self.room_confs and str(self.room_confs[room].get("privacy", "owner")) == "owner"
 
     def people(self, room: str) -> bool:
-        """A room with people whose shell runs inside the daemon's wall (shell = "trusted"): its workers run behind a wall of
-        their own, its layer, its work folder and its own memory alone (workers.py), and it reaches its own workers only."""
-        return room in self.room_confs and not self.owner(room) and trusted(self.room_confs[room])
+        """A room with people whose shell runs inside the daemon's wall (shell = "trusted") and whose layer is its own, as a room
+        with a `people` list's must be (unpeopled: no memory root, secrets/ or state in it, no other room's): its workers run
+        behind a wall of their own, its layer, its work folder and its own memory alone (workers.py), and it reaches its own
+        workers only."""
+        return room in self.room_confs and not self.owner(room) and trusted(self.room_confs[room]) and not self.unpeopled(room)
 
     def taste_heard(self, room: str, text: str) -> None:
         """The owner's message in a room's own channel: a verdict on the room's last reply joins the layer's taste.jsonl
