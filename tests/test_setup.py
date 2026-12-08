@@ -128,6 +128,22 @@ def test_check_opens_no_secret_file_and_says_none(layer, bare, monkeypatch, caps
     assert not [f for f in files if f.is_file() and canary in f.read_text(errors="replace")]
 
 
+def test_check_never_counts_a_room_with_people_as_the_browser_on_even_with_its_own_server_of_the_plugin(layer, monkeypatch, capsys):
+    """A room with people whose own mcp table runs this checkout's server.mjs with its web_browser allowed is no owner room:
+    the browser-on line stays missing and never names the room."""
+    priv, state = layer
+    with (priv / "rooms.toml").open("a") as f:
+        f.write(PEOPLE_ROOM + 'allow = ["mcp__web__web_browser"]\n[rooms.her-room.mcp.web]\ntype = "stdio"\ncommand = "node"\n'
+                f'args = ["{setup.SERVER}", "--private", "{priv}", "--state", "{state}", "--room", "{{room}}"]\n')
+    rs = config.rooms(priv)
+    assert setup.runs_plugin(rs["her-room"]["mcp"]["web"]) and "mcp__web__web_browser" in rs["her-room"]["allow"]
+    monkeypatch.setattr(setup.shutil, "which", which("claude"))
+    setup.check(priv, state, run=stand_in())
+    out = capsys.readouterr().out.splitlines()
+    assert out[5] == f"{words.NOT_DONE} the browser in an owner room: missing, no owner room runs plugins/web/server.mjs with its web_browser allowed; {STEP}"
+    assert "her-room" not in "\n".join(out)
+
+
 def test_on_runs_npm_then_the_installer_from_the_plugins_folder_and_writes_the_server_under_defaults(layer, tmp_path, monkeypatch, capsys):
     priv, state = layer
     monkeypatch.chdir(tmp_path)                                  # a state folder named relative to here: node runs in the plug-in's
