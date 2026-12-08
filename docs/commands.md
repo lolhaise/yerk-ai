@@ -102,6 +102,7 @@ workers: start (needs a running yerkd), list, stop, report
 - `--model MODEL`: start: the model (default [workers], else the room's)
 - `--effort EFFORT`: start: the thinking level, one of low, medium, high, xhigh, max (default [workers], else the room's)
 - `--addon ADDON`: start: one of the room's own add-on tools it gets too, a tool or a server's name (repeat for each), beside the room's worker_addons; repeat for each
+- `--now`: start: even while the PC is held ([workers] hold), a run you ask for now; its account's line still applies
 - `--limit LIMIT`: list: how many; default 20
 - `--json`
 - `--state STATE`: state folder (default: $YERK_STATE, else ~/.local/state/yerk)

@@ -133,7 +133,7 @@ def cmd_worker(a: argparse.Namespace) -> int:
             return 2
         req = {"action": a.action, "id": a.id or "", "room": a.room or "", "tasks": a.task, "cap_minutes": a.cap,
                "account": a.account or "", "model": a.model or "", "effort": a.effort or "", "addons": a.addon,
-               "brief_file": str(Path(a.brief).expanduser().resolve()) if a.brief else ""}
+               "brief_file": str(Path(a.brief).expanduser().resolve()) if a.brief else "", "now": bool(a.now)}
         out = _control(a.state, {"worker": req}, 120)
         print(json.dumps(out))
         return 0 if out.get("ok") else 1
@@ -1038,6 +1038,8 @@ def parser() -> argparse.ArgumentParser:
     wk.add_argument("--effort", help="start: the thinking level, one of low, medium, high, xhigh, max (default [workers], else the room's)")
     wk.add_argument("--addon", action="append", default=[], help="start: one of the room's own add-on tools it gets too, a tool or a "
                     "server's name (repeat for each), beside the room's worker_addons")
+    wk.add_argument("--now", action="store_true", help="start: even while the PC is held ([workers] hold), a run you ask for "
+                    "now; its account's line still applies")
     wk.add_argument("--limit", type=int, default=20, help="list: how many")
     wk.add_argument("--json", action="store_true")
     wk.add_argument("--state", help="state folder (default: $YERK_STATE, else ~/.local/state/yerk)")
