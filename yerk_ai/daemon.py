@@ -209,7 +209,7 @@ class Yerkd:
         self.discord_to = ""                                           # Discord's DRY cards' one room, [texting] report (discord_start)
         self.discord_reader: tdiscord.Reader | None = None             # dm.mjs, run on the owner's word alone
         self.discord_list = Path()                                     # the Discord list's file (texting/discord.py), never the reply list
-        self.discord_asked: dict[str, tuple[str, str, str, str]] = {}  # a naming card's id: (key, first, id, name), in memory only
+        self.discord_asked: dict[str, tuple[str, str, str, str]] = {}  # an open naming card's id: (key, first, id, name), its row in the ledger's naming_cards
         self.folders_said: set[str] = set()                            # a person's room whose browser.env is a folder, said once
 
     def worker_reach(self) -> list[tuple[Path, str]]:

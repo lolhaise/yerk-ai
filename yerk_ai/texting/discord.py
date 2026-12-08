@@ -1,6 +1,7 @@
 """Discord direct messages, the first piece (BUILD 29): ONE conversation of the owner's read on their word by the plug-in's dm.mjs
 (a CLI the daemon runs, never an MCP tool, refused inside a room), into a DRY card in the [texting] report room. Nothing is
-answered or put out: no draft, no row, no cursor, and the conversation list is never read.
+answered or put out: no draft, no texting row, no cursor, and the conversation list is never read; a naming card alone has a
+row, its own in the ledger's naming_cards, open until the owner's answer to it or CARD_DAYS, so it waits through a restart.
 
 [texting.discord] `mode` off or dry (live is refused at the start with one log line), `dm` the path of dm.mjs, `list` the Discord
 list's file; absent, off or no dm, nothing of Discord runs, and [texting] mode is its own. A read's card goes where every card's
