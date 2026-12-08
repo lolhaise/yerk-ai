@@ -4,9 +4,9 @@ engine as the plug-in itself resolves it, the browser on in an owner room), then
 self-upgrades, bwrap); a secret file is never opened, only seen there or not. `on browser` installs the plug-in's packages
 and playwright-core's own Chromium and writes the plug-in's server and its four tools under rooms.toml's [defaults]
 (addons.with_server: a marked block); a server of [defaults] that already runs the plug-in under another name gets only its
-missing allow lines. It proves nothing on about:blank: web_browser opens a public http or https address only (browser.mjs
-openable). `off browser` takes the marked block and its allow lines out again, the packages and the Chromium kept. `probe
-browser URL` starts plugins/web/server.mjs over stdio as a room's Claude Code does and opens, reads and closes one page
+missing allow lines, inside the same marker. It proves nothing on about:blank: web_browser opens a public http or https
+address only (browser.mjs openable). `off browser` takes out exactly what on wrote, the packages and the Chromium kept.
+`probe browser URL` starts plugins/web/server.mjs over stdio as a room's Claude Code does and opens, reads and closes one page
 through a short MCP client of its own. `run` runs every subprocess but the probe's server (its stand-in in a test)."""
 from __future__ import annotations
 
@@ -32,6 +32,7 @@ WEB = REPO / "plugins" / "web"
 SERVER = WEB / "server.mjs"
 NODE, PACKAGES = (22, 13), ("@modelcontextprotocol/sdk", "playwright-core")
 NAME, TOOLS = "web", ("web_fetch", "web_search", "web_image", "web_browser")
+BLOCK = addons.BEGIN.format(name=NAME) + f"[defaults.mcp.{NAME}]\n"           # how on's own server block starts
 PROBE_ROOM, WAIT = "yerk-setup-probe", 120                              # the probe's room, its seconds a call
 TOKEN = Path("secrets") / "github.token"                                # github.TOKEN; seen there, never read here
 Say = Callable[[str], Any]
@@ -182,12 +183,13 @@ def serving(text: str) -> str:
 
 
 def with_allow(text: str, tools: list[str]) -> str:
-    """rooms.toml with `tools` first in [defaults]' own allow, as addons.with_server puts an add-on's."""
+    """rooms.toml with `tools` first in [defaults]' own allow, as addons.with_server puts an add-on's, inside the marker on
+    gives its own block (comment lines inside the list), so off takes out exactly these lines."""
     if not tools:
         return text
     if not (m := addons.ALLOW.search(text)):
         raise SystemExit("rooms.toml: [defaults] has no allow list: give it allow = [] and turn it on again")
-    return text[:m.end()] + "".join(f'"{t}", ' for t in tools) + text[m.end():]
+    return text[:m.end()] + addons.mark(NAME, "".join(f'"{t}",\n' for t in tools)) + text[m.end():]
 
 
 def on(private: Path, state: Path, dry: bool = False, run: addons.Run = subprocess.run, say: Say = print) -> int:
@@ -249,10 +251,15 @@ def tools_added(before: str, after: str) -> list[str]:
 
 
 def taken_off(text: str) -> str:
-    """rooms.toml without what on browser wrote and nothing else: its marked [defaults.mcp.web] block, its four tools out of
-    [defaults]' own allow where addons.with_server put them (looked for to that table's end only: the same tool in a room's
-    own allow stays), then the [defaults] addons.with_server made when the file had none."""
-    new = addons.unmark(text, NAME)
+    """rooms.toml without what on browser wrote and nothing else: every block it marked (its [defaults.mcp.web] server, an
+    allow line it added for a server of another name) and, with its own server, that server's four tools out of [defaults]'
+    own allow where addons.with_server put them (looked for to that table's end only: the same tool in a room's own allow
+    stays), then the [defaults] addons.with_server made when the file had none."""
+    new = text
+    while (gone := addons.unmark(new, NAME)) != new:
+        new = gone
+    if BLOCK not in text:
+        return new
     if m := addons.ALLOW.search(new):
         tail = re.search(r"^\[", new[m.end():], re.M)
         end = m.end() + tail.start() if tail else len(new)
@@ -279,7 +286,8 @@ def off(private: Path, state: Path, dry: bool = False, say: Say = print) -> int:
     new = taken_off(text)
     if not dry:
         addons.write(path, new)
-    say(W.step(W.SETUP_STEP, "off", dry, name=NAME))
+    say(W.step(W.SETUP_STEP, "off", dry, name=NAME) if BLOCK in text else
+        W.step(W.SETUP_STEP, "unallow", dry, name=serving(text), n=len(tools_added(new, text))))
     say(f"{W.PLAIN} " + W.SETUP_KEPT.format(packages=WEB / "node_modules", chromium=W.SETUP_CHROMIUM))
     say(f"{W.PLAIN} {W.SETUP_DRY}" if dry else f"{W.DONE} {W.SETUP_RESTART}")
     return 0

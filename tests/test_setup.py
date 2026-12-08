@@ -8,6 +8,7 @@ import io
 import json
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -216,6 +217,9 @@ alwaysLoad = true
 
 @pytest.mark.parametrize("browser", [True, False])
 def test_a_server_of_defaults_that_runs_the_plugin_under_another_name_is_on_and_gets_only_its_missing_allow_lines(layer, monkeypatch, capsys, browser):
+    """The allow line on adds for a server of another name was written bare and off wrote nothing, so the browser stayed
+    allowed after off. It now sits inside the marker on gives its own block, and off takes out exactly it: rooms.toml
+    comes back byte for byte. A server whose browser was already allowed gets nothing from on, and off leaves it."""
     priv, state = layer
     path = priv / "rooms.toml"
     with path.open("a") as f:
@@ -228,13 +232,42 @@ def test_a_server_of_defaults_that_runs_the_plugin_under_another_name_is_on_and_
                     f"{words.NOT_DONE} the browser in an owner room: missing, no owner room runs plugins/web/server.mjs with its web_browser allowed; {STEP}")
     assert setup.on(priv, state, run=stand_in()) == 0
     after = path.read_text()
-    assert "[defaults.mcp.web]" not in after and "# add-on web" not in after
-    assert after == (before if browser else before.replace('allow = ["', 'allow = ["mcp__web-ladder__web_browser", "', 1))
+    marked = ('\n# add-on web: yerk add wrote these lines, yerk remove web takes them out\n"mcp__web-ladder__web_browser",\n'
+              "# add-on web: end\n")
+    assert "[defaults.mcp.web]" not in after
+    assert after == (before if browser else before.replace('allow = ["', 'allow = [' + marked + '"', 1))
+    assert sorted(config.rooms(priv)["example-room"]["allow"]) == sorted(setup.allow("web-ladder"))       # the marked list reads as TOML
     if not browser:
         assert capsys.readouterr().out.splitlines()[-2] == f"{words.DONE} wrote 1 allow line(s) for [defaults.mcp.web-ladder] in rooms.toml"
-        assert setup.off(priv, state) == 0 and path.read_text() == after
-        assert capsys.readouterr().out.splitlines() == [
-            f"{words.PLAIN} rooms.toml's [defaults.mcp.web-ladder] runs the plug-in and yerk setup did not write it: its lines stay; nothing written"]
+        assert setup.off(priv, state, dry=True) == 0 and path.read_text() == after
+        assert capsys.readouterr().out.splitlines()[0] == f"{words.PLAIN} would take 1 allow line(s) for [defaults.mcp.web-ladder] out of rooms.toml"
+        assert setup.off(priv, state) == 0 and path.read_text() == before
+        assert capsys.readouterr().out.splitlines()[0] == f"{words.DONE} took 1 allow line(s) for [defaults.mcp.web-ladder] out of rooms.toml"
+    capsys.readouterr()
+    assert setup.off(priv, state) == 0 and path.read_text() == before
+    assert capsys.readouterr().out.splitlines() == [
+        f"{words.PLAIN} rooms.toml's [defaults.mcp.web-ladder] runs the plug-in and yerk setup did not write it: its lines stay; nothing written"]
+
+
+def test_on_then_off_from_the_example_layer_s_own_defaults_puts_rooms_toml_back_byte_for_byte(layer, capsys):
+    """rooms.toml.example's [defaults], the layer a stranger starts from: its web-ladder runs the plug-in without web_browser
+    in allow. On adds that one line inside its marker; off takes exactly it out again."""
+    priv, state = layer
+    rows = [x.removeprefix("# ") for x in (REPO / "rooms.toml.example").read_text().splitlines()]
+    at = rows.index("[defaults]")
+    text = "\n".join(rows[at:rows.index("", at)]) + "\n"
+    args = tomllib.loads(text)["defaults"]["mcp"]["web-ladder"]["args"]
+    for was, now in ((args[0], setup.SERVER), (args[2], priv), (args[4], state)):
+        text = text.replace(was, str(now))
+    path = priv / "rooms.toml"
+    with path.open("a") as f:
+        f.write("\n" + text)
+    before = path.read_bytes()
+    assert setup.serving(path.read_text()) == "web-ladder" and "mcp__web-ladder__web_browser" not in config.rooms(priv)["example-room"]["allow"]
+    assert setup.on(priv, state, run=stand_in()) == 0
+    assert "mcp__web-ladder__web_browser" in config.rooms(priv)["example-room"]["allow"] and path.read_bytes() != before
+    assert setup.off(priv, state) == 0 and path.read_bytes() == before
+    assert capsys.readouterr().out.splitlines()[-3] == f"{words.DONE} took 1 allow line(s) for [defaults.mcp.web-ladder] out of rooms.toml"
 
 
 def test_on_and_off_on_the_fake_example_layer_are_refused_and_write_nothing(tmp_path, capsys):

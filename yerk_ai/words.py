@@ -1236,7 +1236,8 @@ SETUP_STEP = {"node": ("checked", "check", "Node 22.13 or newer{v}"),
               "chromium": ("installed", "install", "playwright-core's own Chromium"),
               "server": ("wrote", "write", "[defaults.mcp.{name}] and {n} allow line(s) in rooms.toml"),
               "allow": ("wrote", "write", "{n} allow line(s) for [defaults.mcp.{name}] in rooms.toml"),
-              "off": ("took", "take", "[defaults.mcp.{name}] and its allow lines out of rooms.toml")}
+              "off": ("took", "take", "[defaults.mcp.{name}] and its allow lines out of rooms.toml"),
+              "unallow": ("took", "take", "{n} allow line(s) for [defaults.mcp.{name}] out of rooms.toml")}
 SETUP_NOT_ON, SETUP_FAILED = "the browser is not on: {why}", "{step} failed: {said}"
 SETUP_WHAT = "yerk setup takes check, on browser, off browser or probe browser URL (a public http or https page: web_browser opens no other)"
 SETUP_TAKEN = "[defaults.mcp.{name}] runs something else: give it another name and turn it on again"
