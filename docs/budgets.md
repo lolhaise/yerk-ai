@@ -1187,7 +1187,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-08, need-2026-12-07-160: main 17950a14 folded in (needs-hold-2026-12-07 and worker-hold-2026-12-08, at 43,441) beside the branch's own 112 (96 + 16), not folded to fit: 43,553, the folded tree counted.
 
-- `lines = 43553`
+2026-12-08, need-2026-12-07-160, the second fix round: a make is the login and its browser.env or neither, and every person's room has its browser.env before its browser starts: logins.py 51 (ready, folded, lock, make's take-back and its lock), daemon.py 27 (browsers at the start and at a person's room's logins call, its machine-room line once), words.py 16 (the refusals, the half-saved line, the machine room's and the doctor's), doctor.py 7 (browser files). 43,654: 43,553 plus 101.
+
+- `lines = 43654`
 
 ## Uncapped
 

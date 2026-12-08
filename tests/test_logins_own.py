@@ -4,12 +4,16 @@ room's own browser types a login by its name and no one sees the password. This 
 person's room, asked to open and sign in to site accounts for its own person, met `logins` refusing every room but the
 owner's, so a password would have landed in chat. Every name, site, user and room here is a placeholder."""
 import asyncio
+import errno
 import json
 import stat
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from test_logins import PASSWORD
 from test_pictures import picture
+from test_slash import OWNER as DISCORD_OWNER, run_discord
 
 from yerk_ai import doctor, logins, words
 from yerk_ai.accounts import Account
@@ -135,3 +139,112 @@ def test_a_room_whose_name_is_no_folder_of_its_own_keeps_no_logins_and_never_rea
             with pytest.raises(ValueError):
                 logins.own(y.private, room)
     assert sorted((tmp_path / "private").rglob("*")) == files and [x["made"] for x in call(y, OWNER)["logins"]] == [""]
+
+
+def said_lines(y, monkeypatch):
+    """The machine room's lines, kept as jobs.alert would post them."""
+    out: list[str] = []
+
+    async def alert(job, line, run_id, room=""):
+        out.append(line)
+        return []
+    monkeypatch.setattr(y.jobs, "alert", alert)
+    return out
+
+
+def test_a_browser_file_that_is_a_folder_refuses_the_make_with_its_why_and_the_same_make_succeeds_once_it_is_gone(y, tmp_path, monkeypatch):
+    """Need 160's second cold read, F1 and F2: browser.env made a folder (a container's bind of a missing file makes one).
+    Before, the login was written, the folder refused browser.env, and the line said not saved while the login stayed on
+    disk, so the retry was refused as taken. Now the make writes no login beside it and says why, the list stays empty, the
+    machine room hears it once, and once the folder is gone the same make succeeds."""
+    told = said_lines(y, monkeypatch)
+    env = tmp_path / "private" / "secrets" / "rooms" / PERSON / logins.ENV
+    env.mkdir(parents=True)
+    for _ in range(2):
+        assert call(y, PERSON, "make", name="example", site=SITE, user=USER) == {"ok": False, "line": words.LOGIN_BROWSER_FOLDER}
+    assert sorted(p.name for p in env.parent.iterdir()) == [logins.ENV] and call(y, PERSON)["logins"] == []
+    assert told == [f"{words.WORKING} " + words.BROWSER_FOLDER.format(rooms=PERSON)] and logins.passwords(y.private) == ()
+    env.rmdir()
+    made = call(y, PERSON, "make", name="example", site=SITE, user=USER)
+    assert made["ok"] and f"EXAMPLE_PASSWORD='{kept(tmp_path, PERSON)['password']}'" in env.read_text()
+    assert [x["name"] for x in call(y, PERSON)["logins"]] == ["example"] and len(told) == 1
+
+
+def test_a_browser_file_that_cannot_be_written_takes_the_login_back_out_or_says_it_is_saved_without_one(y, tmp_path, monkeypatch):
+    """A make is the login and its browser.env, or neither: when the file cannot be written (a full disk stood in), the
+    login just written is taken back out, the line says not saved and why, nothing is listed or looked for, and the retry
+    makes it. When taking it back fails too (its folder refusing the removal), the line says exactly that: kept, its
+    browser file not, and what fixes it; the next make writes browser.env with both."""
+    real, folder = logins.browser, tmp_path / "private" / "secrets" / "rooms" / PERSON
+    refusals = ["full"]
+
+    def standin(private, room):
+        if not refusals:
+            return real(private, room)
+        if refusals.pop(0) == "locked":
+            folder.chmod(0o500)                         # the folder takes no removal now
+        raise OSError(errno.ENOSPC, "no space left on the device")
+    monkeypatch.setattr(logins, "browser", standin)
+    assert call(y, PERSON, "make", name="example", site=SITE, user=USER) == {"ok": False, "line": words.LOGIN_BROWSER_UNWRITTEN}
+    assert not list(folder.glob("*.login")) and call(y, PERSON)["logins"] == [] and logins.passwords(y.private) == ()
+    assert call(y, PERSON, "make", name="example", site=SITE, user=USER)["ok"]
+    refusals.append("locked")
+    try:
+        half = call(y, PERSON, "make", name="example-two", site=SITE, user=USER)
+    finally:
+        folder.chmod(0o700)
+    assert half == {"ok": False, "name": "example-two", "line": words.LOGIN_HALF.format(name="example-two")}
+    assert "EXAMPLE_TWO_PASSWORD" not in (folder / logins.ENV).read_text() and (folder / "example-two.login").exists()
+    assert call(y, PERSON, "make", name="example-three", site=SITE, user=USER)["ok"]
+    text = (folder / logins.ENV).read_text()
+    assert all(f"{n}_PASSWORD='{kept(tmp_path, PERSON, n.lower().replace('_', '-'))['password']}'" in text
+               for n in ("EXAMPLE", "EXAMPLE_TWO", "EXAMPLE_THREE"))
+
+
+def test_the_daemons_start_makes_each_person_rooms_browser_file_before_any_browser_and_never_writes_over_one(tmp_path, monkeypatch):
+    """yerkd's start as it runs: the person's room gets its browser.env, an empty 0600 file in its 0700 folder, before any
+    room's process (so before its browser, which stops on a missing file); an owner room gets none, a file already there
+    is never written over, a folder there is said once in the machine room and named by the doctor."""
+    d, _ = run_discord(tmp_path, monkeypatch, f"owner = {DISCORD_OWNER}\n")
+    room, owner = next(n for n in d.rooms if not d.owner(n)), [n for n in d.room_confs if d.owner(n)]
+    folder = d.private / "secrets" / "rooms" / room
+    env = folder / logins.ENV
+    assert env.read_text() == "" and stat.S_IMODE(env.stat().st_mode) == 0o600
+    assert all(stat.S_IMODE(f.stat().st_mode) == 0o700 for f in (folder, folder.parent))
+    assert owner and logins.rooms(d.private) == [room] and not (d.private / "secrets" / logins.ENV).exists()
+    assert not (tmp_path / "argv.jsonl").exists()                   # no room's process started
+    env.write_text("KEPT='as it was'\n")
+    assert asyncio.run(d.browsers()) == "" and env.read_text() == "KEPT='as it was'\n"
+    env.unlink()
+    env.mkdir()
+    line = f"{words.WORKING} " + words.BROWSER_FOLDER.format(rooms=room)
+    assert asyncio.run(d.browsers()) == line and asyncio.run(d.browsers()) == ""     # once
+    doc = [x for x in doctor.run(d.private, d.state, dry=True) if "browser.env" in x]
+    assert doc == [f"{words.NOT_DONE} " + words.BROWSER_FOLDER_DOCTOR.format(room=room)]
+
+
+def test_two_makes_at_once_in_one_room_both_end_in_its_browser_file(y, tmp_path, monkeypatch):
+    """Two makes in one room whose browser.env writes would cross: the first's write held open (a stand-in for a slow disk)
+    after it read the room's logins, the second made meanwhile. Under the room's one lock the second waits and writes the
+    file from both; without it the first's write landed last and left the second's login out of the file."""
+    real, held, second_done = logins.dotenv, threading.Event(), threading.Event()
+
+    def slow(value):
+        if not held.is_set():                            # the first make's write, held open until the second ran or 1.5 s
+            held.set()
+            second_done.wait(1.5)
+        return real(value)
+    monkeypatch.setattr(logins, "dotenv", slow)
+
+    def second():
+        held.wait(5)
+        try:
+            return logins.make(y.private, "second", SITE, USER, PERSON, mine=PERSON)
+        finally:
+            second_done.set()
+    with ThreadPoolExecutor(2) as pool:
+        first, other = pool.submit(logins.make, y.private, "first", SITE, USER, PERSON, mine=PERSON), pool.submit(second)
+        assert first.result(10)["ok"] and other.result(10)["ok"]
+    text = (tmp_path / "private" / "secrets" / "rooms" / PERSON / logins.ENV).read_text()
+    assert [x.split("=", 1)[0] for x in text.splitlines()] == ["FIRST_USER", "FIRST_PASSWORD", "SECOND_USER", "SECOND_PASSWORD"]
+

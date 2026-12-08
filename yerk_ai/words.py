@@ -1566,6 +1566,22 @@ LOGIN_MADE_OWN = ("login {name} made for {site}, user {user}, its password new a
                   "and {user_env} into the user field: this room's browser types each value in its place and says the name "
                   "back, never the value. It reads its secrets when it starts, so if it types the name itself, stop: the login "
                   "is typed from its next start.")
+LOGIN_BROWSER_FOLDER = ("not saved: this room's browser file, browser.env in its secrets, is a folder, so its browser could take "
+                        "no login from it, and none was written. The owner removes that folder (yerk doctor names it); then "
+                        "make it again")
+LOGIN_BROWSER_UNWRITTEN = ("not saved: this room's browser file, browser.env in its secrets, could not be written, so the login "
+                           "was taken back out and nothing is kept; make it again")
+LOGIN_HALF = ("saved, its browser file not: login {name} is kept in this room's secrets, but browser.env, the file this room's "
+              "browser types from, could not be written and the login could not be taken back out, so the browser cannot type "
+              "it. Tell the owner: once this room's secrets take files again, the room's next make writes browser.env with "
+              "every login, {name} too")
+# a person's room's browser.env found a folder (logins.ready): the machine room's line, once a room, and the doctor's
+BROWSER_FOLDER = ("browser.env is a folder, not a file, in the secrets of {rooms}: such a room's browser types none of its logins "
+                  "and its logins make is refused; remove the folder, then restart yerkd, which makes the file before any "
+                  "room's browser starts")
+BROWSER_FOLDER_DOCTOR = ("browser files: room {room}'s browser.env in the secrets is a folder, not a file, so its browser types "
+                         "none of its logins and its make is refused; remove the folder, then restart yerkd, which makes the "
+                         "file before any room's browser starts")
 # /card (need 140, paycards.py): the owner's alone, a reply only they see; never the number, the expiry or the cvc
 CARD_SAVED = "card {name} saved: {brand} ending {last4}\nonly a buy you approve uses it,\nits total shown to you first\nno room sees it"
 CARD_REPLACED = "card {name} replaced: {brand} ending {last4}\nthe old one is gone from the secrets folder"

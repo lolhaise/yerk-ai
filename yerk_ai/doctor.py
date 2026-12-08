@@ -471,6 +471,13 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
                 found.append(f"{dot} " + said.format(n=len(mine), files=f"{files} file{'s' * (files > 1)}", kind=kind,
                                                      first=f"{label(f, private, state)}:{n}"))
 
+    def browsers() -> None:          # a person's room's browser.env made a folder: its browser takes no login, make refuses (need 160)
+        try:
+            persons = [n for n, c in rooms(private).items() if str(c.get("privacy", "owner")) != "owner"]
+        except (OSError, ValueError, SystemExit):              # rooms.toml unreadable: layout says why, once
+            return
+        found.extend(f"{RED} " + words.BROWSER_FOLDER_DOCTOR.format(room=n) for n in logins.folded(private, persons))
+
     now_sizes: dict[str, int] = {}
 
     def growth() -> None:
@@ -585,7 +592,7 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
         found.extend([f"{ORANGE} {words.EMAIL_NAME_MISSING}"] if emails.nameless(dict(conf.get("gmail") or {})) else [])
 
     for what, check in (("layout", layout), ("jobs", lambda: found.extend(job_review(private, state, now))), ("classes", classes), ("tokens", tokens), ("index", index), ("hooks", hooked),
-                        ("modes", modes), ("secrets", leaks), ("disk", growth), ("memory cap", high), ("backfill", backfill),
+                        ("modes", modes), ("secrets", leaks), ("browser files", browsers), ("disk", growth), ("memory cap", high), ("backfill", backfill),
                         ("cites", cites), ("code", code), ("rule shape", ruleshape), ("lesson shape", lesson_shape), ("fit", fits),
                         ("moved in", moved), ("backup", backed), ("email name", from_line),
                         ("timers", timers)):
