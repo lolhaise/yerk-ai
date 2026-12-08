@@ -8,7 +8,7 @@
 # The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and
 # Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 [session_start]
-total = 142220
+total = 142400
 
 # Load order, most stable first, so the cached start of the prompt survives.
 # The first parts are Claude Code's own (its default prompt, the built-in tools
@@ -532,15 +532,18 @@ total = 142220
 # own count of its entries 13,636 to 14,029 bytes (its branch need-2026-12-06-157, 7fd4254), 405 more as a room's JSON
 # spaces them, so 13,741 to 14,146. No other line was lowered to pay for either, the total rose by the 562 (to 140,820).
 # 2026-12-07, need-2026-12-07-158: the web plug-in's `web_browser` (a browser of the room's own, for a form on its
-# person's own accounts, in a room the owner's browser plug-in never serves) is 1,363 as this tree builds it (its entry as
-# compact JSON), about 1,400 as a room's JSON spaces it, sent in each room that attaches the plug-in and counted in the
-# other entries' line with web-ladder's four, so 4,380 to 5,780. No other line was lowered to pay for it, the total rose
-# by the 1,400 (to 142,220).
+# person's own accounts, in a room the owner's browser plug-in never serves), sent in each room that attaches the plug-in
+# and counted in the other entries' line with web-ladder's four: first 1,400, about what a room would send. 2026-12-08,
+# its fix (the form check the person heard, the one profile a room has, the wall, in its words): 1,580 as a room sends
+# it, measured the hands-line way, the entry built from the plug-in's own list as a room's JSON holds it plus Claude
+# Code's own key (31 an entry), a build that gives web_fetch, web_search, web_research_result and web_image exactly as
+# the fixture's live shape holds them (web_research one under, 1,355 to 1,356); so 4,380 to 5,960. No other line was
+# lowered to pay for it, the total rose by the 1,580 (to 142,400).
 [session_start.claude_code]
 claude_code_prompt = 10966
 builtin_tools = 12132
 yerk_tools = 37883
-deferred_tool_names = 5780
+deferred_tool_names = 5960
 mcp__hands__ = 14146
 mcp__web-ladder__web_image = 913
 skills = 0
