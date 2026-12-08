@@ -260,7 +260,9 @@ YERKD_WORDS = {
                         "worker tool's now, yerk worker start --now) starts at once. Unset: [needs] hold's file; empty: no hold "
                         "(default unset)",
                 "hold_most": "minutes a worker waits in line while the PC is held; past them it starts anyway once its account "
-                             "has room, its card saying so; 0 lets it wait with no limit (default 60)"},
+                             "has room, its card saying so; 0 lets it wait with no limit (default 60)",
+                "compact_window": "tokens a worker's session keeps before Claude Code compacts it, kept within 100,000 to "
+                                  "1,000,000 as a room's is; 0 leaves it to the model (default: the window of the room it starts for)"},
     "gates": {"approvers": "the senders whose word releases a held action (default owner)", "word": "the word that does (default approve)",
               "approve_minutes": "a word older than this releases nothing (default 30)",
               "trash": "the trash command a worker's delete is rewritten into (default: one found on the machine); a room's goes to its work folder's .trash",

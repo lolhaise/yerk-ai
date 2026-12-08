@@ -9,6 +9,28 @@ files into pieces changes.
 
 ## 2026-12-08
 
+### cc-337-reader-2026-12-08 (a room reads Claude Code 2.1.333 to 2.1.337 as it reads today's version: keep_alive lines, the ∷ mark, a worker's compaction window)
+
+- From 2.1.333 Claude Code sends a `keep_alive` line now and then while a turn runs. A room counts these and does
+  nothing else with them: they never keep a turn alive, so a turn that hangs while they keep coming still ends after
+  15 minutes of silence, as it does today, instead of holding the room busy for up to 8 hours. They are not written
+  to the room's stream log and never reach its card. Every other line, of a kind Yerk knows or one it has never seen,
+  is read exactly as before.
+- Each turn's row in the ledger has a new `keep_alive` column: how many of those lines came while the turn was read.
+  It is empty for a turn that saw none, as on every row from before this change.
+- From 2.1.337 Claude Code starts most of its warnings, errors and notices with a ∷ mark. Each of its texts a room
+  acts on reads the same with the mark or without it: the "Fast mode disabled · Out of usage credits" notice and a
+  refusal of `/fast on` still give the one line they give today, and a hook error is still named in its plain words.
+- `[workers] compact_window` (tokens): where a worker's session compacts. Unset, a worker gets the window of the room
+  it starts for (that room's rooms.toml `compact_window`, else budgets.toml [session]'s), and a scheduled job's worker
+  and a need's worker get their room's the same way. 0 leaves it to Claude Code. A number outside 100,000 to
+  1,000,000 is moved to the nearer end, as a room's is. From 2.1.334 Claude Code compacts a run like a worker's on
+  most current 1M models at about 367K tokens when nothing names a window, where today a worker runs on to near 1M.
+
+**Upgrading**: nothing to do. The ledger gains one column (`keep_alive`) at the next start. A worker now compacts
+where its room does: 250,000 tokens as budgets.toml ships, unless the room sets its own. Set `[workers]
+compact_window = 0` to leave a worker's window to Claude Code, as before this change.
+
 ### worker-hold-2026-12-08 (a worker's start waits while your machine is in use, on the same hold file as the needs pipeline)
 
 - Every worker start now waits while the machine's hold file holds: a worker a room starts with the `worker` tool, one

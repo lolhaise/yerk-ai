@@ -1183,7 +1183,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-08, worker-hold-2026-12-08: a worker's start waits in its account's line while the machine's hold file holds ([workers] hold, else [needs] hold), not folded to fit: workers.py 95 (the hold's settings, held and its refusal said once, a held start in line, its card; next_in_line starting none while held and the loop's look each round, so one starts within a round of the hold's end; `now` past the hold, its line on the card, passes; [workers] hold_most and its line; a start in line strictly after the last; a restart's card the same; the module's words), config.py 7 (hold's and hold_most's words), words.py 5 (the card's lines, the refusal), daemon.py 3 ([needs] and the private folder handed in, the machine room's line, the hand road's builder past the hold), cli.py 2 (--now), mcp_server.py 2 (the tool's now), ledger.py 1 (past). 43,441: main's 43,326 plus 115.
 
-- `lines = 43441`
+2026-12-08, cc-337-reader-2026-12-08: Claude Code 2.1.333 to 2.1.337's stream read as today's, not folded to fit: engine.py 12 (the keep_alive line dropped before the log and counted, the turn's count and its row, the mark read past at the fast mode notice and the hook error's words), words.py 12 (the mark and its helper, fast_why reading past it), config.py 10 (the one window clamp, [workers] compact_window's words), workers.py 6 ([workers] compact_window, the room's window handed in, the settings file's key), ledger.py 1 (the keep_alive column), daemon.py 0 (the clamp shared, the window handed to Workers). 43,482: main's 43,441 plus 41.
+
+- `lines = 43482`
 
 ## Uncapped
 
