@@ -74,9 +74,11 @@ import shlex
 import secrets
 import shutil
 import site
+import socket
 import struct
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -85,7 +87,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Sequence
 
 from . import hold, words
-from .accounts import Account, Cooldowns, account_env, pick
+from .accounts import TOKEN_ENV, Account, Cooldowns, account_env, pick
 from .card import ROWS_SHOWN, short
 from .config import EFFORTS, PACKAGE, clamped_window, room_settings, uncapped, write_private
 from .context import layer_dir
@@ -143,6 +145,7 @@ CHECK_PASS = ("YERK_DENYLIST_FILE", "YERK_INDEX_SEEN")   # the two of the deploy
 OWN_CONFIG = ".claude-home"     # a hidden worker's Claude config folder, in its own folder (Systemd.own)
 # a people room's worker (Yerkd.people): its cap at most; its uv cache, memory token, add-on tables and their sockets in its folder
 PEOPLE_CAP, OWN_UV, MEMORY_TOKEN, ADDONS, SOCKETS, ADDONS_UNIT = 45.0, ".uv-cache", "memory.token", "addons.json", "addons", "-addons"
+ADDONS_WAIT = 10.0              # seconds its add-ons unit has to open its sockets before its worker's unit starts (Systemd.serve)
 UNIT_GIT = ".git-unit"          # a hidden worker's worktree's .git from its end on (needs.tidy): out here it names another's record
 
 
@@ -352,6 +355,30 @@ def with_defaults(conf: dict[str, Any], given: tuple[dict[str, Any], list[str]],
     return servers, tools
 
 
+def picked(conf: dict[str, Any], addons: Sequence[str], given: tuple[dict[str, Any], list[str]], wid: str, folder: Path) -> str:
+    """A people room's start: the first of `addons` that names a tool outside its room's own worker_addons (`given`,
+    with_defaults'), else "": it picks among them and gets no other."""
+    for a in addons:
+        if isinstance(got := room_addons(conf, [a], wid, folder), str) or not set(got[1]) <= set(given[1]):
+            return str(a)
+    return ""
+
+
+def served(given: tuple[dict[str, Any], list[str]]) -> tuple[dict[str, Any], list[str]]:
+    """A people room's worker's add-ons: those with a process to run outside its unit (a stdio table with a command); one a url
+    serves is skipped with a warning, as a default the room cannot give is."""
+    keep = {k: v for k, v in given[0].items() if str(v.get("type", "stdio")) == "stdio" and v.get("command")}
+    if (gone := sorted(set(given[0]) - set(keep))):
+        log.warning("workers: add-on %s skipped: a people room's worker's add-ons run outside its unit, and it has no command", ", ".join(gone))
+    return keep, [t for t in given[1] if (m := ADDON.match(t)) and m.group(1) in keep]
+
+
+def bridge(folder: Path, server: str) -> dict[str, Any]:
+    """The stdio server a people room's worker's claude starts for one of its add-ons: BRIDGE to that add-on's socket in its
+    folder, the add-on itself running outside its unit (serve_addons). The standard library only, nothing of the folder's."""
+    return {"type": "stdio", "command": sys.executable, "args": ["-I", "-S", "-c", BRIDGE, str(folder / SOCKETS / f"{server}.sock")]}
+
+
 def named(brief: str) -> list[str]:
     """The paths a brief names, each once in its order: every absolute path, and every ~/ one as the daemon's user's."""
     out: list[str] = []
@@ -419,6 +446,31 @@ while True:
     p, st = os.wait()
     if p == pid:
         os._exit(os.WEXITSTATUS(st) if os.WIFEXITED(st) else 128 + os.WTERMSIG(st))
+"""
+
+
+# a people room's worker's add-on inside its unit (bridge): its claude's stdin to the add-on's socket and the socket to its stdout,
+# until either side ends. Run -I -S: only the standard library, nothing of the folder's. The socket is reached by its name from its
+# own folder, so a folder whose path is longer than a socket's address allows still connects.
+BRIDGE = """import os, socket, sys, threading
+d, n = os.path.split(sys.argv[1])
+os.chdir(d)
+s = socket.socket(socket.AF_UNIX)
+s.connect(n)
+def up():
+    try:
+        while (b := os.read(0, 65536)):
+            s.sendall(b)
+        s.shutdown(socket.SHUT_WR)
+    except OSError:
+        pass
+threading.Thread(target=up, daemon=True).start()
+try:
+    while (b := s.recv(65536)):
+        while b:
+            b = b[os.write(1, b):]
+except OSError:
+    pass
 """
 
 
@@ -670,13 +722,31 @@ class Systemd:
         if p.returncode:
             raise OSError(f"systemd-run exited {p.returncode}: {p.stderr.strip()[:300]}")
 
+    def serve(self, unit: str, argv: list[str], env: dict[str, str], cwd: Path, cap: float, sockets: Sequence[Path]) -> None:
+        """systemd-run for a people room's worker's add-ons (serve_addons), a unit of its own so a daemon restart leaves them
+        running: open, as a room's own servers run outside the room's sandbox, under the worker's memory ceiling. Back once each
+        of `sockets` is there, so the tables were read before the worker that writes its folder runs; OSError when they are
+        not, in ADDONS_WAIT seconds."""
+        cmd = ["systemd-run", "--user", "--unit", unit, "--collect", "--quiet", "--working-directory", str(cwd),
+               "--description", f"Yerk AI worker add-ons {unit.removeprefix(UNIT)}", "-p", f"RuntimeMaxSec={max(1, int(cap))}",
+               "-p", f"StandardOutput=append:{cwd / 'addons.log'}", "-p", f"StandardError=append:{cwd / 'addons.log'}",
+               "-p", "KillMode=control-group", "-p", "TimeoutStopSec=20", "-p", f"MemoryMax={self.memory_max}", "-p", "MemorySwapMax=0",
+               *[f"--setenv={k}={v}" for k, v in env.items()], "--", *argv]
+        if (p := subprocess.run(cmd, capture_output=True, text=True, timeout=60)).returncode:
+            raise OSError(f"systemd-run exited {p.returncode}: {p.stderr.strip()[:300]}")
+        end = time.monotonic() + ADDONS_WAIT
+        while not all(x.is_socket() for x in sockets):
+            if time.monotonic() > end:
+                raise OSError(f"its add-ons opened no socket in {ADDONS_WAIT:g} s")
+            time.sleep(0.1)
+
     def stop(self, unit: str) -> None:
         systemctl("stop", "--no-block", f"{unit}.service")
 
     def running(self) -> set[str]:          # unreadable is not empty (OSError): nobody is declared lost on it
         p = systemctl("list-units", f"{UNIT}*", "--all", "--plain", "--no-legend", "--no-pager", check="list-units")
         rows = [x.split() for x in p.stdout.splitlines() if x.strip()]
-        return {r[0].removesuffix(".service") for r in rows if len(r) > 2 and r[2] not in ("inactive", "failed")}
+        return {u for r in rows if len(r) > 2 and r[2] not in ("inactive", "failed") and not (u := r[0].removesuffix(".service")).endswith(ADDONS_UNIT)}
 
 
 # a deploy's checks behind the wall (deploy.py: the fast tests, each add-on's, the recall controls): one command in a unit of
@@ -871,6 +941,60 @@ def claude_env(spec: dict[str, Any], account: Account) -> dict[str, str]:
     worker's with CLAUDE_CODE_SUBPROCESS_ENV_SCRUB too, so no command of its shell inherits its account's token."""
     env = account_env(account, {k: v for k, v in os.environ.items() if k in ENV_KEEP})
     return {**env, "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1"} if spec.get("people") else env
+
+
+def serve_addons(folder: Path) -> int:
+    """A people room's worker's add-ons unit (Systemd.serve), outside its unit as a room's own servers run outside the room's
+    sandbox: the tables in its folder's addons.json read once at the start, then one socket each in its folder's addons/, 0600,
+    each server started from its table on a connection with its stdin and stdout pumped to it, one connection at a time."""
+    servers = {str(k): dict(v) for k, v in dict(json.loads((folder / ADDONS).read_text()).get("servers") or {}).items()}
+    (folder / SOCKETS).mkdir(mode=0o700, exist_ok=True)
+    os.chdir(folder / SOCKETS)                          # each socket by its own name: a long folder still binds
+    threads, old = [], os.umask(0o177)                  # each socket 0600 from its bind; its server's files as the unit's own
+    for name, table in servers.items():
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(f"{name}.sock")
+        (sock := socket.socket(socket.AF_UNIX)).bind(f"{name}.sock")
+        sock.listen(1)
+        threads.append(threading.Thread(target=pump_addon, args=(sock, table), daemon=True))
+    os.umask(old)
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    return 0
+
+
+def pump_addon(sock: socket.socket, table: dict[str, Any]) -> None:
+    """One add-on's socket, a connection at a time: its server started from its table (its command, args and env over the
+    unit's), its stdout to the connection and the connection to its stdin; the server ended with the connection."""
+    argv, env = [str(table.get("command") or ""), *(str(a) for a in table.get("args") or [])], {**os.environ, **{str(k): str(v) for k, v in dict(table.get("env") or {}).items()}}
+    while True:
+        conn, _ = sock.accept()
+        try:
+            proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, cwd=str(table.get("cwd") or "") or None)
+        except OSError as e:
+            print(f"add-on {argv[0]!r} did not start: {e}", file=sys.stderr, flush=True)
+            conn.close()
+            continue
+        down = threading.Thread(target=lambda: _pump(proc.stdout.read1, conn.sendall, lambda: conn.shutdown(socket.SHUT_WR)), daemon=True)  # type: ignore[union-attr]
+        down.start()
+        _pump(lambda n: conn.recv(n), lambda b: (proc.stdin.write(b), proc.stdin.flush()), proc.stdin.close)  # type: ignore[union-attr]
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.wait(timeout=5)
+        proc.kill()
+        proc.wait()
+        down.join(timeout=5)
+        conn.close()
+
+
+def _pump(read: Callable[[int], bytes], write: Callable[[bytes], Any], done: Callable[[], Any]) -> None:
+    """Bytes from `read` to `write` until either ends, then `done`; a side that closed ends it quietly."""
+    with contextlib.suppress(OSError, ValueError):
+        while (b := read(65536)):
+            write(b)
+    with contextlib.suppress(OSError, ValueError):
+        done()
 
 
 def post(folder: Path) -> int:
@@ -1307,8 +1431,9 @@ class Workers:
         its own.
         `addons`: the room's own add-on tools the worker gets (room_addons), refused whole when one is not given; the room's
         worker_addons come with every start, whoever calls it (with_defaults).
-        `people`: a room with people behind its own wall started it (handle): its room's own model and tools, no add-on, its
-        cap PEOPLE_CAP at most, its unit hidden with its room's layer and its memory server under a token of its own (token_room)."""
+        `people`: a room with people behind its own wall started it (handle): its room's own model, tools and worker_addons
+        (a start's `addons` picks among them), its cap PEOPLE_CAP at most, its unit hidden with its room's layer, its memory
+        server under a token of its own (token_room) and its add-ons served from outside its unit (serve_addons)."""
         if room not in self.rooms:
             return {"ok": False, "error": f"no room {room!r}; rooms: {', '.join(self.rooms)}"}
         if brief_file and not brief:
@@ -1334,9 +1459,12 @@ class Workers:
         while self.ledger.worker_get(wid):
             wid = uuid.uuid4().hex[:6]
         d = self.conf.root / wid
-        given = ({}, []) if people else room_addons(conf, addons, wid, d) if addons else ({}, [])     # its add-ons: none yet
+        aside = d / "work" if people else d                 # a people worker's add-ons write outside its unit: their own folder
+        given = served(with_defaults(conf, ({}, []), wid, aside)) if people else room_addons(conf, addons, wid, d) if addons else ({}, [])
         if isinstance(given, str):
             return {"ok": False, "error": given}
+        if people and (bad := picked(conf, addons or [], given, wid, aside)):
+            return {"ok": False, "line": words.WORKER_HERE_ADDON.format(addons=", ".join(given[1]) or "none", name=bad)}
         given = given if people else with_defaults(conf, given, wid, d)
         d.mkdir(mode=0o700, parents=True)
         cap = (min(cap_minutes if cap_minutes > 0 else PEOPLE_CAP, PEOPLE_CAP) if people else cap_minutes or self.conf.cap_minutes) * 60
@@ -1387,8 +1515,12 @@ class Workers:
             spec["addon_tools"] = given[1]
         if people and yerk:                                  # its memory server's own token, for its room alone (token_room)
             self.tokens[wid] = (write_private(d / MEMORY_TOKEN, secrets.token_hex(16)).read_text(), room)
+        if people and given[1]:                             # its add-ons' tables outside its unit, a bridge to each in it
+            write_private(d / ADDONS, json.dumps({"servers": given[0]}, indent=1))
+            aside.mkdir(mode=0o700, exist_ok=True)
+            spec["addons_unit"] = f"{UNIT}{wid}{ADDONS_UNIT}"
         if yerk or given[1]:
-            spec["mcp_config"] = str(mcp_config(self.state, room, yerk, d / "mcp.json", given[0],
+            spec["mcp_config"] = str(mcp_config(self.state, room, yerk, d / "mcp.json", {n: bridge(d, n) for n in given[0]} if people else given[0],
                                                 str(d / MEMORY_TOKEN) if wid in self.tokens else ""))
         (d / "worker.json").write_text(json.dumps(spec, indent=1))
         on = await self.held()                              # the machine is held: this one waits for room on the PC
@@ -1456,6 +1588,10 @@ class Workers:
                 # said in its spec, here and never at the start: a worker in line launches under the setting of this moment, and
                 # the daemon runs no git in a folder a hidden unit wrote (hid)
                 (d / "worker.json").write_text(json.dumps({**spec, "hidden": True}, indent=1))
+            if (unit := spec.get("addons_unit")):            # a people room's worker's add-ons: outside its unit, started first
+                names = dict(json.loads((d / ADDONS).read_text()).get("servers") or {})
+                await asyncio.to_thread(self.launcher.serve, str(unit), [*me, "addons", str(d)], {**{k: v for k, v in account_env(acct).items() if k != TOKEN_ENV},
+                                        "PYTHONPATH": str(PACKAGE.parent)}, d, cap + 120, [d / SOCKETS / f"{n}.sock" for n in names])
             await asyncio.to_thread(self.launcher.start, row["unit"], [*me, "run", str(d / "worker.json")], env, d,
                                     d / "stdout.jsonl", d / "stderr.log", cap, [*me, "post", str(d)])
         except (OSError, subprocess.SubprocessError) as e:
@@ -1523,6 +1659,9 @@ class Workers:
         if self.watch:
             self.watch.drop(Path(row["staging"]))
         self.tokens.pop(wid, None)                           # a people room's worker's memory token opens nothing more
+        if (unit := self.launcher._spec(Path(row["staging"])).get("addons_unit")):
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                await asyncio.to_thread(self.launcher.stop, str(unit))
         fresh = self.ledger.worker_get(wid) or row
         try:
             x = json.loads((Path(row["staging"]) / EXIT).read_text())
@@ -1909,7 +2048,9 @@ def main(argv: list[str] | None = None) -> int:
         return run(Path(a[1]))
     if len(a) == 2 and a[0] == "post":
         return post(Path(a[1]))
-    print("usage: python -m yerk_ai.workers run SPEC | post FOLDER (the unit's own steps)", file=sys.stderr)
+    if len(a) == 2 and a[0] == "addons":
+        return serve_addons(Path(a[1]))
+    print("usage: python -m yerk_ai.workers run SPEC | post FOLDER | addons FOLDER (the units' own steps)", file=sys.stderr)
     return 2
 
 

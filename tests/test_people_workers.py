@@ -6,11 +6,14 @@ import asyncio
 import json
 import os
 import re
+import subprocess
+import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace as NS
 
 from test_trusted_room import TOOLS, layout
-from test_workers import Busy, Record
+from test_workers import ROOT, Busy, Record
 
 from yerk_ai import gates, workers
 from yerk_ai import words as W
@@ -254,6 +257,64 @@ def test_a_people_workers_shell_runs_in_its_rooms_wall_its_tools_are_its_rooms_a
     (folder / "env").symlink_to("/proc/self/environ")
     assert gate(spec, "Read", file_path=str(folder / "env"))["hookSpecificOutput"]["permissionDecision"] == "deny"
     assert gate(spec, "Read", file_path=str(folder / "PROMPT.md")) == {} and gate(theirs, "Read", file_path="/proc/1/environ") == {}
+
+
+def test_a_people_workers_add_ons_are_its_rooms_own_served_from_outside_its_unit(tmp_path, monkeypatch):
+    p = people(tmp_path, monkeypatch)
+    room = p.y.room_confs["family-room"]
+    p.y.room_confs["family-room"] = {**room, "allow": [*room.get("allow", []), "mcp__browser"], "mcp": {"browser": BROWSER},
+                                     "worker_addons": ["mcp__hands__mail"]}
+    bare, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "x"}))         # a default it cannot give: skipped
+    spec = json.loads((Path(bare["staging"]) / "worker.json").read_text())
+    assert bare["ok"] and "addons" not in bare and "addon_tools" not in spec and "mcp_config" not in spec and p.units.served == []
+    go(p.y.workers.complete(bare["id"]))
+    named, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "x", "addons": ["mcp__hands__mail"]}))
+    assert named == {"ok": False, "line": W.WORKER_HERE_ADDON.format(addons="none", name="mcp__hands__mail")}
+    p.y.room_confs["family-room"]["worker_addons"] = ["browser"]
+    other, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "x", "addons": ["mcp__web"]}))
+    assert other == {"ok": False, "line": W.WORKER_HERE_ADDON.format(addons="mcp__browser", name="mcp__web")}
+    out, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "x", "addons": ["browser"]}))
+    folder = Path(out["staging"])
+    sock = folder / workers.SOCKETS / "browser.sock"
+    cfg = json.loads((folder / "mcp.json").read_text())["mcpServers"]
+    assert cfg == {"browser": {"type": "stdio", "command": sys.executable, "args": ["-I", "-S", "-c", workers.BRIDGE, str(sock)]}}
+    text = (folder / "mcp.json").read_text()
+    assert not any(x in text for x in (BROWSER["command"], *BROWSER["args"], "BROWSER_MODE"))
+    tables = folder / workers.ADDONS
+    assert tables.stat().st_mode & 0o777 == 0o600 and (folder / "work").stat().st_mode & 0o777 == 0o700
+    assert json.loads(tables.read_text()) == {"servers": {"browser": {**BROWSER, "env": {
+        "BROWSER_MODE": "plain", "YERK_WORKER": out["id"], "YERK_WORK_DIR": str(folder / "work")}}}}
+    unit = f"{out['unit']}{workers.ADDONS_UNIT}"
+    served, = p.units.served
+    assert served["argv"][-2:] == ["addons", str(folder)] and served["sockets"] == [sock] and served["cap"] == 45 * 60 + 120
+    assert "CLAUDE_CODE_OAUTH_TOKEN" not in served["env"] and TOKEN not in json.dumps(served["env"])
+    assert p.units.order[-2:] == [("serve", unit), ("start", out["unit"])]                # its add-ons first, then the worker
+    go(p.y.workers.complete(out["id"]))
+    assert p.units.order[-1] == ("stop", unit)
+    assert unit not in p.units.running()
+
+
+def test_the_bridge_and_the_add_ons_entry_carry_a_line_both_ways(tmp_path):
+    folder = tmp_path / "w"
+    folder.mkdir()
+    echo = "import sys\nfor line in sys.stdin:\n    print('heard ' + line.strip(), flush=True)\n"
+    (folder / workers.ADDONS).write_text(json.dumps({"servers": {"echo": {"type": "stdio", "command": sys.executable, "args": ["-c", echo]}}}))
+    entry = subprocess.Popen([sys.executable, "-P", "-m", "yerk_ai.workers", "addons", str(folder)], env={**os.environ, "PYTHONPATH": str(ROOT)},
+                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    try:
+        sock = folder / workers.SOCKETS / "echo.sock"
+        end = time.monotonic() + 20
+        while not sock.is_socket() and time.monotonic() < end:
+            time.sleep(0.05)
+        assert sock.is_socket() and sock.stat().st_mode & 0o777 == 0o600
+        cfg = workers.bridge(folder, "echo")
+        got = subprocess.run([cfg["command"], *cfg["args"]], input=b"hello there\n", capture_output=True, timeout=20)
+        assert got.stdout == b"heard hello there\n" and got.returncode == 0
+        again = subprocess.run([cfg["command"], *cfg["args"]], input=b"once more\n", capture_output=True, timeout=20)
+        assert again.stdout == b"heard once more\n"                          # the next connection gets a server of its own
+    finally:
+        entry.kill()
+        entry.wait()
 
 
 def test_an_owner_rooms_worker_under_needs_is_as_it_was(tmp_path, monkeypatch):

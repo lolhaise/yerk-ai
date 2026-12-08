@@ -327,6 +327,7 @@ WORKER_HERE_ACCOUNT = "a worker from this room takes no account: start it again 
 WORKER_HERE_MODEL = "a worker from this room runs on this room's own model: start it again without one"
 WORKER_HERE_BRIEF = "a worker from this room takes its brief as text: give the brief, not a file"
 WORKER_HERE_ONE = "this room has worker {id} running or waiting already: one at a time, so wait for it or stop it first"
+WORKER_HERE_ADDON = "this room gives its workers only these add-ons: {addons}; {name} is not one of them"
 # a start whose brief names a path the worker's unit hides (Systemd.unseen): said to the caller, never on a card (2026-11-18:
 # a brief named another room's work folder as a source, the start said nothing, and the worker ran one source short)
 WORKER_UNSEEN = ("this worker cannot see {paths}, and it runs without them: of the rooms' folders a worker sees only its own "
