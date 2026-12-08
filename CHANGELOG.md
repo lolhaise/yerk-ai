@@ -9,6 +9,19 @@ files into pieces changes.
 
 ## 2026-12-08
 
+### olderlines-narrow-2026-12-08 (a filed fact comes back with an older summary line only when the line shares three rarer words with it, not two)
+
+- A room that files a fact with `remember` is shown, as `older`, the summary lines on file that name every word of the
+  filing's `about` and share rarer words with the fact or with a line it corrects. A line now needs three such words in
+  common with one of them, where it needed two: in a week of use, the lines that shared only two were mostly on
+  another matter, and a room shown lines that often learns to pass over them. The words are still counted for the fact
+  and for each line it corrects apart, so two shared with the one and two others with the other do not make three.
+- The case the search was built for still comes back whole: a state that flipped, with each summary line on file that
+  still says the old one, every one of them sharing at least three rarer words with the new fact. A filing with none
+  answers as before, and the daemon's log line is unchanged.
+
+**Upgrading**: nothing to do.
+
 ### card-keep-2026-12-08 (a Discord naming card waits for your reply through a restart, up to seven days)
 
 - A Discord naming card, the one `yerk texting discord-add` asks in the [texting] report room, now waits for your reply
