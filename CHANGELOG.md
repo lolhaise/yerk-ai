@@ -44,6 +44,33 @@ install that keeps its own budgets.toml raises it too.
 
 ## 2026-12-06
 
+### discord-dm-read (one of your Discord conversations read on your word into a DRY card, nothing sent)
+
+- Yerk can read one of your Discord direct-message conversations, when you ask, and show it as a card in your texting
+  room marked DRY: who, when, and each message on its own line, yours or theirs, with a mark where a message had files
+  (never opened). Nothing is answered, drafted or sent, and the conversation list is never read. The card's text is kept
+  where every card's is (the post's rows in the ledger, your day log in its private class), as your texts' cards are.
+- Discord conversations live on a list of their own, `texting/discord.toml` in your private folder (or `[texting.discord]
+  list`), owner-only. Your texts' reply list is never written by any of this and never holds a Discord conversation, so
+  your texts run as before and going back to an older Yerk needs no step. A Discord list that does not load turns
+  Discord off with one log line and leaves texting alone.
+- A conversation goes on that list only on your yes. Its setup step, `yerk texting discord-add KEY --first NAME` with the
+  conversation's id on stdin, reads the conversation's name alone and asks you on one card whether it is that person's;
+  your reply yes (or the approval word) to that card adds it and shows the read, no or skip writes nothing, and an empty
+  reply is never a yes. The new list is proven to load as meant before a byte is written, and every byte is put back if
+  what lands is not that. If Yerk restarted since the card was asked, a reply to it says the card is gone instead of
+  starting a conversation.
+- After that, the texting tool's new `discord` op reads that conversation into the card, only on your own words of the
+  turn, and answers with one fixed line. A refused read says why in the room, nothing else.
+- The read is the hands plug-in's `dm.mjs read`, a command the daemon runs and never a tool a room can call. It refuses
+  inside a room, holds while your PC is busy, opens one background tab on that conversation's own address, checks the
+  address before and after, and refuses the whole read when the page is not two people's or not as it was read. It
+  cleans up after itself: every wait has a limit, so a read ends inside a minute while the browser's brake answers as
+  it does (the brake's own calls keep their own, longer limits). Past 90 seconds Yerk asks the read to stop first, and
+  it has five seconds to close its tab and give the browser back before Yerk ends it.
+- `[texting.discord]` takes `mode` off or dry, `dm` (the path of dm.mjs) and `list`; live is refused at the start.
+  Texting's own mode is untouched.
+
 ### need-2026-12-06-154 (the transcripts tool hears on DeepInfra, at under a third of Groq's price, when its key is there)
 
 - A `transcripts` run hears a video with no captions on DeepInfra's whisper-large-v3-turbo when a DeepInfra key is in
