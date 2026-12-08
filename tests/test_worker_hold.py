@@ -132,3 +132,121 @@ def test_an_empty_workers_hold_is_off_and_with_none_set_the_needs_hold_is_read(s
     assert "waiting" not in a and ra["exit"] == "done"
     assert b["waiting"] == W.WAITING_PC and len(s.units.calls) == 1
 
+
+
+async def launched(s, n, timeout=10.0):
+    """The units' calls once there are `n` of them."""
+    end = time.monotonic() + timeout
+    while time.monotonic() < end and len(s.units.calls) < n:
+        await asyncio.sleep(0.02)
+    return [c["unit"] for c in s.units.calls]
+
+
+def test_a_held_start_starts_by_itself_within_one_round_of_the_loop_after_the_hold_ends(setup, pc, monkeypatch):  # noqa: F811
+    s = setup
+    monkeypatch.setattr(workers, "PUMP_EVERY", 0.05)
+    busy(pc)
+
+    async def go():
+        w = holding(s.make({"r": s.room()}, per_account=1), pc)
+        w.begin(asyncio.get_running_loop())
+        out = await w.start("r", 'FAKE report="After the hold"', account="one")
+        await asyncio.sleep(0.3)                         # rounds go by while held: nothing starts
+        assert s.units.calls == [] and s.ledger.worker_get(out["id"])["waiting"] == 1
+        pc.unlink()                                      # the writer's PC has room: the file is gone
+        units = await launched(s, 1, timeout=1.0)        # within a round or two of 0.05 s
+        return out, units, await ended(s.ledger, out["id"], relay=False)
+    out, units, row = asyncio.run(go())
+    assert units == [f"yerk-worker-{out['id']}"] and row["exit"] == "done" and row["waiting"] == 0
+    assert row["started"] >= row["queued"]
+
+
+def test_two_held_starts_on_one_account_start_one_at_a_time_after_the_hold_in_the_order_they_came(setup, pc, monkeypatch):  # noqa: F811
+    s = setup
+    monkeypatch.setattr(workers, "PUMP_EVERY", 0.05)
+    busy(pc)
+
+    async def go():
+        w = holding(s.make({"r": s.room()}, per_account=1), pc)
+        w.begin(asyncio.get_running_loop())
+        a = await w.start("r", 'FAKE sleep=0.4 report="A"', account="one")
+        b = await w.start("r", 'FAKE report="B"', account="one")
+        assert (a["line"], b["line"]) == (1, 2) and s.units.calls == []
+        assert card(s, b["id"]).splitlines()[2] == f"{W.WAITING} 2nd in line for account one"
+        pc.unlink()
+        assert await launched(s, 1, timeout=1.0) == [f"yerk-worker-{a['id']}"]
+        await asyncio.sleep(0.15)                        # rounds go by with the account busy: b stays in line
+        assert len(s.units.calls) == 1
+        lines = card(s, b["id"]).splitlines()            # waits for its account now, first in line
+        assert lines[:2] == [f"{W.WORKING} worker waiting for an account", f"{W.WAITING} 1st in line for account one"]
+        ra = await ended(s.ledger, a["id"], relay=False)
+        rb = await ended(s.ledger, b["id"], relay=False)
+        return a, b, ra, rb
+    a, b, ra, rb = asyncio.run(go())
+    assert [c["unit"] for c in s.units.calls] == [f"yerk-worker-{a['id']}", f"yerk-worker-{b['id']}"]
+    assert rb["started"] >= ra["finished"] - 0.05
+
+
+def test_an_account_wait_and_a_hold_wait_on_one_account_keep_one_line_in_the_order_they_came(setup, pc, monkeypatch):  # noqa: F811
+    s = setup
+    monkeypatch.setattr(workers, "PUMP_EVERY", 0.05)
+
+    async def go():
+        w = holding(s.make({"r": s.room()}, per_account=1), pc)
+        w.begin(asyncio.get_running_loop())
+        x = await w.start("r", 'FAKE sleep=0.6 report="X"', account="one")
+        y = await w.start("r", 'FAKE report="Y"', account="one")          # its account is busy
+        busy(pc)
+        z = await w.start("r", 'FAKE report="Z"', account="one")          # held, behind y
+        assert y["waiting"] == W.WAITING_ACCOUNT and z["waiting"] == W.WAITING_PC and (y["line"], z["line"]) == (1, 2)
+        assert [r["id"] for r in w.in_line("one")] == [y["id"], z["id"]]
+        await asyncio.sleep(0.15)                        # a round while held: y's card says it waits for the PC too
+        assert card(s, y["id"]).splitlines()[:3] == [f"{W.WORKING} worker waiting for room on the PC",
+                                                     f"{W.WAITING} starts by itself when the PC has room",
+                                                     f"{W.WAITING} 1st in line for account one"]
+        await ended(s.ledger, x["id"], relay=False)      # x ends while held: nothing after it starts
+        await asyncio.sleep(0.15)
+        assert len(s.units.calls) == 1
+        pc.unlink()
+        for r in (y, z):
+            await ended(s.ledger, r["id"], relay=False)
+        return x, y, z
+    x, y, z = asyncio.run(go())
+    assert [c["unit"] for c in s.units.calls] == [f"yerk-worker-{r['id']}" for r in (x, y, z)]
+
+
+def test_a_start_right_after_the_hold_ends_goes_behind_those_already_in_line(setup, pc):  # noqa: F811
+    s = setup
+    busy(pc)
+
+    async def go():
+        w = holding(s.make({"r": s.room()}, per_account=1), pc)
+        w.begin(asyncio.get_running_loop())              # its round every PUMP_EVERY (5 s): it never looks in this test
+        a = await w.start("r", 'FAKE sleep=0.3 report="A"', account="one")
+        pc.unlink()                                      # the hold ends before the loop has looked
+        b = await w.start("r", 'FAKE report="B"', account="one")
+        first = [c["unit"] for c in s.units.calls]
+        return a, b, first, await ended(s.ledger, a["id"], relay=False), await ended(s.ledger, b["id"], relay=False)
+    a, b, first, ra, rb = asyncio.run(go())
+    assert b["waiting"] == W.WAITING_ACCOUNT and first == [f"yerk-worker-{a['id']}"]
+    assert rb["started"] >= ra["finished"] - 0.05
+
+
+def test_a_hold_that_begins_while_a_worker_runs_leaves_it_running_untouched(setup, pc):  # noqa: F811
+    s = setup
+    stops = []
+
+    async def go():
+        w = holding(s.make({"r": s.room()}, per_account=1), pc)
+        w.begin(asyncio.get_running_loop())
+        first = await w.start("r", 'FAKE sleep=1.2 report="Ran through the hold"', account="one")
+        busy(pc)                                         # the PC reads busy while it runs
+        real = s.units.stop
+        s.units.stop = lambda unit: (stops.append(unit), real(unit))
+        second = await w.start("r", 'FAKE report="Waits"', account="one")
+        await w.next_in_line()
+        return first, second, await ended(s.ledger, first["id"], relay=False)
+    first, second, row = asyncio.run(go())
+    assert "waiting" not in first and second["waiting"] == W.WAITING_PC
+    assert stops == [] and row["exit"] == "done" and not row["stop_requested"]
+    assert len(s.units.calls) == 1                       # the second never launched while held

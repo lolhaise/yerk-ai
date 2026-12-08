@@ -1281,6 +1281,8 @@ class Workers:
             spec["mcp_config"] = str(mcp_config(self.state, room, yerk, d / "mcp.json", given[0]))
         (d / "worker.json").write_text(json.dumps(spec, indent=1))
         on = await self.held()                              # the machine is held: this one waits for room on the PC
+        if not on and self.in_line(acct.name):              # the hold ended and the loop has not looked yet: those in
+            await self.next_in_line()                       # line before it go first, in their order
         now = round(time.time(), 3)
         busy = self.busy(acct.name)
         row: dict[str, Any] = {"id": wid, "room": room, "account": acct.name, "unit": f"{UNIT}{wid}", "model": model,
@@ -1349,15 +1351,26 @@ class Workers:
         return ""
 
     async def next_in_line(self) -> None:
-        """Start the first worker in line on every account that has room, then tell the rest their place."""
+        """Start the first worker in line on every account that has room, then tell the rest their place. While the machine
+        is held (`held`) none starts: each keeps its place, its card saying it waits for room on the PC."""
+        on = await self.held()
         for acct in {str(r["account"]) for r in self.live.values() if r.get("waiting")}:
             line = self.in_line(acct)
-            while line and self.busy(acct) < self.conf.per_account:
+            while line and not on and self.busy(acct) < self.conf.per_account:
                 await self._launch(line.pop(0))
             for i, r in enumerate(line, 1):
-                if r.get("line") != i:
-                    r["line"] = i
+                if r.get("line") != i or bool(r.get("held")) != on:
+                    r.update(line=i, held=on)
                     await self._show(r)
+
+    async def look(self) -> None:
+        """The loop's round for the line: while any worker waits, the hold read again (`next_in_line`), so one held starts
+        within a round of the hold's end and each card says what it waits for now. A fault is logged, never the loop's end."""
+        if any(r.get("waiting") for r in self.live.values()):
+            try:
+                await self.next_in_line()
+            except Exception:
+                log.exception("workers: the line could not be looked at")
 
     async def stop(self, wid: str) -> dict[str, Any]:
         if (row := self.ledger.worker_get(wid)) is None:
@@ -1500,6 +1513,7 @@ class Workers:
             await asyncio.sleep(PUMP_EVERY)
             for name in list(self.waiting):
                 self.pump(name)
+            await self.look()                            # the hold read again while a worker waits in line
 
     # after a daemon start, and the minute backstop
     async def reattach(self) -> None:
