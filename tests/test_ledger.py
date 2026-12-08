@@ -90,3 +90,23 @@ def test_a_ledger_from_before_the_keep_alive_count_gains_it_and_reads_null_where
     rp.record(Turn(started=200.0, ended=201.0, outcome="ok", text="done"))
     new = led.rows(1)[0]
     assert (new["started"], new["output_chars"], new.get("keep_alive")) == (200.0, 4, None) and set(L.COLUMNS) <= set(new)
+
+
+def test_a_ledger_made_before_the_naming_cards_gains_the_table_when_opened_at_the_version_it_had(tmp_path):
+    """A ledger at this code's version made before naming_cards gains the table, its eight columns, when it opens; no step
+    is run and its user_version stays as it was, so the code before the table opens it as before."""
+    was = L.MIGRATIONS[-1][0]
+    db = sqlite3.connect(tmp_path / "l.sqlite", isolation_level=None)
+    db.executescript(L.SCHEMA.split("CREATE TABLE IF NOT EXISTS naming_cards")[0].rstrip().rstrip(";"))
+    L.add_columns(db)
+    db.executescript(L.INDEXES)
+    db.execute(f"PRAGMA user_version = {was}")
+    assert not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'naming_cards'").fetchone()
+    db.close()
+    led = L.Ledger(tmp_path / "l.sqlite")
+    assert [(c[1], c[2], c[5]) for c in led.db.execute("PRAGMA table_info(naming_cards)")] == [
+        ("card", "TEXT", 1), ("key", "TEXT", 0), ("first", "TEXT", 0), ("conv", "TEXT", 0), ("name", "TEXT", 0),
+        ("asked", "REAL", 0), ("ended", "REAL", 0), ("how", "TEXT", 0)]
+    assert (led.version(), led.migrated) == (was, [])
+    led.close()
+    assert L.Ledger(tmp_path / "l.sqlite").version() == was

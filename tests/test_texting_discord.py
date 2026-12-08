@@ -83,6 +83,23 @@ def on(tmp_path: Path, table: str = TABLE, discord: str = 'mode = "dry"', full: 
     return y, rooms, f, tool, dm, chans
 
 
+def again(y, chans: dict):
+    """The daemon made again on the same private and state folders (a restart), set up as on() sets one up, its rooms' channels
+    the same Cards, so its posts keep counting."""
+    from yerk_ai.daemon import Yerkd
+    z = Yerkd(y.private, y.state)
+    z.room_confs["owner-room"] = dict(z.room_confs["example-room"])
+    z.room_confs["person-room"] = {**z.room_confs["example-room"], "privacy": "family", "people": [31]}
+    for n in chans:
+        z.add_room(n, Rec())
+    z.texting_to = z.texting_room(dict(z.conf.get("texting") or {}))
+    z.channels.update(chans)
+    z.discord_start()
+    if z.discord_reader is not None:
+        z.discord_reader.node = sys.executable
+    return z
+
+
 def reply(f: Path) -> tuple[bytes, int]:
     """The reply list as it is on disk: its bytes and its mtime, which nothing of Discord's ever changes."""
     return f.read_bytes(), f.stat().st_mtime_ns
@@ -597,22 +614,25 @@ def test_the_naming_card_names_a_person_on_the_reply_list_as_the_list_has_them(t
     assert reply(f) == kept
 
 
-# ---- F3: a naming card no longer kept says so -------------------------------------------------------------------------------
+# ---- F3: a naming card no longer open says so --------------------------------------------------------------------------------
 
-def test_a_reply_to_a_naming_card_gone_with_a_restart_gets_one_fixed_line_and_starts_no_turn(tmp_path):
+GONE = "Discord · that card is no longer open (over 7 days old, or asked before cards were kept); ask again and reply to the new one"
+
+
+def test_a_reply_to_a_naming_card_not_open_here_gets_one_fixed_line_and_starts_no_turn(tmp_path):
     y, rooms, f, tool, dm, chans = on(tmp_path)
     asyncio.run(y.control({"discord": {"key": "dana", "first": "Dana", "id": C1}}))
     card = chans["owner-room"].posts[0]
-    y.discord_asked.clear()                                                    # a restart: the card was in memory only
     for room, sender, quoted in (("owner-room", "alex", card), ("example-room", "owner", card), ("owner-room", "owner", ""),
                                  ("owner-room", "owner", f"DRY Discord · {NAME} · not added, nothing written"),
                                  ("owner-room", "owner", "a card of another kind; reply: yes · no")):
-        assert asyncio.run(y.texting_word(room, sender, "yes", "card-1", quoted)) is False, (room, sender, quoted)
+        assert asyncio.run(y.texting_word(room, sender, "yes", "card-9", quoted)) is False, (room, sender, quoted)
     assert asyncio.run(y.texting_word("owner-room", "owner", "yes", None, card)) is False
     assert len(chans["owner-room"].posts) == 1
-    assert asyncio.run(y.texting_word("owner-room", "owner", "yes", "card-1", card)) is True
-    assert chans["owner-room"].posts[1:] == ["Discord · that card is gone (Yerk restarted since it was asked); ask again and reply to the new one"]
+    assert asyncio.run(y.texting_word("owner-room", "owner", "yes", "card-9", card)) is True      # never asked here: no row, not in memory
+    assert chans["owner-room"].posts[1:] == [GONE]
     assert not y.discord_list.exists() and runs(dm) == [["read", C1, "--name-only"]]
+    assert "card-1" in y.discord_asked and [r["card"] for r in y.ledger.naming_open()] == ["card-1"]
 
 
 def test_the_channel_hands_over_the_words_of_its_own_card_alone(tmp_path):
@@ -641,3 +661,92 @@ def test_the_channel_hands_over_the_words_of_its_own_card_alone(tmp_path):
     for m in (reply(1, BOT), reply(2, OWNER), reply(3, BOT, resolved=False), Msg(ch, 4, "yes")):
         asyncio.run(d.on_message(m))
     assert heard == [("yes", "500", {"quoted": card}), ("yes", "500", {}), ("yes", "500", {}), ("yes", None, {})]
+
+
+# ---- BUILD 45: a naming card kept in the ledger across a restart ----------------------------------------------------------------
+
+def kept_rows(y) -> list[tuple]:
+    """Every naming card's row as the ledger holds it, in the order asked: card, key, id, how, and whether it ended."""
+    return [(r[0], r[1], r[2], r[3], r[4] is not None) for r in
+            y.ledger.db.execute("SELECT card, key, conv, how, ended FROM naming_cards ORDER BY asked, rowid")]
+
+
+def test_a_naming_card_is_kept_across_four_restarts_and_the_owners_yes_to_it_writes_reads_and_shows_once(tmp_path):
+    y, rooms, f, tool, dm, chans = on(tmp_path)
+    kept = reply(f)
+    assert asyncio.run(y.control({"discord": {"key": "dana", "first": "Dana", "id": C1}}))["ok"]
+    for _ in range(4):
+        y = again(y, chans)
+        assert y.discord_asked == {"card-1": ("dana", "Dana", C1, NAME)} and kept_rows(y) == [("card-1", "dana", C1, None, False)]
+    assert not y.discord_list.exists() and len(chans["owner-room"].posts) == 1
+    assert asyncio.run(y.texting_word("owner-room", "owner", "yes", "card-1", chans["owner-room"].posts[0])) is True
+    assert tdiscord.load(y.discord_list) == {"dana": tdiscord.Conversations("dana", "Dana", (C1,))} and reply(f) == kept
+    assert chans["owner-room"].posts[1:] == ["edit card-1: DRY Discord · Sam Example · Dana's now", card_of(READ, y.memory.tz)]
+    assert runs(dm) == [["read", C1, "--name-only"], ["read", C1]]
+    assert kept_rows(y) == [("card-1", "dana", C1, "yes", True)] and y.discord_asked == {}
+
+
+def test_two_kept_cards_each_take_only_the_owners_answer_to_that_card_and_neither_is_open_after_it(tmp_path):
+    y, rooms, f, tool, dm, chans = on(tmp_path)
+    kept = reply(f)
+    for key, first, conv in (("dana", "Dana", C1), ("erin", "Erin", C2)):
+        assert asyncio.run(y.control({"discord": {"key": key, "first": first, "id": conv}}))["ok"]
+    y = again(y, chans)
+    # not taken: a word that is no answer, a person's yes, another room's yes, a reply to no card and no reply
+    for room, sender, text, ref in (("owner-room", "owner", "maybe later", "card-2"), ("owner-room", "alex", "yes", "card-2"),
+                                    ("example-room", "owner", "yes", "card-2"), ("owner-room", "owner", "yes", "card-9"),
+                                    ("owner-room", "owner", "yes", None)):
+        assert asyncio.run(y.texting_word(room, sender, text, ref)) is False, (room, sender, text, ref)
+    assert not y.discord_list.exists() and len(chans["owner-room"].posts) == 2 and set(y.discord_asked) == {"card-1", "card-2"}
+    assert asyncio.run(y.texting_word("owner-room", "owner", "yes", "card-2")) is True
+    assert tdiscord.load(y.discord_list) == {"erin": tdiscord.Conversations("erin", "Erin", (C2,))}
+    listed = y.discord_list.read_bytes()
+    assert asyncio.run(y.texting_word("owner-room", "owner", "no", "card-1")) is True
+    assert y.discord_list.read_bytes() == listed and reply(f) == kept
+    assert chans["owner-room"].posts[2:] == ["edit card-2: DRY Discord · Sam Example · Erin's now", card_of(READ, y.memory.tz),
+                                             "edit card-1: DRY Discord · Sam Example · not added, nothing written"]
+    assert runs(dm) == [["read", C1, "--name-only"], ["read", C2, "--name-only"], ["read", C2]]
+    y = again(y, chans)
+    assert y.discord_asked == {} and y.ledger.naming_open() == []
+    assert kept_rows(y) == [("card-1", "dana", C1, "no", True), ("card-2", "erin", C2, "yes", True)]
+    assert asyncio.run(y.texting_word("owner-room", "owner", "yes", "card-1")) is False and y.discord_list.read_bytes() == listed
+
+
+def test_a_card_past_card_days_is_ended_at_the_start_and_a_yes_to_it_gets_the_gone_line_and_writes_nothing(tmp_path, caplog):
+    import time
+    y, rooms, f, tool, dm, chans = on(tmp_path)
+    kept = reply(f)
+    for key, first, conv in (("dana", "Dana", C1), ("erin", "Erin", C2)):
+        assert asyncio.run(y.control({"discord": {"key": key, "first": first, "id": conv}}))["ok"]
+    card = chans["owner-room"].posts[0]
+    for mid, age in (("card-1", tdiscord.CARD_DAYS * 86400 + 60), ("card-2", tdiscord.CARD_DAYS * 86400 - 60)):
+        y.ledger.db.execute("UPDATE naming_cards SET asked = ? WHERE card = ?", (time.time() - age, mid))
+    caplog.set_level(logging.INFO)
+    caplog.clear()
+    y = again(y, chans)
+    assert y.discord_asked == {"card-2": ("erin", "Erin", C2, NAME)}
+    assert kept_rows(y) == [("card-1", "dana", C1, "expired", True), ("card-2", "erin", C2, None, False)]
+    said = [r.getMessage() for r in caplog.records if r.getMessage().startswith("texting discord:")]
+    assert said == ["texting discord: 1 naming card(s) kept from before this start, 1 ended past 7 days"]
+    assert not any(re.search(r"\d{5}|Sam|Example|Dana|Erin|dana|erin", x) for x in said)
+    assert asyncio.run(y.texting_word("owner-room", "owner", "yes", "card-1", card)) is True
+    assert chans["owner-room"].posts[2:] == [GONE]
+    assert not y.discord_list.exists() and reply(f) == kept and runs(dm) == [["read", C1, "--name-only"], ["read", C2, "--name-only"]]
+    assert kept_rows(y)[0] == ("card-1", "dana", C1, "expired", True) and "card-2" in y.discord_asked
+
+
+def test_a_second_ask_for_the_same_id_is_a_second_card_and_after_a_restart_the_first_yes_writes_and_the_other_is_refused(tmp_path):
+    y, rooms, f, tool, dm, chans = on(tmp_path)
+    for _ in range(2):
+        assert asyncio.run(y.control({"discord": {"key": "dana", "first": "Dana", "id": C1}}))["ok"]
+    assert len(chans["owner-room"].posts) == 2 and [r["card"] for r in y.ledger.naming_open()] == ["card-1", "card-2"]
+    y = again(y, chans)
+    assert set(y.discord_asked) == {"card-1", "card-2"}
+    assert asyncio.run(y.texting_word("owner-room", "owner", "yes", "card-2")) is True
+    assert tdiscord.load(y.discord_list) == {"dana": tdiscord.Conversations("dana", "Dana", (C1,))}
+    listed = y.discord_list.read_bytes()
+    assert asyncio.run(y.texting_word("owner-room", "owner", "yes", "card-1")) is True
+    assert chans["owner-room"].posts[2:] == ["edit card-2: DRY Discord · Sam Example · Dana's now", card_of(READ, y.memory.tz),
+                                             "not changed: Dana already has that conversation"]
+    assert y.discord_list.read_bytes() == listed and runs(dm) == [["read", C1, "--name-only"], ["read", C1, "--name-only"], ["read", C1]]
+    assert kept_rows(y) == [("card-1", "dana", C1, "yes", True), ("card-2", "dana", C1, "yes", True)] and y.discord_asked == {}
