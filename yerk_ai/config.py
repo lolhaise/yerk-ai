@@ -323,7 +323,22 @@ YERKD_WORDS = {
                       "time, and one filed before it and never built is queued on its next tick (default true; false: "
                       "`yerk needs build` by hand, as before)",
               "fix_cap": "fix workers a need's PR gets for red checks or a cold read's fix first before it is held (default 2)",
-              "checks_minutes": "minutes a PR's head waits for all its checks before the need is stuck (default 40)",
+              "checks_minutes": "minutes a PR's head waits, from the first status of its checks, for all of them before the need is "
+                                "stuck, time the machine was held not counted (default 40)",
+              "reach_minutes": "minutes a PR's head waits for the first status of its checks (the CI has not reached it yet) before "
+                               "the need is stuck, and at most how long a need stuck on its checks keeps the queue shut after, "
+                               "time the machine was held not counted (default 240)",
+              "hold": "a file the machine's own program keeps fresh while the machine is in use: its first line the whole seconds "
+                      "since the epoch it was last written (UTF-8, or UTF-16 with its BOM), a second line why. While it holds, the "
+                      "pipeline starts no builder, fix, cold read or deploy of its own, and a need worker's tests wait; keep it in a "
+                      "folder of its own, holding nothing but the hold file and its writer's temporary files (its name and a dot), "
+                      "which a need's own workers' units see read-only: while it holds anything else or cannot be listed, the "
+                      "pipeline still reads the file, but a need worker started then is not shown it and does not wait, said once. A path "
+                      "that is not absolute, holds a space, a quote, a backslash, a colon or a comma, is under /tmp or /var/tmp (the "
+                      "daemon's own), is there and not a regular file, or whose folder is /, the home, the state or private folder "
+                      "or a hidden one, holds or lies inside one, is not used, said once (default none: never held)",
+              "hold_minutes": "how old the hold file's own time may be and still hold; older, missing or unreadable holds nothing (default 10)",
+              "hold_wait_minutes": "minutes a need worker's test command waits for the hold to end before it gives up with exit 75 (default 15)",
               "contexts": "how many CI checks a head gets before they count as all in (default 7)",
               "repo": "the GitHub OWNER/NAME of the pipeline's PRs (default: from the daemon tree's origin)",
               "pr_check": "the install's PR checker every need worker runs before its last commit (default: the suite, ruff, mypy)",

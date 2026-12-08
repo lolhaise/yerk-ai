@@ -1085,6 +1085,29 @@ LINE_POSTED, LINE_NOT_POSTED = "{what}: its line went to the machine room", "{wh
 LINE_NONE = "{what}: no line was made"                              # its need merged meanwhile, or another worker's
 NO_CHANNEL_HERE = "this daemon has no channel for {room}"            # a worker's line, its room's channel not here
 NEED_CHECKS_NEVER, NEED_CHECKS_PENDING = "checks never came: {final} of {of} in {span} on {head}", ", still pending: {names}"
+NEED_REACH_NEVER = "checks never reached its head: no status on {head} in {span}"      # [needs] reach_minutes, time held not counted
+NEED_FOLD = ("origin/main moved while this need waited on its checks, and its head does not hold it: merge origin/main into the "
+             "branch in a new commit, keeping both sides of every conflict in the bookkeeping files (CHANGELOG.md, budgets.toml), "
+             "and change nothing else")                                          # a revived need's fold (Pipeline.late)
+NEED_FOLD_HELD = "its head does not hold origin/main, and its fixes are spent"
+# [needs] hold (hold.py): the machine is in use, so the pipeline starts nothing of its own; each line said once a hold
+NEED_HOLD_BEGIN = WORKING + " the machine is held: no need's builder, fix, cold read or deploy starts, each waits and starts by itself once the hold ends"
+NEED_HOLD_END = WORKING + " the machine's hold ended: the needs that waited start again by themselves"
+NEED_QUEUED_HELD = WORKING + " need {n} from {room}: {ability}; queued while the machine is held"
+NEED_LET_GO = (WORKING + " need {n} no longer keeps the queue shut: its checks are still not all in {span} after it was stuck, so "
+               "the next need may start; it goes on by itself once they come\n{why}")           # [needs] reach_minutes past its stuck
+NEED_LET_GO_BEHIND = (WORKING + " need {n} no longer keeps the queue shut: its checks are still not all in {span} after it was "
+                      "stuck, but need {other} still keeps it shut, so nothing starts yet; it goes on by itself once they come\n{why}")
+NEED_HOLD_REFUSED = NOT_DONE + " [needs] hold {path} is not used, so nothing waits on it and no worker sees it: {why}"
+NEED_HOLD_UNSHOWN = (NOT_DONE + " [needs] hold {path} is still read for the pipeline's own starts, but a need worker started "
+                     "now is not shown it and runs its tests without waiting on it: {why}")    # hold.alone: said once while it lasts
+NEED_HOLD_UNKEPT = (NOT_DONE + " the needs pipeline's record of the hold ({name} in the state folder) cannot be written: {why}; "
+                    "until it can, the pipeline keeps it in memory, so a hold still stops the checks clocks")
+NEED_HOLD_UNREAD = (WORKING + " the needs pipeline's record of the hold ({name} in the state folder) could not be read, so it "
+                    "was written anew and each need's checks clocks start again")
+HOLD_WAITED = "nothing was started: the machine is held, and still was after {span} of waiting (exit {code})"   # the waiter's one line
+HOLD_NOT_FOUND = "nothing was run: the command {command} was not found (exit {code})"   # a shell's 127, never a traceback
+HOLD_NOT_RUN = "nothing was run: the command {command} cannot be run: {why} (exit {code})"   # a shell's 126
 NEED_MERGED = DONE + " need {n}: PR {pr} merged; the deploy is next"
 NEED_PLUGIN = "\nwith its branch in the {names} plug-in too"              # need 36: a fix in a plug-in's own repository
 NEED_LANDED = "\nthe {names} plug-in has it too, from each room's next session"

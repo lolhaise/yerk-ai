@@ -26,13 +26,15 @@ import contextlib
 import json
 import os
 import re
+import shlex
 import subprocess
+import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, TypeGuard
 
-from . import memindex, words
+from . import hold, memindex, words
 from .config import write_private
 from .memory import Settings, daily_lock, one_line
 
@@ -109,14 +111,16 @@ def filed(a: dict[str, Any]) -> str:
 
 
 def said(r: dict[str, Any]) -> str:
-    """Its state in words: filed, queued, building WORKER, built on branch B (no PR seen yet), PR N and its checks, fixing
-    PR N (k of the cap), cold read of PR N, held: why, stuck: why, merged, deploying, live."""
+    """Its state in words: filed, queued (and what it waits behind), building WORKER, built on branch B (no PR seen yet), PR N
+    and its checks (and a fix owed), fixing PR N (k of the cap its fix started with), cold read of PR N, held: why, stuck:
+    why, merged, deploying, live."""
     st, last, pr = str(r.get("state", "filed")), f", last build {r['last']}" if r.get("last") else "", r.get("pr")
     ran, plug = [v[0] for v in dict(r.get("checks") or {}).values()], with_plugins(r)
-    return {"queued": "queued, it starts when the need in flight is live, held or stuck",
+    return {"queued": "queued behind a need in flight, a need waiting on its checks or the machine's hold; it starts by itself",
             "building": f"building {r.get('worker')}", "built": f"built on branch {r.get('branch')}{plug}",
-            "pr": f"PR {pr}" + (f", checks {ran.count('success')} of {len(ran)} passed" if ran else "") + plug,
-            "fixing": f"fixing PR {pr}, fix {r.get('fixes')} of {r.get('fix_cap', 2)}, {r.get('worker')}",
+            "pr": f"PR {pr}" + (f", checks {ran.count('success')} of {len(ran)} passed" if ran else "") + plug
+                  + (", a fix owed: it starts on the first tick the machine is not held" if r.get("owed") else ""),
+            "fixing": f"fixing PR {pr}, fix {r.get('fixes')}" + (f" of {r['fix_cap']}" if r.get("fix_cap") else "") + f", {r.get('worker')}",
             "reading": f"cold read of PR {pr}{plug}, {r.get('worker')}", "held": f"held: {' '.join(str(r.get('why')).splitlines())}",
             "stuck": f"stuck: {r.get('why')}",
             "merged": f"merged, PR {pr}", "deploying": f"merged, PR {pr}, deploying", "live": f"live, PR {pr}"}.get(st, "filed" + last)
@@ -338,7 +342,7 @@ def carried(r: dict[str, Any]) -> str:
 
 
 def brief(r: dict[str, Any], repo: Path, check: str = "", offered: dict[str, dict[str, str]] | None = None,
-          there: dict[str, dict[str, str]] | None = None) -> str:
+          there: dict[str, dict[str, str]] | None = None, wait: str = "") -> str:
     """The builder's brief from a need: every ask as filed, the repo and where to read, the plug-in repositories a fix may
     live in (`offered`, `plugins`; `there`, a branch an earlier build left in one), and the shape of done (a branch with
     tests, never a merge, a push or a deploy; a report; the last message the deliverable)."""
@@ -370,12 +374,35 @@ def brief(r: dict[str, Any], repo: Path, check: str = "", offered: dict[str, dic
         "## Leave alone\n"
         "The owner's private folder and Yerk's state folder, every room's files, other branches, the running daemon. Surgical "
         "edits, never a whole file rewritten. Your last message is the deliverable: REPORT.md's first line and the test "
-        "counts, with no tool call after it.\n" + RULES.format(check=check))
+        "counts, with no tool call after it.\n" + RULES.format(check=check, wait=waits(wait)))
 
 
-RULES = ("\n## Every commit\n- {check}\n- Never amend, squash or rebase a commit once it is made: every commit is pushed within seconds.\n- No Agent tool "
+RULES = ("\n## Every commit\n- {check}\n{wait}- Never amend, squash or rebase a commit once it is made: every commit is pushed within seconds.\n- No Agent tool "
          "and no subagents: read with grep and sed yourself.\n- A commit message is public the second it is pushed: say what changed and why in the code's "
          "terms, never who asked, when, where or in which words; when a hook refuses a message, reword it, never --no-verify.\n")
+
+
+def waiter(conf: dict[str, Any], repo: Path) -> str:
+    """The command a need worker runs each test command through while [needs] hold is set (hold.py, run by the daemon's own
+    interpreter and checkout, as the deploy's askpass is), with the file and its two minutes, each part quoted for a shell;
+    the caller's own PYTHONPATH rides along (hold.CALLER) and is handed back to the command. "" when no hold is set or its
+    path is not one a shell may be handed (hold.usable; Pipeline.hold refuses the rest before it comes here) or its folder
+    holds more than the hold file (hold.alone: the unit is not shown it then, so a waiter would wait on nothing)."""
+    if not (f := str(conf.get("hold") or "")).strip() or hold.usable(f) or hold.alone(f):
+        return ""
+    within, wait = hold.minutes(conf.get("hold_minutes"), hold.MINUTES), hold.minutes(conf.get("hold_wait_minutes"), hold.WAIT_MINUTES)
+    q = shlex.quote
+    return (f'{hold.CALLER}="${{PYTHONPATH-}}" PYTHONPATH={q(str(repo))} {q(sys.executable)} -P -m yerk_ai.hold --file {q(f)} '
+            f"--minutes {q(f'{within:g}')} --wait {q(f'{wait:g}')}")
+
+
+def waits(cmd: str) -> str:
+    """A brief's line on the hold (`waiter`): every test run through it, and what its exit 75 asks; "" with no hold set."""
+    return (f"- The machine this runs on gives way while its owner uses it: run every test command (the suite, one test, the "
+            f"pr-check) through `{cmd} -- <command>`, as `{cmd} -- uv run pytest -q`. Its exit {hold.WAITED} means the machine "
+            "is held and nothing was started: wait five minutes and run it again, up to three times; if it still holds, go on "
+            "with everything that needs no test run and say in REPORT.md's first line that the tests could not run because the "
+            "machine was held.\n") if cmd else ""
 
 
 def checked(tool: str) -> str:
@@ -390,18 +417,20 @@ def where(r: dict[str, Any], repo: Path) -> str:
             f"add <your folder>/wt {r.get('branch') or r.get('head')}`.\n\n")
 
 
-def read_brief(r: dict[str, Any], repo: Path, check: str) -> str:
-    """The cold read: a fresh worker, never the builder, reads the PR against main and says merge, fix first or unsure on line one (pipeline.py acts on it)."""
+def read_brief(r: dict[str, Any], repo: Path, check: str, wait: str = "") -> str:
+    """The cold read: a fresh worker, never the builder, reads the PR against main and says merge, fix first or unsure on line one (pipeline.py acts on it).
+    Its test runs go through the hold's waiter as a builder's and a fix worker's do (`waits`): none with no hold set."""
     return (f"# Yerk: the cold read of PR {r.get('pr')}, need {r['n']} of {r['day']}: \"{r['ability']}\"\n\n"
             "The rooms filed it so:\n\n" + "".join(filed(a) + "\n" for a in r["asks"]) + "\n" + where(r, repo) + carried(r) +
             "Read the diff against main (`git diff origin/main...HEAD` in the worktree) as a reviewer who did not write it: does it build the ability once "
             "for every room, with tests, in the repo's style (README.md, STYLE.md), and break nothing? The repository is public: a fixture taken from a "
             "real conversation (its names changed or not), the owner's quoted words, a room's own name, or a real figure or number in a test, comment, doc "
-            f"or commit message is `fix first`. {checked(check)}\n\nYour REPORT.md's first line is exactly one of `merge`, `fix first: <why>`, `unsure: "
+            f"or commit message is `fix first`. {checked(check)}\n" + waits(wait) + "\nYour REPORT.md's first line is exactly one of `merge`, `fix first: <why>`, `unsure: "
             "<why>`, and the rest is what you read. Never merge, push, open a PR or deploy, and change no file in the repo.\n")
 
 
-def fix_brief(r: dict[str, Any], repo: Path, check: str, what: str, offered: dict[str, dict[str, str]] | None = None) -> str:
+def fix_brief(r: dict[str, Any], repo: Path, check: str, what: str, offered: dict[str, dict[str, str]] | None = None,
+              wait: str = "") -> str:
     """A fix worker: the failing checks as GitHub gives them, or the cold read's why, fixed with a new commit on the branch,
     or on the plug-in's branch when the fix lives in a plug-in (`plugged`)."""
     return (f"# Yerk: fix PR {r.get('pr')}, need {r['n']} of {r['day']}: \"{r['ability']}\"\n\n" + where(r, repo) +
@@ -409,4 +438,4 @@ def fix_brief(r: dict[str, Any], repo: Path, check: str, what: str, offered: dic
             f"What to fix:\n{what}\n\nReproduce it first (the suite, on that Python through `uv run --python X` when uv has "
             "it). Fold origin/main in first when the branch is behind it. Fix it with a NEW commit on the branch, never an amend, "
             "a squash or a rebase: every commit on the branch is pushed within seconds. Never push, open a PR, merge or deploy.\n"
-            + RULES.format(check=checked(check)) + "\nYour REPORT.md's first line is `fixed: <short sha>` or `cannot: <why>`.\n")
+            + RULES.format(check=checked(check), wait=waits(wait)) + "\nYour REPORT.md's first line is `fixed: <short sha>` or `cannot: <why>`.\n")
