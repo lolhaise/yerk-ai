@@ -10,12 +10,17 @@ epoch, the time its writer last wrote it; a second line, when there, is a few wo
   status; held, it looks again every LOOK seconds up to W minutes ([needs] hold_wait_minutes) and, still held, prints one
   line and exits WAITED without running COMMAND. Started with PYTHONPATH the daemon's checkout for its own import, it hands
   COMMAND the caller's own PYTHONPATH back (CALLER, needs.waiter), so a test run through it imports the worker's tree.
-- The path's own check (`usable`): one a unit's property, a shell or a bind could split, misread or widen holds nothing."""
+- The path's own check (`usable`): one a unit's property, a shell or a bind could split, misread or widen holds nothing,
+  and so does one whose folder is not a folder made for the hold alone (every need worker's unit is shown that whole
+  folder, read-only), one the daemon would read somewhere else than its writer writes it (OWN_TMP) and one that is there
+  and is not a regular file (the reader opens only such a file, never waiting on it)."""
 from __future__ import annotations
 
 import argparse
 import os
 import re
+import shlex
+import stat
 import subprocess
 import sys
 import time
@@ -28,14 +33,22 @@ MINUTES, WAIT_MINUTES, LOOK, WAITED = 10.0, 15.0, 30.0, 75   # [needs] hold_minu
 WHOLE = re.compile(r"[0-9]{1,20}")            # a first line of more digits is no time: it holds nothing
 BAD = re.compile(r"[\s'\"\\:,]")              # a unit property's separator, a shell's word end or quote: never in a hold's path
 CALLER = "YERK_HOLD_PYTHONPATH"                  # the caller's own PYTHONPATH, handed back to COMMAND (needs.waiter)
+OWN_TMP = ("/tmp", "/var/tmp")                   # units/yerkd.service PrivateTmp=yes: the daemon's own, never the host's
+NOT_FOUND, NOT_RUN = 127, 126                    # a command not found, found and not runnable: as a shell gives
+NAMED, FIRST = 50, 256                           # a path a why names, in phone columns (words.line); the bytes the reader reads
 
 
 def usable(path: str | Path, guarded: Iterable[str | Path] = (), hidden: Iterable[str | Path] = ()) -> str:
     """"" when [needs] hold's path may be read, shown to a need worker's unit and handed to a shell, else why not, in a few
-    words for the machine room: it is absolute (no ~, nothing relative); it holds no whitespace, quote, backslash, colon or
-    comma; and its folder is a folder of its own: not /, the home, one of `guarded` (the daemon's state and private folders)
-    or one of `hidden` (the paths the daemon hides from every worker), holding none of them and inside no hidden one. The
-    folder is read as written and as its links resolve. An empty path is "" too: no hold, nothing to refuse."""
+    words for the machine room, each path in them cut to NAMED columns so the line that says it keeps its why whole: it is
+    absolute (no ~, nothing relative); it holds no whitespace, quote, backslash, colon or comma; its folder is not /, the
+    home, one of `guarded` (the daemon's state and private folders) or one of `hidden` (the paths the daemon hides from
+    every worker), holds none of them and is inside none of `guarded` or `hidden`; it is not under OWN_TMP (the daemon's
+    unit has a /tmp and /var/tmp of its own, while the writer and the workers' binds use the host's); its folder holds
+    nothing but the hold file and its writer's temporary files (names that start with the file's name and a dot), so a
+    folder holding anything else is never shown to a worker, and one that cannot be listed is refused; and the path is a
+    regular file when it is there. The folder is read as written and as its links resolve, at each use; one not there yet
+    holds nothing (the bind's "-" skips it). An empty path is "" too: no hold, nothing to refuse. Never a raise."""
     p = str(path or "")
     if not p.strip():
         return ""
@@ -43,15 +56,43 @@ def usable(path: str | Path, guarded: Iterable[str | Path] = (), hidden: Iterabl
         return "it is not an absolute path"
     if BAD.search(p):
         return "it holds a space, a quote, a backslash, a colon or a comma"
-    hid = [x for h in hidden if str(h or "").strip() for x in (Path(os.path.normpath(h)), Path(os.path.realpath(h)))]
-    marks = [x for g in (os.sep, Path.home(), *guarded) if str(g or "").strip()
-             for x in (Path(os.path.normpath(g)), Path(os.path.realpath(g)))]
+
+    def both(x: str | Path) -> tuple[Path, Path]:
+        return Path(os.path.normpath(x)), Path(os.path.realpath(x))
+
+    top = [(x, n) for g, n in ((os.sep, "the root"), (Path.home(), "the home")) for x in both(g)]
+    own = [x for g in guarded if str(g or "").strip() for x in both(g)]
+    hid = [x for h in hidden if str(h or "").strip() for x in both(h)]
     folder = os.path.dirname(os.path.normpath(p))
-    for f in (Path(folder), Path(os.path.realpath(folder))):
-        if (g := next((g for g in (*marks, *hid) if g.is_relative_to(f)), None)) is not None:
-            return f"its folder {f} is or holds {g}"
-        if (h := next((h for h in hid if f.is_relative_to(h)), None)) is not None:
-            return f"its folder {f} is inside {h}, which no worker sees"
+    for f in both(folder):
+        cut = words.line(str(f), NAMED)
+        if (n := next((n for g, n in top if g == f), "")) or (n := "one of the daemon's own" * (f in own)) or (n := "one no worker sees" * (f in hid)):
+            return f"its folder {cut} is {n}"
+        if (n := next((n for g, n in top if g.is_relative_to(f)), "")) or (n := "one of the daemon's own" * any(g.is_relative_to(f) for g in own)):
+            return f"its folder {cut} holds {n}"
+        if (h := next((h for h in hid if h.is_relative_to(f)), None)) is not None:
+            return f"its folder {cut} holds {words.line(str(h.relative_to(f)), NAMED)}, which no worker sees"
+        if any(f.is_relative_to(g) for g in own):
+            return f"its folder {cut} is inside one of the daemon's own"
+        if any(f.is_relative_to(h) for h in hid):
+            return f"its folder {cut} is inside one no worker sees"
+        if (t := next((t for x in OWN_TMP for t in both(x) if f.is_relative_to(t)), None)) is not None:
+            return f"its folder {cut} is in {t}, and the daemon has a {t} of its own (PrivateTmp)"
+    name, cut = os.path.basename(os.path.normpath(p)), words.line(folder, NAMED)
+    try:
+        if [e for e in os.listdir(folder) if e != name and not e.startswith(name + ".")]:
+            return f"its folder {cut} holds more than the hold file and its writer's temporary files"
+    except FileNotFoundError:
+        return ""                                    # not there yet: nothing in it, and the bind's "-" skips it
+    except (OSError, ValueError):
+        return f"its folder {cut} cannot be listed"
+    try:
+        if not stat.S_ISREG(os.stat(p).st_mode):
+            return "it is there and is not a regular file"
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError):
+        return "it is there and cannot be read as a file"
     return ""
 
 
@@ -65,12 +106,18 @@ def minutes(value: object, default: float) -> float:
 
 
 def held(path: str | Path, within: float = MINUTES, now: float | None = None) -> bool:
-    """The machine is held: `path` is a file whose first line is a whole number of seconds since the epoch neither after
-    `now` nor more than `within` minutes before it. Anything else, an empty path too, is not held."""
+    """The machine is held: `path` is a regular file whose first line, in its first FIRST bytes, is a whole number of
+    seconds since the epoch neither after `now` nor more than `within` minutes before it. Anything else, an empty path too,
+    is not held, and nothing but a regular file is read: opened without waiting, so a FIFO or a device answers at once."""
     if not str(path or "").strip():
         return False
     try:                                         # the first line parsed inside: a reader that cannot read holds nothing
-        first = (Path(path).read_text(encoding="utf-8").splitlines() or [""])[0].strip()
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC)   # a FIFO's open never waits
+        try:                                     # a FIFO, a device, a socket or a folder holds nothing: never read
+            data = os.read(fd, FIRST) if stat.S_ISREG(os.fstat(fd).st_mode) else b""
+        finally:
+            os.close(fd)
+        first = (data.decode("utf-8").splitlines() or [""])[0].strip()
         if not WHOLE.fullmatch(first):
             return False
         age = (time.time() if now is None else now) - int(first)
@@ -81,7 +128,7 @@ def held(path: str | Path, within: float = MINUTES, now: float | None = None) ->
 
 def main(argv: Sequence[str], sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.time) -> int:
     """The waiter: COMMAND run and its status passed on when the machine is not held; held past --wait minutes, one line and
-    WAITED, COMMAND never run."""
+    WAITED, COMMAND never run. A COMMAND that cannot be found or run is one line and a shell's status, never a raise."""
     ap = argparse.ArgumentParser(prog="python -m yerk_ai.hold", description="run a command once the machine is not held")
     ap.add_argument("--file", default="", help="the hold file ([needs] hold); empty: never held")
     ap.add_argument("--minutes", default=str(MINUTES), help="how old the file's time may be and still hold ([needs] hold_minutes)")
@@ -103,7 +150,15 @@ def main(argv: Sequence[str], sleep: Callable[[float], None] = time.sleep, clock
         env.pop("PYTHONPATH", None)
         if (mine := env.pop(CALLER)):
             env["PYTHONPATH"] = mine
-    code = subprocess.run(cmd, env=env).returncode
+    try:                                         # as a shell says it: not found 127, found and not runnable 126
+        code = subprocess.run(cmd, env=env).returncode
+    except FileNotFoundError:
+        print(words.HOLD_NOT_FOUND.format(command=words.line(shlex.quote(cmd[0]), 200), code=NOT_FOUND), file=sys.stderr, flush=True)
+        return NOT_FOUND
+    except (OSError, ValueError) as e:
+        why = words.line(e.strerror or str(e) if isinstance(e, OSError) else str(e), 120)
+        print(words.HOLD_NOT_RUN.format(command=words.line(shlex.quote(cmd[0]), 200), why=why, code=NOT_RUN), file=sys.stderr, flush=True)
+        return NOT_RUN
     return code if code >= 0 else 128 - code
 
 

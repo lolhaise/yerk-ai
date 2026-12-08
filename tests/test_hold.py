@@ -19,6 +19,16 @@ from yerk_ai.config import REPO
 NOW = 5000000.0                                          # a made-up now, in seconds since the epoch
 
 
+HOST_TMP = hold.OWN_TMP                                  # the daemon's own /tmp and /var/tmp, as shipped
+
+
+@pytest.fixture(autouse=True)
+def host_tmp(monkeypatch):
+    """The test's temporary folder is under /tmp (or the gate's /var/tmp), which the daemon's unit reads as its own
+    (hold.OWN_TMP): here the daemon is this process, sharing its writer's /tmp, so none is refused but where a test asks."""
+    monkeypatch.setattr(hold, "OWN_TMP", ())
+
+
 def test_the_reader_holds_on_a_fresh_file_and_at_exactly_its_minutes_old_and_not_one_second_past(tmp_path):
     f = tmp_path / "hold"
     f.write_text(f"{int(NOW)}\nin use\n")
@@ -145,33 +155,92 @@ def test_a_needs_own_workers_unit_sees_the_hold_files_folder_read_only_and_no_ot
     assert props == ([*plain, "-p", f"BindReadOnlyPaths=-{f.parent}"] if who in ("builder", "read", "fix") else plain)
 
 
+def cut(path: str | Path) -> str:
+    """A path as a refusal's why names it: cut to hold.NAMED columns, as words.line cuts."""
+    return words.line(str(path), hold.NAMED)
+
+
 def refused(tmp_path: Path) -> dict[str, tuple[str, str]]:
-    """Each shape of [needs] hold that cannot be safe, as (path, why); the daemon's state, private and hidden folders made."""
+    """Each shape of [needs] hold that cannot be safe, as (path, why); the daemon's state, private and hidden folders made
+    (HIDDEN), a folder of the owner's holding a key, a FIFO and a folder at the hold's own path."""
     state, private, home = tmp_path / "state", tmp_path / "private", Path.home()
     (tmp_path / "to-home").symlink_to(home)
+    for d in (state / "workers" / "w1", state / "memory", private / "memory", state / "rooms" / "a", tmp_path / "secret" / "pages" / "a",
+              tmp_path / "keys", tmp_path / "near", tmp_path / "fifo", tmp_path / "dir" / "hold"):
+        d.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "keys" / "id_key").write_text("a key\n")
+    (tmp_path / "near" / "holder").write_text("not the hold's own: no dot after its name\n")
+    os.mkfifo(tmp_path / "fifo" / "hold")
+    own = "one of the daemon's own"
     return {"relative": ("machine/hold", "it is not an absolute path"),
             "tilde": ("~/machine/hold", "it is not an absolute path"),
             **{f"char {c!r}": (str(tmp_path / f"ma{c}chine" / "hold"), "it holds a space, a quote, a backslash, a colon or a comma")
                for c in (" ", "\t", "'", '"', "\\", ":", ",")},
-            "root": ("/hold", "its folder / is or holds /"),
-            "home": (str(home / "x.hold"), f"its folder {home} is or holds {home}"),
-            "above the home": (str(home.parent / "x.hold"), f"its folder {home.parent} is or holds {home}"),
-            "the home by a link": (str(tmp_path / "to-home" / "x.hold"), f"its folder {home} is or holds {home}"),
-            "home by dots": (f"{tmp_path}/{os.path.relpath(home / 'x.hold', tmp_path)}", f"its folder {home} is or holds {home}"),
-            "state": (str(state / "x.hold"), f"its folder {state} is or holds {state}"),
-            "above the state": (str(tmp_path / "x.hold"), f"its folder {tmp_path} is or holds {state}"),
-            "private": (str(private / "x.hold"), f"its folder {private} is or holds {private}"),
-            "hidden": (str(state / "rooms" / "x.hold"), f"its folder {state / 'rooms'} is or holds {state / 'rooms'}"),
-            "inside a hidden one": (str(state / "rooms" / "a" / "x.hold"), f"its folder {state / 'rooms' / 'a'} is inside {state / 'rooms'}, which no worker sees")}
+            "root": ("/hold", "its folder / is the root"),
+            "home": (str(home / "x.hold"), f"its folder {cut(home)} is the home"),
+            "above the home": (str(home.parent / "x.hold"), f"its folder {cut(home.parent)} holds the home"),
+            "the home by a link": (str(tmp_path / "to-home" / "x.hold"), f"its folder {cut(home)} is the home"),
+            "home by dots": (f"{tmp_path}/{os.path.relpath(home / 'x.hold', tmp_path)}", f"its folder {cut(home)} is the home"),
+            "state": (str(state / "x.hold"), f"its folder {cut(state)} is {own}"),
+            "above the state": (str(tmp_path / "x.hold"), f"its folder {cut(tmp_path)} holds {own}"),
+            "private": (str(private / "x.hold"), f"its folder {cut(private)} is {own}"),
+            "the state's workers": (str(state / "workers" / "x.hold"), f"its folder {cut(state / 'workers')} is inside {own}"),
+            "the state's memory": (str(state / "memory" / "x.hold"), f"its folder {cut(state / 'memory')} is inside {own}"),
+            "the private memory": (str(private / "memory" / "x.hold"), f"its folder {cut(private / 'memory')} is inside {own}"),
+            "a new folder in the state": (str(state / "machine" / "hold"), f"its folder {cut(state / 'machine')} is inside {own}"),
+            "hidden": (str(state / "rooms" / "x.hold"), f"its folder {cut(state / 'rooms')} is one no worker sees"),
+            "inside a hidden one in the state": (str(state / "rooms" / "a" / "x.hold"), f"its folder {cut(state / 'rooms' / 'a')} is inside {own}"),
+            "holds a hidden one": (str(tmp_path / "secret" / "x.hold"), f"its folder {cut(tmp_path / 'secret')} holds pages, which no worker sees"),
+            "inside a hidden one": (str(tmp_path / "secret" / "pages" / "a" / "x.hold"),
+                                    f"its folder {cut(tmp_path / 'secret' / 'pages' / 'a')} is inside one no worker sees"),
+            "a folder of the owner's": (str(tmp_path / "keys" / "hold"),
+                                        f"its folder {cut(tmp_path / 'keys')} holds more than the hold file and its writer's temporary files"),
+            "a name after the hold's, no dot": (str(tmp_path / "near" / "hold"),
+                                                f"its folder {cut(tmp_path / 'near')} holds more than the hold file and its writer's temporary files"),
+            "a FIFO": (str(tmp_path / "fifo" / "hold"), "it is there and is not a regular file"),
+            "a folder": (str(tmp_path / "dir" / "hold"), "it is there and is not a regular file")}
+
+
+def hidden(tmp_path: Path) -> tuple[Path, ...]:
+    """The hidden paths `refused` names: one inside the state folder, one outside it."""
+    return (tmp_path / "state" / "rooms", tmp_path / "secret" / "pages")
 
 
 def test_a_hold_path_that_cannot_be_safe_is_refused_with_why_and_a_folder_of_its_own_is_not(tmp_path):
     state, private = tmp_path / "state", tmp_path / "private"
     for name, (path, why) in refused(tmp_path).items():
-        assert hold.usable(path, (state, private), (state / "rooms",)) == why, name
-    for ok in (tmp_path / "machine" / "hold", state / "machine" / "hold", private / "machine" / "hold", tmp_path / "rooms-not" / "hold"):
-        assert hold.usable(str(ok), (state, private), (state / "rooms",)) == "", ok
+        assert hold.usable(path, (state, private), hidden(tmp_path)) == why, name
+    for d, names in (("alone", ["hold"]), ("with-temp", ["hold", "hold.tmp", "hold.x1y2"]), ("empty", [])):
+        (tmp_path / d).mkdir()
+        for n in names:
+            (tmp_path / d / n).write_text(f"{int(NOW)}\nin use\n")
+    for ok in (tmp_path / "alone" / "hold", tmp_path / "with-temp" / "hold", tmp_path / "empty" / "hold", tmp_path / "not-yet" / "hold",
+               tmp_path / "rooms-not" / "hold"):
+        assert hold.usable(str(ok), (state, private), hidden(tmp_path)) == "", ok
     assert hold.usable("", (state,)) == hold.usable("   ", (state,)) == ""          # none set: nothing to refuse
+
+
+def test_a_hold_folder_that_cannot_be_listed_is_refused_and_one_not_there_yet_is_not(tmp_path):
+    shut = tmp_path / "shut"
+    shut.mkdir()
+    shut.chmod(0o300)                                    # entered, never listed: what it holds cannot be known
+    try:
+        assert hold.usable(str(shut / "hold")) == f"its folder {cut(shut)} cannot be listed"
+    finally:
+        shut.chmod(0o700)
+    assert hold.usable(str(shut / "hold")) == "" and hold.usable(str(tmp_path / "not" / "yet" / "hold")) == ""
+
+
+def test_a_hold_under_the_daemons_own_tmp_or_var_tmp_is_refused_and_the_writers_own_folder_is_not(tmp_path, monkeypatch):
+    monkeypatch.setattr(hold, "OWN_TMP", HOST_TMP)
+    assert HOST_TMP == ("/tmp", "/var/tmp")
+    assert "\nPrivateTmp=yes\n" in (Path(REPO) / "units" / "yerkd.service").read_text()    # why: the daemon's are its own
+    for t, path in (("/tmp", "/tmp/hold"), ("/tmp", "/tmp/yerk-hold/hold"), ("/var/tmp", "/var/tmp/hold"), ("/var/tmp", "/var/tmp/a/b/hold")):
+        folder = os.path.dirname(path)
+        assert hold.usable(path) == f"its folder {folder} is in {t}, and the daemon has a {t} of its own (PrivateTmp)", path
+    for path in ("/tmpx/hold", "/var/tmpx/hold", "/var/hold-not-tmp/hold"):
+        assert "PrivateTmp" not in hold.usable(path), path
+    assert needs.waiter({"hold": "/tmp/yerk-hold/hold"}, REPO) == ""     # never a waiter line in a brief
 
 
 @pytest.mark.parametrize("home", ["open", "needs"])
@@ -180,10 +249,10 @@ def test_a_refused_hold_path_binds_nothing_into_a_needs_own_workers_unit(tmp_pat
     folder.mkdir(parents=True)
     (folder / "worker.json").write_text(json.dumps(SPECS["fix"]))
     env = {"YERK_TOKEN_FILE": str(tmp_path / "token")}
-    plain = workers.Systemd(state, (state / "rooms",), workers.MEMORY_MAX, home, list).sandbox(folder, env)
+    plain = workers.Systemd(state, hidden(tmp_path), workers.MEMORY_MAX, home, list).sandbox(folder, env)
     for name, (path, _) in refused(tmp_path).items():
-        if name != "private":                            # the launcher knows no private folder: the daemon's reading refuses it
-            assert workers.Systemd(state, (state / "rooms",), workers.MEMORY_MAX, home, list, lambda p=path: p).sandbox(folder, env) == plain, name
+        if "private" not in name:                        # the launcher knows no private folder: the daemon's reading refuses it
+            assert workers.Systemd(state, hidden(tmp_path), workers.MEMORY_MAX, home, list, lambda p=path: p).sandbox(folder, env) == plain, name
 
 
 def test_the_waiters_command_quotes_every_part_and_a_shell_runs_it_waiting_and_giving_75(tmp_path, monkeypatch):
@@ -233,3 +302,32 @@ def test_the_readers_parse_is_inside_its_try_even_without_the_digit_bound(tmp_pa
     f.write_text("1" * 5000 + "\n")                     # past Python's own digit limit for int(): a raise, were it outside
     monkeypatch.setattr(hold, "WHOLE", re.compile(r"[0-9]+"))
     assert hold.held(f, 10, NOW) is False
+
+
+def test_the_reader_and_the_waiter_answer_at_once_on_a_fifo_a_device_or_a_folder_and_hold_nothing(tmp_path):
+    fifo, folder, out = tmp_path / "fifo", tmp_path / "folder", tmp_path / "out"
+    os.mkfifo(fifo)
+    folder.mkdir()
+    code = ("import sys, time; sys.path.insert(0, sys.argv[1]); from yerk_ai import hold; t = time.monotonic(); "
+            "print([hold.held(p, 10) for p in sys.argv[2:]], time.monotonic() - t < 3)")
+    p = subprocess.run([sys.executable, "-I", "-c", code, str(REPO), str(fifo), "/dev/zero", str(folder)],
+                       capture_output=True, text=True, timeout=30)        # an open that waits on a writer never returns
+    assert p.stdout == "[False, False, False] True\n", p.stderr
+    waiter = "import sys; sys.path.insert(0, sys.argv[1]); from yerk_ai import hold; sys.exit(hold.main(sys.argv[2:]))"
+    p = subprocess.run([sys.executable, "-I", "-c", waiter, str(REPO), "--file", str(fifo), "--wait", "1", "--", *wrote(out)],
+                       capture_output=True, text=True, timeout=30)
+    assert (p.returncode, out.read_text()) == (3, "ran")
+    assert hold.usable("/dev/zero") != "" and hold.usable(str(fifo)) != ""
+
+
+def test_the_waiter_says_a_command_it_cannot_find_or_run_in_one_line_with_a_shells_127_or_126(tmp_path, capsys):
+    script = tmp_path / "not-runnable"
+    script.write_text("#!/bin/sh\necho ran\n")
+    script.chmod(0o600)
+    for cmd, code, line in ((["echo hi there"], 127, words.HOLD_NOT_FOUND.format(command="'echo hi there'", code=127)),
+                            (["YERK_CLAUDE=/bin/false", "echo", "hi"], 127, words.HOLD_NOT_FOUND.format(command="YERK_CLAUDE=/bin/false", code=127)),
+                            ([str(script)], 126, words.HOLD_NOT_RUN.format(command=str(script), why="Permission denied", code=126))):
+        assert hold.main(["--file", "", "--", *cmd]) == code, cmd
+        assert capsys.readouterr() == ("", line + "\n"), cmd
+    assert line == f"nothing was run: the command {script} cannot be run: Permission denied (exit 126)"
+    assert words.HOLD_NOT_FOUND.format(command="'echo hi there'", code=127) == "nothing was run: the command 'echo hi there' was not found (exit 127)"

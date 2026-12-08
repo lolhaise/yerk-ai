@@ -60,7 +60,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from . import github, hold, needs, words, workers
+from . import github, hold, jobs, needs, words, workers
 from .config import REPO, flag, write_private
 
 log = logging.getLogger("yerk.needs")
@@ -130,6 +130,14 @@ def deeper_why(w: dict[str, Any]) -> str:
     text = words.NEED_DEEPER_UNREAD.format(why=w["unread"]) if "unread" in w else words.NEED_DEEPER.format(what=words.few(
         [words.line(p) for p in w["paths"]] + [words.NEED_DEEPER_PLUGIN.format(name=k) for k in w["plugins"]]))
     return "\n".join(textwrap.wrap(text, words.PHONE, break_long_words=False, break_on_hyphens=False))
+
+
+def refusal(raw: str, why: str) -> str:
+    """The line that says [needs] hold `raw` is refused, with why: the path cut as words.line cuts, so the whole line fits a
+    room's line (jobs.ALERT_MAX) with its why whole whatever the paths' length (hold.usable cuts each path the why names)."""
+    room = max(jobs.ALERT_MAX - len(words.NEED_HOLD_REFUSED.format(path="", why=why)), 8)
+    path = words.line(raw, room)
+    return words.NEED_HOLD_REFUSED.format(path=path if len(path) <= room else path[:room - 3] + "...", why=why)
 
 
 class Pipeline:
@@ -249,7 +257,7 @@ class Pipeline:
             lines.append(words.NEED_HOLD_BEGIN if on else words.NEED_HOLD_END)
         if mark != str(k.get("refused") or ""):
             new["refused"] = mark
-            lines += [words.NEED_HOLD_REFUSED.format(path=words.line(raw, 200), why=why)] if why else []
+            lines += [refusal(raw, why)] if why else []
         if (new != k or not (self.y.state / KEPT).exists()) and not await self.keep(new):
             return on
         for line in lines:
