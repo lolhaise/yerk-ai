@@ -1213,7 +1213,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-08, card-keep-2026-12-08: a Discord naming card kept in the ledger across a restart, the owner's ask, not folded to fit: ledger.py 20 (the naming_cards table and its four calls), daemon.py 9 (the card's row written when asked and ended by its answer, the open cards loaded at the Discord start with one journal line, a docstring's line), texting/discord.py 2 (CARD_DAYS, the module's words on the card's own row), words.py 0 (the gone line's words). 43,738: 43,707 plus 31.
 
-- `lines = 43738`
+2026-12-08, out-of-box-browser-2026-12-08: a fresh install's browser, its first-run check and a need that waits for a GitHub login, the owner's ask, not folded to fit: setup.py 371 (yerk setup: check, on browser, off browser, probe browser and its MCP client), words.py 37 (every line it prints), cli.py 20 (its parser and command), pipeline.py 3 (auto()'s default and its words), config.py 0 ([needs] auto's words). 44,169: 43,738 plus 431.
+
+- `lines = 44169`
 
 ## Uncapped
 

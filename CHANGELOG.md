@@ -9,6 +9,31 @@ files into pieces changes.
 
 ## 2026-12-08
 
+### out-of-box-browser-2026-12-08 (a fresh install gets the web plug-in's browser with one command, and a check that names what is missing)
+
+- `yerk setup on browser` installs the web plug-in's packages and playwright-core's own Chromium, then writes the
+  plug-in's server and its four tools (`web_fetch`, `web_search`, `web_image`, `web_browser`) under rooms.toml's
+  `[defaults]` in a marked block, so every owner room has a browser of its own at yerkd's next start. A second run
+  writes nothing; `--dry-run` says each step and runs none. `yerk setup off browser` takes the block and its allow lines
+  out again, the packages and the Chromium kept. A `[defaults]` server that already runs the plug-in under another name
+  gets only its missing allow lines. README.md's Install now runs it, and Node 22.13 or newer is on its list.
+- `yerk setup check` says a line a part, ok or missing with the one step that fixes it: the private folder, Claude
+  Code, Node, the plug-in's packages, the browser's engine and the browser in an owner room. Three more lines say
+  whether Discord's token file, a GitHub login and bwrap are there, and never fail it. It never opens a secret file.
+  `yerk setup probe browser URL` opens, reads and closes one public page through the plug-in, as a room would.
+- web_browser on a machine with no browser installed now says so and names `yerk setup on browser`, before it tries
+  to start one.
+- A filed need starts no builder while the private folder holds no GitHub login (`secrets/github.token`): it waits for
+  `yerk needs build`, and its line names the command. `[needs] auto = true` starts it anyway.
+
+**Upgrading**: the web plug-in's engine settings no longer default to one machine's folders: the engine is `auto`
+(CloakBrowser where `localCloakModulePath` names its module and the file is there, else Chromium, by default
+playwright-core's own), and the CloakBrowser module, its cache and the Chromium path are unset. An install that ran
+CloakBrowser from the old defaults sets `localBrowserEngine`, `localCloakModulePath` and `localCloakCacheDir` in web.json's
+`fetch` section to its own folders. Run `npm ci --omit=dev` in plugins/web once (playwright-core 1.62.1 is a dependency
+now), or `yerk setup on browser`. An install with no GitHub token whose needs built by themselves sets `[needs] auto =
+true` in yerkd.toml; one with a token changes in nothing.
+
 ### card-keep-2026-12-08 (a Discord naming card waits for your reply through a restart, up to seven days)
 
 - A Discord naming card, the one `yerk texting discord-add` asks in the [texting] report room, now waits for your reply

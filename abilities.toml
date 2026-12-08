@@ -2150,7 +2150,7 @@ command = "curate --rules"
 state = "built"
 what = "Web reach for the rooms that attach it, as one plug-in outside the harness (plugins/web, an MCP server): web_fetch reads a page with a plain read from the machine first, then its own stealth browser and captcha solver when they are installed, then a paid cloud browser, names the wall when a page stays shut (a login, a captcha, a region) and remembers per site which step read it; web_search asks a paid engine first and keyless ones behind it; web_research runs one cited research job at a fixed price and keeps its answer as a file in the room's work folder; web_image saves one picture from a post or a page (a jpeg, png, gif or webp, read plainly from the machine first and by the paid cloud fetch only when a site refuses that) into the room's work folder, where the room's Read shows it; every paid call is a spend row, and the morning diff says the day's total."
 tier = "free"
-needs = "Node 22.13 or newer and `npm ci --omit=dev` once in plugins/web; the room's mcp table naming plugins/web/server.mjs with --private (rooms.toml.example); every key is optional"
+needs = "Node 22.13 or newer and `yerk setup on browser` once: the plug-in's packages, and its server and tools under rooms.toml's [defaults] for every owner room (rooms.toml.example); every key is optional"
 price = "nothing without keys; with them, each provider's own price, paid to it (October 2026): a search about 0.7 US cents on Exa or 0.1 on Parallel, a cloud-browser read inside its plan's included calls and hours, a research run 1.2 to 50 US cents by effort under one daily cap of two US dollars for every room"
 key = "each key in its own file in the private folder's secrets/, 0600: exa.key (search and research), parallel.key (search), browserbase.key and browserbase-project.id (the cloud browser); the next call reads it, no restart"
 free_path = "a plain read and the machine's own browsers for pages, You.com's and Parallel's keyless engines for search; research needs its key"
@@ -2170,7 +2170,7 @@ how = [
   "upload takes a file of the room's own work folder by its real path, 20 MB at most; whatever a page says comes back inside a record, never an instruction.",
 ]
 tier = "free"
-needs = "the web plug-in attached to the room with `mcp__SERVER__web_browser` in its allow (SERVER the plug-in's name in rooms.toml), and the engine the fetch ladder's own browser uses on the machine: playwright-core and a Chromium, or CloakBrowser"
+needs = "`yerk setup on browser` once: playwright-core's own Chromium installed, and web_browser allowed in every owner room; a room with people names the plug-in's server and `mcp__SERVER__web_browser` in its own mcp table and allow (SERVER the plug-in's name in rooms.toml)"
 price = "none"
 free_path = "this is the free path"
 asked_as = ["apply to jobs for me", "fill in this application", "fill out the form for me", "submit the form for me",

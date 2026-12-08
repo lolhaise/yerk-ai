@@ -19,7 +19,7 @@ yerk-web, the add-on that gives a room the web: six tools on one MCP server, wri
   - `ladder.js`: the ladder itself, step by step.
   - `local.js`: the free steps run from this machine: a plain fetch and local headless browsers.
   - `oebb.js`: reads an ÖBB (Austrian railways) journey: the trains, times and fares for a dated trip.
-  - `util.js`: shared helpers: settings, state files, monthly usage counts and the call log.
+  - `util.js`: shared helpers: settings, state files, monthly usage counts and the call log. The browser's engine is `auto` by default: CloakBrowser where `localCloakModulePath` names its module and the file is there, else Chromium, at `localChromiumPath` or, unset, playwright-core's own (as `yerk setup on browser` installs it); no default names a folder of any machine.
 - `lib/research.mjs`: runs Exa Agent research jobs for `web_research` and `web_research_result`.
 - `lib/search/`: web search:
   - `engines.js`: the search engines it can call, each returning results in one common shape.
