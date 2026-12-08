@@ -1136,7 +1136,7 @@ test("the wall: a room whose limit on the server is short gets its run id, or it
 
 test("the server lists six tools under the names the rooms call, and bad research arguments are refused before any work", async () => {
   assert.deepEqual(TOOLS.map((t) => t.name), ["web_fetch", "web_search", "web_research", "web_research_result", "web_image", "web_browser"]);
-  assert.deepEqual(TOOLS.map((t) => Object.keys(t.inputSchema.properties)), [["url", "max_chars"], ["query", "count", "freshness", "date_after", "date_before", "domain_filter", "country"], ["query", "effort", "schema", "system"], ["run_id"], ["url", "max_bytes"], ["action", "url", "tab", "label", "nth", "value", "path", "confirmed", "max_chars"]]);
+  assert.deepEqual(TOOLS.map((t) => Object.keys(t.inputSchema.properties)), [["url", "max_chars"], ["query", "count", "freshness", "date_after", "date_before", "domain_filter", "country"], ["query", "effort", "schema", "system"], ["run_id"], ["url", "max_bytes"], ["action", "url", "tab", "label", "nth", "value", "path", "confirmed", "heard", "max_chars"]]);
   const research = TOOLS.find((t) => t.name === "web_research");
   assert.match(research.description, /a list, a dig across many pages, or a named thing to verify and enrich, with sources; a single fact or page is web_search or web_fetch\. About US\$0\.10 a run at medium, up to 15 minutes/);
   assert.deepEqual(research.inputSchema.properties.effort.enum, ["minimal", "low", "medium", "high"]);

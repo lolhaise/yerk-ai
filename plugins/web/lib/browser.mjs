@@ -3,44 +3,65 @@
 // rooms only, since its profile holds the owner's sign-ins). One headless Chromium a process, launched on the first call
 // through the same engine the fetch ladder's F2 uses (playwright-core and a Chromium, or CloakBrowser's), with its profile
 // in the room's own work folder, browser/profile, so a site the room signed in to stays signed in across sessions and no
-// other room's process, the shared F2 profile or the owner's browser ever reads its cookies. browser/KEEP keeps the nightly
-// sweep off it. Every request to a private address is refused (the F2 route), and an open whose host resolves to one too.
-// The walls, in code: a click that sends a form waits for confirmed, which the room gives only after the person read the
-// filled fields back and said yes; a password field, a card field and a payment control are refused outright (a sign-in
-// goes by a code or a link the person reads in their own mail; money is the owner's); upload takes a file of the room's own
-// work folder by its real path, 20 MB at most. A page's text is wrapped as a record, never an instruction.
+// other room's process, the shared F2 profile or the owner's browser ever reads its cookies. A room has ONE profile, shared
+// by everyone in the room: the plug-in is not told which person asks. browser/KEEP keeps the nightly sweep off it. The
+// browser closes after localIdleCloseMs with no call, its profile kept, so a later open starts it again still signed in.
+// The network wall (wall.mjs): every connection the browser makes goes through a proxy in this process, which refuses a
+// private address by name or by what the name resolves to, a redirect's next hop and the page's own requests included; an
+// engine that cannot take the proxy does not start. One guard (guard, below) runs on every call on a tab, before it acts and
+// before it answers: a tab on a private address, or on the wall's refusal, is closed and the call refused.
+// The walls, in code: a click that sends a form waits for confirmed and heard, the form check the person heard when the room
+// read the filled fields back, and is refused when the form changed since, or when it runs in a worker (no person there to
+// say yes); a password field, a payment card's field and a payment control are refused outright (a sign-in goes by a code or
+// a link the person reads in their own mail; money is the owner's); upload takes a file of the room's own work folder by its
+// real path, 20 MB at most. Whatever a page says (its text, address, title, labels, values, options) comes back inside a
+// record, never as an instruction.
+import { createHash } from "node:crypto";
 import dns from "node:dns/promises";
 import fs from "node:fs";
 import path from "node:path";
 import { isPrivateHost } from "./fetch/util.js";
 import { truncateSanitized, wrapWebContent } from "./untrusted.mjs";
+import { REFUSAL as WALL_REFUSAL, startWall } from "./wall.mjs";
 
 export const ACTIONS = ["open", "read", "fields", "fill", "click", "upload", "close"];
 export const MOST_TABS = 6;
 export const UPLOAD_CAP = 20 * 1024 * 1024;
+// Chromium sends loopback around a proxy unless told; named, so no engine's own default decides it.
+export const LOOPBACK = "<-loopback>";
 const READ_CHARS = 12000;
 const WAIT_MS = 30000;
+const GONE = "that page went on to a private address, which never opens here; the tab is closed";
+const MONEY_NO = "a card field or a payment never goes through this browser: money is the owner's, on their own screen";
 
 // What a control is, judged off its descriptor (scan's, below): a sending click, a payment, a password or a card field.
+// A card field names a payment card (a cc- autocomplete, a card's number, holder or code); a security code, an expiry or
+// MM/YY is one only on a page that holds such a field, so an emailed sign-in code and a passport's expiry are no card.
 const MONEY = /\b(?:pay|payment|buy|purchase|checkout|check out|place (?:the |your )?order|donate|subscribe)\b/i;
 const SENDS = /\b(?:submit|apply|send|post|publish|confirm|finish|complete|sign up|register|create (?:an |my )?account)\b/i;
-const CARD = /(?:card.?(?:number|no\b)|cc.?num|\bcvv|\bcvc|\bcsc\b|security code|expir)/i;
+const PAYMENT_CARD = /\b(?:credit|debit|payment|bank)\s*card\b|\bcard\s*(?:number|no\b|holder|verification)|\bname on (?:the )?card\b|\bcvv\d?\b|\bcvc\d?\b|\bcsc\b|\bcc[-_ ]?(?:num|number|exp|csc|cvv|cvc)\b/i;
+const CARD_PART = /security code|\bexpir|valid (?:thru|through)|\bmm\s*\/\s*yy/i;
+const descriptor = (c) => [c.name, c.id, c.label].join(" ");
 export const password = (c) => c.type === "password" || /(?:current|new)-password/i.test(c.autocomplete || "");
-export const card = (c) => /^cc-/i.test(c.autocomplete || "") || CARD.test([c.name, c.id, c.label].join(" "));
+export const namesCard = (c) => /^cc-/i.test(c.autocomplete || "") || PAYMENT_CARD.test(descriptor(c));
+export const card = (c, all = [c]) => namesCard(c) || (CARD_PART.test(descriptor(c)) && all.some(namesCard));
 export const money = (c) => MONEY.test(c.label || "");
 export const sends = (c) => Boolean(c.submits) || SENDS.test(c.label || "");
 
 const norm = (s) => String(s ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+// Page text goes back inside a record that names this tool; the tool's own words stay outside it.
+const record = (text, notice = false) => wrapWebContent(String(text ?? ""), "web_browser", notice);
 
-// The control a label names: an exact label first, else the ones that hold it; several are told with their nth.
+// The control a label names: an exact label first, else the ones that hold it; several are told with their nth. `page`,
+// when there, is page text for the record.
 export function pick(controls, label, nth) {
   const want = norm(label);
   if (!want) return { why: "a label is needed: one of the names fields lists" };
   let hits = controls.filter((c) => norm(c.label) === want);
   if (!hits.length) hits = controls.filter((c) => norm(c.label).includes(want));
   if (!hits.length) return { why: `nothing on the page is labelled "${label}"; fields lists the controls with their labels` };
-  if (nth !== undefined) return hits[nth - 1] ? { c: hits[nth - 1] } : { why: `"${label}" has ${hits.length}, so nth is 1 to ${hits.length}` };
-  if (hits.length > 1) return { why: `"${label}" names ${hits.length} controls (${hits.map((c, i) => `${i + 1}: ${c.label}`).join("; ")}); give nth` };
+  if (nth !== undefined) return hits[nth - 1] ? { c: hits[nth - 1] } : { why: `that label names ${hits.length}, so nth is 1 to ${hits.length}` };
+  if (hits.length > 1) return { why: `that label names ${hits.length} controls; give nth, 1 to ${hits.length}, in this order:`, page: hits.map((c, i) => `${i + 1}: ${c.label}`).join("\n") };
   return { c: hits[0] };
 }
 
@@ -80,8 +101,10 @@ export function uploadable(file, work) {
 }
 
 // Runs in the page: every visible control, numbered by a data-yerk mark later calls find it by, with what a person reads as
-// its label. A password's value is never read.
+// its label. Every old mark goes first, so a number names a control of this scan only (a step hidden in place keeps none).
+// A password's value is never read. `value` is what the answer shows; `whole` is what the form check counts.
 export function scan() {
+  for (const el of document.querySelectorAll("[data-yerk]")) el.removeAttribute("data-yerk");
   const seen = (el) => {
     const r = el.getBoundingClientRect();
     const s = getComputedStyle(el);
@@ -105,37 +128,78 @@ export function scan() {
     const type = tag === "input" ? (el.type || "text").toLowerCase() : tag === "select" || tag === "textarea" ? tag : el.getAttribute("role") || tag;
     const kind = tag === "a" ? "link" : tag === "button" || ["submit", "button", "reset", "image"].includes(type) || type === "button" ? "button" : "field";
     const submits = kind === "button" && Boolean(el.form) && (tag === "button" ? (el.getAttribute("type") || "submit").toLowerCase() === "submit" : type === "submit" || type === "image");
-    const value = type === "password" ? "" : type === "checkbox" || type === "radio" ? (el.checked ? "yes" : "no") : tag === "select" ? text(el.selectedOptions?.[0]) : kind === "field" ? String(el.value ?? "").slice(0, 200) : "";
+    const whole = type === "password" ? "" : type === "checkbox" || type === "radio" ? (el.checked ? "yes" : "no") : tag === "select" ? text(el.selectedOptions?.[0]) : kind === "field" ? String(el.value ?? "").slice(0, 20000) : "";
     const options = tag === "select" ? [...el.options].map((o) => text(o)).slice(0, 30) : undefined;
-    out.push({ i, kind, tag, type, label: labelOf(el), name: el.name || "", id: el.id || "", autocomplete: el.getAttribute("autocomplete") || "", required: Boolean(el.required), value, options, submits });
+    out.push({ i, kind, tag, type, label: labelOf(el), name: el.name || "", id: el.id || "", autocomplete: el.getAttribute("autocomplete") || "", required: Boolean(el.required), value: whole.slice(0, 200), whole, options, submits });
   }
   return out;
 }
 
 const pageText = () => (document.body?.innerText || "").replace(/\n{3,}/g, "\n\n");
+// Runs in the page: whether it is the wall's refusal.
+const wallShown = (line) => (document.body?.innerText || "").trim() === line;
 
-// The room's tabs and its one browser, this process's.
-const state = { context: null, launching: null, tabs: new Map(), next: 1 };
-
-export async function launch(settings, profile) {
-  const opts = { headless: true, viewport: { width: 1366, height: 900 }, acceptDownloads: false, locale: settings.localLocale };
-  if (settings.localBrowserEngine === "cloak" && settings.localCloakModulePath) {
-    process.env.CLOAKBROWSER_AUTO_UPDATE ??= "false";
-    const cloak = await import(settings.localCloakModulePath);
-    return cloak.launchPersistentContext({ userDataDir: profile, headless: true, locale: settings.localLocale, timezone: settings.localTimezone });
-  }
-  const pw = await import(settings.playwrightCorePath || "playwright-core");
-  return pw.chromium.launchPersistentContext(profile, { ...opts, executablePath: settings.localChromiumPath || undefined, timezoneId: settings.localTimezone });
+// The form check: eight hex of a sha256 over every field's label, type and value in scan order (a password counts empty).
+// fields and fill give it; the room reads the fields back with it, and a sending click carries the one the person heard.
+export function formCheck(controls) {
+  const h = createHash("sha256");
+  for (const c of controls) if (c.kind === "field") h.update(JSON.stringify([c.label, c.type, password(c) ? "" : String(c.whole ?? c.value ?? "")]) + "\n");
+  return h.digest("hex").slice(0, 8);
 }
 
-// The profile folder, made 0700 with its KEEP beside it, and the browser on it, launched once a process.
+// The fields whose label, kind or value differ between two scans, by place.
+function changed(then, now) {
+  const a = then.filter((c) => c.kind === "field");
+  const b = now.filter((c) => c.kind === "field");
+  const out = new Set();
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const x = a[i];
+    const y = b[i];
+    if (!x || !y || x.label !== y.label || x.type !== y.type || String(x.whole ?? x.value ?? "") !== String(y.whole ?? y.value ?? "")) out.add(`"${(y ?? x).label}"`);
+  }
+  return [...out];
+}
+
+// The room's tabs and its one browser, this process's, behind its wall. `checks` keeps, per tab, the form checks it gave
+// with the scan each was taken from; `notes` go out with the next answer.
+const state = { context: null, wall: null, launching: null, tabs: new Map(), checks: new Map(), blank: [], next: 1, opening: 0, active: 0, idleTimer: null, closed: "", notes: [] };
+
+// The engine on the wall: playwright-core's own proxy option, or CloakBrowser's (a proxy without credentials it hands to
+// Playwright as the same option). Loopback named, service workers blocked, WebRTC kept off any road around the proxy.
+export async function launch(settings, profile, wall) {
+  if (!wall?.server) throw new Error("the room's browser never starts without its wall");
+  const proxy = { server: wall.server, bypass: LOOPBACK };
+  const args = ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"];
+  if (settings.localBrowserEngine === "cloak") {
+    process.env.CLOAKBROWSER_AUTO_UPDATE ??= "false";
+    if (settings.localCloakCacheDir) process.env.CLOAKBROWSER_CACHE_DIR ??= settings.localCloakCacheDir;
+    const cloak = await import(settings.localCloakModulePath);
+    return cloak.launchPersistentContext({ userDataDir: profile, headless: true, locale: settings.localLocale, timezone: settings.localTimezone, proxy, args, contextOptions: { serviceWorkers: "block", acceptDownloads: false } });
+  }
+  if (settings.localBrowserEngine === "chromium") {
+    const pw = await import(settings.playwrightCorePath || "playwright-core");
+    return pw.chromium.launchPersistentContext(profile, { headless: true, viewport: { width: 1366, height: 900 }, acceptDownloads: false, locale: settings.localLocale, executablePath: settings.localChromiumPath || undefined, timezoneId: settings.localTimezone, proxy, args, serviceWorkers: "block" });
+  }
+  throw new Error(`the engine ${settings.localBrowserEngine || "named nowhere"} cannot take the wall, so it does not start`);
+}
+
+// The profile folder, made 0700 with its KEEP beside it, and the browser on it behind its wall, launched once a process.
 async function contextOf(work, settings, deps) {
   if (state.context) return state.context;
   const home = path.join(work, "browser");
   const profile = path.join(home, "profile");
   fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
   if (!fs.existsSync(path.join(home, "KEEP"))) fs.writeFileSync(path.join(home, "KEEP"), "this room's own browser profile: its sign-ins\n", { mode: 0o600 });
-  state.launching ??= (deps.launch || launch)(settings, profile).then(async (ctx) => {
+  state.launching ??= (async () => {
+    const wall = await startWall(deps.judge ? { judge: deps.judge } : {});
+    let ctx;
+    try {
+      ctx = await (deps.launch || launch)(settings, profile, wall);
+    } catch (err) {
+      await wall.close();
+      throw err;
+    }
+    // An early refusal by name; the wall refuses the rest.
     await ctx.route("**/*", (route) => {
       let h = "";
       try {
@@ -143,14 +207,17 @@ async function contextOf(work, settings, deps) {
       } catch {}
       return h && isPrivateHost(h) ? route.abort("blockedbyclient") : route.continue();
     });
-    ctx.on?.("page", (p) => (tabOf(p) ? null : keep(p)));
+    ctx.on?.("page", adopt);
     ctx.on?.("close", () => {
-      state.context = null;
-      state.tabs.clear();
+      if (state.context === ctx) forget();
+      wall.close();
     });
+    state.blank = (ctx.pages?.() ?? []).filter((p) => !tabOf(p));
     state.context = ctx;
+    state.wall = wall;
+    state.closed = "";
     return ctx;
-  }).finally(() => (state.launching = null));
+  })().finally(() => (state.launching = null));
   return state.launching;
 }
 
@@ -158,95 +225,242 @@ const tabOf = (page) => [...state.tabs].find(([, p]) => p === page)?.[0];
 function keep(page) {
   const id = String(state.next++);
   state.tabs.set(id, page);
-  page.on?.("close", () => state.tabs.delete(id));
+  page.on?.("close", () => {
+    state.tabs.delete(id);
+    state.checks.delete(id);
+  });
   return id;
 }
 
-export async function closeBrowser() {
-  const ctx = state.context;
-  state.context = null;
-  state.tabs.clear();
-  if (ctx) await ctx.close().catch(() => {});
+// Every page the browser opens is a tab and counts: a popup past the cap is closed at once, and the next answer says so.
+function adopt(page) {
+  if (tabOf(page)) return;
+  if (state.tabs.size >= MOST_TABS + state.opening) {
+    page.close?.().catch(() => {});
+    state.notes.push(`a page a tab opened was closed at once: this room's browser holds ${MOST_TABS} tabs at most`);
+    return;
+  }
+  keep(page);
 }
 
-// What a call answers with: the tab, its address and title, then its text as a record.
-async function show(id, page, head, maxChars = READ_CHARS) {
+function forget() {
+  state.context = null;
+  state.wall = null;
+  state.tabs.clear();
+  state.checks.clear();
+  state.blank = [];
+}
+
+export async function closeBrowser(why = "") {
+  clearTimeout(state.idleTimer);
+  state.idleTimer = null;
+  const ctx = state.context;
+  const wall = state.wall;
+  forget();
+  state.closed = why;
+  state.notes = [];
+  if (ctx) await ctx.close().catch(() => {});
+  if (wall) await wall.close().catch(() => {});
+}
+
+// No call for localIdleCloseMs: the browser closes, its profile kept.
+function idleLater(settings) {
+  clearTimeout(state.idleTimer);
+  state.idleTimer = null;
+  const ms = Number(settings?.localIdleCloseMs);
+  if (state.active || !state.context || !(ms > 0)) return;
+  state.idleTimer = setTimeout(() => {
+    if (!state.active) closeBrowser(`the room's browser closed after ${ms >= 1000 ? `${Math.round(ms / 1000)} s` : `${ms} ms`} with no call (its sign-ins are kept)`);
+  }, ms);
+  state.idleTimer.unref?.();
+}
+
+// The one guard every call on a tab passes, before it acts and before it answers: a tab whose address is private by name
+// or by what its host resolves to, or that shows the wall's refusal, is closed and the call refused.
+async function guard(id, page, deps) {
+  let url = "";
+  try {
+    url = String(page.url() ?? "");
+  } catch {}
+  let bad = false;
+  if (/^https?:/i.test(url)) bad = Boolean(await openable(url, deps.lookup));
+  else if (/^blob:/i.test(url)) bad = Boolean(await openable(url.slice(5), deps.lookup));
+  else bad = !(url === "" || url === "about:blank" || url.startsWith("chrome-error:"));
+  if (!bad) bad = (await page.evaluate(wallShown, WALL_REFUSAL).catch(() => false)) === true;
+  if (!bad) return null;
+  await page.close().catch(() => {});
+  state.tabs.delete(id);
+  state.checks.delete(id);
+  return { refused: GONE };
+}
+
+// What a call answers with: its head, then the page as a record: what the call names on it, the address, the title, the text.
+async function show(id, page, head, maxChars = READ_CHARS, named = "") {
   const body = await page.evaluate(pageText).catch(() => "");
   const title = await page.title().catch(() => "");
   const { text, truncated } = truncateSanitized(String(body ?? ""), maxChars);
   const more = truncated ? ` (the first ${maxChars} characters; read with a larger max_chars for more)` : "";
-  return [head, `tab ${id}: ${page.url()}${title ? ` (${title})` : ""}${more}`, wrapWebContent(text, "web_fetch")].join("\n");
+  return [`${head}${more}`, record([named, `address: ${page.url()}`, `title: ${title}`, "", text].filter((x, i) => i || x).join("\n"), true)].join("\n");
 }
 
 const listed = (cs) => cs.map((c) => `${c.kind === "field" ? c.type : c.kind} "${c.label}"${c.required ? " required" : ""}${c.value ? `: ${c.value}` : ""}${c.options ? ` (options: ${c.options.join(" | ")})` : ""}${c.submits || (c.kind !== "field" && sends(c)) ? " [sends the form]" : ""}`).join("\n");
 
-// One call: { action, url, tab, label, nth, value, path, confirmed, max_chars }. Returns the answer's text, or { refused }.
-export async function browse(args, { work, settings, deps = {} }) {
-  const a = args.action;
-  if (!ACTIONS.includes(a)) return { refused: `action is one of ${ACTIONS.join(", ")}` };
-  if (a === "open") {
-    const why = await openable(String(args.url ?? "").trim(), deps.lookup);
-    if (why) return { refused: `web_browser did not open ${args.url}: ${why}.` };
-    if (state.tabs.size >= MOST_TABS) return { refused: `this room has ${MOST_TABS} tabs open; close one first` };
-    let ctx;
-    try {
-      ctx = await contextOf(work, settings, deps);
-    } catch (err) {
-      return { refused: `the room's browser did not start: ${String(err?.message || err).split("\n")[0].slice(0, 160)} (a second process of this room may hold its profile)` };
-    }
-    const page = await ctx.newPage();
-    const id = tabOf(page) ?? keep(page);
-    try {
-      await page.goto(args.url, { waitUntil: "domcontentloaded", timeout: WAIT_MS });
-    } catch (err) {
-      return `tab ${id} did not load ${args.url}: ${String(err?.message || err).split("\n")[0].slice(0, 160)}`;
-    }
-    if (isPrivateHost(new URL(page.url()).hostname)) {
-      await page.close().catch(() => {});
-      return { refused: "that page went on to a private address, which never opens here; the tab is closed" };
-    }
-    return show(id, page, `web_browser opened ${args.url}`, args.max_chars);
+// The check a tab gave, kept with its scan (the last ten), so a sending click can name what changed since.
+function gave(id, controls) {
+  const check = formCheck(controls);
+  const m = state.checks.get(id) ?? new Map();
+  m.delete(check);
+  m.set(check, controls);
+  while (m.size > 10) m.delete(m.keys().next().value);
+  state.checks.set(id, m);
+  return check;
+}
+
+// Reads a control's value back off the element itself, never off a second scan by number.
+async function readBack(el, c) {
+  if (c.type === "checkbox" || c.type === "radio") return (await el.isChecked()) ? "yes" : "no";
+  if (c.tag === "select") return el.evaluate((s) => (s.selectedOptions?.[0]?.innerText || s.selectedOptions?.[0]?.textContent || "").replace(/\s+/g, " ").trim());
+  return el.inputValue();
+}
+
+const failed = (err) => String(err?.message || err).split("\n")[0].slice(0, 160);
+
+async function open(args, { work, settings, deps }) {
+  const url = String(args.url ?? "").trim();
+  const why = await openable(url, deps.lookup);
+  if (why) return { refused: `web_browser did not open ${url}: ${why}.` };
+  if (state.tabs.size >= MOST_TABS) return { refused: `this room has ${MOST_TABS} tabs open; close one first` };
+  let ctx;
+  try {
+    ctx = await contextOf(work, settings, deps);
+  } catch (err) {
+    return { refused: `the room's browser did not start: ${failed(err)} (a second process of this room may hold its profile)` };
   }
-  const id = String(args.tab ?? "");
-  const page = state.tabs.get(id);
-  if (!page) return { refused: `there is no tab ${id || "named"} in this room's browser${state.tabs.size ? `; its tabs: ${[...state.tabs.keys()].join(", ")}` : "; open one first"}` };
-  if (a === "close") {
+  let page = null;
+  while (!page && state.blank.length) {
+    const p = state.blank.shift();
+    if (!p.isClosed?.()) page = p;
+  }
+  state.opening++;
+  try {
+    page ??= await ctx.newPage();
+  } finally {
+    state.opening--;
+  }
+  const id = tabOf(page) ?? keep(page);
+  if (state.tabs.size > MOST_TABS) {
     await page.close().catch(() => {});
     state.tabs.delete(id);
-    return `tab ${id} closed`;
+    return { refused: `this room has ${MOST_TABS} tabs open; close one first` };
   }
-  if (a === "read") return show(id, page, "web_browser read", args.max_chars);
-  const controls = await page.evaluate(scan);
-  if (a === "fields") return [`tab ${id}: ${page.url()}, ${controls.length} controls`, wrapWebContent(listed(controls), "web_fetch")].join("\n");
-  const { c, why } = pick(controls.filter((x) => (a === "click" ? x.kind !== "field" || ["checkbox", "radio"].includes(x.type) : x.kind === "field")), args.label, args.nth);
-  if (!c) return { refused: `web_browser ${a}: ${why}` };
-  if (card(c) || controls.some(card) && a === "click" && (sends(c) || money(c))) return { refused: "a card field or a payment never goes through this browser: money is the owner's, on their own screen" };
-  if (password(c)) return { refused: "a password is never typed here: a sign-in goes by a code or a link the person reads in their own mail, or the person signs in with the site's own app" };
-  const el = page.locator(`[data-yerk="${c.i}"]`);
-  if (a === "upload") {
-    if (c.type !== "file") return { refused: `"${c.label}" takes no file; fields marks a file input as file` };
-    const f = uploadable(args.path, work);
-    if (!f.real) return { refused: `web_browser upload: ${f.why}` };
-    await el.setInputFiles(f.real, { timeout: WAIT_MS });
-    return `put ${path.basename(f.real)} on "${c.label}" in tab ${id}`;
+  try {
+    await page.goto(url, { waitUntil: "domcontentloaded", timeout: WAIT_MS });
+  } catch (err) {
+    return (await guard(id, page, deps)) ?? `tab ${id} did not load ${url}: ${failed(err)}`;
   }
-  if (a === "fill") {
+  return (await guard(id, page, deps)) ?? show(id, page, `web_browser opened ${url} in tab ${id}`, args.max_chars);
+}
+
+// The actions on a tab. Each answers { refused } or { answer }, a function the dispatcher calls once the guard passed.
+const ACT = {
+  async read(id, page, args) {
+    return { answer: () => show(id, page, `web_browser read tab ${id}`, args.max_chars) };
+  },
+  async fields(id, page) {
+    const controls = await page.evaluate(scan);
+    const check = gave(id, controls);
+    return { answer: async () => [`tab ${id}: ${controls.length} controls`, record([`address: ${page.url()}`, listed(controls)].join("\n"), true), `form check: ${check}`].join("\n") };
+  },
+  async fill(id, page, args, o, c) {
+    if (c.type === "file") return { refused: `web_browser fill: that field takes a file: use upload\n${record(`"${c.label}"`)}` };
+    const el = page.locator(`[data-yerk="${c.i}"]`);
     const v = String(args.value ?? "");
-    if (c.type === "file") return { refused: `"${c.label}" takes a file: use upload` };
     if (c.type === "checkbox" || c.type === "radio") await el.setChecked(/^(?:yes|true|on|1|checked)$/i.test(v), { timeout: WAIT_MS });
     else if (c.tag === "select") {
       const want = norm(v);
-      const opt = c.options.find((o) => norm(o) === want) ?? c.options.find((o) => norm(o).includes(want));
-      if (!want || !opt) return { refused: `"${c.label}" has no option "${v}"; its options: ${c.options.join(" | ")}` };
+      const opt = c.options.find((x) => norm(x) === want) ?? c.options.find((x) => norm(x).includes(want));
+      if (!want || !opt) return { refused: `web_browser fill: that list has no option "${v}"; the list and its options:\n${record(`"${c.label}": ${c.options.join(" | ")}`)}` };
       await el.selectOption({ label: opt }, { timeout: WAIT_MS });
     } else await el.fill(v, { timeout: WAIT_MS });
-    const after = (await page.evaluate(scan)).find((x) => x.i === c.i);
-    return `filled "${c.label}" in tab ${id}; it reads: ${after?.value ?? v}`;
+    const now = await readBack(el, c).catch(() => v);
+    const check = gave(id, await page.evaluate(scan));
+    return { answer: async () => [`filled in tab ${id}; what the field reads now:`, record(`"${c.label}": ${now}`), `form check: ${check}`].join("\n") };
+  },
+  async upload(id, page, args, { work }, c) {
+    if (c.type !== "file") return { refused: `web_browser upload: that control takes no file; fields marks a file input as file\n${record(`"${c.label}"`)}` };
+    const f = uploadable(args.path, work);
+    if (!f.real) return { refused: `web_browser upload: ${f.why}` };
+    await page.locator(`[data-yerk="${c.i}"]`).setInputFiles(f.real, { timeout: WAIT_MS });
+    const check = gave(id, await page.evaluate(scan));
+    return { answer: async () => [`put ${path.basename(f.real)} on a file field in tab ${id}:`, record(`"${c.label}"`), `form check: ${check}`].join("\n") };
+  },
+  async click(id, page, args, { worker }, c, controls) {
+    if (money(c)) return { refused: MONEY_NO };
+    const sending = sends(c);
+    if (sending) {
+      if (worker) return { refused: "a click that sends a form is never made from a worker: a worker has no person to say yes" };
+      const heard = norm(args.heard);
+      if (args.confirmed !== true || !heard) {
+        return { refused: `that control sends the form. Read the filled fields back to the person whose account it is, with the form check fields or fill gave, and call again with confirmed: true and heard: that check, only once that person said yes in this room.\n${record(`"${c.label}"`)}` };
+      }
+      const now = formCheck(controls);
+      if (heard !== now) {
+        const then = state.checks.get(id)?.get(heard);
+        if (!then) return { refused: `${args.heard} is not a form check this tab gave: read the fields back with fields, and ask again.` };
+        return { refused: `the form changed after the person heard it (check ${heard}, now ${now}): nothing was sent. Read the changed fields back and ask again. What changed:\n${record(changed(then, controls).join("\n"))}` };
+      }
+    }
+    await page.locator(`[data-yerk="${c.i}"]`).click({ timeout: WAIT_MS });
+    await page.waitForLoadState?.("domcontentloaded", { timeout: WAIT_MS }).catch(() => {});
+    return { answer: () => show(id, page, `web_browser clicked in tab ${id}${sending ? ", which sent the form" : ""}`, args.max_chars, `clicked: "${c.label}"`) };
+  },
+};
+
+// One call: { action, url, tab, label, nth, value, path, confirmed, heard, max_chars }. Returns the answer's text, or
+// { refused }. `worker`: this process runs in a Yerk worker.
+export async function browse(args, { work, settings, deps = {}, worker = false }) {
+  const a = args.action;
+  if (!ACTIONS.includes(a)) return { refused: `action is one of ${ACTIONS.join(", ")}` };
+  clearTimeout(state.idleTimer);
+  state.active++;
+  try {
+    const out = await dispatch(a, args, { work, settings, deps, worker });
+    const notes = state.notes.splice(0);
+    if (!notes.length) return out;
+    return typeof out === "string" ? [out, ...notes].join("\n") : { refused: [out.refused, ...notes].join("\n") };
+  } finally {
+    state.active--;
+    idleLater(settings);
   }
-  // click
-  if (money(c)) return { refused: "a payment never goes through this browser: money is the owner's, on their own screen" };
-  if (sends(c) && args.confirmed !== true) return { refused: `"${c.label}" sends the form. Read its fields back to the person you act for, and call again with confirmed: true only once they said yes in this room.` };
-  await el.click({ timeout: WAIT_MS });
-  await page.waitForLoadState?.("domcontentloaded", { timeout: WAIT_MS }).catch(() => {});
-  return show(id, page, `clicked "${c.label}"${sends(c) ? ", which sends the form" : ""}`, args.max_chars);
+}
+
+async function dispatch(a, args, o) {
+  if (a === "open") return open(args, o);
+  const id = String(args.tab ?? "");
+  const page = state.tabs.get(id);
+  if (!page) {
+    const why = state.closed && !state.tabs.size ? `; ${state.closed}` : "";
+    return { refused: `there is no tab ${id || "named"} in this room's browser${state.tabs.size ? `; its tabs: ${[...state.tabs.keys()].join(", ")}` : `${why}; open one first`}` };
+  }
+  if (a === "close") {
+    await page.close().catch(() => {});
+    state.tabs.delete(id);
+    state.checks.delete(id);
+    return `tab ${id} closed`;
+  }
+  const before = await guard(id, page, o.deps);
+  if (before) return before;
+  let done;
+  if (a === "read" || a === "fields") done = await ACT[a](id, page, args, o);
+  else {
+    const controls = await page.evaluate(scan);
+    const { c, why, page: named } = pick(controls.filter((x) => (a === "click" ? x.kind !== "field" || ["checkbox", "radio"].includes(x.type) : x.kind === "field")), args.label, args.nth);
+    if (!c) done = { refused: `web_browser ${a}: ${why}${named ? `\n${record(named)}` : ""}` };
+    else if (card(c, controls) || (a === "click" && (sends(c) || money(c)) && controls.some(namesCard))) done = { refused: MONEY_NO };
+    else if (password(c)) done = { refused: "a password is never typed here: a sign-in goes by a code or a link the person reads in their own mail, or the person signs in with the site's own app" };
+    else done = await ACT[a](id, page, args, o, c, controls);
+  }
+  const after = await guard(id, page, o.deps);
+  if (after) return after;
+  return done.answer ? done.answer() : done;
 }
