@@ -175,6 +175,7 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 - `report`: the owner room (no people) that is told what texting must tell the owner, the missed texts and a card for each text that waits for the owner's word, which is read there; never while dry
 - `dry_report`: dry only: an owner room (no people) that is told it in report's place, the cards marked DRY, where send only says it would (default none: nothing is posted while dry)
 - `people`: the reply list, a file under the private folder only the owner can read (default texting/people.toml)
+- `discord`: the [texting.discord] table, one of the owner's Discord conversations read on their word into a DRY card in report, nothing sent: `mode` off or dry (default off: nothing of Discord runs; live is refused), `dm` the path of the hands plug-in's dm.mjs (none: nothing runs), `list` the Discord list, a file under the private folder only the owner can read (default texting/discord.toml), apart from the reply list, never written by it
 - `burst_quiet`: seconds of quiet that close a burst of one person's texts into one decision (default 20)
 - `burst_cap`: seconds after a burst's first text that it is closed anyway (default 120)
 - `catch_up_hours`: a text older than this when its burst closes is missed: listed once, not answered (default 6)
