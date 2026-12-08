@@ -71,7 +71,7 @@ asked_as = ["what can you do", "what can u do", "what else can you do", "what ar
 
 [abilities.needs]
 state = "built"
-what = "A room that hits a wall files what it needed with the `need` tool, and Yerk builds it once for every room. With [needs] auto (on unless set false) the pipeline runs one need at a time from filed to live with no person in the loop; the rest wait in a queue and the oldest starts when the one in flight is live, held or stuck."
+what = "A room that hits a wall files what it needed with the `need` tool, and Yerk builds it once for every room. With [needs] auto (on where the private folder holds a GitHub token, unless set false) the pipeline runs one need at a time from filed to live with no person in the loop; the rest wait in a queue and the oldest starts when the one in flight is live, held or stuck."
 how = [
   "Auto-start: a new need starts its builder worker when no need is in flight, else it is queued; a builder that fails starts once more, then the need is stuck.",
   "Outside Yerk: the box's sync pushes the builder's branch and opens its pull request, and the box's CI posts the checks on its head; the daemon only reads them.",
@@ -83,7 +83,7 @@ how = [
 ]
 tier = "free"
 needs = "a GitHub token at secrets/github.token in the private folder, for the merge and the deploy's fetch"
-free_path = "without the token the builds and the pull requests still happen, and the merge and the deploy wait for a person (`yerk needs done`, `yerk deploy`); live still follows the deploy"
+free_path = "without the token a filed need starts no builder unless [needs] auto = true: it waits for `yerk needs build`; built, its pull request still opens, and the merge and the deploy wait for a person (`yerk needs done`, `yerk deploy`); live still follows the deploy"
 asked_as = ["can you build what you need yourself", "does it auto build", "how do needs get built"]
 
 # need-2026-11-02-36: a room's wall was a gate in a plug-in's own code, a local git repository outside this one, and the

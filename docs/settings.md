@@ -204,7 +204,7 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 
 - `account`: the account `yerk needs build` runs on (default [curate] account, else the workers' pick)
 - `cap_minutes`: a builder's minutes before it is stopped (default 60)
-- `auto`: the pipeline: a filed need is built, checked, read cold, merged, deployed and live with no person, one at a time, and one filed before it and never built is queued on its next tick (default true; false: `yerk needs build` by hand, as before)
+- `auto`: the pipeline: a filed need is built, checked, read cold, merged, deployed and live with no person, one at a time, and one filed before it and never built is queued on its next tick (default true when the private folder holds a GitHub login, secrets/github.token, else false; false: `yerk needs build` by hand, as before)
 - `fix_cap`: fix workers a need's PR gets for red checks or a cold read's fix first before it is held (default 2)
 - `checks_minutes`: minutes a PR's head waits, from the first status of its checks, for all of them before the need is stuck, time the machine was held not counted (default 40)
 - `reach_minutes`: minutes a PR's head waits for the first status of its checks (the CI has not reached it yet) before the need is stuck, and at most how long a need stuck on its checks keeps the queue shut after, time the machine was held not counted (default 240)
