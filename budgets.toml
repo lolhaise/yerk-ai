@@ -8,7 +8,7 @@
 # The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and
 # Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 [session_start]
-total = 142400
+total = 142659
 
 # Load order, most stable first, so the cached start of the prompt survives.
 # The first parts are Claude Code's own (its default prompt, the built-in tools
@@ -539,12 +539,17 @@ total = 142400
 # Code's own key (31 an entry), a build that gives web_fetch, web_search, web_research_result and web_image exactly as
 # the fixture's live shape holds them (web_research one under, 1,355 to 1,356); so 4,380 to 5,960. No other line was
 # lowered to pay for it, the total rose by the 1,580 (to 142,400).
+# 2026-12-08, need-2026-12-08-161: the hands plug-in's browser gains `download` (the file a control on a room's tab makes,
+# such as a Download button with no link, caught and read in the signed-in page and saved in the room's work folder):
+# the plug-in's own count of its entries 14,029 to 14,287 bytes (its branch need-2026-12-08-161), 259 more as a room's
+# JSON spaces them (the action's one more enum value), so 14,146 to 14,405. No other line was lowered to pay for it, the
+# total rose by the 259 (to 142,659).
 [session_start.claude_code]
 claude_code_prompt = 10966
 builtin_tools = 12132
 yerk_tools = 37883
 deferred_tool_names = 5960
-mcp__hands__ = 14146
+mcp__hands__ = 14405
 mcp__web-ladder__web_image = 913
 skills = 0
 

@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 142400`
+- `total = 142659`
 
 ## [session_start.claude_code]
 
@@ -200,11 +200,13 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-07, need-2026-12-07-158: the web plug-in's `web_browser` (a browser of the room's own, for a form on its person's own accounts, in a room the owner's browser plug-in never serves), sent in each room that attaches the plug-in and counted in the other entries' line with web-ladder's four: first 1,400, about what a room would send. 2026-12-08, its fix (the form check the person heard, the one profile a room has, the wall, in its words): 1,580 as a room sends it, measured the hands-line way, the entry built from the plug-in's own list as a room's JSON holds it plus Claude Code's own key (31 an entry), a build that gives web_fetch, web_search, web_research_result and web_image exactly as the fixture's live shape holds them (web_research one under, 1,355 to 1,356); so 4,380 to 5,960. No other line was lowered to pay for it, the total rose by the 1,580 (to 142,400).
 
+2026-12-08, need-2026-12-08-161: the hands plug-in's browser gains `download` (the file a control on a room's tab makes, such as a Download button with no link, caught and read in the signed-in page and saved in the room's work folder): the plug-in's own count of its entries 14,029 to 14,287 bytes (its branch need-2026-12-08-161), 259 more as a room's JSON spaces them (the action's one more enum value), so 14,146 to 14,405. No other line was lowered to pay for it, the total rose by the 259 (to 142,659).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
 - `yerk_tools = 37883`
 - `deferred_tool_names = 5960`
-- `mcp__hands__ = 14146`
+- `mcp__hands__ = 14405`
 - `mcp__web-ladder__web_image = 913`
 - `skills = 0`
 

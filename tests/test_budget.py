@@ -360,7 +360,8 @@ def test_claude_codes_parts_as_the_rooms_send_them_fit_their_lines_and_what_is_l
     # 2026-12-06, need-2026-12-06-157: 140,258 to 140,820, `transcripts`'s `path` (157) and the hands browser's `reels` (405)
     # 2026-12-07, need-2026-12-07-158: 140,820 to 142,220, the web plug-in's `web_browser` entry in the other entries (1,400)
     # 2026-12-08, need-2026-12-07-158: 142,220 to 142,400, that entry measured as a room sends it (1,580, LIVE_TOOLS above)
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 142400
+    # 2026-12-08, need-2026-12-08-161: 142,400 to 142,659, the hands browser's `download` (259 as a room's JSON spaces it)
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 142659
 
 
 def room_sent(tmp_path, tools, file="# Yerk AI mechanics\n- an example line"):
@@ -395,7 +396,7 @@ def test_the_map_counts_claude_codes_parts_as_the_room_last_sent_them(tmp_path, 
     assert cli.main(["map", "example-room", "--private", str(private), "--state", str(state)]) == 0
     out = capsys.readouterr().out
     assert f"Claude Code's parts as the room last sent them: {t}" in out
-    assert re.search(r"^  mcp__hands__ +3,000 +14,146  ok, as sent$", out, re.M) and re.search(r"^  builtin_tools +6,000 +12,132  ok, as sent$", out, re.M)
+    assert re.search(r"^  mcp__hands__ +3,000 +14,405  ok, as sent$", out, re.M) and re.search(r"^  builtin_tools +6,000 +12,132  ok, as sent$", out, re.M)
     start = context.session_start(private, rooms(private)["example-room"], b, memory.settings(private, state).root / memory.RULES)
     total = context.session_total(start, b) - sum(b["session_start"]["claude_code"].values()) + sum(sent.values())
     assert re.search(rf"^  total +{total:,} +{b['session_start']['total']:,}  ok$", out, re.M)
@@ -430,7 +431,7 @@ def test_a_room_with_no_transcript_is_counted_at_its_lines_and_the_map_says_so(t
     assert cli.main(["map", "example-room", "--private", str(private), "--state", str(state)]) == 0
     out = capsys.readouterr().out
     assert "Claude Code's parts at their line: no transcript of this room yet" in out and "As sent at" not in out
-    assert re.search(r"^  mcp__hands__ +0 +14,146  no such server in this room$", out, re.M)
+    assert re.search(r"^  mcp__hands__ +0 +14,405  no such server in this room$", out, re.M)
     assert re.search(r"^  builtin_tools +- +12,132  counted at its line$", out, re.M)
     assert cli.main(["map", "example-room", "--wire", "--private", str(private), "--state", str(state)]) == 2
     assert "no transcript for room example-room" in capsys.readouterr().err
@@ -890,10 +891,11 @@ def test_the_rulebook_line_keeps_about_1000_over_the_largest_room_text_and_what_
     other line lowered, to 138,955 (a-saved-secret-to-its-owner-2026-12-05); then Yerk AI's tools (84, the `saved` tool's
     description: a button in the room, never a direct message), no other line lowered, to 139,039 (the same branch); then the
     mechanics line (100, the code line's clause on a plug-in's checkout), no part could pay, to 139,139 (need-2026-12-06-152); then
-    Yerk AI's tools (1,119, the `logins` tool's entry), no other line lowered, to 140,258 (need-2026-12-05-151)."""
+    Yerk AI's tools (1,119, the `logins` tool's entry), no other line lowered, to 140,258 (need-2026-12-05-151); then the hands
+    line (259, the browser entry's `download` as a room's JSON spaces it), no other line lowered, to 142,659 (need-2026-12-08-161)."""
     s = budgets()["session_start"]
     assert 900 <= s["appended"]["rulebook"] - LIVE_RULEBOOK <= 1400 and s["appended"]["rules"] == 16000
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 142400
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 142659
     private = tmp_path / "private"
     shutil.copytree(EXAMPLE_PRIVATE, private)
     (private / "rulebook.md").write_text("r" * (LIVE_RULEBOOK - 1) + "\n")

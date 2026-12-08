@@ -242,6 +242,24 @@ def test_a_room_asked_to_put_a_photo_on_a_web_form_hears_the_upload_way(tmp_path
     assert not abilities.asked("the photos are on the listing already, I added them myself", y.memory, TAB)
 
 
+def test_a_room_whose_page_gives_a_file_through_a_button_with_no_link_hears_the_download_way(tmp_path):
+    """need-2026-12-08-161: a signed-in page handed out its file through a Download button with no link behind it (a script
+    button), and the room had no way to save it in its work folder: a click landed, and whatever the browser saved stayed on
+    the browser's own computer. Asked that way, a room gets page-downloads whole: the browser plug-in's download, the file
+    caught and read in the page, saved in the room's work folder, and what it cannot take said in words."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    found = abilities.asked("the download button has no link, so how do we keep the file it gives?", y.memory, TAB)
+    assert [e["key"] for e in found] == ["page-downloads"]
+    text = found[0]["text"]
+    assert text.startswith(f"page-downloads, a Yerk AI ability ({words.ability('described')[1]}): Saves the file a control on a signed-in page makes")
+    for want in ("One browser action, download", "Caught in the page for that call only", "Read in the signed-in page",
+                 "Saved in the room's own work folder", "Misses in words, nothing saved", "whose browser plug-in carries the download action",
+                 "never reading the browser computer's own Downloads folder"):
+        assert want in text, want
+    assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+    assert not abilities.asked("the file came through already, it is in the folder", y.memory, TAB)
+
+
 def test_a_room_asked_to_keep_a_key_a_page_shows_hears_the_keep_way_never_the_read(tmp_path):
     """need-2026-11-09-76: a room asked to keep a bot's API key, shown on a signed-in settings page, in a locked file found
     the page's Copy button copied onto the browser computer's clipboard, a room cannot write the secrets folder, and
