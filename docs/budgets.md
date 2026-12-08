@@ -1211,7 +1211,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-08, cc-337-reader-2026-12-08: main ce2f494d folded in (needs 160 and 158, at 43,666) beside the branch's own 41, not folded to fit: 43,707, the folded tree counted.
 
-- `lines = 43707`
+2026-12-08, card-keep-2026-12-08: a Discord naming card kept in the ledger across a restart, the owner's ask, not folded to fit: ledger.py 20 (the naming_cards table and its four calls), daemon.py 9 (the card's row written when asked and ended by its answer, the open cards loaded at the Discord start with one journal line, a docstring's line), texting/discord.py 2 (CARD_DAYS, the module's words on the card's own row), words.py 0 (the gone line's words). 43,738: 43,707 plus 31.
+
+- `lines = 43738`
 
 ## Uncapped
 

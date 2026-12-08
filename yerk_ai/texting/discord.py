@@ -1,6 +1,7 @@
 """Discord direct messages, the first piece (BUILD 29): ONE conversation of the owner's read on their word by the plug-in's dm.mjs
 (a CLI the daemon runs, never an MCP tool, refused inside a room), into a DRY card in the [texting] report room. Nothing is
-answered or put out: no draft, no row, no cursor, and the conversation list is never read.
+answered or put out: no draft, no texting row, no cursor, and the conversation list is never read; a naming card alone has a
+row, its own in the ledger's naming_cards, open until the owner's answer to it or CARD_DAYS, so it waits through a restart.
 
 [texting.discord] `mode` off or dry (live is refused at the start with one log line), `dm` the path of dm.mjs, `list` the Discord
 list's file; absent, off or no dm, nothing of Discord runs, and [texting] mode is its own. A read's card goes where every card's
@@ -36,6 +37,7 @@ DIGITS = re.compile(r"\d{17,20}")            # a conversation's id, as dm.mjs ta
 KEY = re.compile(r"[a-z0-9_-]{1,40}")        # a key on the Discord list
 CODES = ("room", "args", "held", "brake", "browser", "no-thread", "left", "changed", "not-two", "no-name", "stopped")   # dm.mjs's own
 MOST, TIMEOUT, STOP = 30, 90.0, 5.0          # the messages a read gives at most; the seconds one run may take; a stop's grace
+CARD_DAYS = 7                                # the days a naming card waits for the owner's reply (the ledger's naming_cards)
 LIST, LOG = "texting/discord.toml", "discord.log"
 LOCK = threading.Lock()                      # one add at a time
 
