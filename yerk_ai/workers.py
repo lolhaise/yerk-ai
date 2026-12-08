@@ -40,6 +40,10 @@ decision 5), one systemd transient unit `yerk-worker-<id>` each, so it outlives 
 - One heavy worker per account ([workers] per_account, default 1): a worker whose account is busy
   waits in line, its card saying "waiting for an account" and its place; the daemon starts it when
   the account frees. A worker that moves account mid-run is not built.
+- The machine's hold ([workers] hold, else [needs] hold; hold.py): while it holds, a start waits in the same line, its card
+  saying it waits for room on the PC, and the loop starts the first on each account with room within a round of the
+  hold's end (look). One given `now` starts past it, one in line [workers] hold_most minutes starts anyway, and a running
+  worker is never touched.
 - Tools: a shell, files and the web (TOOLS); none from Yerk AI by default. [workers] yerk_tools may give it the read-only
   ones (recall, read_memory, nothing else) through its own stdio MCP server, which has no send, hold, worker or
   schedule tool to give. Of the room's own add-on tools it gets the ones the room gives every worker started from it
