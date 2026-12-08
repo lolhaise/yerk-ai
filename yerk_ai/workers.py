@@ -946,10 +946,11 @@ def run(spec_path: Path) -> int:
 
 
 def claude_env(spec: dict[str, Any], account: Account) -> dict[str, str]:
-    """claude's environment in the unit: the unit's own as ENV_KEEP allows it, on its account (account_env); a people room's
-    worker's with CLAUDE_CODE_SUBPROCESS_ENV_SCRUB too, so no command of its shell inherits its account's token."""
-    env = account_env(account, {k: v for k, v in os.environ.items() if k in ENV_KEEP})
-    return {**env, "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1"} if spec.get("people") else env
+    """claude's environment in the unit, every worker's alike: the unit's own as ENV_KEEP allows it, on its account
+    (account_env). A people room's worker has no CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, because with it this Claude Code asks
+    approval for a pipe, a $(...) or a redirect, which a worker cannot give, and its shell is already kept from the token
+    by the sandbox's own process namespace, Claude Code keeping its login out of the shell, and the token file denied."""
+    return account_env(account, {k: v for k, v in os.environ.items() if k in ENV_KEEP})
 
 
 def serve_addons(folder: Path) -> int:

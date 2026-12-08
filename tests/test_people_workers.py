@@ -256,7 +256,7 @@ def test_a_people_workers_shell_runs_in_its_rooms_wall_its_tools_are_its_rooms_a
     assert theirs["tools"] == workers.TOOLS
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(folder / workers.OWN_CONFIG))
     acct = p.y.accounts[0]
-    assert workers.claude_env(spec, acct)["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] == "1"
+    assert "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB" not in workers.claude_env(spec, acct)
     assert "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB" not in workers.claude_env(theirs, acct)
 
     def gate(s, tool, **ti):
