@@ -26,6 +26,7 @@ import contextvars
 import os
 import re
 import shlex
+import shutil
 import stat
 import subprocess
 import sys
@@ -200,7 +201,8 @@ def held(path: str | Path, within: float = MINUTES, now: float | None = None) ->
 
 def main(argv: Sequence[str], sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.time) -> int:
     """The waiter: COMMAND run and its status passed on when the machine is not held; held past --wait minutes, one line and
-    WAITED, COMMAND never run. A COMMAND that cannot be found or run is one line and a shell's status, never a raise."""
+    WAITED, COMMAND never run. A COMMAND that cannot be found or run is one line and a shell's status, never a raise: one
+    that is there and cannot start, as a script whose #! line names an interpreter that is not, is 126, not 127."""
     ap = argparse.ArgumentParser(prog="python -m yerk_ai.hold", description="run a command once the machine is not held")
     ap.add_argument("--file", default="", help="the hold file ([needs] hold); empty: never held")
     ap.add_argument("--minutes", default=str(MINUTES), help="how old the file's time may be and still hold ([needs] hold_minutes)")
@@ -224,9 +226,13 @@ def main(argv: Sequence[str], sleep: Callable[[float], None] = time.sleep, clock
             env["PYTHONPATH"] = mine
     try:                                         # as a shell says it: not found 127, found and not runnable 126
         code = subprocess.run(cmd, env=env).returncode
-    except FileNotFoundError:
-        print(words.HOLD_NOT_FOUND.format(command=words.line(shlex.quote(cmd[0]), 200), code=NOT_FOUND), file=sys.stderr, flush=True)
-        return NOT_FOUND
+    except FileNotFoundError as e:               # the command, or the interpreter its #! line names: a shell tells them apart
+        if not os.path.exists(shutil.which(cmd[0], path=env.get("PATH")) or "" if os.sep not in cmd[0] else cmd[0]):
+            print(words.HOLD_NOT_FOUND.format(command=words.line(shlex.quote(cmd[0]), 200), code=NOT_FOUND), file=sys.stderr, flush=True)
+            return NOT_FOUND
+        why = f"bad interpreter: {e.strerror or 'No such file or directory'}"
+        print(words.HOLD_NOT_RUN.format(command=words.line(shlex.quote(cmd[0]), 200), why=why, code=NOT_RUN), file=sys.stderr, flush=True)
+        return NOT_RUN
     except (OSError, ValueError) as e:
         why = words.line(e.strerror or str(e) if isinstance(e, OSError) else str(e), 120)
         print(words.HOLD_NOT_RUN.format(command=words.line(shlex.quote(cmd[0]), 200), why=why, code=NOT_RUN), file=sys.stderr, flush=True)

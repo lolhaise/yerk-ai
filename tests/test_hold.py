@@ -405,3 +405,22 @@ def test_the_reader_holds_nothing_on_a_garbled_first_line_in_any_of_its_encoding
     f = tmp_path / "hold"
     f.write_bytes(data)
     assert not hold.held(f, 10, NOW)
+
+
+# fix round 3: the waiter tells a command that is there and cannot start from one that is not there, as a shell does
+def test_the_waiter_gives_126_for_a_missing_interpreter_and_127_only_for_a_missing_command_as_a_shell_does(tmp_path, capsys, monkeypatch):
+    s, d, n = tmp_path / "tests.sh", tmp_path / "a-folder", tmp_path / "noexec.sh"
+    s.write_text("#!/nonexistent/bin/python9\nprint('hi')\n")
+    s.chmod(0o755)
+    d.mkdir()
+    n.write_text("#!/bin/sh\necho hi\n")
+    n.chmod(0o644)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}")
+    for cmd, code, why in ((str(s), 126, "bad interpreter: No such file or directory"), ("tests.sh", 126, "bad interpreter: No such file or directory"),
+                           (str(d), 126, "Permission denied"), (str(n), 126, "Permission denied"),
+                           (str(tmp_path / "gone.sh"), 127, ""), ("no-such-command-here", 127, "")):
+        assert hold.main(["--file", "", "--", cmd]) == code, cmd
+        line = (words.HOLD_NOT_RUN.format(command=shlex.quote(cmd), why=why, code=126) if why else
+                words.HOLD_NOT_FOUND.format(command=shlex.quote(cmd), code=127))
+        assert capsys.readouterr() == ("", line + "\n"), cmd
+        assert subprocess.run(["bash", "-c", shlex.quote(cmd)], capture_output=True).returncode == code, cmd    # a shell's own
