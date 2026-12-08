@@ -14,7 +14,7 @@ import { KINDS, readDocument } from "./fetch/document.js";
 import { IMAGE_CAP, IMAGE_TYPES, imageInfo, imageWall, runImage } from "./fetch/image.js";
 import { runFetchPlus } from "./fetch/ladder.js";
 import { ACTIONS as BROWSER_ACTIONS, browse, closeBrowser } from "./browser.mjs";
-import { closeLocalBrowser } from "./fetch/local.js";
+import { closeLocalBrowser, localBrowserPresent } from "./fetch/local.js";
 import { oebbJourney, readJourney, SHAPE as OEBB_SHAPE } from "./fetch/oebb.js";
 import { flushPending, resolveSettings } from "./fetch/util.js";
 import { DAILY_USD, KEPT_DAYS, KEPT_DIR, PRICE as AGENT_PRICE, ROOM_EFFORTS, formatRun, keptAnswers, research, researchResult, usd as asUsd, waitIn } from "./research.mjs";
@@ -549,14 +549,18 @@ export async function webImage(args, { signal, deps = {}, at = AT, now = Date.no
 
 // ---- web_browser ----------------------------------------------------------------------------------
 // The room's own browser (browser.mjs), on the fetch ladder's engine settings, its profile in the room's work folder; in a
-// Yerk worker (at.worker) a click that sends a form is refused.
+// Yerk worker (at.worker) a click that sends a form is refused. An open on a machine with no engine is refused before any
+// launch, naming the command that installs one; a launch that fails with the engine there says why (browser.mjs open).
+export const NO_BROWSER = "the room's browser is not installed on this machine: the owner installs it with `yerk setup on browser`";
 export async function webBrowser(args, { deps = {}, at = AT } = {}) {
   const bad = badArgs("web_browser", args, ["action", "url", "tab", "label", "nth", "value", "path", "confirmed", "heard", "max_chars"]);
   if (bad) return refuse(bad);
   const { conf } = readSettings(at);
   const { browserbaseApiKey, browserbaseProjectId, ...rest } = section(conf, "fetch");
+  const settings = resolveSettings(rest, deps.settingsOverrides);
+  if (args.action === "open" && !localBrowserPresent(settings)) return refuse(NO_BROWSER);
   try {
-    const out = await browse(args, { work: workOf(at), settings: resolveSettings(rest, deps.settingsOverrides), deps, worker: Boolean(at.worker) });
+    const out = await browse(args, { work: workOf(at), settings, deps, worker: Boolean(at.worker) });
     return typeof out === "string" ? { content: [{ type: "text", text: out }] } : refuse(out.refused);
   } catch (err) {
     return refuse(`web_browser ${args.action}: ${firstLine(err)}`);

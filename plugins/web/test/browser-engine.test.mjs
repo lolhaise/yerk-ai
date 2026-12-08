@@ -14,27 +14,30 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import { browse, closeBrowser, launch, scan } from "../lib/browser.mjs";
 import { localBrowserPresent } from "../lib/fetch/local.js";
-import { DEFAULTS, expandHome, resolveSettings } from "../lib/fetch/util.js";
+import { resolveSettings } from "../lib/fetch/util.js";
 import { judgeHost } from "../lib/wall.mjs";
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "yerk-web-browser-"));
 const GONE = /that page went on to a private address, which never opens here; the tab is closed/;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// playwright-core for the plain Chromium: this plug-in's own, else the one CloakBrowser carries beside it.
+// playwright-core for the plain Chromium: this plug-in's own.
 function playwrightCore() {
   try {
     const main = createRequire(import.meta.url).resolve("playwright-core");
     const esm = path.join(path.dirname(main), "index.mjs");
     return fs.existsSync(esm) ? esm : main;
   } catch {}
-  const beside = path.join(path.dirname(expandHome(DEFAULTS.localCloakModulePath)), "..", "..", "playwright-core", "index.mjs");
-  return fs.existsSync(beside) ? beside : "";
+  return "";
 }
 
+// CloakBrowser's module is no default of the plug-in's: its case runs where YERK_WEB_CLOAK_MODULE names one (its binary where
+// CloakBrowser's own CLOAKBROWSER_CACHE_DIR says).
+const CLOAK = process.env.YERK_WEB_CLOAK_MODULE || "";
 const ENGINES = ["chromium", "cloak"].map((engine) => {
-  const settings = resolveSettings({}, { localBrowserEngine: engine, playwrightCorePath: engine === "chromium" ? playwrightCore() : "", stateDir: path.join(TMP, "state") });
-  return { engine, settings, opts: localBrowserPresent(settings) ? {} : { skip: `no ${engine} engine on this machine` } };
+  const settings = resolveSettings({}, { localBrowserEngine: engine, playwrightCorePath: engine === "chromium" ? playwrightCore() : "", localCloakModulePath: engine === "cloak" ? CLOAK : "", stateDir: path.join(TMP, "state") });
+  const skip = engine === "cloak" && !CLOAK ? "set YERK_WEB_CLOAK_MODULE to CloakBrowser's module to run it" : `no ${engine} engine on this machine`;
+  return { engine, settings, opts: localBrowserPresent(settings) ? {} : { skip } };
 });
 
 const WIZARD = `<div id="s1"><label>First name <input name="a"></label><label>Last name <input name="b"></label>
