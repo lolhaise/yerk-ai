@@ -1561,11 +1561,17 @@ LOGINS_LISTED_OWN = ("{n} of this room's own: {names}. This room's browser types
 LOGINS_NONE_OWN = "this room has no login of its own: make one for a new account"
 LOGINS_NONE_THERE_OWN = ("no login of this room's is for {site}: make one for a new account there; for an account the person "
                          "has, the site's own reset sets a new password you make")
-LOGIN_MADE_OWN = ("login {name} made for {site}, user {user}, its password new and seen by no one, kept in this room's own "
-                  "secrets. Type {password_env} as the text into each password field the form has, its confirm field too, "
-                  "and {user_env} into the user field: this room's browser types each value in its place and says the name "
-                  "back, never the value. It reads its secrets when it starts, so if it types the name itself, stop: the login "
-                  "is typed from its next start.")
+# its browser reads browser.env at its own start, and starts with the room's process (engine: one claude -p a room), which
+# starts again after the idle close, a new model, effort or account, a move to a new session, or yerkd's restart
+LOGIN_MADE_OWN = ("login {name} made for {site}, user {user}, kept in this room's own secrets: its password is new and in no "
+                  "reply, list, card or file you read. This room's browser reads its secrets only when it starts, so it types "
+                  "this login only once it starts again, never in the conversation that made it. It starts again with this "
+                  "room's process: when the room has had no message long enough for that process to close, when its model, "
+                  "effort or account changes, when its session moves to a new one, or when Yerk restarts. So do not type it "
+                  "now and send no sign-up with it now: finish the sign-up then, typing {password_env} as the text into each "
+                  "password field of {site}'s own form, its confirm field too, and {user_env} into the user field. The "
+                  "browser types the value in its place wherever you ask, so type it only there; it says the name back in "
+                  "its text, never the value.")
 LOGIN_BROWSER_FOLDER = ("not saved: this room's browser file, browser.env in its secrets, is a folder, so its browser could take "
                         "no login from it, and none was written. The owner removes that folder (yerk doctor names it); then "
                         "make it again")

@@ -248,3 +248,23 @@ def test_two_makes_at_once_in_one_room_both_end_in_its_browser_file(y, tmp_path,
     text = (tmp_path / "private" / "secrets" / "rooms" / PERSON / logins.ENV).read_text()
     assert [x.split("=", 1)[0] for x in text.splitlines()] == ["FIRST_USER", "FIRST_PASSWORD", "SECOND_USER", "SECOND_PASSWORD"]
 
+
+def test_a_made_logins_line_says_it_types_only_from_the_browsers_next_start_never_in_the_conversation_that_made_it():
+    """Need 160's second cold read, F3: the browser reads browser.env at its own start, which comes with the room's process,
+    so a login made in a conversation never types in it; the old line had the room type it and stop if the name came out,
+    after which a sign-up could go out with the name as its password. The whole line, pinned at its widest: the longest
+    name the rule takes, a host of 253 characters and a user of the most characters a user takes."""
+    name, host = "n" * 41, ".".join(["h" * 63] * 3 + ["h" * 53, "example"])
+    user, u, pw = "u" * logins.MOST, "N" * 41 + "_USER", "N" * 41 + "_PASSWORD"
+    assert len(host) == 253 and logins.site(host) == host and logins.NAME.fullmatch(name)
+    line = words.LOGIN_MADE_OWN.format(name=name, site=host, user=user, user_env=u, password_env=pw)
+    assert line == (
+        f"login {name} made for {host}, user {user}, kept in this room's own secrets: its password is new and in no reply, "
+        f"list, card or file you read. This room's browser reads its secrets only when it starts, so it types this login "
+        f"only once it starts again, never in the conversation that made it. It starts again with this room's process: "
+        f"when the room has had no message long enough for that process to close, when its model, effort or account "
+        f"changes, when its session moves to a new one, or when Yerk restarts. So do not type it now and send no sign-up "
+        f"with it now: finish the sign-up then, typing {pw} as the text into each password field of {host}'s own form, "
+        f"its confirm field too, and {u} into the user field. The browser types the value in its place wherever you ask, "
+        f"so type it only there; it says the name back in its text, never the value.")
+    assert len(line) == 1968 and "seen by no one" not in line and "\n" not in line

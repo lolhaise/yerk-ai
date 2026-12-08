@@ -1189,7 +1189,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-08, need-2026-12-07-160, the second fix round: a make is the login and its browser.env or neither, and every person's room has its browser.env before its browser starts: logins.py 51 (ready, folded, lock, make's take-back and its lock), daemon.py 27 (browsers at the start and at a person's room's logins call, its machine-room line once), words.py 16 (the refusals, the half-saved line, the machine room's and the doctor's), doctor.py 7 (browser files). 43,654: 43,553 plus 101.
 
-- `lines = 43654`
+2026-12-08, need-2026-12-07-160, the second fix round: words.py 6, LOGIN_MADE_OWN saying a made login types only from its room's browser's next start (the room's process starting again), never in the conversation that made it. 43,660: 43,654 plus 6.
+
+- `lines = 43660`
 
 ## Uncapped
 
