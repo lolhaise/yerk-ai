@@ -17,9 +17,20 @@ const GONE = /that page went on to a private address, which never opens here; th
 
 // A stand-in page: scan answers with `controls`, the page text with `text`; each locator call is written down, and
 // `on.click(i)` may move the page (the guard's cases).
-function fakeBrowser(controls, { text = "Apply for the role", title = "A job form", on = {} } = {}) {
+// Like a browser on the wall's proxy, the stand-in sends an address on this machine to the wall as a proxy request,
+// or, with `around`, straight to its port as Chromium does for loopback unless told otherwise.
+function fakeBrowser(controls, { text = "Apply for the role", title = "A job form", on = {}, around = false } = {}) {
   const calls = [];
   const launched = [];
+  let wallPort = 0;
+  const viaProxy = (url) => new Promise((resolve) => {
+    const r = http.request({ host: "127.0.0.1", port: wallPort, path: around ? new URL(url).pathname : url }, (res) => {
+      res.resume();
+      resolve({ status: () => res.statusCode, headers: () => res.headers });
+    });
+    r.on("error", () => resolve(null));
+    r.end();
+  });
   const handlers = {};
   const pages = [];
   const closed = [];
@@ -28,7 +39,10 @@ function fakeBrowser(controls, { text = "Apply for the role", title = "A job for
     const page = {
       at: "",
       shut: false,
-      async goto(url) { this.at = url; },
+      async goto(url) {
+        this.at = url;
+        return wallPort && url.startsWith(`http://127.0.0.1:${wallPort}/`) ? viaProxy(url) : null;
+      },
       url() { return this.at; },
       async title() { return view.title; },
       async evaluate(fn, arg) {
@@ -69,7 +83,7 @@ function fakeBrowser(controls, { text = "Apply for the role", title = "A job for
       handlers.page?.(p);
       return p;
     },
-    pages: () => [],
+    pages: () => pages.filter((p) => !p.shut),
     async close() {
       this.shut = true;
       handlers.close?.();
@@ -77,6 +91,7 @@ function fakeBrowser(controls, { text = "Apply for the role", title = "A job for
   };
   const launch = async (settings, profile, wall) => {
     launched.push({ profile, wall });
+    wallPort = wall.port;
     return ctx;
   };
   const popup = () => {
@@ -310,6 +325,19 @@ test("launch puts both engines on the wall: the proxy with loopback named, servi
   const r = await browse({ action: "open", url: "https://jobs.example.org/" }, { work, settings: {}, deps: { lookup: PUBLIC, launch: async (s, p, w) => { gotWall = w; throw new Error("no engine"); } } });
   assert.match(r.refused, /did not start: no engine/);
   await assert.rejects(new Promise((resolve, reject) => net.connect(gotWall.port, "127.0.0.1").on("connect", resolve).on("error", reject)));
+  // a browser whose loopback goes around its wall does not start, and its wall is closed
+  await closeBrowser();
+  const around = fakeBrowser(FORM, { around: true });
+  const r2 = await browse({ action: "open", url: "https://jobs.example.org/" }, { work: room(), settings: {}, deps: around.deps });
+  assert.match(r2.refused, /did not start: a request to this machine went around its wall, so it does not start/);
+  assert.equal(around.ctx.shut, true);
+  await assert.rejects(new Promise((resolve, reject) => net.connect(around.launched[0].wall.port, "127.0.0.1").on("connect", resolve).on("error", reject)));
+  // and one that sends it through the wall starts, its check page left blank for the first open
+  await closeBrowser();
+  const through = fakeBrowser(FORM);
+  assert.match(await browse({ action: "open", url: "https://jobs.example.org/" }, { work: room(), settings: {}, deps: through.deps }), /^web_browser opened/);
+  assert.equal(through.pages.length, 1);
+  await closeBrowser();
 });
 
 // A loopback server the wall's judge calls public by its port (as jobs.test), and a plain client through the wall.

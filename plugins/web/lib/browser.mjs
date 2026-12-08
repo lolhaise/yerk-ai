@@ -162,7 +162,7 @@ function changed(then, now) {
 
 // The room's tabs and its one browser, this process's, behind its wall. `checks` keeps, per tab, the form checks it gave
 // with the scan each was taken from; `notes` go out with the next answer.
-const state = { context: null, wall: null, launching: null, tabs: new Map(), checks: new Map(), blank: [], next: 1, opening: 0, active: 0, idleTimer: null, closed: "", notes: [] };
+const state = { context: null, wall: null, launching: null, closing: null, tabs: new Map(), checks: new Map(), blank: [], next: 1, opening: 0, active: 0, idleTimer: null, closed: "", notes: [] };
 
 // The engine on the wall: playwright-core's own proxy option, or CloakBrowser's (a proxy without credentials it hands to
 // Playwright as the same option). Loopback named, service workers blocked, WebRTC kept off any road around the proxy.
@@ -183,9 +183,25 @@ export async function launch(settings, profile, wall) {
   throw new Error(`the engine ${settings.localBrowserEngine || "named nowhere"} cannot take the wall, so it does not start`);
 }
 
+// The wall proven before the browser is handed out: an address on this machine must come back as the wall's own refusal.
+// A browser that sent loopback around its proxy (as Chromium does unless told) would reach the wall's port with a plain
+// request, which the wall answers otherwise. The page is left blank for the first open.
+async function proveWall(ctx, wall) {
+  const page = ctx.pages?.()[0] ?? (await ctx.newPage());
+  try {
+    const r = await page.goto(`http://127.0.0.1:${wall.port}/the-wall-check`, { waitUntil: "domcontentloaded", timeout: WAIT_MS });
+    return r?.status?.() === 403 && r.headers?.()["x-yerk-wall"] === "refused";
+  } catch {
+    return false;
+  } finally {
+    await page.goto("about:blank").catch(() => {});
+  }
+}
+
 // The profile folder, made 0700 with its KEEP beside it, and the browser on it behind its wall, launched once a process.
 async function contextOf(work, settings, deps) {
   if (state.context) return state.context;
+  await state.closing;
   const home = path.join(work, "browser");
   const profile = path.join(home, "profile");
   fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
@@ -198,6 +214,11 @@ async function contextOf(work, settings, deps) {
     } catch (err) {
       await wall.close();
       throw err;
+    }
+    if (!(await proveWall(ctx, wall))) {
+      await ctx.close().catch(() => {});
+      await wall.close();
+      throw new Error("a request to this machine went around its wall, so it does not start");
     }
     // An early refusal by name; the wall refuses the rest.
     await ctx.route("**/*", (route) => {
@@ -259,8 +280,14 @@ export async function closeBrowser(why = "") {
   forget();
   state.closed = why;
   state.notes = [];
-  if (ctx) await ctx.close().catch(() => {});
-  if (wall) await wall.close().catch(() => {});
+  // A launch waits for this close, so the profile is free again before the next browser takes it.
+  const closing = (async () => {
+    if (ctx) await ctx.close().catch(() => {});
+    if (wall) await wall.close().catch(() => {});
+  })();
+  state.closing = closing;
+  await closing;
+  if (state.closing === closing) state.closing = null;
 }
 
 // No call for localIdleCloseMs: the browser closes, its profile kept.
