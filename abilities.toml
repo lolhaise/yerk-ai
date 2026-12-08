@@ -441,7 +441,8 @@ free_path = "this is the free path"
 why_not = "It rides on the browser ability and tab-hold, plug-in actions an install attaches, not code in this repo; an install whose browser plug-in names a check in front of a form has the way, and a room whose form send meets a robot check names it and asks the owner to take that tab, never solving the check, retrying the send or improvising a way of its own."
 asked_as = ["recaptcha", "captcha on the application", "captcha on submit", "robot check on the form", "recaptcha verification failed",
             "captcha verification failed", "picture challenge", "i'm not a robot", "submit past the captcha", "captcha in front of the submit",
-            "application blocked by a captcha", "flagged as possible spam"]
+            "application blocked by a captcha", "application was flagged as possible spam",
+            "submission was flagged as possible spam", "flagged as possible spam on submit"]
 
 # need-2026-11-14-97: a room asked to check a store's live stock met a retailer's product page empty behind a captcha
 # frame in the automated browser, and, handed an opaque empty page, improvised off a photo of the stock box instead of
