@@ -219,6 +219,9 @@ def test_the_rules_file_is_a_part_of_its_own_so_a_full_rulebook_never_pushes_a_r
 # four rooms' newest request shapes at the commit before: 720 more, 6,307 (11,690 together). The browser then
 # (need-2026-11-29-140) with `pay` and its four parameters, built the same way from the plug-in's own list: 949 more, 7,256
 # (12,639 together). Then (need-2026-11-30-144) a sixth entry, `applied`, built the same way: 1,102 (13,741 together).
+# The browser then (need-2026-12-06-157) with `reels`, 405 more as a room's JSON spaces it, 7,661 (14,146 together); then
+# (need-2026-12-08-161) with `download`, built the same way from the plug-in's own list (7,624 on its main and 7,883 on its
+# branch before Claude Code's own key): 259 more, 7,920 (14,405 together).
 # web_fetch then (need-2026-11-22-136) with its sentence on an ÖBB ticket shop link, 200 more as built and as sent, 1,230.
 # web_research and web_research_result then (research-answers-2026-11-26, the owner's order, Wed Nov 25) with the
 # kept answer's clause and the list's sentence, its run_id no longer required, 43 and 90 more as built and as sent, 1,327 and 522.
@@ -230,7 +233,7 @@ def test_the_rules_file_is_a_part_of_its_own_so_a_full_rulebook_never_pushes_a_r
 LIVE_PROMPT = 10889
 LIVE_TOOLS = {"Bash": 4248, "Edit": 1037, "Glob": 785, "Grep": 3362, "Read": 2006, "Write": 694, "mcp__web-ladder__web_fetch": 1228,
               "mcp__web-ladder__web_search": 1060, "mcp__web-ladder__web_research": 1356, "mcp__web-ladder__web_research_result": 522,
-              "mcp__web-ladder__web_image": 913, "mcp__web-ladder__web_browser": 1580, "mcp__hands__browser": 7661, "mcp__hands__desktop": 1381, "mcp__hands__discord": 1168,
+              "mcp__web-ladder__web_image": 913, "mcp__web-ladder__web_browser": 1580, "mcp__hands__browser": 7920, "mcp__hands__desktop": 1381, "mcp__hands__discord": 1168,
               "mcp__hands__mac": 1309, "mcp__hands__mail": 1525, "mcp__hands__applied": 1102, "mcp__yerk__hold": 481, "mcp__yerk__read_memory": 551, "mcp__yerk__recall": 656,
               "mcp__yerk__remember": 1656, "mcp__yerk__schedule": 2180, "mcp__yerk__send": 604, "mcp__yerk__settings": 878,
               "mcp__yerk__transcribe": 840, "mcp__yerk__voice_note": 911, "mcp__yerk__seen": 861, "mcp__yerk__need": 824,
@@ -342,7 +345,7 @@ def test_claude_codes_parts_as_the_rooms_send_them_fit_their_lines_and_what_is_l
     cc = b["session_start"]["claude_code"]
     assert rows == {"system prompt: Claude Code's own": (LIVE_PROMPT, cc["claude_code_prompt"]), "built-in tools": (12132, cc["builtin_tools"]),
                     "Yerk AI's tools": (11734, cc["yerk_tools"]), "other tool entries": (5960, cc["deferred_tool_names"]),
-                    "mcp__hands__": (14146, cc["mcp__hands__"]), "mcp__web-ladder__web_image": (913, cc["mcp__web-ladder__web_image"])}
+                    "mcp__hands__": (14405, cc["mcp__hands__"]), "mcp__web-ladder__web_image": (913, cc["mcp__web-ladder__web_image"])}
     builtin, other = (next(x for x in out.splitlines() if x.startswith(f"  {k} (")) for k in ("built-in tools", "other tool entries"))
     assert "DeferredToolPlaceholder" in other and "DeferredToolPlaceholder" not in builtin and "hands" not in other and "web_image" not in other
     assert all(sent <= line for sent, line in rows.values()), out
