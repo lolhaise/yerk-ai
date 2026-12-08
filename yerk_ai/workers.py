@@ -449,9 +449,10 @@ class Systemd:
         """[needs] hold's folder read-only, whatever else the unit hides, so a need worker's waiter (hold.py) reads the hold
         its writer replaces there: only to a need's own workers (its builder, cold read and fix: the spec carries the need),
         never a room's worker, a job or the pictures backfill; nothing when no hold is set or its path is not one a unit may
-        be shown (hold.usable: the daemon's own reading refuses the rest, this one with what the launcher knows)."""
+        be shown (hold.usable: the daemon's own reading refuses the rest, this one with what the launcher knows) or whose
+        folder holds more than the hold file (hold.alone, one listing with the brief's waiter inside hold.once)."""
         f = str(self.hold() or "")
-        if not spec.get("need") or not f.strip() or hold.usable(f, [self.state] if self.state else [], self.hidden):
+        if not spec.get("need") or not f.strip() or hold.usable(f, [self.state] if self.state else [], self.hidden) or hold.alone(f):
             return []
         return [f"BindReadOnlyPaths=-{Path(os.path.normpath(f)).parent}"]
 

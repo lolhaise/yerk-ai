@@ -386,8 +386,9 @@ def waiter(conf: dict[str, Any], repo: Path) -> str:
     """The command a need worker runs each test command through while [needs] hold is set (hold.py, run by the daemon's own
     interpreter and checkout, as the deploy's askpass is), with the file and its two minutes, each part quoted for a shell;
     the caller's own PYTHONPATH rides along (hold.CALLER) and is handed back to the command. "" when no hold is set or its
-    path is not one a shell may be handed (hold.usable; Pipeline.hold refuses the rest before it comes here)."""
-    if not (f := str(conf.get("hold") or "")).strip() or hold.usable(f):
+    path is not one a shell may be handed (hold.usable; Pipeline.hold refuses the rest before it comes here) or its folder
+    holds more than the hold file (hold.alone: the unit is not shown it then, so a waiter would wait on nothing)."""
+    if not (f := str(conf.get("hold") or "")).strip() or hold.usable(f) or hold.alone(f):
         return ""
     within, wait = hold.minutes(conf.get("hold_minutes"), hold.MINUTES), hold.minutes(conf.get("hold_wait_minutes"), hold.WAIT_MINUTES)
     q = shlex.quote

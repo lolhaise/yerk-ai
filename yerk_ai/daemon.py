@@ -1594,10 +1594,11 @@ class Yerkd:
         row, conf = needs.find(needs.load(self.state), day, n) or {}, self.pipeline.conf()
         found = await asyncio.to_thread(needs.plugins, self.room_confs, REPO)      # the plug-in repositories a fix may live in
         there = await asyncio.to_thread(needs.ahead, found, f"need-{day}-{n}")
-        out = await self.workers.start(self.pipeline.room(), needs.brief(row, REPO, str(conf.get("pr_check") or ""), found, there,
-                                                                         self.pipeline.waiter()),
-                                       account=self.pipeline.account(), cap_minutes=float(conf.get("cap_minutes") or needs.CAP),
-                                       tasks=list(needs.TASKS), more={"need": {"day": day, "n": n}})
+        with pipeline.hold.once():                       # the brief's waiter and its unit's bind from one listing of the hold
+            out = await self.workers.start(self.pipeline.room(), needs.brief(row, REPO, str(conf.get("pr_check") or ""), found, there,
+                                                                             self.pipeline.waiter()),
+                                           account=self.pipeline.account(), cap_minutes=float(conf.get("cap_minutes") or needs.CAP),
+                                           tasks=list(needs.TASKS), more={"need": {"day": day, "n": n}})
         if out.get("ok") or not self.pipeline.auto():
             await asyncio.to_thread(needs.update, self.memory, self.state, day, n, {"worker": out["id"]} if out.get("ok") else {"state": "filed"})
         else:                                            # said in the machine room, and the next queued need starts

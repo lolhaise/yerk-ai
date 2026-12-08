@@ -40,7 +40,9 @@ itself this way: one need at a time (two open PRs that both move the code ceilin
   starts nothing of its own, no builder (a new need is queued, the queue waits, a failed builder's second start is queued), no
   fix worker (a cold read's fix first is owed), no cold read and no deploy; workers already running go on, and each waiting
   step starts on the first tick after the hold ends. The hand road (`yerk needs build`, `yerk deploy`) is never held. A hold's
-  beginning and end are one line each (`turn`), kept in KEPT so a daemon restart says neither twice.
+  beginning and end are one line each (`turn`), kept in KEPT so a daemon restart says neither twice. What the hold's folder
+  holds decides only whether a need worker is shown it and waits on it (hold.alone), never whether the pipeline holds, and
+  a tick lists that folder once (hold.once).
 Every change is one line in the machine room, never a relay turn. With no GitHub token every GitHub step is skipped and one
 line says so; a person merges, runs `yerk needs done` and deploys, and live still follows the proven deploy."""
 from __future__ import annotations
@@ -132,12 +134,13 @@ def deeper_why(w: dict[str, Any]) -> str:
     return "\n".join(textwrap.wrap(text, words.PHONE, break_long_words=False, break_on_hyphens=False))
 
 
-def refusal(raw: str, why: str) -> str:
-    """The line that says [needs] hold `raw` is refused, with why: the path cut as words.line cuts, so the whole line fits a
-    room's line (jobs.ALERT_MAX) with its why whole whatever the paths' length (hold.usable cuts each path the why names)."""
-    room = max(jobs.ALERT_MAX - len(words.NEED_HOLD_REFUSED.format(path="", why=why)), 8)
+def refusal(raw: str, why: str, form: str = words.NEED_HOLD_REFUSED) -> str:
+    """The line that says [needs] hold `raw` is refused, with why (or, `form` NEED_HOLD_UNSHOWN, that its folder is not
+    shown to a worker): the path cut as words.line cuts, so the whole line fits a room's line (jobs.ALERT_MAX) with its why
+    whole whatever the paths' length (hold.usable and hold.alone cut each path the why names)."""
+    room = max(jobs.ALERT_MAX - len(form.format(path="", why=why)), 8)
     path = words.line(raw, room)
-    return words.NEED_HOLD_REFUSED.format(path=path if len(path) <= room else path[:room - 3] + "...", why=why)
+    return form.format(path=path if len(path) <= room else path[:room - 3] + "...", why=why)
 
 
 class Pipeline:
@@ -178,7 +181,8 @@ class Pipeline:
 
     def hold(self) -> str:
         """[needs] hold's path, "" when none is set or it is refused (`refused`): a refused path holds nothing, no unit is
-        shown its folder (Systemd.shown) and no brief carries the waiter (`waiter`); `turn` says why once."""
+        shown its folder (Systemd.shown) and no brief carries the waiter (`waiter`); `turn` says why once. A folder that
+        holds more than the hold file still holds: only its showing and its waiter turn on that (hold.alone)."""
         f = str(self.conf().get("hold") or "")
         return f if f.strip() and not self.refused() else ""
 
@@ -200,7 +204,7 @@ class Pipeline:
             return {}
         except (OSError, ValueError):
             return None
-        if not isinstance(k, dict) or not isinstance(k.get("held", False), bool) or not all(isinstance(k.get(x, ""), str) for x in ("epoch", "refused")):
+        if not isinstance(k, dict) or not isinstance(k.get("held", False), bool) or not all(isinstance(k.get(x, ""), str) for x in ("epoch", "refused", "unshown")):
             return None
         nums = [k.get(x, 0) for x in ("since", "total")]
         return k if all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0 for v in nums) else None
@@ -255,32 +259,34 @@ class Pipeline:
         """Held now, and a hold that begins or ends said once in the machine room: the turn kept first (KEPT), then said, so
         a daemon restart, or a line that could not be posted, never says it twice; an ending adds its length to the time held.
         A [needs] hold path that is refused (`refused`) is said once the same way, with why, kept as `refused` until the
-        setting or its why changes."""
+        setting or its why changes; so is a folder that holds more than the hold file (hold.alone, kept as `unshown`): the
+        pipeline still holds on the file, and a need worker started meanwhile is not shown it and does not wait on it."""
         now, on, k = self.now(), self.held(), self.kept()
-        raw, why = str(self.conf().get("hold") or ""), self.refused()
-        mark = f"{raw}\n{why}" if why else ""
+        raw, why, apart = str(self.conf().get("hold") or ""), self.refused(), hold.alone(self.hold())
+        marks = {"refused": f"{raw}\n{why}" if why else "", "unshown": f"{raw}\n{apart}" if apart else ""}
+        notes = {"refused": refusal(raw, why) if why else "", "unshown": refusal(raw, apart, words.NEED_HOLD_UNSHOWN) if apart else ""}
         if k is None or (not k and self.lost()):         # unreadable, or gone after it was written: written anew as it is now,
-            fresh = {"held": on, "since": now if on else 0, "total": 0.0, "epoch": uuid.uuid4().hex[:12], "refused": mark}
+            fresh = {"held": on, "since": now if on else 0, "total": 0.0, "epoch": uuid.uuid4().hex[:12], **marks}
             if await self.keep(fresh) and k is None and "read" not in self.told:      # no hold line (whether one was said
                 self.told.add("read")                    # is not known), no clock counted on it; an unreadable one told once
                 await self.say(words.NEED_HOLD_UNREAD.format(name=KEPT))
-            if why:                                      # a refusal said once more at worst, never not at all
-                await self.say(refusal(raw, why))
+            for note in notes.values():                  # a refusal said once more at worst, never not at all
+                if note:
+                    await self.say(note)
             return on
-        k = k or {"held": False, "since": 0, "total": 0.0, "epoch": uuid.uuid4().hex[:12], "refused": ""}    # a first record
+        k = k or {"held": False, "since": 0, "total": 0.0, "epoch": uuid.uuid4().hex[:12], "refused": "", "unshown": ""}    # a first record
         new, lines = dict(k), []
         if on != bool(k.get("held")):
             total = float(k.get("total") or 0) + (0.0 if on else max(0.0, now - float(k.get("since") or now)))
             new.update({"held": on, "since": now if on else 0, "total": total})
             lines.append(words.NEED_HOLD_BEGIN if on else words.NEED_HOLD_END)
-        if mark != str(k.get("refused") or ""):
-            new["refused"] = mark
-            lines += [refusal(raw, why)] if why else []
+        told = [notes[x] for x in marks if marks[x] != str(k.get(x) or "") and notes[x]]
+        new.update({x: m for x, m in marks.items() if m != str(k.get(x) or "")})
         if (new != k or self.mem is not None or not (self.y.state / KEPT).exists()) and not await self.keep(new):
-            if why and mark != str(k.get("refused") or ""):   # a refusal said even so: once more at worst, never not at all
-                await self.say(refusal(raw, why))
+            for note in told:                            # a refusal said even so: once more at worst, never not at all
+                await self.say(note)
             return on
-        for line in lines:
+        for line in lines + told:
             await self.say(line)
         return on
 
@@ -384,7 +390,8 @@ class Pipeline:
     async def tick(self) -> None:
         async with self.lock:
             try:
-                await self._tick()
+                with hold.once():                        # the hold's folder listed once a tick: every use in it agrees
+                    await self._tick()
             except Exception:
                 log.exception("needs: the pipeline's tick failed")
 
@@ -573,9 +580,10 @@ class Pipeline:
         self.fixing.add(key)
         try:
             found, plugs = await asyncio.to_thread(needs.plugins, self.y.room_confs, REPO), await self.heads(r)
-            out = await self.worker(r, "fix", needs.fix_brief({**r, "plugins": plugs}, REPO, str(self.conf().get("pr_check") or ""), what, found,
-                                                              self.waiter()),
-                                    ["reproduce it", "fix it in a new commit", "the checks green", "REPORT.md"])
+            with hold.once():                            # the brief's waiter and its unit's bind from one listing
+                out = await self.worker(r, "fix", needs.fix_brief({**r, "plugins": plugs}, REPO, str(self.conf().get("pr_check") or ""), what,
+                                                                  found, self.waiter()),
+                                        ["reproduce it", "fix it in a new commit", "the checks green", "REPORT.md"])
             if not out.get("ok"):
                 return await self.stop(r, "held", f"the fix worker did not start: {out.get('error')}")
             await self.set(r, {"state": "fixing", "fixes": k + 1, "fix_cap": cap, "worker": out["id"], "owed": []})
@@ -587,8 +595,9 @@ class Pipeline:
         if self.held():                                  # the machine is held: the first tick after it reads the checks again
             return
         r = await self.set(r, {"plugins": await self.heads(r)}) or r          # what the read reads is what the merge lands
-        out = await self.worker(r, "read", needs.read_brief(r, REPO, str(self.conf().get("pr_check") or ""), wait=self.waiter()),
-                                ["worktree at the head", "the diff read against main", "the checks run", "REPORT.md: the verdict"])
+        with hold.once():                                # the brief's waiter and its unit's bind from one listing
+            out = await self.worker(r, "read", needs.read_brief(r, REPO, str(self.conf().get("pr_check") or ""), wait=self.waiter()),
+                                    ["worktree at the head", "the diff read against main", "the checks run", "REPORT.md: the verdict"])
         if not out.get("ok"):
             return await self.stop(r, "held", f"the cold read did not start: {out.get('error')}")
         await self.set(r, {"state": "reading", "worker": out["id"]})

@@ -164,14 +164,12 @@ def cut(path: str | Path) -> str:
 
 def refused(tmp_path: Path) -> dict[str, tuple[str, str]]:
     """Each shape of [needs] hold that cannot be safe, as (path, why); the daemon's state, private and hidden folders made
-    (HIDDEN), a folder of the owner's holding a key, a FIFO and a folder at the hold's own path."""
+    (HIDDEN), a FIFO and a folder at the hold's own path. A folder holding more than the hold is `alone`'s, never this."""
     state, private, home = tmp_path / "state", tmp_path / "private", Path.home()
     (tmp_path / "to-home").symlink_to(home)
     for d in (state / "workers" / "w1", state / "memory", private / "memory", state / "rooms" / "a", tmp_path / "secret" / "pages" / "a",
-              tmp_path / "keys", tmp_path / "near", tmp_path / "fifo", tmp_path / "dir" / "hold"):
+              tmp_path / "fifo", tmp_path / "dir" / "hold"):
         d.mkdir(parents=True, exist_ok=True)
-    (tmp_path / "keys" / "id_key").write_text("a key\n")
-    (tmp_path / "near" / "holder").write_text("not the hold's own: no dot after its name\n")
     os.mkfifo(tmp_path / "fifo" / "hold")
     own = "one of the daemon's own"
     return {"relative": ("machine/hold", "it is not an absolute path"),
@@ -195,10 +193,6 @@ def refused(tmp_path: Path) -> dict[str, tuple[str, str]]:
             "holds a hidden one": (str(tmp_path / "secret" / "x.hold"), f"its folder {cut(tmp_path / 'secret')} holds pages, which no worker sees"),
             "inside a hidden one": (str(tmp_path / "secret" / "pages" / "a" / "x.hold"),
                                     f"its folder {cut(tmp_path / 'secret' / 'pages' / 'a')} is inside one no worker sees"),
-            "a folder of the owner's": (str(tmp_path / "keys" / "hold"),
-                                        f"its folder {cut(tmp_path / 'keys')} holds more than the hold file and its writer's temporary files"),
-            "a name after the hold's, no dot": (str(tmp_path / "near" / "hold"),
-                                                f"its folder {cut(tmp_path / 'near')} holds more than the hold file and its writer's temporary files"),
             "a FIFO": (str(tmp_path / "fifo" / "hold"), "it is there and is not a regular file"),
             "a folder": (str(tmp_path / "dir" / "hold"), "it is there and is not a regular file")}
 
@@ -222,15 +216,15 @@ def test_a_hold_path_that_cannot_be_safe_is_refused_with_why_and_a_folder_of_its
     assert hold.usable("", (state,)) == hold.usable("   ", (state,)) == ""          # none set: nothing to refuse
 
 
-def test_a_hold_folder_that_cannot_be_listed_is_refused_and_one_not_there_yet_is_not(tmp_path):
+def test_a_hold_folder_that_cannot_be_listed_is_not_shown_and_one_not_there_yet_is(tmp_path):
     shut = tmp_path / "shut"
     shut.mkdir()
     shut.chmod(0o300)                                    # entered, never listed: what it holds cannot be known
     try:
-        assert hold.usable(str(shut / "hold")) == f"its folder {cut(shut)} cannot be listed"
+        assert hold.alone(str(shut / "hold")) == f"its folder {cut(shut)} cannot be listed" and hold.usable(str(shut / "hold")) == ""
     finally:
         shut.chmod(0o700)
-    assert hold.usable(str(shut / "hold")) == "" and hold.usable(str(tmp_path / "not" / "yet" / "hold")) == ""
+    assert hold.alone(str(shut / "hold")) == "" and hold.alone(str(tmp_path / "not" / "yet" / "hold")) == ""
 
 
 def test_a_hold_under_the_daemons_own_tmp_or_var_tmp_is_refused_and_the_writers_own_folder_is_not(tmp_path, monkeypatch):
@@ -339,3 +333,41 @@ def test_the_waiter_says_a_command_it_cannot_find_or_run_in_one_line_with_a_shel
         assert capsys.readouterr() == ("", line + "\n"), cmd
     assert line == f"nothing was run: the command {script} cannot be run: Permission denied (exit 126)"
     assert words.HOLD_NOT_FOUND.format(command="'echo hi there'", code=127) == "nothing was run: the command 'echo hi there' was not found (exit 127)"
+
+
+# fix round 3: what the hold's folder holds decides only whether a worker is shown it and waits on it, and a tick lists it once
+@pytest.mark.parametrize("stray", ["id_key", "holder", "tmpk2j9x_qa", ".hold.swp", "#hold#", "sedAbC123"])
+def test_a_folder_holding_more_than_the_hold_is_never_shown_and_never_ends_the_hold_itself(tmp_path, stray):
+    d = tmp_path / "machine"
+    d.mkdir()
+    (d / "hold").write_text(f"{int(NOW)}\nin use\n")
+    (d / stray).write_text("a writer's file, or the owner's\n")
+    why = f"its folder {cut(d)} holds more than the hold file and its writer's temporary files"
+    assert hold.alone(str(d / "hold")) == why and hold.usable(str(d / "hold")) == "" and hold.held(d / "hold", 10, NOW)
+    assert needs.waiter({"hold": str(d / "hold")}, REPO) == ""
+    (d / stray).unlink()
+    assert hold.alone(str(d / "hold")) == "" and needs.waiter({"hold": str(d / "hold")}, REPO) != ""
+    for names in (["hold"], ["hold", "hold.tmp", "hold.x1y2"], []):
+        e = tmp_path / f"alone-{len(names)}"
+        e.mkdir()
+        for n in names:
+            (e / n).write_text(f"{int(NOW)}\nin use\n")
+        assert hold.alone(str(e / "hold")) == "", names
+    assert hold.alone("") == hold.alone("machine/hold") == ""          # none set, or relative: `usable` refuses the second
+
+
+def test_one_reading_lists_each_hold_folder_once_and_a_closed_one_never_answers_again(tmp_path):
+    import contextvars
+    d = tmp_path / "machine"
+    d.mkdir()
+    (d / "hold").write_text(f"{int(NOW)}\nin use\n")
+    (d / "tmpk2j9x_qa").write_text("1")
+    why = f"its folder {cut(d)} holds more than the hold file and its writer's temporary files"
+    with hold.once():
+        assert hold.alone(str(d / "hold")) == why
+        (d / "tmpk2j9x_qa").unlink()                     # gone inside the reading: every later ask the same answer
+        assert hold.alone(str(d / "hold")) == hold.alone(f"{d}/./hold") == why
+        with hold.once():                                # inside another: the outer one's
+            assert hold.alone(str(d / "hold")) == why
+        begun = contextvars.copy_context()               # as a task begun inside carries it
+    assert hold.alone(str(d / "hold")) == "" and begun.run(hold.alone, str(d / "hold")) == ""   # closed: listed again

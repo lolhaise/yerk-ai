@@ -1073,6 +1073,8 @@ NEED_LET_GO = (WORKING + " need {n} no longer keeps the queue shut: its checks a
 NEED_LET_GO_BEHIND = (WORKING + " need {n} no longer keeps the queue shut: its checks are still not all in {span} after it was "
                       "stuck, but need {other} still keeps it shut, so nothing starts yet; it goes on by itself once they come\n{why}")
 NEED_HOLD_REFUSED = NOT_DONE + " [needs] hold {path} is not used, so nothing waits on it and no worker sees it: {why}"
+NEED_HOLD_UNSHOWN = (NOT_DONE + " [needs] hold {path} still holds the pipeline's own starts, but a need worker started now is "
+                     "not shown it and runs its tests without waiting on it: {why}")    # hold.alone: said once while it lasts
 NEED_HOLD_UNKEPT = (NOT_DONE + " the needs pipeline's record of the hold ({name} in the state folder) cannot be written: {why}; "
                     "until it can, the pipeline keeps it in memory, so a hold still stops the checks clocks")
 NEED_HOLD_UNREAD = (WORKING + " the needs pipeline's record of the hold ({name} in the state folder) could not be read, so it "

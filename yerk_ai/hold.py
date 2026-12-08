@@ -11,12 +11,17 @@ epoch, the time its writer last wrote it; a second line, when there, is a few wo
   line and exits WAITED without running COMMAND. Started with PYTHONPATH the daemon's checkout for its own import, it hands
   COMMAND the caller's own PYTHONPATH back (CALLER, needs.waiter), so a test run through it imports the worker's tree.
 - The path's own check (`usable`): one a unit's property, a shell or a bind could split, misread or widen holds nothing,
-  and so does one whose folder is not a folder made for the hold alone (every need worker's unit is shown that whole
-  folder, read-only), one the daemon would read somewhere else than its writer writes it (OWN_TMP) and one that is there
-  and is not a regular file (the reader opens only such a file, never waiting on it)."""
+  and so does one the daemon would read somewhere else than its writer writes it (OWN_TMP) and one that is there and is
+  not a regular file (the reader opens only such a file, never waiting on it). It alone decides whether the pipeline reads
+  the file for its own starts.
+- The folder's check (`alone`): a need worker's unit is shown the hold's whole folder, read-only, and its brief given the
+  waiter, only while that folder holds nothing but the hold file and its writer's temporary files; a stray file there
+  never ends a hold the file says is on. A pipeline's tick lists the folder once (`once`), so every use in it agrees."""
 from __future__ import annotations
 
 import argparse
+import contextlib
+import contextvars
 import os
 import re
 import shlex
@@ -25,7 +30,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Callable, Iterable, Sequence
+from typing import Callable, Iterable, Iterator, Sequence
 
 from . import words
 
@@ -38,17 +43,50 @@ NOT_FOUND, NOT_RUN = 127, 126                    # a command not found, found an
 NAMED, FIRST = 50, 256                           # a path a why names, in phone columns (words.line); the bytes the reader reads
 
 
+class Reading:
+    """One listing of each hold's folder (`once`): the answers `alone` gave, while it is open."""
+
+    def __init__(self) -> None:
+        self.said: dict[str, str] = {}
+        self.open = True
+
+
+READING: contextvars.ContextVar[Reading | None] = contextvars.ContextVar("yerk_hold_reading", default=None)
+
+
+@contextlib.contextmanager
+def once() -> Iterator[None]:
+    """Each hold's folder listed once inside (a pipeline's tick, a need worker's start): `alone` lists it the first time it
+    is asked and hands every later ask the same answer, so the hold's lines, a start's waiter and its unit's bind never
+    read two listings that disagree. Inside another, the outer one's; closed at its end, so a task begun inside never
+    keeps a stale answer."""
+    if (outer := READING.get()) is not None and outer.open:
+        yield
+        return
+    mine = Reading()
+    token = READING.set(mine)
+    try:
+        yield
+    finally:
+        mine.open = False
+        READING.reset(token)
+
+
+def named(path: str | Path) -> str:
+    """A path as a why names it: NAMED phone columns (words.line)."""
+    return words.line(str(path), NAMED)
+
+
 def usable(path: str | Path, guarded: Iterable[str | Path] = (), hidden: Iterable[str | Path] = ()) -> str:
-    """"" when [needs] hold's path may be read, shown to a need worker's unit and handed to a shell, else why not, in a few
-    words for the machine room, each path in them cut to NAMED columns so the line that says it keeps its why whole: it is
-    absolute (no ~, nothing relative); it holds no whitespace, quote, backslash, colon or comma; its folder is not /, the
-    home, one of `guarded` (the daemon's state and private folders) or one of `hidden` (the paths the daemon hides from
-    every worker), holds none of them and is inside none of `guarded` or `hidden`; it is not under OWN_TMP (the daemon's
-    unit has a /tmp and /var/tmp of its own, while the writer and the workers' binds use the host's); its folder holds
-    nothing but the hold file and its writer's temporary files (names that start with the file's name and a dot), so a
-    folder holding anything else is never shown to a worker, and one that cannot be listed is refused; and the path is a
-    regular file when it is there. The folder is read as written and as its links resolve, at each use; one not there yet
-    holds nothing (the bind's "-" skips it). An empty path is "" too: no hold, nothing to refuse. Never a raise."""
+    """"" when [needs] hold's path may be read and handed to a shell, else why not, in a few words for the machine room,
+    each path in them cut as `named` cuts so the line that says it keeps its why whole: it is absolute (no ~, nothing
+    relative); it holds no whitespace, quote, backslash, colon or comma; its folder is not /, the home, one of `guarded`
+    (the daemon's state and private folders) or one of `hidden` (the paths the daemon hides from every worker), holds none
+    of them and is inside none of `guarded` or `hidden`; it is not under OWN_TMP (the daemon's unit has a /tmp and
+    /var/tmp of its own, while the writer and the workers' binds use the host's); and the path is a regular file when it
+    is there. The folder is read as written and as its links resolve, at each use. What else the folder holds is
+    `alone`'s, never this: a stray file there never ends a hold. An empty path is "" too: no hold, nothing to refuse.
+    Never a raise."""
     p = str(path or "")
     if not p.strip():
         return ""
@@ -65,27 +103,19 @@ def usable(path: str | Path, guarded: Iterable[str | Path] = (), hidden: Iterabl
     hid = [x for h in hidden if str(h or "").strip() for x in both(h)]
     folder = os.path.dirname(os.path.normpath(p))
     for f in both(folder):
-        cut = words.line(str(f), NAMED)
+        cut = named(f)
         if (n := next((n for g, n in top if g == f), "")) or (n := "one of the daemon's own" * (f in own)) or (n := "one no worker sees" * (f in hid)):
             return f"its folder {cut} is {n}"
         if (n := next((n for g, n in top if g.is_relative_to(f)), "")) or (n := "one of the daemon's own" * any(g.is_relative_to(f) for g in own)):
             return f"its folder {cut} holds {n}"
         if (h := next((h for h in hid if h.is_relative_to(f)), None)) is not None:
-            return f"its folder {cut} holds {words.line(str(h.relative_to(f)), NAMED)}, which no worker sees"
+            return f"its folder {cut} holds {named(h.relative_to(f))}, which no worker sees"
         if any(f.is_relative_to(g) for g in own):
             return f"its folder {cut} is inside one of the daemon's own"
         if any(f.is_relative_to(h) for h in hid):
             return f"its folder {cut} is inside one no worker sees"
         if (t := next((t for x in OWN_TMP for t in both(x) if f.is_relative_to(t)), None)) is not None:
             return f"its folder {cut} is in {t}, and the daemon has a {t} of its own (PrivateTmp)"
-    name, cut = os.path.basename(os.path.normpath(p)), words.line(folder, NAMED)
-    try:
-        if [e for e in os.listdir(folder) if e != name and not e.startswith(name + ".")]:
-            return f"its folder {cut} holds more than the hold file and its writer's temporary files"
-    except FileNotFoundError:
-        return ""                                    # not there yet: nothing in it, and the bind's "-" skips it
-    except (OSError, ValueError):
-        return f"its folder {cut} cannot be listed"
     try:
         if not stat.S_ISREG(os.stat(p).st_mode):
             return "it is there and is not a regular file"
@@ -94,6 +124,32 @@ def usable(path: str | Path, guarded: Iterable[str | Path] = (), hidden: Iterabl
     except (OSError, ValueError):
         return "it is there and cannot be read as a file"
     return ""
+
+
+def alone(path: str | Path) -> str:
+    """"" when [needs] hold's folder holds nothing but the hold file and its writer's temporary files (names that start
+    with the file's name and a dot), or is not there yet (the bind's "-" skips it), else why, in a few words for the
+    machine room, the folder cut as `named` cuts: only then is a need worker's unit shown the folder (Systemd.shown) and
+    its brief given the waiter (needs.waiter). One that cannot be listed is not shown either. The pipeline's own hold never
+    turns on this (`usable` alone). Inside `once`, each folder is listed once. An empty or relative path is "": `usable`
+    refuses the second. Never a raise."""
+    p = str(path or "")
+    if not p.strip() or not os.path.isabs(p):
+        return ""
+    key, reading = os.path.normpath(p), READING.get()
+    if reading is not None and reading.open and key in reading.said:
+        return reading.said[key]
+    folder, name = os.path.dirname(key), os.path.basename(key)
+    try:
+        why = (f"its folder {named(folder)} holds more than the hold file and its writer's temporary files"
+               if [e for e in os.listdir(folder) if e != name and not e.startswith(name + ".")] else "")
+    except FileNotFoundError:
+        why = ""                                     # not there yet: nothing in it, and the bind's "-" skips it
+    except (OSError, ValueError):
+        why = f"its folder {named(folder)} cannot be listed"
+    if reading is not None and reading.open:
+        reading.said[key] = why
+    return why
 
 
 def minutes(value: object, default: float) -> float:

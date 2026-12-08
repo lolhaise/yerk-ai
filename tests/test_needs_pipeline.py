@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import subprocess
 import sys
 import time
@@ -1595,14 +1596,13 @@ def test_fold_a_revived_head_without_main_gets_the_fold_worker_first_and_one_wit
 
 # fix round 1: a [needs] hold path that cannot be safe holds nothing, binds nothing and prints no waiter, said once
 REFUSED = ["the state folder", "the state's workers", "a room's folder", "the private secrets", "a hidden path elsewhere",
-           "a folder of the owner's", "under /tmp", "a space", "a quote", "relative"]
+           "under /tmp", "a space", "a quote", "relative"]       # a folder holding more than the hold still holds: fix round 3
 
 
 @pytest.mark.parametrize("where", REFUSED)
 def test_hold_a_refused_path_holds_nothing_binds_nothing_prints_no_waiter_and_is_said_once_across_ticks_and_a_restart(pipe, tmp_path, where, monkeypatch):
     y, rec, hub, units, rooms = pipe
-    own, more = "one of the daemon's own", "holds more than the hold file and its writer's temporary files"
-    apart, keys = (tmp_path.with_name(f"{tmp_path.name}-{x}") for x in ("apart", "keys"))   # beside the state folder, not in it
+    own, apart = "one of the daemon's own", tmp_path.with_name(f"{tmp_path.name}-apart")   # beside the state folder, not in it
     if where == "a hidden path elsewhere":               # one outside the state and private folders: refused by the pipeline itself
         y.hidden = (*y.hidden, apart)
     if where == "under /tmp":
@@ -1612,7 +1612,6 @@ def test_hold_a_refused_path_holds_nothing_binds_nothing_prints_no_waiter_and_is
                  "a room's folder": (y.state / "rooms" / "example-room" / "x.hold", f"its folder {cut(y.state / 'rooms' / 'example-room')} is inside {own}"),
                  "the private secrets": (y.private / "secrets" / "x.hold", f"its folder {cut(y.private / 'secrets')} is one no worker sees"),
                  "a hidden path elsewhere": (apart / "in" / "x.hold", f"its folder {cut(apart / 'in')} is inside one no worker sees"),
-                 "a folder of the owner's": (keys / "hold", f"its folder {cut(keys)} {more}"),
                  "under /tmp": (Path("/tmp/yerk-hold-never-made/hold"), "its folder /tmp/yerk-hold-never-made is in /tmp, and the daemon has a /tmp of its own (PrivateTmp)"),
                  "a space": (tmp_path / "ma chine" / "hold", "it holds a space, a quote, a backslash, a colon or a comma"),
                  "a quote": (tmp_path / "it's" / "hold", "it holds a space, a quote, a backslash, a colon or a comma"),
@@ -1620,8 +1619,6 @@ def test_hold_a_refused_path_holds_nothing_binds_nothing_prints_no_waiter_and_is
     if path.is_absolute() and where not in ("under /tmp", "the private secrets"):   # a fresh hold there: were it read, every start would wait
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f"{int(y.pipeline.now())}\nin use\n")
-        if where == "a folder of the owner's":
-            (path.parent / "id_key").write_text("a key\n")
     y.conf["needs"]["hold"] = str(path)
     line = words.NEED_HOLD_REFUSED.format(path=str(path), why=why)
     if len(line) > jobs.ALERT_MAX:                       # a long temporary folder: the path cut to fit, the why whole
@@ -2273,3 +2270,107 @@ def test_hold_a_refused_path_first_seen_while_the_record_cannot_be_written_is_sa
         asyncio.run(y.pipeline.tick())
     assert [x for x in rec.lines if "is not used" in x] == [pipeline.refusal("machine/hold", "it is not an absolute path")]
     assert told(rec) == [words.NEED_HOLD_UNKEPT.format(name=pipeline.KEPT, why="No space left on device")]
+
+
+# fix round 3: a stray file in the hold's folder never ends a hold its file says is on, and a tick lists that folder once
+MORE = "holds more than the hold file and its writer's temporary files"
+
+
+def unshown(f: Path, why: str = "") -> str:
+    """The line that says the hold's folder is not shown to a worker (NEED_HOLD_UNSHOWN), the path cut to fit as the
+    refusal's is."""
+    why = why or f"its folder {cut(f.parent)} {MORE}"
+    line = words.NEED_HOLD_UNSHOWN.format(path=str(f), why=why)
+    if len(line) > jobs.ALERT_MAX:
+        line = words.NEED_HOLD_UNSHOWN.format(path=words.line(str(f), jobs.ALERT_MAX - len(words.NEED_HOLD_UNSHOWN.format(path="", why=why))), why=why)
+    assert line.startswith(f"{words.NOT_DONE} [needs] hold ") and "is not used" not in line and len(line) <= jobs.ALERT_MAX
+    assert line.endswith(" still holds the pipeline's own starts, but a need worker started now is not shown it and runs its "
+                         f"tests without waiting on it: {why}")
+    return line
+
+
+def test_hold_a_writers_temp_file_in_its_folder_at_one_tick_keeps_the_hold_starts_nothing_and_is_said_once(pipe, tmp_path):
+    y, rec, hub, units, rooms = pipe
+    f = hold_on(y, tmp_path)
+    asyncio.run(y.pipeline.tick())
+    day = need(y, "example-room", *ASK)["day"]
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "queued" and y.workers.launcher.calls == []
+    n = len(rec.lines)
+    (f.parent / "tmpk2j9x_qa").write_text("1")           # a writer's mkstemp beside the hold, then its rename
+    for _ in range(2):
+        hold_on(y, tmp_path)
+        asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "queued" and y.workers.launcher.calls == [] and y.pipeline.held()
+    assert rec.lines[n:] == [unshown(f)]                 # no end and no beginning: one line, said once
+    (f.parent / "tmpk2j9x_qa").unlink()
+    hold_on(y, tmp_path)
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "queued" and rec.lines[n:] == [unshown(f)]
+    assert json.loads((y.state / pipeline.KEPT).read_text())["unshown"] == ""
+    f.unlink()                                           # the hold ends: the builder starts, the waiter in its brief
+    asyncio.run(y.pipeline.tick())
+    wait = y.pipeline.waiter()
+    assert row(y, day)["state"] == "building" and wait and wait in staged(y, row(y, day)["worker"])
+
+
+def test_hold_a_folder_holding_a_stray_file_shows_nothing_to_a_worker_and_no_waiter_while_the_pipeline_still_holds(pipe, tmp_path):
+    y, rec, hub, units, rooms = pipe
+    f = hold_on(y, tmp_path)
+    (f.parent / "id_key").write_text("a key\n")
+    assert y.pipeline.held() and y.pipeline.hold() == str(f) and y.pipeline.refused() == "" and y.pipeline.waiter() == ""
+    day = need(y, "example-room", *ASK)["day"]
+    assert row(y, day)["state"] == "queued" and y.workers.launcher.calls == []
+    assert asyncio.run(y.need_build({"day": day, "n": 1}))["ok"]         # the hand road, never held: no waiter, no bind
+    assert "yerk_ai.hold" not in staged(y, row(y, day)["worker"])
+    folder = Path(y.ledger.worker_get(row(y, day)["worker"])["staging"])
+    for home in ("open", "needs"):
+        env = {"YERK_TOKEN_FILE": str(tmp_path / "token")}
+        assert (workers.Systemd(y.state, y.hidden, workers.MEMORY_MAX, home, list, y.pipeline.hold).sandbox(folder, env)
+                == workers.Systemd(y.state, y.hidden, workers.MEMORY_MAX, home, list).sandbox(folder, env))
+    for _ in range(3):
+        asyncio.run(y.pipeline.tick())
+    fresh = pipeline.Pipeline(y)                         # a daemon restart: said once all the same
+    fresh.units, fresh.tree = units, y.pipeline.tree
+    y.pipeline = fresh
+    asyncio.run(y.pipeline.tick())
+    assert rec.lines.count(unshown(f)) == 1 and rec.lines.count(words.NEED_HOLD_BEGIN) == 1 and words.NEED_HOLD_END not in rec.lines
+    assert not [x for x in rec.lines if "is not used" in x]
+
+
+def test_hold_a_tick_lists_the_holds_folder_once_so_its_hold_its_waiter_and_its_bind_agree(pipe, tmp_path, monkeypatch):
+    y, rec, hub, units, rooms = pipe
+    f = hold_on(y, tmp_path)
+    asyncio.run(y.pipeline.tick())
+    real, calls = os.listdir, []
+
+    def first(p="."):                                    # a writer's temp file seen by the tick's first listing only
+        got = real(p)
+        if os.path.normpath(str(p)) == os.path.normpath(str(f.parent)):
+            calls.append(1)
+            return got + ["tmpk2j9x_qa"] if len(calls) == 1 else got
+        return got
+
+    n = len(rec.lines)
+    with monkeypatch.context() as m:
+        m.setattr(hold.os, "listdir", first)
+        hold_on(y, tmp_path)
+        asyncio.run(y.pipeline.tick())
+    assert len(calls) == 1 and json.loads((y.state / pipeline.KEPT).read_text())["held"] is True
+    assert rec.lines[n:] == [unshown(f)]                 # never "the hold ended" while the file is fresh
+    day = need(y, "example-room", *ASK)["day"]
+    assert row(y, day)["state"] == "queued"
+    f.unlink()                                           # the hold ends: a tick that starts its builder, the same shape
+    binds, seen, start = [], workers.Systemd(y.state, y.hidden, workers.MEMORY_MAX, "open", list, y.pipeline.hold), y.workers.launcher.start
+
+    def started(*a, **k):                                # the unit's bind, read where the launcher reads it
+        binds.append(seen.shown({"need": {"day": day, "n": 1}}))
+        return start(*a, **k)
+
+    calls.clear()
+    with monkeypatch.context() as m:
+        m.setattr(hold.os, "listdir", first)
+        m.setattr(y.workers.launcher, "start", started)
+        asyncio.run(y.pipeline.tick())
+    assert len(calls) == 1 and row(y, day)["state"] == "building" and binds == [[]]
+    assert "yerk_ai.hold" not in staged(y, row(y, day)["worker"])
