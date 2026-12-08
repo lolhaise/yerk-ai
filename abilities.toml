@@ -421,6 +421,29 @@ why_not = "Not in this repo: it is part of the browser plug-in an install attach
 asked_as = ["i'll pay on that page myself", "let me do the captcha myself", "i'll sign in there myself", "give me that tab",
             "put that tab on my screen", "keep your hands off that tab", "i'm done with the tab"]
 
+# need-2026-12-07-159: a room filling job applications on its person's word met a reCAPTCHA picture challenge on one site's
+# send and "reCAPTCHA verification failed" on another's, both on a full page, which the browser's bot-check rule
+# never named, as it named only a page whose own content never loaded. The room left both checks alone and gave the
+# person the two applications to finish by hand.
+[abilities.form-checks]
+state = "described"
+what = "Sends a filled form, such as a job application, when the site puts a robot check (a reCAPTCHA) in front of its send: the browser names the check after the click that met it, and the owner passes it on the same tab, the form as filled, through tab-hold, since the browser never solves a check or passes itself off as a person."
+how = [
+  "The check named on a full page too: a check's own frame drawn at least 200 by 200 in front of the page (its picture challenge; a reCAPTCHA by its host and path, or hCaptcha, Cloudflare's or Arkose's), on open, on read and after a click; and the page's own words that its check refused this browser (reCAPTCHA verification failed, an invalid captcha, flagged as possible spam) after a click on a form's send only, when the click brought them; the widget's own box, its badge and the words that a page is protected by reCAPTCHA name nothing, nor do a check's words that stood on the page before the click (a form's please complete the captcha below, a help page on the error, a spam folder).",
+  "The note after the click: what the check guards has not gone through, the browser neither solves a check nor spoofs one, and another send from it meets the same check, so the room stops sending.",
+  "The person's step on the same tab: on the owner's word, hold puts that tab on the owner's screen with the form as filled, the owner passes the check and sends it, and release gives the tab back; a read then says whether it went (its confirmation), never taken as sent before that.",
+  "A page that refuses the person there too: theirs to send from their own browser, the room giving what it filled; a room whose browser has no hold to give, such as a person's room's own, has no way past the check yet and says so, never retrying it.",
+]
+tier = "free"
+needs = "the browser ability's plug-in at a version that names a check in front of a form, and tab-hold on the computer its profile runs on"
+price = "none"
+free_path = "this is the free path"
+why_not = "It rides on the browser ability and tab-hold, plug-in actions an install attaches, not code in this repo; an install whose browser plug-in names a check in front of a form has the way, and a room whose form send meets a robot check names it and asks the owner to take that tab, never solving the check, retrying the send or improvising a way of its own."
+asked_as = ["recaptcha", "captcha on the application", "captcha on submit", "robot check on the form", "recaptcha verification failed",
+            "captcha verification failed", "picture challenge", "i'm not a robot", "submit past the captcha", "captcha in front of the submit",
+            "application blocked by a captcha", "application was flagged as possible spam",
+            "submission was flagged as possible spam", "flagged as possible spam on submit"]
+
 # need-2026-11-14-97: a room asked to check a store's live stock met a retailer's product page empty behind a captcha
 # frame in the automated browser, and, handed an opaque empty page, improvised off a photo of the stock box instead of
 # naming the wall; filed 2026-11-14. PR 81's cold read: the first cut called the check a wall never worked around while it
@@ -535,12 +558,13 @@ what = "Opens a site account for the owner, or signs in to one, through the brow
 how = [
   "Listed: the logins tool with no op names each saved login, the owner's own from /login and the ones a room made, by name and site, the day it was saved and the room that made it; given a page's address, only those the browser types on that page. Never a user, shown to the owner alone as a password is (the logins ability), nor a password, nor its length.",
   "Made: op make takes a name, the sign-up page's address and the user, the email or name the site signs in with; the daemon draws the password from the system's randomness, 16 characters unless the site's rule asks for 8 to 64, with both cases, a digit and a symbol (or letters and digits only, when the site takes no symbol), a letter first, no character three times running and no look-alike characters, and writes it as /login does, NAME.login in the private folder's secrets, 0600 in a 0700 folder.",
-  "Never over a login: a name already saved, a link in its place too, is refused and left as it was, so the owner's own login is replaced by /login alone; only an owner's room lists or makes one.",
+  "Never over a login: a name already saved, a link in its place too, is refused and left as it was, so the owner's own login is replaced by /login alone.",
+  "A person's room (need 160): its logins are its own, in the private folder's secrets/rooms/ROOM, 0600 in 0700 folders no room reads; it lists and makes those alone, never the owner's or another room's, and each make writes the room's browser.env beside them, each login as NAME_USER and NAME_PASSWORD in the dotenv shape a browser add-on reads its secrets from (Playwright MCP's --secrets), so the room's own browser types a part when the room types its name. No list, card or file of Yerk's holds the password, and the browser blanks its exact text in what it says back, not a page's own copies (a field that shows it, a screenshot, a page's script, a request's details); it types it wherever the room asks, checking no site as hands does, so the room types a login only into its own site's password fields and reads such a page by its text alone. yerkd makes browser.env, empty, before that browser starts (at its start and at the room's logins call), and a make writes the login and the file together or neither, under one lock a room. The browser reads the file only when it starts, so a login made in a conversation types from its next start, never in that conversation, and the room sends no sign-up with it before then. The seen tool and the doctor look for its passwords whatever the room's name; a room named \".\" or \"..\", or with a slash in its name, is no folder of its own and keeps none.",
   "Typed unseen: the browser's type takes the login by its name, the user into the email field and the password into each password field, a confirm field too, only on the login's own site over https (the logins ability); the plug-in, the seen tool and the doctor look for a made password as for a saved one.",
   "An account the owner has already, whose password is not saved, is theirs to save with /login, or the site's own reset sets a new password made this way; sending the sign-up or the sign-in is still an outward click that waits for the owner's word.",
 ]
 tier = "free"
-needs = "an owner's room for the logins tool, and the browser ability with type's login in its plug-in for the sign-up and the sign-in"
+needs = "the logins tool, every room's; in an owner's room the browser ability with type's login in its plug-in, in a person's room a browser add-on started with the room's browser.env as its secrets file (--secrets), and with --image-responses omit"
 price = "none"
 free_path = "this is the free path"
 asked_as = ["make me an account", "create an account for me", "make an account for me", "sign me up on", "sign up for me",

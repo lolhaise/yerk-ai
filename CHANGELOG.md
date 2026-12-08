@@ -71,9 +71,81 @@ give workers a file of their own, set `[workers] hold`.
 **Upgrading**: a room uses it once its rooms.toml allow names `mcp__SERVER__web_browser` (SERVER the web plug-in's name
 in that room's mcp table); the machine needs what the fetch ladder's own browser needs, playwright-core and a Chromium,
 or CloakBrowser. budgets.toml: the other tool entries' line 4,380 to 5,960 and the session-start total 140,820 to
-142,400 (the entry's 1,580 as a room sends it), each with its dated note; and the per-message recall line 2,600 to 2,700 with the per-message cap 6,250 to
-6,350, since `room-browser`'s name took the answer to "what can you do" 8 over 2,600 on a fresh install once main's
-transcripts entry (DeepInfra) was in. An install that keeps its own budgets.toml raises them too.
+142,400 (the entry's 1,580 as a room sends it), each with its dated note; and no rise of its own for the per-message recall line or cap: need-2026-12-07-159 raised them by
+100 to 2,700 and 6,350, and with both names in, the answer to "what can you do" on a fresh install is 2,621, so
+that 100 holds `room-browser`'s name too. An install that keeps its own budgets.toml needs only 159's rise.
+
+### need-2026-12-07-160 (a person's room opens or signs in to site accounts for its own person, its passwords typed by its browser from a file no room reads)
+- The `logins` tool works in a person's room now, on that room's own logins: `private/secrets/rooms/ROOM/NAME.login`,
+0600 in 0700 folders no room reads. It lists and makes those alone, never yours and never another room's; your rooms
+list yours as before. Before, every room but yours was refused, so a password could only have come through chat.
+- Each make in a person's room writes the room's `browser.env` beside its logins, every login as `NAME_USER` and
+`NAME_PASSWORD` in the dotenv shape a browser add-on reads its secrets from (Playwright MCP's `--secrets`): the room
+types the name, the browser types the value. The seen tool and the doctor look for these passwords too.
+- What holds, and no more: no list, card or file of Yerk's holds the password, and the browser blanks its exact text in
+what it says back. What does not: the browser types it wherever the room asks, on any site and into any field,
+checking no site as hands does for yours, and a page can show it in a form the browser does not blank (a field that
+shows what is typed and a screenshot of it, a page's script, a request's details, where a form's encoding changes its
+symbols). So the room is told to type a login only into its own site's password fields and to read such a page by its
+text alone.
+- A make is the login and its `browser.env` together, or neither: when `browser.env` cannot be written, the login is
+taken back out and the room hears not saved and why, so trying again makes it (before, it heard "not saved" while the
+login stayed, and the retry was refused as taken). Two makes at once in one room both end in the file.
+- yerkd makes each person's room's `browser.env`, an empty 0600 file, at its start before any room's browser can
+start, and at the room's `logins` call; never over a file already there. A folder at that path is said once in the
+machine room and named by `yerk doctor`, and a make there is refused with that why.
+- A login made in a conversation types only from the room's browser's next start, which comes with the room's next
+process: after it has been idle long enough to close, a new model, effort or account, a move to a new session, or
+yerkd's restart. The room is told so, and to send no sign-up with it before then.
+- Whatever a person's room is called (capitals, an underscore, a dot, a space, a long name), the seen tool and the
+doctor look for every password of its logins. A room named `.` or `..`, or with a slash in its name, is no folder of
+its own in the secrets: `logins` there keeps none and says so, never reaching your logins or another room's.
+- **Upgrading:** to have a person's room's browser type its logins, start that room's browser add-on with
+`--secrets private/secrets/rooms/ROOM/browser.env` (in a container, that file bound in and its path there) and
+`--image-responses omit`. Both are in Playwright MCP's own help (0.0.86 has them). Omit keeps a screenshot of a page
+that shows the password out of the room's replies, since only text replies are blanked, and the room reads pages by
+their text alone. The file must exist before the browser starts, as a missing one stops it (and a container's bind of
+a missing file makes a folder there): restart yerkd first, which makes it for every person's room. The browser reads
+it only when it starts, so a login made in a conversation types from its next start; it checks no site, as hands does
+for yours. Leave its `browser_network_request` out of such a room's tools: it returns a request's body, where a form's
+encoding keeps a password out of the blanking.
+
+### need-2026-12-07-159 (a robot check in front of a form's send is named, and the owner passes it on the same tab)
+
+- A room whose form send meets a robot check is told so now, in the reply to the click that met it: a reCAPTCHA picture
+  challenge, or hCaptcha's, Cloudflare's or Arkose's, drawn at least 200 by 200 in front of the page, or the page's own
+  words that its check refused the browser ("reCAPTCHA verification failed", an invalid captcha, "flagged as possible
+  spam") when a click on the form's send brought them. The hands plug-in's browser named a bot-check only on a page
+  whose own content never loaded, so a challenge over a filled application, or an invisible check's refusal under it,
+  came back as a click that landed and nothing more. The widget's own box, its badge and a page's "protected by
+  reCAPTCHA" line name nothing.
+- A check's words alone never name it on open, on read or after a click that sends no form (a link): the same words
+  stand on pages no check refused, a form's "Please complete the captcha below" before anything is sent, a help page on
+  the error, a mail's "flagged as spam" folder, and named there they told a room that a send which went through had
+  not. So the looks before and after a click on a form's send read the same 30,000 characters, and only words the look
+  after it holds more of than the look before it are the check's refusal; "flagged as spam" with no possible, potential
+  or likely is none.
+- The note says what the check guards has not gone through, that the browser neither solves a check nor passes itself
+  off as a person, and that another send from it meets the same check; then the way: on your word, `hold` puts that tab
+  on your screen with the form as filled, you pass the check and send it, and after `release` a read of the tab says
+  whether it went, never taken as sent before that. A page that refuses you there too is yours to send from your own
+  browser. web_fetch, which reads pages and sends no form, is not named for it. Open and read name a challenge drawn.
+- The plug-in's change is on its branch `need-2026-12-07-159` (2ec627c, over its main 7cb62cf): 354 offline cases,
+  four new: the rule (the challenge, the refusal in the page's words new since the look before a send, and the box, the
+  badge, the protected-by line and the quiet pages that are none), a click on a form's send meeting each case, a page
+  that carries a check's words before the click, a link to a help page and a thank-you page's spam line, which name
+  none, and the page probe in Playwright's headless shell on an application form it writes, whose challenge, kept hidden
+  as the widget keeps it, names nothing until it is shown. Its tool entries are unchanged.
+  `yerk explain form-checks` has the ability, found by asks such as "recaptcha verification failed" and "picture
+  challenge"; docs/GUIDE.md's Add-ons line names it beside `form-files`.
+- Why: a room filling job applications on its person's word met a picture challenge on one site's send and a refusal
+  on another's, left both checks alone and filed the need. A room whose own browser has no hold to give (a
+  person's room's own browser) still has no way past such a check; the entry says so.
+
+**Upgrading**: merge this before, or with, the plug-in's deploy, which fast-forwards hands-mcp's main to
+`need-2026-12-07-159` (2ec627c). budgets.toml's `[per_message.on_hit] recall` rises by 100 to 2,700 and
+`[per_message] cap` by the same 100 to 6,350: on a fresh install the answer to "what can you do" goes 7 over the old
+line with this name. An install that keeps its own budgets.toml raises them too.
 
 ### needs-hold-2026-12-07 (the needs pipeline gives way while the machine is in use: a hold file, the need workers' tests waiting on it, and checks clocks that count from the CI reaching the head)
 
