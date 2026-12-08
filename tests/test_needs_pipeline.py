@@ -2463,3 +2463,51 @@ def test_hold_a_why_cuts_a_path_to_named_columns_and_characters_at_both_edges():
     assert hold.named("/" + "b" * 400) == "/" + "b" * 46 + "..." and hold.named("/" + "b" * 49) == "/" + "b" * 49
     assert hold.named("/" + "`" * 300) == "/" + "`" * 46 + "..." and hold.named("/" + "`" * 49) == "/" + "`" * 49
     assert hold.named("/" + "游" * 30) == "/" + "游" * 23 + "..."          # wide: cut by columns, as before
+
+
+# fix round 3: the live breaks of fix round 2 (RF1, TS1, RB2; RL3 is the two waiting needs' test above)
+def test_hold_a_refused_path_holding_a_newline_or_a_tab_is_said_on_one_line_and_cut_by_its_columns():
+    why = "it holds a space, a quote, a backslash, a colon or a comma"
+    for raw in ("/srv/ma\nchine/hold", "/srv/ma\tchine/hold", "/srv/ma\r\n\tchine/hold"):
+        line = pipeline.refusal(raw, why)
+        assert hold.usable(raw) == why and line == words.NEED_HOLD_REFUSED.format(path="/srv/ma chine/hold", why=why), repr(raw)
+        assert not set(line) & set("\n\r\t")
+    room = jobs.ALERT_MAX - len(words.NEED_HOLD_REFUSED.format(path="", why=why))
+    wide = "/" + "游" * room                         # two columns a character: cut at the room's columns, not characters
+    line = pipeline.refusal(wide, why)
+    assert line == words.NEED_HOLD_REFUSED.format(path="/" + "游" * ((room - 4) // 2) + "...", why=why)
+    assert len(line) < jobs.ALERT_MAX and words.width(line.partition(" [needs] hold ")[2].partition(" is not used")[0]) <= room
+
+
+def test_hold_two_unreadable_records_in_one_run_say_the_unread_line_once_and_a_new_run_once_more(pipe):
+    y, rec, hub, units, rooms = pipe
+    kept, unread = y.state / pipeline.KEPT, words.NEED_HOLD_UNREAD.format(name=pipeline.KEPT)
+    asyncio.run(y.pipeline.tick())
+    for _ in range(2):
+        kept.write_text("{garbled")
+        asyncio.run(y.pipeline.tick())
+        assert json.loads(kept.read_text())["held"] is False           # written anew each time
+    assert rec.lines.count(unread) == 1
+    fresh = pipeline.Pipeline(y)                         # a daemon restart: a new run says it once more
+    fresh.units, fresh.tree = units, y.pipeline.tree
+    y.pipeline = fresh
+    for _ in range(2):
+        kept.write_text("[]")
+        asyncio.run(y.pipeline.tick())
+    assert rec.lines.count(unread) == 2
+
+
+def test_hold_a_path_refused_only_by_the_daemons_hidden_paths_puts_no_waiter_in_a_cold_reads_brief(pipe, tmp_path):
+    y, rec, hub, units, rooms = pipe
+    apart = tmp_path.with_name(f"{tmp_path.name}-apart")
+    y.hidden = (*y.hidden, apart)                        # hidden from every worker; needs.waiter alone does not know it
+    f = apart / "in" / "hold"
+    f.parent.mkdir(parents=True)
+    y.conf["needs"]["hold"] = str(f)
+    assert needs.waiter(y.conf["needs"], REPO) != "" and y.pipeline.waiter() == ""
+    day = need(y, "example-room", *ASK)["day"]
+    to_pr(y, hub, day)
+    statuses(hub, GREEN)
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "reading" and role(y, row(y, day)["worker"])["role"] == "read"
+    assert "yerk_ai.hold" not in staged(y, row(y, day)["worker"])
