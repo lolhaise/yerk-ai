@@ -361,7 +361,8 @@ async function open(args, { work, settings, deps }) {
   try {
     ctx = await contextOf(work, settings, deps);
   } catch (err) {
-    return { refused: `the room's browser did not start: ${failed(err)} (a second process of this room may hold its profile)` };
+    const msg = failed(err);
+    return { refused: `the room's browser did not start: ${msg}${/\bwall\b/.test(msg) ? "" : " (a second process of this room may hold its profile)"}` };
   }
   let page = null;
   while (!page && state.blank.length) {
