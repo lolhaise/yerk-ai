@@ -105,13 +105,42 @@ files into pieces changes.
   waiting need's count; a total that is no finite number; late's words at `fix_cap` 1 and 3; a record that cannot be
   written while held, one unreadable with a refused path, and a folder at its path with a need waiting on its checks.
   The tests' hold now sits beside the test daemon's state folder, never in it.
+- Fix round 3, from a third cold read. What the `hold` file's folder holds no longer decides whether the pipeline holds:
+  a temporary file a writer leaves there under another name, an editor's swap file or anything else never ends a hold
+  the file says is on, so no builder, fix or cold read starts while the file is fresh. While the folder holds such a
+  file or cannot be listed, a need worker started then is not shown the folder and its brief carries no waiter, said
+  once in the machine room in words that say the file is still read for the pipeline's own starts. A tick lists the
+  folder once, so its lines, a start's waiter and its unit's view of the folder always agree.
+- The hold file's first line is read alone, in UTF-8 with or without a BOM or in UTF-16 by its BOM (as Windows' own
+  writers make it), so a why in another encoding, or one long enough to be cut mid-character, no longer makes it hold
+  nothing. A pull request whose row has no clock start yet (after a rollback and forward again) counts from the
+  pipeline's own clock, never days early, and a daemon restart while the record cannot be written never counts a
+  hold's time as time not held. A need whose checks are all in is never let go, even with another need in flight; one
+  whose pull request a person merged while it waited takes the merged road at its bound. A refusal naming paths of
+  combining marks or backticks keeps its whole line within the room's cap. The waiter exits 126, "bad interpreter",
+  for a script whose `#!` line names a missing interpreter, as a shell does, and 127 only for a command not there.
+- Fix round 3's tests: 19 new, each mend's red before its change or with its break, the other side of its edge beside
+  it. tests/test_hold.py: a folder holding a stray file (a key, a name after the hold's with no dot, a writer's
+  temporary file, an editor's swap and autosave files, sed's) never shown and never ending the hold; one listing a
+  reading, an inner reading the outer's, a closed one never answering again; the reader's first line in twelve shapes
+  (Latin-1, a BOM, UTF-16 both ways, long whys cut mid-character) and garbled first lines in each encoding; the
+  waiter's 126 and 127 beside bash's own. tests/test_needs_pipeline.py: a writer's temporary file at one tick; the
+  hand road's brief and unit with a stray file; one listing a tick, the waiter and the bind agreeing; a row with no
+  `seen` on a record that has lived; two waiting needs past their bound, both with their checks in and one without; a
+  why of zero-column characters within the cap and the cut at both edges; a refused path with a newline or a tab, two
+  unreadable records in one run, a cold read's brief for a path only the daemon's hidden paths refuse; a restart while
+  the record cannot be written, and a failed write while not held keeping its epoch; a waiting need whose pull request
+  a person merged. The refused-path test no longer lists a folder holding a key: such a folder still holds. The test
+  of a record that cannot be written while held finds the need stuck a minute later: the hold that began then started
+  its clocks again.
 
 **Upgrading**: nothing to do: `[needs] hold` is empty by default, and the pipeline runs as before. To use it, set it in
 yerkd.toml to an absolute path, in a folder of its own holding nothing else and not under /tmp or /var/tmp, of a file
-your machine's own program keeps writing while the machine is in use; a `hold` set before fix round 2 in a folder that
-holds other files is now not used, said once in the machine room: move the file to a new empty folder. budgets.toml's
-`[code] lines` rises by 226 to 42,521, then by 164 to 42,685 for fix round 1, then by 103 to 42,788 for fix round 2
-(each dated note names each file's share).
+your machine's own program keeps writing while the machine is in use; a `hold` in a folder that holds other files
+is still read by the pipeline, but no need worker is shown it or waits on it while it does, said once in the machine room:
+move the file to a new empty folder. budgets.toml's `[code] lines` rises by 226 to 42,521, then by 164 to 42,685 for fix
+round 1, then by 103 to 42,788 for fix round 2, then by 114 to 42,902 for fix round 3 (each dated note names each file's
+share).
 
 ### transcripts-speed-and-engine-2026-12-07 (the transcripts speed check's middle speed and its DeepInfra engine folded onto its pace and signed-in reads)
 
