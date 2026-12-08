@@ -245,7 +245,12 @@ YERKD_WORDS = {
                 "yerk_tools": "Yerk AI tools a worker gets on its own server: recall and read_memory only (default none)",
                 "home": "the owner's home as a worker's unit sees it: open (all of it but the hidden secrets), hidden (empty but "
                         "its own folder, its account's token, Yerk's checkout and each plug-in's, the toolchains and the PR gate) or "
-                        "needs (hidden for a need's builder, cold read and fix, open for the rest; default open)"},
+                        "needs (hidden for a need's builder, cold read and fix, open for the rest; default open)",
+                "hold": "the machine's hold file a worker's start waits on: while its first line is a time no older than [needs] "
+                        "hold_minutes, a new worker waits in its account's line, its card saying it waits for room on the PC, and "
+                        "starts by itself once the PC has room; a running worker is never touched, and a start given now (the "
+                        "worker tool's now, yerk worker start --now) starts at once. Unset: [needs] hold's file; empty: no hold "
+                        "(default unset)"},
     "gates": {"approvers": "the senders whose word releases a held action (default owner)", "word": "the word that does (default approve)",
               "approve_minutes": "a word older than this releases nothing (default 30)",
               "trash": "the trash command a worker's delete is rewritten into (default: one found on the machine); a room's goes to its work folder's .trash",

@@ -153,10 +153,17 @@ class Settings:
     per_account: int = 1                # heavy workers at once on one account; the next waits in line
     yerk_tools: list[str] = field(default_factory=list)   # read-only Yerk AI tools (WORKER_TOOLS); none by default
     home: str = "open"                  # one of HOMES; "hidden": the home empty but what a worker's job reaches; "needs": a need's workers only
+    hold_minutes: float = hold.MINUTES  # [needs] hold_minutes: how old the hold file's time may be and still hold
+    hold_key: str = "[needs] hold"      # the key the hold file came from, as the machine room's line names it
+    hold: str = ""                      # the hold file a worker's start waits on: [workers] hold when set, else [needs] hold; "" none
 
 
-def settings(state: Path, conf: dict[str, Any], budgets: dict[str, Any] | None = None) -> Settings:
-    relay, whole = (budgets or {}).get("relay", {}), uncapped(budgets or {})
+def settings(state: Path, conf: dict[str, Any], budgets: dict[str, Any] | None = None,
+             needs: dict[str, Any] | None = None) -> Settings:
+    """[workers] as Settings; `needs`, the [needs] table, gives the hold file when [workers] hold is not set (even empty:
+    off) and the hold's minutes."""
+    relay, whole, needs = (budgets or {}).get("relay", {}), uncapped(budgets or {}), needs or {}
+    own = "hold" in conf                                 # [workers] hold = "" turns the worker hold off
     return Settings(root=Path(str(conf.get("root", state / "workers"))).expanduser(),
                     cap_minutes=float(conf.get("cap_minutes", 65.0)), model=str(conf.get("model", "")),
                     account=str(conf.get("account", "")), effort=str(conf.get("effort", "")), tools=list(conf.get("tools", TOOLS)),
@@ -164,7 +171,9 @@ def settings(state: Path, conf: dict[str, Any], budgets: dict[str, Any] | None =
                     idle_seconds=float(conf.get("idle_seconds", 60.0)),
                     relay_message=0 if whole else int(relay.get("message", 1500)), relay_reply=0 if whole else int(relay.get("reply", 1500)),
                     per_account=max(1, int(conf.get("per_account", 1))), yerk_tools=yerk_tools(conf), memory_max=memory_max(conf),
-                    home=home(conf))
+                    home=home(conf), hold=str((conf if own else needs).get("hold") or ""),
+                    hold_key="[workers] hold" if own else "[needs] hold",
+                    hold_minutes=hold.minutes(needs.get("hold_minutes"), hold.MINUTES))
 
 
 def home(conf: dict[str, Any]) -> str:
@@ -979,8 +988,9 @@ def card_text(row: dict[str, Any], items: list[tuple[bool, str]], end: dict[str,
     started, cap = float(row["started"]), float(row["cap"])
     who, said = words.WORKER.format(id=row["id"]), ""
     job = words.named(words.WORKER_JOB, str(row["job"])) if row.get("job") else ""
-    if end is None and row.get("waiting"):               # in line for its account: no time against the cap yet
-        lines = [words.line(f"{words.WORKING} {words.WORKER_HEAD.format(state=words.WAITING_ACCOUNT)}"),
+    if end is None and row.get("waiting"):               # in line for its account or the PC: no time against the cap yet
+        lines = [words.line(f"{words.WORKING} {words.WORKER_HEAD.format(state=words.WAITING_PC if row.get('held') else words.WAITING_ACCOUNT)}"),
+                 *([words.line(f"{words.WAITING} {words.PC_ROOM}")] if row.get("held") else []),
                  words.line(f"{words.WAITING} " + words.IN_LINE.format(nth=words.nth(int(row.get("line") or 1)),
                                                                         name=row["account"]))]
         lines += [words.line(f"{words.WAITING} {text}") for _, text in items[-ROWS_SHOWN:]]
@@ -1083,9 +1093,16 @@ class Workers:
     def __init__(self, ledger: Ledger, conf: Settings, accounts: list[Account], cooldowns: Cooldowns,
                  rooms: dict[str, Any], channels: dict[str, Any], room_confs: dict[str, dict[str, Any]],
                  launcher: Systemd | None = None, state: Path | None = None, hidden: Sequence[Path] = (), models: dict[str, str] | None = None,
-                 reach: Callable[[], Sequence[tuple[Path, str]]] | None = None, hold: Callable[[], str] | None = None):
+                 reach: Callable[[], Sequence[tuple[Path, str]]] | None = None, hold: Callable[[], str] | None = None,
+                 private: Path | str = ""):
         self.ledger, self.conf, self.accounts, self.cooldowns = ledger, conf, accounts, cooldowns
         self.state = state or conf.root.parent             # the daemon's state folder (a worker's tools reach it)
+        # the hold a worker's start waits on (`held`): its path checked as the pipeline checks [needs] hold's, against the
+        # daemon's state and private folders and its hidden paths; a refused one said once a daemon run (`say`, the daemon's
+        # line to the machine room), on `told`; `clock` is time.time, a test's own
+        self.private, self.hidden, self.clock = private, tuple(hidden), time.time
+        self.say: Callable[[str], Awaitable[Any]] | None = None
+        self.told: set[str] = set()
         self.rooms, self.channels, self.room_confs, self.models = rooms, channels, room_confs, models or {}
         # a unit sees the state folder read-only, its own folder writable and `hidden` not at all
         # (the daemon's: the install's secret, every room's folder, the private layer's secrets/); Systemd.sandbox;
@@ -1157,6 +1174,30 @@ class Workers:
         if action == "report":                           # its git reads off the loop
             return await asyncio.to_thread(report, self.ledger, str(req.get("id", "")))
         return {"ok": False, "error": f"no action {action!r}; actions: start, list, stop, report"}
+
+    # the machine's hold ([workers] hold, else [needs] hold): a worker's start waits in line while it holds
+    def refused(self) -> str:
+        """Why the hold file's path is not used (hold.usable against the daemon's state and private folders and its hidden
+        paths, as the pipeline's own), else ""."""
+        return hold.usable(self.conf.hold, (self.state, self.private), self.hidden)
+
+    async def held(self) -> bool:
+        """The machine is held for a worker's start: hold.held on [workers] hold, else [needs] hold, [needs] hold_minutes old
+        at most. An empty path holds nothing; so does a refused one, said once a daemon run in the machine room."""
+        if not self.conf.hold.strip():
+            return False
+        if (why := self.refused()):
+            line = words.WORKER_HOLD_REFUSED.format(key=self.conf.hold_key, path=hold.named(self.conf.hold), why=why)
+            if line not in self.told:
+                self.told.add(line)
+                log.warning("workers: %s", line)
+                if self.say is not None:
+                    try:
+                        await self.say(line)
+                    except Exception:                    # a line that fails never stops a start
+                        log.exception("workers: the hold's refusal could not be said")
+            return False
+        return hold.held(self.conf.hold, self.conf.hold_minutes, self.clock())
 
     def _account(self, name: str, model: str = "") -> Account | None:
         if (want := name or self.conf.account):
@@ -1239,16 +1280,17 @@ class Workers:
         if yerk or given[1]:
             spec["mcp_config"] = str(mcp_config(self.state, room, yerk, d / "mcp.json", given[0]))
         (d / "worker.json").write_text(json.dumps(spec, indent=1))
+        on = await self.held()                              # the machine is held: this one waits for room on the PC
         now = round(time.time(), 3)
         busy = self.busy(acct.name)
         row: dict[str, Any] = {"id": wid, "room": room, "account": acct.name, "unit": f"{UNIT}{wid}", "model": model,
                "session_id": sid, "brief": brief_file or str(d / "BRIEF.md"), "staging": str(d),
                "report": str(report), "tasks": str(tasks_md), "cap": cap, "started": now,
                "job": job or None}
-        if busy >= self.conf.per_account:                   # one heavy worker per account: this one waits
+        if on or busy >= self.conf.per_account:             # held, or one heavy worker per account: this one waits, one line
             row.update(queued=now, waiting=1)
         self.ledger.worker_add(**row)
-        row["card"] = None
+        row["card"], row["held"] = None, on                 # `held`: its card says it waits for the PC (never in the ledger)
         self.live[wid] = row
         if self.watch:
             self.watch.add(d)
@@ -1261,8 +1303,9 @@ class Workers:
         if row.get("waiting"):
             row["line"] = len(self.in_line(acct.name))
             await self._show(row)
-            log.info("worker %s: waiting for account %s (%s in line)", wid, acct.name, words.nth(row["line"]))
-            return {**out, "waiting": words.WAITING_ACCOUNT, "line": row["line"], "card": row["card"]}
+            log.info("worker %s: waiting for %s (%s in line for account %s)", wid, "room on the PC" if on else "its account",
+                     words.nth(row["line"]), acct.name)
+            return {**out, "waiting": words.WAITING_PC if on else words.WAITING_ACCOUNT, "line": row["line"], "card": row["card"]}
         await self._show(row)
         if (why := await self._launch(row)):
             return {"ok": False, "id": wid, "error": f"the unit did not start: {why}"}

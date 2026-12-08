@@ -374,6 +374,9 @@ def job_line(name: str, state: str, cap_seconds: float = 0.0, result: str = "") 
 # one heavy worker per account
 WAITING_ACCOUNT, IN_LINE = "waiting for an account", "{nth} in line for account {name}"
 IN_LINE_SHORT = "waiting, {nth} in line"            # `yerk status`, phone width
+# [workers] hold: a worker's start waits in the same line while the machine's hold file says the PC is in use
+WAITING_PC, PC_ROOM = "waiting for room on the PC", "starts by itself when the PC has room"
+WORKER_HOLD_REFUSED = NOT_DONE + " {key} {path} is not used, so no worker's start waits on it: {why}"   # once a daemon run
 
 
 def nth(n: int) -> str:

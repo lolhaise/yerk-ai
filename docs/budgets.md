@@ -1177,7 +1177,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-07, needs-hold-2026-12-07: main 99f6e598 folded in (discord-dm-read, BUILD 29, at 42,719) beside the branch's own four rounds (226 + 164 + 103 + 114 = 607), not folded to fit: 43,326, the folded tree counted.
 
-- `lines = 43326`
+2026-12-08, worker-hold-2026-12-08: a worker's start waits in its account's line while the machine's hold file holds ([workers] hold, else [needs] hold), not folded to fit: workers.py 43 (the hold's settings, held and its refusal said once, a held start in line, its card), config.py 5 (hold's words), words.py 3 (the card's two lines, the refusal), daemon.py 2 ([needs] and the private folder handed in, the machine room's line). 43,379: main's 43,326 plus 53.
+
+- `lines = 43379`
 
 ## Uncapped
 

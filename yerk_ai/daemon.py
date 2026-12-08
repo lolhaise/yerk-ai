@@ -175,12 +175,14 @@ class Yerkd:
         (sdir / "pages").mkdir(mode=0o700, parents=True, exist_ok=True)     # each live page's key (channels/page.py), a worker's never
         self.hidden = (self.secret_file, state / "rooms", private / "secrets", sdir / "pages")
         self.workers = workers.Workers(self.ledger, workers.settings(state, dict(self.conf.get("workers", {})),
-                                                                     self.budgets),
+                                                                     self.budgets, dict(self.conf.get("needs", {}))),
                                        self.accounts, self.cooldowns, self.rooms, self.channels, self.room_confs,
                                        state=state, hidden=self.hidden, models=self.models, reach=self.worker_reach,
-                                       hold=lambda: self.pipeline.hold())     # its folder seen by a need's workers: hold.py
+                                       hold=lambda: self.pipeline.hold(),     # its folder seen by a need's workers: hold.py
+                                       private=private)                       # a worker's start waits while the PC is held
         self.jobs = jobs.Jobs(private, state, self.ledger, dict(self.conf.get("jobs", {})), self.rooms, self.channels,
                               self.room_confs, self.conf, self.workers)
+        self.workers.say = lambda line: self.jobs.alert(None, line, 0)  # a refused worker hold, to the machine room once
         self.workers.hooks.append(self.pictures_done)            # a pictures backfill batch: its line, then the next batch
         self.workers.hooks.append(self.need_built)               # a need's builder, cold read or fix: its state and its line
         self.pipeline = pipeline.Pipeline(self)                  # a need from filed to live with no person (pipeline.py)
