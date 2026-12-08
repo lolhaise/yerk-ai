@@ -52,7 +52,7 @@ def people(tmp_path, monkeypatch, mom=f'shell = "trusted"\ntools = {TOOLS}\n{NET
     home, private, state = layout(tmp_path, monkeypatch, mom=mom)
     y = Yerkd(private, state)
     repo, py, site, trash = home / "yerk-ai", home / ".local" / "share" / "uv" / "python" / "cpython-x", home / ".local" / "lib" / "python3.14" / "site-packages", home / "bin" / "trash"
-    for d in (repo / ".git" / "objects", repo / "yerk_ai", py, home / "plug" / ".git", state / "docs", trash.parent):
+    for d in (repo / ".git" / "objects", repo / "yerk_ai", py, home / "plug" / ".git", state / "docs", trash.parent, home / ".cache" / "yerk" / "uv"):
         d.mkdir(parents=True, exist_ok=True)
     trash.write_text("#!/bin/sh\n")
     trash.chmod(0o755)
