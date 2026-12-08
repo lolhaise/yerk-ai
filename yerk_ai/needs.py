@@ -416,14 +416,15 @@ def where(r: dict[str, Any], repo: Path) -> str:
             f"add <your folder>/wt {r.get('branch') or r.get('head')}`.\n\n")
 
 
-def read_brief(r: dict[str, Any], repo: Path, check: str) -> str:
-    """The cold read: a fresh worker, never the builder, reads the PR against main and says merge, fix first or unsure on line one (pipeline.py acts on it)."""
+def read_brief(r: dict[str, Any], repo: Path, check: str, wait: str = "") -> str:
+    """The cold read: a fresh worker, never the builder, reads the PR against main and says merge, fix first or unsure on line one (pipeline.py acts on it).
+    Its test runs go through the hold's waiter as a builder's and a fix worker's do (`waits`): none with no hold set."""
     return (f"# Yerk: the cold read of PR {r.get('pr')}, need {r['n']} of {r['day']}: \"{r['ability']}\"\n\n"
             "The rooms filed it so:\n\n" + "".join(filed(a) + "\n" for a in r["asks"]) + "\n" + where(r, repo) + carried(r) +
             "Read the diff against main (`git diff origin/main...HEAD` in the worktree) as a reviewer who did not write it: does it build the ability once "
             "for every room, with tests, in the repo's style (README.md, STYLE.md), and break nothing? The repository is public: a fixture taken from a "
             "real conversation (its names changed or not), the owner's quoted words, a room's own name, or a real figure or number in a test, comment, doc "
-            f"or commit message is `fix first`. {checked(check)}\n\nYour REPORT.md's first line is exactly one of `merge`, `fix first: <why>`, `unsure: "
+            f"or commit message is `fix first`. {checked(check)}\n" + waits(wait) + "\nYour REPORT.md's first line is exactly one of `merge`, `fix first: <why>`, `unsure: "
             "<why>`, and the rest is what you read. Never merge, push, open a PR or deploy, and change no file in the repo.\n")
 
 

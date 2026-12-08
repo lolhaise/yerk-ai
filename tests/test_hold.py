@@ -128,6 +128,8 @@ def test_the_briefs_of_a_builder_and_a_fix_worker_send_every_test_run_through_th
                     "machine was held.\n")
     for text in (needs.brief(r, REPO, "", wait=cmd), needs.fix_brief(r, REPO, "", "- ci/a: failure (x)", wait=cmd)):
         assert f"\n{line}- Never amend" in text
+    assert f"ALL PASS.\n{line}\nYour REPORT.md's first line is exactly one of" in needs.read_brief(r, REPO, "x-check", wait=cmd)   # the cold read too
+    assert needs.read_brief(r, REPO, "x-check") == needs.read_brief(r, REPO, "x-check", wait="")
     assert needs.waiter({"hold": "", "hold_minutes": 12}, REPO) == "" and needs.waits("") == ""        # no hold: as before
     assert needs.brief(r, REPO, "") == needs.brief(r, REPO, "", wait="") and "yerk_ai.hold" not in needs.brief(r, REPO, "")
     assert "yerk_ai.hold" not in needs.fix_brief(r, REPO, "", "x") and "yerk_ai.hold" not in needs.read_brief(r, REPO, "")

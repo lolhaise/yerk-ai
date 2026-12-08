@@ -216,26 +216,27 @@ class Pipeline:
             return None
         return now - float(k.get("total") or 0) - (max(0.0, now - float(k.get("since") or now)) if k.get("held") else 0.0)
 
-    def start(self, now: float) -> dict[str, Any]:
-        """A head's two clocks started on its row: the clocks' time now and the epoch of the record it counts on; nothing
-        when the record cannot be read (the first tick that can read it starts them, `count`)."""
+    def start(self, now: float, head: str) -> dict[str, Any]:
+        """A head's two clocks started on its row: the clocks' time now, the epoch of the record it counts on and the head
+        they belong to (`clocked`); nothing when the record cannot be read (the first tick that can read it starts them, `count`)."""
         k = self.kept()
-        return {} if (run := self.run(now, k)) is None else {"seen": run, "reached": 0, "epoch": str((k or {}).get("epoch") or "")}
+        return {} if (run := self.run(now, k)) is None else {"seen": run, "reached": 0, "epoch": str((k or {}).get("epoch") or ""), "clocked": head}
 
     def count(self, r: dict[str, Any], now: float) -> tuple[float | None, dict[str, Any]]:
         """The clocks' time now for the need `r` and what its row needs to count on it: (None, {}) while the record cannot
         be read; (None, its clocks started again) when the record was written anew since they started (lost and found
-        missing, or unreadable and rewritten: its `epoch` is not theirs), so they run late, never early; else the time, and
-        for a row from before the two clocks its `seen` (its since) and the record's epoch, so a later loss is seen too."""
+        missing, or unreadable and rewritten: its `epoch` is not theirs) or the row's head is not the one they started on
+        (`clocked`: one moved by a daemon that keeps no clocks, as after a rollback), so they run late, never early; else the
+        time, and for a row from before the two clocks its `seen` (its since), the record's epoch and its head."""
         k = self.kept()
         if (run := self.run(now, k)) is None or k is None:
             return None, {}
-        epoch = str(k.get("epoch") or "")
+        epoch, head = str(k.get("epoch") or ""), str(r.get("head") or "")
         if "seen" not in r:
-            return run, {"seen": float(r.get("since") or now), "epoch": epoch}
-        if str(r.get("epoch") or "") != epoch:
-            log.info("needs: need %s of %s: the hold's record was written anew, so its checks clocks start again", r.get("n"), r.get("day"))
-            return None, {"seen": run, "reached": run if r.get("checks") else 0, "epoch": epoch}
+            return run, {"seen": float(r.get("since") or now), "epoch": epoch, "clocked": head}
+        if str(r.get("epoch") or "") != epoch or str(r.get("clocked") or "") != head:
+            log.info("needs: need %s of %s: the hold's record was written anew or its head is not its clocks', so they start again", r.get("n"), r.get("day"))
+            return None, {"seen": run, "reached": run if r.get("checks") else 0, "epoch": epoch, "clocked": head}
         return run, {}
 
     async def turn(self) -> bool:
@@ -388,15 +389,17 @@ class Pipeline:
                 await self.checked(r, tok, repo)
             elif r.get("state") in ("merged", "deploying") and r.get("merged_at"):
                 await self.ship(r, tok)
-        await self.release()
+        await self.release(tok, repo)
         await self.pickup()
         await self.next()
 
-    async def release(self) -> None:
+    async def release(self, tok: str = "", repo: str = "") -> None:
         """A need waiting on its checks (`waiting`) keeps the queue shut for at most [needs] reach_minutes of the clocks' time
         (not held) after it was stuck: past that it lets the queue go, said once with why, and `late` still takes it up once
-        its checks come. One stuck so before the bound, or whose record of the hold was written anew since, counts from now;
-        nothing counts while the record cannot be read."""
+        its checks come. `late` is asked first, so one whose checks came this tick goes on and is never let go; the line says
+        the queue opens only when no other need still keeps it shut, else it names that one, whose own end opens it. One
+        stuck so before the bound, or whose record of the hold was written anew since, counts from now; nothing counts while
+        the record cannot be read."""
         k, now = self.kept(), self.now()
         if (run := self.run(now, k)) is None or k is None:
             return
@@ -406,9 +409,16 @@ class Pipeline:
                 continue
             if "stuck_at" not in r or str(r.get("epoch") or "") != epoch:
                 await self.set(r, {"stuck_at": run, "epoch": epoch}, "stuck")
-            elif run - float(r["stuck_at"]) > bound and await self.set(r, {"on": ""}, "stuck"):
-                await self.say(words.NEED_LET_GO.format(n=needs.called(self.y.state, r), span=words.span(run - float(r["stuck_at"])),
-                                                        why=words.line(str(r.get("why") or "").splitlines()[0] if r.get("why") else "", 160)))
+            elif run - float(r["stuck_at"]) > bound:
+                if tok and repo and r.get("pr") and r.get("head") and await self.late(r, tok, repo):
+                    continue                             # its checks came this tick: it goes on, never let go first
+                if not await self.set(r, {"on": ""}, "stuck"):
+                    continue
+                shut = sorted(self.flight(starting=True, but=r), key=lambda x: (str(x["day"]), int(x["n"])))
+                said = dict(n=needs.called(self.y.state, r), span=words.span(run - float(r["stuck_at"])),
+                            why=words.line(str(r.get("why") or "").splitlines()[0] if r.get("why") else "", 160))
+                await self.say(words.NEED_LET_GO_BEHIND.format(**said, other=needs.called(self.y.state, shut[0])) if shut
+                               else words.NEED_LET_GO.format(**said))
 
     async def checked(self, r: dict[str, Any], tok: str, repo: str) -> None:
         if not (tok and repo):
@@ -420,7 +430,7 @@ class Pipeline:
         if r["state"] == "built":
             p = await asyncio.to_thread(github.pr_for, repo, str(r.get("branch")), tok)
             if p["ok"] and p["number"]:
-                await self.set(r, {"state": "pr", "pr": p["number"], "head": p["head"], "since": now, **self.start(now), "checks": {}}, "built")
+                await self.set(r, {"state": "pr", "pr": p["number"], "head": p["head"], "since": now, **self.start(now, str(p["head"])), "checks": {}}, "built")
                 await self.say(words.NEED_SEEN.format(n=needs.called(self.y.state, r), pr=p["number"]))
             elif now - since > NO_PR:
                 await self.stop(r, "stuck", f"no pull request seen from {r.get('branch')} in {words.span(NO_PR)}")
@@ -434,7 +444,7 @@ class Pipeline:
             await self.set(r, {"state": "merged", "merged_at": now, "merge": p.get("sha") or ""}, "pr")
             return await self.say(self.merged(r))
         if p["head"] != r.get("head"):                   # a new head (a fix commit): both its clocks start again
-            r = await self.set(r, {"head": p["head"], "since": now, **self.start(now), "checks": {}}, "pr") or r
+            r = await self.set(r, {"head": p["head"], "since": now, **self.start(now, str(p["head"])), "checks": {}}, "pr") or r
             since = now
         c = await asyncio.to_thread(github.checks, repo, str(r["head"]), tok)
         if not c["ok"]:
@@ -558,7 +568,7 @@ class Pipeline:
         if self.held():                                  # the machine is held: the first tick after it reads the checks again
             return
         r = await self.set(r, {"plugins": await self.heads(r)}) or r          # what the read reads is what the merge lands
-        out = await self.worker(r, "read", needs.read_brief(r, REPO, str(self.conf().get("pr_check") or "")),
+        out = await self.worker(r, "read", needs.read_brief(r, REPO, str(self.conf().get("pr_check") or ""), wait=self.waiter()),
                                 ["worktree at the head", "the diff read against main", "the checks run", "REPORT.md: the verdict"])
         if not out.get("ok"):
             return await self.stop(r, "held", f"the cold read did not start: {out.get('error')}")

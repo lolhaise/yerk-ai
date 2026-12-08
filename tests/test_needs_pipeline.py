@@ -1969,7 +1969,7 @@ def test_checks_a_row_from_before_the_two_clocks_with_statuses_keeps_its_since(p
     base = time.time()
     for r in rows:                                       # as the daemon before this build left it: since, and statuses seen
         if r["n"] == 1:
-            for x in ("seen", "reached", "epoch"):
+            for x in ("seen", "reached", "epoch", "clocked"):
                 r.pop(x, None)
             r.update({"since": base - 39 * 60, "checks": {"ci/a": ["pending", ""]}})
     (y.state / needs.STORE).write_text(json.dumps(rows))
@@ -2007,3 +2007,176 @@ def test_fold_with_the_fixes_spent_no_goes_on_line_comes_before_the_held_line(pi
     asyncio.run(y.pipeline.tick())
     assert words.NEED_LATE.format(n=1, pr=7) not in rec.lines
     assert rec.lines[-1] == words.NEED_HELD.format(n=1, ability=ASK[2], why=words.NEED_FOLD_HELD)
+
+
+# fix round 2: the let-go line is true (G6), the clocks belong to a head (G4), a cold read waits on the hold (G11), and the
+# live breaks of fix round 1 (R1, R2, R6, R7; R11 is the refused-path test's "a hidden path elsewhere")
+def letgo(rec) -> list[str]:
+    return [x for x in rec.lines if "no longer keeps the queue shut" in x]
+
+
+def test_queue_a_need_whose_checks_all_come_in_the_tick_it_would_be_let_go_is_taken_up_by_late_and_never_let_go(pipe):
+    y, rec, hub, units, rooms = pipe
+    day = stuck_on_checks(y, hub)
+    statuses(hub, GREEN)                                 # all seven in and green, the tick its bound passes
+    y.pipeline.now = lambda: time.time() + (41 + 245) * 60
+    n = len(rec.lines)
+    asyncio.run(y.pipeline.tick())
+    assert rec.lines[n:] == [words.NEED_LATE.format(n=1, pr=7)] and row(y, day)["state"] == "pr" and letgo(rec) == []
+
+
+def test_queue_a_let_go_line_names_the_need_that_still_keeps_the_queue_shut_and_that_ones_own_says_it_opens(pipe):
+    y, rec, hub, units, rooms = pipe
+    day = stuck_on_checks(y, hub)
+    s1 = float(row(y, day)["stuck_at"])
+    n2 = need(y, "her-room", "post a reel", "no upload tool", "upload a video")["n"]
+    needs.update(y.memory, y.state, day, n2, {"state": "stuck", "on": "checks", "pr": 8, "head": "c" * 40, "worker": "",
+                                              "why": "checks never came: 2 of 7 in 41 min on ccccccc",
+                                              "stuck_at": s1 + 120 * 60, "epoch": row(y, day)["epoch"]})
+    n3 = need(y, "example-room", "make a gif", "no gif tool", "make gifs")["n"]
+    base = time.time()
+    y.pipeline.now = lambda: base + (41 + 245) * 60      # past need 1's bound, not need 2's
+    asyncio.run(y.pipeline.tick())
+    r1, let = row(y, day), letgo(rec)
+    assert (r1["on"], row(y, day, n2)["on"], row(y, day, n3)["state"]) == ("", "checks", "queued") and len(let) == 1
+    span = let[0].split("all in ")[1].split(" after")[0]
+    assert let[0] == words.NEED_LET_GO_BEHIND.format(n=1, span=span, other=n2, why=r1["why"])
+    assert let[0] == (f"{words.WORKING} need 1 no longer keeps the queue shut: its checks are still not all in {span} after it was stuck, "
+                      f"but need {n2} still keeps it shut, so nothing starts yet; it goes on by itself once they come\n{r1['why']}")
+    y.pipeline.now = lambda: base + (41 + 245 + 125) * 60     # past need 2's: its own line says the queue opens
+    asyncio.run(y.pipeline.tick())
+    let = letgo(rec)
+    assert len(let) == 2 and let[1].startswith(f"{words.WORKING} need {n2} no longer keeps the queue shut")
+    assert let[1].endswith(" after it was stuck, so the next need may start; it goes on by itself once they come\n"
+                           "checks never came: 2 of 7 in 41 min on ccccccc") and row(y, day, n3)["state"] == "building"
+
+
+def test_clocks_a_head_moved_by_a_daemon_that_keeps_no_clocks_starts_both_again(pipe):
+    y, rec, hub, units, rooms = pipe
+    day = need(y, "example-room", *ASK)["day"]
+    to_pr(y, hub, day)
+    assert row(y, day)["clocked"] == "a" * 40
+    statuses(hub, GREEN[:2])
+    asyncio.run(y.pipeline.tick())
+    base = time.time()
+    y.pipeline.now = lambda: base + 30 * 60
+    asyncio.run(y.pipeline.tick())
+    b = "b" * 40                                         # rolled back: main's own checked moves the head (head, since, checks only)
+    needs.update(y.memory, y.state, day, 1, {"head": b, "since": base + 60 * 60, "checks": {}})
+    hub.routes[("GET", f"/repos/{SLUG}/pulls/7")] = (200, {"head": {"sha": b}, "merged": False, "state": "open"})
+    statuses(hub, GREEN[:1], sha=b)
+    n = len(rec.lines)
+    y.pipeline.now = lambda: base + 61 * 60              # forward again, a minute after main saw head b
+    asyncio.run(y.pipeline.tick())
+    r = row(y, day)
+    assert (r["state"], r["clocked"], r["seen"], rec.lines[n:]) == ("pr", b, r["seen"], []) and r["seen"] >= base + 61 * 60 - 5
+    y.pipeline.now = lambda: base + (61 + 39) * 60       # 39 min on head b's own clocks: still not stuck
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "pr"
+    y.pipeline.now = lambda: base + (61 + 42) * 60       # past checks_minutes on head b's own clocks: stuck
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "stuck" and row(y, day)["why"].startswith("checks never came: 1 of 7 in 4")
+
+
+@pytest.mark.parametrize("hold", ["set", "none", "refused"])
+def test_hold_a_cold_reads_brief_runs_its_tests_through_the_waiter_and_none_with_no_hold_or_a_refused_one(pipe, tmp_path, hold):
+    y, rec, hub, units, rooms = pipe
+    if hold == "set":
+        hold_on(y, tmp_path, at=time.time() - 3600)      # set, and stale: nothing held, the brief names it all the same
+    elif hold == "refused":
+        y.conf["needs"]["hold"] = str(y.state / "x.hold")
+    cmd = needs.waiter(y.conf["needs"], REPO)
+    day = need(y, "example-room", *ASK)["day"]
+    to_pr(y, hub, day)
+    statuses(hub, GREEN)
+    asyncio.run(y.pipeline.tick())
+    r = row(y, day)
+    assert r["state"] == "reading" and role(y, r["worker"])["role"] == "read"
+    text = staged(y, r["worker"])
+    if hold == "set":
+        assert cmd and f"\n{needs.waits(cmd)}\nYour REPORT.md's first line is exactly one of `merge`" in text
+    else:
+        assert cmd == "" and "yerk_ai.hold" not in text and "\n\nYour REPORT.md's first line is exactly one of `merge`" in text
+
+
+def test_hold_a_refused_path_changed_to_another_refused_path_with_the_same_why_is_said_again_once_each(pipe):
+    y, rec, hub, units, rooms = pipe
+    said = []
+    for p in ("machine/hold", "other/hold", "other/hold", "restart", "other/hold", "~/x.hold", "machine/hold"):
+        if p == "restart":                               # a daemon restart: a fresh pipeline on the same state
+            old = y.pipeline
+            y.pipeline = pipeline.Pipeline(y)
+            y.pipeline.units, y.pipeline.tree = old.units, old.tree
+            continue
+        y.conf["needs"]["hold"] = p
+        n = len(rec.lines)
+        asyncio.run(y.pipeline.tick())
+        said.append(rec.lines[n:])
+    why = "it is not an absolute path"                   # the same why each time: the path is what changed
+    assert said == [[pipeline.refusal("machine/hold", why)], [pipeline.refusal("other/hold", why)], [], [],
+                    [pipeline.refusal("~/x.hold", why)], [pipeline.refusal("machine/hold", why)]]
+
+
+def test_queue_a_record_written_anew_restarts_a_waiting_needs_count_so_held_time_before_never_lets_it_go_at_once(pipe):
+    y, rec, hub, units, rooms = pipe
+    day = stuck_on_checks(y, hub)
+    kept = json.loads((y.state / pipeline.KEPT).read_text())
+    now = time.time()                                    # five hours held before, and stuck a minute ago in that record's time
+    (y.state / pipeline.KEPT).write_text(json.dumps({**kept, "total": 5 * 3600.0}))
+    needs.update(y.memory, y.state, day, 1, {"stuck_at": now - 5 * 3600 - 60})
+    (y.state / pipeline.KEPT).unlink()                   # lost: written anew, its total 0 and another epoch
+    asyncio.run(y.pipeline.tick())
+    r, k = row(y, day), json.loads((y.state / pipeline.KEPT).read_text())
+    assert (r["state"], r["on"], r["epoch"], k["total"], letgo(rec)) == ("stuck", "checks", k["epoch"], 0.0, [])
+    assert k["epoch"] != kept["epoch"] and r["stuck_at"] >= now - 5
+    y.pipeline.now = lambda: now + 241 * 60              # its bound, counted from the new record
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["on"] == "" and len(letgo(rec)) == 1
+
+
+@pytest.mark.parametrize("total", ["Infinity", "-Infinity", "NaN"])
+def test_clocks_a_record_whose_total_is_no_finite_number_counts_nothing_and_is_written_anew(pipe, total):
+    y, rec, hub, units, rooms = pipe
+    day = need(y, "example-room", *ASK)["day"]
+    to_pr(y, hub, day)
+    statuses(hub, [])                                    # no status: the reach clock runs
+    kept = json.loads((y.state / pipeline.KEPT).read_text())
+    (y.state / pipeline.KEPT).write_text(json.dumps({**kept, "total": 0.5}).replace('"total": 0.5', f'"total": {total}'))
+    assert json.loads((y.state / pipeline.KEPT).read_text())["total"] != 0 and y.pipeline.kept() is None
+    asyncio.run(y.pipeline.tick())                       # unreadable: written anew, the row's clocks start again on it
+    assert y.pipeline.kept()["total"] == 0.0 and row(y, day)["state"] == "pr"
+    base = time.time()
+    y.pipeline.now = lambda: base + 241 * 60             # past [needs] reach_minutes on the new record: stuck
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "stuck" and row(y, day)["why"].startswith("checks never reached its head: no status on aaaaaaa in 4 h")
+
+
+@pytest.mark.parametrize("cap, made", [(1, 0), (1, 1), (3, 2), (3, 3)])
+def test_fold_late_says_its_line_while_the_cap_leaves_a_fix_and_once_spent_only_the_held_line(pipe, tmp_path, cap, made):
+    y, rec, hub, units, rooms = pipe
+    y.conf["needs"]["fix_cap"] = cap
+    day = need(y, "example-room", *ASK)["day"]
+    tree = daemon_tree(y, tmp_path)
+    sha = commit(tree, tmp_path / "builder-wt", f"need-{day}-1", {"yerk_ai/new_tool.py": "x = 1\n"})
+    to_pr(y, hub, day, sha)
+    status = ("GET", f"/repos/{SLUG}/commits/{sha}/status")
+    hub.routes[status] = (200, {"state": "pending", "statuses": GREEN[:2]})
+    asyncio.run(y.pipeline.tick())
+    y.pipeline.now = lambda: time.time() + 41 * 60
+    asyncio.run(y.pipeline.tick())
+    y.pipeline.now = time.time
+    assert row(y, day)["state"] == "stuck"
+    (tree / "CHANGELOG.md").write_text("another need\n")    # main moved while it waited: a fold is owed
+    git(tree, "add", ".")
+    git(tree, *ID, "commit", "-q", "-m", "another need")
+    git(tree, "update-ref", "refs/remotes/origin/main", "main")
+    asyncio.run(y.pipeline.set(row(y, day), {"fixes": made}))
+    hub.routes[status] = (200, {"state": "success", "statuses": GREEN})
+    n = len(rec.lines)
+    asyncio.run(y.pipeline.tick())
+    r, late = row(y, day), words.NEED_LATE.format(n=1, pr=7)
+    if made < cap:
+        assert (r["state"], r["fixes"], rec.lines[n]) == ("fixing", made + 1, late)
+        assert rec.lines[n + 1].startswith(words.NEED_FIXING.format(n=1, pr=7, k=made + 1, cap=cap, why="")[:-1])
+    else:
+        assert (r["state"], r["why"]) == ("held", words.NEED_FOLD_HELD) and late not in rec.lines[n:]
