@@ -7,6 +7,35 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-12-08
+
+### worker-hold-2026-12-08 (a worker's start waits while your machine is in use, on the same hold file as the needs pipeline)
+
+- Every worker start now waits while the machine's hold file holds: a worker a room starts with the `worker` tool, one
+  `yerk worker start` starts, a scheduled job's worker, the pictures backfill's batches and the needs pipeline's own
+  workers. The file is `[workers] hold` when you set it, else `[needs] hold`, the file the needs pipeline reads. It holds
+  only while its first line is a time no older than `[needs] hold_minutes` (default 10): a missing, empty, garbled,
+  future-dated or stale file holds nothing. As shipped neither is set, and workers start exactly as before.
+  `[workers] hold = ""` turns the worker hold off while the pipeline keeps its own.
+- A held start goes in its account's line, the same line a worker waiting for its account is in, in the order the
+  starts came. Its card says "waiting for room on the PC" and "starts by itself when the PC has room", with its place in
+  line; nothing of the file but its time is read. Within one round of the daemon's 5-second loop after the hold ends,
+  the first in line on each account with room starts. A worker already running is never paused, stopped or slowed.
+- A run you want now: the `worker` tool's `now`, `yerk worker start --now`, or `"now": true` in the worker's /control
+  payload starts it at once even while held, its card saying "started past the PC's hold, as asked"; it still waits for
+  its account when another worker has it. `yerk needs build` by hand starts its builder the same way, so that road is
+  still never held.
+- `[workers] hold_most` (minutes, default 60): a worker in line that long while the machine is held starts anyway once
+  its account has room, its card saying "started past the hold after" its time in line. 0 lets it wait with no limit.
+- A hold path the daemon may not read (not absolute, holding a space, a quote or a colon, under /tmp, in or around its
+  state or private folders or a path it hides from workers) holds nothing, and the machine room hears one line saying
+  so, once a daemon run.
+- A daemon restart keeps a held worker in line with the same card until the hold ends.
+
+**Upgrading**: nothing to do. The ledger gains one column (`past`: why a worker started while the machine was held) at
+the next start. To hold workers on the file the needs pipeline reads, set `[needs] hold` (its entry of 2026-12-07); to
+give workers a file of their own, set `[workers] hold`.
+
 ## 2026-12-07
 
 ### need-2026-12-07-158 (a browser of the room's own, to fill in and send a form on its person's own accounts)
