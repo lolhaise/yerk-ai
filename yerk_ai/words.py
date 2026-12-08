@@ -1629,9 +1629,21 @@ COMPACT_MOVING = "a move is pending: the next message starts the new session, so
 NOT_RUN = "that did not run\nthe daemon's log says why"
 
 
+MARK = "∷"     # ∷: Claude Code 2.1.337 starts most of its warnings, errors and notices with it (its changelog)
+
+
+def unmarked(said: str) -> str:
+    """Claude Code's own words read past its mark: a text that starts with ∷ after any spaces loses the mark and the spaces
+    after it; any other text, and a ∷ later in one, as it is. Whether the mark reaches stream-json's text is not known, so
+    the words read the same with it and without it."""
+    rest = said.lstrip()
+    return said[:len(said) - len(rest)] + rest[len(MARK):].lstrip() if rest.startswith(MARK) else said
+
+
 def fast_why(said: str, account: str) -> str:
     """Claude Code's refusal of /fast on in plain words: usage credits by the account's name, else its own reason without its
     "Fast mode unavailable:" head or its command hint."""
+    said = unmarked(said)
     why = (said.split(":", 1)[1] if said.startswith("Fast mode unavailable:") else said).split(" · ")[0].strip()
     if "out of usage credits" in said.lower():          # the notice mid-session: "Fast mode disabled · Out of usage credits"
         return FAST_OUT.format(account=account)

@@ -303,6 +303,17 @@ def test_the_hook_error_flag_drops_claude_codes_key_hint():
     assert t.flags == ["hook_error:Stop hook error occurred"]
 
 
+@pytest.mark.parametrize("mark", ["", "1"])
+def test_a_hook_error_keeps_the_same_flag_words_with_claude_codes_mark_or_without(make, monkeypatch, mark):
+    """Claude Code 2.1.337 starts most of its notices with a ∷ mark: the hook error is still matched by its key, and its
+    words are kept without the mark, the same flag the room's line reads either way."""
+    monkeypatch.setenv("FAKE_CLAUDE_NOTICE_MARK", mark)
+    with make() as rp:
+        rp.start()
+        turn = rp.ask("HOOK_ERROR in a hook", timeout=20)
+    assert turn.outcome == "ok" and turn.flags == ["hook_error:Stop hook error occurred"]
+
+
 def test_a_turn_ends_on_silence_never_on_length(make):
     """A working turn was once cut at 15 minutes, and the owner wanted no such limit on a turn that
     is still working. The timeout is a silence window: a turn still streaming runs past it; a silent one ends."""

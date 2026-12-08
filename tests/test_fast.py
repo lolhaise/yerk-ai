@@ -119,6 +119,31 @@ def test_a_refused_fast_on_leaves_the_turn_at_normal_speed(make, tmp_path, monke
     assert turn.outcome == "ok" and turn.text == "echo: hi" and len(rp.ledger.rows(10)) == 1
 
 
+# Claude Code 2.1.337 starts most of its warnings, errors and notices with a ∷ mark (U+2237); whether the mark reaches the
+# text stream-json carries is not known, so each of its words Yerk reads by their start reads the same with it and without it
+@pytest.mark.parametrize("mark", ["", "1"])
+def test_the_out_of_credits_notice_is_kept_without_claude_codes_mark(make, monkeypatch, mark):
+    monkeypatch.setenv("FAKE_CLAUDE_NOTICE_MARK", mark)
+    with make() as rp:
+        rp.start()
+        turn = rp.ask("OUT_OF_CREDITS mid-session", timeout=20)
+    assert turn.outcome == "ok" and turn.fast_note == "Fast mode disabled · Out of usage credits"
+
+
+@pytest.mark.parametrize(("said", "line"), [
+    ("Fast mode unavailable: Fast mode requires usage credits · /usage-credits to turn them on", "usage credits are off on account one"),
+    ("Fast mode unavailable: Fast mode is not available in the Agent SDK", "Claude Code said:\nFast mode is not available in the...")])
+def test_a_refusal_reads_as_the_same_line_with_claude_codes_mark_ahead(said, line):
+    """Each whole line as the room is told it: a reason of Claude Code's own is cut at a phone's width."""
+    assert words.fast_why(said, "one") == words.fast_why("∷ " + said, "one") == line
+
+
+def test_only_a_leading_mark_and_the_spaces_after_it_are_read_past():
+    assert words.unmarked("∷ Fast mode disabled") == "Fast mode disabled" == words.unmarked("Fast mode disabled")
+    assert words.unmarked("  ∷∷ x") == "  ∷ x" and words.unmarked("Fast ∷ mode") == "Fast ∷ mode"
+    assert words.unmarked("") == "" and words.unmarked("∷") == "" and words.unmarked(" ∷ ") == " "
+
+
 # the room's half: /fast from the room's own channel, its true answers, and where fast mode never reaches
 ROOM = "example-room"                           # examples/private: an owner room on Fable 5.1
 
@@ -276,6 +301,15 @@ def test_out_of_usage_credits_mid_session_is_said_once(room, tmp_path):
     say("2", "OUT_OF_CREDITS two")
     assert chan.replies == ["echo: OUT_OF_CREDITS one", "echo: OUT_OF_CREDITS two"]
     assert chan.notices == [f"{words.WORKING} {words.FAST_LOST.format(why=words.FAST_OUT.format(account='one'))}"]
+
+
+@pytest.mark.parametrize("mark", ["", "1"])
+def test_out_of_usage_credits_with_or_without_claude_codes_mark_is_the_same_one_line(room, tmp_path, monkeypatch, mark):
+    monkeypatch.setenv("FAKE_CLAUDE_NOTICE_MARK", mark)
+    r, chan, ledger, say = room
+    say("1", "OUT_OF_CREDITS one")
+    assert chan.replies == ["echo: OUT_OF_CREDITS one"]
+    assert chan.notices == [f"{words.WORKING} fast mode is not running\naccount one is out of usage credits\nreplies run at standard speed"]
 
 
 def test_status_shows_fast_mode_only_while_it_is_on(room, tmp_path):

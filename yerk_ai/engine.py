@@ -37,6 +37,7 @@ from .ledger import Ledger
 from .lifted.classify import Failure, FailureTable
 from .transcribe import is_audio
 from .watch import is_video
+from .words import unmarked
 
 log = logging.getLogger("yerk.engine")
 STREAM_FLAGS = ["-p", "--input-format", "stream-json", "--output-format", "stream-json",
@@ -303,9 +304,9 @@ class Turn:
         elif kind == "system" and ev.get("subtype") == "model_refusal_fallback":
             self.fallback_model = ev.get("fallback_model") or "another model"
         elif kind == "system" and ev.get("subtype") == "notification" and str(ev.get("key") or "").endswith("-hook-error"):
-            self.flags.append(f"hook_error:{str(ev.get('text') or '').split(' · ')[0][:120]}")   # its words, minus the key hint
-        elif kind == "system" and ev.get("subtype") == "notification" and str(ev.get("text") or "").startswith("Fast mode"):
-            self.fast_note = str(ev["text"])[:200]     # the turn runs on at standard speed (fast mode page, 2026-11-11)
+            self.flags.append(f"hook_error:{unmarked(str(ev.get('text') or '')).split(' · ')[0][:120]}")   # its words, minus the key hint
+        elif kind == "system" and ev.get("subtype") == "notification" and (note := unmarked(str(ev.get("text") or ""))).startswith("Fast mode"):
+            self.fast_note = note[:200]     # the turn runs on at standard speed (fast mode page, 2026-11-11); past 2.1.337's mark
         elif kind == "rate_limit_event":
             info = ev.get("rate_limit_info") or {}
             self.windows = info.get("unifiedWindows") or self.windows
