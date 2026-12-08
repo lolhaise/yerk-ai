@@ -30,6 +30,12 @@ files into pieces changes.
 154's entry gives the rest: 1 of its 8 is `run`'s signature, which takes the two new arguments on a line of its own. An
 install that keeps its own budgets.toml raises it too.
 
+### fish-s3-pro-free-2026-12-07 (voice notes ask Fish for s3-pro-free, the free model that replaced s2.1-pro-free)
+
+- Voice notes send `model: s3-pro-free`. Fish replaced `s2.1-pro-free` with it on 2026-12-02 at the same US$0 and routes the
+  old name to it meanwhile (its deprecations page, read 2026-12-07), so a note sounds the same and still costs only its
+  20-second check. abilities.toml and the guide name the new model.
+
 ## 2026-12-06
 
 ### discord-dm-read (one of your Discord conversations read on your word into a DRY card, nothing sent)
