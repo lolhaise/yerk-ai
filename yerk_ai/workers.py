@@ -65,11 +65,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hmac
 import json
 import logging
 import os
 import re
 import shlex
+import secrets
 import shutil
 import site
 import struct
@@ -85,7 +87,7 @@ from typing import Any, Awaitable, Callable, Sequence
 from . import hold, words
 from .accounts import Account, Cooldowns, account_env, pick
 from .card import ROWS_SHOWN, short
-from .config import EFFORTS, PACKAGE, clamped_window, room_settings, uncapped
+from .config import EFFORTS, PACKAGE, clamped_window, room_settings, uncapped, write_private
 from .context import layer_dir
 from .engine import claude_bin
 from .gates import GATE_FILES
@@ -284,12 +286,13 @@ def gate_settings(folder: Path, window: int = 0) -> Path:
     return path
 
 
-def mcp_config(state: Path, room: str, tools: list[str], path: Path, servers: dict[str, Any] | None = None) -> Path:
+def mcp_config(state: Path, room: str, tools: list[str], path: Path, servers: dict[str, Any] | None = None, token: str = "") -> Path:
     """A worker's --mcp-config: its own stdio server (mcp_server.py `worker`) with only `tools`, when there are any, and the
-    room's add-on servers it was given (`servers`, from room_addons)."""
+    room's add-on servers it was given (`servers`, from room_addons; a people room's worker's, a bridge to each). `token`: the
+    file of a people room's worker's own memory token, which its server sends in place of the worker secret."""
     cfg: dict[str, Any] = dict(servers or {})
     if tools:
-        args = ["-P", "-m", "yerk_ai.mcp_server", "worker", str(state), room, ",".join(tools)]
+        args = ["-P", "-m", "yerk_ai.mcp_server", "worker", str(state), room, ",".join(tools), *([token] if token else [])]
         cfg["yerk"] = {"type": "stdio", "command": sys.executable, "args": args, "env": {"PYTHONPATH": str(PACKAGE.parent)}}
     path.write_text(json.dumps({"mcpServers": cfg}, indent=1))
     return path
@@ -1169,6 +1172,7 @@ class Workers:
         # harness turns waiting for an idle room (relays, notes): in order, one at a time
         self.waiting: dict[str, list[Inbound]] = {}
         self.asked: dict[str, str] = {}                 # room -> the harness turn it is running now
+        self.tokens: dict[str, tuple[str, str]] = {}    # a people room's worker's id -> its memory token and its room (token_room)
         self.loop: asyncio.AbstractEventLoop | None = None
 
     def begin(self, loop: asyncio.AbstractEventLoop) -> None:
@@ -1178,6 +1182,16 @@ class Workers:
             self.watch = Watch(loop, self._changed)
         except OSError as e:                             # no inotify: the minute backstop still completes them
             log.warning("workers: no file watch (%s); completion falls back to the reap pass", e)
+
+    def token_room(self, value: str) -> str | None:
+        """The room of the people room's worker whose own memory token `value` is (start; a re-attach reads it back), compared in
+        constant time as every secret is: its /control calls read that room's memory alone (Yerkd.control). None for any other."""
+        return next((room for token, room in list(self.tokens.values()) if value and token and hmac.compare_digest(token, value)), None)
+
+    def keep_token(self, row: dict[str, Any]) -> None:
+        """A people room's worker's memory token back from its folder, where its start kept it (0600), at a re-attach."""
+        if self.launcher._spec(d := Path(row["staging"])).get("people") and (d / MEMORY_TOKEN).is_file():
+            self.tokens[str(row["id"])] = ((d / MEMORY_TOKEN).read_text().strip(), str(row["room"]))
 
     def _spawn(self, coro: Any) -> None:
         t = asyncio.ensure_future(coro)
@@ -1278,7 +1292,7 @@ class Workers:
         `addons`: the room's own add-on tools the worker gets (room_addons), refused whole when one is not given; the room's
         worker_addons come with every start, whoever calls it (with_defaults).
         `people`: a room with people behind its own wall started it (handle): its room's own model, no add-on, its cap PEOPLE_CAP
-        at most, its unit hidden with its room's layer."""
+        at most, its unit hidden with its room's layer and its memory server under a token of its own (token_room)."""
         if room not in self.rooms:
             return {"ok": False, "error": f"no room {room!r}; rooms: {', '.join(self.rooms)}"}
         if brief_file and not brief:
@@ -1354,8 +1368,11 @@ class Workers:
             spec["yerk_tools"] = yerk
         if given[1]:
             spec["addon_tools"] = given[1]
+        if people and yerk:                                  # its memory server's own token, for its room alone (token_room)
+            self.tokens[wid] = (write_private(d / MEMORY_TOKEN, secrets.token_hex(16)).read_text(), room)
         if yerk or given[1]:
-            spec["mcp_config"] = str(mcp_config(self.state, room, yerk, d / "mcp.json", given[0]))
+            spec["mcp_config"] = str(mcp_config(self.state, room, yerk, d / "mcp.json", given[0],
+                                                str(d / MEMORY_TOKEN) if wid in self.tokens else ""))
         (d / "worker.json").write_text(json.dumps(spec, indent=1))
         on = await self.held()                              # the machine is held: this one waits for room on the PC
         if not on and self.in_line(acct.name):              # the hold ended and the loop has not looked yet: those in
@@ -1488,6 +1505,7 @@ class Workers:
             return
         if self.watch:
             self.watch.drop(Path(row["staging"]))
+        self.tokens.pop(wid, None)                           # a people room's worker's memory token opens nothing more
         fresh = self.ledger.worker_get(wid) or row
         try:
             x = json.loads((Path(row["staging"]) / EXIT).read_text())
@@ -1642,6 +1660,7 @@ class Workers:
         rows = self.ledger.workers(running=True)
         for row in rows:
             d = Path(row["staging"])
+            self.keep_token(row)
             if row.get("waiting"):                       # still in line (its account, or the PC): no unit yet, back in line
                 self.live[row["id"]] = row
                 if self.watch:

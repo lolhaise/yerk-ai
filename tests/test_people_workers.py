@@ -186,6 +186,45 @@ def test_a_people_workers_unit_binds_back_its_folders_layer_and_yerks_code_alone
         assert str(q) not in asked, q
 
 
+def test_a_people_workers_memory_token_reads_its_own_rooms_lines_alone_and_the_shared_secret_is_as_it_was(tmp_path, monkeypatch):
+    p = people(tmp_path, monkeypatch)
+    p.y.workers.conf.yerk_tools = ["recall", "read_memory"]
+    out, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "x"}))
+    folder = Path(out["staging"])
+    kept = folder / workers.MEMORY_TOKEN
+    token = kept.read_text()
+    assert re.fullmatch(r"[0-9a-f]{32}", token) and kept.stat().st_mode & 0o777 == 0o600
+    args = json.loads((folder / "mcp.json").read_text())["mcpServers"]["yerk"]["args"]
+    assert args[-5:] == ["worker", str(p.state), "family-room", "recall,read_memory", str(kept)]
+    asked = []
+
+    async def recall(room, query, k, since="", until=""):
+        asked.append(("recall", room))
+        return {"ok": True}
+
+    async def read_memory(room, path, start, lines):
+        asked.append(("read_memory", room))
+        return {"ok": True}
+    p.y.tool_recall, p.y.tool_read_memory = recall, read_memory
+    check = p.y.check()
+    auth = check("/control", token)
+    assert auth == {"kind": "worker", "room": "family-room"}
+    assert [check(path, token) for path in ("/hook", "/mcp", "/status")] == [None, None, None]     # it opens nothing else
+    shared = check("/control", p.y.worker_secret)
+    assert shared == {"kind": "worker", "room": ""}
+    go(p.y.control({"recall": {"room": "work-room", "query": "x"}}, auth), p.y.control({"read_memory": {"room": "work-room", "path": "a.md"}}, auth),
+       p.y.control({"recall": {"room": "work-room", "query": "x"}}, shared))
+    assert asked == [("recall", "family-room"), ("read_memory", "family-room"), ("recall", "work-room")]
+    beside, = go(p.y.control({"recall": {"room": "family-room", "query": "x"}, "worker": {"action": "list"}}, auth))
+    assert beside == {"ok": False, "error": "the worker secret reads memory only (recall, read_memory)"}
+    p.y.workers.tokens.clear()                                    # a daemon restart: read back from its folder at the re-attach
+    assert check("/control", token) is None
+    p.y.workers.keep_token(p.y.workers.ledger.worker_get(out["id"]))
+    assert check("/control", token) == auth
+    go(p.y.workers.complete(out["id"]))                           # ended: its token opens nothing
+    assert check("/control", token) is None
+
+
 def test_an_owner_rooms_worker_under_needs_is_as_it_was(tmp_path, monkeypatch):
     p = people(tmp_path, monkeypatch)
     p.y.workers.conf.yerk_tools = ["recall"]

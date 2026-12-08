@@ -117,11 +117,12 @@ Check = Callable[[str, str], Auth | None]   # (path, header value) -> who this i
 
 
 def checker(install: str, worker: str, room_of_token: Callable[[str], str | None],
-            page_of_key: Callable[[str], str | None] | None = None) -> Check:
+            page_of_key: Callable[[str], str | None] | None = None, worker_room: Callable[[str], str | None] | None = None) -> Check:
     """The one rule for every endpoint, compared in constant time; an empty secret never matches. A
     room's own token opens /hook and /mcp only: /control and /status show every room, not a room's to read.
     A page's calls (/page/...) open with that room's page key and nothing else, and the key opens nothing but them;
-    /page itself, the page with no data in it, and /page/open, whose route checks its one-time ticket, open with no header."""
+    /page itself, the page with no data in it, and /page/open, whose route checks its one-time ticket, open with no header.
+    A people room's worker's own memory token (`worker_room`, Workers.token_room) opens /control as a worker of that room."""
     def check(path: str, value: str) -> Auth | None:
         if path in (PAGE, PAGE + "/open"):          # the page itself, and its one-time ticket's trade, which its route checks
             return {"kind": "open", "room": ""}
@@ -132,6 +133,8 @@ def checker(install: str, worker: str, room_of_token: Callable[[str], str | None
             return {"kind": "install", "room": ""}
         if value and worker and path.startswith("/control") and hmac.compare_digest(value, worker):
             return {"kind": "worker", "room": ""}
+        if value and worker_room is not None and path.startswith("/control") and (room := worker_room(value)):
+            return {"kind": "worker", "room": room}
         room = room_of_token(value) if value and not path.startswith(("/control", "/status")) else None
         return {"kind": "room", "room": room} if room else None
     return check
@@ -615,11 +618,12 @@ def room_servers(url: str, token: str = "", servers: dict[str, Any] | None = Non
     return {**own, "yerk": yerk}
 
 
-def worker_server(state: Path, room: str, tools: list[str]) -> FastMCP:
+def worker_server(state: Path, room: str, tools: list[str], token: str = "") -> FastMCP:
     """A worker's own MCP server (stdio, started by its claude from workers.mcp_config): only the
     read-only tools named in `tools` and in workers.WORKER_TOOLS, each one /control call to the running
     daemon for the worker's room, under the worker secret (reads only). It has no send, hold, worker
-    or schedule tool to give, and no secret that would open them."""
+    or schedule tool to give, and no secret that would open them. A people room's worker's sends its own
+    token (`token`, its file) instead, which reads its room's memory alone whatever room a call names."""
     from .jobs import post_control                       # late: jobs imports workers, which builds this config
     from .workers import WORKER_TOOLS
     mcp = FastMCP("yerk")
@@ -628,7 +632,7 @@ def worker_server(state: Path, room: str, tools: list[str]) -> FastMCP:
     async def call(payload: dict[str, Any]) -> str:
         import asyncio
         try:
-            return json.dumps(await asyncio.to_thread(post_control, state, payload, 60, True))
+            return json.dumps(await asyncio.to_thread(post_control, state, payload, 60, True, token_file=token))
         except (OSError, ValueError) as e:
             return json.dumps({"ok": False, "error": f"the daemon did not answer: {e}"})
 
@@ -646,10 +650,10 @@ def worker_server(state: Path, room: str, tools: list[str]) -> FastMCP:
 def main(argv: list[str] | None = None) -> int:
     import sys
     a = sys.argv[1:] if argv is None else argv
-    if len(a) == 4 and a[0] == "worker":
-        worker_server(Path(a[1]), a[2], [t for t in a[3].split(",") if t]).run("stdio")
+    if len(a) in (4, 5) and a[0] == "worker":
+        worker_server(Path(a[1]), a[2], [t for t in a[3].split(",") if t], *a[4:]).run("stdio")
         return 0
-    print("usage: python -m yerk_ai.mcp_server worker STATE ROOM TOOLS (a worker's own server)", file=sys.stderr)
+    print("usage: python -m yerk_ai.mcp_server worker STATE ROOM TOOLS [TOKEN_FILE] (a worker's own server)", file=sys.stderr)
     return 2
 
 

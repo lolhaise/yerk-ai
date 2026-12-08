@@ -570,7 +570,7 @@ class Yerkd:
         return memory.reader_of(room, self.room_confs.get(room))
 
     def check(self) -> mcp_server.Check:
-        return mcp_server.checker(self.secret, self.worker_secret, self.sessions.by_token, self.page.room_of)
+        return mcp_server.checker(self.secret, self.worker_secret, self.sessions.by_token, self.page.room_of, self.workers.token_room)
 
     def add_room(self, name: str, channel: Channel) -> Room:
         conf = self.room_confs[name]
@@ -2588,7 +2588,8 @@ class Yerkd:
         `yerk room compact ROOM`: the overflow path's /compact, asked for, when no turn runs.
         `yerk worker ...`: start, list, stop, report. `{"job": ...}`: the job runner's fire and result.
         Under the worker secret only `recall` and `read_memory` answer, each alone in its call: a worker starts nothing, and
-        another key beside one of the two would be served before it (2026-11-24: `worker` beside an empty `recall` was)."""
+        another key beside one of the two would be served before it (2026-11-24: `worker` beside an empty `recall` was). Under
+        a people room's worker's own token (its auth names its room) the two answer for that room, whatever room the call names."""
         if auth and auth.get("kind") == "worker" and not (len(payload) == 1 and (isinstance(payload.get("recall"), dict)
                                                                                  or isinstance(payload.get("read_memory"), dict))):
             log.warning("control: a worker-secret call asked for %s; refused", ", ".join(sorted(payload)) or "nothing")
@@ -2605,13 +2606,14 @@ class Yerkd:
             return await self.need_build(dict(payload["needs"]), hand=True)
         if isinstance(payload.get("discord"), dict):    # `yerk texting discord-add KEY --first NAME`, the id on its stdin
             return await self.discord_add(dict(payload["discord"]))
+        mine = str(auth.get("room") or "") if auth and auth.get("kind") == "worker" else ""   # a people room's worker: its room's
         if isinstance(payload.get("recall"), dict):     # a worker's read-only tools, from its own stdio server
             req = dict(payload["recall"])
-            return await self.tool_recall(str(req.get("room", "")), str(req.get("query", "")), int(req.get("k") or memory.RECALL_K),
+            return await self.tool_recall(mine or str(req.get("room", "")), str(req.get("query", "")), int(req.get("k") or memory.RECALL_K),
                                           str(req.get("since") or ""), str(req.get("until") or ""))
         if isinstance(payload.get("read_memory"), dict):
             req = dict(payload["read_memory"])
-            return await self.tool_read_memory(str(req.get("room", "")), str(req.get("path", "")),
+            return await self.tool_read_memory(mine or str(req.get("room", "")), str(req.get("path", "")),
                                                int(req.get("start") or 1), int(req.get("lines") or memory.READ_LINES))
         if isinstance(payload.get("morning") or payload.get("machine"), dict):   # the morning diff, a deploy card:
             req = dict(payload.get("morning") or payload["machine"])                # the machine room only (L197)

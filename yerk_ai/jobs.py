@@ -792,16 +792,18 @@ def told_id(run: dict[str, Any]) -> str:
     return f"{'note' if run['kind'] == 'note' else 'watch'}-{run['id']}"
 
 
-def post_control(state: Path, payload: dict[str, Any], timeout: float = 120, worker: bool = False, path: str = "control") -> dict[str, Any]:
+def post_control(state: Path, payload: dict[str, Any], timeout: float = 120, worker: bool = False, path: str = "control",
+                 token_file: str = "") -> dict[str, Any]:
     """One POST to the running daemon's /control (or /status) under the install's secret (a worker's own
-    server: the worker secret, reads only); OSError when no daemon runs on this state folder. yerkd.json
-    names the secret files by path, never by value."""
+    server: the worker secret, reads only; a people room's worker's, the token in `token_file`, its room's
+    reads only); OSError when no daemon runs on this state folder. yerkd.json names the secret files by
+    path, never by value."""
     from .config import read_secret
     from .mcp_server import HEADER
     st = json.loads((state / "yerkd.json").read_text())
     if not worker:                   # a hidden worker's own list of processes holds no other: the connection says whether one runs
         os.kill(int(st["pid"]), 0)
-    secret = read_secret(Path(str(st.get("worker_secret_file" if worker else "secret_file") or "/nonexistent")))
+    secret = read_secret(Path(token_file or str(st.get("worker_secret_file" if worker else "secret_file") or "/nonexistent")))
     req = urllib.request.Request(f"http://127.0.0.1:{st['port']}/{path}", data=json.dumps(payload).encode(),
                                  headers={"Content-Type": "application/json", HEADER: secret})
     with urllib.request.urlopen(req, timeout=timeout) as r:
