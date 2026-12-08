@@ -17,7 +17,9 @@ Every endpoint (/mcp, /hook, /control) wants the `x-yerk-secret` header (restart
 values open it: the install's secret (the CLI, the job units, the tests: everything), a room process's
 own token (minted per process start and bound with its session in sessions.json: /hook and /mcp, and
 the room's identity IS that binding, never a header a caller picks), and the worker secret (/control,
-recall and read_memory only, so a worker holds nothing that starts a worker or schedules a job). A room's live page
+recall and read_memory only, so a worker holds nothing that starts a worker or schedules a job). A worker from a room
+with people sends a token of its own instead (workers.Workers.token_room): the same two calls, for its own room alone,
+whatever room a call names. A room's live page
 (channels/page.py) is the one other caller: GET /page is the page itself, no data in it, open to a browser with no header,
 and its calls under /page/ open with that room's page key only, which opens nothing else; /page/open, with no header,
 trades a one-time ticket yerkd put in the address it opened on the owner's screen for that key, once. All of it is on

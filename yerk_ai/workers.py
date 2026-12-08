@@ -53,6 +53,15 @@ decision 5), one systemd transient unit `yerk-worker-<id>` each, so it outlives 
   never one whose table hands it a credential, which the worker's shell could read. A named one the room cannot give
   refuses the start; a default it cannot give is skipped (a credential's with a warning) and the worker starts. Its gate
   (gates.worker_check) refuses any other MCP tool, and every call that carries the owner's word (`confirmed`).
+- A room with people whose shell is trusted (Yerkd.people) starts workers for itself and reaches its own only (handle:
+  another room's is an id that is no worker's): one at a time, PEOPLE_CAP minutes at most, on the install's account order
+  and its own model and tools. Nothing of the owner's reaches one. Its unit is always the hidden kind, binding back only
+  its own folder, its account's token, its room's work folder and layer, Yerk's checkout with its .git shut, the python,
+  the site-packages and the trash (Systemd.back); its shell runs in its room's wall and network allowlist with no command
+  inheriting the token (walled_shell, claude_env), and its gate keeps that token and /proc and /sys from its file tools.
+  Its memory server sends a token of its own, which reads its room's lines alone (token_room). Its add-ons are its
+  room's own worker_addons only, run outside its unit in a unit of their own, yerk-worker-<id>-addons (serve_addons),
+  each reached from inside through a socket in its folder (BRIDGE).
 - A daemon start re-attaches from the ledger and the unit list: a running unit gets its watch and its
   card back, one that ended while the daemon was away completes, one that vanished settles as lost.
   A relay turn the old process left open, its reply not in the room, is asked again (retell): the telling half of

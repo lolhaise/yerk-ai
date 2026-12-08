@@ -41,7 +41,7 @@ One `[rooms.NAME]` table a room; `yerk doctor` names any other key as a typo.
 - `rulebook`: the rulebook file, the session start's rulebook part
 - `sandbox`: [rooms.NAME.sandbox]: Claude Code's sandbox for the room's shell (default: Yerk AI's own when a shell tool is listed); a trusted room may add filesystem.denyRead, filesystem.denyWrite and the network allowlist, no other key
 - `sealed`: true: in Yerk's own tree, the room's own lines only, no other room's lines, notes, facts or rules
-- `shell`: trusted: a room with people that runs the owner rooms' tools, its shell inside the daemon's wall (`yerk explain trusted`), Write and Edit on its layer and work folder only
+- `shell`: trusted: a room with people that runs the owner rooms' tools, its shell inside the daemon's wall (`yerk explain trusted`), Write and Edit on its layer and work folder only. Its workers are its own (start, list, report, stop): one at a time, 45 minutes at most, each in a unit hiding the home but its folder, the room's work folder and layer and Yerk's code, its shell in the room's wall and network allowlist, its memory tools reading this room's lines alone
 - `thinking_panel`: owner-only rooms: a thinking line on the card, about 5 s a reply (default false)
 - `timezone`: the room's IANA zone: its clock line (default UTC) and its jobs (else [memory] timezone)
 - `tools`: the built-in tools the room's Claude Code gets (--tools); a shell tool brings the sandbox
@@ -51,7 +51,7 @@ One `[rooms.NAME]` table a room; `yerk doctor` names any other key as a typo.
 - `watch_assistant`: the assistant the owner talks to in the watched channel, by name: a message read from there comes in marked as sent to it, not to this room (default: the other assistant)
 - `watch_audit`: true: the room grades the watched assistant's answer to every watched message, a verdict line (🟢 looks good, 🟠 only when something is actually wrong and it changes what the person would say or do, 🔴 wrong) then the fix, never silent (default false: read along, answer only when asked)
 - `watch_wait`: seconds the room waits for the watched assistant's answer after a watched message, counted again from that assistant's progress card's last edit while the card is up, at most three times this (default 150)
-- `worker_addons`: the room's own add-on tools every worker started from it gets, each named as a worker start's addons names one (a tool as allow has it, or a server's name for each of its tools allow names); one allow has not, or on a server whose table passes a credential, is skipped and the worker starts. An owner room carries [defaults] worker_addons unless it sets its own; [] gives none
+- `worker_addons`: the room's own add-on tools every worker started from it gets, each named as a worker start's addons names one (a tool as allow has it, or a server's name for each of its tools allow names); one allow has not, or on a server whose table passes a credential, is skipped and the worker starts. An owner room carries [defaults] worker_addons unless it sets its own; [] gives none. A room with people and shell = "trusted": its own worker_addons alone (a start picks among them), each served outside the worker's unit
 
 ### [defaults]
 
