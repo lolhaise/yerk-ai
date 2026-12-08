@@ -323,3 +323,67 @@ def test_now_reaches_the_daemon_from_the_command_line_and_the_room_tool(monkeypa
     asyncio.run(server.call_tool("worker", {"action": "start", "brief": "look", "now": True}))
     asyncio.run(server.call_tool("worker", {"action": "start", "brief": "look"}))
     assert [r["now"] for r in asked] == [True, False, True, False]
+
+
+def back(s, w, wid, seconds):
+    """The worker in line `seconds` longer than it has been, in memory and in the ledger alike."""
+    w.live[wid]["queued"] = float(w.live[wid]["queued"]) - seconds
+    s.ledger.worker_set(wid, queued=w.live[wid]["queued"])
+
+
+@pytest.mark.parametrize("waited,said", [(3601, ["started past the hold after 60 min"]),
+                                         (600_000, ["started past the hold after 166 h 40 min"])])   # the widest it says
+def test_a_worker_held_past_hold_most_starts_anyway_and_its_card_says_so_once(setup, pc, waited, said):  # noqa: F811
+    s = setup
+    busy(pc)
+
+    async def go():
+        w = holding(s.make({"r": s.room()}, per_account=1), pc)
+        w.begin(asyncio.get_running_loop())
+        out = await w.start("r", 'FAKE sleep=0.3 report="Past the most"', account="one")
+        await w.look()
+        assert s.units.calls == []                       # in line under the most: still held
+        back(s, w, out["id"], waited)
+        busy(pc)
+        await w.look()                                   # a round: in line past [workers] hold_most, so it starts
+        await w.look()                                   # and a second round starts nothing more
+        shown = card(s, out["id"])
+        return out, shown, await ended(s.ledger, out["id"], relay=False)
+    out, shown, row = asyncio.run(go())
+    assert len(s.units.calls) == 1 and row["exit"] == "done" and row["past"] == "most"
+    lines = shown.splitlines()
+    assert lines[1:1 + len(said)] == said and shown.count("started past the hold") == 1
+    assert all(W.width(x) <= W.PHONE for x in lines)
+
+
+def test_hold_most_zero_lets_a_held_worker_wait_with_no_limit(setup, pc, tmp_path):  # noqa: F811
+    s = setup
+    busy(pc)
+    assert workers.settings(tmp_path, {}).hold_most == 60.0 == workers.HOLD_MOST
+    assert [workers.settings(tmp_path, {"hold_most": v}).hold_most for v in ("0", 0, 15, "x", -3)] == [0.0, 0.0, 15.0, 60.0, 60.0]
+
+    async def go():
+        w = holding(s.make({"r": s.room()}, per_account=1), pc)
+        w.conf = dataclasses.replace(w.conf, hold_most=0.0)
+        out = await w.start("r", 'FAKE report="Waits on"', account="one")
+        back(s, w, out["id"], 10 * 24 * 3600)            # ten days in line
+        busy(pc)
+        await w.look()
+        return out
+    out = asyncio.run(go())
+    assert s.units.calls == [] and s.ledger.worker_get(out["id"])["waiting"] == 1
+    assert card(s, out["id"]).splitlines()[0] == f"{W.WORKING} worker waiting for room on the PC"
+
+
+def test_two_starts_in_line_in_the_same_millisecond_keep_the_order_they_came_in(setup, pc, monkeypatch):  # noqa: F811
+    s = setup
+    busy(pc, 1000)
+    monkeypatch.setattr(workers.time, "time", lambda: 1000.0)   # one clock reading for both starts
+
+    async def go():
+        w = holding(s.make({"r": s.room()}, per_account=1), pc)
+        got = [await w.start("r", f'FAKE report="{n}"', account="one") for n in range(4)]
+        return w, got
+    w, got = asyncio.run(go())
+    assert [r["id"] for r in w.in_line("one")] == [g["id"] for g in got] and [g["line"] for g in got] == [1, 2, 3, 4]
+    assert [s.ledger.worker_get(g["id"])["queued"] for g in got] == [1000.0, 1000.001, 1000.002, 1000.003]

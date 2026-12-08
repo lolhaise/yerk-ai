@@ -250,7 +250,9 @@ YERKD_WORDS = {
                         "hold_minutes, a new worker waits in its account's line, its card saying it waits for room on the PC, and "
                         "starts by itself once the PC has room; a running worker is never touched, and a start given now (the "
                         "worker tool's now, yerk worker start --now) starts at once. Unset: [needs] hold's file; empty: no hold "
-                        "(default unset)"},
+                        "(default unset)",
+                "hold_most": "minutes a worker waits in line while the PC is held; past them it starts anyway once its account "
+                             "has room, its card saying so; 0 lets it wait with no limit (default 60)"},
     "gates": {"approvers": "the senders whose word releases a held action (default owner)", "word": "the word that does (default approve)",
               "approve_minutes": "a word older than this releases nothing (default 30)",
               "trash": "the trash command a worker's delete is rewritten into (default: one found on the machine); a room's goes to its work folder's .trash",

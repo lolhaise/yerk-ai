@@ -107,6 +107,7 @@ CREDENTIAL = re.compile(r"key|token|secret|pass|auth|cookie|credential", re.I)  
 PUMP_EVERY = 5.0                               # seconds between looks for an idle room with a relay waiting
 YOUNG = 120.0                                  # seconds after its start a worker missing from the unit list is not lost yet
 MEMORY_MAX = "4G"                              # a worker unit's memory ceiling (MemoryMax), no swap past it
+HOLD_MOST = 60.0                               # [workers] hold_most: minutes a worker waits in line while the PC is held
 CGROUP, OWN_CGROUP = Path("/sys/fs/cgroup"), Path("/proc/self/cgroup")   # cgroup v2: where a unit's memory.events is
 SIZE, SUFFIXES = re.compile(r"([1-9][0-9]*)([KMGT]?)"), ("", "K", "M", "G", "T")   # a size as systemd reads it, base 1024
 HOMES = ("open", "needs", "hidden")            # [workers] home: the owner's home as a worker's unit sees it (Systemd.sandbox)
@@ -154,6 +155,7 @@ class Settings:
     yerk_tools: list[str] = field(default_factory=list)   # read-only Yerk AI tools (WORKER_TOOLS); none by default
     home: str = "open"                  # one of HOMES; "hidden": the home empty but what a worker's job reaches; "needs": a need's workers only
     hold_minutes: float = hold.MINUTES  # [needs] hold_minutes: how old the hold file's time may be and still hold
+    hold_most: float = HOLD_MOST        # past this many minutes in line a held worker starts anyway; 0: no limit
     hold_key: str = "[needs] hold"      # the key the hold file came from, as the machine room's line names it
     hold: str = ""                      # the hold file a worker's start waits on: [workers] hold when set, else [needs] hold; "" none
 
@@ -173,7 +175,8 @@ def settings(state: Path, conf: dict[str, Any], budgets: dict[str, Any] | None =
                     per_account=max(1, int(conf.get("per_account", 1))), yerk_tools=yerk_tools(conf), memory_max=memory_max(conf),
                     home=home(conf), hold=str((conf if own else needs).get("hold") or ""),
                     hold_key="[workers] hold" if own else "[needs] hold",
-                    hold_minutes=hold.minutes(needs.get("hold_minutes"), hold.MINUTES))
+                    hold_minutes=hold.minutes(needs.get("hold_minutes"), hold.MINUTES),
+                    hold_most=hold.minutes(conf.get("hold_most"), HOLD_MOST))
 
 
 def home(conf: dict[str, Any]) -> str:
@@ -948,7 +951,10 @@ def for_memory(end: dict[str, Any]) -> bool:
 
 
 def past_note(row: dict[str, Any]) -> str:
-    """The line of a running worker that started while the machine was held ([workers] hold): asked to (`now`); else ""."""
+    """The line of a running worker that started while the machine was held ([workers] hold): asked to (`now`), or held
+    past [workers] hold_most, with how long it was in line; else ""."""
+    if row.get("past") == "most":
+        return words.PAST_MOST.format(span=words.span(float(row["started"]) - float(row.get("queued") or row["started"])))
     return words.PAST_NOW if row.get("past") == "now" else ""
 
 
@@ -1299,8 +1305,9 @@ class Workers:
                "session_id": sid, "brief": brief_file or str(d / "BRIEF.md"), "staging": str(d),
                "report": str(report), "tasks": str(tasks_md), "cap": cap, "started": at,
                "job": job or None}
-        if held or busy >= self.conf.per_account:           # held, or one heavy worker per account: this one waits, one line
-            row.update(queued=at, waiting=1)
+        if held or busy >= self.conf.per_account:           # held, or one heavy worker per account: this one waits, one line,
+            last = max((float(r.get("queued") or 0) for r in self.live.values() if r.get("waiting")), default=0.0)
+            row.update(queued=max(at, round(last + 0.001, 3)), waiting=1)   # strictly after the last: two in one ms keep their order
         if now:                                             # "now" on its card once it starts while held, else "ask"
             row["past"] = "now" if on and not row.get("waiting") else "ask"
         self.ledger.worker_add(**row)
@@ -1372,8 +1379,10 @@ class Workers:
                 if self.busy(acct) >= self.conf.per_account:
                     break
                 line.remove(r)
-                if on:
-                    r["past"] = "now"
+                if on:                                          # given now, else held past [workers] hold_most
+                    r["past"] = "now" if r.get("past") in ("ask", "now") else "most"
+                    if r["past"] == "most":
+                        log.info("worker %s: held past [workers] hold_most (%g min), it starts anyway", r["id"], self.conf.hold_most)
                 await self._launch(r)
             for i, r in enumerate(line, 1):
                 h = on and not self.passes(r)                   # what its card says it waits for: the PC, or its account
@@ -1382,8 +1391,10 @@ class Workers:
                     await self._show(r)
 
     def passes(self, row: dict[str, Any]) -> bool:
-        """A worker in line that starts while the machine is held: one given `now`."""
-        return row.get("past") in ("ask", "now")
+        """A worker in line that starts while the machine is held: one given `now`, or one in line [workers] hold_most
+        minutes or more (0: never)."""
+        most = self.conf.hold_most * 60
+        return row.get("past") in ("ask", "now") or 0 < most <= self.clock() - float(row.get("queued") or self.clock())
 
     async def look(self) -> None:
         """The loop's round for the line: while any worker waits, the hold read again (`next_in_line`), so one held starts
