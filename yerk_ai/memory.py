@@ -1560,7 +1560,7 @@ def lines_on(s: Settings, what: str, reader: Reader | None = None, k: int = 8, e
 # their own and so go stale unseen. The code finds them; only the room retires one, with `replaces`
 OLDER_SHARE = 0.01     # a word more of the live bullets say than this share is no rarer word: a word most lines say names no one thing
 OLDER_FLOOR = 5        # and the cut is never under this many lines, so in a small tree a word a few lines say still names one thing
-OLDER_WORDS = 2        # the rarer words a line shares with a filing, the subject's own not counted: one shared word is chance
+OLDER_WORDS = 3        # the rarer words a line shares with a filing, the subject's own not counted: one is chance, two in a week of use mostly another matter
 OLDER_MOST = 5         # the lines handed back at most, the best first: a room asked to rule on many at every filing stops filing
 TAIL = re.compile(r"(?: \[(?:m|c):[^\]\s]+\]| \[(?:superseded|until |due )[^\]]*\]| \((?:src:|supersedes) [^()]*\)"
                   r"| \([\w.-]+(?:#\S+)?, \d{4}-\d\d-\d\d \d\d:\d\d:\d\d[+-]\d\d:\d\d\))+\s*$")    # marks, stamps and cite lists at a line's end
