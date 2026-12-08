@@ -229,9 +229,8 @@ def on(private: Path, state: Path, dry: bool = False, run: addons.Run = subproce
             except (OSError, subprocess.SubprocessError) as e:
                 say(f"{W.NOT_DONE} " + W.SETUP_NOT_ON.format(why=W.SETUP_FAILED.format(step=step, said=W.no_paths(str(e)))))
                 return 1
-            last = ((r.stdout or "").strip().splitlines() or (r.stderr or "").strip().splitlines() or [""])[-1]
             if r.returncode:
-                said = last.removeprefix(W.NOT_DONE).strip() or f"exit {r.returncode}"
+                said = failed(r).removeprefix(W.NOT_DONE).strip() or f"exit {r.returncode}"
                 say(f"{W.NOT_DONE} " + W.SETUP_NOT_ON.format(why=W.SETUP_FAILED.format(step=step, said=W.no_paths(said))))
                 return 1
         say(W.step(W.SETUP_STEP, step, dry))
@@ -243,6 +242,13 @@ def on(private: Path, state: Path, dry: bool = False, run: addons.Run = subproce
     say(W.step(W.SETUP_STEP, key, dry, name=name, n=len(tools_added(text, new))))
     say(f"{W.PLAIN} {W.SETUP_DRY}" if dry else f"{W.DONE} {W.SETUP_RESTART}")
     return 0
+
+
+def failed(r: subprocess.CompletedProcess[str]) -> str:
+    """What a failed step's own output says went wrong: its last line that starts with Error: (the installer's own error,
+    stack frames below it), else its last line that is no stack frame, stdout's before stderr's."""
+    out, err = ([x.strip() for x in (o or "").splitlines() if x.strip()] for o in (r.stdout, r.stderr))
+    return next((x for x in reversed(out + err) if x.startswith("Error:")), "") or next((x for x in reversed(out or err) if not x.startswith("at ")), "")
 
 
 def tools_added(before: str, after: str) -> list[str]:

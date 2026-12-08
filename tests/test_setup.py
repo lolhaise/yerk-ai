@@ -286,6 +286,28 @@ def test_on_then_off_from_the_example_layer_s_own_defaults_puts_rooms_toml_back_
     assert capsys.readouterr().out.splitlines()[-3] == f"{words.DONE} took 1 allow line(s) for [defaults.mcp.web-ladder] out of rooms.toml"
 
 
+def test_a_failed_step_names_the_installer_s_own_error_line_never_a_stack_frame(layer, capsys):
+    """playwright-core's installer, its download refused, ends its output on the stack frames below its own Error: line,
+    and the step's line gave the last frame as its reason. It now gives the last line that starts with Error:."""
+    priv, state = layer
+    path = priv / "rooms.toml"
+    before = path.read_bytes()
+    said = ("Downloading Chromium\nError: getaddrinfo EAI_AGAIN cdn.example.org\n"
+            "    at GetAddrInfoReqWrap.onlookupall [as oncomplete] (node:internal/dns/promises:102:17)\n"
+            "    at ChildProcess._handle.onexit (node:internal/child_process:295:12)\n")
+    ok = stand_in()
+
+    def run(cmd, **k):
+        if cmd[-1] == "chromium":                                   # playwright-core's installer
+            run.ran.append(cmd)
+            return subprocess.CompletedProcess(cmd, 1, said, "")
+        return ok(cmd, **k)
+    run.ran = []
+    assert setup.on(priv, state, run=run) == 1 and len(run.ran) == 1
+    assert capsys.readouterr().out.splitlines()[-1] == f"{words.NOT_DONE} the browser is not on: chromium failed: Error: getaddrinfo EAI_AGAIN cdn.example.org"
+    assert path.read_bytes() == before
+
+
 def test_on_and_off_on_the_fake_example_layer_are_refused_and_write_nothing(tmp_path, capsys):
     before = (EXAMPLE_PRIVATE / "rooms.toml").read_bytes()
     run = stand_in()
