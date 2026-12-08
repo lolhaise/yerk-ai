@@ -85,7 +85,7 @@ from typing import Any, Awaitable, Callable, Sequence
 from . import hold, words
 from .accounts import Account, Cooldowns, account_env, pick
 from .card import ROWS_SHOWN, short
-from .config import EFFORTS, PACKAGE, room_settings, uncapped
+from .config import EFFORTS, PACKAGE, clamped_window, room_settings, uncapped
 from .engine import claude_bin
 from .gates import GATE_FILES
 from .ledger import Ledger
@@ -162,6 +162,7 @@ class Settings:
     hold_most: float = HOLD_MOST        # past this many minutes in line a held worker starts anyway; 0: no limit
     hold_key: str = "[needs] hold"      # the key the hold file came from, as the machine room's line names it
     hold: str = ""                      # the hold file a worker's start waits on: [workers] hold when set, else [needs] hold; "" none
+    compact_window: int | None = None   # its autoCompactWindow in tokens, clamped; None (unset): the starting room's; 0: the model's
 
 
 def settings(state: Path, conf: dict[str, Any], budgets: dict[str, Any] | None = None,
@@ -180,7 +181,8 @@ def settings(state: Path, conf: dict[str, Any], budgets: dict[str, Any] | None =
                     home=home(conf), hold=str((conf if own else needs).get("hold") or ""),
                     hold_key="[workers] hold" if own else "[needs] hold",
                     hold_minutes=hold.minutes(needs.get("hold_minutes"), hold.MINUTES),
-                    hold_most=hold.minutes(conf.get("hold_most"), HOLD_MOST))
+                    hold_most=hold.minutes(conf.get("hold_most"), HOLD_MOST),
+                    compact_window=int(conf["compact_window"] or 0) if "compact_window" in conf else None)
 
 
 def home(conf: dict[str, Any]) -> str:
@@ -255,15 +257,17 @@ def walled_trash(gate: dict[str, Any], folder: Path) -> dict[str, Any]:
     return {**gate, "trash": [*t, "--trash-dir", str(folder / ".trash")]} if t and os.path.basename(t[0]) in ("trash", "trash-put") else gate
 
 
-def gate_settings(folder: Path) -> Path:
+def gate_settings(folder: Path, window: int = 0) -> Path:
     """A worker's --settings: one PreToolUse hook on every tool call, the room's gates run as a local
     process (gates.py worker-hook: no daemon round trip, no secret) with the worker's folder as the root. A hook that
     cannot start, times out or dies (a checkout that does not import mid-deploy) blocks the call (`onFailure`), as a
-    hook that cannot read it does: Claude Code lets the call through otherwise."""
+    hook that cannot read it does: Claude Code lets the call through otherwise. `window`: its autoCompactWindow, set by
+    Yerk since Claude Code 2.1.334's own default for -p runs on a 1M model is near 400K (Workers.start); 0: no key."""
     cmd = shlex.join(["env", f"PYTHONPATH={PACKAGE.parent}", sys.executable, "-P", "-m", "yerk_ai.gates", "worker-hook", str(folder)])
     path = folder / "settings.json"
-    path.write_text(json.dumps({"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [
-        {"type": "command", "command": cmd, "timeout": 15, "onFailure": "block"}]}]}}, indent=1))
+    gate: dict[str, Any] = {"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [
+        {"type": "command", "command": cmd, "timeout": 15, "onFailure": "block"}]}]}}
+    path.write_text(json.dumps({**gate, "autoCompactWindow": window} if window else gate, indent=1))
     return path
 
 
@@ -1111,7 +1115,7 @@ class Workers:
                  rooms: dict[str, Any], channels: dict[str, Any], room_confs: dict[str, dict[str, Any]],
                  launcher: Systemd | None = None, state: Path | None = None, hidden: Sequence[Path] = (), models: dict[str, str] | None = None,
                  reach: Callable[[], Sequence[tuple[Path, str]]] | None = None, hold: Callable[[], str] | None = None,
-                 private: Path | str = ""):
+                 private: Path | str = "", window: Callable[[str], int] | None = None):
         self.ledger, self.conf, self.accounts, self.cooldowns = ledger, conf, accounts, cooldowns
         self.state = state or conf.root.parent             # the daemon's state folder (a worker's tools reach it)
         # the hold a worker's start waits on (`held`): its path checked as the pipeline checks [needs] hold's, against the
@@ -1121,6 +1125,7 @@ class Workers:
         self.say: Callable[[str], Awaitable[Any]] | None = None
         self.told: set[str] = set()
         self.rooms, self.channels, self.room_confs, self.models = rooms, channels, room_confs, models or {}
+        self.window = window       # a room's compaction window by its name (the daemon's Yerkd.window): its workers' unless [workers] says
         # a unit sees the state folder read-only, its own folder writable and `hidden` not at all
         # (the daemon's: the install's secret, every room's folder, the private layer's secrets/); Systemd.sandbox;
         # and every unit gets [workers] memory_max as its memory ceiling; with [workers] home hidden, the home is not there
@@ -1291,7 +1296,8 @@ class Workers:
                 "claude": shutil.which(claude_bin()) or claude_bin(), "tools": self.conf.tools,
                 "permission_mode": self.conf.permission_mode, "prompt": str(prompt), "report": str(report),
                 "tasks": str(tasks_md), "cap": cap, "gate": walled_trash(self.gate, d) if hide else self.gate,
-                "settings": str(gate_settings(d))}
+                "settings": str(gate_settings(d, clamped_window(self.conf.compact_window) if self.conf.compact_window is not None
+                                              else self.window(room) if self.window else 0))}
         spec.update({k: v for k, v in (more or {}).items() if k not in spec})
         if yerk:
             spec["yerk_tools"] = yerk

@@ -3,6 +3,7 @@ import os
 import re
 import shutil
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -302,6 +303,17 @@ def test_the_hook_error_flag_drops_claude_codes_key_hint():
     assert t.flags == ["hook_error:Stop hook error occurred"]
 
 
+@pytest.mark.parametrize("mark", ["", "1"])
+def test_a_hook_error_keeps_the_same_flag_words_with_claude_codes_mark_or_without(make, monkeypatch, mark):
+    """Claude Code 2.1.337 starts most of its notices with a ∷ mark: the hook error is still matched by its key, and its
+    words are kept without the mark, the same flag the room's line reads either way."""
+    monkeypatch.setenv("FAKE_CLAUDE_NOTICE_MARK", mark)
+    with make() as rp:
+        rp.start()
+        turn = rp.ask("HOOK_ERROR in a hook", timeout=20)
+    assert turn.outcome == "ok" and turn.flags == ["hook_error:Stop hook error occurred"]
+
+
 def test_a_turn_ends_on_silence_never_on_length(make):
     """A working turn was once cut at 15 minutes, and the owner wanted no such limit on a turn that
     is still working. The timeout is a silence window: a turn still streaming runs past it; a silent one ends."""
@@ -312,6 +324,78 @@ def test_a_turn_ends_on_silence_never_on_length(make):
         silent = rp.ask("HANG", timeout=1.0)
         assert silent.outcome == "timeout"
         rp.end_now()                       # the fake sleeps 60 s: no 15 s close() grace in teardown
+
+
+class Seen:
+    """The evidence observer's place in _read: every event it is handed."""
+
+    def __init__(self):
+        self.events = []
+
+    def observe(self, ev):
+        self.events.append(ev)
+
+
+def test_keep_alive_lines_alone_never_keep_a_hung_turn_alive_and_its_row_counts_them(make, monkeypatch):
+    """Claude Code 2.1.333 on streams {"type": "keep_alive"} lines, which the Agent SDK's types say receivers must ignore:
+    a turn that says nothing else ends on its 1 s silence as before, not when the lines stop 6 s later with an answer, and
+    its ledger row keeps how many came while it was read."""
+    monkeypatch.setenv("FAKE_CLAUDE_KEEP_ALIVE", "6")
+    with make() as rp:
+        rp.start()
+        assert rp.ask("hi", timeout=20).outcome == "ok"     # the process up: the 1 s window is the turn's alone
+        began = time.monotonic()
+        turn = rp.ask("KEEP_ALIVE and no answer in time", timeout=1.0)
+        took = time.monotonic() - began
+        rp.end_now()                       # the fake beats on for 6 s: no close() grace in teardown
+    assert turn.outcome == "timeout" and took < 4.5 and turn.text == ""
+    assert turn.keep_alive > 0
+    row = rp.ledger.rows(1)[0]
+    assert (row["outcome"], row["keep_alive"]) == ("timeout", turn.keep_alive)
+
+
+def test_a_turn_with_keep_alive_lines_logs_shows_and_observes_none_of_them(make, monkeypatch, tmp_path):
+    """The lines reach no stream log line, no progress card (on_event) and no evidence observer; the turn answers as before."""
+    monkeypatch.setenv("FAKE_CLAUDE_KEEP_ALIVE", "0.7")
+    shown, evidence = [], Seen()
+    with make() as rp:
+        rp.log_path, rp.evidence = tmp_path / "stream.jsonl", evidence
+        rp.start()
+        turn = rp.read_turn(rp.send("KEEP_ALIVE then the answer"), timeout=5.0, on_event=lambda t, ev: shown.append(ev))
+    assert turn.outcome == "ok" and turn.text == "echo: KEEP_ALIVE then the answer" and turn.keep_alive > 0
+    logged = [json.loads(x) for x in (tmp_path / "stream.jsonl").read_text().splitlines()]
+    assert [x for x in logged if '"type": "keep_alive"' in json.dumps(x)] == []     # its folder's name holds the words
+    assert any(x.get("e", {}).get("type") == "result" for x in logged)          # the log is there, the answer in it
+    assert [e for e in shown if e.get("type") == "keep_alive"] == [] and any(e.get("type") == "result" for e in shown)
+    assert [e for e in evidence.events if e.get("type") == "keep_alive"] == [] and evidence.events
+
+
+@pytest.mark.parametrize("line", [{"type": "keep_alive_x"}, {"type": "system", "subtype": "keep_alive"}])
+def test_a_line_of_any_other_type_still_restarts_the_silence_window(make, monkeypatch, tmp_path, line):
+    """Guard: only the exact type is dropped. A type Yerk has never seen, or a system event with a keep_alive subtype, is an
+    event as before: 2 s of them keep a turn with a 1 s window alive to its answer, and each is in the stream log."""
+    monkeypatch.setenv("FAKE_CLAUDE_KEEP_ALIVE", "2")
+    monkeypatch.setenv("FAKE_CLAUDE_KEEP_ALIVE_AS", json.dumps(line))
+    with make() as rp:
+        rp.log_path = tmp_path / "stream.jsonl"
+        rp.start()
+        assert rp.ask("hi", timeout=20).outcome == "ok"
+        turn = rp.ask("KEEP_ALIVE as another line", timeout=1.0)
+    assert turn.outcome == "ok" and turn.text == "echo: KEEP_ALIVE as another line"
+    assert [x["e"] for x in map(json.loads, (tmp_path / "stream.jsonl").read_text().splitlines()) if x.get("e") == line]
+
+
+def test_a_control_answer_still_comes_back_while_keep_alive_lines_stream(make, monkeypatch):
+    """Guard: the size asked mid-turn, keep_alive lines streaming around its answer, is answered; the turn then ends as before."""
+    monkeypatch.setenv("FAKE_CLAUDE_KEEP_ALIVE", "2")
+    monkeypatch.setenv("FAKE_CLAUDE_CONTEXT", "123456")
+    with make() as rp:
+        rp.start()
+        started = rp.send("KEEP_ALIVE while the size is asked")
+        time.sleep(0.5)
+        assert rp.size() == 123456
+        turn = rp.read_turn(started, timeout=5.0)
+    assert turn.outcome == "ok" and turn.text == "echo: KEEP_ALIVE while the size is asked"
 
 
 def test_a_resumed_session_keeps_the_start_file_it_began_with_and_a_fresh_one_takes_the_current_files(make, tmp_path):

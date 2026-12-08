@@ -49,6 +49,9 @@ message and a success result echoing the text. Variations:
   lines waiting when a turn ended (seen live once: three one-character messages in one replay)
 - a line containing READ_ALONG: the answer is NO_REPLY on a line of its own (a room reading along, nothing to add)
 - a line containing CHATTY: a stream event every 0.3 s for about 2 s, then the answer
+- a line containing KEEP_ALIVE: what 2.1.333 on streams while a turn says nothing else, {"type": "keep_alive"} every 0.2 s
+  for FAKE_CLAUDE_KEEP_ALIVE seconds (default 3), a control request meanwhile answered, then the plain echo;
+  FAKE_CLAUDE_KEEP_ALIVE_AS (a JSON object) is streamed in its place
 - --resume with FAKE_CLAUDE_MISSING=1: "No conversation found" on stderr, exit 1
 - --model equal to FAKE_CLAUDE_BAD_MODEL: every line fails as model_not_found, "There's an issue
   with the selected model" (a model on the list that no account can run)
@@ -66,6 +69,8 @@ message and a success result echoing the text. Variations:
   "fastMode" in its --settings, "not available in the Agent SDK"; for a FAKE_CLAUDE_NO_CREDITS_DIRS folder, "requires usage
   credits". Every result carries the session's fast_mode_state. FAKE_CLAUDE_STDIN: each line's text is appended there.
 - a line containing OUT_OF_CREDITS: the notice 2.1.321 streams once a turn while fast mode is out of usage credits
+- FAKE_CLAUDE_NOTICE_MARK=1: every notification's text and the /fast answer start with "\u2237 ", the mark 2.1.337 puts
+  ahead of most of its warnings, errors and notices (whether it reaches stream-json's text is not known)
 - a line containing COOLDOWN, fast mode on: the session's fast_mode_state is cooldown from that result on
 - /fast: FAKE_CLAUDE_FAST_SLOW=S waits S seconds before answering; `-p "/fast on"` makes the folder 2.1.321 made
   for its working folder under the config folder's projects/ (empty under --no-session-persistence), and with
@@ -188,6 +193,8 @@ fast = {"launch": launch_settings().get("fastMode") is True, "state": "off"}
 
 
 def out(obj):
+    if os.environ.get("FAKE_CLAUDE_NOTICE_MARK") == "1" and obj.get("subtype") == "notification" and "text" in obj:
+        obj = {**obj, "text": "\u2237 " + obj["text"]}
     sys.stdout.write(json.dumps(obj) + "\n")
     sys.stdout.flush()
 
@@ -231,6 +238,7 @@ def fast_command(text):
         said = "Fast mode unavailable: Fast mode requires usage credits · /usage-credits to turn them on"
     else:
         fast["state"], said = "on", "↯ Fast mode ON · $16/$80 per Mtok (this session only)"
+    said = "\u2237 " + said if os.environ.get("FAKE_CLAUDE_NOTICE_MARK") == "1" else said
     out({"type": "system", "subtype": "init", "session_id": sid, "model": model, "tools": [], "fast_mode_state": fast["state"]})
     out({"type": "assistant", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": said}]}, "session_id": sid})
     out({"type": "result", "subtype": "success", "is_error": False, "result": said, "num_turns": 0, "total_cost_usd": 0,
@@ -421,6 +429,14 @@ while True:
         for _ in range(7):
             out({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "."}}})
             time.sleep(0.3)
+    if "KEEP_ALIVE" in text:
+        end, beat = time.monotonic() + float(os.environ.get("FAKE_CLAUDE_KEEP_ALIVE") or 3), \
+            json.loads(os.environ.get("FAKE_CLAUDE_KEEP_ALIVE_AS") or '{"type": "keep_alive"}')
+        while time.monotonic() < end:
+            out(beat)
+            if select.select([sys.stdin], [], [], 0.2)[0] and (more := sys.stdin.readline()):
+                if (ask := json.loads(more)).get("type") == "control_request":   # the size asked while the beats come
+                    control(more, ask)
     if any(x.startswith("GROW:") for x in text.splitlines()):
         grow(text)
     answer(text)

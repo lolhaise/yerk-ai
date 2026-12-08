@@ -35,8 +35,8 @@ from . import (beat, context, curate, deletes, deploy, docs, doctor, due, emails
 from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
 from .channels import page
 from .channels.page import Page
-from .config import (EFFORTS, REPO, SHELLS, STARTS, account_and_model, account_named, added, assistants, budgets, discord_id, fast_on, flag, load_toml,
-                     models, override, people, pinned, private_dir, read_secret, room_id, room_settings, rooms, state_dir, table, trusted,
+from .config import (EFFORTS, REPO, SHELLS, STARTS, account_and_model, account_named, added, assistants, budgets, clamped_window, discord_id, fast_on, flag,
+                     load_toml, models, override, people, pinned, private_dir, read_secret, room_id, room_settings, rooms, state_dir, table, trusted,
                      uncapped, write_private)
 from .engine import FAST_MODELS, RoomSpec, SessionTable, fast_probe
 from .ledger import Ledger
@@ -179,7 +179,8 @@ class Yerkd:
                                        self.accounts, self.cooldowns, self.rooms, self.channels, self.room_confs,
                                        state=state, hidden=self.hidden, models=self.models, reach=self.worker_reach,
                                        hold=lambda: self.pipeline.hold(),     # its folder seen by a need's workers: hold.py
-                                       private=private)                       # a worker's start waits while the PC is held
+                                       private=private,                       # a worker's start waits while the PC is held
+                                       window=lambda room: self.window(room) if room in self.room_confs else 0)   # a worker's, unless [workers] says
         self.jobs = jobs.Jobs(private, state, self.ledger, dict(self.conf.get("jobs", {})), self.rooms, self.channels,
                               self.room_confs, self.conf, self.workers)
         self.workers.say = lambda line: self.jobs.alert(None, line, 0)  # a refused worker hold, to the machine room once
@@ -328,8 +329,7 @@ class Yerkd:
     def window(self, name: str) -> int:
         """The tokens a room's session keeps before Claude Code compacts it: rooms.toml `compact_window`, else budgets.toml
         [session]'s; 0 leaves it to the model. Clamped to 100,000 to 1,000,000: Claude Code drops a value outside, silently."""
-        w = int(self.room_confs[name].get("compact_window", self.budgets.get("session", {}).get("compact_window", 0)) or 0)
-        return min(max(w, 100000), 1000000) if w else 0
+        return clamped_window(self.room_confs[name].get("compact_window", self.budgets.get("session", {}).get("compact_window", 0)))
 
     async def login_save(self, room: str, name: str, site: str, user: str, password: str) -> dict[str, Any]:
         """/login (need 127): the owner's own login saved as NAME.login in the private folder's secrets, which no room

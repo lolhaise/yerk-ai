@@ -95,6 +95,14 @@ def uncapped(b: dict[str, Any]) -> bool:
     return bool(b.get("limits", {}).get("uncapped"))
 
 
+def clamped_window(tokens: Any) -> int:
+    """An autoCompactWindow as Claude Code keeps one, a room's (Yerkd.window) and a worker's ([workers] compact_window) alike:
+    0 leaves it to the model; any other number is clamped to 100,000 to 1,000,000, since Claude Code drops a value outside
+    that silently and compacts at its own default."""
+    w = int(tokens or 0)
+    return min(max(w, 100000), 1000000) if w else 0
+
+
 def private_dir(arg: str | None = None, *, quiet: bool = False) -> Path:
     """--private, then $YERK_PRIVATE, then the fake example layer shipped with the repo, said on stderr the first time a
     process falls back to it, so a command never answers about the example rooms against the real state folder unsaid.
@@ -252,7 +260,9 @@ YERKD_WORDS = {
                         "worker tool's now, yerk worker start --now) starts at once. Unset: [needs] hold's file; empty: no hold "
                         "(default unset)",
                 "hold_most": "minutes a worker waits in line while the PC is held; past them it starts anyway once its account "
-                             "has room, its card saying so; 0 lets it wait with no limit (default 60)"},
+                             "has room, its card saying so; 0 lets it wait with no limit (default 60)",
+                "compact_window": "tokens a worker's session keeps before Claude Code compacts it, kept within 100,000 to "
+                                  "1,000,000 as a room's is; 0 leaves it to the model (default: the window of the room it starts for)"},
     "gates": {"approvers": "the senders whose word releases a held action (default owner)", "word": "the word that does (default approve)",
               "approve_minutes": "a word older than this releases nothing (default 30)",
               "trash": "the trash command a worker's delete is rewritten into (default: one found on the machine); a room's goes to its work folder's .trash",

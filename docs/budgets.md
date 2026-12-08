@@ -1207,7 +1207,11 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-08, need-2026-12-07-160, the deeper check: words.py 2 and logins.py 2, the room's two lines and the module's words saying what holds and no more (no list, card or file of Yerk's holds a password; the browser blanks only its exact text, so the room reads a page with one typed by its text). 43,666: 43,662 plus 4.
 
-- `lines = 43666`
+2026-12-08, cc-337-reader-2026-12-08: Claude Code 2.1.333 to 2.1.337's stream read as today's, not folded to fit: engine.py 12 (the keep_alive line dropped before the log and counted, the turn's count and its row, the mark read past at the fast mode notice and the hook error's words), words.py 12 (the mark and its helper, fast_why reading past it), config.py 10 (the one window clamp, [workers] compact_window's words), workers.py 6 ([workers] compact_window, the room's window handed in, the settings file's key), ledger.py 1 (the keep_alive column), daemon.py 0 (the clamp shared, the window handed to Workers). 43,482: main's 43,441 plus 41.
+
+2026-12-08, cc-337-reader-2026-12-08: main ce2f494d folded in (needs 160 and 158, at 43,666) beside the branch's own 41, not folded to fit: 43,707, the folded tree counted.
+
+- `lines = 43707`
 
 ## Uncapped
 

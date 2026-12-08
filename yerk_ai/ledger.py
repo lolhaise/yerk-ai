@@ -36,11 +36,12 @@ from typing import Any, Callable
 
 COLUMNS = ("room", "account", "config_dir", "session_id", "started", "first_visible", "ended",
            "outcome", "failure", "action", "output_chars", "models", "fallback_model", "accepted", "inbound",
-           "source", "hop", "recap", "turn_key", "model", "out_of", "context", "note")
+           "source", "hop", "recap", "turn_key", "model", "out_of", "context", "note", "keep_alive")
 ADDED = {"turns": {"inbound": "TEXT", "source": "TEXT", "hop": "TEXT", "recap": "INTEGER",   # newer than run 1
                    "turn_key": "TEXT", "model": "TEXT", "out_of": "TEXT",   # the model asked for; the pinned one every account was out of
                    "context": "INTEGER",                    # the session's tokens at the turn's last call (the idle compaction's)
-                   "note": "TEXT"},                         # a copy's take or drop, said (Room._precompact); COMPACTED_IN_TURN
+                   "note": "TEXT",                          # a copy's take or drop, said (Room._precompact); COMPACTED_IN_TURN
+                   "keep_alive": "INTEGER"},                # the keep_alive lines Claude Code sent while the turn was read (NULL: none)
          "outbound": {"body": "TEXT"},                      # a card's text, each post and edit
          "workers": {"job": "TEXT"},                        # the scheduled job a worker runs for (jobs.py)
          "evidence": {"tool_use_id": "TEXT"},               # joins a call to its time (tool_times)
