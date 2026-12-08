@@ -25,7 +25,7 @@ from typing import Any, Callable
 
 from . import addons, words
 from .accounts import load_accounts
-from .config import EXAMPLE_PRIVATE, REPO, load_toml, rooms
+from .config import EXAMPLE_PRIVATE, REPO, flag, load_toml, rooms
 from .engine import claude_bin
 
 WEB = REPO / "plugins" / "web"
@@ -155,13 +155,13 @@ def named(private: Path, say: Say) -> None:
         conf = load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
     except (OSError, ValueError):
         conf = {}
-    file = dict(conf.get("discord") or {}).get("token_file")
+    file = d.get("token_file") if isinstance(d := conf.get("discord"), dict) else None
     there = bool(file) and (private / str(file)).is_file()
     say(f"{W.DONE} " + W.SETUP_NAMED.format(part=W.SETUP_PARTS["discord"], said=W.SETUP_DISCORD) if there
         else f"{W.NOTHING} " + W.SETUP_NAMED.format(part=W.SETUP_PARTS["discord"], said=W.SETUP_NO_DISCORD))
     tok = (private / TOKEN).is_file() and (private / TOKEN).stat().st_size > 0
-    auto = dict(conf.get("needs") or {}).get("auto")
-    starts = auto if isinstance(auto, bool) else tok
+    auto = n.get("auto") if isinstance(n := conf.get("needs"), dict) else None
+    starts = flag(auto, tok)                                      # pipeline.auto's own reading
     said = (W.SETUP_TOKEN if tok else W.SETUP_NO_TOKEN) + ": " + (W.SETUP_BUILDS if starts else W.SETUP_WAITS) \
         + (W.SETUP_AUTO.format(auto=str(auto).lower()) if isinstance(auto, bool) else "")
     say(f"{W.DONE if tok else W.NOTHING} " + W.SETUP_NAMED.format(part=W.SETUP_PARTS["upgrades"], said=said))
@@ -207,7 +207,7 @@ def on(private: Path, state: Path, dry: bool = False, run: addons.Run = subproce
         else:
             new, key = addons.with_server(text, NAME, server(private, state), allow(NAME)), "server"
         rooms(private, text=new)                                 # the loaders that start yerkd refuse it here, else nothing
-    except (OSError, ValueError, SystemExit) as e:
+    except (OSError, ValueError, AttributeError, SystemExit) as e:          # AttributeError: a [defaults] that is no table
         say(f"{W.NOT_DONE} " + W.SETUP_NOT_ON.format(why=W.no_paths(str(e).removeprefix("rooms.toml: ")) or type(e).__name__))
         return 1
     v = NODE if dry else node_version(run)
