@@ -2776,4 +2776,28 @@ secs = 60
 # handed to an owner's room alone, a person's room reading logged out, as logins are an owner's room's alone. Not
 # folded to fit: signin.py 2 (the reel's link line 1, instagram's docstring 1), daemon.py 1 (tool_transcripts'
 # docstring); words.py's Instagram ways keep their lines. 42,282: 42,279 plus 3.
-lines = 42282
+# 2026-12-06, need-2026-12-06-153: the transcripts speed check has a middle speed: when the first chunk heard at 2x keeps
+# under HOLD of its 1x words, or is not heard, it is heard again at 1.5x, and the first speed that holds is kept for the
+# rest (a run whose 2x check failed went at 1x, with nothing between); and the silence glued after each clip is 1 s
+# (1.08 s of mp3) where it was 2 s (2.088 s), so a run pays about half as much for its gaps, not folded to fit:
+# transcripts.py 4 (the check a loop over SPEEDS: what each speed said, its share reset, the speed kept and the stop at
+# the first that holds or at the line), words.py 1 (TRANSCRIPTS_CHECK_THEN). No other size moved. 41,959: main's 41,954
+# plus 5.
+# 2026-12-07, need-2026-12-06-153: squashed onto main (need-2026-12-06-157, need-2026-12-06-155 and need-2026-12-06-156
+# landed first), every line of both sides kept and none folded to fit: transcripts.py's module docstring and run's
+# docstring say the need's check at each of SPEEDS beside main's pace, wall and signed-in reads, in main's lines; the
+# check's loop, SPEEDS, GAP, pause's bytes and the estimate are the need's, on main's run. No other size moved. 42,287:
+# main's 42,282 plus this need's own 5 (the 41,959 above less 41,954).
+# 2026-12-06, need-2026-12-06-154: the transcripts tool's one pass is heard on DeepInfra's whisper-large-v3-turbo, Groq's
+# model at under a third of its price, when its key (secrets/deepinfra.key) is there, ahead of Groq's, else OpenAI's (a
+# room asked for a cheaper engine for the tool found no entry for a host selling that model for less), not folded to
+# fit: transcribe.py 4 (PASSES' DeepInfra line and its two-line comment, DEEPINFRA_KEY), transcripts.py 2 (the module's
+# line naming the order, engine's docstring a line longer), daemon.py 1 (run's DeepInfra key on a line of its own).
+# 41,961: main's 41,954 plus 7.
+# 2026-12-07, need-2026-12-06-154: squashed onto main after need-2026-12-06-153, every line of both sides kept and none
+# folded to fit: run takes main's `accounts` and this need's `deepinfra_key`, the key on a line of its own since the two
+# do not fit main's line (1 line neither side had); the daemon hands one run both, the accounts by position and the key
+# by keyword, and its start line names the engine with its host beside main's pace and signed-in words;
+# TRANSCRIPTS_NO_ENGINE names the three keys below main's signed-in lines. No other size moved. 42,295: the 42,287 above
+# plus this need's own 7 (the 41,961 above less 41,954) plus run's signature's 1.
+lines = 42295
