@@ -2284,8 +2284,8 @@ def unshown(f: Path, why: str = "") -> str:
     if len(line) > jobs.ALERT_MAX:
         line = words.NEED_HOLD_UNSHOWN.format(path=words.line(str(f), jobs.ALERT_MAX - len(words.NEED_HOLD_UNSHOWN.format(path="", why=why))), why=why)
     assert line.startswith(f"{words.NOT_DONE} [needs] hold ") and "is not used" not in line and len(line) <= jobs.ALERT_MAX
-    assert line.endswith(" still holds the pipeline's own starts, but a need worker started now is not shown it and runs its "
-                         f"tests without waiting on it: {why}")
+    assert line.endswith(" is still read for the pipeline's own starts, but a need worker started now is not shown it and runs "
+                         f"its tests without waiting on it: {why}")
     return line
 
 
@@ -2462,7 +2462,7 @@ def test_hold_a_why_naming_zero_column_characters_fits_a_rooms_line_with_the_why
 def test_hold_a_why_cuts_a_path_to_named_columns_and_characters_at_both_edges():
     assert hold.named("/" + "b" * 400) == "/" + "b" * 46 + "..." and hold.named("/" + "b" * 49) == "/" + "b" * 49
     assert hold.named("/" + "`" * 300) == "/" + "`" * 46 + "..." and hold.named("/" + "`" * 49) == "/" + "`" * 49
-    assert hold.named("/" + "游" * 30) == "/" + "游" * 23 + "..."          # wide: cut by columns, as before
+    assert hold.named("/" + "\u4f7f" * 30) == "/" + "\u4f7f" * 23 + "..."          # wide: cut by columns, as before
 
 
 # fix round 3: the live breaks of fix round 2 (RF1, TS1, RB2; RL3 is the two waiting needs' test above)
@@ -2473,9 +2473,9 @@ def test_hold_a_refused_path_holding_a_newline_or_a_tab_is_said_on_one_line_and_
         assert hold.usable(raw) == why and line == words.NEED_HOLD_REFUSED.format(path="/srv/ma chine/hold", why=why), repr(raw)
         assert not set(line) & set("\n\r\t")
     room = jobs.ALERT_MAX - len(words.NEED_HOLD_REFUSED.format(path="", why=why))
-    wide = "/" + "游" * room                         # two columns a character: cut at the room's columns, not characters
+    wide = "/" + "\u4f7f" * room                         # two columns a character: cut at the room's columns, not characters
     line = pipeline.refusal(wide, why)
-    assert line == words.NEED_HOLD_REFUSED.format(path="/" + "游" * ((room - 4) // 2) + "...", why=why)
+    assert line == words.NEED_HOLD_REFUSED.format(path="/" + "\u4f7f" * ((room - 4) // 2) + "...", why=why)
     assert len(line) < jobs.ALERT_MAX and words.width(line.partition(" [needs] hold ")[2].partition(" is not used")[0]) <= room
 
 
