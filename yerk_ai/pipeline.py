@@ -425,10 +425,11 @@ class Pipeline:
     async def release(self, tok: str = "", repo: str = "") -> None:
         """A need waiting on its checks (`waiting`) keeps the queue shut for at most [needs] reach_minutes of the clocks' time
         (not held) after it was stuck: past that it lets the queue go, said once with why, and `late` still takes it up once
-        its checks come. `late` is asked first, so one whose checks came this tick goes on and is never let go; the line says
-        the queue opens only when no other need still keeps it shut, else it names that one, whose own end opens it. One
-        stuck so before the bound, or whose record of the hold was written anew since, counts from now; nothing counts while
-        the record cannot be read."""
+        its checks come. Its own checks are read first (as `late` reads them), so one whose checks are all in is never let
+        go, whether or not another need is in flight: `late` takes it up now, or once that need leaves flight (`revive`),
+        and says so then. The let-go line says the queue opens only when no other need still keeps it shut, else it names
+        that one, whose own end opens it. One stuck so before the bound, or whose record of the hold was written anew since,
+        counts from now; nothing counts while the record cannot be read."""
         k, now = self.kept(), self.now()
         if (run := self.run(now, k)) is None or k is None:
             return
@@ -439,8 +440,9 @@ class Pipeline:
             if "stuck_at" not in r or str(r.get("epoch") or "") != epoch:
                 await self.set(r, {"stuck_at": run, "epoch": epoch}, "stuck")
             elif run - float(r["stuck_at"]) > bound:
-                if tok and repo and r.get("pr") and r.get("head") and await self.late(r, tok, repo):
-                    continue                             # its checks came this tick: it goes on, never let go first
+                if tok and repo and r.get("pr") and r.get("head") and self.final(c := await asyncio.to_thread(github.checks, repo, str(r["head"]), tok)):
+                    await self.late(r, tok, repo, c)     # its checks are all in: it goes on, now or once the need in
+                    continue                             # flight leaves, and is never let go
                 if not await self.set(r, {"on": ""}, "stuck"):
                     continue
                 shut = sorted(self.flight(starting=True, but=r), key=lambda x: (str(x["day"]), int(x["n"])))
@@ -511,17 +513,22 @@ class Pipeline:
                 return True
         return False
 
-    async def late(self, r: dict[str, Any], tok: str, repo: str) -> bool:
+    def final(self, c: dict[str, Any]) -> bool:
+        """A head's checks as github.checks gave them are all in ([needs] contexts) and each final (success or red)."""
+        ctx: dict[str, list[str]] = c.get("contexts") or {}
+        return bool(c.get("ok")) and len(ctx) >= int(self.conf().get("contexts") or 7) and all(v[0] in ("success", *RED) for v in ctx.values())
+
+    async def late(self, r: dict[str, Any], tok: str, repo: str, c: dict[str, Any] | None = None) -> bool:
         """A stuck need with a PR whose head's checks have all come in since, each final: PR again (True), and the next tick
         reads it as any other, green the cold read and red a fix (2026-11-09: need 81 sat stuck with all seven green). Only
         when no other need is in flight, the queue's own test (two in flight edit the same lines of the same bookkeeping
         files) and never counting this need, read before the checks and again after them, since a need can start while they
-        are read; until then it stays stuck and says nothing more."""
+        are read; until then it stays stuck and says nothing more. `c`: its checks as the caller just read them (`release`)."""
         if self.flight(but=r):
             return False
-        c = await asyncio.to_thread(github.checks, repo, str(r["head"]), tok)
+        c = c if c is not None else await asyncio.to_thread(github.checks, repo, str(r["head"]), tok)
         ctx: dict[str, list[str]] = c.get("contexts") or {}
-        if c["ok"] and len(ctx) >= int(self.conf().get("contexts") or 7) and all(v[0] in ("success", *RED) for v in ctx.values()) and not self.flight(but=r):
+        if self.final(c) and not self.flight(but=r):
             owed = [words.NEED_FOLD, words.NEED_FOLD_HELD] if await asyncio.to_thread(self.behind, r) else []
             r = await self.set(r, {"state": "pr", "checks": ctx, **({"owed": owed} if owed else {})}, "stuck") or {**r, "state": "pr", "owed": owed}
             if not owed or int(r.get("fixes") or 0) < int(self.conf().get("fix_cap") or 2):     # spent: only the held line

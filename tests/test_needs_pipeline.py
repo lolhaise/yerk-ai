@@ -2394,3 +2394,44 @@ def test_clocks_a_row_with_no_seen_on_a_record_that_has_lived_start_when_first_c
         if h == 1:                                       # counted from this tick: the record's clock, three days behind
             assert row(y, day)["seen"] == y.pipeline.run(base + 3600, y.pipeline.kept()) == base + 3600 - 3 * 86400
     assert row(y, day)["why"] == words.NEED_REACH_NEVER.format(head="aaaaaaa", span=words.span(4.1 * 3600)) and row(y, day)["on"] == "reach"
+
+
+# fix round 3: a need whose checks are all in is never let go, whether or not another need is in flight
+def two_waiting(y, hub) -> tuple[str, int]:
+    """Need 1 stuck on its checks (stuck_on_checks), need 2 the same on PR 8 with the same stuck_at and epoch, as every waiting
+    need gets when the record is written anew, so their bounds pass in one tick."""
+    day = stuck_on_checks(y, hub)
+    r1 = row(y, day)
+    n2 = need(y, "her-room", "post a reel", "no upload tool", "upload a video")["n"]
+    needs.update(y.memory, y.state, day, n2, {"state": "stuck", "on": "checks", "pr": 8, "head": "c" * 40, "worker": "",
+                                              "why": "checks never came: 2 of 7 in 41 min on ccccccc",
+                                              "stuck_at": float(r1["stuck_at"]), "epoch": r1["epoch"]})
+    return day, n2
+
+
+def test_queue_two_needs_waiting_both_with_their_checks_all_in_past_their_bound_in_one_tick_neither_is_let_go(pipe):
+    y, rec, hub, units, rooms = pipe
+    day, n2 = two_waiting(y, hub)
+    statuses(hub, GREEN)                                 # both heads: seven of seven, final
+    statuses(hub, GREEN, sha="c" * 40)
+    n, base = len(rec.lines), time.time()
+    y.pipeline.now = lambda: base + (41 + 245) * 60
+    asyncio.run(y.pipeline.tick())
+    a, b = row(y, day), row(y, day, n2)
+    assert (a["state"], b["state"], b["on"]) == ("pr", "stuck", "checks") and letgo(rec) == []
+    assert rec.lines[n:] == [words.NEED_LATE.format(n=1, pr=7)]
+    asyncio.run(y.pipeline.tick())                       # need 1 still in flight: need 2 waits, never let go
+    assert row(y, day, n2)["state"] == "stuck" and letgo(rec) == []
+    asyncio.run(y.pipeline.stop(row(y, day), "held", "a reason"))     # need 1 leaves flight: need 2 goes on, said as late says it
+    assert row(y, day, n2)["state"] == "pr" and words.NEED_LATE.format(n=2, pr=8) in rec.lines and letgo(rec) == []
+
+
+def test_queue_two_needs_waiting_past_their_bound_with_the_second_ones_checks_not_all_in_it_is_let_go_behind_the_first(pipe):
+    y, rec, hub, units, rooms = pipe
+    day, n2 = two_waiting(y, hub)
+    statuses(hub, GREEN)
+    statuses(hub, GREEN[:6], sha="c" * 40)               # need 2: six of seven
+    y.pipeline.now = lambda: time.time() + (41 + 245) * 60
+    asyncio.run(y.pipeline.tick())
+    assert (row(y, day)["state"], row(y, day, n2)["state"], row(y, day, n2)["on"]) == ("pr", "stuck", "")
+    assert len(letgo(rec)) == 1 and letgo(rec)[0].startswith(words.NEED_LET_GO_BEHIND.split("{n}")[0] + "2 ")
