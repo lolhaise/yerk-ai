@@ -194,7 +194,9 @@ def yerkd_reads() -> dict[tuple[str, str], set[str]]:
                 reads.setdefault((s, k) if s else (k, ""), set()).add(f"{f.relative_to(REPO)}:{n.lineno}")
             if isinstance(n, ast.Call):
                 fn = n.func
-                callee = ((fn.value.id, fn.attr) if isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name) and fn.value.id in mods
+                mod = (imported.get((f.stem, fn.value.id), ("", fn.value.id))[1] if isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name)
+                       else "")                         # a module by its own name or by the name it is imported as (tdiscord)
+                callee = ((mod, fn.attr) if mod in mods
                           else imported.get((f.stem, fn.id), (f.stem, fn.id)) if isinstance(fn, ast.Name) else None)
                 if callee in defs:
                     d = defs[callee][1]
@@ -230,7 +232,8 @@ def test_every_yerkd_key_the_package_reads_is_described():
     named somewhere, passed. Each yerkd.toml section and key the package reads by name is on settings.md, its file and line
     named when one is not; and the scan still sees the reads it was built on, so a scan gone blind cannot pass."""
     reads, described = yerkd_reads(), described_yerkd()
-    blind = {("discord", "guild"), ("watch", "assistants"), ("backup", "keep"), ("memory", "root")} - set(reads)
+    blind = {("discord", "guild"), ("watch", "assistants"), ("backup", "keep"), ("memory", "root"),
+             ("texting", "discord")} - set(reads)                # 2026-12-06: read in texting/discord.py, called as tdiscord
     assert not blind, f"the scan no longer sees {sorted(blind)}: mend yerkd_reads if the code still reads them, else drop them here"
     missing = {f"[{s}] {k}".rstrip(): sorted(w) for (s, k), w in reads.items() if (s, k) not in described}
     assert missing == {}, f"read in the code, not in docs/settings.md (a line in config.YERKD_WORDS, then `yerk docs own`): {missing}"

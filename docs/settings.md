@@ -175,6 +175,7 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 - `report`: the owner room (no people) that is told what texting must tell the owner, the missed texts and a card for each text that waits for the owner's word, which is read there; never while dry
 - `dry_report`: dry only: an owner room (no people) that is told it in report's place, the cards marked DRY, where send only says it would (default none: nothing is posted while dry)
 - `people`: the reply list, a file under the private folder only the owner can read (default texting/people.toml)
+- `discord`: the [texting.discord] table, one of the owner's Discord conversations read on their word into a DRY card in report, nothing sent: `mode` off or dry (default off: nothing of Discord runs; live is refused), `dm` the path of the hands plug-in's dm.mjs (none: nothing runs), `list` the Discord list, a file under the private folder only the owner can read (default texting/discord.toml), apart from the reply list, never written by it
 - `burst_quiet`: seconds of quiet that close a burst of one person's texts into one decision (default 20)
 - `burst_cap`: seconds after a burst's first text that it is closed anyway (default 120)
 - `catch_up_hours`: a text older than this when its burst closes is missed: listed once, not answered (default 6)
@@ -202,7 +203,11 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 - `cap_minutes`: a builder's minutes before it is stopped (default 60)
 - `auto`: the pipeline: a filed need is built, checked, read cold, merged, deployed and live with no person, one at a time, and one filed before it and never built is queued on its next tick (default true; false: `yerk needs build` by hand, as before)
 - `fix_cap`: fix workers a need's PR gets for red checks or a cold read's fix first before it is held (default 2)
-- `checks_minutes`: minutes a PR's head waits for all its checks before the need is stuck (default 40)
+- `checks_minutes`: minutes a PR's head waits, from the first status of its checks, for all of them before the need is stuck, time the machine was held not counted (default 40)
+- `reach_minutes`: minutes a PR's head waits for the first status of its checks (the CI has not reached it yet) before the need is stuck, and at most how long a need stuck on its checks keeps the queue shut after, time the machine was held not counted (default 240)
+- `hold`: a file the machine's own program keeps fresh while the machine is in use: its first line the whole seconds since the epoch it was last written (UTF-8, or UTF-16 with its BOM), a second line why. While it holds, the pipeline starts no builder, fix, cold read or deploy of its own, and a need worker's tests wait; keep it in a folder of its own, holding nothing but the hold file and its writer's temporary files (its name and a dot), which a need's own workers' units see read-only: while it holds anything else or cannot be listed, the pipeline still reads the file, but a need worker started then is not shown it and does not wait, said once. A path that is not absolute, holds a space, a quote, a backslash, a colon or a comma, is under /tmp or /var/tmp (the daemon's own), is there and not a regular file, or whose folder is /, the home, the state or private folder or a hidden one, holds or lies inside one, is not used, said once (default none: never held)
+- `hold_minutes`: how old the hold file's own time may be and still hold; older, missing or unreadable holds nothing (default 10)
+- `hold_wait_minutes`: minutes a need worker's test command waits for the hold to end before it gives up with exit 75 (default 15)
 - `contexts`: how many CI checks a head gets before they count as all in (default 7)
 - `repo`: the GitHub OWNER/NAME of the pipeline's PRs (default: from the daemon tree's origin)
 - `pr_check`: the install's PR checker every need worker runs before its last commit (default: the suite, ruff, mypy)

@@ -739,14 +739,15 @@ TEXTING_MODE_SAID = {"dry": "dry: replies are drafted and checked, and what woul
 TEXTING_ONLY = "this tool works only in the owner's texting room"      # a person's room: no room named, on or off
 TEXTING_HELP = ("Texting as the owner. Read a person's sheet (op `sheet`), a day of their texts and decisions (`log`, `value` "
                 "YYYY-MM-DD, default today) or the newest reason (`why`); or change their sheet: `open` or `close` a class, `knows` "
-                "or `forget` a fact, `release` on or off, each with `said`: the owner's own words in this turn, three or more. `person` "
-                "is their key on the reply list.")
+                "or `forget` a fact, `release` on or off, each with `said`: the owner's own words in this turn, three or more. `discord`, "
+                "with `said` too: the conversation on the Discord list under `person` read into a DRY card in this room, nothing sent. "
+                "`person` is their key on the reply list (for `discord`, on the Discord list).")
 TEXTING_NOT_SAID = "not changed: no message of the owner's in this turn has those words; `said` is three or more of the owner's own, as they wrote them"
 TEXTING_NO_ONE = "no one on the reply list is {key}; on it: {keys}"
 TEXTING_NOT_CLASS, TEXTING_ON_OFF = "not changed: {value} is not a class; the classes: {classes}", "not changed: release is on or off"
 TEXTING_SAME, TEXTING_CHANGED = "not changed: {first}'s sheet already says {op} {value}", "changed: {first}, {op} {value}; in sheets.log"
 TEXTING_UNREAD = "not changed: {file} did not read back as asked, so it is as it was"
-TEXTING_OPS = "op is help, log, why or sheet, or open, close, knows, forget or release with the owner's words in `said`"
+TEXTING_OPS = "op is help, log, why or sheet, or open, close, knows, forget, release or discord with the owner's words in `said`"
 TEXTING_NO_WHY = "nothing decided for {first} yet"
 TEXTING_LOG_IN, TEXTING_LOG = "{at} {who}: {chars} characters, {state}", "{at} {state}{dry}: {reason}"
 # the writer (texting/writer.py): a decision's reason when the code holds it, and the head of the pack it is handed
@@ -821,6 +822,31 @@ TEXTING_SENT = {"sent": "sent {at}", "unseen": "may not have gone, not sent agai
                 "a newer decision": "not sent: a newer decision took over"}
 TEXTING_LATE = "seen late, after it was settled unseen: {n} of {of} went"     # texting/sender.py's claim (J62)
 TEXTING_REFUSED = "refused: a handle not on the reply list, or no outbox"
+# Discord direct messages, the first piece (texting/discord.py, BUILD 29): one conversation read on the owner's word into a DRY card
+# in the [texting] report room, nothing sent. The tool's answers are fixed lines: never a word of the page, a name or an id.
+DISCORD_CARD = "{mark} Discord · {name} · {at} · read"
+DISCORD_ATTACHED = "[attached, not read]"
+DISCORD_CONFIRM = "{mark} Discord · {name} · read this conversation as {first}'s? reply: yes · no"
+DISCORD_CONFIRMED, DISCORD_DECLINED = "{mark} Discord · {name} · {first}'s now", "{mark} Discord · {name} · not added, nothing written"
+DISCORD_LIVE = "[texting.discord] mode live is refused: Discord runs dry or not at all, so nothing of it runs"
+DISCORD_MODE = "[texting.discord] mode is off or dry, not {mode}: nothing of Discord runs"
+DISCORD_OFF = "Discord is off: [texting.discord] needs mode dry, dm the path of dm.mjs, and a [texting] report room that is an owner room"
+DISCORD_BAD_ADD = "not changed: the key is up to 40 lowercase letters, digits, - or _, the first name up to 40 characters, the id 17 to 20 digits"
+DISCORD_SAME, DISCORD_TAKEN = "not changed: {first} already has that conversation", "not changed: that conversation is {key}'s on the Discord list"
+DISCORD_ADDED = "added: {first}'s Discord conversation is on the Discord list; in discord.log"
+DISCORD_UNWRITTEN = "not changed: {key} is in {file} in a form this does not add to ([conversations.{key}] alone on its line, ids on one line), so it is as it was"
+DISCORD_GONE = "Discord · that card is gone (Yerk restarted since it was asked); ask again and reply to the new one"
+DISCORD_LIST_BAD = "the Discord list does not load, so nothing of Discord runs or is written: {why}"
+DISCORD_ASKED, DISCORD_UNSHOWN = "asked: the card is in {room}; nothing is written until the owner replies yes to it", "not asked: the card did not go"
+DISCORD_NOT_READ = "Discord · not read: {why}; nothing shown"
+DISCORD_WHY = {"room": "it was asked from inside a room", "args": "the id was not 17 to 20 digits", "held": "the PC is busy",
+               "brake": "the browser brake is held or stopped by hand", "browser": "the browser did not answer",
+               "no-thread": "the conversation did not load in 20 s", "left": "the page went somewhere else",
+               "changed": "the page is not as it was read before", "not-two": "it is not a two-person conversation",
+               "no-name": "the other side has no message there", "timeout": "the read took over 90 s", "answer": "the answer was not a read's",
+               "stopped": "the read was stopped"}
+DISCORD_TOOL = {"read": "read: the card is in this room", "none": "nothing opened: Discord is off, or no Discord conversation is on file for that person",
+                "unshown": "read, but the card did not go; nothing shown", "refused": "not read: the line in this room says why; nothing shown"}
 TEXTING_STALE = "not sent: a text to {first}, due {at}\nthe Mac was out of reach for {minutes} min"
 TEXTING_SWITCHED = "not sent: {n} text{s} left to send by live\ntexting is {mode} now, so they are dropped"
 TEXTING_GONE = "nothing sent: that card is {state}"
@@ -1059,6 +1085,29 @@ LINE_POSTED, LINE_NOT_POSTED = "{what}: its line went to the machine room", "{wh
 LINE_NONE = "{what}: no line was made"                              # its need merged meanwhile, or another worker's
 NO_CHANNEL_HERE = "this daemon has no channel for {room}"            # a worker's line, its room's channel not here
 NEED_CHECKS_NEVER, NEED_CHECKS_PENDING = "checks never came: {final} of {of} in {span} on {head}", ", still pending: {names}"
+NEED_REACH_NEVER = "checks never reached its head: no status on {head} in {span}"      # [needs] reach_minutes, time held not counted
+NEED_FOLD = ("origin/main moved while this need waited on its checks, and its head does not hold it: merge origin/main into the "
+             "branch in a new commit, keeping both sides of every conflict in the bookkeeping files (CHANGELOG.md, budgets.toml), "
+             "and change nothing else")                                          # a revived need's fold (Pipeline.late)
+NEED_FOLD_HELD = "its head does not hold origin/main, and its fixes are spent"
+# [needs] hold (hold.py): the machine is in use, so the pipeline starts nothing of its own; each line said once a hold
+NEED_HOLD_BEGIN = WORKING + " the machine is held: no need's builder, fix, cold read or deploy starts, each waits and starts by itself once the hold ends"
+NEED_HOLD_END = WORKING + " the machine's hold ended: the needs that waited start again by themselves"
+NEED_QUEUED_HELD = WORKING + " need {n} from {room}: {ability}; queued while the machine is held"
+NEED_LET_GO = (WORKING + " need {n} no longer keeps the queue shut: its checks are still not all in {span} after it was stuck, so "
+               "the next need may start; it goes on by itself once they come\n{why}")           # [needs] reach_minutes past its stuck
+NEED_LET_GO_BEHIND = (WORKING + " need {n} no longer keeps the queue shut: its checks are still not all in {span} after it was "
+                      "stuck, but need {other} still keeps it shut, so nothing starts yet; it goes on by itself once they come\n{why}")
+NEED_HOLD_REFUSED = NOT_DONE + " [needs] hold {path} is not used, so nothing waits on it and no worker sees it: {why}"
+NEED_HOLD_UNSHOWN = (NOT_DONE + " [needs] hold {path} is still read for the pipeline's own starts, but a need worker started "
+                     "now is not shown it and runs its tests without waiting on it: {why}")    # hold.alone: said once while it lasts
+NEED_HOLD_UNKEPT = (NOT_DONE + " the needs pipeline's record of the hold ({name} in the state folder) cannot be written: {why}; "
+                    "until it can, the pipeline keeps it in memory, so a hold still stops the checks clocks")
+NEED_HOLD_UNREAD = (WORKING + " the needs pipeline's record of the hold ({name} in the state folder) could not be read, so it "
+                    "was written anew and each need's checks clocks start again")
+HOLD_WAITED = "nothing was started: the machine is held, and still was after {span} of waiting (exit {code})"   # the waiter's one line
+HOLD_NOT_FOUND = "nothing was run: the command {command} was not found (exit {code})"   # a shell's 127, never a traceback
+HOLD_NOT_RUN = "nothing was run: the command {command} cannot be run: {why} (exit {code})"   # a shell's 126
 NEED_MERGED = DONE + " need {n}: PR {pr} merged; the deploy is next"
 NEED_PLUGIN = "\nwith its branch in the {names} plug-in too"              # need 36: a fix in a plug-in's own repository
 NEED_LANDED = "\nthe {names} plug-in has it too, from each room's next session"

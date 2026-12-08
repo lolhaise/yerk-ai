@@ -377,6 +377,13 @@ class DiscordChannel:
         said = said or ", ".join(f"file {a.filename}" for a in getattr(got, "attachments", []) or []) or "(no text)"
         return f'[a reply to {who}: "{said if len(said) <= REPLY_MAX else said[:REPLY_MAX - 3] + "..."}"]'
 
+    def own_text(self, m: Any) -> str:
+        """The words of the message a reply answers when that message is this channel's own post (a card it put up), else "":
+        what the owner's word on a card is read against once the card is no longer kept (daemon.Yerkd.texting_word)."""
+        ref = getattr(m, "reference", None)
+        got = getattr(ref, "resolved", None) if ref is not None and getattr(m, "type", None) == discord.MessageType.reply else None
+        return str(got.content or "") if got is not None and hasattr(got, "content") and got.author.id == self._me() else ""
+
     def inbound_text(self, room: Room, m: Any, files: list[dict[str, Any]]) -> str:
         """What the room reads of a message it takes: said, and from the channel it watches, a line above it naming who
         the message was sent to there (`watch_assistant`, the channel's name as the client sees it, else its id), so the room
@@ -524,7 +531,8 @@ class DiscordChannel:
             return
         if self.word is not None and m.channel.id == self.names[room.name]:
             try:                                  # a word that cannot be read is an ordinary message, never a lost one
-                his = await self.word(room.name, sender, str(m.content or ""), replied(m))
+                his = await self.word(room.name, sender, str(m.content or ""), replied(m),
+                                      **({"quoted": q} if (q := self.own_text(m)) else {}))   # its own card's words, when it is
             except Exception:
                 log.exception("room %s: message %s was not read as a word on a text card", room.name, m.id)
                 his = False
