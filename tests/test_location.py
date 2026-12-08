@@ -87,7 +87,7 @@ def test_the_place_part_has_its_budget_and_the_cap_rose_by_it():
     pm = budgets()["per_message"]
     part = context.per_message("example-room", OWNER, "owner", LAST, None, budgets(), location.part(loc(), OWNER, LAST))[2]
     assert part.name == "place" and part.budget == pm["parts"]["place"] == 150 and not part.over
-    assert sum(pm["parts"].values()) + sum(pm["on_hit"].values()) == pm["cap"] == 6350   # need-2026-11-09-74, need-2026-11-19-124, need-2026-11-21-135, tab-hold-2026-11-27, need-2026-12-04-146, need-2026-12-06-152 (need-2026-12-05-151 on the same 100) and need-2026-12-07-159: the recall line's 100 each
+    assert sum(pm["parts"].values()) + sum(pm["on_hit"].values()) == pm["cap"] == 6350   # need-2026-11-09-74, need-2026-11-19-124, need-2026-11-21-135, tab-hold-2026-11-27, need-2026-12-04-146, need-2026-12-06-152 (need-2026-12-05-151 on the same 100) and need-2026-12-07-159 (need-2026-12-07-158 on the same 100): the recall line's 100 each
 
 
 def install(tmp_path, table=""):

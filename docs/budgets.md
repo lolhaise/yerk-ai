@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 140820`
+- `total = 142400`
 
 ## [session_start.claude_code]
 
@@ -198,10 +198,12 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-06, need-2026-12-06-157: `transcripts` takes `path`, a file of video links in the room's folders, and the hands plug-in's browser gains `reels` (an Instagram profile's reels grid scrolled signed in, each tile's link saved for that `path`), since Instagram lists a profile to a signed-in reader only. Measured the ways the lines above were: Yerk AI's tools 35,836 on main to 35,993 on this tree (the transcripts entry 1,048 to 1,205), so 37,726 to 37,883; the plug-in's own count of its entries 13,636 to 14,029 bytes (its branch need-2026-12-06-157, 7fd4254), 405 more as a room's JSON spaces them, so 13,741 to 14,146. No other line was lowered to pay for either, the total rose by the 562 (to 140,820).
 
+2026-12-07, need-2026-12-07-158: the web plug-in's `web_browser` (a browser of the room's own, for a form on its person's own accounts, in a room the owner's browser plug-in never serves), sent in each room that attaches the plug-in and counted in the other entries' line with web-ladder's four: first 1,400, about what a room would send. 2026-12-08, its fix (the form check the person heard, the one profile a room has, the wall, in its words): 1,580 as a room sends it, measured the hands-line way, the entry built from the plug-in's own list as a room's JSON holds it plus Claude Code's own key (31 an entry), a build that gives web_fetch, web_search, web_research_result and web_image exactly as the fixture's live shape holds them (web_research one under, 1,355 to 1,356); so 4,380 to 5,960. No other line was lowered to pay for it, the total rose by the 1,580 (to 142,400).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
 - `yerk_tools = 37883`
-- `deferred_tool_names = 4380`
+- `deferred_tool_names = 5960`
 - `mcp__hands__ = 14146`
 - `mcp__web-ladder__web_image = 913`
 - `skills = 0`
@@ -308,6 +310,8 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-07, need-2026-12-07-159: 6,250 to 6,350, the recall part's 100 below.
 
+2026-12-08, need-2026-12-07-158: on need-2026-12-07-159's same 100, folded over it (the recall part's note below).
+
 - `cap = 6350`
 
 ## [per_message.parts]
@@ -348,6 +352,10 @@ Paid only when a message hits: the people and things it names, then the room's o
 2026-12-06, need-2026-12-05-151: main merged in (need-2026-12-06-152 landed first), 2,600 still. With both names in, plugin-code's and site-accounts's, the answer to "what can you do" on a fresh install sits at 2,528 as the recall part renders it (the 2,500 of the two notes above plus their 13 and 15), 72 under the line, and rides whole: the two notes' 100 is the same room, paid once. The cap above stays with it.
 
 2026-12-07, need-2026-12-07-159: 2,700. On a fresh install (no key, none of the programs) the answer to "what can you do" sat at 2,594 on main a1dab798 as the recall part renders it, 6 under the line; form-checks's name (a form's send that meets a robot check is named and handed to the owner on the same tab) takes it 7 over, 2,607, and the census rides whole or not at all; so 100 more again, room for about six names. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 100.
+
+2026-12-07, need-2026-12-07-158: 2,700. On a fresh install (no key, none of the programs) the answer to "what can you do" sat 6 characters under 2,600 on main a1dab798 (2,594 as the recall part renders it, the transcripts entry's DeepInfra in); room-browser's name (a browser of the room's own, for a form on its person's own accounts) takes it 8 over, 2,608, and the census rides whole or not at all; so 100 more again, room for about six names. Each side fit alone: the two met when main was folded in. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 100.
+
+2026-12-08, need-2026-12-07-158 folded over need-2026-12-07-159: with both names in (room-browser and form-checks) the answer to "what can you do" on a fresh install is 2,621 as the recall part renders it, 79 under 2,700, so 159's 100 holds both and the line stays 2,700, the cap above with it.
 
 - `recall = 2700`
 
