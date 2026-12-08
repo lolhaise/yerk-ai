@@ -1694,11 +1694,12 @@ class Yerkd:
                 why = words.line(str(e) or type(e).__name__, 160)
         return words.LINE_NOT_POSTED.format(what=what, why=why)
 
-    async def need_build(self, req: dict[str, Any]) -> dict[str, Any]:
+    async def need_build(self, req: dict[str, Any], hand: bool = False) -> dict[str, Any]:
         """`yerk needs build DAY N`: the need's brief (needs.brief) to a builder worker on [needs] account, else [curate]
         account, else the workers' own pick, its card in the machine room. One builder a need: the need is claimed under the
         lock, so only one filed, queued, held or stuck starts one (the pipeline's road from there, pipeline.py). A builder that
-        cannot start holds the need with why under [needs] auto, as a fix's or a read's does; on the hand road it is filed."""
+        cannot start holds the need with why under [needs] auto, as a fix's or a read's does; on the hand road it is filed. The
+        hand road (`hand`) is never held, so its builder starts past the machine's hold as a start given `now` does."""
         day, n = str(req.get("day") or ""), int(req.get("n") or 0)
         if needs.refused(got := await asyncio.to_thread(needs.update, self.memory, self.state, day, n, {"state": "building",
                          "worker": "", "fixes": 0}, lambda r: r.get("state", "filed") in ("filed", "queued", "held", "stuck"))):
@@ -1714,7 +1715,7 @@ class Yerkd:
             out = await self.workers.start(self.pipeline.room(), needs.brief(row, REPO, str(conf.get("pr_check") or ""), found, there,
                                                                              self.pipeline.waiter()),
                                            account=self.pipeline.account(), cap_minutes=float(conf.get("cap_minutes") or needs.CAP),
-                                           tasks=list(needs.TASKS), more={"need": {"day": day, "n": n}})
+                                           tasks=list(needs.TASKS), more={"need": {"day": day, "n": n}}, now=hand)
         if out.get("ok") or not self.pipeline.auto():
             await asyncio.to_thread(needs.update, self.memory, self.state, day, n, {"worker": out["id"]} if out.get("ok") else {"state": "filed"})
         else:                                            # said in the machine room, and the next queued need starts
@@ -2567,7 +2568,7 @@ class Yerkd:
         if isinstance(payload.get("pictures"), dict):   # `yerk pictures backfill ROOM`
             return await self.pictures(dict(payload["pictures"]))
         if isinstance(payload.get("needs"), dict):      # `yerk needs build DAY N`
-            return await self.need_build(dict(payload["needs"]))
+            return await self.need_build(dict(payload["needs"]), hand=True)
         if isinstance(payload.get("discord"), dict):    # `yerk texting discord-add KEY --first NAME`, the id on its stdin
             return await self.discord_add(dict(payload["discord"]))
         if isinstance(payload.get("recall"), dict):     # a worker's read-only tools, from its own stdio server

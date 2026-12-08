@@ -250,3 +250,76 @@ def test_a_hold_that_begins_while_a_worker_runs_leaves_it_running_untouched(setu
     assert "waiting" not in first and second["waiting"] == W.WAITING_PC
     assert stops == [] and row["exit"] == "done" and not row["stop_requested"]
     assert len(s.units.calls) == 1                       # the second never launched while held
+
+
+def test_a_start_given_now_launches_at_once_while_held_and_its_card_says_it_started_past_the_hold(setup, pc):  # noqa: F811
+    s = setup
+    busy(pc)
+
+    async def go():
+        w = holding(s.make({"r": s.room()}, per_account=1), pc)
+        w.begin(asyncio.get_running_loop())
+        out = await w.handle("r", {"action": "start", "brief": 'FAKE sleep=0.3 report="Asked for now"', "account": "one",
+                                   "now": True})                       # what the tool and /control hand on
+        shown = card(s, out["id"])
+        return out, shown, await ended(s.ledger, out["id"], relay=False)
+    out, shown, row = asyncio.run(go())
+    assert out["ok"] and "waiting" not in out and len(s.units.calls) == 1 and row["exit"] == "done"
+    lines = shown.splitlines()
+    assert lines[1] == "started past the PC's hold, as asked" == W.PAST_NOW and shown.count(W.PAST_NOW) == 1
+    assert W.width(f"{W.WAITING} {lines[1]}") <= W.PHONE and row["past"] == "now"
+
+
+def test_a_start_given_now_with_no_hold_says_nothing_of_one(setup, pc):  # noqa: F811
+    s = setup
+
+    async def go():
+        w = holding(s.make({"r": s.room()}, per_account=1), pc)
+        w.begin(asyncio.get_running_loop())
+        out = await w.start("r", 'FAKE sleep=0.2 report="No hold"', account="one", now=True)
+        shown = card(s, out["id"])
+        return out, shown, await ended(s.ledger, out["id"], relay=False)
+    out, shown, row = asyncio.run(go())
+    assert "waiting" not in out and W.PAST_NOW not in shown and row["past"] == "ask"
+
+
+def test_a_start_given_now_still_waits_for_its_account_then_starts_past_the_hold_before_one_held(setup, pc):  # noqa: F811
+    s = setup
+    busy(pc)
+
+    async def go():
+        w = holding(s.make({"r": s.room()}, per_account=1), pc)
+        w.begin(asyncio.get_running_loop())
+        a = await w.start("r", 'FAKE sleep=0.4 report="A"', account="one", now=True)
+        held = await w.start("r", 'FAKE report="Held"', account="one")
+        b = await w.start("r", 'FAKE report="B"', account="one", now=True)       # behind a held one, for its account only
+        assert held["waiting"] == W.WAITING_PC and b["waiting"] == W.WAITING_ACCOUNT and (held["line"], b["line"]) == (1, 2)
+        assert card(s, b["id"]).splitlines()[:2] == [f"{W.WORKING} worker waiting for an account",
+                                                     f"{W.WAITING} 2nd in line for account one"]
+        await ended(s.ledger, a["id"], relay=False)                             # its account frees while held
+        rb = await ended(s.ledger, b["id"], relay=False)
+        return a, held, b, rb, card(s, b["id"])
+    a, held, b, rb, shown = asyncio.run(go())
+    assert [c["unit"] for c in s.units.calls] == [f"yerk-worker-{a['id']}", f"yerk-worker-{b['id']}"]
+    assert rb["past"] == "now" and s.ledger.worker_get(held["id"])["waiting"] == 1     # the held one still waits
+
+
+def test_now_reaches_the_daemon_from_the_command_line_and_the_room_tool(monkeypatch, tmp_path):
+    from yerk_ai import cli, mcp_server
+    asked: list[dict] = []
+    monkeypatch.setattr(cli, "_control", lambda state, payload, timeout: asked.append(payload["worker"]) or {"ok": True})
+    (brief := tmp_path / "brief.md").write_text("look\n")
+    assert cli.main(["worker", "start", "--brief", str(brief), "--now"]) == 0
+    assert cli.main(["worker", "start", "--brief", str(brief)]) == 0
+
+    class Daemon:
+        async def tool_worker(self, room, req):
+            return asked.append(req) or {"ok": True}
+
+    async def none(*a, **k):
+        return {}
+    server = mcp_server.build(Daemon(), 0, none)
+    monkeypatch.setattr(mcp_server, "caller_room", lambda ctx: "r")
+    asyncio.run(server.call_tool("worker", {"action": "start", "brief": "look", "now": True}))
+    asyncio.run(server.call_tool("worker", {"action": "start", "brief": "look"}))
+    assert [r["now"] for r in asked] == [True, False, True, False]

@@ -149,7 +149,8 @@ from the day after, the line is no longer handed to you as current, then a fact 
 Heavy work leaves the room: a worker is a headless run with its own card in the room and a
 report. action "start": `brief` is the whole job (what done looks like, where it ends, what to
 leave alone); optional `tasks` (its checklist rows), `cap_minutes` (default 65), `account`, `model`,
-`effort` (low, medium, high, xhigh, max; default the room's live level), `room` (default this room), `addons` (your own
+`effort` (low, medium, high, xhigh, max; default the room's live level), `now` (true: it starts even while the PC is
+held busy, for a run the owner asks for now; else it waits for room), `room` (default this room), `addons` (your own
 add-on tools it gets too, as named here or by server, such as a browser; unnamed it has a shell, files, the web and the
 add-ons this room gives every worker, and reads this room's memory with recall and read_memory where the install gives
 workers those; a step needing `confirmed` it leaves ready for you). Returns its id, folder
@@ -167,6 +168,7 @@ NO_REPLY. "list": workers and their state. "stop" / "report": by `id` (report gi
 - `model`: string, default ""
 - `effort`: string, default ""
 - `addons`: list of string or null, default null
+- `now`: boolean, default false
 
 ## schedule
 

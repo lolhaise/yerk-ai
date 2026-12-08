@@ -376,6 +376,7 @@ WAITING_ACCOUNT, IN_LINE = "waiting for an account", "{nth} in line for account 
 IN_LINE_SHORT = "waiting, {nth} in line"            # `yerk status`, phone width
 # [workers] hold: a worker's start waits in the same line while the machine's hold file says the PC is in use
 WAITING_PC, PC_ROOM = "waiting for room on the PC", "starts by itself when the PC has room"
+PAST_NOW = "started past the PC's hold, as asked"   # a start given `now` (the tool, `yerk worker start --now`)
 WORKER_HOLD_REFUSED = NOT_DONE + " {key} {path} is not used, so no worker's start waits on it: {why}"   # once a daemon run
 
 

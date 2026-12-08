@@ -947,6 +947,11 @@ def for_memory(end: dict[str, Any]) -> bool:
                                           or (str(end.get("status") or "") == "KILL" and int(end.get("oom_kill") or 0) > 0))
 
 
+def past_note(row: dict[str, Any]) -> str:
+    """The line of a running worker that started while the machine was held ([workers] hold): asked to (`now`); else ""."""
+    return words.PAST_NOW if row.get("past") == "now" else ""
+
+
 def oom_note(end: dict[str, Any]) -> str:
     """The line of a worker that lost a process to memory and ended any other way; "" when none was or it died for memory."""
     n = int(end.get("oom_kill") or 0)
@@ -1010,6 +1015,8 @@ def card_text(row: dict[str, Any], items: list[tuple[bool, str]], end: dict[str,
                 if look.times == "relative" else f"ended {words.clock(float(end['finished']), now)}, "
                                                   f"after {words.span(ran)}")
     lines = [words.line(f"{mark} {words.WORKER_HEAD.format(state=state)}")]
+    if end is None and (note := past_note(row)):
+        lines += words.wrap(note)
     if end is not None and (note := oom_note(end)):
         lines.append(words.line(note))
     lines += words.wrap(said)
@@ -1166,7 +1173,7 @@ class Workers:
                                     str(req.get("brief_file") or ""), str(req.get("account") or ""),
                                     str(req.get("model") or ""), float(req.get("cap_minutes") or 0),
                                     list(req.get("tasks") or []), effort=str(req.get("effort") or ""),
-                                    addons=[str(a) for a in req.get("addons") or []])
+                                    addons=[str(a) for a in req.get("addons") or []], now=req.get("now") is True)
         if action == "stop":
             return await self.stop(str(req.get("id", "")))
         if action == "list":
@@ -1206,8 +1213,11 @@ class Workers:
 
     async def start(self, room: str, brief: str = "", brief_file: str = "", account: str = "", model: str = "",
                     cap_minutes: float = 0.0, tasks: list[str] | None = None, job: str = "",
-                    more: dict[str, Any] | None = None, effort: str = "", addons: list[str] | None = None) -> dict[str, Any]:
+                    more: dict[str, Any] | None = None, effort: str = "", addons: list[str] | None = None,
+                    now: bool = False) -> dict[str, Any]:
         """`more`: keys the daemon's own callers add to worker.json (never the tool's or the command line's), none replacing one.
+        `now`: a run the owner asked for while the PC is held starts past the hold ([workers] hold), its account's line still
+        its own.
         `addons`: the room's own add-on tools the worker gets (room_addons), refused whole when one is not given; the room's
         worker_addons come with every start, whoever calls it (with_defaults)."""
         if room not in self.rooms:
@@ -1283,16 +1293,18 @@ class Workers:
         on = await self.held()                              # the machine is held: this one waits for room on the PC
         if not on and self.in_line(acct.name):              # the hold ended and the loop has not looked yet: those in
             await self.next_in_line()                       # line before it go first, in their order
-        now = round(time.time(), 3)
+        held, at = on and not now, round(time.time(), 3)    # `now`: past the hold, never past its account's line
         busy = self.busy(acct.name)
         row: dict[str, Any] = {"id": wid, "room": room, "account": acct.name, "unit": f"{UNIT}{wid}", "model": model,
                "session_id": sid, "brief": brief_file or str(d / "BRIEF.md"), "staging": str(d),
-               "report": str(report), "tasks": str(tasks_md), "cap": cap, "started": now,
+               "report": str(report), "tasks": str(tasks_md), "cap": cap, "started": at,
                "job": job or None}
-        if on or busy >= self.conf.per_account:             # held, or one heavy worker per account: this one waits, one line
-            row.update(queued=now, waiting=1)
+        if held or busy >= self.conf.per_account:           # held, or one heavy worker per account: this one waits, one line
+            row.update(queued=at, waiting=1)
+        if now:                                             # "now" on its card once it starts while held, else "ask"
+            row["past"] = "now" if on and not row.get("waiting") else "ask"
         self.ledger.worker_add(**row)
-        row["card"], row["held"] = None, on                 # `held`: its card says it waits for the PC (never in the ledger)
+        row["card"], row["held"] = None, held               # `held`: its card says it waits for the PC (never in the ledger)
         self.live[wid] = row
         if self.watch:
             self.watch.add(d)
@@ -1305,9 +1317,9 @@ class Workers:
         if row.get("waiting"):
             row["line"] = len(self.in_line(acct.name))
             await self._show(row)
-            log.info("worker %s: waiting for %s (%s in line for account %s)", wid, "room on the PC" if on else "its account",
+            log.info("worker %s: waiting for %s (%s in line for account %s)", wid, "room on the PC" if held else "its account",
                      words.nth(row["line"]), acct.name)
-            return {**out, "waiting": words.WAITING_PC if on else words.WAITING_ACCOUNT, "line": row["line"], "card": row["card"]}
+            return {**out, "waiting": words.WAITING_PC if held else words.WAITING_ACCOUNT, "line": row["line"], "card": row["card"]}
         await self._show(row)
         if (why := await self._launch(row)):
             return {"ok": False, "id": wid, "error": f"the unit did not start: {why}"}
@@ -1326,7 +1338,7 @@ class Workers:
         d, wid, cap = Path(row["staging"]), str(row["id"]), float(row["cap"])
         if row.get("waiting"):
             row.update(waiting=0, started=round(time.time(), 3))
-            self.ledger.worker_set(wid, waiting=0, started=row["started"])
+            self.ledger.worker_set(wid, waiting=0, started=row["started"], **({"past": row["past"]} if row.get("past") else {}))
             await self._show(row)
         if acct is None:
             await self.complete(wid, failed=f"no account {row['account']!r}")
@@ -1356,12 +1368,22 @@ class Workers:
         on = await self.held()
         for acct in {str(r["account"]) for r in self.live.values() if r.get("waiting")}:
             line = self.in_line(acct)
-            while line and not on and self.busy(acct) < self.conf.per_account:
-                await self._launch(line.pop(0))
+            for r in [r for r in line if not on or self.passes(r)]:     # held: only one past the hold goes
+                if self.busy(acct) >= self.conf.per_account:
+                    break
+                line.remove(r)
+                if on:
+                    r["past"] = "now"
+                await self._launch(r)
             for i, r in enumerate(line, 1):
-                if r.get("line") != i or bool(r.get("held")) != on:
-                    r.update(line=i, held=on)
+                h = on and not self.passes(r)                   # what its card says it waits for: the PC, or its account
+                if r.get("line") != i or bool(r.get("held")) != h:
+                    r.update(line=i, held=h)
                     await self._show(r)
+
+    def passes(self, row: dict[str, Any]) -> bool:
+        """A worker in line that starts while the machine is held: one given `now`."""
+        return row.get("past") in ("ask", "now")
 
     async def look(self) -> None:
         """The loop's round for the line: while any worker waits, the hold read again (`next_in_line`), so one held starts
