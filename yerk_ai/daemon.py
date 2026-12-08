@@ -210,6 +210,7 @@ class Yerkd:
         self.discord_reader: tdiscord.Reader | None = None             # dm.mjs, run on the owner's word alone
         self.discord_list = Path()                                     # the Discord list's file (texting/discord.py), never the reply list
         self.discord_asked: dict[str, tuple[str, str, str, str]] = {}  # a naming card's id: (key, first, id, name), in memory only
+        self.folders_said: set[str] = set()                            # a person's room whose browser.env is a folder, said once
 
     def worker_reach(self) -> list[tuple[Path, str]]:
         """What a worker's unit gets back of a hidden home ([workers] home), read at each start: Yerk's own checkout and each
@@ -339,16 +340,24 @@ class Yerkd:
 
     async def tool_logins(self, room: str, op: str = "", name: str = "", site: str = "", user: str = "", length: int = logins.SIZE,
                           symbols: bool = True) -> dict[str, Any]:
-        """The `logins` tool (need 151), an owner's room's alone: the saved logins by name and site (logins.listed), or
-        op make, a new one whose password the daemon draws and writes (logins.make), so the room signs up for a site account
-        through the browser by the login's name and no one sees the password. The log line names the login and its site."""
-        if room not in self.rooms or not self.owner(room):
-            return {"ok": False, "line": words.LOGINS_OWNER_ROOMS}
+        """The `logins` tool (need 151): the saved logins by name and site (logins.listed), or op make, a new one whose
+        password the daemon draws and writes (logins.make), so the room signs up for a site account through the browser by
+        the login's name and no one sees the password. An owner's room's are the owner's; a person's room's are its own (need
+        160: logins.own, never the owner's nor another room's), typed by its own browser from its browser.env. The log line
+        names the login and its site."""
+        if room not in self.rooms:
+            return {"ok": False, "line": words.LOGINS_NO_ROOM}
         if op not in ("", "list", "make"):
             return {"ok": False, "line": words.LOGINS_OPS}
+        owner = self.owner(room)
+        if not owner and not logins.apart(room):       # its logins would sit beside the owner's or where no check looks
+            return {"ok": False, "line": words.LOGINS_ROOM_NAME}
+        mine = "" if owner else room
+        if mine and (said := await self.browsers([room])):     # its browser.env made before its browser starts, a later room's too
+            await self.jobs.alert(None, said, 0)
         if op != "make":
-            return await asyncio.to_thread(logins.listed, self.private, site)
-        r = await asyncio.to_thread(logins.make, self.private, name, site, user, room, length, symbols)
+            return await asyncio.to_thread(logins.listed, self.private, site, mine)
+        r = await asyncio.to_thread(logins.make, self.private, name, site, user, room, length, symbols, mine)
         log.info("logins: %s, make %s", room, f"{r['name']} for {r['site']}" if r["ok"] else "refused")
         return r
 
@@ -2177,6 +2186,24 @@ class Yerkd:
         start = (f.read_text() if (f := self.state / "rooms" / room / "context.md").is_file() else "") if uncapped(self.budgets) else None
         return context.topics(self.state / "rooms" / room / context.TOLD, sid, room, self.memory.root / memory.RULES, prompt, budget, start)
 
+    async def browsers(self, names: list[str] | None = None) -> str:
+        """Each person's room's browser.env made empty where none is (logins.ready), never written over one: at the start for
+        every person's room before any room's process (its browser add-on reads the file at its own start and stops on one
+        missing), and at a person's room's logins call (`names`). The machine room's line for each folder found at that path,
+        once a room ("" for none: its browser takes no login from it, and make refuses); folders that cannot be made are
+        logged (need 160)."""
+        folded = []
+        for name in names if names is not None else [n for n in self.rooms if not self.owner(n) and logins.apart(n)]:
+            try:
+                if not await asyncio.to_thread(logins.ready, self.private, name):
+                    folded.append(name)
+            except OSError as e:
+                log.warning("logins: room %s: its browser.env was not made: %s", name, e)
+        if not (new := [n for n in folded if n not in self.folders_said]):
+            return ""
+        self.folders_said.update(new)
+        return f"{words.WORKING} " + words.BROWSER_FOLDER.format(rooms=", ".join(new))
+
     def move_held(self) -> str:
         """At a start: rules-overflow.md's rules into rules-topics.md, once (memory.move_held), and the machine-room line saying so."""
         try:
@@ -2757,6 +2784,12 @@ class Yerkd:
             if moved:
                 await self.jobs.alert(None, moved, 0)
         dc.after_recover.append(say_moved)
+        folded = await self.browsers()                   # before any room's process, so before its browser; said after the connect
+
+        async def say_folded() -> None:
+            if folded:
+                await self.jobs.alert(None, folded, 0)
+        dc.after_recover.append(say_folded)
         dc.after_recover.append(self.workers.reattach)   # their cards are edited, so after the connect
         dc.after_recover.append(self.jobs.reattach)      # a script run that ended with no daemon up: delivered late
         dc.after_recover.append(self.pipeline.tick)      # the needs pipeline at start: a deploy proven meanwhile is live

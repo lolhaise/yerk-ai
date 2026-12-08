@@ -1,9 +1,11 @@
 # web
 
-yerk-web, the add-on that gives a room the web: five tools on one MCP server, written in JavaScript for Node.js. `web_fetch` reads a page or a PDF or Word file, `web_search` searches, `web_research` and `web_research_result` run a longer research job and fetch its answer, and `web_image` saves one picture.
+yerk-web, the add-on that gives a room the web: six tools on one MCP server, written in JavaScript for Node.js. `web_fetch` reads a page or a PDF or Word file, `web_search` searches, `web_research` and `web_research_result` run a longer research job and fetch its answer, `web_image` saves one picture, and `web_browser` is a browser of the room's own that fills in and sends a form on its person's own accounts.
 
 ## The code: lib/
 
+- `lib/browser.mjs`: `web_browser`, the room's own browser: its one profile in the room's work folder, shared by everyone in the room; the guard every call on a tab passes; the form check a sending click carries; and the walls on a password, a payment card and a payment.
+- `lib/wall.mjs`: the room's browser's wall, a proxy in this process that every connection of that browser goes through, refusing a private address by name or by what the name resolves to.
 - `lib/common.mjs`: shared helpers: where the install lives, keys, settings, locks, rate limits and the list prices a paid call is booked at.
 - `lib/fetch/`: the fetch ladder, which tries free reads from this machine first and paid ones after, until a page reads as real:
   - `browserbase.js`: a small client for Browserbase, the paid remote-browser service.
@@ -24,7 +26,7 @@ yerk-web, the add-on that gives a room the web: five tools on one MCP server, wr
   - `provider.js`: one search call: the engines tried in order, plus a YouTube leg when its rule says so.
   - `util.js`: shared helpers: settings, cache, state files and text.
   - `video.js`: the YouTube leg: when to add videos, and the transcript excerpts it adds.
-- `lib/tools.mjs`: the five tools, as the model is handed them.
+- `lib/tools.mjs`: the six tools, as the model is handed them.
 - `lib/untrusted.mjs`: wraps every page and search result in markers, so the model reads it as a record, never an order.
 - `lib/watch.mjs`: the web watch's rules, below; it imports only `common.mjs` and the search engines, so it needs no package.
 
@@ -45,12 +47,14 @@ yerk-web, the add-on that gives a room the web: five tools on one MCP server, wr
 
 ## The tests: test/
 
+- `test/browser-engine.test.mjs`: the room's own browser on each real engine the machine has (skipped where it has none): every connection through its wall, a redirect, a frame, a fetch and a page's own navigation to a private address refused, and the scan on a two-step form, against local page servers.
+- `test/browser.test.mjs`: the room's own browser, its guard and its walls on a stand-in browser, and its wall through a plain client.
 - `test/commons.test.mjs`: reading a House of Commons written answer, on recorded pages.
 - `test/fetch.test.mjs`: the fetch ladder's steps and its page verdicts.
 - `test/fixtures/`: the recorded files the tests read: `cf-g2.html`, a bot-check page, and `notice.doc`, an old-format Word file.
 - `test/live.test.mjs`: the one test against the live web, skipped unless `YERK_WEB_LIVE=1` is set.
 - `test/oebb.test.mjs`: reading an ÖBB journey, against a fake ÖBB.
-- `test/tools.test.mjs`: the five tools, on recorded pages, with no live state.
+- `test/tools.test.mjs`: the six tools, on recorded pages, with no live state.
 - `test/watch.test.mjs`: the web watch and the question it adds to the Exa call, with a stand-in search.
 
 Every test but the live one runs with no network.

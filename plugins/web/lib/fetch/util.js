@@ -61,6 +61,7 @@ export const DEFAULTS = Object.freeze({
   localBrowserMaxSeconds: 35,
   localMaxPages: 2,
   localIdleCloseMs: 120000,
+  browserIdleCloseMs: 1800000, // web_browser's own: a filled form may wait that long on a person's yes (F2's 2 min suits one page)
   localQueueWaitMs: 15000,
   localNetworkIdleMs: 6000, // the ceiling of F2's readable-stop wait (2026-10-21; measured: op.gg's content lands up to 5.1 s after domcontentloaded)
   localChallengeWaitMs: 15000,
@@ -171,6 +172,7 @@ export function resolveSettings(config, overrides = {}) {
     localBrowserMaxSeconds: intIn(m.localBrowserMaxSeconds, 5, 120, DEFAULTS.localBrowserMaxSeconds),
     localMaxPages: intIn(m.localMaxPages, 1, 4, DEFAULTS.localMaxPages),
     localIdleCloseMs: intIn(m.localIdleCloseMs, 1000, 3600000, DEFAULTS.localIdleCloseMs),
+    browserIdleCloseMs: intIn(m.browserIdleCloseMs, 60000, 14400000, DEFAULTS.browserIdleCloseMs),
     localQueueWaitMs: intIn(m.localQueueWaitMs, 0, 120000, DEFAULTS.localQueueWaitMs),
     localNetworkIdleMs: intIn(m.localNetworkIdleMs, 500, 60000, DEFAULTS.localNetworkIdleMs),
     localChallengeWaitMs: intIn(m.localChallengeWaitMs, 0, 120000, DEFAULTS.localChallengeWaitMs),

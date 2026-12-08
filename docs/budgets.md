@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 140820`
+- `total = 142400`
 
 ## [session_start.claude_code]
 
@@ -198,10 +198,12 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-06, need-2026-12-06-157: `transcripts` takes `path`, a file of video links in the room's folders, and the hands plug-in's browser gains `reels` (an Instagram profile's reels grid scrolled signed in, each tile's link saved for that `path`), since Instagram lists a profile to a signed-in reader only. Measured the ways the lines above were: Yerk AI's tools 35,836 on main to 35,993 on this tree (the transcripts entry 1,048 to 1,205), so 37,726 to 37,883; the plug-in's own count of its entries 13,636 to 14,029 bytes (its branch need-2026-12-06-157, 7fd4254), 405 more as a room's JSON spaces them, so 13,741 to 14,146. No other line was lowered to pay for either, the total rose by the 562 (to 140,820).
 
+2026-12-07, need-2026-12-07-158: the web plug-in's `web_browser` (a browser of the room's own, for a form on its person's own accounts, in a room the owner's browser plug-in never serves), sent in each room that attaches the plug-in and counted in the other entries' line with web-ladder's four: first 1,400, about what a room would send. 2026-12-08, its fix (the form check the person heard, the one profile a room has, the wall, in its words): 1,580 as a room sends it, measured the hands-line way, the entry built from the plug-in's own list as a room's JSON holds it plus Claude Code's own key (31 an entry), a build that gives web_fetch, web_search, web_research_result and web_image exactly as the fixture's live shape holds them (web_research one under, 1,355 to 1,356); so 4,380 to 5,960. No other line was lowered to pay for it, the total rose by the 1,580 (to 142,400).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
 - `yerk_tools = 37883`
-- `deferred_tool_names = 4380`
+- `deferred_tool_names = 5960`
 - `mcp__hands__ = 14146`
 - `mcp__web-ladder__web_image = 913`
 - `skills = 0`
@@ -308,6 +310,8 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-07, need-2026-12-07-159: 6,250 to 6,350, the recall part's 100 below.
 
+2026-12-08, need-2026-12-07-158: on need-2026-12-07-159's same 100, folded over it (the recall part's note below).
+
 - `cap = 6350`
 
 ## [per_message.parts]
@@ -348,6 +352,10 @@ Paid only when a message hits: the people and things it names, then the room's o
 2026-12-06, need-2026-12-05-151: main merged in (need-2026-12-06-152 landed first), 2,600 still. With both names in, plugin-code's and site-accounts's, the answer to "what can you do" on a fresh install sits at 2,528 as the recall part renders it (the 2,500 of the two notes above plus their 13 and 15), 72 under the line, and rides whole: the two notes' 100 is the same room, paid once. The cap above stays with it.
 
 2026-12-07, need-2026-12-07-159: 2,700. On a fresh install (no key, none of the programs) the answer to "what can you do" sat at 2,594 on main a1dab798 as the recall part renders it, 6 under the line; form-checks's name (a form's send that meets a robot check is named and handed to the owner on the same tab) takes it 7 over, 2,607, and the census rides whole or not at all; so 100 more again, room for about six names. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 100.
+
+2026-12-07, need-2026-12-07-158: 2,700. On a fresh install (no key, none of the programs) the answer to "what can you do" sat 6 characters under 2,600 on main a1dab798 (2,594 as the recall part renders it, the transcripts entry's DeepInfra in); room-browser's name (a browser of the room's own, for a form on its person's own accounts) takes it 8 over, 2,608, and the census rides whole or not at all; so 100 more again, room for about six names. Each side fit alone: the two met when main was folded in. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 100.
+
+2026-12-08, need-2026-12-07-158 folded over need-2026-12-07-159: with both names in (room-browser and form-checks) the answer to "what can you do" on a fresh install is 2,621 as the recall part renders it, 79 under 2,700, so 159's 100 holds both and the line stays 2,700, the cap above with it.
 
 - `recall = 2700`
 
@@ -1179,13 +1187,31 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-07, discord-dm-read: main folded in (needs 153 to 157, at 42,295) beside the branch's own 424, not folded to fit: 42,719, the folded tree counted.
 
+2026-12-07, need-2026-12-07-160: 42,295 to 42,391, a person's room's own logins (logins.py: own, rooms, folders, dotenv, browser and the room-aware list and make; the daemon's tool and five lines of words). No other size moved.
+
+2026-12-07, need-2026-12-07-160: main folded in (discord-dm-read, at 42,719) beside the branch's own 96, not folded to fit: 42,815, the folded tree counted.
+
+2026-12-07, need-2026-12-07-160, the fix round: a person's room's every login is looked for by value, whatever its name, not folded to fit: logins.py 11 (apart, own's refusal, rooms reads every plain folder), daemon.py 3 (the logins tool refuses a person's room whose name is no folder of its own), words.py 2 (LOGINS_ROOM_NAME). 42,831: 42,815 plus 16.
+
 2026-12-07, needs-hold-2026-12-07: main 99f6e598 folded in (discord-dm-read, BUILD 29, at 42,719) beside the branch's own four rounds (226 + 164 + 103 + 114 = 607), not folded to fit: 43,326, the folded tree counted.
 
 2026-12-08, worker-hold-2026-12-08: a worker's start waits in its account's line while the machine's hold file holds ([workers] hold, else [needs] hold), not folded to fit: workers.py 95 (the hold's settings, held and its refusal said once, a held start in line, its card; next_in_line starting none while held and the loop's look each round, so one starts within a round of the hold's end; `now` past the hold, its line on the card, passes; [workers] hold_most and its line; a start in line strictly after the last; a restart's card the same; the module's words), config.py 7 (hold's and hold_most's words), words.py 5 (the card's lines, the refusal), daemon.py 3 ([needs] and the private folder handed in, the machine room's line, the hand road's builder past the hold), cli.py 2 (--now), mcp_server.py 2 (the tool's now), ledger.py 1 (past). 43,441: main's 43,326 plus 115.
 
+2026-12-08, need-2026-12-07-160: main 17950a14 folded in (needs-hold-2026-12-07 and worker-hold-2026-12-08, at 43,441) beside the branch's own 112 (96 + 16), not folded to fit: 43,553, the folded tree counted.
+
+2026-12-08, need-2026-12-07-160, the second fix round: a make is the login and its browser.env or neither, and every person's room has its browser.env before its browser starts: logins.py 51 (ready, folded, lock, make's take-back and its lock), daemon.py 27 (browsers at the start and at a person's room's logins call, its machine-room line once), words.py 16 (the refusals, the half-saved line, the machine room's and the doctor's), doctor.py 7 (browser files). 43,654: 43,553 plus 101.
+
+2026-12-08, need-2026-12-07-160, the second fix round: words.py 6, LOGIN_MADE_OWN saying a made login types only from its room's browser's next start (the room's process starting again), never in the conversation that made it. 43,660: 43,654 plus 6.
+
+2026-12-08, need-2026-12-07-160, the second fix round: words.py 2, LOGINS_LISTED_OWN saying what holds (the password in no reply, list, card or file the room reads; the browser types it wherever the room asks, so only into its own site's password fields). 43,662: 43,660 plus 2.
+
+2026-12-08, need-2026-12-07-160, the deeper check: words.py 2 and logins.py 2, the room's two lines and the module's words saying what holds and no more (no list, card or file of Yerk's holds a password; the browser blanks only its exact text, so the room reads a page with one typed by its text). 43,666: 43,662 plus 4.
+
 2026-12-08, cc-337-reader-2026-12-08: Claude Code 2.1.333 to 2.1.337's stream read as today's, not folded to fit: engine.py 12 (the keep_alive line dropped before the log and counted, the turn's count and its row, the mark read past at the fast mode notice and the hook error's words), words.py 12 (the mark and its helper, fast_why reading past it), config.py 10 (the one window clamp, [workers] compact_window's words), workers.py 6 ([workers] compact_window, the room's window handed in, the settings file's key), ledger.py 1 (the keep_alive column), daemon.py 0 (the clamp shared, the window handed to Workers). 43,482: main's 43,441 plus 41.
 
-- `lines = 43482`
+2026-12-08, cc-337-reader-2026-12-08: main ce2f494d folded in (needs 160 and 158, at 43,666) beside the branch's own 41, not folded to fit: 43,707, the folded tree counted.
+
+- `lines = 43707`
 
 ## Uncapped
 

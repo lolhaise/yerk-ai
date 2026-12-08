@@ -60,6 +60,78 @@ give workers a file of their own, set `[workers] hold`.
 
 ## 2026-12-07
 
+### need-2026-12-07-158 (a browser of the room's own, to fill in and send a form on its person's own accounts)
+
+- A room with people, which the owner's browser plug-in never serves since its profile holds the owner's sign-ins, had
+  the web plug-in's read, search and research and nothing it could click with, so a form on the person's own accounts
+  (a job application, a sign-up) could not be filled in, given a file or sent. The web plug-in gains `web_browser`: one
+  headless Chromium a room's process, on the engine its fetch ladder's own browser already uses, its profile in the
+  room's work folder under `browser/` with a `KEEP` so the nightly sweep leaves it, so a site the room signed in to
+  stays signed in and no other room's sign-ins, and none of the owner's, are in it. A room has one profile, shared by
+  everyone in the room: the plug-in is not told which person asks. The browser closes after the fetch settings'
+  `browserIdleCloseMs` with no call (30 minutes unless set, so a filled form can wait for a person's yes; the fetch
+  ladder's own browser keeps its 2 minutes), its profile kept, so a later open starts it again still signed in.
+- Its actions: open, read, fields (a tab's controls by label, each marked when it sends the form, and the form's
+  check), fill (text, an option's words, or yes and no for a box), upload (a file of the room's own work folder by its
+  real path, 20 MB at most), click and close; six tabs at most, a page a tab opens one of them and named in the next
+  answer, one past them closed at once and said so. Whatever a page says (its text, address, title, labels, values and options) comes back inside a
+  record that names web_browser, never as an instruction.
+- Its network wall: every connection the browser makes goes through a proxy in the plug-in's own process, which
+  resolves each host once, refuses a private address (the machine, its network) by name or by what the name resolves
+  to, and connects to the address it judged, a redirect's next hop, a frame, a page's own fetch and later navigation
+  included. Both engines launch with it and with loopback named, service workers blocked; an engine that cannot take
+  it does not start. One guard on every call on a tab, before it acts and before it answers, closes a tab that went on
+  to a private address or shows the wall's refusal, and refuses the call.
+- Its walls, in code: a click that sends a form needs `confirmed: true` and `heard`, the form check `fields` and
+  `fill` give, of the fields the person whose account it is heard read back before saying yes in the room; a form
+  changed since is refused with the changed fields named, and in a worker a sending click is refused (no person there
+  to say yes). A password field, a payment card's field (a card's number, holder or code; a security code or an expiry
+  only on a page that holds one, so an emailed sign-in code fills) and a payment control are refused (a sign-in goes by
+  a code or a link the person reads in their own mail; money stays the owner's).
+- `yerk explain room-browser` has it; docs/GUIDE.md, Web reach, says it whole.
+
+**Upgrading**: a room uses it once its rooms.toml allow names `mcp__SERVER__web_browser` (SERVER the web plug-in's name
+in that room's mcp table); the machine needs what the fetch ladder's own browser needs, playwright-core and a Chromium,
+or CloakBrowser. budgets.toml: the other tool entries' line 4,380 to 5,960 and the session-start total 140,820 to
+142,400 (the entry's 1,580 as a room sends it), each with its dated note; and no rise of its own for the per-message recall line or cap: need-2026-12-07-159 raised them by
+100 to 2,700 and 6,350, and with both names in, the answer to "what can you do" on a fresh install is 2,621, so
+that 100 holds `room-browser`'s name too. An install that keeps its own budgets.toml needs only 159's rise.
+
+### need-2026-12-07-160 (a person's room opens or signs in to site accounts for its own person, its passwords typed by its browser from a file no room reads)
+- The `logins` tool works in a person's room now, on that room's own logins: `private/secrets/rooms/ROOM/NAME.login`,
+0600 in 0700 folders no room reads. It lists and makes those alone, never yours and never another room's; your rooms
+list yours as before. Before, every room but yours was refused, so a password could only have come through chat.
+- Each make in a person's room writes the room's `browser.env` beside its logins, every login as `NAME_USER` and
+`NAME_PASSWORD` in the dotenv shape a browser add-on reads its secrets from (Playwright MCP's `--secrets`): the room
+types the name, the browser types the value. The seen tool and the doctor look for these passwords too.
+- What holds, and no more: no list, card or file of Yerk's holds the password, and the browser blanks its exact text in
+what it says back. What does not: the browser types it wherever the room asks, on any site and into any field,
+checking no site as hands does for yours, and a page can show it in a form the browser does not blank (a field that
+shows what is typed and a screenshot of it, a page's script, a request's details, where a form's encoding changes its
+symbols). So the room is told to type a login only into its own site's password fields and to read such a page by its
+text alone.
+- A make is the login and its `browser.env` together, or neither: when `browser.env` cannot be written, the login is
+taken back out and the room hears not saved and why, so trying again makes it (before, it heard "not saved" while the
+login stayed, and the retry was refused as taken). Two makes at once in one room both end in the file.
+- yerkd makes each person's room's `browser.env`, an empty 0600 file, at its start before any room's browser can
+start, and at the room's `logins` call; never over a file already there. A folder at that path is said once in the
+machine room and named by `yerk doctor`, and a make there is refused with that why.
+- A login made in a conversation types only from the room's browser's next start, which comes with the room's next
+process: after it has been idle long enough to close, a new model, effort or account, a move to a new session, or
+yerkd's restart. The room is told so, and to send no sign-up with it before then.
+- Whatever a person's room is called (capitals, an underscore, a dot, a space, a long name), the seen tool and the
+doctor look for every password of its logins. A room named `.` or `..`, or with a slash in its name, is no folder of
+its own in the secrets: `logins` there keeps none and says so, never reaching your logins or another room's.
+- **Upgrading:** to have a person's room's browser type its logins, start that room's browser add-on with
+`--secrets private/secrets/rooms/ROOM/browser.env` (in a container, that file bound in and its path there) and
+`--image-responses omit`. Both are in Playwright MCP's own help (0.0.86 has them). Omit keeps a screenshot of a page
+that shows the password out of the room's replies, since only text replies are blanked, and the room reads pages by
+their text alone. The file must exist before the browser starts, as a missing one stops it (and a container's bind of
+a missing file makes a folder there): restart yerkd first, which makes it for every person's room. The browser reads
+it only when it starts, so a login made in a conversation types from its next start; it checks no site, as hands does
+for yours. Leave its `browser_network_request` out of such a room's tools: it returns a request's body, where a form's
+encoding keeps a password out of the blanking.
+
 ### need-2026-12-07-159 (a robot check in front of a form's send is named, and the owner passes it on the same tab)
 
 - A room whose form send meets a robot check is told so now, in the reply to the click that met it: a reCAPTCHA picture

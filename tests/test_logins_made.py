@@ -128,14 +128,16 @@ def test_the_list_names_every_saved_login_never_a_password_and_keeps_to_a_pages_
     assert call(y, site="other.example.net")["logins"] == [] and call(y, site="notexample.com")["logins"] == []
 
 
-def test_only_an_owners_room_lists_or_makes_a_login_and_an_unknown_op_is_one_line(y, tmp_path):
+def test_a_person_room_never_reaches_the_owners_logins_a_call_from_no_room_is_refused_and_an_unknown_op_is_one_line(y, tmp_path):
+    """Need 160 moved the wall: a person's room lists and makes its own logins (test_logins_own), and the owner's stay out of
+    its list and its make; a call from no room is refused with nothing written."""
     assert logins.save(y.private, "example", SITE, USER, PASSWORD)["ok"]
     assert call(y, "drop", name="example") == {"ok": False, "line": words.LOGINS_OPS} and secret(tmp_path).exists()
     y.room_confs[ROOM] = {**y.room_confs[ROOM], "privacy": "family", "people": [31]}
+    assert call(y)["logins"] == [] and call(y, site=SITE)["line"] == words.LOGINS_NONE_THERE_OWN.format(site=SITE)
     for op in ("", "make"):
-        assert call(y, op, name="example-two", site=SITE, user=USER) == {"ok": False, "line": words.LOGINS_OWNER_ROOMS}
-        assert call(y, op, room="no-such-room", name="example-two", site=SITE, user=USER) == {"ok": False, "line": words.LOGINS_OWNER_ROOMS}
-    assert not secret(tmp_path, "example-two").exists()
+        assert call(y, op, room="no-such-room", name="example-two", site=SITE, user=USER) == {"ok": False, "line": words.LOGINS_NO_ROOM}
+    assert not secret(tmp_path, "example-two").exists() and password(tmp_path) == PASSWORD
 
 
 def test_every_room_is_handed_the_tool_and_its_entry_takes_the_six_parts(y):
