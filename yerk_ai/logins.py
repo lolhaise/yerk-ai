@@ -58,9 +58,19 @@ def site(raw: str) -> str:
     return s if HOST.fullmatch(s) else ""
 
 
+def apart(room: str) -> bool:
+    """A person's room's name is one folder of its own directly under secrets/rooms, whatever else it holds (a room's name is
+    rooms.toml's, never held to NAME): not "", "." or "..", no slash and no NUL, which would land its logins beside the
+    owner's, in no room's folder or in one inside another's, where passwords never looks."""
+    return room not in ("", ".", "..") and "/" not in room and "\0" not in room
+
+
 def own(private: Path, room: str = "") -> Path:
     """Where a room's logins are kept: the owner's in secrets/ ("", an owner's room), a person's room's in secrets/rooms/ROOM,
-    a folder of its own that no other room lists, makes in or types from; every one inside the secrets no room reads."""
+    a folder of its own that no other room lists, makes in or types from; every one inside the secrets no room reads. A
+    person's room's name that is no folder of its own (apart) is a ValueError, never a path."""
+    if room and not apart(room):
+        raise ValueError(f"no folder of its own for room {room!r}")
     return private / "secrets" / ROOMS / room if room else private / "secrets"
 
 
@@ -96,9 +106,10 @@ def kept(private: Path, room: str = "") -> Iterator[tuple[str, dict[str, Any]]]:
 
 
 def rooms(private: Path) -> list[str]:
-    """The person's rooms that keep logins of their own: each plain folder under secrets/rooms whose name is a room's."""
+    """The person's rooms that keep logins of their own: each plain folder under secrets/rooms, whatever its name, since a
+    room's name need not keep the login-name rule (NAME) and a folder left out is one whose passwords nothing looks for."""
     top = private / "secrets" / ROOMS
-    return sorted(p.name for p in top.iterdir() if NAME.fullmatch(p.name) and p.is_dir() and not p.is_symlink()) if top.is_dir() else []
+    return sorted(p.name for p in top.iterdir() if p.is_dir() and not p.is_symlink()) if top.is_dir() else []
 
 
 def passwords(private: Path) -> tuple[str, ...]:

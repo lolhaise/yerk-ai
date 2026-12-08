@@ -17,6 +17,9 @@ list yours as before. Before, every room but yours was refused, so a password co
 `NAME_PASSWORD` in the dotenv shape a browser add-on reads its secrets from (Playwright MCP's `--secrets`): the room
 types the name, the browser types the value and says the name back. The seen tool and the doctor look for these
 passwords too.
+- Whatever a person's room is called (capitals, an underscore, a dot, a space, a long name), the seen tool and the
+doctor look for every password of its logins. A room named `.` or `..`, or with a slash in its name, is no folder of
+its own in the secrets: `logins` there keeps none and says so, never reaching your logins or another room's.
 - **Upgrading:** to have a person's room's browser type its logins, start that room's browser add-on with
 `private/secrets/rooms/ROOM/browser.env` as its secrets file. It reads the file when it starts, so a login made in a
 session types from the browser's next start; it checks no site, as hands does for yours.

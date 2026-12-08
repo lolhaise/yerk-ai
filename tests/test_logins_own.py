@@ -9,8 +9,9 @@ import stat
 
 import pytest
 from test_logins import PASSWORD
+from test_pictures import picture
 
-from yerk_ai import logins, words
+from yerk_ai import doctor, logins, words
 from yerk_ai.accounts import Account
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
@@ -98,3 +99,39 @@ def test_the_secrets_file_carries_each_value_unchanged_and_a_link_in_the_rooms_p
     (rooms / PERSON).symlink_to(tmp_path / "elsewhere")
     assert call(y, PERSON, "make", name="example", site=SITE, user=USER) == {"ok": False, "line": words.LOGIN_UNWRITTEN}
     assert list((tmp_path / "elsewhere").iterdir()) == [] and logins.rooms(y.private) == []
+
+
+def test_a_room_whose_name_breaks_the_login_name_rule_has_its_passwords_looked_for_by_the_seen_tool_and_the_doctor(y, tmp_path):
+    """A room's name is rooms.toml's, never held to the login-name rule: a person's room named with capitals, an underscore,
+    a dot, a space, past 41 characters or with a dot first keeps its logins in a folder of that name, and each password
+    there is one the doctor looks for and the seen tool refuses. Before, passwords read only folders whose name kept the
+    rule, so these were never looked for."""
+    names = ("Person_Room", "person.room", "Person Room", "p" * 45, ".person-room")
+    for i, room in enumerate(names):
+        y.room_confs[room], y.rooms[room] = {**y.room_confs[PERSON], "people": [40 + i]}, y.rooms[PERSON]
+        assert call(y, room, "make", name="example", site=SITE, user=USER)["ok"], room
+    made = {kept(tmp_path, room)["password"] for room in names}
+    assert len(made) == len(names) and logins.rooms(y.private) == sorted(names)
+    assert set(logins.passwords(y.private)) == made and made <= set(doctor.kept(y.private))
+    pic = picture(tmp_path, PERSON, "m-1")
+    for pw in made:
+        r = asyncio.run(y.tool_seen(PERSON, str(pic), f"EX-42\nthe note says {pw}", "a note"))
+        assert r == {"ok": False, "error": words.SEEN_SECRET.format(n=2, part="text", kind=doctor.SAVED)}
+    assert not pic.with_name("photo.seen.txt").exists()
+
+
+def test_a_room_whose_name_is_no_folder_of_its_own_keeps_no_logins_and_never_reaches_the_owners(y, tmp_path):
+    """A person's room named "", "." or "..", or with a slash or a NUL in it, would have listed and made logins in the
+    owner's own folder, loose in secrets/rooms or inside another room's folder, where passwords never looks: its every call
+    is refused, nothing is written, and logins.own names no path for it."""
+    assert logins.save(y.private, "example", SITE, USER, PASSWORD)["ok"]
+    assert call(y, PERSON, "make", name="example", site=SITE, user=USER)["ok"]
+    files = sorted((tmp_path / "private").rglob("*"))
+    for room in ("", ".", "..", f"{PERSON}/x", "../secrets", "a\0b"):
+        y.room_confs[room], y.rooms[room] = {**y.room_confs[PERSON], "people": [41]}, y.rooms[PERSON]
+        for op in ("", "make"):
+            assert call(y, room, op, name="example-two", site=SITE, user=USER) == {"ok": False, "line": words.LOGINS_ROOM_NAME}, room
+        if room:
+            with pytest.raises(ValueError):
+                logins.own(y.private, room)
+    assert sorted((tmp_path / "private").rglob("*")) == files and [x["made"] for x in call(y, OWNER)["logins"]] == [""]

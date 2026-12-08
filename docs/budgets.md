@@ -1171,7 +1171,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-07, need-2026-12-07-160: main folded in (discord-dm-read, at 42,719) beside the branch's own 96, not folded to fit: 42,815, the folded tree counted.
 
-- `lines = 42815`
+2026-12-07, need-2026-12-07-160, the fix round: a person's room's every login is looked for by value, whatever its name, not folded to fit: logins.py 11 (apart, own's refusal, rooms reads every plain folder), daemon.py 3 (the logins tool refuses a person's room whose name is no folder of its own), words.py 2 (LOGINS_ROOM_NAME). 42,831: 42,815 plus 16.
+
+- `lines = 42831`
 
 ## Uncapped
 

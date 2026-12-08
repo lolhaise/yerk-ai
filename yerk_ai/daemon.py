@@ -345,7 +345,10 @@ class Yerkd:
             return {"ok": False, "line": words.LOGINS_NO_ROOM}
         if op not in ("", "list", "make"):
             return {"ok": False, "line": words.LOGINS_OPS}
-        mine = "" if self.owner(room) else room
+        owner = self.owner(room)
+        if not owner and not logins.apart(room):       # its logins would sit beside the owner's or where no check looks
+            return {"ok": False, "line": words.LOGINS_ROOM_NAME}
+        mine = "" if owner else room
         if op != "make":
             return await asyncio.to_thread(logins.listed, self.private, site, mine)
         r = await asyncio.to_thread(logins.make, self.private, name, site, user, room, length, symbols, mine)

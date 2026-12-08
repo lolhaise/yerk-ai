@@ -1514,6 +1514,8 @@ LOGIN_UNWRITTEN = "not saved: the secrets folder would not\ntake the file; the l
 # the `logins` tool (need 151, logins.py): an owner's room's are the owner's, a person's room's its own (need 160); never a
 # password, nor its length
 LOGINS_NO_ROOM = "no room made this call, so no logins are its own to list or make"
+LOGINS_ROOM_NAME = ("this room's name is no folder of its own in the secrets (it is empty, . or .., or holds a slash), so it "
+                    "keeps no logins: the owner renames the room in rooms.toml")
 LOGINS_OPS = "op is make, or none to list the saved logins"
 LOGINS_LISTED = "{n} saved: {names}. The browser's type takes one by its name as login, and part user or password."
 LOGINS_NONE = "no login is saved: make one for a new account, or the owner saves their own with /login"
