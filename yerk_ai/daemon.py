@@ -209,7 +209,7 @@ class Yerkd:
         self.discord_to = ""                                           # Discord's DRY cards' one room, [texting] report (discord_start)
         self.discord_reader: tdiscord.Reader | None = None             # dm.mjs, run on the owner's word alone
         self.discord_list = Path()                                     # the Discord list's file (texting/discord.py), never the reply list
-        self.discord_asked: dict[str, tuple[str, str, str, str]] = {}  # a naming card's id: (key, first, id, name), in memory only
+        self.discord_asked: dict[str, tuple[str, str, str, str]] = {}  # an open naming card's id: (key, first, id, name), its row in the ledger's naming_cards
         self.folders_said: set[str] = set()                            # a person's room whose browser.env is a folder, said once
 
     def worker_reach(self) -> list[tuple[Path, str]]:
@@ -1300,14 +1300,14 @@ class Yerkd:
     async def texting_word(self, room: str, sender: str, text: str, ref: str | None, quoted: str = "") -> bool:
         """Asked by the channel before a message in a room's own channel starts a turn: True, it was the owner's word on a
         text card, or their yes or no to a Discord naming card (discord_answer), and is answered there. `quoted`: the words of
-        the card replied to, when it is Yerk's own post; a naming card no longer kept (a restart since it was asked) is
-        answered with one fixed line and starts no turn."""
+        the card replied to, when it is Yerk's own post; a naming card no longer open (asked more than tdiscord.CARD_DAYS days
+        before this start, or before naming cards were kept in the ledger) is answered with one fixed line and starts no turn."""
         if ref is not None and ref in self.discord_asked and room == self.discord_to and sender == "owner" and \
                 await self.discord_answer(ref, text):
             return True
         if ref is not None and ref not in self.discord_asked and room == self.discord_to and sender == "owner" and \
                 tdiscord.naming(quoted, words.TEXTING_CARD_MARK["dry"]):
-            await self.texting_show(self.discord_to, words.DISCORD_GONE)
+            await self.texting_show(self.discord_to, words.DISCORD_GONE.format(days=tdiscord.CARD_DAYS))
             return True
         return self.holds is not None and await self.holds.word(room, sender, text, ref)
 
@@ -1330,6 +1330,12 @@ class Yerkd:
         if line:
             log.error("texting: %s", line)
         self.discord_reader, self.discord_to = (tdiscord.Reader(dm), report) if dm is not None else (None, "")
+        if dm is not None:                               # the naming cards asked before this start, past CARD_DAYS ended first
+            ended = self.ledger.naming_expire(time.time() - tdiscord.CARD_DAYS * 86400)
+            self.discord_asked = {r["card"]: (r["key"], r["first"], r["conv"], r["name"]) for r in self.ledger.naming_open()}
+            if self.discord_asked or ended:
+                log.info("texting discord: %d naming card(s) kept from before this start, %d ended past %d days",
+                         len(self.discord_asked), ended, tdiscord.CARD_DAYS)
 
     async def discord_read(self, key: str, conv: str) -> str:
         """One read of `key`'s conversation into its DRY card in discord_to, or the line saying why not: read, unshown or the
@@ -1346,8 +1352,9 @@ class Yerkd:
     async def discord_add(self, req: dict[str, Any]) -> dict[str, Any]:
         """`yerk texting discord-add KEY --first NAME`, the id on its stdin (/control's `discord`): the conversation's name read
         alone (--name-only) and ONE card in discord_to asking the owner whether it is NAME's (the Discord list's first for a key
-        on it, else the reply list's, which is read for that alone and never written), kept in memory until their reply to that
-        card (discord_answer). Nothing is written here."""
+        on it, else the reply list's, which is read for that alone and never written), kept in memory and in the ledger
+        (naming_cards) until their reply to that card (discord_answer) or tdiscord.CARD_DAYS. Nothing is written to the Discord
+        list here."""
         key, first, conv = str(req.get("key") or ""), " ".join(str(req.get("first") or "").split()), str(req.get("id") or "")
         if self.discord_reader is None:
             return {"ok": False, "line": words.DISCORD_OFF}
@@ -1373,6 +1380,7 @@ class Yerkd:
         if not (mid := await self.texting_show(self.discord_to, words.DISCORD_CONFIRM.format(mark=mark, name=got["name"], first=first))):
             return {"ok": False, "line": words.DISCORD_UNSHOWN}
         self.discord_asked[mid] = (key, first, conv, got["name"])
+        self.ledger.naming_add(mid, key, first, conv, got["name"])
         return {"ok": True, "line": words.DISCORD_ASKED.format(room=self.discord_to)}
 
     async def discord_answer(self, ref: str, text: str) -> bool:
@@ -1384,6 +1392,7 @@ class Yerkd:
         if not first or first not in ("yes", "no", "skip", self.gates.word.casefold()):
             return False
         key, name_first, conv, name = self.discord_asked.pop(ref)
+        self.ledger.naming_end(ref, "no" if first in ("no", "skip") else "yes")
         mark = words.TEXTING_CARD_MARK["dry"]
         if first in ("no", "skip"):
             await self.texting_show(self.discord_to, words.DISCORD_DECLINED.format(mark=mark, name=name), ref)

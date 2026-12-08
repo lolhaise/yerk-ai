@@ -2911,6 +2911,11 @@ secs = 60
 # shared, the window handed to Workers). 43,482: main's 43,441 plus 41.
 # 2026-12-08, cc-337-reader-2026-12-08: main ce2f494d folded in (needs 160 and 158, at 43,666) beside the branch's own
 # 41, not folded to fit: 43,707, the folded tree counted.
+# 2026-12-08, card-keep-2026-12-08: a Discord naming card kept in the ledger across a restart, the owner's ask, not
+# folded to fit: ledger.py 20 (the naming_cards table and its four calls), daemon.py 9 (the card's row written when
+# asked and ended by its answer, the open cards loaded at the Discord start with one journal line, a docstring's line),
+# texting/discord.py 2 (CARD_DAYS, the module's words on the card's own row), words.py 0 (the gone line's words).
+# 43,738: 43,707 plus 31.
 # 2026-12-08, people-workers-2026-12-08: workers for a room with people, behind that room's own wall, the owner's ask, not
 # folded to fit: workers.py 238 (a people room's start, list, report and stop of its own; its unit's binds, the python and
 # site-packages, Yerk's checkout with its .git shut; its memory token; its shell's wall and environment; its add-ons unit,
@@ -2918,4 +2923,6 @@ secs = 60
 # daemon.py 9 (Yerkd.people, owner_only, the tool's caller, control under its token), words.py 6 (the lines it hears),
 # mcp_server.py 6 (the checker's worker tokens, its server's token file), config.py 3 (shell and worker_addons in the key
 # table), jobs.py 2 (post_control's token file). 43,993: main's 43,707 plus 286.
-lines = 43993
+# 2026-12-08, people-workers-2026-12-08: main 07be56fe folded in (card-keep, at 43,738) beside the branch's own 286, not
+# folded to fit: 44,024, the folded tree counted.
+lines = 44024
