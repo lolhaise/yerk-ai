@@ -57,8 +57,9 @@ decision 5), one systemd transient unit `yerk-worker-<id>` each, so it outlives 
   another room's is an id that is no worker's): one at a time, PEOPLE_CAP minutes at most, on the install's account order
   and its own model and tools. Nothing of the owner's reaches one. Its unit is always the hidden kind, binding back only
   its own folder, its account's token, its room's work folder and layer, Yerk's checkout with its .git shut, the python,
-  the site-packages and the trash (Systemd.back); its shell runs in its room's wall and network allowlist with no command
-  inheriting the token (walled_shell, claude_env), and its gate keeps that token and /proc and /sys from its file tools.
+  the site-packages and the trash (Systemd.back); its shell runs in its room's wall and network allowlist, kept from the
+  token by the sandbox's own process namespace, Claude Code keeping its login out of the shell, and the token file denied
+  (walled_shell), and its gate keeps that token and /proc and /sys from its file tools.
   Its memory server sends a token of its own, which reads its room's lines alone (token_room). Its add-ons are its
   room's own worker_addons only, run outside its unit in a unit of their own, yerk-worker-<id>-addons (serve_addons),
   each reached from inside through a socket in its folder (BRIDGE).

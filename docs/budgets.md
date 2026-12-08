@@ -1217,7 +1217,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-08, people-workers-2026-12-08: main 07be56fe folded in (card-keep, at 43,738) beside the branch's own 291, not folded to fit: 44,029, the folded tree counted.
 
-- `lines = 44029`
+2026-12-08, people-workers-2026-12-08: a people room's worker's claude starts without the subprocess scrub, workers.py 2 (claude_env's docstring says why, the module's words say what keeps its shell from the token), not folded to fit: 44,031.
+
+- `lines = 44031`
 
 ## Uncapped
 
