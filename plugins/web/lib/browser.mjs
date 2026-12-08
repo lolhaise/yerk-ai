@@ -253,15 +253,16 @@ function keep(page) {
   return id;
 }
 
-// Every page the browser opens is a tab and counts: a popup past the cap is closed at once, and the next answer says so.
+// Every page the browser opens is a tab and counts: a popup past the cap is closed at once, and the next answer says so;
+// one kept is named in the next answer as a tab (open drops the line for the page it asked for itself).
 function adopt(page) {
   if (tabOf(page)) return;
   if (state.tabs.size >= MOST_TABS + state.opening) {
     page.close?.().catch(() => {});
-    state.notes.push(`a page a tab opened was closed at once: this room's browser holds ${MOST_TABS} tabs at most`);
+    state.notes.push({ text: `a page a tab opened was closed at once: this room's browser holds ${MOST_TABS} tabs at most` });
     return;
   }
-  keep(page);
+  state.notes.push({ page, text: `tab ${keep(page)} is a page a tab opened (a link or the page's own script); read it with that tab` });
 }
 
 function forget() {
@@ -375,6 +376,7 @@ async function open(args, { work, settings, deps }) {
   } finally {
     state.opening--;
   }
+  state.notes = state.notes.filter((n) => n.page !== page);
   const id = tabOf(page) ?? keep(page);
   if (state.tabs.size > MOST_TABS) {
     await page.close().catch(() => {});
@@ -453,7 +455,7 @@ export async function browse(args, { work, settings, deps = {}, worker = false }
   state.active++;
   try {
     const out = await dispatch(a, args, { work, settings, deps, worker });
-    const notes = state.notes.splice(0);
+    const notes = state.notes.splice(0).filter((n) => !n.page?.isClosed?.()).map((n) => n.text);
     if (!notes.length) return out;
     return typeof out === "string" ? [out, ...notes].join("\n") : { refused: [out.refused, ...notes].join("\n") };
   } finally {

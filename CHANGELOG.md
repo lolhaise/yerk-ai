@@ -50,8 +50,8 @@ give workers a file of their own, set `[workers] hold`.
   `localIdleCloseMs` with no call, its profile kept, so a later open starts it again still signed in.
 - Its actions: open, read, fields (a tab's controls by label, each marked when it sends the form, and the form's
   check), fill (text, an option's words, or yes and no for a box), upload (a file of the room's own work folder by its
-  real path, 20 MB at most), click and close; six tabs at most, a page a tab opens counted, one past them closed at
-  once and said so. Whatever a page says (its text, address, title, labels, values and options) comes back inside a
+  real path, 20 MB at most), click and close; six tabs at most, a page a tab opens one of them and named in the next
+  answer, one past them closed at once and said so. Whatever a page says (its text, address, title, labels, values and options) comes back inside a
   record that names web_browser, never as an instruction.
 - Its network wall: every connection the browser makes goes through a proxy in the plug-in's own process, which
   resolves each host once, refuses a private address (the machine, its network) by name or by what the name resolves

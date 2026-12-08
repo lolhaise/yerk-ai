@@ -417,6 +417,8 @@ test("the wall itself: a private literal and a name that resolves private are re
   assert.deepEqual(await judgeHost("printer.local", PUBLIC), { ok: false });
   assert.deepEqual(await judgeHost("inside.example.org", lookup), { ok: false });
   assert.deepEqual(await judgeHost("jobs.example.org", PUBLIC), { ok: true, address: "203.0.113.7" });
+  assert.deepEqual(await judgeHost("both.example.org", async () => [{ address: "2001:db8::7", family: 6 }, { address: "203.0.113.8", family: 4 }]), { ok: true, address: "203.0.113.8" });
+  assert.deepEqual(await judgeHost("six.example.org", async () => [{ address: "2001:db8::7", family: 6 }]), { ok: true, address: "2001:db8::7" });
   assert.deepEqual(await judgeHost("nowhere.example.org", async () => { throw new Error("ENOTFOUND"); }), { ok: false });
 });
 
@@ -481,12 +483,16 @@ test("the browser closes after its idle time with no call, its profile kept, and
 });
 
 test("every page counts against the tabs: a popup past the cap is closed at once and the next answer says so", async () => {
-  const { call, popup, pages } = await opened(room());
+  const { call, popup, pages, tab } = await opened(room());
   for (let i = 1; i < MOST_TABS; i++) popup();
   const over = popup();
   assert.equal(over.shut, true);
   assert.equal(pages.filter((p) => !p.shut).length, MOST_TABS);
-  assert.match(await call({ action: "read" }), /\na page a tab opened was closed at once: this room's browser holds 6 tabs at most$/);
+  const told = await call({ action: "read" });
+  assert.match(told, /\na page a tab opened was closed at once: this room's browser holds 6 tabs at most$/);
+  const kept = [...told.matchAll(/^tab (\d+) is a page a tab opened \(a link or the page's own script\); read it with that tab$/gm)].map((m) => Number(m[1]));
+  assert.deepEqual(kept, [1, 2, 3, 4, 5].map((n) => Number(tab) + n));
+  assert.match(await call({ action: "read", tab: String(kept[0]) }), /^web_browser read tab/);
   assert.doesNotMatch(await call({ action: "read" }), /closed at once/);
   const more = await browse({ action: "open", url: "https://jobs.example.org/more" }, { work: room(), settings: {}, deps: fakeBrowser(FORM).deps });
   assert.match(more.refused, /6 tabs open; close one first/);

@@ -14,7 +14,8 @@ import { isPrivateHost } from "./fetch/util.js";
 export const REFUSAL = "refused by the room's browser wall: a private address (this machine, its network) never opens here";
 
 // The default judge: a host may be reached when it is public by name and every address it resolves to is public; it is
-// reached at the first of those addresses. An IP literal is judged as itself.
+// reached at the first IPv4 one of those addresses, else the first (a machine without IPv6 still reaches a host that has
+// both). An IP literal is judged as itself.
 export async function judgeHost(host, lookup = (h) => dns.lookup(h, { all: true })) {
   const h = String(host ?? "").replace(/^\[|\]$/g, "");
   if (!h || isPrivateHost(h)) return { ok: false };
@@ -26,7 +27,7 @@ export async function judgeHost(host, lookup = (h) => dns.lookup(h, { all: true 
     return { ok: false };
   }
   if (!Array.isArray(all) || !all.length || all.some((a) => isPrivateHost(a?.address))) return { ok: false };
-  return { ok: true, address: all[0].address };
+  return { ok: true, address: (all.find((a) => a.family === 4) ?? all[0]).address };
 }
 
 const HOP = new Set(["proxy-authorization", "proxy-connection", "proxy-authenticate"]);
