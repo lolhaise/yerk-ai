@@ -145,10 +145,10 @@ def test_a_note_is_made_on_fish_as_loud_opus_ogg_checked_and_booked(note, tone):
     note.wire(Fake(spoke(tone)))
     r = note.make()
     out = Path(r["file"])
-    assert r["ok"] and r["engine"] == "fish/s2.1-pro-free" and out == note.folder / "first-note.ogg" and r["sections"] == 2
+    assert r["ok"] and r["engine"] == "fish/s3-pro-free" and out == note.folder / "first-note.ogg" and r["sections"] == 2
     assert r["probe"] == HEARD and r["next"] == words.VOICE_NEXT and len(note.fish.calls) == 2
     first = note.fish.calls[0]
-    assert first["auth"] == "Bearer fish-test-key-654321" and first["model"] == "s2.1-pro-free"
+    assert first["auth"] == "Bearer fish-test-key-654321" and first["model"] == "s3-pro-free"
     assert first["body"] == {"text": "[warm] Hello from the example room.\n\nThis is only a test, (break) nothing more.",
                              "format": "mp3", "reference_id": "ca4ec67b92ae4d90829eb40dcd672312"}   # Fish acts on the mood tag
     assert probe(out, "stream=codec_name,sample_rate,channels") == ["opus,48000,1"]
@@ -163,8 +163,8 @@ def test_a_note_is_made_on_fish_as_loud_opus_ogg_checked_and_booked(note, tone):
         "duration": side["duration"], "waveform": side["waveform"]}
     assert note.probes == [("openai", "sk-test-openai-key-777", "probe.mp3", pytest.approx(3.5, abs=0.15))]
     size = [len(c["body"]["text"].encode()) for c in note.fish.calls]
-    assert note.rows[:2] == [("fish/s2.1-pro-free", 0.0, f"section 1 of 2, {size[0]} bytes"),
-                             ("fish/s2.1-pro-free", 0.0, f"section 2 of 2, {size[1]} bytes")]
+    assert note.rows[:2] == [("fish/s3-pro-free", 0.0, f"section 1 of 2, {size[0]} bytes"),
+                             ("fish/s3-pro-free", 0.0, f"section 2 of 2, {size[1]} bytes")]
     assert note.rows[2][0] == "openai/whisper-1" and note.rows[2][2].startswith("check, first ") and len(note.rows) == 3
     assert note.rows[2][1] == pytest.approx(3.5 * 0.0001, abs=2e-5)
     assert r["usd"] == round(sum(u for _, u, _ in note.rows), 4) and not list(note.folder.glob(".voice-*"))
@@ -177,7 +177,7 @@ def test_a_fish_failure_on_any_section_means_no_note_and_the_error_names_fish(no
     r = note.make()
     assert r == {"ok": False, "error": words.VOICE_NO_ENGINE.format(why="fish: HTTP 500 busy")}
     assert len(note.fish.calls) == 2 and not note.probes and list(note.folder.iterdir()) == []   # all or nothing: section 1 is not kept
-    assert [e for e, _, _ in note.rows] == ["fish/s2.1-pro-free"]                                # the section Fish made stays booked
+    assert [e for e, _, _ in note.rows] == ["fish/s3-pro-free"]                                # the section Fish made stays booked
 
 
 @FFMPEG
@@ -194,7 +194,7 @@ def test_a_note_whose_first_words_do_not_read_back_as_the_script_is_deleted(note
     note.wire(Fake(spoke(tone)))
     note.heard = "Completely different words came back from this one instead"
     r = note.make()
-    assert not r["ok"] and r["error"].startswith("the note failed its check, so it was deleted") and r["engine"] == "fish/s2.1-pro-free"
+    assert not r["ok"] and r["error"].startswith("the note failed its check, so it was deleted") and r["engine"] == "fish/s3-pro-free"
     assert f'read back as "{note.heard}" where the script opens "Hello from the example room. This is only a"' in r["error"]
     assert not list(note.folder.glob("*.ogg")) and [e for e, _, _ in note.rows][-1] == "openai/whisper-1"   # paid, and booked
     note.heard = "Hello from the example room pimp. This is only a test, nothing more."
@@ -323,7 +323,7 @@ def test_yerk_explain_voice_note_says_how_it_works_what_it_costs_and_that_it_is_
     assert out[0] == f"{mark} voice_note: {said}"
     assert "How it works:" in out and [x[2:].split(":")[0] for x in out if x.startswith("- ")] == [
         "Script", "Voice", "Sound", "Check", "Send", "Spend", "English only"]
-    assert any(x.startswith("Cost: US$0 on Fish Audio s2.1-pro-free") for x in out)
+    assert any(x.startswith("Cost: US$0 on Fish Audio s3-pro-free") for x in out)
     private = tmp_path / "p"
     shutil.copytree(EXAMPLE_PRIVATE, private)
     (private / "secrets").mkdir()
