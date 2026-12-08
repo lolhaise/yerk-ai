@@ -479,6 +479,45 @@ def test_a_room_whose_click_on_a_job_card_was_refused_as_a_payment_page_hears_th
     assert not abilities.asked("my pay went up this year", y.memory, TAB)
 
 
+def test_a_room_whose_form_send_met_a_robot_check_hears_the_form_checks_way(tmp_path):
+    """need-2026-12-07-159: a room filling job applications on its person's word met a reCAPTCHA picture challenge on one
+    site's send and a "verification failed" line on another's, both on a full page, which the browser's bot-check rule never
+    named; it left both checks alone. Asked that way, a room gets form-checks whole under the recall cap (it rides on the
+    hands browser plug-in, whose test/run.mjs has the rule and a click meeting each case): the check named on a full page,
+    the browser never solving or spoofing one, the person's step on the same tab through hold, and a read for the
+    confirmation after. A store's bot-check ask still gets store-stock alone, an ask to do the check oneself still gets
+    tab-hold, a mail flagged as possible spam gets the email entry alone (the spam words reach form-checks only on a form's
+    send), and an everyday line about robots gets none."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    for ask in ("the application says reCAPTCHA verification failed when you hit submit, can you get it through?",
+                "it showed a picture challenge on submit, the i'm not a robot thing",
+                "the application was flagged as possible spam when i hit submit"):
+        found = abilities.asked(ask, y.memory, TAB)
+        assert [e["key"] for e in found] == ["form-checks"], ask
+    text = found[0]["text"]
+    assert text.startswith(f"form-checks, a Yerk AI ability ({words.ability('described')[1]}): Sends a filled form, such as a "
+                           "job application, when the site puts a robot check (a reCAPTCHA) in front of its send")
+    for want in ("The check named on a full page too; The note after the click; The person's step on the same tab; A page "
+                 "that refuses the person there too", "the browser never solves a check or passes itself off as a person",
+                 "never solving the check, retrying the send or improvising a way of its own"):
+        assert want in text, want
+    assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+    told = abilities.explain("form-checks", TAB["form-checks"], TAB, y.memory)
+    named = next(x for x in told if x.startswith("- The check named on a full page too"))
+    assert all(w in named for w in ("drawn at least 200 by 200 in front of the page", "reCAPTCHA verification failed",
+                                    "after a click on a form's send only, when the click brought them",
+                                    "the widget's own box, its badge and the words that a page is protected by reCAPTCHA "
+                                    "name nothing", "nor do a check's words that stood on the page before the click")), named
+    step = next(x for x in told if x.startswith("- The person's step on the same tab"))
+    assert all(w in step for w in ("on the owner's word, hold puts that tab on the owner's screen with the form as filled",
+                                   "never taken as sent before that")), step
+    assert next(x for x in told if x.startswith("- The note after the click")).endswith("so the room stops sending.")
+    assert [e["key"] for e in abilities.asked("is it in stock? there's a captcha on the store site", y.memory, TAB)] == ["store-stock"]
+    assert [e["key"] for e in abilities.asked("my email got flagged as possible spam", y.memory, TAB)] == ["email"]
+    assert [e["key"] for e in abilities.asked("let me do the captcha myself", y.memory, TAB)] == ["tab-hold"]
+    assert not abilities.asked("the robot vacuum is stuck under the couch again", y.memory, TAB)
+
+
 def test_a_room_asked_for_a_worker_a_script_starts_that_ends_silently_hears_the_no_reply_way(tmp_path):
     """need-2026-11-09-77: a timer script started a worker with `yerk worker start` each time something might need a look,
     and each run that answered NO_REPLY still asked its room for a relay turn. Asked that way, a room gets the workers entry
