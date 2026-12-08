@@ -175,12 +175,14 @@ class Yerkd:
         (sdir / "pages").mkdir(mode=0o700, parents=True, exist_ok=True)     # each live page's key (channels/page.py), a worker's never
         self.hidden = (self.secret_file, state / "rooms", private / "secrets", sdir / "pages")
         self.workers = workers.Workers(self.ledger, workers.settings(state, dict(self.conf.get("workers", {})),
-                                                                     self.budgets),
+                                                                     self.budgets, dict(self.conf.get("needs", {}))),
                                        self.accounts, self.cooldowns, self.rooms, self.channels, self.room_confs,
                                        state=state, hidden=self.hidden, models=self.models, reach=self.worker_reach,
-                                       hold=lambda: self.pipeline.hold())     # its folder seen by a need's workers: hold.py
+                                       hold=lambda: self.pipeline.hold(),     # its folder seen by a need's workers: hold.py
+                                       private=private)                       # a worker's start waits while the PC is held
         self.jobs = jobs.Jobs(private, state, self.ledger, dict(self.conf.get("jobs", {})), self.rooms, self.channels,
                               self.room_confs, self.conf, self.workers)
+        self.workers.say = lambda line: self.jobs.alert(None, line, 0)  # a refused worker hold, to the machine room once
         self.workers.hooks.append(self.pictures_done)            # a pictures backfill batch: its line, then the next batch
         self.workers.hooks.append(self.need_built)               # a need's builder, cold read or fix: its state and its line
         self.pipeline = pipeline.Pipeline(self)                  # a need from filed to live with no person (pipeline.py)
@@ -1692,11 +1694,12 @@ class Yerkd:
                 why = words.line(str(e) or type(e).__name__, 160)
         return words.LINE_NOT_POSTED.format(what=what, why=why)
 
-    async def need_build(self, req: dict[str, Any]) -> dict[str, Any]:
+    async def need_build(self, req: dict[str, Any], hand: bool = False) -> dict[str, Any]:
         """`yerk needs build DAY N`: the need's brief (needs.brief) to a builder worker on [needs] account, else [curate]
         account, else the workers' own pick, its card in the machine room. One builder a need: the need is claimed under the
         lock, so only one filed, queued, held or stuck starts one (the pipeline's road from there, pipeline.py). A builder that
-        cannot start holds the need with why under [needs] auto, as a fix's or a read's does; on the hand road it is filed."""
+        cannot start holds the need with why under [needs] auto, as a fix's or a read's does; on the hand road it is filed. The
+        hand road (`hand`) is never held, so its builder starts past the machine's hold as a start given `now` does."""
         day, n = str(req.get("day") or ""), int(req.get("n") or 0)
         if needs.refused(got := await asyncio.to_thread(needs.update, self.memory, self.state, day, n, {"state": "building",
                          "worker": "", "fixes": 0}, lambda r: r.get("state", "filed") in ("filed", "queued", "held", "stuck"))):
@@ -1712,7 +1715,7 @@ class Yerkd:
             out = await self.workers.start(self.pipeline.room(), needs.brief(row, REPO, str(conf.get("pr_check") or ""), found, there,
                                                                              self.pipeline.waiter()),
                                            account=self.pipeline.account(), cap_minutes=float(conf.get("cap_minutes") or needs.CAP),
-                                           tasks=list(needs.TASKS), more={"need": {"day": day, "n": n}})
+                                           tasks=list(needs.TASKS), more={"need": {"day": day, "n": n}}, now=hand)
         if out.get("ok") or not self.pipeline.auto():
             await asyncio.to_thread(needs.update, self.memory, self.state, day, n, {"worker": out["id"]} if out.get("ok") else {"state": "filed"})
         else:                                            # said in the machine room, and the next queued need starts
@@ -2565,7 +2568,7 @@ class Yerkd:
         if isinstance(payload.get("pictures"), dict):   # `yerk pictures backfill ROOM`
             return await self.pictures(dict(payload["pictures"]))
         if isinstance(payload.get("needs"), dict):      # `yerk needs build DAY N`
-            return await self.need_build(dict(payload["needs"]))
+            return await self.need_build(dict(payload["needs"]), hand=True)
         if isinstance(payload.get("discord"), dict):    # `yerk texting discord-add KEY --first NAME`, the id on its stdin
             return await self.discord_add(dict(payload["discord"]))
         if isinstance(payload.get("recall"), dict):     # a worker's read-only tools, from its own stdio server
