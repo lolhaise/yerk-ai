@@ -158,7 +158,8 @@ ROOM_WORDS = {
     "page": "true: a live page for the room, a browser tab at the address `yerk room page NAME` prints, where the owner's typing, drawing and "
     "test runs reach the room as the owner's messages and its replies and the page tool render (default false; the page tool's open and "
     "off switch it with no restart, kept in the room's override over this)",
-    "people": "Discord user ids answered in the room besides the owner, as sender person (unset: the owner only); needs privacy family or shared",
+    "people": "Discord user ids answered in the room besides the owner, as sender person (unset: the owner only); needs privacy family or shared; "
+    "with any (these or the people tool's), Claude Code starts with CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1: credentials stripped from its shell, hooks, servers",
     "persona": "the persona file, the session start's persona part",
     "pinned_memory": "the pinned memory file, the session start's pinned_memory part",
     "precompact_midturn": "on: a turn that reaches precompact_within's band mid-turn starts that copy at the call that reached it, once a "

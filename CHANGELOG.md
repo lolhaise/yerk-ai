@@ -9,6 +9,21 @@ files into pieces changes.
 
 ## 2026-12-08
 
+### people-scrub-2026-12-08 (a room with people starts its Claude Code with the subprocess scrub)
+
+- A room with people (rooms.toml `people`, or a person the people tool added) now starts its Claude Code with
+  `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`. Claude Code keeps the credentials it holds (your account's token, and a key
+  or an agent socket Yerk AI was started with) for its own requests and strips them from the room's shell, its hooks
+  and its stdio MCP servers, and on Linux it runs the shell where it cannot see your other processes. So a shell in
+  a room where someone else types cannot read your credentials from Claude Code's environment.
+- Claude Code leaves GitHub tokens and proxy settings in place: keep those out of the environment Yerk AI starts with.
+- A person the people tool adds while the room's Claude Code runs brings the scrub at that process's next start.
+- A room of your own alone starts as before.
+
+**Upgrading**: nothing to do for the servers the example ships. A stdio MCP server you gave a room with people that
+takes a key in its `env` table can lose it now, since Claude Code strips a variable whose name or value looks like a
+credential: have it read the key from a file instead.
+
 ### cc-337-reader-2026-12-08 (a room reads Claude Code 2.1.333 to 2.1.337 as it reads today's version: keep_alive lines, the ∷ mark, a worker's compaction window)
 
 - From 2.1.333 Claude Code sends a `keep_alive` line now and then while a turn runs. A room counts these and does
