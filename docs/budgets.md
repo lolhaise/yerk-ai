@@ -1163,7 +1163,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-07, needs-hold-2026-12-07, fix round 1 (the cold read's nine findings), none of it folded to fit: hold.py 35 (usable, the path's own check; the reader's parse inside its try and its digit bound; the caller's PYTHONPATH handed back), pipeline.py 112 (refused, hold and waiter; kept read as missing or unreadable, keep, start and count, the clocks' epoch; lost; turn's refusal line and its record written anew; the owed road as PR again and its one start; release, the bound on a need waiting on its checks, and its stuck_at), needs.py 7 (the waiter's command quoted; the list's words for an owed fix and a queued need), workers.py 4 (the bind for a need's own workers only), words.py 3 (the refusal's line and the queue's let-go line), config.py 3 (hold's and reach_minutes' words). 42,685: the 42,521 above plus 164.
 
-- `lines = 42685`
+2026-12-07, needs-hold-2026-12-07, fix round 2 (the second cold read's eleven findings and the gate's red), none of it folded to fit: hold.py 55 (usable's folder made for the hold alone, its /tmp and /var/tmp, its regular file, each path a why names cut; the reader's open that never waits, of a regular file only; the waiter's 127 and 126), pipeline.py 37 (refusal, the line fitted to the room's cap; release asking late first and naming a need that still keeps the queue shut; the clocks' head; the cold read's waiter; the record kept in memory while it cannot be written, told once), words.py 8 (the let-go line naming another need, the record's two lines, the waiter's two), config.py 2 (hold's words), needs.py 1 (the cold read's waiter line). 42,788: the 42,685 above plus 103.
+
+- `lines = 42788`
 
 ## Uncapped
 

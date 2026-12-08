@@ -79,10 +79,38 @@ files into pieces changes.
   `reach_minutes` once, not before, with time held not counted; auto off still reviving a stuck need; a row from before
   the two clocks keeping its since; the list's words. One test of the owed fix now finds it as its PR with `owed`, the
   list's queued words are the new ones, and the unit test of the hold's folder names a need's worker in its spec.
+- Fix round 2, from a second cold read. The `hold` file's folder must be one made for it alone: a folder inside Yerk's
+  state or private folder, one holding anything but the hold file and its writer's temporary files (names that start
+  with the file's name and a dot), one that cannot be listed, and anything under `/tmp` or `/var/tmp` (the daemon's unit
+  has a /tmp and /var/tmp of its own, so it would never see the writer's file) are not used, said once with why; so a
+  folder such as `~/.ssh` is never shown to a need worker. A path that is there and is not a regular file is not used
+  either, and the reader opens only a regular file, never waiting on it: a FIFO or a device at the path answers at once.
+- The line saying a `hold` path is not used keeps its why whole whatever the paths' length, the path cut to fit. A need
+  whose checks all come in the tick it would let the queue go is taken up, never let go first, and one that lets the
+  queue go while another need still keeps it shut names that need. A pull request's two clocks belong to the head they
+  started on, so a head moved by a daemon that keeps no clocks (after a rollback) starts both again. A cold read's test
+  runs wait on the hold as a builder's and a fix worker's do. A command the waiter cannot find exits 127, one it cannot
+  run 126, each with one line, as a shell would.
+- The pipeline's record of the hold (`needs-hold.json`) that cannot be written is kept in memory until it can be, so a
+  hold still stops the clocks and a need waiting on its checks still lets the queue go after `reach_minutes`; the
+  machine room hears once that it cannot be written, or that it could not be read and was written anew, and a refused
+  path first seen then is still said.
+- Fix round 2's tests: 30 new, each red before its change or with its break. tests/test_hold.py: each newly refused shape (inside the
+  state or private folder, a folder holding a key, a name after the hold's with no dot, a FIFO and a folder at the path,
+  a folder that cannot be listed, /tmp and /var/tmp) and a folder of its own alone, with a writer's temporary file, empty
+  and not there yet; the reader and the waiter on a FIFO, a device and a folder under a time limit; the waiter's 127 and
+  126; the cold read's waiter line. tests/test_needs_pipeline.py: the refused path said once for ten shapes, the line at
+  its widest; late before the let-go; the let-go naming another need; a head's own clocks; the cold read's brief with a
+  hold set, none and refused; a refused path changed to another with the same why; a record written anew restarting a
+  waiting need's count; a total that is no finite number; late's words at `fix_cap` 1 and 3; a record that cannot be
+  written while held, one unreadable with a refused path, and a folder at its path with a need waiting on its checks.
+  The tests' hold now sits beside the test daemon's state folder, never in it.
 
 **Upgrading**: nothing to do: `[needs] hold` is empty by default, and the pipeline runs as before. To use it, set it in
-yerkd.toml to an absolute path, in a folder of its own, of a file your machine's own program keeps writing while the
-machine is in use. budgets.toml's `[code] lines` rises by 226 to 42,521, then by 164 to 42,685 for fix round 1
+yerkd.toml to an absolute path, in a folder of its own holding nothing else and not under /tmp or /var/tmp, of a file
+your machine's own program keeps writing while the machine is in use; a `hold` set before fix round 2 in a folder that
+holds other files is now not used, said once in the machine room: move the file to a new empty folder. budgets.toml's
+`[code] lines` rises by 226 to 42,521, then by 164 to 42,685 for fix round 1, then by 103 to 42,788 for fix round 2
 (each dated note names each file's share).
 
 ### transcripts-speed-and-engine-2026-12-07 (the transcripts speed check's middle speed and its DeepInfra engine folded onto its pace and signed-in reads)
