@@ -1664,6 +1664,9 @@ def test_hold_a_refusals_line_keeps_its_why_whole_at_its_widest_and_fits_a_rooms
     line = pipeline.refusal(long + "/x.hold", wide)
     assert line == head + long[:jobs.ALERT_MAX - len(head + tail + wide) - 3] + "..." + tail + wide and len(line) == jobs.ALERT_MAX
     assert pipeline.refusal("/m/hold", why) == head + "/m/hold" + tail + why      # short: whole
+    marks = "/" + "a\u0301" * 150                        # 150 columns in 301 characters: cut to the room's characters too
+    line = pipeline.refusal(marks, why)
+    assert line == head + marks[:jobs.ALERT_MAX - len(head + tail + why) - 3] + "..." + tail + why and len(line) == jobs.ALERT_MAX
 
 
 def test_hold_a_usable_path_still_holds_and_reaches_the_builders_brief_and_a_needs_unit(pipe, tmp_path):
@@ -1706,26 +1709,23 @@ def test_hold_a_lost_or_unreadable_record_makes_no_need_stuck_and_its_clocks_sta
     for _ in range(2):
         asyncio.run(y.pipeline.tick())
     assert row(y, day)["state"] == "pr" and not [x for x in rec.lines if "stuck" in x]
-    gone = how != "kept" and how != "a folder"
-    assert (row(y, day)["epoch"] != "e1") == gone and (json.loads(kept.read_text())["total"] == 0) == gone if how != "a folder" else kept.is_dir()
+    gone = how != "kept"                                 # a folder: the record kept in memory, written anew there
+    assert (row(y, day)["epoch"] != "e1") == gone
+    assert (json.loads(kept.read_text())["total"] == 0) == gone if how != "a folder" else (kept.is_dir() and y.pipeline.kept()["total"] == 0)
     y.pipeline.now = lambda: time.time() + 239 * 60      # its clock counts again, from the tick that read a record
     asyncio.run(y.pipeline.tick())
     assert row(y, day)["state"] == "pr"
     y.pipeline.now = lambda: time.time() + 241 * 60
     asyncio.run(y.pipeline.tick())
-    if how == "a folder":                                # nothing counts while no record can be read: never stuck on a clock
-        assert row(y, day)["state"] == "pr" and y.pipeline.kept() is None
-        kept.rmdir()
-        asyncio.run(y.pipeline.tick())
-        assert row(y, day)["state"] == "pr" and json.loads(kept.read_text())["total"] == 0
-        y.pipeline.now = lambda: time.time() + 2 * 241 * 60
-        asyncio.run(y.pipeline.tick())
     r = row(y, day)
     assert r["state"] == "stuck" and r["on"] == "reach" and r["why"].startswith("checks never reached its head: no status on aaaaaaa in 4 h ")
     assert words.NEED_HOLD_BEGIN not in rec.lines and words.NEED_HOLD_END not in rec.lines
+    assert [x for x in rec.lines if "record of the hold" in x] == {
+        "kept": [], "unlink": [], "a folder": [words.NEED_HOLD_UNKEPT.format(name=pipeline.KEPT, why="Is a directory")]}.get(
+        how, [words.NEED_HOLD_UNREAD.format(name=pipeline.KEPT)])
 
 
-def test_hold_a_folder_at_the_records_path_while_held_turn_does_not_raise_nothing_is_said_or_started_and_the_ticks_go_on(pipe, tmp_path):
+def test_hold_a_folder_at_the_records_path_while_held_turn_does_not_raise_is_told_once_starts_nothing_and_the_ticks_go_on(pipe, tmp_path):
     y, rec, hub, units, rooms = pipe
     (y.state / pipeline.KEPT).mkdir()
     f = hold_on(y, tmp_path)
@@ -1739,6 +1739,7 @@ def test_hold_a_folder_at_the_records_path_while_held_turn_does_not_raise_nothin
     asyncio.run(y.pipeline.tick())
     assert row(y, day)["state"] == "building" and len(y.workers.launcher.calls) == 1
     assert words.NEED_HOLD_BEGIN not in rec.lines and words.NEED_HOLD_END not in rec.lines
+    assert [x for x in rec.lines if "record of the hold" in x] == [words.NEED_HOLD_UNKEPT.format(name=pipeline.KEPT, why="Is a directory")]
 
 
 def test_hold_a_record_lost_while_held_says_no_second_beginning_and_the_end_once(pipe, tmp_path):
@@ -2180,3 +2181,76 @@ def test_fold_late_says_its_line_while_the_cap_leaves_a_fix_and_once_spent_only_
         assert rec.lines[n + 1].startswith(words.NEED_FIXING.format(n=1, pr=7, k=made + 1, cap=cap, why="")[:-1])
     else:
         assert (r["state"], r["why"]) == ("held", words.NEED_FOLD_HELD) and late not in rec.lines[n:]
+
+
+# fix round 2: a record that cannot be written or read (G3, G5, G8): kept in memory, told once
+def told(rec) -> list[str]:
+    return [x for x in rec.lines if "record of the hold" in x]
+
+
+def test_hold_a_record_that_cannot_be_written_while_held_keeps_the_clocks_still_and_is_told_once(pipe, tmp_path, monkeypatch):
+    y, rec, hub, units, rooms = pipe
+    day = need(y, "example-room", *ASK)["day"]
+    to_pr(y, hub, day)
+    statuses(hub, [])                                    # no status: the reach clock runs
+    asyncio.run(y.pipeline.tick())
+    real = pipeline.write_private
+
+    def full(p, text, *a, **k):
+        if Path(p).name == pipeline.KEPT:
+            raise OSError(28, "No space left on device")
+        return real(p, text, *a, **k)
+    monkeypatch.setattr(pipeline, "write_private", full)
+    base = time.time()
+    for m in (1, 120, 241, 250):                         # held the whole time, the record never written
+        y.pipeline.now = lambda m=m: base + m * 60
+        hold_on(y, tmp_path)
+        asyncio.run(y.pipeline.tick())
+    assert y.pipeline.held() and row(y, day)["state"] == "pr" and words.NEED_HOLD_BEGIN not in rec.lines
+    assert told(rec) == [words.NEED_HOLD_UNKEPT.format(name=pipeline.KEPT, why="No space left on device")]
+    assert told(rec)[0] == (f"{words.NOT_DONE} the needs pipeline's record of the hold (needs-hold.json in the state folder) cannot be "
+                            "written: No space left on device; until it can, the pipeline keeps it in memory, so a hold still stops "
+                            "the checks clocks")
+    monkeypatch.setattr(pipeline, "write_private", real)     # room again: the record written, the hold's time still not counted
+    (machine(tmp_path) / "hold").unlink()
+    y.pipeline.now = lambda: base + 251 * 60
+    asyncio.run(y.pipeline.tick())
+    k = json.loads((y.state / pipeline.KEPT).read_text())
+    assert (k["held"], k["total"] >= 250 * 60 - 5, row(y, day)["state"], y.pipeline.mem) == (False, True, "pr", None)
+    y.pipeline.now = lambda: base + (251 + 237) * 60     # 238 min not held since its head was seen (1 before the hold): not yet
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "pr" and len(told(rec)) == 1
+    y.pipeline.now = lambda: base + (251 + 240) * 60     # 241: stuck, the hold's 250 min never counted
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "stuck" and row(y, day)["why"].startswith("checks never reached its head: no status on aaaaaaa in 4 h 1 min")
+
+
+def test_hold_a_refused_path_first_seen_while_the_record_cannot_be_read_is_said_once(pipe):
+    y, rec, hub, units, rooms = pipe
+    asyncio.run(y.pipeline.tick())                       # a first record
+    (y.state / pipeline.KEPT).write_text("{")            # garbled
+    y.conf["needs"]["hold"] = "machine/hold"             # refused: not absolute
+    for _ in range(3):
+        asyncio.run(y.pipeline.tick())
+    assert [x for x in rec.lines if "is not used" in x] == [pipeline.refusal("machine/hold", "it is not an absolute path")]
+    assert told(rec) == [words.NEED_HOLD_UNREAD.format(name=pipeline.KEPT)] == [
+        f"{words.WORKING} the needs pipeline's record of the hold (needs-hold.json in the state folder) could not be read, so it "
+        "was written anew and each need's checks clocks start again"]
+
+
+def test_queue_a_folder_at_the_records_path_still_lets_a_need_waiting_on_its_checks_go_after_reach_minutes(pipe):
+    y, rec, hub, units, rooms = pipe
+    day = stuck_on_checks(y, hub, [dict(s) for s in GREEN[:5]])
+    (y.state / pipeline.KEPT).unlink()
+    (y.state / pipeline.KEPT).mkdir()
+    n2 = need(y, "her-room", "post a reel", "no upload tool", "upload a video")["n"]
+    assert row(y, day, n2)["state"] == "queued"
+    base = time.time()
+    for m in (1, 120, 239):
+        y.pipeline.now = lambda m=m: base + m * 60
+        asyncio.run(y.pipeline.tick())
+    assert row(y, day, n2)["state"] == "queued" and letgo(rec) == []
+    y.pipeline.now = lambda: base + 245 * 60             # its bound, counted from the record kept in memory
+    asyncio.run(y.pipeline.tick())
+    assert (row(y, day)["on"], row(y, day, n2)["state"], len(letgo(rec))) == ("", "building", 1)
+    assert told(rec) == [words.NEED_HOLD_UNKEPT.format(name=pipeline.KEPT, why="Is a directory")] and (y.state / pipeline.KEPT).is_dir()

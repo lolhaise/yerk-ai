@@ -1073,6 +1073,10 @@ NEED_LET_GO = (WORKING + " need {n} no longer keeps the queue shut: its checks a
 NEED_LET_GO_BEHIND = (WORKING + " need {n} no longer keeps the queue shut: its checks are still not all in {span} after it was "
                       "stuck, but need {other} still keeps it shut, so nothing starts yet; it goes on by itself once they come\n{why}")
 NEED_HOLD_REFUSED = NOT_DONE + " [needs] hold {path} is not used, so nothing waits on it and no worker sees it: {why}"
+NEED_HOLD_UNKEPT = (NOT_DONE + " the needs pipeline's record of the hold ({name} in the state folder) cannot be written: {why}; "
+                    "until it can, the pipeline keeps it in memory, so a hold still stops the checks clocks")
+NEED_HOLD_UNREAD = (WORKING + " the needs pipeline's record of the hold ({name} in the state folder) could not be read, so it "
+                    "was written anew and each need's checks clocks start again")
 HOLD_WAITED = "nothing was started: the machine is held, and still was after {span} of waiting (exit {code})"   # the waiter's one line
 HOLD_NOT_FOUND = "nothing was run: the command {command} was not found (exit {code})"   # a shell's 127, never a traceback
 HOLD_NOT_RUN = "nothing was run: the command {command} cannot be run: {why} (exit {code})"   # a shell's 126

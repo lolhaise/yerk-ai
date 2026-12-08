@@ -146,6 +146,8 @@ class Pipeline:
         self.lock = asyncio.Lock()
         self.unread = False                              # the store could not be read at the last tick: said once
         self.fixing: set[tuple[str, int]] = set()       # the needs whose fix worker is being started now (`fix`): one start each
+        self.mem: dict[str, Any] | None = None           # the hold's record as last meant, while KEPT cannot be written (`keep`)
+        self.told: set[str] = set()                      # the record's lines said this run: "read", "written" (once each)
 
     def conf(self) -> dict[str, Any]:
         return dict(self.y.conf.get("needs", {}))
@@ -188,7 +190,10 @@ class Pipeline:
         """What the pipeline keeps of the hold in the state folder (KEPT): held at the last tick, since when, the seconds
         every hold before it lasted, the record's `epoch` (each clock on a row keeps the one it started under) and a refused
         path's why; {} when there is no such file, None when one is there and cannot be read as it (garbled, of the wrong
-        shape, a folder): nothing then counts on it (`count`)."""
+        shape, a folder): nothing then counts on it (`count`). While the file cannot be written (`keep`), the record as last
+        meant, kept in memory, is read instead, so a hold the file could not take still stops the clocks."""
+        if self.mem is not None:
+            return dict(self.mem)
         try:
             k = json.loads((self.y.state / KEPT).read_text())
         except FileNotFoundError:
@@ -201,12 +206,19 @@ class Pipeline:
         return k if all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0 for v in nums) else None
 
     async def keep(self, k: dict[str, Any]) -> bool:
-        """KEPT written (a temp file and a rename); False when it cannot be, as with a folder at its path: never a raise."""
+        """KEPT written (a temp file and a rename); False when it cannot be, as with a folder at its path or a full disk:
+        never a raise. Then the record is kept in memory (`kept` reads it) and tried again each tick, and the machine room
+        told once a daemon run."""
         try:
             await asyncio.to_thread(write_private, self.y.state / KEPT, json.dumps(k))
         except OSError as e:
             log.info("needs: the hold's record could not be written: %s", e)
+            self.mem = dict(k)
+            if "written" not in self.told:
+                self.told.add("written")
+                await self.say(words.NEED_HOLD_UNKEPT.format(name=KEPT, why=words.line(e.strerror or str(e), 80)))
             return False
+        self.mem = None
         return True
 
     def run(self, now: float, k: dict[str, Any] | None) -> float | None:
@@ -248,8 +260,13 @@ class Pipeline:
         raw, why = str(self.conf().get("hold") or ""), self.refused()
         mark = f"{raw}\n{why}" if why else ""
         if k is None or (not k and self.lost()):         # unreadable, or gone after it was written: written anew as it is now,
-            await self.keep({"held": on, "since": now if on else 0, "total": 0.0, "epoch": uuid.uuid4().hex[:12], "refused": mark})
-            return on                                    # no line (whether one was said is not known), no clock counted on it
+            fresh = {"held": on, "since": now if on else 0, "total": 0.0, "epoch": uuid.uuid4().hex[:12], "refused": mark}
+            if await self.keep(fresh) and k is None and "read" not in self.told:      # no hold line (whether one was said
+                self.told.add("read")                    # is not known), no clock counted on it; an unreadable one told once
+                await self.say(words.NEED_HOLD_UNREAD.format(name=KEPT))
+            if why:                                      # a refusal said once more at worst, never not at all
+                await self.say(refusal(raw, why))
+            return on
         k = k or {"held": False, "since": 0, "total": 0.0, "epoch": uuid.uuid4().hex[:12], "refused": ""}    # a first record
         new, lines = dict(k), []
         if on != bool(k.get("held")):
@@ -259,7 +276,9 @@ class Pipeline:
         if mark != str(k.get("refused") or ""):
             new["refused"] = mark
             lines += [refusal(raw, why)] if why else []
-        if (new != k or not (self.y.state / KEPT).exists()) and not await self.keep(new):
+        if (new != k or self.mem is not None or not (self.y.state / KEPT).exists()) and not await self.keep(new):
+            if why and mark != str(k.get("refused") or ""):   # a refusal said even so: once more at worst, never not at all
+                await self.say(refusal(raw, why))
             return on
         for line in lines:
             await self.say(line)
