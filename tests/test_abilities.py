@@ -503,8 +503,9 @@ def test_a_room_whose_form_send_met_a_robot_check_hears_the_form_checks_way(tmp_
     told = abilities.explain("form-checks", TAB["form-checks"], TAB, y.memory)
     named = next(x for x in told if x.startswith("- The check named on a full page too"))
     assert all(w in named for w in ("drawn at least 200 by 200 in front of the page", "reCAPTCHA verification failed",
+                                    "after a click on a form's send only, when the click brought them",
                                     "the widget's own box, its badge and the words that a page is protected by reCAPTCHA "
-                                    "name nothing")), named
+                                    "name nothing", "nor do a check's words that stood on the page before the click")), named
     step = next(x for x in told if x.startswith("- The person's step on the same tab"))
     assert all(w in step for w in ("on the owner's word, hold puts that tab on the owner's screen with the form as filled",
                                    "never taken as sent before that")), step
