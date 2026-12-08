@@ -1375,7 +1375,7 @@ class Workers:
 
     async def next_in_line(self) -> None:
         """Start the first worker in line on every account that has room, then tell the rest their place. While the machine
-        is held (`held`) none starts: each keeps its place, its card saying it waits for room on the PC."""
+        is held (`held`) only one past the hold starts (`passes`); the rest keep their place, each card saying what it waits for."""
         on = await self.held()
         for acct in {str(r["account"]) for r in self.live.values() if r.get("waiting")}:
             line = self.in_line(acct)

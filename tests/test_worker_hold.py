@@ -412,3 +412,20 @@ def test_a_restart_while_held_keeps_the_worker_in_line_unlaunched_with_the_same_
     assert before[out["id"]].splitlines()[0] == f"{W.WORKING} worker waiting for room on the PC"
     assert held_still == (1, [f"yerk-worker-{now['id']}"])         # the one given now started before the restart; it did not
     assert row["exit"] == "done" and s.units.calls[-1]["unit"] == f"yerk-worker-{out['id']}"
+
+
+def test_the_hand_road_builder_starts_past_the_hold_and_the_pipelines_own_waits(tmp_path, pc):
+    """`yerk needs build` by hand is never held (the needs hold's promise): its builder starts with `now`, its card saying
+    so; the same need's builder started by the pipeline's own road waits in line for the PC."""
+    from test_needs import ASK, need, ops
+    y, rec = ops(tmp_path, "example-room")
+    y.conf["needs"] = {"account": y.accounts[-1].name, "auto": False}
+    holding(y.workers, pc)
+    busy(pc)
+    day = need(y, "example-room", *ASK)["day"]
+    hand = asyncio.run(y.control({"needs": {"action": "build", "day": day, "n": 1}}))
+    assert hand["ok"] and "waiting" not in hand and len(y.workers.launcher.calls) == 1
+    assert y.ledger.worker_get(hand["id"])["past"] == "now"
+    other = need(y, "example-room", "turn a voice note into text", "no transcriber", "transcribe a voice note")
+    own = asyncio.run(y.need_build({"day": other["day"], "n": other["n"]}))   # the pipeline's road: no hand
+    assert own["ok"] and own["waiting"] == W.WAITING_PC and len(y.workers.launcher.calls) == 1
