@@ -45,20 +45,32 @@ give workers a file of their own, set `[workers] hold`.
   (a job application, a sign-up) could not be filled in, given a file or sent. The web plug-in gains `web_browser`: one
   headless Chromium a room's process, on the engine its fetch ladder's own browser already uses, its profile in the
   room's work folder under `browser/` with a `KEEP` so the nightly sweep leaves it, so a site the room signed in to
-  stays signed in and no other room's sign-ins, and none of the owner's, are in it.
-- Its actions: open, read, fields (a tab's controls by label, each marked when it sends the form), fill (text, an
-  option's words, or yes and no for a box), upload (a file of the room's own work folder by its real path, 20 MB at
-  most), click and close. A page's text comes back marked as a record, never an instruction.
-- Its walls, in code: a click that sends a form waits for `confirmed: true`, given only once the person heard the
-  filled fields read back and said yes in the room; a password field, a card field and a payment control are refused
-  (a sign-in goes by a code or a link the person reads in their own mail; money stays the owner's); an open of a
-  private address, or of a host that resolves to one, is refused, and so is every request to one.
+  stays signed in and no other room's sign-ins, and none of the owner's, are in it. A room has one profile, shared by
+  everyone in the room: the plug-in is not told which person asks. The browser closes after the fetch settings'
+  `localIdleCloseMs` with no call, its profile kept, so a later open starts it again still signed in.
+- Its actions: open, read, fields (a tab's controls by label, each marked when it sends the form, and the form's
+  check), fill (text, an option's words, or yes and no for a box), upload (a file of the room's own work folder by its
+  real path, 20 MB at most), click and close; six tabs at most, a page a tab opens counted, one past them closed at
+  once and said so. Whatever a page says (its text, address, title, labels, values and options) comes back inside a
+  record that names web_browser, never as an instruction.
+- Its network wall: every connection the browser makes goes through a proxy in the plug-in's own process, which
+  resolves each host once, refuses a private address (the machine, its network) by name or by what the name resolves
+  to, and connects to the address it judged, a redirect's next hop, a frame, a page's own fetch and later navigation
+  included. Both engines launch with it and with loopback named, service workers blocked; an engine that cannot take
+  it does not start. One guard on every call on a tab, before it acts and before it answers, closes a tab that went on
+  to a private address or shows the wall's refusal, and refuses the call.
+- Its walls, in code: a click that sends a form needs `confirmed: true` and `heard`, the form check `fields` and
+  `fill` give, of the fields the person whose account it is heard read back before saying yes in the room; a form
+  changed since is refused with the changed fields named, and in a worker a sending click is refused (no person there
+  to say yes). A password field, a payment card's field (a card's number, holder or code; a security code or an expiry
+  only on a page that holds one, so an emailed sign-in code fills) and a payment control are refused (a sign-in goes by
+  a code or a link the person reads in their own mail; money stays the owner's).
 - `yerk explain room-browser` has it; docs/GUIDE.md, Web reach, says it whole.
 
 **Upgrading**: a room uses it once its rooms.toml allow names `mcp__SERVER__web_browser` (SERVER the web plug-in's name
 in that room's mcp table); the machine needs what the fetch ladder's own browser needs, playwright-core and a Chromium,
-or CloakBrowser. budgets.toml: the other tool entries' line 4,380 to 5,780 and the session-start total 140,820 to
-142,220, each with its dated note; and the per-message recall line 2,600 to 2,700 with the per-message cap 6,250 to
+or CloakBrowser. budgets.toml: the other tool entries' line 4,380 to 5,960 and the session-start total 140,820 to
+142,400 (the entry's 1,580 as a room sends it), each with its dated note; and the per-message recall line 2,600 to 2,700 with the per-message cap 6,250 to
 6,350, since `room-browser`'s name took the answer to "what can you do" 8 over 2,600 on a fresh install once main's
 transcripts entry (DeepInfra) was in. An install that keeps its own budgets.toml raises them too.
 

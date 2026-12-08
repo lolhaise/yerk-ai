@@ -4,7 +4,8 @@ yerk-web, the add-on that gives a room the web: six tools on one MCP server, wri
 
 ## The code: lib/
 
-- `lib/browser.mjs`: `web_browser`, the room's own browser: its profile in the room's work folder, the private addresses it refuses, and the walls on a sending click, a password, a card and a payment.
+- `lib/browser.mjs`: `web_browser`, the room's own browser: its one profile in the room's work folder, shared by everyone in the room; the guard every call on a tab passes; the form check a sending click carries; and the walls on a password, a payment card and a payment.
+- `lib/wall.mjs`: the room's browser's wall, a proxy in this process that every connection of that browser goes through, refusing a private address by name or by what the name resolves to.
 - `lib/common.mjs`: shared helpers: where the install lives, keys, settings, locks, rate limits and the list prices a paid call is booked at.
 - `lib/fetch/`: the fetch ladder, which tries free reads from this machine first and paid ones after, until a page reads as real:
   - `browserbase.js`: a small client for Browserbase, the paid remote-browser service.
@@ -46,7 +47,8 @@ yerk-web, the add-on that gives a room the web: six tools on one MCP server, wri
 
 ## The tests: test/
 
-- `test/browser.test.mjs`: the room's own browser and its walls, on a stand-in browser.
+- `test/browser-engine.test.mjs`: the room's own browser on each real engine the machine has (skipped where it has none): every connection through its wall, a redirect, a frame, a fetch and a page's own navigation to a private address refused, and the scan on a two-step form, against local page servers.
+- `test/browser.test.mjs`: the room's own browser, its guard and its walls on a stand-in browser, and its wall through a plain client.
 - `test/commons.test.mjs`: reading a House of Commons written answer, on recorded pages.
 - `test/fetch.test.mjs`: the fetch ladder's steps and its page verdicts.
 - `test/fixtures/`: the recorded files the tests read: `cf-g2.html`, a bot-check page, and `notice.doc`, an old-format Word file.

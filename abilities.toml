@@ -2137,13 +2137,13 @@ asked_as = ["web reach", "blocked page", "bot wall", "captcha page", "page will 
 # the person's own accounts could not be filled in or sent.
 [abilities.room-browser]
 state = "built"
-what = "A browser of the room's own, for a form on its person's own accounts, such as a job application or a sign-up: the web plug-in's web_browser opens pages in a headless Chromium on the machine whose profile lives in the room's own work folder, so a site the room signed in to stays signed in and no other room, and none of the owner's sign-ins, is in it; it reads a tab, lists its form controls by label, fills them, puts a file of the room's own on a file input and clicks."
+what = "A browser of the room's own, for a form on its person's own accounts, such as a job application or a sign-up: the web plug-in's web_browser opens pages in a headless Chromium on the machine with one profile for the room, shared by everyone in it and kept in the room's own work folder, so a site the room signed in to stays signed in and no other room, and none of the owner's sign-ins, is in it; it reads a tab, lists its form controls by label, fills them, puts a file of the room's own on a file input and clicks."
 how = [
-  "One headless Chromium a room's process, on the fetch ladder's engine (playwright-core and a Chromium, or CloakBrowser's), its profile in the room's work folder under browser/, kept from the nightly sweep by its KEEP.",
-  "Every request to a private address is refused (the machine, its network), and an open whose host resolves to one too.",
-  "A click that sends a form waits for confirmed, which the room gives only after the person heard the filled fields read back and said yes in the room.",
-  "A password field, a card field and a payment control are refused in code: a sign-in goes by a code or a link the person reads in their own mail, and money stays the owner's.",
-  "upload takes a file of the room's own work folder by its real path, 20 MB at most; a page's text comes back marked as a record, never an instruction.",
+  "One headless Chromium a room's process, on the fetch ladder's engine (playwright-core and a Chromium, or CloakBrowser's), its profile in the room's work folder under browser/, kept from the nightly sweep by its KEEP; it closes after the fetch settings' idle time with no call, the profile kept.",
+  "Every connection the browser makes goes through its wall, a proxy in the plug-in's process that refuses a private address (the machine, its network) by name or by what the name resolves to, redirects and the page's own requests included; a tab that went on to one is closed and the call refused.",
+  "A click that sends a form needs confirmed and heard, the form check of the fields the person whose account it is heard read back before saying yes in the room; a form changed since is refused, and a worker never sends one.",
+  "A password field, a payment card's field and a payment control are refused in code: a sign-in goes by a code or a link the person reads in their own mail, and money stays the owner's.",
+  "upload takes a file of the room's own work folder by its real path, 20 MB at most; whatever a page says comes back inside a record, never an instruction.",
 ]
 tier = "free"
 needs = "the web plug-in attached to the room with `mcp__SERVER__web_browser` in its allow (SERVER the plug-in's name in rooms.toml), and the engine the fetch ladder's own browser uses on the machine: playwright-core and a Chromium, or CloakBrowser"
