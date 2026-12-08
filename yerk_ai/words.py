@@ -1556,8 +1556,10 @@ LOGIN_MADE = ("login {name} made for {site}, user {user}, its password new and s
               "sees it with /saved or replaces it with /login). Type it with the browser's type, login {name}, part password, into "
               "each password field the form has, its confirm field too, and the user with part user.")
 # a person's room's own logins (need 160): kept apart from the owner's, typed by its own browser from browser.env by name
-LOGINS_LISTED_OWN = ("{n} of this room's own: {names}. This room's browser types a login's part when you type its name, "
-                     "such as the one after the user or the password, as the text.")
+LOGINS_LISTED_OWN = ("{n} of this room's own, each with the two names this room's browser types its user and its password "
+                     "by: {names}. A password is in no reply, list, card or file you read: type its name as the text and the "
+                     "browser types the value in its place, wherever you ask, so type it only into its own site's password "
+                     "fields.")
 LOGINS_NONE_OWN = "this room has no login of its own: make one for a new account"
 LOGINS_NONE_THERE_OWN = ("no login of this room's is for {site}: make one for a new account there; for an account the person "
                          "has, the site's own reset sets a new password you make")

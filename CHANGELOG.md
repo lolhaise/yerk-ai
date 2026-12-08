@@ -38,20 +38,35 @@ give workers a file of their own, set `[workers] hold`.
 
 ## 2026-12-07
 
-### need-2026-12-07-160 (a person's room opens or signs in to site accounts for its own person, its passwords unseen)
+### need-2026-12-07-160 (a person's room opens or signs in to site accounts for its own person, its passwords in no reply, list or file it reads)
 - The `logins` tool works in a person's room now, on that room's own logins: `private/secrets/rooms/ROOM/NAME.login`,
 0600 in 0700 folders no room reads. It lists and makes those alone, never yours and never another room's; your rooms
 list yours as before. Before, every room but yours was refused, so a password could only have come through chat.
 - Each make in a person's room writes the room's `browser.env` beside its logins, every login as `NAME_USER` and
 `NAME_PASSWORD` in the dotenv shape a browser add-on reads its secrets from (Playwright MCP's `--secrets`): the room
-types the name, the browser types the value and says the name back. The seen tool and the doctor look for these
-passwords too.
+types the name, the browser types the value. The seen tool and the doctor look for these passwords too.
+- What holds, and no more: the password is never in a reply, a list, a card or a file the room reads. The browser types
+it wherever the room asks, on any site and into any field, checking no site as hands does for yours, so the room is
+told to type a login only into its own site's password fields.
+- A make is the login and its `browser.env` together, or neither: when `browser.env` cannot be written, the login is
+taken back out and the room hears not saved and why, so trying again makes it (before, it heard "not saved" while the
+login stayed, and the retry was refused as taken). Two makes at once in one room both end in the file.
+- yerkd makes each person's room's `browser.env`, an empty 0600 file, at its start before any room's browser can
+start, and at the room's `logins` call; never over a file already there. A folder at that path is said once in the
+machine room and named by `yerk doctor`, and a make there is refused with that why.
+- A login made in a conversation types only from the room's browser's next start, which comes with the room's next
+process: after it has been idle long enough to close, a new model, effort or account, a move to a new session, or
+yerkd's restart. The room is told so, and to send no sign-up with it before then.
 - Whatever a person's room is called (capitals, an underscore, a dot, a space, a long name), the seen tool and the
 doctor look for every password of its logins. A room named `.` or `..`, or with a slash in its name, is no folder of
 its own in the secrets: `logins` there keeps none and says so, never reaching your logins or another room's.
 - **Upgrading:** to have a person's room's browser type its logins, start that room's browser add-on with
-`private/secrets/rooms/ROOM/browser.env` as its secrets file. It reads the file when it starts, so a login made in a
-session types from the browser's next start; it checks no site, as hands does for yours.
+`--secrets private/secrets/rooms/ROOM/browser.env` and `--image-responses omit` (both are Playwright MCP's own options, read in playwright-core 1.62.1; omit keeps a
+screenshot of a page that shows the password out of the room's replies, since only text replies are blanked, and the
+room reads pages by their text alone). The
+file must exist before the browser starts, as a missing one stops it (and a container's bind of a missing file makes a
+folder there): restart yerkd first, which makes it for every person's room. The browser reads it only when it starts,
+so a login made in a conversation types from its next start; it checks no site, as hands does for yours.
 
 ### needs-hold-2026-12-07 (the needs pipeline gives way while the machine is in use: a hold file, the need workers' tests waiting on it, and checks clocks that count from the CI reaching the head)
 
