@@ -95,6 +95,14 @@ def uncapped(b: dict[str, Any]) -> bool:
     return bool(b.get("limits", {}).get("uncapped"))
 
 
+def clamped_window(tokens: Any) -> int:
+    """An autoCompactWindow as Claude Code keeps one, a room's (Yerkd.window) and a worker's ([workers] compact_window) alike:
+    0 leaves it to the model; any other number is clamped to 100,000 to 1,000,000, since Claude Code drops a value outside
+    that silently and compacts at its own default."""
+    w = int(tokens or 0)
+    return min(max(w, 100000), 1000000) if w else 0
+
+
 def private_dir(arg: str | None = None, *, quiet: bool = False) -> Path:
     """--private, then $YERK_PRIVATE, then the fake example layer shipped with the repo, said on stderr the first time a
     process falls back to it, so a command never answers about the example rooms against the real state folder unsaid.
