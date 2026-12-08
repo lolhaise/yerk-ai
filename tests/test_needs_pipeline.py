@@ -1617,7 +1617,7 @@ def test_hold_a_refused_path_holds_nothing_binds_nothing_prints_no_waiter_and_is
                  "a space": (tmp_path / "ma chine" / "hold", "it holds a space, a quote, a backslash, a colon or a comma"),
                  "a quote": (tmp_path / "it's" / "hold", "it holds a space, a quote, a backslash, a colon or a comma"),
                  "relative": (Path("machine/hold"), "it is not an absolute path")}[where]
-    if path.is_absolute() and where != "under /tmp":     # a fresh hold there: were it read, every start would wait
+    if path.is_absolute() and where not in ("under /tmp", "the private secrets"):   # a fresh hold there: were it read, every start would wait
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f"{int(y.pipeline.now())}\nin use\n")
         if where == "a folder of the owner's":
