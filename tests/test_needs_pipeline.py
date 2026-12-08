@@ -2435,3 +2435,31 @@ def test_queue_two_needs_waiting_past_their_bound_with_the_second_ones_checks_no
     asyncio.run(y.pipeline.tick())
     assert (row(y, day)["state"], row(y, day, n2)["state"], row(y, day, n2)["on"]) == ("pr", "stuck", "")
     assert len(letgo(rec)) == 1 and letgo(rec)[0].startswith(words.NEED_LET_GO_BEHIND.split("{n}")[0] + "2 ")
+
+
+# fix round 3: a why's paths are cut to characters as well as columns, so the room's line keeps the why whole
+ZERO = {"one combining acute a letter (a Mac's NFD)": "é", "three combining acutes a letter": "á́́",
+        "backticks": "`", "VS16 after each heart": "❤️"}
+
+
+@pytest.mark.parametrize("name", list(ZERO))
+def test_hold_a_why_naming_zero_column_characters_fits_a_rooms_line_with_the_why_whole(tmp_path, name):
+    c = ZERO[name] * (240 // len(ZERO[name].encode()))    # a name of 240 bytes, near the file system's own bound
+    folder = "/srv/" + "/".join([c] * 3)
+    why = hold.usable(folder + "/hold", (), [folder + "/" + "/".join([c] * 3) + "/secrets"])    # the widest why: two paths
+    cuts = why.removeprefix("its folder ").removesuffix(", which no worker sees").split(" holds ")
+    assert [len(x) for x in cuts] == [hold.NAMED, hold.NAMED] and all(x.endswith("...") for x in cuts)
+    d = tmp_path.joinpath(c, c, c)
+    d.mkdir(parents=True)
+    (d / "hold").write_text("1\n")
+    (d / "tmpk2j9x_qa").write_text("1")
+    apart = hold.alone(str(d / "hold"))
+    assert apart.endswith(" holds more than the hold file and its writer's temporary files")
+    for line, w in ((pipeline.refusal(folder + "/hold", why), why), (pipeline.refusal(str(d / "hold"), apart, words.NEED_HOLD_UNSHOWN), apart)):
+        assert len(line) <= jobs.ALERT_MAX and line[:jobs.ALERT_MAX].endswith(w), name
+
+
+def test_hold_a_why_cuts_a_path_to_named_columns_and_characters_at_both_edges():
+    assert hold.named("/" + "b" * 400) == "/" + "b" * 46 + "..." and hold.named("/" + "b" * 49) == "/" + "b" * 49
+    assert hold.named("/" + "`" * 300) == "/" + "`" * 46 + "..." and hold.named("/" + "`" * 49) == "/" + "`" * 49
+    assert hold.named("/" + "游" * 30) == "/" + "游" * 23 + "..."          # wide: cut by columns, as before

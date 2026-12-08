@@ -41,7 +41,7 @@ BAD = re.compile(r"[\s'\"\\:,]")              # a unit property's separator, a s
 CALLER = "YERK_HOLD_PYTHONPATH"                  # the caller's own PYTHONPATH, handed back to COMMAND (needs.waiter)
 OWN_TMP = ("/tmp", "/var/tmp")                   # units/yerkd.service PrivateTmp=yes: the daemon's own, never the host's
 NOT_FOUND, NOT_RUN = 127, 126                    # a command not found, found and not runnable: as a shell gives
-NAMED, FIRST = 50, 256                           # a path a why names, in phone columns (words.line); the bytes the reader reads
+NAMED, FIRST = 50, 256                           # a path a why names, in phone columns and characters (`named`); the bytes the reader reads
 UTF16 = {codecs.BOM_UTF16_LE: "utf-16-le", codecs.BOM_UTF16_BE: "utf-16-be"}    # a file by its BOM, as Windows' Out-File writes
 
 
@@ -75,8 +75,10 @@ def once() -> Iterator[None]:
 
 
 def named(path: str | Path) -> str:
-    """A path as a why names it: NAMED phone columns (words.line)."""
-    return words.line(str(path), NAMED)
+    """A path as a why names it: NAMED phone columns (words.line) and NAMED characters, so a name of zero-column characters
+    (combining marks, as a Mac's names come, backticks, VS16) never runs the why, and the room's line, past its cap."""
+    cut = words.line(str(path), NAMED)
+    return cut if len(cut) <= NAMED else cut[:NAMED - 3] + "..."
 
 
 def usable(path: str | Path, guarded: Iterable[str | Path] = (), hidden: Iterable[str | Path] = ()) -> str:
