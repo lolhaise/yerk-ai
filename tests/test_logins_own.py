@@ -259,12 +259,13 @@ def test_a_made_logins_line_says_it_types_only_from_the_browsers_next_start_neve
     assert len(host) == 253 and logins.site(host) == host and logins.NAME.fullmatch(name)
     line = words.LOGIN_MADE_OWN.format(name=name, site=host, user=user, user_env=u, password_env=pw)
     assert line == (
-        f"login {name} made for {host}, user {user}, kept in this room's own secrets: its password is new and in no reply, "
-        f"list, card or file you read. This room's browser reads its secrets only when it starts, so it types this login "
+        f"login {name} made for {host}, user {user}, kept in this room's own secrets: its password is new, and no list, "
+        f"card or file of Yerk's holds it. This room's browser reads its secrets only when it starts, so it types this login "
         f"only once it starts again, never in the conversation that made it. It starts again with this room's process: "
         f"when the room has had no message long enough for that process to close, when its model, effort or account "
         f"changes, when its session moves to a new one, or when Yerk restarts. So do not type it now and send no sign-up "
         f"with it now: finish the sign-up then, typing {pw} as the text into each password field of {host}'s own form, "
         f"its confirm field too, and {u} into the user field. The browser types the value in its place wherever you ask, "
-        f"so type it only there; it says the name back in its text, never the value.")
-    assert len(line) == 1968 and "seen by no one" not in line and "\n" not in line
+        f"so type it only there; it blanks the value's exact text in what it says back, not a page's own copies, so on "
+        f"that page read its text, never a screenshot, a script's result or a request's details.")
+    assert len(line) == 2090 and "seen by no one" not in line and "in no reply" not in line and "\n" not in line

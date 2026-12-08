@@ -38,16 +38,19 @@ give workers a file of their own, set `[workers] hold`.
 
 ## 2026-12-07
 
-### need-2026-12-07-160 (a person's room opens or signs in to site accounts for its own person, its passwords in no reply, list or file it reads)
+### need-2026-12-07-160 (a person's room opens or signs in to site accounts for its own person, its passwords typed by its browser from a file no room reads)
 - The `logins` tool works in a person's room now, on that room's own logins: `private/secrets/rooms/ROOM/NAME.login`,
 0600 in 0700 folders no room reads. It lists and makes those alone, never yours and never another room's; your rooms
 list yours as before. Before, every room but yours was refused, so a password could only have come through chat.
 - Each make in a person's room writes the room's `browser.env` beside its logins, every login as `NAME_USER` and
 `NAME_PASSWORD` in the dotenv shape a browser add-on reads its secrets from (Playwright MCP's `--secrets`): the room
 types the name, the browser types the value. The seen tool and the doctor look for these passwords too.
-- What holds, and no more: the password is never in a reply, a list, a card or a file the room reads. The browser types
-it wherever the room asks, on any site and into any field, checking no site as hands does for yours, so the room is
-told to type a login only into its own site's password fields.
+- What holds, and no more: no list, card or file of Yerk's holds the password, and the browser blanks its exact text in
+what it says back. What does not: the browser types it wherever the room asks, on any site and into any field,
+checking no site as hands does for yours, and a page can show it in a form the browser does not blank (a field that
+shows what is typed and a screenshot of it, a page's script, a request's details, where a form's encoding changes its
+symbols). So the room is told to type a login only into its own site's password fields and to read such a page by its
+text alone.
 - A make is the login and its `browser.env` together, or neither: when `browser.env` cannot be written, the login is
 taken back out and the room hears not saved and why, so trying again makes it (before, it heard "not saved" while the
 login stayed, and the retry was refused as taken). Two makes at once in one room both end in the file.
@@ -67,7 +70,8 @@ that shows the password out of the room's replies, since only text replies are b
 their text alone. The file must exist before the browser starts, as a missing one stops it (and a container's bind of
 a missing file makes a folder there): restart yerkd first, which makes it for every person's room. The browser reads
 it only when it starts, so a login made in a conversation types from its next start; it checks no site, as hands does
-for yours.
+for yours. Leave its `browser_network_request` out of such a room's tools: it returns a request's body, where a form's
+encoding keeps a password out of the blanking.
 
 ### need-2026-12-07-159 (a robot check in front of a form's send is named, and the owner passes it on the same tab)
 

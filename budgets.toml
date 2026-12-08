@@ -2882,4 +2882,7 @@ secs = 60
 # 2026-12-08, need-2026-12-07-160, the second fix round: words.py 2, LOGINS_LISTED_OWN saying what holds (the password
 # in no reply, list, card or file the room reads; the browser types it wherever the room asks, so only into its own
 # site's password fields). 43,662: 43,660 plus 2.
-lines = 43662
+# 2026-12-08, need-2026-12-07-160, the deeper check: words.py 2 and logins.py 2, the room's two lines and the module's
+# words saying what holds and no more (no list, card or file of Yerk's holds a password; the browser blanks only its
+# exact text, so the room reads a page with one typed by its text). 43,666: 43,662 plus 4.
+lines = 43666

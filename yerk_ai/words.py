@@ -1557,23 +1557,25 @@ LOGIN_MADE = ("login {name} made for {site}, user {user}, its password new and s
               "each password field the form has, its confirm field too, and the user with part user.")
 # a person's room's own logins (need 160): kept apart from the owner's, typed by its own browser from browser.env by name
 LOGINS_LISTED_OWN = ("{n} of this room's own, each with the two names this room's browser types its user and its password "
-                     "by: {names}. A password is in no reply, list, card or file you read: type its name as the text and the "
+                     "by: {names}. No list, card or file of Yerk's holds a password: type its name as the text and the "
                      "browser types the value in its place, wherever you ask, so type it only into its own site's password "
-                     "fields.")
+                     "fields. The browser blanks a password's exact text in what it says back, not a page's own copies: on a "
+                     "page with one typed, read its text, never a screenshot, a script's result or a request's details.")
 LOGINS_NONE_OWN = "this room has no login of its own: make one for a new account"
 LOGINS_NONE_THERE_OWN = ("no login of this room's is for {site}: make one for a new account there; for an account the person "
                          "has, the site's own reset sets a new password you make")
 # its browser reads browser.env at its own start, and starts with the room's process (engine: one claude -p a room), which
 # starts again after the idle close, a new model, effort or account, a move to a new session, or yerkd's restart
-LOGIN_MADE_OWN = ("login {name} made for {site}, user {user}, kept in this room's own secrets: its password is new and in no "
-                  "reply, list, card or file you read. This room's browser reads its secrets only when it starts, so it types "
+LOGIN_MADE_OWN = ("login {name} made for {site}, user {user}, kept in this room's own secrets: its password is new, and no "
+                  "list, card or file of Yerk's holds it. This room's browser reads its secrets only when it starts, so it types "
                   "this login only once it starts again, never in the conversation that made it. It starts again with this "
                   "room's process: when the room has had no message long enough for that process to close, when its model, "
                   "effort or account changes, when its session moves to a new one, or when Yerk restarts. So do not type it "
                   "now and send no sign-up with it now: finish the sign-up then, typing {password_env} as the text into each "
                   "password field of {site}'s own form, its confirm field too, and {user_env} into the user field. The "
-                  "browser types the value in its place wherever you ask, so type it only there; it says the name back in "
-                  "its text, never the value.")
+                  "browser types the value in its place wherever you ask, so type it only there; it blanks the value's exact "
+                  "text in what it says back, not a page's own copies, so on that page read its text, never a screenshot, a "
+                  "script's result or a request's details.")
 LOGIN_BROWSER_FOLDER = ("not saved: this room's browser file, browser.env in its secrets, is a folder, so its browser could take "
                         "no login from it, and none was written. The owner removes that folder (yerk doctor names it); then "
                         "make it again")

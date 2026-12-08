@@ -21,11 +21,13 @@ but the owner's, so the password would have landed in chat. Now a room whose pri
 secrets/rooms/ROOM/NAME.login (own): it lists and makes those alone, never the owner's and never another room's, and each make
 writes the room's browser.env beside them (browser), every login of the room's as NAME_USER and NAME_PASSWORD in the dotenv
 shape a browser add-on reads its secrets from (Playwright MCP's --secrets), so the room's own browser types one by that name,
-its text replies naming the secret, never the value. The password is in no reply, list, card or file the room reads;
-the browser types it wherever the room asks, checking no site as hands does, so the words have the room type a login only
-into its own site's password fields. Its browser reads browser.env when it starts, never after: so the file is there,
-empty, before it starts (ready, at the daemon's start and at a room's logins call), a make is the login and its browser.env
-together or neither, under one lock a room (lock), and a login made in a session types from that browser's next start."""
+its text replies naming the secret in place of the value's exact text. No list, card or file of Yerk's holds the password;
+the browser blanks only its exact text, never a page's own copies (a field that shows it, a screenshot, a script's result,
+a request's details), and types it wherever the room asks, checking no site as hands does, so the words have the room type
+a login only into its own site's password fields and read such a page by its text. Its browser reads browser.env when it
+starts, never after: so the file is there, empty, before it starts (ready, at the daemon's start and at a room's logins
+call), a make is the login and its browser.env together or neither, under one lock a room (lock), and a login made in a
+session types from that browser's next start."""
 from __future__ import annotations
 
 import contextlib
