@@ -2374,3 +2374,23 @@ def test_hold_a_tick_lists_the_holds_folder_once_so_its_hold_its_waiter_and_its_
         asyncio.run(y.pipeline.tick())
     assert len(calls) == 1 and row(y, day)["state"] == "building" and binds == [[]]
     assert "yerk_ai.hold" not in staged(y, row(y, day)["worker"])
+
+
+# fix round 3: a row with no `seen` on a record that has lived starts its clocks on the record's clock, late, never early
+def test_clocks_a_row_with_no_seen_on_a_record_that_has_lived_start_when_first_counted_never_days_early(pipe, monkeypatch):
+    y, rec, hub, units, rooms = pipe
+    (y.state / pipeline.KEPT).write_text(json.dumps({"held": False, "since": 0, "total": 3 * 86400.0, "epoch": "e0000000000a", "refused": ""}))
+    day = need(y, "example-room", *ASK)["day"]
+    with monkeypatch.context() as m:                     # main's checked: head and since, no clocks (a rollback and forward)
+        m.setattr(pipeline.Pipeline, "start", lambda self, now, head: {})
+        to_pr(y, hub, day)
+    assert "seen" not in row(y, day)
+    statuses(hub, [])                                    # the box never reaches its head
+    base = time.time()
+    for h, state in ((1, "pr"), (4.9, "pr"), (5.1, "stuck")):
+        y.pipeline.now = lambda h=h: base + h * 3600
+        asyncio.run(y.pipeline.tick())
+        assert row(y, day)["state"] == state, h
+        if h == 1:                                       # counted from this tick: the record's clock, three days behind
+            assert row(y, day)["seen"] == y.pipeline.run(base + 3600, y.pipeline.kept()) == base + 3600 - 3 * 86400
+    assert row(y, day)["why"] == words.NEED_REACH_NEVER.format(head="aaaaaaa", span=words.span(4.1 * 3600)) and row(y, day)["on"] == "reach"

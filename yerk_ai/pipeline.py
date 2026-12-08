@@ -243,13 +243,16 @@ class Pipeline:
         be read; (None, its clocks started again) when the record was written anew since they started (lost and found
         missing, or unreadable and rewritten: its `epoch` is not theirs) or the row's head is not the one they started on
         (`clocked`: one moved by a daemon that keeps no clocks, as after a rollback), so they run late, never early; else the
-        time, and for a row from before the two clocks its `seen` (its since), the record's epoch and its head."""
+        time, and for a row from before the two clocks (or one a daemon that keeps none moved on) its `seen`, the epoch and
+        its head: its since only when that is not past the clocks' time now (a record that has held nothing yet, as at the
+        first deploy), else that time, since a wall-clock since runs ahead of the clocks by every hold the record holds and
+        would start them early by its whole total; the true start lies at or before both, so either is late, never early."""
         k = self.kept()
         if (run := self.run(now, k)) is None or k is None:
             return None, {}
         epoch, head = str(k.get("epoch") or ""), str(r.get("head") or "")
         if "seen" not in r:
-            return run, {"seen": float(r.get("since") or now), "epoch": epoch, "clocked": head}
+            return run, {"seen": min(float(r.get("since") or now), run), "epoch": epoch, "clocked": head}
         if str(r.get("epoch") or "") != epoch or str(r.get("clocked") or "") != head:
             log.info("needs: need %s of %s: the hold's record was written anew or its head is not its clocks', so they start again", r.get("n"), r.get("day"))
             return None, {"seen": run, "reached": run if r.get("checks") else 0, "epoch": epoch, "clocked": head}
