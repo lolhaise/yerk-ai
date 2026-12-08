@@ -1295,14 +1295,14 @@ class Yerkd:
     async def texting_word(self, room: str, sender: str, text: str, ref: str | None, quoted: str = "") -> bool:
         """Asked by the channel before a message in a room's own channel starts a turn: True, it was the owner's word on a
         text card, or their yes or no to a Discord naming card (discord_answer), and is answered there. `quoted`: the words of
-        the card replied to, when it is Yerk's own post; a naming card no longer kept (a restart since it was asked) is
-        answered with one fixed line and starts no turn."""
+        the card replied to, when it is Yerk's own post; a naming card no longer open (asked more than tdiscord.CARD_DAYS days
+        before this start, or before naming cards were kept in the ledger) is answered with one fixed line and starts no turn."""
         if ref is not None and ref in self.discord_asked and room == self.discord_to and sender == "owner" and \
                 await self.discord_answer(ref, text):
             return True
         if ref is not None and ref not in self.discord_asked and room == self.discord_to and sender == "owner" and \
                 tdiscord.naming(quoted, words.TEXTING_CARD_MARK["dry"]):
-            await self.texting_show(self.discord_to, words.DISCORD_GONE)
+            await self.texting_show(self.discord_to, words.DISCORD_GONE.format(days=tdiscord.CARD_DAYS))
             return True
         return self.holds is not None and await self.holds.word(room, sender, text, ref)
 

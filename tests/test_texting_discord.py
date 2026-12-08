@@ -614,22 +614,25 @@ def test_the_naming_card_names_a_person_on_the_reply_list_as_the_list_has_them(t
     assert reply(f) == kept
 
 
-# ---- F3: a naming card no longer kept says so -------------------------------------------------------------------------------
+# ---- F3: a naming card no longer open says so --------------------------------------------------------------------------------
 
-def test_a_reply_to_a_naming_card_gone_with_a_restart_gets_one_fixed_line_and_starts_no_turn(tmp_path):
+GONE = "Discord · that card is no longer open (over 7 days old, or asked before cards were kept); ask again and reply to the new one"
+
+
+def test_a_reply_to_a_naming_card_not_open_here_gets_one_fixed_line_and_starts_no_turn(tmp_path):
     y, rooms, f, tool, dm, chans = on(tmp_path)
     asyncio.run(y.control({"discord": {"key": "dana", "first": "Dana", "id": C1}}))
     card = chans["owner-room"].posts[0]
-    y.discord_asked.clear()                                                    # a restart: the card was in memory only
     for room, sender, quoted in (("owner-room", "alex", card), ("example-room", "owner", card), ("owner-room", "owner", ""),
                                  ("owner-room", "owner", f"DRY Discord · {NAME} · not added, nothing written"),
                                  ("owner-room", "owner", "a card of another kind; reply: yes · no")):
-        assert asyncio.run(y.texting_word(room, sender, "yes", "card-1", quoted)) is False, (room, sender, quoted)
+        assert asyncio.run(y.texting_word(room, sender, "yes", "card-9", quoted)) is False, (room, sender, quoted)
     assert asyncio.run(y.texting_word("owner-room", "owner", "yes", None, card)) is False
     assert len(chans["owner-room"].posts) == 1
-    assert asyncio.run(y.texting_word("owner-room", "owner", "yes", "card-1", card)) is True
-    assert chans["owner-room"].posts[1:] == ["Discord · that card is gone (Yerk restarted since it was asked); ask again and reply to the new one"]
+    assert asyncio.run(y.texting_word("owner-room", "owner", "yes", "card-9", card)) is True      # never asked here: no row, not in memory
+    assert chans["owner-room"].posts[1:] == [GONE]
     assert not y.discord_list.exists() and runs(dm) == [["read", C1, "--name-only"]]
+    assert "card-1" in y.discord_asked and [r["card"] for r in y.ledger.naming_open()] == ["card-1"]
 
 
 def test_the_channel_hands_over_the_words_of_its_own_card_alone(tmp_path):
@@ -661,9 +664,6 @@ def test_the_channel_hands_over_the_words_of_its_own_card_alone(tmp_path):
 
 
 # ---- BUILD 45: a naming card kept in the ledger across a restart ----------------------------------------------------------------
-
-GONE = "Discord · that card is gone (Yerk restarted since it was asked); ask again and reply to the new one"
-
 
 def kept_rows(y) -> list[tuple]:
     """Every naming card's row as the ledger holds it, in the order asked: card, key, id, how, and whether it ended."""
