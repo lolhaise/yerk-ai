@@ -14,9 +14,10 @@ files into pieces changes.
 - `yerk setup on browser` installs the web plug-in's packages and playwright-core's own Chromium, then writes the
   plug-in's server and its four tools (`web_fetch`, `web_search`, `web_image`, `web_browser`) under rooms.toml's
   `[defaults]` in a marked block, so every owner room has a browser of its own at yerkd's next start. A second run
-  leaves rooms.toml as it is; `--dry-run` says each step and runs none. `yerk setup off browser` takes the block and its allow lines
-  out again, the packages and the Chromium kept. A `[defaults]` server that already runs the plug-in under another name
-  gets only its missing allow lines. README.md's Install now runs it, and Node 22.13 or newer is on its list.
+  leaves rooms.toml as it is; `--dry-run` says each step and runs none. A `[defaults]` server that already runs the
+  plug-in under another name gets only its missing allow lines. `yerk setup off browser` takes out exactly what on
+  wrote (its block and the allow lines it added, looked for in `[defaults]` only, never a room's own), the packages
+  and the Chromium kept. README.md's Install now runs it, and Node 22.13 or newer is on its list.
 - `yerk setup check` says a line a part, ok or missing with the one step that fixes it: the private folder, Claude
   Code, Node, the plug-in's packages, the browser's engine and the browser in an owner room. Three more lines say
   whether Discord's token file, a GitHub login and bwrap are there, and never fail it. It never opens a secret file.

@@ -1215,7 +1215,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-08, out-of-box-browser-2026-12-08: a fresh install's browser, its first-run check and a need that waits for a GitHub login, the owner's ask, not folded to fit: setup.py 371 (yerk setup: check, on browser, off browser, probe browser and its MCP client), words.py 37 (every line it prints), cli.py 20 (its parser and command), pipeline.py 3 (auto()'s default and its words), config.py 0 ([needs] auto's words). 44,169: 43,738 plus 431.
 
-- `lines = 44169`
+2026-12-08, out-of-box-browser-2026-12-08 fix 1: off browser takes out exactly what on browser wrote, and a failed step names the installer's own error, the owner's ask, not folded to fit: setup.py 29 (taken_off, the marked allow line, failed), words.py 1 (off's line for a server of another name). 44,199: 44,169 plus 30.
+
+- `lines = 44199`
 
 ## Uncapped
 
