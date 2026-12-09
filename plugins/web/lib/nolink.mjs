@@ -67,65 +67,42 @@ export function pinned(dir, { root, make = false, proc = PROC } = {}) {
     throw err;
   }
   const held = fd;
-  return { fd: held, path: `${proc}/${held}`, at: (name) => `${proc}/${held}/${plain(name)}`, close: () => fs.closeSync(held) };
+  const at = (name) => `${proc}/${held}/${plain(name)}`;
+  return {
+    fd: held, path: `${proc}/${held}`, at, close: () => fs.closeSync(held),
+    readdir: () => fs.readdirSync(`${proc}/${held}`, { withFileTypes: true }),
+    lstat: (name) => fs.lstatSync(at(name)),
+    open: (name, o = {}) => openAt(at(name), o),
+    read: (name, o = {}) => readAt(at(name), o),
+    writeNew: (name, data, { mode = 0o600 } = {}) => create(at(name), data, mode),
+    writeAtomic: (name, data, { mode = 0o600 } = {}) => atomicAt(at, name, data, mode),
+  };
 }
 
-// The drop-ins, each for the fs call it is named for: a whole path and { root, proc }, the path's folder pinned, the
-// name acted on through it, the folder's fd closed in a finally.
-function within(file, opts, fn) {
-  const h = pinned(path.dirname(file), opts);
+// A regular file open for reading, as { fd, size, st }, the caller closing it: a link at its name is refused (node's
+// ELOOP), so is anything but a regular file (ENOTFILE: O_NONBLOCK, so a FIFO never holds the call), and one past `max`
+// bytes (EFBIG, with its `size`) before a byte is read.
+function openAt(at, { max } = {}) {
+  const fd = fs.openSync(at, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
   try {
-    return fn(h, plain(path.basename(file)));
-  } finally {
-    h.close();
+    const st = fs.fstatSync(fd);
+    if (!st.isFile()) throw refused(NOT_FILE, "ENOTFILE");
+    if (max !== undefined && st.size > max) throw Object.assign(refused("it is past the cap, so nothing was read", "EFBIG"), { size: st.size });
+    return { fd, size: st.size, st };
+  } catch (err) {
+    fs.closeSync(fd);
+    throw err;
   }
 }
 
-// A regular file open for reading, as { fd, size }, the caller closing it: a link at its name is refused (ELINKED), so is
-// anything but a regular file (ENOTFILE: O_NONBLOCK, so a FIFO never holds the call), and one past `max` bytes (EFBIG,
-// with its `size`) before a byte is read.
-export function openFile(file, opts = {}) {
-  return within(file, opts, (h, name) => {
-    let fd;
-    try {
-      fd = fs.openSync(h.at(name), O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
-    } catch (err) {
-      throw err?.code === "ELOOP" ? refused(LINKED) : err;
-    }
-    try {
-      const st = fs.fstatSync(fd);
-      if (!st.isFile()) throw refused(NOT_FILE, "ENOTFILE");
-      if (opts.max !== undefined && st.size > opts.max) throw Object.assign(refused("it is past the cap, so nothing was read", "EFBIG"), { size: st.size });
-      return { fd, size: st.size };
-    } catch (err) {
-      fs.closeSync(fd);
-      throw err;
-    }
-  });
-}
-
-export function readFile(file, opts = {}) {
-  const { fd } = openFile(file, opts);
+function readAt(at, o = {}) {
+  const { fd } = openAt(at, o);
   try {
-    return fs.readFileSync(fd, opts.encoding ? { encoding: opts.encoding } : undefined);
+    return fs.readFileSync(fd, o.encoding ? { encoding: o.encoding } : undefined);
   } finally {
     fs.closeSync(fd);
   }
 }
-
-// The folder's entries as they are (Dirents): a link is never isFile().
-export function readdir(dir, opts = {}) {
-  const h = pinned(dir, opts);
-  try {
-    return fs.readdirSync(h.path, { withFileTypes: true });
-  } finally {
-    h.close();
-  }
-}
-
-export const lstat = (file, opts = {}) => within(file, opts, (h, name) => fs.lstatSync(h.at(name)));
-
-export const mkdirs = (dir, opts = {}) => pinned(dir, { ...opts, make: true }).close();
 
 function create(at, data, mode) {
   const fd = fs.openSync(at, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, mode);
@@ -136,32 +113,56 @@ function create(at, data, mode) {
   }
 }
 
-// A new file only: EEXIST when anything is at its name, a link too, which is never followed.
-export const writeNew = (file, data, { mode = 0o600, ...opts } = {}) => within(file, opts, (h, name) => create(h.at(name), data, mode));
-
-// writeNew of <name>.<pid>.<8 random hex>.tmp, then a rename of both names through the folder's fd: a link at the final
+// A new file at <name>.<pid>.<8 random hex>.tmp, then a rename of both names through the folder's fd: a link at the final
 // name is replaced, never followed. Something at the fresh tmp name is a link put there (ELINKED); the tmp is removed on
 // any failure after it was made.
-export function writeAtomic(file, data, { mode = 0o600, ...opts } = {}) {
-  return within(file, opts, (h, name) => {
-    const tmp = h.at(`${name}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`);
-    try {
-      create(tmp, data, mode);
-    } catch (err) {
-      if (err?.code !== "EEXIST" && err?.code !== "ELOOP") {
-        try {
-          fs.unlinkSync(tmp);
-        } catch {}
-      }
-      throw err?.code === "EEXIST" || err?.code === "ELOOP" ? refused(LINKED) : err;
-    }
-    try {
-      fs.renameSync(tmp, h.at(name));
-    } catch (err) {
+function atomicAt(at, name, data, mode) {
+  const tmp = at(`${name}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`);
+  try {
+    create(tmp, data, mode);
+  } catch (err) {
+    const there = err?.code === "EEXIST" || err?.code === "ELOOP";
+    if (!there) {
       try {
         fs.unlinkSync(tmp);
       } catch {}
-      throw err;
     }
-  });
+    throw there ? refused(LINKED) : err;
+  }
+  try {
+    fs.renameSync(tmp, at(name));
+  } catch (err) {
+    try {
+      fs.unlinkSync(tmp);
+    } catch {}
+    throw err;
+  }
+}
+
+// The drop-ins, each for the fs call it is named for: a whole path and { root, proc, make }, the path's folder pinned,
+// the name acted on through it, the folder's fd closed in a finally. writeNew is a new file only (EEXIST when anything
+// is at its name, a link too, never followed); readdir gives the entries as they are (Dirents: a link is never isFile()).
+function within(file, opts, fn) {
+  const h = pinned(path.dirname(file), opts);
+  try {
+    return fn(h, plain(path.basename(file)));
+  } finally {
+    h.close();
+  }
+}
+
+export const openFile = (file, opts = {}) => within(file, opts, (h, name) => h.open(name, opts));
+export const readFile = (file, opts = {}) => within(file, opts, (h, name) => h.read(name, opts));
+export const lstat = (file, opts = {}) => within(file, opts, (h, name) => h.lstat(name));
+export const writeNew = (file, data, opts = {}) => within(file, opts, (h, name) => h.writeNew(name, data, opts));
+export const writeAtomic = (file, data, opts = {}) => within(file, opts, (h, name) => h.writeAtomic(name, data, opts));
+export const mkdirs = (dir, opts = {}) => pinned(dir, { ...opts, make: true }).close();
+
+export function readdir(dir, opts = {}) {
+  const h = pinned(dir, opts);
+  try {
+    return h.readdir();
+  } finally {
+    h.close();
+  }
 }

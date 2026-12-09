@@ -92,7 +92,7 @@ test("readFile: a link refused, a FIFO refused at once, a file's bytes; writeNew
   const opts = { root: t.state };
   const target = path.join(t.owner, "marker");
   fs.symlinkSync(target, path.join(t.web, "ln"));
-  assert.throws(() => readFile(path.join(t.web, "ln"), opts), linkedErr);
+  assert.throws(() => readFile(path.join(t.web, "ln"), opts), { code: "ELOOP" });
   fs.writeFileSync(path.join(t.web, "plain.txt"), "the room's bytes\n");
   assert.equal(readFile(path.join(t.web, "plain.txt"), { ...opts, encoding: "utf8" }), "the room's bytes\n");
   assert.deepEqual(readFile(path.join(t.web, "plain.txt"), opts), Buffer.from("the room's bytes\n"));

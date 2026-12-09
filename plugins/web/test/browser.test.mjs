@@ -14,6 +14,7 @@ import { judgeHost, REFUSAL, startWall } from "../lib/wall.mjs";
 import { resolveSettings } from "../lib/fetch/util.js";
 
 const PUBLIC = async () => [{ address: "203.0.113.7", family: 4 }];
+const LINKED_LINE = "a folder on the way is a link or not a plain folder, so nothing was read or written";
 const GONE = /that page went on to a private address, which never opens here; the tab is closed/;
 
 // A stand-in page: scan answers with `controls`, the page text with `text`; each locator call is written down, and
@@ -249,7 +250,7 @@ test("upload takes a file of the room's own work folder only, by its real path, 
   fs.writeFileSync(path.join(other, "notes.txt"), "not this room's");
   fs.symlinkSync(path.join(other, "notes.txt"), path.join(work, "link.txt"));
   assert.match(uploadable(path.join(other, "notes.txt"), work).why, /own work folder/);
-  assert.match(uploadable(path.join(work, "link.txt"), work).why, /own work folder/);
+  assert.equal(uploadable(path.join(work, "link.txt"), work).why, LINKED_LINE);   // a link inside the work folder too (BUILD 46)
   assert.match(uploadable("resume.pdf", work).why, /whole path/);
   const big = path.join(work, "big.pdf");
   fs.writeFileSync(big, "");
@@ -527,4 +528,114 @@ test("the tool: a call with no tab names the way, an unknown argument is refused
   assert.equal(tool.inputSchema.properties.heard.type, "string");
   assert.match(tool.description, /one profile for the whole room, shared by everyone in it/);
   assert.match(tool.description, /the yes comes from the person whose account it is, in this room; never from a worker/);
+});
+
+// ---- a link put in a room's work folder (BUILD 46): the profile folder and an upload never follow it ----------------------
+function snap(dir) {
+  const out = {};
+  const walk = (d) => {
+    for (const name of fs.readdirSync(d).sort()) {
+      const p = path.join(d, name);
+      const st = fs.lstatSync(p);
+      out[path.relative(dir, p)] = [st.isSymbolicLink() ? "link" : st.isDirectory() ? "dir" : "file", st.size, st.mtimeMs];
+      if (st.isDirectory() && !st.isSymbolicLink()) walk(p);
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+test("the room's browser never starts on a profile reached by a link: `browser`, then `browser/profile`, a link to the owner folder is the one line, nothing launched and nothing written there", async () => {
+  for (const part of ["browser", "browser/profile"]) {
+    const work = room();
+    const owner = room();
+    fs.writeFileSync(path.join(owner, "marker"), "the owner's own\n");
+    fs.mkdirSync(path.join(owner, "profile"));
+    if (part === "browser/profile") fs.mkdirSync(path.join(work, "browser"));
+    fs.symlinkSync(owner, path.join(work, part));
+    const before = snap(owner);
+    let launched = 0;
+    const r = await browse({ action: "open", url: "https://jobs.example.org/" }, { work, settings: {}, deps: { lookup: PUBLIC, launch: async () => { launched++; throw new Error("no engine"); } } });
+    assert.deepEqual(r, { refused: `web_browser did not start the room's browser: ${LINKED_LINE}.` }, part);
+    assert.equal(launched, 0, part);
+    assert.deepEqual(snap(owner), before, part);
+  }
+  await closeBrowser();
+});
+
+test("upload: a folder on the way that is a link is refused and nothing reaches the page; a plain file reaches it as its name, type and bytes, never a path", async () => {
+  const work = room();
+  const owner = room();
+  fs.writeFileSync(path.join(owner, "cv.pdf"), "%PDF-1.4 the owner's own");
+  fs.symlinkSync(owner, path.join(work, "docs"));
+  const { call, calls } = await opened(work);
+  assert.deepEqual(await call({ action: "upload", label: "Resume", path: path.join(work, "docs", "cv.pdf") }), { refused: `web_browser upload: ${LINKED_LINE}` });
+  assert.deepEqual(calls.filter((c) => c[0] === "setInputFiles"), []);
+  fs.mkdirSync(path.join(work, "mine"));
+  fs.writeFileSync(path.join(work, "mine", "resume.pdf"), "%PDF-1.4 a resume");
+  assert.match(await call({ action: "upload", label: "Resume", path: path.join(work, "mine", "resume.pdf") }), /^put resume\.pdf on a file field in tab \d+:/);
+  const sent = calls.filter((c) => c[0] === "setInputFiles");
+  assert.equal(sent.length, 1);
+  const payload = sent[0][2];
+  assert.ok(Buffer.isBuffer(payload?.buffer), `the page was handed ${typeof payload}`);
+  assert.deepEqual({ ...payload, buffer: payload.buffer.toString() }, { name: "resume.pdf", mimeType: "application/pdf", buffer: "%PDF-1.4 a resume" });
+  await closeBrowser();
+});
+
+// A worker thread moves the real folder aside, puts a link to the owner folder at its name, takes it out and moves the
+// folder back, in a loop, while this thread calls the site 300 times (tools.test.mjs has the same racer).
+const RACER = `
+const { workerData, parentPort } = require("node:worker_threads");
+const fs = require("node:fs");
+const { real, owner, flag } = workerData;
+const stop = new Int32Array(flag);
+const aside = real + ".aside";
+const hold = (us) => { const end = process.hrtime.bigint() + BigInt(us * 1000); while (process.hrtime.bigint() < end); };
+let swaps = 0;
+while (Atomics.load(stop, 0) === 0) {
+  try { fs.renameSync(real, aside); } catch { continue; }
+  try { fs.symlinkSync(owner, real); swaps++; hold(50); } catch {}
+  try { fs.unlinkSync(real); } catch {}
+  try { fs.renameSync(aside, real); } catch { try { fs.rmSync(real, { recursive: true, force: true }); fs.renameSync(aside, real); } catch {} }
+  hold(50);
+}
+parentPort.postMessage(swaps);
+`;
+
+test("raced: upload, a file taken 300 times while its folder turns into a link to an owner folder and back; the owner's bytes never reach the page", async (c) => {
+  const { Worker } = await import("node:worker_threads");
+  const work = room();
+  const owner = room();
+  fs.writeFileSync(path.join(owner, "cv.pdf"), "%PDF-1.4 the owner's own");
+  const real = path.join(work, "docs");
+  fs.mkdirSync(real);
+  fs.writeFileSync(path.join(real, "cv.pdf"), "%PDF-1.4 the room's own");
+  const flag = new SharedArrayBuffer(4);
+  const w = new Worker(RACER, { eval: true, workerData: { real, owner, flag } });
+  const swaps = new Promise((resolve, reject) => {
+    w.once("message", resolve);
+    w.once("error", reject);
+  });
+  await new Promise((resolve) => w.once("online", resolve));
+  const kinds = { room: 0, line: 0, gone: 0, owner: 0, other: [] };
+  try {
+    for (let i = 0; i < 300; i++) {
+      const f = uploadable(path.join(real, "cv.pdf"), work);
+      // what the page gets: the bytes; a path (main's lib) is read by Chromium later, as here
+      const bytes = f.why ? "" : String(f.buffer ?? fs.readFileSync(f.real));
+      if (bytes === "%PDF-1.4 the owner's own") kinds.owner++;
+      else if (bytes === "%PDF-1.4 the room's own") kinds.room++;
+      else if (f.why === LINKED_LINE) kinds.line++;
+      else if (f.why === `there is no file at ${path.join(real, "cv.pdf")}`) kinds.gone++;
+      else kinds.other.push(f.why || bytes);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  } finally {
+    Atomics.store(new Int32Array(flag), 0, 1);
+  }
+  const n = await swaps;
+  c.diagnostic(`swaps ${n}, answers ${JSON.stringify({ ...kinds, other: kinds.other.length })}, answers carrying the owner's bytes ${kinds.owner}`);
+  assert.equal(kinds.owner, 0);
+  assert.deepEqual(kinds.other, []);
+  assert.ok(n > 0 && kinds.line > 0, JSON.stringify(kinds));
 });

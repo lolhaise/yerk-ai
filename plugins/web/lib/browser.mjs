@@ -22,6 +22,7 @@ import dns from "node:dns/promises";
 import fs from "node:fs";
 import path from "node:path";
 import { isPrivateHost } from "./fetch/util.js";
+import { LINKED, mkdirs, openFile, writeNew } from "./nolink.mjs";
 import { truncateSanitized, wrapWebContent } from "./untrusted.mjs";
 import { REFUSAL as WALL_REFUSAL, startWall } from "./wall.mjs";
 
@@ -84,21 +85,41 @@ export async function openable(url, lookup = (h) => dns.lookup(h, { all: true })
   return "";
 }
 
-// A file the room may put on a form: in its own work folder by its real path (a link out of it refused), a file, at most the cap.
-export function uploadable(file, work) {
+// A file the room may put on a form, as the page gets it ({ name, mimeType, buffer }: no path of the room's folder ever
+// reaches Chromium): in its own work folder by its path, opened from `root` part by part without following a link
+// (nolink.mjs), so a link anywhere on the way is refused, inside the work folder too; a regular file, at most the cap,
+// its size read off the open file before a byte is read.
+const MIME = { pdf: "application/pdf", txt: "text/plain", md: "text/markdown", csv: "text/csv", html: "text/html", json: "application/json", xml: "application/xml",
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", zip: "application/zip",
+  doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", odt: "application/vnd.oasis.opendocument.text",
+  xls: "application/vnd.ms-excel", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", rtf: "application/rtf" };
+export function uploadable(file, work, root = work) {
   if (typeof file !== "string" || !path.isAbsolute(file)) return { why: "path must be a whole path to a file in this room's work folder" };
-  let real, root;
+  let at = path.resolve(file);
+  const under = (dir) => at.startsWith(dir + path.sep);
+  if (!under(path.resolve(work))) {
+    let real = "";
+    try {
+      real = fs.realpathSync(work);
+    } catch {}
+    if (!real || !under(real)) return { why: "only a file in this room's own work folder goes on a form" };
+    at = path.join(path.resolve(work), path.relative(real, at));
+  }
+  const name = path.basename(at);
+  let f;
   try {
-    real = fs.realpathSync(file);
-    root = fs.realpathSync(work);
-  } catch {
+    f = openFile(at, { root, max: UPLOAD_CAP });
+  } catch (err) {
+    if (err?.code === "ELINKED" || err?.code === "ELOOP") return { why: err.code === "ELINKED" ? err.message : LINKED };
+    if (err?.code === "EFBIG") return { why: `${name} is ${(err.size / 1048576).toFixed(1)} MB, and a form takes 20 MB at most here` };
+    if (err?.code === "ENOTFILE") return { why: `${name} is not a file` };
     return { why: `there is no file at ${file}` };
   }
-  if (real !== root && !real.startsWith(root + path.sep)) return { why: "only a file in this room's own work folder goes on a form" };
-  const st = fs.statSync(real);
-  if (!st.isFile()) return { why: `${path.basename(file)} is not a file` };
-  if (st.size > UPLOAD_CAP) return { why: `${path.basename(file)} is ${(st.size / 1048576).toFixed(1)} MB, and a form takes 20 MB at most here` };
-  return { real };
+  try {
+    return { name, mimeType: MIME[path.extname(name).slice(1).toLowerCase()] || "application/octet-stream", buffer: fs.readFileSync(f.fd) };
+  } finally {
+    fs.closeSync(f.fd);
+  }
 }
 
 // Runs in the page: every visible control, numbered by a data-yerk mark later calls find it by, with what a person reads as
@@ -200,13 +221,20 @@ async function proveWall(ctx, wall) {
 }
 
 // The profile folder, made 0700 with its KEEP beside it, and the browser on it behind its wall, launched once a process.
-async function contextOf(work, settings, deps) {
+// Both made from `root` part by part without following a link (nolink.mjs), before any launch: a link on the way throws
+// ELINKED and nothing starts. Chromium then takes the profile by its path for its whole run, which no check can hold: a
+// room with people's shell and its workers see `browser` read-only (the daemon's wall, a people worker's unit).
+async function contextOf(work, settings, deps, root = work) {
   if (state.context) return state.context;
   await state.closing;
   const home = path.join(work, "browser");
   const profile = path.join(home, "profile");
-  fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
-  if (!fs.existsSync(path.join(home, "KEEP"))) fs.writeFileSync(path.join(home, "KEEP"), "this room's own browser profile: its sign-ins\n", { mode: 0o600 });
+  mkdirs(profile, { root });
+  try {
+    writeNew(path.join(home, "KEEP"), "this room's own browser profile: its sign-ins\n", { root, mode: 0o600 });
+  } catch (err) {
+    if (err?.code !== "EEXIST") throw err;
+  }
   state.launching ??= (async () => {
     const wall = await startWall(deps.judge ? { judge: deps.judge } : {});
     let ctx;
@@ -354,15 +382,16 @@ async function readBack(el, c) {
 
 const failed = (err) => String(err?.message || err).split("\n")[0].slice(0, 160);
 
-async function open(args, { work, settings, deps }) {
+async function open(args, { work, root, settings, deps }) {
   const url = String(args.url ?? "").trim();
   const why = await openable(url, deps.lookup);
   if (why) return { refused: `web_browser did not open ${url}: ${why}.` };
   if (state.tabs.size >= MOST_TABS) return { refused: `this room has ${MOST_TABS} tabs open; close one first` };
   let ctx;
   try {
-    ctx = await contextOf(work, settings, deps);
+    ctx = await contextOf(work, settings, deps, root);
   } catch (err) {
+    if (err?.code === "ELINKED") return { refused: `web_browser did not start the room's browser: ${err.message}.` };
     const msg = failed(err);
     return { refused: `the room's browser did not start: ${msg}${/\bwall\b/.test(msg) ? "" : " (a second process of this room may hold its profile)"}` };
   }
@@ -417,13 +446,13 @@ const ACT = {
     const check = gave(id, await page.evaluate(scan));
     return { answer: async () => [`filled in tab ${id}; what the field reads now:`, record(`"${c.label}": ${now}`), `form check: ${check}`].join("\n") };
   },
-  async upload(id, page, args, { work }, c) {
+  async upload(id, page, args, { work, root }, c) {
     if (c.type !== "file") return { refused: `web_browser upload: that control takes no file; fields marks a file input as file\n${record(`"${c.label}"`)}` };
-    const f = uploadable(args.path, work);
-    if (!f.real) return { refused: `web_browser upload: ${f.why}` };
-    await page.locator(`[data-yerk="${c.i}"]`).setInputFiles(f.real, { timeout: WAIT_MS });
+    const f = uploadable(args.path, work, root);
+    if (!f.buffer) return { refused: `web_browser upload: ${f.why}` };
+    await page.locator(`[data-yerk="${c.i}"]`).setInputFiles({ name: f.name, mimeType: f.mimeType, buffer: f.buffer }, { timeout: WAIT_MS });
     const check = gave(id, await page.evaluate(scan));
-    return { answer: async () => [`put ${path.basename(f.real)} on a file field in tab ${id}:`, record(`"${c.label}"`), `form check: ${check}`].join("\n") };
+    return { answer: async () => [`put ${f.name} on a file field in tab ${id}:`, record(`"${c.label}"`), `form check: ${check}`].join("\n") };
   },
   async click(id, page, args, { worker }, c, controls) {
     if (money(c)) return { refused: MONEY_NO };
@@ -449,13 +478,13 @@ const ACT = {
 
 // One call: { action, url, tab, label, nth, value, path, confirmed, heard, max_chars }. Returns the answer's text, or
 // { refused }. `worker`: this process runs in a Yerk worker.
-export async function browse(args, { work, settings, deps = {}, worker = false }) {
+export async function browse(args, { work, root = work, settings, deps = {}, worker = false }) {
   const a = args.action;
   if (!ACTIONS.includes(a)) return { refused: `action is one of ${ACTIONS.join(", ")}` };
   clearTimeout(state.idleTimer);
   state.active++;
   try {
-    const out = await dispatch(a, args, { work, settings, deps, worker });
+    const out = await dispatch(a, args, { work, root, settings, deps, worker });
     const notes = state.notes.splice(0).filter((n) => !n.page?.isClosed?.()).map((n) => n.text);
     if (!notes.length) return out;
     return typeof out === "string" ? [out, ...notes].join("\n") : { refused: [out.refused, ...notes].join("\n") };

@@ -42,6 +42,21 @@ export function where(argv = process.argv.slice(2), env = process.env, cwd = pro
 // web_image saves a picture there and web_research keeps an answer there.
 export const workOf = (at) => at.work || (at.room ? path.join(at.state, "rooms", at.room, "work") : process.cwd());
 
+// The root a room's folders are opened from without following a link (nolink.mjs): the state folder when the work folder
+// lies inside it (by its path, or by the state folder's real path), so every part from there down (rooms, the room,
+// work, web) is opened that way; else the work folder itself, so every part below it is.
+export function rootOf(at) {
+  const work = path.resolve(workOf(at));
+  const holds = (root) => Boolean(root) && work.startsWith(root + path.sep);
+  const state = at.state ? path.resolve(at.state) : "";
+  if (holds(state)) return state;
+  let real = "";
+  try {
+    real = state && fs.realpathSync(state);
+  } catch {}
+  return holds(real) ? real : work;
+}
+
 // ---- keys and settings, read on every call --------------------------------------------------------
 // One file per key in <private>/secrets/, its first line, as the harness keeps its own (secrets/openai.key).
 export const KEY_FILES = { exa: "exa.key", parallel: "parallel.key", browserbase: "browserbase.key", browserbaseProject: "browserbase-project.id" };
