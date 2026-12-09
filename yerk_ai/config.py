@@ -504,7 +504,7 @@ def elsewhere(name: str, conf: dict[str, Any]) -> str:
     """The first of a room's add-on servers (its `mcp` tables, each filled as a default's is: {room} is its name) that names
     a room not its own, by an arg after --room or a YERK_ROOM env value; "" for none. The start refuses it on a room with
     people (rooms), whose add-ons keep their files, a browser's profile among them, in the folder of the room they name."""
-    tables = conf.get("mcp") if isinstance(conf.get("mcp"), dict) else {}
+    tables: dict[str, Any] = m if isinstance(m := conf.get("mcp"), dict) else {}
     for s, t in ((str(k), filled(v, name)) for k, v in tables.items() if isinstance(v, dict)):
         args = [str(a) for a in t["args"]] if isinstance(t.get("args"), list) else []
         env = t["env"] if isinstance(t.get("env"), dict) else {}
