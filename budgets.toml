@@ -3012,6 +3012,7 @@ secs = 60
 # 2026-12-09, people-audience-2026-12-09: main 1c487705 folded in (room-links-2026-12-09, at 45,757) beside the branch's
 # own 217, not folded to fit: 45,974, the folded tree counted.
 # 2026-12-09, people-audience-2026-12-09 fix 5: a worker's folder read from its report's when a row carries none (a relay
-# asked with a hand-made row, as tests/test_settings.py asks one), one reading of who it was started for, the owner's ask,
-# not folded to fit: workers.py 5. 45,979: 45,974 plus 5.
-lines = 45979
+# asked with a hand-made row, as tests/test_settings.py asks one), and its worker.json read there, not through the
+# launcher's class a stand-in replaces, one reading of who it was started for, the owner's ask, not folded to fit:
+# workers.py 10. 45,984: 45,974 plus 10.
+lines = 45984

@@ -1278,8 +1278,13 @@ def relay_line(row: dict[str, Any]) -> str:
 
 
 def started_for(row: dict[str, Any]) -> str:
-    """Who a worker was started for, from its worker.json (in its folder: `staging`, else its report's); "" when none."""
-    return str(Systemd._spec(Path(str(row.get("staging") or Path(str(row["report"])).parent))).get("audience") or "")
+    """Who a worker was started for, from its worker.json (in its folder: `staging`, else its report's); "" when none. Read
+    here, not through the launcher's class, which a test or a stand-in daemon replaces."""
+    try:
+        spec = json.loads((Path(str(row.get("staging") or Path(str(row["report"])).parent)) / "worker.json").read_text())
+    except (OSError, ValueError):
+        return ""
+    return str(spec.get("audience") or "") if isinstance(spec, dict) else ""
 
 
 def ending(row: dict[str, Any], x: dict[str, Any], state: str, detail: str, finished: float | None = None,
