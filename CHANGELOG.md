@@ -7,6 +7,22 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-12-09
+
+### need-2026-12-09-163 (a worker from a room with people puts its files in the room's work folder, its browser's too)
+
+- A worker started from a room with people (`shell = "trusted"`) now writes the room's work folder from its shell, as the
+  room's own shell does. Its shell's sandbox wrote only the worker's own folder, which the room never reads, so a file the
+  worker made, or one its browser saved in that folder, could not be copied to where the room reads it, and the room had
+  to do the work again itself.
+- The room's `browser` folder (its sign-ins) and whatever the room's own `[rooms.NAME.sandbox]` table denies writes stay
+  shut to the worker's shell, as they are to the room's. Its unit and its file tools are as they were, and so are an owner
+  room's workers, which already wrote there.
+- The worker's brief says its shell writes there, and asks it to copy what the room needs, its browser's files included,
+  before it ends.
+
+**Upgrading**: nothing to do. A worker started from a room with people gets it at its start, from the deploy on.
+
 ## 2026-12-08
 
 ### setup-menu-2026-12-08 (everything Yerk can do is a menu: one command or one tap turns an entry on, and off puts every file back)
