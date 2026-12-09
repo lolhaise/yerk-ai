@@ -1255,6 +1255,57 @@ SETUP_KEPT, SETUP_CHROMIUM = "kept: the plug-in's packages in {packages} and {ch
 # `yerk setup probe browser`: one line, the page's title and its length, or the refusal's own words
 PROBE_OPENED, PROBE_REFUSED = 'the browser opened {url}: "{title}", {n} characters', "the browser did not open {url}: {said}"
 PROBE_GONE, PROBE_SLOW = "the plug-in's server ended before it answered", "the plug-in's server did not answer within {s} s"
+# `yerk setup list`, `on NAME` and `off NAME` (setup.py): abilities.toml's [menu.*], an entry a line, state first; every line on
+# writes sits between its entry's two markers, and off takes out exactly those
+SETUP_BEGIN = "# yerk setup {name}: yerk setup on {name} wrote these lines, yerk setup off {name} takes them out\n"
+SETUP_END = "# yerk setup {name}: end\n"
+SETUP_LINE, SETUP_LIST_END = "{mark} {name}: {state}. {What}", "yerk setup on NAME or off NAME turns one on or off; /setup in Discord shows the same, a button each"
+SETUP_ON_STATE, SETUP_OFF_STATE, SETUP_NEEDS_ON, SETUP_ASKS = "on", "off", ", needs {names} on", "; on asks {what}"
+SETUP_LACKS, SETUP_PARTLY = "needs {what}", "partly on: yerk setup on {name} writes the rest"
+SETUP_SHOWN = "no switch: {why}"
+SETUP_NO_SWITCH = {"later": "a later build turns it on", "mac": "it runs through a Mac, set up by hand",
+                   "private": "set up by hand in the private folder", "programs": "on wherever its programs are"}
+SETUP_NAMES = "yerk setup on and off take an entry of yerk setup list: {names}"
+SETUP_HAS_NO_SWITCH = "{name} has no switch: {why}; nothing written"
+SETUP_REQUIRES = "{name} needs {other} on first: yerk setup on {other}; nothing written"
+SETUP_REQUIRED = "{other} is on and needs {name}: yerk setup off {other} first; nothing written"
+SETUP_NO_SERVER = "no server of [defaults] in rooms.toml runs the web plug-in: turn on browser first (yerk setup on browser); nothing written"
+SETUP_EMPTY = "nothing typed for {what}: nothing written"
+SETUP_PROMPT = "{what} (yerk setup {name}): "
+SETUP_START = "{name} is not {to}: yerkd's start would refuse {file} ({check}: {why}); nothing written"
+SETUP_CHECKS = {"rooms": "its rooms loader", "walls": "the people guard", "yerkd": "its reading of yerkd.toml", "jobs": "the jobs file's reading"}
+SETUP_TABLE_TAKEN = "{file} has [{table}] already and yerk setup did not write it: mend it by hand; nothing written"
+SETUP_OUTSIDE = "{name}'s key file is not under the private folder's secrets: put it there by hand; nothing written"
+SETUP_NO_ROOM, SETUP_NOT_A_ROOM = "no owner room for {name}'s job: pass --room ROOM", "{room} is no room of rooms.toml; nothing written"
+SETUP_IS = "{name} is {to}: nothing written"
+SETUP_WAS_OFF = "{name} is off: no lines yerk setup wrote; nothing written"
+SETUP_KEPT_FILE = "kept: {file}, which {other} asks too"
+SETUP_NOT_OURS_FILE = "{file}'s lines for {name} stay: yerk setup did not write them"
+SETUP_SAYS = {"how_tty": "typed, no echo", "how_stdin": "one line of stdin"}
+# each write of on and off a step, done or as a dry run would take it (step)
+SETUP_DO = {"ask": ("read", "read", "{what} ({how}), never an argument"),
+            "key": ("wrote", "write", "{file}, 0600"),
+            "allow": ("wrote", "write", "{n} allow line(s) for [defaults.mcp.{server}] in rooms.toml"),
+            "yerkd": ("wrote", "write", "{tables} in yerkd.toml"),
+            "job": ("wrote", "write", "[jobs.{job}] in jobs.toml, for {room} in {tz}"),
+            "sync": ("synced", "sync", "the jobs' timers (yerk jobs sync)"),
+            "unallow": ("took", "take", "{n} allow line(s) of {name} out of rooms.toml"),
+            "untables": ("took", "take", "{tables} out of yerkd.toml"),
+            "unjob": ("took", "take", "[jobs.{job}] out of jobs.toml"),
+            "trash": ("moved", "move", "{file} to the trash")}
+SETUP_NOW = "{name} is {to}"
+# the quiet restart (D5): only when rooms.toml or yerkd.toml changed; a key is read at its next call, a job needs its sync
+SETUP_QUIET = "a quiet restart waits until no room has had a message for {window} (at most {cap}); then the rooms have {name} {to}"
+SETUP_WAITING = "a restart already waits: the rooms have {name} {to} with it"
+SETUP_NOT_RUNNING = "no yerkd running: nothing to restart; its next start reads {name}"
+SETUP_BY_HAND = "restart yerkd: the owner rooms have {name} {to} from their next session"
+SETUP_NO_RESTART = "{name}: nothing to restart; a key is read at its next call, a job runs as synced"
+SETUP_NOT_STARTED = "the quiet restart did not start ({why}): restart yerkd by hand"
+SETUP_RESTARTED = "restarted {unit}: yerkd answers its status"
+SETUP_PUT_BACK = ("restarted {unit} and yerkd gave no status in {s} s: put back what {names} wrote, and restarted {unit} "
+                  "again")
+SETUP_GAVE_UP = "no quiet in {cap}: not restarted; the files stay as written and yerkd's next start reads them"
+SETUP_NONE_WAITS = "nothing waits for a restart"
 
 
 def step(steps: dict[str, tuple[str, str, str]], key: str, dry: bool, **say: Any) -> str:

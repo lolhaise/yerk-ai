@@ -356,7 +356,7 @@ def brief(r: dict[str, Any], repo: Path, check: str = "", offered: dict[str, dic
         f"Repo {repo} (package yerk_ai, tests in tests/, `uv run pytest -q`). Work in a git worktree on a new branch `{branch}` "
         f"from main, made under your own folder: `git -C {repo} worktree add <your folder>/wt -b {branch} main`. Read first: "
         "README.md, STYLE.md and yerk_ai/words.py (every line a room or a card prints), abilities.toml (the new ability gets its "
-        "entry), yerk_ai/mechanics.md (one line, only when every room must know the new way), yerk_ai/mcp_server.py and "
+        "entry and its place in [menu]), yerk_ai/mechanics.md (one line, only when every room must know the new way), yerk_ai/mcp_server.py and "
         "yerk_ai/daemon.py (the tools a room calls), budgets.toml (every size line, each raise with its dated reason).\n\n"
         + plugged(offered or {}, there or {}, branch) +
         "## What done looks like\n"

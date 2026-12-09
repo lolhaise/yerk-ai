@@ -2535,3 +2535,110 @@ price = "none"
 free_path = "this is the free path"
 asked_as = ["delete a file in the work folder", "delete a file of your own", "remove a stale file", "the trash never returns",
             "trash hangs", "get a deleted file back"]
+
+# [menu.*]: what a person turns on and off, each built ability in one entry (core: always on); yerk setup reads it
+
+[menu.browser]
+what = "pages, search and pictures from the web, and a browser that opens, reads and fills pages"
+group = "reach"
+default = "on"
+abilities = ["web", "web-documents", "room-browser", "bookings-guest", "commons-answers", "oebb-trains", "worker-web"]
+needs = ["node", "chromium"]
+server = "web"
+allow = ["web_fetch", "web_search", "web_image", "web_browser"]
+
+[menu.research]
+what = "research with its sources, and a page watched until it says yes"
+group = "reach"
+default = "off"
+abilities = ["research-ids", "research-kept", "web-watch"]
+needs = ["key:exa", "program:node"]
+requires = ["browser"]
+allow = ["web_research", "web_research_result"]
+ask = [{ field = "key", what = "an Exa key", secret = true, key = "exa" }]
+
+[menu.live-page]
+what = "a room's own page in your browser: tables, pictures and a chat beside the room"
+group = "reach"
+default = "on"
+abilities = ["live-page", "page-switch", "page-look", "page-cells", "page-chat", "page-mac", "page-reach", "page-talk", "show"]
+needs = ["program:bwrap"]
+
+[menu.desktop-browser]
+what = "your own Chrome, signed in, for logins, site accounts and buying"
+group = "reach"
+default = "off"
+abilities = ["logins", "site-accounts", "buy"]
+needs = ["private"]
+
+[menu.email]
+what = "email sent as you from your Gmail, each one after your yes"
+group = "mail"
+default = "off"
+abilities = ["email", "email-name"]
+needs = ["login:gmail"]
+ask = [{ field = "address", what = "your Gmail address", secret = false }, { field = "password", what = "an app password for it, made in your Google account", secret = true, file = "secrets/gmail.password" }]
+[menu.email.yerkd.gmail]
+user = "{address}"
+password_file = "secrets/gmail.password"
+
+[menu.mail-watch]
+what = "a line in the room when an answer to an email you sent lands"
+group = "mail"
+default = "off"
+abilities = ["mail-watch"]
+needs = ["login:gmail"]
+requires = ["email"]
+[menu.mail-watch.job]
+kind = "script"
+schedule = "*-*-* *:00/15:00"
+tz = "{tz}"
+room = "{room}"
+cap = 5
+deliver = "tell"
+command = "yerk mail-watch --room {room}"
+
+[menu.texting]
+what = "texts and iMessages sent and read through your Mac"
+group = "mail"
+default = "off"
+abilities = ["text", "text-as-you"]
+needs = ["mac"]
+
+[menu.openai]
+what = "transcripts of recordings and videos, and search by meaning (your memory is sent to OpenAI)"
+group = "media"
+default = "off"
+abilities = ["transcribe", "tone", "watch", "transcripts", "transcripts-paced", "transcripts-signed-in", "video-file", "discord-video", "embeddings"]
+needs = ["key:openai", "program:ffmpeg", "key:gemini", "program:yt-dlp", "program:ffprobe", "key:deepinfra|groq|openai"]
+ask = [{ field = "key", what = "an OpenAI key", secret = true, key = "openai" }]
+
+[menu.voice-notes]
+what = "voice notes in a voice you pick"
+group = "media"
+default = "off"
+abilities = ["voice_note"]
+needs = ["key:openai", "key:fish", "program:ffmpeg", "program:ffprobe"]
+requires = ["openai"]
+ask = [{ field = "key", what = "a Fish Audio key", secret = true, key = "fish" }]
+
+[menu.documents]
+what = "PDFs and pictures from Word, Excel, slides and TeX"
+group = "media"
+default = "on"
+abilities = ["render", "latex", "page-picture"]
+needs = ["program:soffice|libreoffice", "program:latexmk", "program:pdflatex", "program:bwrap"]
+
+[menu.self-upgrades]
+what = "builds its own upgrades from what you ask for, each merged after a check"
+group = "self"
+default = "off"
+abilities = ["needs", "plugin-builds", "github-state", "red-checks", "held-branch"]
+needs = ["later", "key:github"]
+
+[menu.core]
+what = "always on: memory, rooms, jobs, workers, the gates and the docs"
+group = "core"
+default = "on"
+abilities = ["abilities", "assistant-files", "attachments", "capture", "claude-docs", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "open-loops", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-people", "room-settings", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-folder", "workers", "yerk-docs"]
+needs = []

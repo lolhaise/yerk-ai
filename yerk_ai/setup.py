@@ -14,6 +14,7 @@ import json
 import os
 import queue
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -21,11 +22,11 @@ import threading
 import time
 import tomllib
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, NamedTuple
 
-from . import addons, words
+from . import abilities, addons, words
 from .accounts import load_accounts
-from .config import EXAMPLE_PRIVATE, REPO, flag, load_toml, rooms
+from .config import EXAMPLE_PRIVATE, REPO, flag, load_toml, rooms, table
 from .engine import claude_bin
 
 WEB = REPO / "plugins" / "web"
@@ -398,3 +399,147 @@ def probe(private: Path, state: Path, url: str, say: Say = print, argv: list[str
         if c:
             c.close()
         shutil.rmtree(state.resolve() / "rooms" / PROBE_ROOM, ignore_errors=True)
+
+
+# The menu (abilities.toml's [menu.*]): `yerk setup list`, `on NAME` and `off NAME`, shared by the terminal, the card and the
+# setup tool. An entry's switch is what its on writes: `server` and `allow` (rooms.toml), a secret `ask` (a file under the
+# private folder's secrets, 0600), `yerkd` tables (yerkd.toml) and a `job` (jobs.toml), each block between the entry's two
+# markers (words.SETUP_BEGIN, SETUP_END), so off takes out exactly those lines; every file on writes is recorded by its path
+# in the state folder's setup.json, never a value. A change to rooms.toml or yerkd.toml reaches the rooms through one quiet
+# restart run outside yerkd's own control group (restart); a key is read at its next call and a job needs only its sync.
+GROUPS = ("reach", "mail", "media", "self")            # the list's order and the card's posts; core has no switch
+SWITCH = ("server", "allow", "ask", "yerkd", "job")      # an entry with none of these is shown, with its reason
+FILES = ("rooms.toml", "yerkd.toml", "jobs.toml")
+JOURNAL, WAITS, UNIT = "setup.json", "setup-restart.json", "yerk-setup-restart"
+LOCALTIME = Path("/etc/localtime")
+Asker = Callable[[dict[str, Any]], str]
+Sync = Callable[[Path, Path], Any]
+
+
+class State(NamedTuple):
+    kind: str            # on, off, needs (what it lacks) or shown (why it has no switch)
+    mark: str
+    said: str
+
+
+def menu() -> dict[str, dict[str, Any]]:
+    """abilities.toml's [menu.*], read on its own and never through abilities.manifest, whose answers stay as they were."""
+    return {str(n): dict(e) for n, e in load_toml(table("abilities.toml")).get("menu", {}).items()}
+
+
+def entries(tab: dict[str, dict[str, Any]]) -> list[str]:
+    """The entries a person picks from, group by group in GROUPS' order, each group in the file's order (core is none)."""
+    return [n for g in GROUPS for n, e in tab.items() if e.get("group") == g]
+
+
+def switched(entry: dict[str, Any]) -> bool:
+    return any(k in entry for k in SWITCH)
+
+
+def both(items: list[str]) -> str:
+    return ", ".join(items[:-1]) + " and " + items[-1] if len(items) > 1 else "".join(items)
+
+
+def reason(entry: dict[str, Any]) -> str:
+    """Why an entry has no switch, from its typed `needs`: a later build, a Mac, the private folder by hand, else its programs."""
+    kinds = {str(n).split(":", 1)[0] for n in entry.get("needs", [])}
+    return words.SETUP_NO_SWITCH[next((k for k in ("later", "mac", "private") if k in kinds), "programs")]
+
+
+def settings(private: Path, folder: Path) -> Any:
+    from . import memory
+    return memory.settings(private, folder)
+
+
+def secret(ask: dict[str, Any], private: Path, s: Any) -> Path | None:
+    """Where a secret ask's value lives: its `key` as abilities.key resolves it, else its `file` under the private folder."""
+    if ask.get("key"):
+        return abilities.key(str(ask["key"]), s)
+    return private / str(ask["file"]) if ask.get("file") else None
+
+
+def allowed(private: Path, tools: list[str]) -> int:
+    """The most of `tools` one owner room allows under a server of its own that runs the plug-in, whatever its name."""
+    try:
+        rs = rooms(private)
+    except (OSError, ValueError, SystemExit):
+        return 0
+    return max([sum(f"mcp__{n}__{t}" in (c.get("allow") or []) for t in tools) for c in rs.values()
+                if str(c.get("privacy", "owner")) == "owner" and isinstance(c.get("mcp"), dict)
+                for n, srv in c["mcp"].items() if runs_plugin(srv)], default=0)
+
+
+def read(path: Path) -> dict[str, Any]:
+    try:
+        return load_toml(path) if path.is_file() else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def tables_there(private: Path, entry: dict[str, Any]) -> bool:
+    conf = read(private / "yerkd.toml")
+    return all(isinstance(conf.get(t), dict) and all(k in conf[t] for k in v) for t, v in dict(entry.get("yerkd", {})).items())
+
+
+def runs(command: Any, entry: dict[str, Any]) -> bool:
+    """A job's command runs the entry's `yerk` line: its first two words are the entry's command's (yerk and the subcommand)."""
+    try:
+        return shlex.split(str(command))[:2] == shlex.split(str(entry["job"]["command"]))[:2]
+    except ValueError:
+        return False
+
+
+def job_there(private: Path, entry: dict[str, Any]) -> bool:
+    return any(isinstance(j, dict) and runs(j.get("command", ""), entry) for j in dict(read(private / "jobs.toml").get("jobs", {})).values())
+
+
+def parts(entry: dict[str, Any], private: Path, s: Any) -> dict[str, float]:
+    """Each part of an entry's switch read from the install, under any name: 1 there, 0 not, between for an allow list in part."""
+    got: dict[str, float] = {}
+    if "server" in entry:
+        try:
+            got["server"] = float(bool(on_in(private)[0]))
+        except (OSError, ValueError, SystemExit):
+            got["server"] = 0.0
+    if entry.get("allow"):
+        got["allow"] = allowed(private, list(entry["allow"])) / len(entry["allow"])
+    for a in (a for a in entry.get("ask", []) if a.get("secret")):
+        got["ask:" + str(a["field"])] = float(abilities.has(secret(a, private, s)))
+    if "yerkd" in entry:
+        got["yerkd"] = float(tables_there(private, entry))
+    if "job" in entry:
+        got["job"] = float(job_there(private, entry))
+    return got
+
+
+def state(name: str, entry: dict[str, Any], private: Path, folder: Path, tab: dict[str, dict[str, Any]] | None = None,
+          s: Any = None, seen: tuple[str, ...] = ()) -> State:
+    """An entry's state READ FROM THE INSTALL, nothing kept: on when every part of its switch is there; off when none of what
+    it writes is (a key alone counts for an entry that only asks one), or while an entry it requires is not on; needs what
+    it lacks between; an entry with no switch shown with its reason, its mark its members' own (abilities.state)."""
+    W = words
+    tab = menu() if tab is None else tab
+    s = settings(private, folder) if s is None else s
+    if not switched(entry):
+        reg = abilities.manifest(folder)
+        marks = [abilities.state(m, reg[m], reg, s)[0] for m in entry.get("abilities", []) if m in reg]
+        return State("shown", next((m for m in marks if m != W.DONE), W.DONE), W.SETUP_SHOWN.format(why=reason(entry)))
+    off = [r for r in entry.get("requires", []) if r in tab and r not in seen
+           and state(r, tab[r], private, folder, tab, s, (*seen, name)).kind != "on"]
+    got = parts(entry, private, s)
+    asks = [str(a["what"]) for a in entry.get("ask", []) if not a.get("secret") or got.get("ask:" + str(a["field"])) != 1.0]
+    said = W.SETUP_OFF_STATE + (W.SETUP_NEEDS_ON.format(names=both(off)) if off else "") + (W.SETUP_ASKS.format(what=both(asks)) if asks else "")
+    if off:
+        return State("off", W.NOTHING, said)
+    if all(v == 1.0 for v in got.values()):
+        return State("on", W.DONE, W.SETUP_ON_STATE)
+    if not any(v for k, v in got.items() if not k.startswith("ask:") or len(got) == sum(x.startswith("ask:") for x in got)):
+        return State("off", W.NOTHING, said)
+    lacks = [str(a["what"]) for a in entry.get("ask", []) if a.get("secret") and got.get("ask:" + str(a["field"])) != 1.0]
+    return State("needs", W.WORKING, W.SETUP_LACKS.format(what=both(lacks)) if lacks else W.SETUP_PARTLY.format(name=name))
+
+
+def entry_line(name: str, entry: dict[str, Any], st: State) -> str:
+    what = str(entry.get("what", ""))
+    return words.SETUP_LINE.format(mark=st.mark, name=name, state=st.said, What=what[:1].upper() + what[1:])
+
