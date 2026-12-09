@@ -129,12 +129,13 @@ def check(name: str, ab: dict[str, Any], folder: Path, known: dict[str, Any] | N
     return ""
 
 
-def mark(name: str, body: str) -> str:
-    return "\n" + BEGIN.format(name=name) + body + END.format(name=name)
+def mark(name: str, body: str, begin: str = BEGIN, end: str = END) -> str:
+    """`body` between its two marker lines (an add-on's; `yerk setup`'s own pass words.SETUP_BEGIN and SETUP_END)."""
+    return "\n" + begin.format(name=name) + body + end.format(name=name)
 
 
-def unmark(text: str, name: str) -> str:
-    return re.sub(rf"\n?{re.escape(BEGIN.format(name=name))}.*?{re.escape(END.format(name=name))}", "", text, count=1, flags=re.S)
+def unmark(text: str, name: str, begin: str = BEGIN, end: str = END) -> str:
+    return re.sub(rf"\n?{re.escape(begin.format(name=name))}.*?{re.escape(end.format(name=name))}", "", text, count=1, flags=re.S)
 
 
 def tables(t: dict[str, Any], head: str = "") -> str:

@@ -13,7 +13,12 @@
 #   setup-check:     `yerk setup check`, a line each, or "no setup command"
 #   probe-page:      https://example.com opened and read (`yerk setup probe browser`, else the client)
 #   probe-wall:      http://127.0.0.1:9 refused by the wall (the same)
-# Exit 0 when every line after browser-before: held; setup-check: holds when its packages, engine and browser lines are ok
+#   setup-list:      `yerk setup list`, a line an entry: browser on, research off with what it asks
+#   on-research:     a made-up key piped to `yerk setup on research --no-restart`, a line each
+#   list-after:      research's line of `yerk setup list` again: on
+#   off-research:    `yerk setup off research --no-restart`, a line each
+#   put-back:        rooms.toml's sha256 the same as before on, and no exa.key left in the private folder's secrets
+# Exit 0 when every line after browser-before: held, the five setup lines too; setup-check: holds when its packages, engine and browser lines are ok
 # (Claude Code is missing in a container: its line says so and the check itself exits 1 there). 3: an install step failed,
 # its output in the work folder's install.log. Nothing of any install is in here: the URL and the REF are the arguments.
 set -u
@@ -147,4 +152,30 @@ fi
 echo "$page" | labelled probe-page
 echo "$wall" | labelled probe-wall
 grep -q "private address" <<<"$wall" || held=1
+if yerk setup list >/dev/null; then
+  list=$(yerk setup list)
+  echo "$list" | labelled setup-list
+  grep -qF "browser: on." <<<"$list" && grep -qF "research: off; on asks an Exa key." <<<"$list" || held=1
+  before=$(sha256sum "$P/rooms.toml" | cut -d' ' -f1)
+  on=$(printf 'not-a-real-key\n' | yerk setup on research --no-restart)
+  code=$?
+  echo "$on" | labelled on-research
+  [ $code -eq 0 ] || held=1
+  after=$(yerk setup list | grep -F "research: ")
+  echo "$after" | labelled list-after
+  grep -qF "research: on." <<<"$after" || held=1
+  off=$(yerk setup off research --no-restart)
+  code=$?
+  echo "$off" | labelled off-research
+  [ $code -eq 0 ] || held=1
+  if [ "$(sha256sum "$P/rooms.toml" | cut -d' ' -f1)" = "$before" ] && [ ! -e "$P/secrets/exa.key" ]; then
+    echo "put-back: rooms.toml's sha256 is as before on ($before), no exa.key in the secrets"
+  else
+    echo "put-back: not put back: rooms.toml's sha256 or secrets/exa.key differs from before on"
+    held=1
+  fi
+else
+  for label in setup-list on-research list-after off-research put-back; do echo "$label: no setup list command"; done
+  held=1
+fi
 exit $held

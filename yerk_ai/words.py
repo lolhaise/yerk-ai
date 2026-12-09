@@ -1255,6 +1255,74 @@ SETUP_KEPT, SETUP_CHROMIUM = "kept: the plug-in's packages in {packages} and {ch
 # `yerk setup probe browser`: one line, the page's title and its length, or the refusal's own words
 PROBE_OPENED, PROBE_REFUSED = 'the browser opened {url}: "{title}", {n} characters', "the browser did not open {url}: {said}"
 PROBE_GONE, PROBE_SLOW = "the plug-in's server ended before it answered", "the plug-in's server did not answer within {s} s"
+SETUP_CLOAK = "cloak: its own module"      # check's packages line on CloakBrowser, which needs no playwright-core
+SETUP_CLOAK_SKIP = "skipped playwright-core's own Chromium: the engine is CloakBrowser, and it is there"
+# `yerk setup list`, `on NAME` and `off NAME` (setup.py): abilities.toml's [menu.*], an entry a line, state first; every line on
+# writes sits between its entry's two markers, and off takes out exactly those
+SETUP_BEGIN = "# yerk setup {name}: yerk setup on {name} wrote these lines, yerk setup off {name} takes them out\n"
+SETUP_END = "# yerk setup {name}: end\n"
+SETUP_LINE, SETUP_LIST_END = "{mark} {name}: {state}. {What}", "yerk setup on NAME or off NAME turns one on or off; /setup in Discord shows the same, a button each"
+SETUP_ON_STATE, SETUP_OFF_STATE, SETUP_NEEDS_ON, SETUP_ASKS = "on", "off", ", needs {names} on", "; on asks {what}"
+SETUP_LACKS, SETUP_PARTLY = "needs {what}", "partly on: yerk setup on {name} writes the rest"
+SETUP_SHOWN = "no switch: {why}"
+SETUP_NO_SWITCH = {"later": "a later build turns it on", "mac": "it runs through a Mac, set up by hand",
+                   "private": "set up by hand in the private folder", "programs": "on wherever its programs are"}
+SETUP_NAMES = "yerk setup on and off take an entry of yerk setup list: {names}"
+SETUP_HAS_NO_SWITCH = "{name} has no switch: {why}; nothing written"
+SETUP_REQUIRES = "{name} needs {other} on first: yerk setup on {other}; nothing written"
+SETUP_REQUIRED = "{other} is on and needs {name}: yerk setup off {other} first; nothing written"
+SETUP_NO_SERVER = "no server of [defaults] in rooms.toml runs the web plug-in: turn on browser first (yerk setup on browser); nothing written"
+SETUP_EMPTY = "nothing typed for {what}: nothing written"
+SETUP_PROMPT = "{what} (yerk setup {name}): "
+SETUP_START = "{name} is not {to}: yerkd's start would refuse {file} ({check}: {why}); nothing written"
+SETUP_CHECKS = {"rooms": "its rooms loader", "walls": "the people guard", "yerkd": "its reading of yerkd.toml", "jobs": "the jobs file's reading"}
+SETUP_TABLE_TAKEN = "{file} has [{table}] already and yerk setup did not write it: mend it by hand; nothing written"
+SETUP_OUTSIDE = "{name}'s key file is not under the private folder's secrets: put it there by hand; nothing written"
+SETUP_NO_ROOM, SETUP_NOT_A_ROOM = "no owner room for {name}'s job: pass --room ROOM", "{room} is no owner room of rooms.toml; nothing written"
+SETUP_IS = "{name} is {to}: nothing written"
+SETUP_WAS_OFF = "{name} is off: no lines yerk setup wrote; nothing written"
+SETUP_KEPT_FILE = "kept: {file}, which {other} asks too"
+SETUP_NOT_OURS_FILE = "{file}'s lines for {name} stay: yerk setup did not write them"
+# an entry's yerkd tables the owner wrote (no yerk setup markers): read as they are, never written or taken out
+SETUP_NOT_OURS_TABLE = "{file}'s {tables} is {name}'s and yerk setup did not write it: its lines stay; nothing written"
+SETUP_OWN_ON = "{name} is on already, from your own {tables} in {file}, which yerk setup did not write; nothing written"
+SETUP_SAYS = {"how_tty": "typed, no echo", "how_stdin": "one line of stdin", "how_form": "typed in /setup's form"}
+# each write of on and off a step, done or as a dry run would take it (step)
+SETUP_DO = {"ask": ("read", "read", "{what} ({how}), never an argument"),
+            "key": ("wrote", "write", "{file}, 0600"),
+            "allow": ("wrote", "write", "{n} allow line(s) for [defaults.mcp.{server}] in rooms.toml"),
+            "yerkd": ("wrote", "write", "{tables} in yerkd.toml"),
+            "job": ("wrote", "write", "[jobs.{job}] in jobs.toml, for {room} in {tz}"),
+            "sync": ("synced", "sync", "the jobs' timers (yerk jobs sync)"),
+            "unallow": ("took", "take", "{n} allow line(s) of {name} out of rooms.toml"),
+            "untables": ("took", "take", "{tables} out of yerkd.toml"),
+            "unjob": ("took", "take", "[jobs.{job}] out of jobs.toml"),
+            "trash": ("moved", "move", "{file} to the trash")}
+SETUP_NOW = "{name} is {to}"
+# the quiet restart (D5): only when rooms.toml or yerkd.toml changed; a key is read at its next call, a job needs its sync
+SETUP_QUIET = "a quiet restart waits until no room has had a message for {window} (at most {cap}); then the rooms have {name} {to}"
+SETUP_WAITING = "a restart already waits: the rooms have {name} {to} with it"
+SETUP_NOT_RUNNING = "no yerkd running: nothing to restart; its next start reads {name}"
+SETUP_BY_HAND = "restart yerkd: the owner rooms have {name} {to} from their next session"
+SETUP_NO_RESTART = "{name}: nothing to restart; a key is read at its next call, a job runs as synced"
+SETUP_NOT_STARTED = "the quiet restart did not start ({why}): restart yerkd by hand"
+SETUP_RESTARTED = "restarted {unit}: yerkd answers its status"
+SETUP_PUT_BACK = ("restarted {unit} and yerkd gave no status in {s} s: put back what {names} wrote, and restarted {unit} "
+                  "again")
+SETUP_GAVE_UP = "no quiet in {cap}: not restarted; the files stay as written and yerkd's next start reads them"
+SETUP_NONE_WAITS = "nothing waits for a restart"
+# /setup's card in Discord (channels/discord.py) and the `setup` tool (daemon.tool_setup): the owner's, in an owner room alone
+SETUP_TURN = {"on": "Turn on {name}", "off": "Turn off {name}"}      # a button's label, by the entry's state
+SETUP_POSTED, SETUP_AGAIN = "the setup card is posted in this room: a button each", "/setup brings this back"
+SETUP_NOT_POSTED = "the setup card was not posted: Discord did not take it ({why})"
+SETUP_PEOPLE = "the setup card is for a room of yours alone: /setup in one with no people"
+SETUP_MODAL = "{name}: sent through Discord to your bot"        # a modal's title: 45 characters at most, Discord's limit
+SETUP_VIA = ("what you typed went through Discord to this install's bot and into its file; `yerk setup on {name}` in a "
+             "terminal asks it with nothing sent through Discord")
+SETUP_OWNER_ONLY = "setup answers in the owner's own rooms only"
+SETUP_OPS = "op is list, on or off; on and off take an entry of the list by its name"
+SETUP_TOOL_ASKS = ("{name} asks for a key, and a key is never typed in a room: the owner turns it on with its button on /setup's "
+                   "card, or with `yerk setup on {name}` in a terminal")
 
 
 def step(steps: dict[str, tuple[str, str, str]], key: str, dry: bool, **say: Any) -> str:
@@ -1566,7 +1634,8 @@ COMMANDS = {"model": "this room's model or account, from the next reply", "effor
             "status": "what runs now", "fast": "fast mode for this room, on or off, from the next reply",
             "login": "save a site's login for the browser; no room sees it",
             "card": "save a card the browser may pay with; no room sees it",
-            "saved": "a card's or a login's detail you saved, seen by you alone"}
+            "saved": "a card's or a login's detail you saved, seen by you alone",
+            "setup": "the setup card: what Yerk can do here, a button each"}
 CHOICE = {"model": "an account, a model or both, the account first; default clears both", "effort": "a thinking level, or default", "account": "an account by name, or default",
           "fast": "on or off; leave it out for this room's state",
           "name": "a short name for it, such as example", "site": "the site you sign in on, such as example.com",

@@ -1,6 +1,6 @@
 # Tools
 
-The 29 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
+The 30 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
 
 Written by `yerk docs own` from yerk_ai/mcp_server.py (build) and workers.WORKER_TOOLS; change those and run it again, never this page.
 
@@ -260,6 +260,18 @@ A saved name is never made again. Then the browser's type with that login types 
 - `user`: string, default ""
 - `length`: integer, default 16
 - `symbols`: boolean, default true
+
+## setup
+
+```text
+What this install of Yerk can do, and the owner's switch for each: op list says every entry of its menu, a line
+each, state first; op on or off with an entry's `name` turns it on or off as `yerk setup on NAME` does, a job's room
+this one. An entry that asks for a key is refused: the owner types a key on the /setup card, never in a room. The
+owner's own rooms only. Say its lines.
+```
+
+- `op`: string, default "list"
+- `name`: string, default ""
 
 ## transcribe
 

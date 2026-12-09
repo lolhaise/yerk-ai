@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 142659`
+- `total = 143289`
 
 ## [session_start.claude_code]
 
@@ -202,9 +202,11 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-08, need-2026-12-08-161: the hands plug-in's browser gains `download` (the file a control on a room's tab makes, such as a Download button with no link, caught and read in the signed-in page and saved in the room's work folder): the plug-in's own count of its entries 14,029 to 14,287 bytes (its branch need-2026-12-08-161), 259 more as a room's JSON spaces them (the action's one more enum value), so 14,146 to 14,405. No other line was lowered to pay for it, the total rose by the 259 (to 142,659).
 
+2026-12-08, setup-menu-2026-12-08: Yerk's own `setup` tool (the menu's list, an entry on or off, the owner's rooms alone), 630 as a room's JSON spaces its entry, the owner's ask: yerk_tools 37,883 to 38,513. No other line was lowered to pay for it, the total rose by the 630 (to 143,289).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 37883`
+- `yerk_tools = 38513`
 - `deferred_tool_names = 5960`
 - `mcp__hands__ = 14405`
 - `mcp__web-ladder__web_image = 913`
@@ -1229,7 +1231,15 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-08, nolinks-web-2026-12-08: the form browser's folder read-only to a room with people's shell and its workers, not folded to fit: daemon.py 7 (the folder made 0700 before the room's process, a link there taken out, and its denyWrite), workers.py 1 (a people worker's read-only bind of it). 44,500: 44,492 plus 8.
 
-- `lines = 44500`
+2026-12-08, setup-menu-2026-12-08: everything Yerk can do as a menu, turned on and off from the terminal, from /setup's card in Discord and from an owner room's setup tool, the owner's ask, not folded to fit: setup.py 653 (the menu, each entry's state, list, on, off, the quiet restart and its put-back, the cloak check), channels/discord.py 142 (the card, its tap, its form and the form's submit), words.py 66 (every line they print), daemon.py 47 (the card's and the tool's methods, the tool kept off a non-owner room's allow), cli.py 20 (the parser and the command), mcp_server.py 9 (the tool), addons.py 1 (mark and unmark take the marker), needs.py 0. 45,430: 44,492 plus 938.
+
+2026-12-08, setup-menu-2026-12-08 fix 1: the setup card's form gives each field a Label (discord.py 2.6 deprecates a text input's own label), its whole ask the description when the label is cut, the owner's ask, not folded to fit: channels/discord.py 1. 45,431: 45,430 plus 1.
+
+2026-12-08, setup-menu-2026-12-08, its judge's F1 and F2: an install's own settings read as they are (email's [gmail] password_file resolved as the daemon reads it, a [gmail] without yerk setup's markers left by on and off, a requires entry with a server met where that server runs) and off giving a file of no bytes back as one, the owner's ask, not folded to fit: setup.py 53, words.py 3, daemon.py 0. 45,487: 45,431 plus 56.
+
+2026-12-09, setup-menu-2026-12-08: main 2e0930ac folded in (nolinks-web, at 44,500) beside the branch's own 995, not folded to fit: 45,495, the folded tree counted.
+
+- `lines = 45495`
 
 ## Uncapped
 

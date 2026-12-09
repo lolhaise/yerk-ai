@@ -48,7 +48,7 @@ from .room import HARNESS, MIDTURN, Channel, Inbound, Room
 from .texting import check as tcheck, hands as thands, holds as tholds, intake as tintake, link as tlink, people as tpeople, \
     sender as tsender, writer as twriter
 from .texting import discord as tdiscord
-from . import abilities, addons, words   # STYLE.md: what a room reads
+from . import abilities, addons, setup, words   # STYLE.md: what a room reads
 
 log = logging.getLogger("yerk.daemon")
 YERK_TOOLS = ["mcp__yerk__send", "mcp__yerk__hold", "mcp__yerk__recall", "mcp__yerk__read_memory",
@@ -56,7 +56,8 @@ YERK_TOOLS = ["mcp__yerk__send", "mcp__yerk__hold", "mcp__yerk__recall", "mcp__y
               "mcp__yerk__voice_note", "mcp__yerk__seen", "mcp__yerk__render", "mcp__yerk__watch", "mcp__yerk__need", texts.TOOL, deletes.TOOL, emails.TOOL,
               "mcp__yerk__github_state", "mcp__yerk__page", "mcp__yerk__texts", "mcp__yerk__transcripts",
               "mcp__yerk__attachments", "mcp__yerk__zoom", "mcp__yerk__texting", "mcp__yerk__show", "mcp__yerk__people", "mcp__yerk__unsend",
-              "mcp__yerk__saved", "mcp__yerk__logins"]
+              "mcp__yerk__saved", "mcp__yerk__logins", "mcp__yerk__setup"]
+SETUP_TOOL = "mcp__yerk__setup"      # the owner's rooms' alone: spec_for leaves it off every other room's allow
 UNSEND_MOST = 20       # the messages one `unsend` call takes back, each read and then deleted or edited on its own
 SAVED_PARTS = {"card": paycards.PARTS, "login": logins.PARTS}   # what the `saved` tool's tap and /saved show of each kind, in order
 # A shell room's sandbox when rooms.toml gives it no [rooms.NAME.sandbox] table: unsandboxed, a Read deny stops `cat` and
@@ -236,7 +237,8 @@ class Yerkd:
         token = secrets.token_hex(16)                      # this process's credential, bound with its session
         header = write_private(rdir / "hook-header", f"{mcp_server.HEADER}: {token}\n")    # curl reads it: never in an argv
         code = [*self.code_reads(), *self.plugin_reads(), *self.worker_reads(name), *self.docs_reads(name)] if self.owner(name) else []   # the checkouts that run, each worker's folder, Yerk's docs
-        settings: dict[str, Any] = {"permissions": {"allow": [f"Read(/{layer}/**)", *code, *YERK_TOOLS, *conf.get("allow", [])],
+        ours = [t for t in YERK_TOOLS if t != SETUP_TOOL or self.owner(name)]      # setup: the owner's rooms alone
+        settings: dict[str, Any] = {"permissions": {"allow": [f"Read(/{layer}/**)", *code, *ours, *conf.get("allow", [])],
                                                     "deny": self.never_read()}, "hooks": hooks.settings_for(f"{self.url}/hook", header)}
         shell = conf.get("sandbox", dict(SANDBOX) if SHELLS & set(conf.get("tools") or []) else None)   # Claude Code's own
         dirs, writes = [layer, *self.read_dirs.get(name, [])], [work.resolve()]      # `read`, as F4 judged it; where Write, Edit and a redirect land
@@ -344,6 +346,51 @@ class Yerkd:
         r = await asyncio.to_thread(logins.save, self.private, name, site, user, password)
         log.info("room %s: /login %s %s", room, "saved" if r["ok"] else "refused", f"{r['name']} for {r['site']}" if r["ok"] else "")
         return r
+
+    def setup_card(self) -> tuple[list[str], list[tuple[str, list[tuple[str, str, str]]]]]:
+        """/setup's card from the install as it is now (setup.py): the check's lines, collected, each path its last name as a
+        room reads one, then each group's entries."""
+        lines: list[str] = []
+        setup.check(self.private, self.state, say=lambda x: lines.append(words.no_paths(x)))
+        return lines, setup.groups(self.private, self.state)
+
+    def setup_groups(self) -> list[tuple[str, list[tuple[str, str, str]]]]:
+        """The card's groups as the install is now (setup.groups): a tap edits its post from them."""
+        return setup.groups(self.private, self.state)
+
+    def setup_asks(self, name: str) -> list[dict[str, Any]]:
+        """What turning `name` on would ask now (setup.wants); [] for a name of no entry."""
+        tab = setup.menu()
+        return setup.wants(tab[name], self.private, setup.settings(self.private, self.state), name) if name in setup.entries(tab) else []
+
+    async def setup_switch(self, room: str, name: str, on: bool, values: dict[str, str] | None = None) -> dict[str, Any]:
+        """/setup's tap and its form, and the setup tool: `yerk setup on NAME` or `off NAME` off the loop, `room` its --room.
+        A form's `values` are handed in memory to the ask alone, each straight to its file (0600), and never kept, logged
+        or answered: the log line names the entry and the room only."""
+        given = dict(values or {})
+        lines: list[str] = []
+        code = await asyncio.to_thread(setup.switch, name, on, self.private, self.state, room=room,
+                                       ask=lambda a: given.pop(str(a["field"]), ""), say=lines.append, how=words.SETUP_SAYS["how_form"])
+        given.clear()
+        log.info("setup: room %s turned %s %s: %s", room, name, "on" if on else "off", {0: "done", 2: "refused"}.get(code, "failed"))
+        return {"ok": code == 0, "lines": lines}
+
+    async def tool_setup(self, room: str, op: str = "list", name: str = "") -> dict[str, Any]:
+        """The `setup` tool (D9): the menu's list, or one entry on or off as `yerk setup` does with this room as its --room;
+        the owner's rooms only (spec_for leaves it off every other room's allow too), and never an on that would ask for a
+        key: a key is never typed in a room, /setup's card asks it."""
+        if not self.owner(room):
+            log.warning("setup: room %s is not an owner room; its setup call was refused", room)
+            return {"ok": False, "error": words.SETUP_OWNER_ONLY}
+        if (op := (op or "list").strip().lower()) == "list":
+            lines: list[str] = []
+            await asyncio.to_thread(setup.listing, self.private, self.state, lines.append)
+            return {"ok": True, "lines": lines}
+        if op not in ("on", "off") or not name:
+            return {"ok": False, "error": words.SETUP_OPS}
+        if op == "on" and self.setup_asks(name):
+            return {"ok": False, "error": words.SETUP_TOOL_ASKS.format(name=name)}
+        return await self.setup_switch(room, name, op == "on")
 
     async def tool_logins(self, room: str, op: str = "", name: str = "", site: str = "", user: str = "", length: int = logins.SIZE,
                           symbols: bool = True) -> dict[str, Any]:
