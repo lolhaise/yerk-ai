@@ -1277,6 +1277,11 @@ def relay_line(row: dict[str, Any]) -> str:
     return words.SUB + saved.format(id=row["id"])
 
 
+def started_for(row: dict[str, Any]) -> str:
+    """Who a worker was started for, from its worker.json (in its folder: `staging`, else its report's); "" when none."""
+    return str(Systemd._spec(Path(str(row.get("staging") or Path(str(row["report"])).parent))).get("audience") or "")
+
+
 def ending(row: dict[str, Any], x: dict[str, Any], state: str, detail: str, finished: float | None = None,
            result: str | None = None) -> dict[str, Any]:
     """`end`, a worker's end as its card, its hooks and its relay read it: how it settled and its exit record `x`. Built at
@@ -1361,7 +1366,7 @@ class Workers:
     def withheld(self, row: dict[str, Any]) -> str:
         """Why a worker's report is kept from its room, "" when it is not: its room answers others than its worker.json says
         it did at the start; one that says none (started before this was kept) is told in a room that answers the owner alone."""
-        made = str(Systemd._spec(Path(str(row["staging"]))).get("audience") or "")
+        made = started_for(row)
         return "" if (made or OWNER_AUDIENCE) == self.answering(str(row["room"])) else words.HELD_CHANGED if made else words.HELD_UNKNOWN
 
     def keep_token(self, row: dict[str, Any]) -> None:
@@ -1425,8 +1430,8 @@ class Workers:
         if action == "stop":
             return await self.stop(str(req.get("id", "")))
         if action == "list":                             # its own room's session reads no line of a report withheld from it
-            return {"ok": True, "workers": [{**r, "result": ""} if r["room"] == caller and self.withheld(
-                {"room": r["room"], "staging": str(Path(r["report"]).parent)}) else r for r in listing(self.ledger, room=caller if people else "")]}
+            return {"ok": True, "workers": [{**r, "result": ""} if r["room"] == caller and self.withheld(r) else r
+                                            for r in listing(self.ledger, room=caller if people else "")]}
         if action == "report":                           # its git reads off the loop
             if (row := self.ledger.worker_get(wid)) and row["room"] == caller and self.withheld(row):
                 return {"ok": False, "line": words.WORKER_HELD.format(id=wid)}
@@ -1789,7 +1794,7 @@ class Workers:
                                relay_note=f"inbound {mid}" + (f", waiting: {busy}" if busy else "") if n is None else
                                f"inbound {mid}, asked again after a restart" + ", a second telling" * bool(n))
         msg = Inbound(mid, "yerk", text, attempt=n or 0, cap=self.conf.relay_reply, must="" if held else relay_line(row),
-                      then=then, alone=True, made="" if held else Systemd._spec(Path(str(row["staging"]))).get("audience") or OWNER_AUDIENCE)
+                      then=then, alone=True, made="" if held else started_for(row) or OWNER_AUDIENCE)
         self.ask(row["room"], msg)
         return held
 
