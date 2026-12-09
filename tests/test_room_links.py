@@ -242,3 +242,19 @@ def test_t4_the_owners_text_backfill_writes_nothing_through_a_link_at_the_inbox(
     with pytest.raises(nolink.Linked):
         cli.main(["files", "backfill", "own-room", "--private", str(priv), "--state", str(state)])
     assert landed(outside) == ["was/m-1/report.pdf"]
+
+
+def test_t5_a_link_at_a_trusted_rooms_inbox_never_unwalls_the_root_it_points_at(tmp_path, monkeypatch):
+    """The wall leaves a trusted room's own inbox out of the memory roots it denies; a link there is no inbox of its own."""
+    import json
+
+    from test_trusted_room import covered, layout
+
+    from yerk_ai.daemon import Yerkd
+    home, private, state = layout(tmp_path, monkeypatch)
+    (other := tmp_path / "another-root").mkdir()                            # a memory root of the owner's, outside the home
+    (other / "a-day.md").write_text("- an owner line\n")
+    (private / "yerkd.toml").write_text(f'[memory]\nroot = "memory"\nalso = {json.dumps([str(other)])}\n')
+    (work := state / "rooms" / "family-room" / "work").mkdir(parents=True)
+    (work / "inbox").symlink_to(other)
+    assert covered(other.resolve(), [str(p) for p in Yerkd(private, state).walled("family-room")])
