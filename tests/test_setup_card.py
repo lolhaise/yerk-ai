@@ -19,11 +19,11 @@ from test_setup import LADDER
 from test_slash import FAKE, It
 
 import yerk_ai.channels.discord as dmod
-from yerk_ai import setup, words
+from yerk_ai import mcp_server, setup, words
 from yerk_ai.accounts import Account
 from yerk_ai.channels.discord import DiscordChannel
 from yerk_ai.config import EXAMPLE_PRIVATE
-from yerk_ai.daemon import Yerkd
+from yerk_ai.daemon import SETUP_TOOL, Yerkd
 
 KEY = "not-a-real-" + "card-key"
 CHECK = [f"{words.DONE} the private folder: ok", f"{words.NOTHING} bwrap: not on the PATH"]
@@ -152,3 +152,23 @@ def test_a_slow_tap_is_answered_in_two_and_its_post_edited_once(y, monkeypatch):
     assert said[1][1] == f"{words.DONE} installed the web plug-in's packages (npm ci --omit=dev in plugins/web)"
     assert len(client.edits) == 1 and client.edits[0][:2] == (ROOM_CH, POST)
 
+
+def via_server(y, monkeypatch, room, **args):
+    monkeypatch.setattr(mcp_server, "caller_room", lambda ctx: room)
+    got = asyncio.run(mcp_server.build(y, y.port, y.hook).call_tool("setup", args))
+    return json.loads((got[0] if isinstance(got, tuple) else got)[0].text)
+
+
+def test_the_setup_tool_lists_in_an_owner_room_refuses_a_key_and_a_room_with_people_and_is_on_no_such_room_s_allow(y, monkeypatch):
+    got = via_server(y, monkeypatch, ROOM, op="list")
+    assert got["ok"] and len(got["lines"]) == 12 and got["lines"][1].startswith(f"{words.NOTHING} research: off; on asks an Exa key.")
+    assert via_server(y, monkeypatch, ROOM, op="on", name="research") == {
+        "ok": False, "error": "research asks for a key, and a key is never typed in a room: the owner turns it on with its button on "
+                              "/setup's card, or with `yerk setup on research` in a terminal"}
+    assert not (y.private / "secrets" / "exa.key").exists()
+    assert via_server(y, monkeypatch, ROOM, op="grant") == {"ok": False, "error": words.SETUP_OPS}
+    assert SETUP_TOOL in y.spec_for(ROOM).settings["permissions"]["allow"]
+    y.room_confs[ROOM]["privacy"] = "family"                          # a room with people
+    assert via_server(y, monkeypatch, ROOM, op="list") == {"ok": False, "error": "setup answers in the owner's own rooms only"}
+    allow = y.spec_for(ROOM).settings["permissions"]["allow"]
+    assert SETUP_TOOL not in allow and "mcp__yerk__saved" in allow

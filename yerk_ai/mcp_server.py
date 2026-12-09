@@ -2,9 +2,9 @@
 # official Python SDK) and the send tool's shape are adapted from Hermes Agent v0.22.2,
 # mcp_serve.py (create_mcp_server, messages_send), https://github.com/NousResearch/hermes-agent
 # Copyright (c) 2025 Nous Research. MIT License. See NOTICE.
-"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: twenty-nine tools (send,
+"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: thirty tools (send,
 unsend, hold, recall, read_memory, remember, worker, schedule, settings, transcribe, voice_note, seen, render, watch, transcripts, need, text, email, delete, github_state,
-page, texts, texting, attachments, zoom, show, people, saved, logins). Transcribe, voice_note, watch, transcripts, text, email, github_state, attachments, unsend
+page, texts, texting, attachments, zoom, show, people, saved, logins, setup; setup the owner's rooms' alone). Transcribe, voice_note, watch, transcripts, text, email, github_state, attachments, unsend
 and saved are here and not plug-ins because the daemon has the network (github_state the token, unsend and saved the bot) and a room's shell has none, saved
 also because only the daemon reads the secrets and no room may, logins because no room writes the secrets folder, seen because no owner
 room has a Write tool, render because LibreOffice needs a writable /tmp a room's sandbox does not give (and LaTeX a sandbox of its own, a shell or
@@ -105,6 +105,7 @@ class Daemon(Protocol):
     async def tool_saved(self, room: str, name: str = "", part: str = "") -> dict[str, Any]: ...
     async def tool_logins(self, room: str, op: str = "", name: str = "", site: str = "", user: str = "", length: int = 16,
                           symbols: bool = True) -> dict[str, Any]: ...
+    async def tool_setup(self, room: str, op: str = "list", name: str = "") -> dict[str, Any]: ...
 
 
 def caller_room(ctx: Context) -> str:
@@ -355,6 +356,14 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         characters (16 unless the site's rule says other) with both cases, a digit and a symbol unless `symbols` is false.
         A saved name is never made again. Then the browser's type with that login types each part unseen. Say its `line`."""
         return json.dumps(await daemon.tool_logins(caller_room(ctx), op, name, site, user, length, symbols))
+
+    @mcp.tool()
+    async def setup(op: str = "list", name: str = "", *, ctx: Context) -> str:
+        """What this install of Yerk can do, and the owner's switch for each: op list says every entry of its menu, a line
+        each, state first; op on or off with an entry's `name` turns it on or off as `yerk setup on NAME` does, a job's room
+        this one. An entry that asks for a key is refused: the owner types a key on the /setup card, never in a room. The
+        owner's own rooms only. Say its lines."""
+        return json.dumps(await daemon.tool_setup(caller_room(ctx), op, name))
 
     @mcp.tool()
     async def transcribe(path: str, owner_yes: bool = False, *, ctx: Context) -> str:
