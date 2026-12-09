@@ -9,6 +9,28 @@ files into pieces changes.
 
 ## 2026-12-08
 
+### people-workers-2026-12-08 (a room with people and the trusted shell starts workers of its own, behind its own wall)
+
+- A room whose privacy is not the owner's and whose rooms.toml table says `shell = "trusted"` can now hand a long job
+  to a worker, through the same `worker` tool your own rooms use: start, list, report and stop. It reaches its own
+  workers only: its list shows only them, and asking for another room's worker gets the answer an id that does not
+  exist gets. A room with people and no trusted shell is refused exactly as before.
+- Such a worker runs one at a time for its room, 45 minutes at most, on your accounts' usual order and the room's own
+  model and tools. A start that names an account, a model or a brief file is refused with one line; `now` is ignored.
+- Its unit always hides your home, whatever `[workers] home` says: it sees its own folder, the room's work folder and
+  layer, and Yerk's code without its git history, nothing else of yours. Its shell runs inside the room's wall with the
+  room's own network allowlist (none set: no domain at all), and its file tools cannot read its login or its process's
+  environment. A file it makes for the room goes in the room's work folder, the one place the room reads.
+- With `[workers] yerk_tools`, its memory tools read that room's lines alone, under a token of its own.
+- Its add-ons are only the room's own `worker_addons` (a start may pick among them; any other name is refused), each run
+  outside the worker's unit as the room's own add-on servers run outside the room's sandbox, so a browser add-on reaches
+  what the room's own browser reaches.
+- Your own rooms' workers are unchanged.
+
+**Upgrading**: nothing to do. A room with people gets workers only with `shell = "trusted"`; give it `worker_addons`
+(for a browser, its own browser server's name) to hand its workers add-ons. Those run in a second unit,
+`yerk-worker-<id>-addons`, started before the worker's and stopped at its end; `yerk status` does not list it.
+
 ### olderlines-narrow-2026-12-08 (a filed fact comes back with an older summary line only when the line shares three rarer words with it, not two)
 
 - A room that files a fact with `remember` is shown, as `older`, the summary lines on file that name every word of the

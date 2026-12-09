@@ -175,7 +175,9 @@ ROOM_WORDS = {
     "room may add filesystem.denyRead, filesystem.denyWrite and the network allowlist, no other key",
     "sealed": "true: in Yerk's own tree, the room's own lines only, no other room's lines, notes, facts or rules",
     "shell": "trusted: a room with people that runs the owner rooms' tools, its shell inside the daemon's wall (`yerk explain trusted`), Write "
-    "and Edit on its layer and work folder only",
+    "and Edit on its layer and work folder only. Its workers are its own (start, list, report, stop): one at a time, 45 minutes at most, each "
+    "in a unit hiding the home but its folder, the room's work folder and layer and Yerk's code, its shell in the room's wall and network "
+    "allowlist, its memory tools reading this room's lines alone",
     "thinking_panel": "owner-only rooms: a thinking line on the card, about 5 s a reply (default false)",
     "timezone": "the room's IANA zone: its clock line (default UTC) and its jobs (else [memory] timezone)",
     "tools": "the built-in tools the room's Claude Code gets (--tools); a shell tool brings the sandbox",
@@ -188,7 +190,8 @@ ROOM_WORDS = {
     "not to this room (default: the other assistant)",
     "worker_addons": "the room's own add-on tools every worker started from it gets, each named as a worker start's addons names one (a "
     "tool as allow has it, or a server's name for each of its tools allow names); one allow has not, or on a server whose table passes a "
-    "credential, is skipped and the worker starts. An owner room carries [defaults] worker_addons unless it sets its own; [] gives none",
+    "credential, is skipped and the worker starts. An owner room carries [defaults] worker_addons unless it sets its own; [] gives none. "
+    "A room with people and shell = \"trusted\": its own worker_addons alone (a start picks among them), each served outside the worker's unit",
     "watch_wait": "seconds the room waits for the watched assistant's answer after a watched message, counted again from that assistant's "
     "progress card's last edit while the card is up, at most three times this (default 150)",
 }

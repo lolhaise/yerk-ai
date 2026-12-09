@@ -2921,4 +2921,15 @@ secs = 60
 # asked and ended by its answer, the open cards loaded at the Discord start with one journal line, a docstring's line),
 # texting/discord.py 2 (CARD_DAYS, the module's words on the card's own row), words.py 0 (the gone line's words).
 # 43,738: 43,707 plus 31.
-lines = 43738
+# 2026-12-08, people-workers-2026-12-08: workers for a room with people, behind that room's own wall, the owner's ask, not
+# folded to fit: workers.py 241 (a people room's start, list, report and stop of its own; its unit's binds, the python and
+# site-packages, Yerk's checkout with its .git shut; its memory token; its shell's wall and environment; its add-ons unit,
+# the socket server and the bridge; the module's words), gates.py 22 (its file tools kept from its token, /proc and /sys),
+# daemon.py 11 (Yerkd.people and its layer's check, owner_only, the tool's caller, control under its token), words.py 6 (the lines it hears),
+# mcp_server.py 6 (the checker's worker tokens, its server's token file), config.py 3 (shell and worker_addons in the key
+# table), jobs.py 2 (post_control's token file). 43,998: main's 43,707 plus 291.
+# 2026-12-08, people-workers-2026-12-08: main 07be56fe folded in (card-keep, at 43,738) beside the branch's own 291, not
+# folded to fit: 44,029, the folded tree counted.
+# 2026-12-08, people-workers-2026-12-08: a people room's worker's claude starts without the subprocess scrub, workers.py 2
+# (claude_env's docstring says why, the module's words say what keeps its shell from the token), not folded to fit: 44,031.
+lines = 44031
