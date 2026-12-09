@@ -663,7 +663,7 @@ class Room:
         """seed.json as read while the room answers who it was moved under (its `audience`; none on file, as from before
         audiences: the owner's room alone, engine.answers), and so does the session it would ride (`made_for`: the live
         process's spec, fixed at its start, never the conf read again), {} otherwise: only then is it named (_seed_to) and
-        given (_seed_due)."""
+        given (_seed_due), and only then does it make a fresh start due (_seed_fresh)."""
         held = self._held_seed()
         return held if held and all(answers(str(held.get("audience") or ""), a) for a in (audience(self.name, self.conf), *made_for)) else {}
 
@@ -716,8 +716,13 @@ class Room:
         return rp, t, started, old, before, turns, len(tail), False, memory.chars(summary)
 
     def _seed_fresh(self) -> bool:
-        """A seed waits (seed.json) and names no session the room is bound to (`to`): the run starts a fresh session, as a recap does."""
+        """A seed waits (seed.json) and names no session the room is bound to (`to`): the run starts a fresh session, as a recap does.
+        One moved under another audience than the room's is never given (_seed_now): it goes, as a change's drop takes it (CARRY)."""
         if not (held := self._held_seed()):
+            return False
+        if not self._seed_now():
+            (self.state / "rooms" / self.name / "seed.json").unlink(missing_ok=True)
+            log.info("room %s: a seed moved under another audience than the room's goes unread", self.name)
             return False
         bound = str((SessionTable(self.state / "sessions.json").get(self.name) or {}).get("session_id") or "")
         return not bound or str(held.get("to") or "") != bound

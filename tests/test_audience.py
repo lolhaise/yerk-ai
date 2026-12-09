@@ -545,3 +545,23 @@ def test_a_seed_is_given_only_to_a_session_made_for_who_it_was_moved_under_whoev
     assert said(tmp_path, "go on") == [msg.sent] and msg.sent == "go on"     # the session made for 11 and 22: no seed
     assert "to" not in json.loads((folder / "seed.json").read_text())
 
+
+def test_a_seed_stranded_by_a_change_inside_its_fresh_start_goes_and_the_next_two_messages_resume_one_session(
+        room_env, tmp_path, monkeypatch):
+    make_room, ledger = room_env
+    conf: dict = {}
+    room = make_room(conf)
+    say(room, ledger, "1", "hello")
+    wait_idle(room)
+    folder = seeded(tmp_path, room)               # moved while the room answered the owner (none on file: from before audiences)
+    hit = inside_start(monkeypatch, conf, FAMILY)  # inside the seed's own fresh start: neither named nor given
+    msg, got = say(room, ledger, "2", "go on")
+    assert got == "started"
+    wait_idle(room)
+    second, n = row(tmp_path, "r")["session_id"], len(starts(tmp_path))
+    assert hit and msg.sent == "go on" and row(tmp_path, "r")["audience"] == audience("r", conf)
+    for mid in ("3", "4"):
+        say(room, ledger, mid, "and again")
+        wait_idle(room)
+        assert row(tmp_path, "r")["session_id"] == second and not (folder / "seed.json").exists()
+    assert not any("--session-id" in a for a in starts(tmp_path)[n:])   # no fresh start made due by the seed
