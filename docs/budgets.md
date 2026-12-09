@@ -1239,7 +1239,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-09, setup-menu-2026-12-08: main 2e0930ac folded in (nolinks-web, at 44,500) beside the branch's own 995, not folded to fit: 45,495, the folded tree counted.
 
-- `lines = 45495`
+2026-12-09, need-2026-12-09-164: a room with people's shell writes its browser folder again, all but the profile and its KEEP, since a browser that sees that folder alone puts a file on a form from there only, not folded to fit: daemon.py 7 (the profile and KEEP made before the room's process, a link at either taken out, a plain file at the profile's name left to the plug-in's refusal; their two denies in place of the folder's, and the wall's words for the sandbox's pin). 45,502: 45,495 plus 7.
+
+- `lines = 45502`
 
 ## Uncapped
 

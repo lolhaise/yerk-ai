@@ -47,11 +47,11 @@ def covered(path: Path, entries: list[str]) -> bool:
     return any(path == Path(e) or path.is_relative_to(Path(e)) for e in entries)
 
 
-def test_a_people_rooms_wall_shuts_its_browser_folder_to_writes_made_0700_before_its_first_process(tmp_path, monkeypatch):
+def test_a_people_rooms_wall_shuts_its_browser_profile_and_keep_to_writes_made_before_its_first_process(tmp_path, monkeypatch):
     """The web plug-in's form browser runs on work/browser/profile by its path, outside the wall, for its whole run, so a room
-    with people's shell sees that folder read-only (denyWrite), the daemon making it 0700 before the room's first process: a
-    link put there before is taken out, its target untouched. The rest of the work folder stays the room's; an owner room's
-    wall shuts no browser folder."""
+    with people's shell sees that profile and the KEEP beside it read-only (denyWrite), the daemon making the folder and the
+    profile 0700 and KEEP 0600 before the room's first process: a link put there before is taken out, its target untouched.
+    The rest of the work folder stays the room's; an owner room's wall shuts no browser folder."""
     home, private, state = layout(tmp_path, monkeypatch)
     work, elsewhere = state / "rooms" / "family-room" / "work", tmp_path / "elsewhere"
     elsewhere.mkdir()
@@ -61,11 +61,56 @@ def test_a_people_rooms_wall_shuts_its_browser_folder_to_writes_made_0700_before
     y = Yerkd(private, state)
     fs = y.spec_for("family-room").settings["sandbox"]["filesystem"]
     browser = work.resolve() / "browser"
-    assert str(browser) in fs["denyWrite"] and not covered(browser, fs["denyRead"])
-    assert browser.is_dir() and not browser.is_symlink() and browser.stat().st_mode & 0o777 == 0o700
+    for p in (browser / "profile", browser / "KEEP"):
+        assert str(p) in fs["denyWrite"] and not covered(p, fs["denyRead"]), p
+    for p in (browser, browser / "profile"):
+        assert p.is_dir() and not p.is_symlink() and p.stat().st_mode & 0o777 == 0o700, p
+    keep = browser / "KEEP"
+    assert keep.is_file() and not keep.is_symlink() and keep.stat().st_mode & 0o777 == 0o600
     assert [x.name for x in elsewhere.iterdir()] == ["marker"]
     assert not covered(work.resolve() / "notes.md", fs["denyWrite"])
-    assert not any(e.endswith("/browser") for e in y.wall("work-room")["filesystem"]["denyWrite"])
+    assert not any("/browser" in e for e in y.wall("work-room")["filesystem"]["denyWrite"])
+
+
+def test_a_people_rooms_shell_writes_its_browser_folder_but_the_profile_and_keep(tmp_path, monkeypatch):
+    """need-2026-12-09-164: a room whose browser sees the room's browser folder alone (a container with that folder mounted)
+    puts a file on a form only from inside it, and with the whole folder denied writes its shell met a read-only file system
+    copying a new file in, so the file never reached the form. Only the profile and KEEP are denied now, so a file copied
+    into a folder of its own there, and what the browser saved beside it, are the shell's to write; a link the shell left at
+    the profile or at KEEP while the folder was open is taken out, its target untouched, and a real profile and KEEP stay
+    as they were."""
+    home, private, state = layout(tmp_path, monkeypatch)
+    browser, elsewhere = state / "rooms" / "family-room" / "work" / "browser", tmp_path / "elsewhere"
+    for d in (elsewhere, browser / "uploads", browser / "out"):
+        d.mkdir(parents=True)
+    (elsewhere / "marker").write_text("not the room's\n")
+    (browser / "profile").symlink_to(elsewhere)
+    (browser / "KEEP").symlink_to(elsewhere / "marker")
+    y = Yerkd(private, state)
+    fs = y.spec_for("family-room").settings["sandbox"]["filesystem"]
+    real = browser.resolve()
+    for p in (real, real / "uploads" / "permit.pdf", real / "out" / "page.png", real / "a-new-folder"):
+        assert not covered(p, fs["denyWrite"]) and not covered(p, fs["denyRead"]), p
+    assert covered(real / "profile" / "Default" / "Cookies", fs["denyWrite"]) and covered(real / "KEEP", fs["denyWrite"])
+    assert not (browser / "profile").is_symlink() and (browser / "profile").is_dir()
+    assert not (browser / "KEEP").is_symlink() and (browser / "KEEP").is_file()
+    assert sorted(x.name for x in elsewhere.iterdir()) == ["marker"] and (elsewhere / "marker").read_text() == "not the room's\n"
+    (browser / "profile" / "Local State").write_text("{}\n")
+    (browser / "KEEP").write_text("kept by hand\n")
+    y.spec_for("family-room")
+    assert (browser / "profile" / "Local State").read_text() == "{}\n" and (browser / "KEEP").read_text() == "kept by hand\n"
+
+
+def test_a_plain_file_at_the_browser_profiles_name_never_stops_a_people_rooms_start(tmp_path, monkeypatch):
+    """A plain file where the profile folder goes is left as it is and denied writes like the folder: the room still
+    starts, and the web plug-in refuses to run its browser on it with its own line (nolink: not a plain folder)."""
+    home, private, state = layout(tmp_path, monkeypatch)
+    browser = state / "rooms" / "family-room" / "work" / "browser"
+    browser.mkdir(parents=True)
+    (browser / "profile").write_text("not a folder\n")
+    fs = Yerkd(private, state).spec_for("family-room").settings["sandbox"]["filesystem"]
+    assert (browser / "profile").read_text() == "not a folder\n" and str(browser.resolve() / "profile") in fs["denyWrite"]
+    assert (browser / "KEEP").is_file()
 
 
 def test_a_trusted_people_room_starts_with_the_owner_tools_and_its_shell_inside_the_daemons_wall(tmp_path, monkeypatch):
