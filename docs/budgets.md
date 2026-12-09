@@ -1239,7 +1239,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-09, setup-menu-2026-12-08: main 2e0930ac folded in (nolinks-web, at 44,500) beside the branch's own 995, not folded to fit: 45,495, the folded tree counted.
 
-- `lines = 45495`
+2026-12-09, need-2026-12-09-163: a people room's worker's shell writes its room's work folder as the room's own shell does, but the room's browser folder and the room's own denyWrite, since its sandbox wrote its own folder alone, which the room never reads, and a file its browser saved there never reached the room; folded in part, so the README's 45,000 holds: workers.py 4 (walled_shell's grant and its docstring; the start's room work folder named once on the line of its add-ons' folder, the prompt's line on copying there before the end and the module's words, each on the lines it had). 45,499: 45,495 plus 4.
+
+- `lines = 45499`
 
 ## Uncapped
 

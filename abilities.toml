@@ -2111,6 +2111,19 @@ needs = "an owner room with Read, Grep or Glob in its tools that is not sealed; 
 free_path = "this is the free path"
 asked_as = ["read the worker's folder", "read a worker's folder", "read the worker's patch", "read a worker's patch", "the worker's files"]
 
+# need-2026-12-09-163: a worker a room with people started saved its browser's files in its own folder, and its shell, whose
+# sandbox wrote that folder alone, could not copy them into the room's work folder, the one place the room reads.
+[abilities.worker-files]
+state = "built"
+what = "A worker started from a room with people hands its files to the room: its shell writes the room's work folder as the room's own shell does, so a file it made, or one its browser saved in the worker's own folder, which the room never reads, is copied there before it ends, as its brief tells it. The room's browser folder (its sign-ins) and what the room's own sandbox table denies writes stay shut to it, as to the room's shell. Its unit already bound that folder back read and write; only its shell's sandbox, which wrote its own folder alone, kept it out. An owner room's worker writes the room's work folder as before."
+tier = "free"
+needs = "a room with people and shell = \"trusted\" in rooms.toml, which starts workers of its own; Claude Code's sandbox (on Linux, bubblewrap)"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["worker's files to the room", "worker's output files", "worker can't write the work folder", "files the worker's browser saved",
+            "copy the worker's files", "worker's files reach the room"]
+layer = 5
+
 # need-2026-11-21-134: a room relaying a plug-in worker's result, its branch, head and commits named, had its Read of the
 # worktree's HEAD in the plug-in's own .git and its Grep of that .git's refs refused, and checked the worktree's files instead.
 [abilities.worker-branch]
@@ -2640,5 +2653,5 @@ needs = ["later", "key:github"]
 what = "always on: memory, rooms, jobs, workers, the gates and the docs"
 group = "core"
 default = "on"
-abilities = ["abilities", "assistant-files", "attachments", "capture", "claude-docs", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "open-loops", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-people", "room-settings", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-folder", "workers", "yerk-docs"]
+abilities = ["abilities", "assistant-files", "attachments", "capture", "claude-docs", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "open-loops", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-people", "room-settings", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
 needs = []

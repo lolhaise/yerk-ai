@@ -89,7 +89,9 @@ def test_a_people_room_starts_its_own_worker_in_a_hidden_unit_and_one_without_th
     assert p.units.hides({"room": "work-room"}) is False                                  # an owner room's worker there: open
     prompt = (folder / "PROMPT.md").read_text()
     work = p.state / "rooms" / "family-room" / "work"
-    assert f"- A file meant for the room goes in its work folder, {work}: the one place the room can read it.\n" in prompt
+    assert (f"- A file meant for the room goes in its work folder, {work}: the one place the room can read it, and your shell writes "
+            "there. Before you end, copy there what the room needs from your folder, your browser's files too: the room never reads "
+            "yours.\n") in prompt
     go(p.y.workers.complete(out["id"]))
     for layer in (".", "secrets", "secrets/keys", "memory", "main", str(p.state), str(p.state / "rooms" / "family-room")):   # not its own
         p.y.room_confs["family-room"]["layer"] = layer
@@ -282,7 +284,9 @@ def test_a_people_workers_shell_runs_in_its_rooms_wall_its_tools_are_its_rooms_a
     assert settings["hooks"]["PreToolUse"][0]["hooks"][0]["onFailure"] == "block"
     box = settings["sandbox"]
     assert box["enabled"] is True and box["allowUnsandboxedCommands"] is False and box["failIfUnavailable"] is True
-    assert box["network"] == {"strictAllowlist": True, "allowedDomains": ["example.org"]} and box["filesystem"] == {"denyRead": [token]}
+    work = p.state / "rooms" / "family-room" / "work"
+    assert box["network"] == {"strictAllowlist": True, "allowedDomains": ["example.org"]} and box["filesystem"] == {
+        "denyRead": [token], "allowWrite": [str(work)], "denyWrite": [str(work / "browser")]}
     assert "sandbox" not in json.loads(Path(theirs["settings"]).read_text())
     assert spec["tools"] == json.loads(TOOLS) and "WebFetch" not in spec["tools"] and "WebSearch" not in spec["tools"]
     assert theirs["tools"] == workers.TOOLS
@@ -302,6 +306,28 @@ def test_a_people_workers_shell_runs_in_its_rooms_wall_its_tools_are_its_rooms_a
     (folder / "env").symlink_to("/proc/self/environ")
     assert gate(spec, "Read", file_path=str(folder / "env"))["hookSpecificOutput"]["permissionDecision"] == "deny"
     assert gate(spec, "Read", file_path=str(folder / "PROMPT.md")) == {} and gate(theirs, "Read", file_path="/proc/1/environ") == {}
+
+
+def test_a_people_workers_shell_writes_its_rooms_work_folder_but_its_browser_folder_and_the_rooms_own_denies(tmp_path, monkeypatch):
+    """The wall: a people worker's sandbox wrote its working folder alone, its own, which the room never reads, so a file its
+    browser saved there could not be copied into the room's work folder. Its shell writes the folder its unit binds back read
+    and write, its own room's work folder and no other, the room's browser folder and the room's own denyWrite kept shut, as
+    the room's own shell has them; an owner room's worker has no sandbox, as before."""
+    keep = "~/example-keep"
+    mom = f'shell = "trusted"\ntools = {TOOLS}\n{NET}[rooms.family-room.sandbox.filesystem]\ndenyWrite = ["{keep}", "{keep}"]\n'
+    p = people(tmp_path, monkeypatch, mom=mom)
+    out, owners = go(p.y.tool_worker("family-room", {"action": "start", "brief": "Save the parts list for the room."}),
+                     p.y.tool_worker("work-room", {"action": "start", "brief": "y"}))
+    folder, work = Path(out["staging"]), p.state / "rooms" / "family-room" / "work"
+    spec = json.loads((folder / "worker.json").read_text())
+    fs = json.loads(Path(spec["settings"]).read_text())["sandbox"]["filesystem"]
+    assert fs["allowWrite"] == [str(work)] and fs["denyWrite"] == [str(work / "browser"), keep]
+    props = p.units.sandbox(folder, p.units.calls[0]["env"])[1::2]
+    assert f"BindPaths=-{work}" in props and f"BindReadOnlyPaths=-{work / 'browser'}" in props       # what the shell writes through
+    assert not any("work-room" in x for x in [*fs["allowWrite"], *fs["denyWrite"]])
+    theirs = json.loads((Path(owners["staging"]) / "worker.json").read_text())
+    assert "sandbox" not in json.loads(Path(theirs["settings"]).read_text())
+    assert "your shell writes there" not in (Path(owners["staging"]) / "PROMPT.md").read_text()
 
 
 def test_a_people_workers_add_ons_are_its_rooms_own_served_from_outside_its_unit(tmp_path, monkeypatch):

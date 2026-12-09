@@ -57,9 +57,9 @@ decision 5), one systemd transient unit `yerk-worker-<id>` each, so it outlives 
   another room's is an id that is no worker's): one at a time, PEOPLE_CAP minutes at most, on the install's account order
   and its own model and tools. Nothing of the owner's reaches one. Its unit is always the hidden kind, binding back only
   its own folder, its account's token, its room's work folder and layer, Yerk's checkout with its .git shut, the python,
-  the site-packages and the trash (Systemd.back); its shell runs in its room's wall and network allowlist, kept from the
-  token by the sandbox's own process namespace, Claude Code keeping its login out of the shell, and the token file denied
-  (walled_shell), and its gate keeps that token and /proc and /sys from its file tools.
+  the site-packages and the trash (Systemd.back); its shell runs in its room's wall and network allowlist, writing its room's
+  work folder as the room's own does (walled_shell), kept from the token by the sandbox's own process namespace, Claude Code
+  keeping its login out of the shell, and the token file denied; its gate keeps that token and /proc and /sys from its file tools.
   Its memory server sends a token of its own, which reads its room's lines alone (token_room). Its add-ons are its
   room's own worker_addons only, run outside its unit in a unit of their own, yerk-worker-<id>-addons (serve_addons),
   each reached from inside through a socket in its folder (BRIDGE).
@@ -300,12 +300,16 @@ def gate_settings(folder: Path, window: int = 0, shell: dict[str, Any] | None = 
     return path
 
 
-def walled_shell(conf: dict[str, Any], token: str) -> dict[str, Any]:
+def walled_shell(conf: dict[str, Any], token: str, work: Path) -> dict[str, Any]:
     """A people room's worker's shell: the daemon's wall for a trusted room (daemon.WALL: no command outside it, no start
-    without it), its room's own network allowlist (none: no domain at all) and its account's token file denied a read."""
+    without it), its room's own network allowlist (none: no domain at all), its account's token file denied a read, and its
+    room's work folder `work` written as by the room's shell, but its `browser` and the room's own denyWrite (need 163 of
+    2026-12-09: the sandbox wrote its own folder alone, which the room never reads, so its browser's files never reached it)."""
     from .daemon import WALL                           # late: the daemon imports this module
-    net = dict(dict(conf.get("sandbox") or {}).get("network") or {"strictAllowlist": True, "allowedDomains": []})
-    return {**WALL, "network": net, "filesystem": {"denyRead": [token] if token else []}}
+    box = dict(conf.get("sandbox") or {})
+    net, own = dict(box.get("network") or {"strictAllowlist": True, "allowedDomains": []}), dict(box.get("filesystem") or {}).get("denyWrite") or []
+    return {**WALL, "network": net, "filesystem": {"denyRead": [token] if token else [], "allowWrite": [str(work)],
+                                                    "denyWrite": list(dict.fromkeys([str(work / "browser"), *map(str, own)]))}}
 
 
 def mcp_config(state: Path, room: str, tools: list[str], path: Path, servers: dict[str, Any] | None = None, token: str = "") -> Path:
@@ -1474,7 +1478,7 @@ class Workers:
         while self.ledger.worker_get(wid):
             wid = uuid.uuid4().hex[:6]
         d = self.conf.root / wid
-        aside = d / "work" if people else d                 # a people worker's add-ons write outside its unit: their own folder
+        aside, work = d / "work" if people else d, self.state / "rooms" / room / "work"   # a people worker's add-ons' own folder; its room's work folder
         given = served(with_defaults(conf, ({}, []), wid, aside)) if people else room_addons(conf, addons, wid, d) if addons else ({}, [])
         if isinstance(given, str):
             return {"ok": False, "error": given}
@@ -1511,8 +1515,8 @@ class Workers:
             "Yerk AI's own config are refused. Put what you could not do in your report.\n"
             + (f"- Not there for you, since your unit hides them: {', '.join(unseen)}. The brief names them; name them in your "
                "report's first lines, with what you did without them.\n" if unseen else "")
-            + (f"- A file meant for the room goes in its work folder, {self.state / 'rooms' / room / 'work'}: the one place the room "
-               "can read it.\n" if people else "")
+            + (f"- A file meant for the room goes in its work folder, {work}: the one place the room can read it, and your shell writes there. "
+               "Before you end, copy there what the room needs from your folder, your browser's files too: the room never reads yours.\n" if people else "")
             + "\n"
             f"The brief (also in {d / 'BRIEF.md'}):\n\n{brief.strip()}\n")
         sid = str(uuid.uuid4())
@@ -1522,7 +1526,7 @@ class Workers:
                 "permission_mode": self.conf.permission_mode, "prompt": str(prompt), "report": str(report),
                 "tasks": str(tasks_md), "cap": cap, "gate": walled_trash(self.gate, d) if hide else self.gate,
                 "settings": str(gate_settings(d, clamped_window(self.conf.compact_window) if self.conf.compact_window is not None
-                                              else self.window(room) if self.window else 0, walled_shell(conf, own_token(acct)) if people else None))}
+                                              else self.window(room) if self.window else 0, walled_shell(conf, own_token(acct), work) if people else None))}
         spec.update({k: v for k, v in (more or {}).items() if k not in spec})
         if yerk:
             spec["yerk_tools"] = yerk
