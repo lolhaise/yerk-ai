@@ -223,7 +223,7 @@ async function proveWall(ctx, wall) {
 // The profile folder, made 0700 with its KEEP beside it, and the browser on it behind its wall, launched once a process.
 // Both made from `root` part by part without following a link (nolink.mjs), before any launch: a link on the way throws
 // ELINKED and nothing starts. Chromium then takes the profile by its path for its whole run, which no check can hold: a
-// room with people's shell and its workers see `browser` read-only (the daemon's wall, a people worker's unit).
+// room with people's shell sees it and KEEP read-only, `browser` pinned (the daemon's wall); its workers all of `browser`.
 async function contextOf(work, settings, deps, root = work) {
   if (state.context) return state.context;
   await state.closing;

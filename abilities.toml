@@ -124,6 +124,16 @@ needs = "Claude Code's sandbox (on Linux, bubblewrap and socat); shell = \"trust
 free_path = "this is the free path"
 layer = 6
 
+# need-2026-12-09-164: the wall had denied a room with people writes to its whole browser folder, and a browser that sees
+# that folder alone puts no other file on a form.
+[abilities.browser-folder]
+state = "built"
+what = "A room with people writes its own browser folder, work/browser, with its shell: a browser that sees that folder alone, such as one run in a container with it mounted, puts a file on a form only from there, so the room copies the file into a folder of its own in it first, and what that browser saved there (a page's picture, a PDF) is the room's to read, move and fix. The sign-ins stay out of reach: the daemon makes the profile folder in it and its KEEP before the room's first process, and the wall denies the shell writes to both, since the web plug-in's form browser holds that profile by its path for its whole run; the sandbox pins the folders above a denied path, so browser/ cannot be moved aside for one with a link in it. The room's workers still see the whole folder read-only."
+tier = "free"
+needs = "a room with people, shell = \"trusted\" and a shell in its tools (the trusted ability); nothing to set"
+free_path = "this is the free path"
+asked_as = ["the browser folder is read-only", "copy a file into the browser folder", "where the browser reads uploads"]
+
 [abilities.bank-balances]
 state = "described"
 what = "Reads the owner's bank and card balances, read-only, and keeps one net worth number a day with a private dashboard."
@@ -2653,5 +2663,5 @@ needs = ["later", "key:github"]
 what = "always on: memory, rooms, jobs, workers, the gates and the docs"
 group = "core"
 default = "on"
-abilities = ["abilities", "assistant-files", "attachments", "capture", "claude-docs", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "open-loops", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-people", "room-settings", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
+abilities = ["abilities", "assistant-files", "attachments", "browser-folder", "capture", "claude-docs", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "open-loops", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-people", "room-settings", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
 needs = []

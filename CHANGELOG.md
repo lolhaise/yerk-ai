@@ -9,6 +9,20 @@ files into pieces changes.
 
 ## 2026-12-09
 
+### need-2026-12-09-164 (a room with other people in it writes its browser folder again, all but the browser's sign-ins)
+
+- A room with people's shell writes its `browser` folder again: a browser that sees that folder alone (one run in a
+  container with it mounted) puts a file on a form only from there, and since the folder went read-only the room could
+  not copy a new file in, so the file never reached the form. The room copies the file into a folder of its own there,
+  and what its browser saved there is the room's to read, move and fix.
+- The sign-ins stay out of the shell's reach: the profile folder in `browser` and its `KEEP` are read-only to the shell,
+  and the folder itself cannot be moved aside, so a link still cannot turn the web plug-in's form browser onto another
+  folder. The daemon makes the profile and `KEEP` before the room's process starts, a link at either name taken out.
+- A room with people's workers still see the whole `browser` folder read-only, their shells included (below).
+
+**Upgrading**: nothing to change. At its next start a room with people gets `work/browser/profile` and
+`work/browser/KEEP` made if they are missing.
+
 ### need-2026-12-09-163 (a worker from a room with people puts its files in the room's work folder, its browser's too)
 
 - A worker started from a room with people (`shell = "trusted"`) now writes the room's work folder from its shell, as the
