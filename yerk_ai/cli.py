@@ -206,7 +206,7 @@ def cmd_files(a: argparse.Namespace) -> int:
     tz = None if a.dry_run or not todo else memory.settings(priv, state).tz     # the zone the daemon writes a header in
     whole = uncapped(budgets(load_toml(priv / "yerkd.toml") if (priv / "yerkd.toml").is_file() else {}))     # [limits] uncapped: no cut
     for p in todo:
-        print(files.sidecar(p) if tz is None else files.write(a.room, p, tz, whole=whole))
+        print(files.sidecar(p) if tz is None else files.write(a.room, p, tz, whole=whole, root=None if root else state / "rooms" / a.room))
     print(words.FILES_BACKFILL.format(n=len(todo), where=root or a.room, done=words.FILES_DRY if a.dry_run else words.FILES_WRITTEN))
     return 0
 

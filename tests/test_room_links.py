@@ -227,3 +227,18 @@ def test_t5_a_link_at_the_inbox_gives_the_room_no_uploads_root(tmp_path, caplog)
     (work / "inbox").unlink()
     (work / "inbox").mkdir()
     assert (work / "inbox").resolve() in memory.settings(private, tmp_path / "state").uploads     # the plain road
+
+
+def test_t4_the_owners_text_backfill_writes_nothing_through_a_link_at_the_inbox(tmp_path):
+    from test_files import pdf_bytes, sent
+
+    from yerk_ai import cli
+    (priv := tmp_path / "private").mkdir()
+    (priv / "rooms.toml").write_text('[rooms.own-room]\nchannel = "console:own"\n')
+    state, outside = tmp_path / "state", outside_of(tmp_path)
+    sent(state, "own-room", "m-1", "report.pdf", pdf_bytes(["a made-up line"]))
+    shutil.move(state / "rooms" / "own-room" / "work" / "inbox", outside / "was")
+    (state / "rooms" / "own-room" / "work" / "inbox").symlink_to(outside / "was")
+    with pytest.raises(nolink.Linked):
+        cli.main(["files", "backfill", "own-room", "--private", str(priv), "--state", str(state)])
+    assert landed(outside) == ["was/m-1/report.pdf"]
