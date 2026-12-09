@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 from zoneinfo import ZoneInfo
 
-from . import lessons, memindex, mentions, words
+from . import lessons, memindex, mentions, nolink, words
 from .config import INDEX_HEADER, REPO, flag, load_toml, room_id, write_private
 
 MARK = re.compile(r"\[m:([^\]\s]+)\]$", re.M)        # the message id that ends each captured line
@@ -115,10 +115,13 @@ def settings(private: Path, state: Path, conf: dict[str, Any] | None = None) -> 
     rs: dict[str, Any] = {}
     with suppress(OSError, ValueError):             # a rooms.toml that does not parse stops the daemon, never this
         rs = dict(load_toml(private / "rooms.toml").get("rooms", {}))
-    uploads = [(state / "rooms" / n / "work" / "inbox").resolve() for n in rs]
+    up = {n: c for n, c in rs.items() if not nolink.linked(state / "rooms" / n, "work", "inbox")}    # through a link: no root
+    for n in (n for n in rs if n not in up):
+        log.warning("room %s: a link on the way to its inbox, so it is no uploads root while one is there", n)
+    uploads = [(state / "rooms" / n / "work" / "inbox").resolve() for n in up]
     also += [u for u in uploads if u not in also]      # what was sent to a room is recalled there (said-or-noted), a person's too
     INBOXES.update({u: ("private", "") if str(c.get("privacy", "owner")) == "owner" else ("room", room_id(n, c))
-                    for u, (n, c) in zip(uploads, rs.items())})
+                    for u, (n, c) in zip(uploads, up.items())})
     cites: dict[Path, str] = {}
     for r in (root, *also):          # its folder's name, else as much of its path as no earlier root's cite has (F3, 2026-10-21)
         names = ["/".join(r.parts[-n:]) for n in range(1, len(r.parts))]

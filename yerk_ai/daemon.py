@@ -30,7 +30,7 @@ from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from . import (beat, context, curate, deletes, deploy, docs, doctor, due, emails, evidence, gates, github, hooks, inbox, jobs, location, logins, mcp_server,
-               memory, mentions, needs, paycards, pictures, pipeline, render, shape, signin, status, taste, texts, transcribe, transcripts, usage, voice_note,
+               memory, mentions, needs, nolink, paycards, pictures, pipeline, render, shape, signin, status, taste, texts, transcribe, transcripts, usage, voice_note,
                watch, workers)
 from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
 from .channels import page
@@ -310,7 +310,8 @@ class Yerkd:
         conf, home = self.room_confs[name], Path.home().resolve()
         own = [context.layer_dir(self.private, conf), (self.state / "rooms" / name).resolve()]
         inbox = (self.state / "rooms" / name / "work" / "inbox").resolve()     # its own uploads, a memory root of its own
-        theirs = [*(r for r in self.memory.scope.roots if r != inbox), *(context.layer_dir(self.private, c) for m, c in self.room_confs.items() if m != name),
+        mine = None if nolink.linked(self.state / "rooms" / name, "work", "inbox") else inbox     # through a link: none (nolink)
+        theirs = [*(r for r in self.memory.scope.roots if r != mine), *(context.layer_dir(self.private, c) for m, c in self.room_confs.items() if m != name),
                   *(p for m, ps in self.read_dirs.items() if m != name for p in ps)]
         known = [self.private.resolve(), self.state.resolve(), *theirs, *((self.state / "rooms" / m).resolve() for m in self.room_confs if m != name),
                  *(a.config_dir.expanduser().resolve() / "projects" for a in self.accounts)]
@@ -1162,14 +1163,15 @@ class Yerkd:
         Nothing is written when a line of `text` or `shows` holds a key, a password or token line (doctor.SECRETS) or a saved
         login's password or a saved card's number (doctor.kept): the answer names the line and its kind, never the value or the line."""
         p, inbox = Path(path).expanduser().resolve(), (self.state / "rooms" / room / "work" / "inbox").resolve()
-        if room not in self.rooms or p.parent.parent != inbox or not pictures.is_picture(p) or not p.is_file():
+        if (room not in self.rooms or p.parent.parent != inbox or not pictures.is_picture(p) or not p.is_file()
+                or nolink.linked(self.state / "rooms" / room, "work", "inbox")):     # an inbox through a link is none of the room's
             return {"ok": False, "error": words.SEEN_NOT_HERE.format(name=p.name)}
         if not shows.strip():
             return {"ok": False, "error": words.SEEN_NO_SHOWS}
         if hit := await asyncio.to_thread(lambda: doctor.first_secret({"text": text, "shows": shows}, doctor.kept(self.private))):
             log.info("seen: %s, %s refused, line %d of %s (%s)", room, p.name, hit[1], hit[0], hit[2])
             return {"ok": False, "error": words.SEEN_SECRET.format(n=hit[1], part=hit[0], kind=hit[2])}
-        out = await asyncio.to_thread(pictures.file, room, p, text, shows, self.memory.tz)
+        out = await asyncio.to_thread(pictures.file, room, p, text, shows, self.memory.tz, (self.state / "rooms" / room).resolve())
         log.info("seen: %s, %s, %d characters of its words", room, p.name, len(text))
         return {"ok": True, "file": str(out), "next": words.FILED_NEXT.format(clause=words.FILED_AT_MOST)}
 
@@ -1186,7 +1188,10 @@ class Yerkd:
         if not pictures.is_picture(p):
             return {"ok": False, "error": words.ZOOM_NOT_PICTURE.format(name=p.name)}
         into = self.state / "rooms" / room / "work" / pictures.ZOOM / p.parent.name
-        r = await asyncio.to_thread(pictures.zoom, p, (x0, y0, x1, y1), into)
+        try:                       # made and held from the room's own folder (nolink): a link on the way refused, never followed
+            r = await asyncio.to_thread(pictures.zoom, p, (x0, y0, x1, y1), into, self.state / "rooms" / room)
+        except OSError as e:
+            r = {"ok": False, "error": e.strerror or str(e)}
         log.info("zoom: %s, %s", room, f"{p.name}, box {r['box_px']} at {r['scale']}x" if r["ok"] else r["error"][:160])
         return r
 
@@ -1864,8 +1869,12 @@ class Yerkd:
         folder, where `send` takes it from, each paid call a spend row, as transcribe's are."""
         if room not in self.rooms:
             return {"ok": False, "error": f"no room {room!r}; rooms: {', '.join(self.rooms)}"}
-        r = await asyncio.to_thread(voice_note.run, script, name, self.state / "rooms" / room / "work" / voice_note.FOLDER, self.private,
-                                    self.memory.embeddings_key, self.booker(room, "voice_note"), owner_yes or uncapped(self.budgets))
+        try:                       # held from the room's own folder (nolink): a link on the way refused, never followed
+            with nolink.Folder(self.state / "rooms" / room, "work", voice_note.FOLDER) as into:
+                r = into.named(await asyncio.to_thread(voice_note.run, script, name, into.proc(), self.private, self.memory.embeddings_key,
+                                                       self.booker(room, "voice_note"), owner_yes or uncapped(self.budgets)))
+        except OSError as e:
+            r = {"ok": False, "error": e.strerror or str(e)}
         log.info("voice_note: %s, %s", room, f"{r['engine']}, {r['duration_s']} s, US${r['usd']:.4f}" if r["ok"] else r["error"][:160])
         return r
 

@@ -27,7 +27,7 @@ from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import Any, BinaryIO, Callable
 
-from . import words
+from . import nolink, words
 from .config import write_private
 from .context import attachments_dir
 from .memindex import SEEN, SEEN_HEAD, SKIP_DIRS
@@ -111,11 +111,12 @@ def quarter(app1: bytes) -> bool:
     return False
 
 
-def zoom(picture: Path, box: tuple[float, float, float, float], into: Path) -> dict[str, Any]:
+def zoom(picture: Path, box: tuple[float, float, float, float], into: Path, root: Path | None = None) -> dict[str, Any]:
     """The `zoom` tool's call, blocking (the daemon runs it off the loop): the box, fractions of the picture's width and
     height, cut out by ffmpeg and scaled so its long side is EDGE (enlarged MOST_UP times at most), saved in `into` as
     STEM.zoom-N.png, N one past this picture's last zoom there; a picture whose header gives no size (a HEIC) is made a
-    whole PNG first, so the box is in pixels ffmpeg itself counts."""
+    whole PNG first, so the box is in pixels ffmpeg itself counts. `root`, the room's own folder `into` is below: `into`
+    made and held from there (nolink), so ffmpeg writes in the folder opened, a link on the way refused."""
     x0, y0, x1, y1 = box
     why = ("outside" if not all(0 <= v <= 1 for v in box) else "inverted" if x1 < x0 or y1 < y0 else
            "empty" if x1 == x0 or y1 == y0 else "")
@@ -135,13 +136,22 @@ def zoom(picture: Path, box: tuple[float, float, float, float], into: Path) -> d
         if cw < 1 or ch < 1:
             return {"ok": False, "error": words.ZOOM_BOX.format(box=", ".join(f"{v:g}" for v in box), why=words.ZOOM_WHY["empty"])}
         scale = min(MOST_UP, EDGE / max(cw, ch))
-        into.mkdir(parents=True, exist_ok=True)
-        done = [int(m[1]) for f in into.iterdir() if (m := re.fullmatch(re.escape(picture.stem) + r"\.zoom-(\d+)\.png", f.name))]
-        out = into / f"{picture.stem}.zoom-{max(done, default=0) + 1}.png"
-        fit = f"format=rgb24|rgba,crop={cw}:{ch}:{px[0]}:{px[1]},scale={round(cw * scale)}:{round(ch * scale)}:flags=lanczos"
-        if why := ffmpeg(exe, src, fit, out):
-            return {"ok": False, "error": words.REVERSE_NOT_PICTURE.format(name=picture.name, why=why)}
-    return {"ok": True, "file": str(out), "box_px": px, "scale": round(scale, 2), "next": words.ZOOM_NEXT}
+        held = nolink.Folder(root, *into.relative_to(root).parts) if root else None
+        try:
+            at = held.proc() if held else into
+            at.mkdir(parents=True, exist_ok=True)
+            done = [int(m[1]) for f in at.iterdir() if (m := re.fullmatch(re.escape(picture.stem) + r"\.zoom-(\d+)\.png", f.name))]
+            out = at / f"{picture.stem}.zoom-{max(done, default=0) + 1}.png"
+            fit = f"format=rgb24|rgba,crop={cw}:{ch}:{px[0]}:{px[1]},scale={round(cw * scale)}:{round(ch * scale)}:flags=lanczos"
+            if why := ffmpeg(exe, src, fit, cut := Path(d) / "zoom.png" if held else out):     # held: cut in its own folder first
+                return {"ok": False, "error": words.REVERSE_NOT_PICTURE.format(name=picture.name, why=why)}
+            if held:                                      # then made new in the held one: a link at its name refused
+                with held.create(out.name, 0o666) as f, cut.open("rb") as c:
+                    shutil.copyfileobj(c, f)
+        finally:
+            if held:
+                held.close()
+    return {"ok": True, "file": str(into / out.name), "box_px": px, "scale": round(scale, 2), "next": words.ZOOM_NEXT}
 
 
 def ffmpeg(exe: str, src: Path, fit: str, out: Path) -> str:
@@ -171,11 +181,13 @@ def header(room: str, picture: Path, tz: tzinfo, head: str = SEEN_HEAD) -> str:
     return f"{head}{room}, {where}, {at}: {picture.name}"     # memory.is_seen knows a root's sidecar by its start
 
 
-def file(room: str, picture: Path, text: str, shows: str, tz: tzinfo) -> Path:
-    """The `seen` tool's write: the header, the words as read (NONE when there are none), then at most two lines of what it shows."""
+def file(room: str, picture: Path, text: str, shows: str, tz: tzinfo, root: Path | None = None) -> Path:
+    """The `seen` tool's write: the header, the words as read (NONE when there are none), then at most two lines of what it
+    shows; `root`, the room's own folder the picture is below: through its folder pinned from there (nolink)."""
     said = "\n".join(x.rstrip() for x in text.strip().splitlines())[:TEXT_MAX] or NONE
     what = [SHOWS + x.strip().removeprefix(SHOWS) for x in shows.strip().splitlines() if x.strip()][:2]
-    return write_private(sidecar(picture), f"{header(room, picture, tz)}\n{said}\n" + "\n".join(what) + "\n")
+    body = f"{header(room, picture, tz)}\n{said}\n" + "\n".join(what) + "\n"
+    return nolink.write(root, sidecar(picture), body) if root else write_private(sidecar(picture), body)
 
 
 def pending(inbox: Path, root: bool = False, want: Callable[[Path], bool] | None = None) -> list[Path]:
