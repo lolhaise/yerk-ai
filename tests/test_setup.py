@@ -355,3 +355,313 @@ def test_the_probe_opens_reads_and_closes_a_page_through_the_server_and_removes_
     else:
         assert code == 0 and out == [f'{words.DONE} the browser opened https://jobs.example.org/: "A job form", 18 characters']
     assert (state / "rooms").is_dir() and not (state / "rooms" / setup.PROBE_ROOM).exists()
+
+
+# `yerk setup list`, `on NAME`, `off NAME` and the quiet restart (abilities.toml's [menu.*]): every key, password and address
+# below is a made-up canary; every subprocess a stand-in
+KEY, PASSWORD = "not-a-real-key", "canary-" + "pw-q7z"
+ADDRESS = "@".join(["someone", "example.org"])
+MARK = "# yerk setup {name}: yerk setup on {name} wrote these lines, yerk setup off {name} takes them out\n"
+END = "# yerk setup {name}: end\n"
+
+
+def found(*have: str):
+    """shutil.which as abilities.absent calls it, on the daemon's PATH: the programs `have` there."""
+    return lambda name, path=None: f"/usr/bin/{name}" if name in have else None
+
+
+def typed(monkeypatch, *lines: str) -> None:
+    """What the person types: one line of stdin each, as a pipe gives it (no terminal, so no getpass)."""
+    monkeypatch.setattr(sys, "stdin", io.StringIO("".join(f"{x}\n" for x in lines)))
+
+
+def ladder(priv: Path, state: Path, browser: bool = True) -> None:
+    """The browser on as the example's own [defaults] writes it: the plug-in's server named web-ladder."""
+    with (priv / "rooms.toml").open("a") as f:
+        f.write(LADDER.format(browser=', "mcp__web-ladder__web_browser"' if browser else "", server=setup.SERVER, priv=priv, state=state))
+
+
+class Quiet:
+    """The restart's stand-ins: yerkd running as a unit found from its pid, the waiting run started by systemd-run."""
+    def __init__(self, monkeypatch, unit: str = "yerkd-standin", alive: bool = True):
+        self.started, self.restarts, self.waiting = [], [], False
+        monkeypatch.setattr(setup.status, "alive", lambda state: alive)
+        monkeypatch.setattr(setup.deploy, "unit_of", lambda state, *a, **k: unit)
+        monkeypatch.setattr(setup, "begin", self.begin)
+        q = self
+
+        class Systemd:
+            def __init__(self, name):
+                self.unit = name
+
+            def active(self):
+                return q.waiting and self.unit == setup.UNIT
+
+            def restart(self):
+                q.restarts.append(self.unit)
+                return True
+        monkeypatch.setattr(setup.deploy, "Systemd", Systemd)
+
+    def begin(self, argv):
+        self.started.append(argv)
+        self.waiting = True
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+
+def lines(capsys) -> list[str]:
+    return capsys.readouterr().out.splitlines()
+
+
+def test_list_says_each_entry_state_first_browser_off_then_on_research_naming_its_key_and_browser(layer, bare, monkeypatch, capsys):
+    priv, state = layer
+    monkeypatch.setattr(setup.shutil, "which", found("claude", "node", "bwrap"))
+    assert setup.listing(priv, state) == 0
+    out = lines(capsys)
+    assert len(out) == 12 and out[-1] == ("yerk setup on NAME or off NAME turns one on or off; /setup in Discord shows the same, "
+                                          "a button each")
+    assert out[0] == f"{words.NOTHING} browser: off. Pages, search and pictures from the web, and a browser that opens, reads and fills pages"
+    assert out[1] == (f"{words.NOTHING} research: off, needs browser on; on asks an Exa key. Research with its sources, and a page "
+                      "watched until it says yes")
+    assert out[3] == (f"{words.DONE} desktop-browser: no switch: set up by hand in the private folder. Your own Chrome, signed in, "
+                      "for logins, site accounts and buying")
+    assert out[10] == (f"{words.WORKING} self-upgrades: no switch: a later build turns it on. Builds its own upgrades from what you "
+                       "ask for, each merged after a check")
+    assert [x.split(":")[0].split(" ")[1] for x in out[:-1]] == ["browser", "research", "live-page", "desktop-browser", "email", "mail-watch",
+                                                                 "texting", "openai", "voice-notes", "documents", "self-upgrades"]
+    packages(bare)
+    assert setup.on(priv, state, run=stand_in()) == 0
+    capsys.readouterr()
+    assert cli.main(["setup", "list", "--private", str(priv), "--state", str(state)]) == 0
+    out = lines(capsys)
+    assert out[:2] == [f"{words.DONE} browser: on. Pages, search and pictures from the web, and a browser that opens, reads and fills pages",
+                       f"{words.NOTHING} research: off; on asks an Exa key. Research with its sources, and a page watched until it says yes"]
+
+
+@pytest.mark.parametrize("server", ["web", "web-ladder"])
+def test_on_research_is_refused_with_the_browser_off_and_then_writes_its_two_tools_between_its_markers_and_its_key_0600(layer, bare, monkeypatch, capsys, server):
+    priv, state = layer
+    path, key = priv / "rooms.toml", priv / "secrets" / "exa.key"
+    quiet = Quiet(monkeypatch)
+    typed(monkeypatch, KEY)
+    before = path.read_bytes()
+    assert setup.switch("research", True, priv, state, restart=False) == 2
+    assert lines(capsys) == [f"{words.NOT_DONE} research needs browser on first: yerk setup on browser; nothing written"]
+    assert path.read_bytes() == before and not key.exists() and not (state / "setup.json").exists()
+    if server == "web":
+        packages(bare)
+        assert setup.on(priv, state, run=stand_in()) == 0
+    else:
+        ladder(priv, state)
+    capsys.readouterr()
+    was = path.read_text()
+    assert setup.switch("research", True, priv, state, restart=False) == 0
+    assert lines(capsys) == [f"{words.DONE} read an Exa key (one line of stdin), never an argument",
+                             f"{words.DONE} wrote secrets/exa.key, 0600",
+                             f"{words.DONE} wrote 2 allow line(s) for [defaults.mcp.{server}] in rooms.toml",
+                             f"{words.DONE} research is on",
+                             f"{words.DONE} restart yerkd: the owner rooms have research on from their next session"]
+    block = MARK.format(name="research") + f'"mcp__{server}__web_research",\n"mcp__{server}__web_research_result",\n' + END.format(name="research")
+    assert path.read_text() == was.replace("allow = [", "allow = [\n" + block, 1)
+    assert {f"mcp__{server}__web_research", f"mcp__{server}__web_research_result"} <= set(config.rooms(priv)["example-room"]["allow"])
+    assert key.read_text() == KEY + "\n" and (key.stat().st_mode & 0o777) == 0o600
+    kept = (state / "setup.json").read_text()
+    assert json.loads(kept) == {"research": {"files": ["secrets/exa.key"]}} and KEY not in kept
+    assert (state / "setup.json").stat().st_mode & 0o777 == 0o600
+    assert quiet.started == []
+    assert setup.switch("research", True, priv, state, restart=False) == 0          # a second on writes nothing
+    assert lines(capsys) == [f"{words.DONE} research is on: nothing written"]
+
+
+def test_off_research_puts_rooms_toml_back_byte_for_byte_and_its_key_in_the_trash_and_a_key_there_before_on_stays(layer, monkeypatch, capsys):
+    priv, state = layer
+    path, key = priv / "rooms.toml", priv / "secrets" / "exa.key"
+    ladder(priv, state)
+    before = path.read_bytes()
+    typed(monkeypatch, KEY)
+    assert setup.switch("research", True, priv, state, restart=False) == 0
+    capsys.readouterr()
+    assert cli.main(["setup", "off", "research", "--no-restart", "--private", str(priv), "--state", str(state)]) == 0
+    assert lines(capsys) == [f"{words.DONE} took 2 allow line(s) of research out of rooms.toml",
+                             f"{words.DONE} moved secrets/exa.key to the trash",
+                             f"{words.DONE} research is off",
+                             f"{words.DONE} restart yerkd: the owner rooms have research off from their next session"]
+    assert path.read_bytes() == before and not key.exists() and not (state / "setup.json").exists()
+    assert [p.read_text() for p in (state / "trash").rglob("exa.key")] == [KEY + "\n"]
+    # a key there before on: on asks nothing and records nothing; off leaves it
+    key.write_text("an-older-canary\n")
+    typed(monkeypatch)
+    assert setup.switch("research", True, priv, state, restart=False) == 0
+    assert lines(capsys)[0] == f"{words.DONE} wrote 2 allow line(s) for [defaults.mcp.web-ladder] in rooms.toml"
+    assert not (state / "setup.json").exists()
+    assert setup.switch("research", False, priv, state, restart=False) == 0
+    assert path.read_bytes() == before and key.read_text() == "an-older-canary\n"
+    assert setup.switch("research", False, priv, state, restart=False) == 0
+    assert lines(capsys)[-1] == f"{words.PLAIN} research is off: no lines yerk setup wrote; nothing written"
+
+
+@pytest.mark.parametrize("had", [False, True])
+def test_email_asks_the_address_and_the_password_writes_gmail_between_its_markers_and_off_puts_yerkd_toml_back(layer, monkeypatch, capsys, caplog, had):
+    import logging
+    caplog.set_level(logging.DEBUG)
+    priv, state = layer
+    y, pw = priv / "yerkd.toml", priv / "secrets" / "gmail.password"
+    if had:
+        y.write_text('[presentation]\nstyle = "plain"\n')
+        y.chmod(0o640)
+    before = y.read_bytes() if had else None
+    typed(monkeypatch, ADDRESS, PASSWORD)
+    assert setup.switch("email", True, priv, state, restart=False) == 0
+    out = lines(capsys)
+    assert out == [f"{words.DONE} read your Gmail address (one line of stdin), never an argument",
+                   f"{words.DONE} read an app password for it, made in your Google account (one line of stdin), never an argument",
+                   f"{words.DONE} wrote secrets/gmail.password, 0600",
+                   f"{words.DONE} wrote [gmail] in yerkd.toml",
+                   f"{words.DONE} email is on",
+                   f"{words.DONE} restart yerkd: the owner rooms have email on from their next session"]
+    block = MARK.format(name="email") + f'[gmail]\nuser = "{ADDRESS}"\npassword_file = "secrets/gmail.password"\n' + END.format(name="email")
+    assert y.read_text() == (before.decode() if had else "") + "\n" + block
+    assert (y.stat().st_mode & 0o777) == (0o640 if had else 0o600) and (pw.stat().st_mode & 0o777) == 0o600
+    assert pw.read_text() == PASSWORD + "\n"
+    holding = [p for root in (priv, state) for p in root.rglob("*") if p.is_file() and PASSWORD.encode() in p.read_bytes()]
+    assert holding == [pw]
+    assert PASSWORD not in "\n".join(out) and PASSWORD not in caplog.text
+    assert setup.switch("email", False, priv, state, restart=False) == 0
+    out = lines(capsys)
+    assert out[:3] == [f"{words.DONE} took [gmail] out of yerkd.toml", f"{words.DONE} moved secrets/gmail.password to the trash",
+                       f"{words.DONE} email is off"]
+    assert (y.read_bytes() == before) if had else not y.exists()
+    assert not pw.exists() and [p.read_text() for p in (state / "trash").rglob("gmail.password")] == [PASSWORD + "\n"]
+    assert PASSWORD not in "\n".join(out) and PASSWORD not in caplog.text
+
+
+def test_mail_watch_is_refused_with_email_off_and_on_writes_its_job_between_its_markers_and_syncs(layer, monkeypatch, capsys, tmp_path):
+    priv, state = layer
+    jobs, synced = priv / "jobs.toml", []
+    (tmp_path / "zoneinfo" / "Pacific").mkdir(parents=True)
+    (tmp_path / "localtime").symlink_to(tmp_path / "zoneinfo" / "Pacific" / "Auckland")
+    monkeypatch.setattr(setup, "LOCALTIME", tmp_path / "localtime")
+    before = jobs.read_bytes()
+
+    def sync(p, s):
+        synced.append((p, s))
+    assert setup.switch("mail-watch", True, priv, state, restart=False, sync=sync) == 2
+    assert lines(capsys) == [f"{words.NOT_DONE} mail-watch needs email on first: yerk setup on email; nothing written"]
+    typed(monkeypatch, ADDRESS, PASSWORD)
+    assert setup.switch("email", True, priv, state, restart=False) == 0
+    capsys.readouterr()
+    assert setup.switch("mail-watch", True, priv, state, restart=False, sync=sync) == 0
+    assert lines(capsys) == [f"{words.DONE} wrote [jobs.mail-watch] in jobs.toml, for example-room in Pacific/Auckland",
+                             f"{words.DONE} synced the jobs' timers (yerk jobs sync)",
+                             f"{words.DONE} mail-watch is on",
+                             f"{words.PLAIN} mail-watch: nothing to restart; a key is read at its next call, a job runs as synced"]
+    job = ('[jobs.mail-watch]\nkind = "script"\nschedule = "*-*-* *:00/15:00"\ntz = "Pacific/Auckland"\nroom = "example-room"\ncap = 5\n'
+           'deliver = "tell"\ncommand = "yerk mail-watch --room example-room"\n')
+    assert jobs.read_text() == before.decode() + "\n" + MARK.format(name="mail-watch") + job + END.format(name="mail-watch")
+    assert synced == [(priv, state)]
+    assert setup.state("mail-watch", setup.menu()["mail-watch"], priv, state).kind == "on"
+    assert setup.switch("mail-watch", False, priv, state, restart=False, sync=sync) == 0
+    assert lines(capsys)[:2] == [f"{words.DONE} took [jobs.mail-watch] out of jobs.toml", f"{words.DONE} synced the jobs' timers (yerk jobs sync)"]
+    assert jobs.read_bytes() == before and len(synced) == 2
+
+
+def test_off_is_refused_while_an_entry_that_is_on_requires_it_and_a_file_another_on_entry_asks_is_kept(layer, monkeypatch, capsys):
+    priv, state = layer
+    typed(monkeypatch, "openai-canary", "fish-canary")
+    assert setup.switch("openai", True, priv, state, restart=False) == 0
+    assert setup.switch("voice-notes", True, priv, state, restart=False) == 0
+    capsys.readouterr()
+    files = sorted(p.name for p in (priv / "secrets").iterdir())
+    assert setup.switch("openai", False, priv, state, restart=False) == 2
+    assert lines(capsys) == [f"{words.NOT_DONE} voice-notes is on and needs openai: yerk setup off voice-notes first; nothing written"]
+    assert sorted(p.name for p in (priv / "secrets").iterdir()) == files == ["fish.key", "openai.key"]
+    # a stand-in menu: voice-notes asks the OpenAI key too and requires nothing; off openai keeps the file it shares
+    tab = setup.menu()
+    tab["voice-notes"] = {**tab["voice-notes"], "ask": [*tab["voice-notes"]["ask"], {"field": "openai", "what": "an OpenAI key", "secret": True, "key": "openai"}]}
+    del tab["voice-notes"]["requires"]
+    monkeypatch.setattr(setup, "menu", lambda: tab)
+    assert setup.switch("openai", False, priv, state, restart=False) == 0
+    assert lines(capsys)[:2] == [f"{words.PLAIN} kept: secrets/openai.key, which voice-notes asks too", f"{words.DONE} openai is off"]
+    assert (priv / "secrets" / "openai.key").read_text() == "openai-canary\n"
+
+
+def test_the_quiet_restart_starts_one_waiting_run_for_rooms_toml_none_for_a_key_and_the_by_hand_line_with_no_unit(layer, monkeypatch, capsys):
+    priv, state = layer
+    ladder(priv, state)
+    quiet = Quiet(monkeypatch)
+    typed(monkeypatch, KEY)
+    assert setup.switch("research", True, priv, state) == 0
+    assert lines(capsys)[-1] == (f"{words.DONE} a quiet restart waits until no room has had a message for 4 min (at most 60 min); "
+                                 "then the rooms have research on")
+    assert len(quiet.started) == 1
+    argv = quiet.started[0]
+    assert argv[:6] == ["systemd-run", "--user", "--collect", "--unit", "yerk-setup-restart", "--"]
+    assert argv[-6:] == ["setup", "restart", "--private", str(priv.resolve()), "--state", str(state.resolve())]
+    assert setup.waits(state)["unit"] == "yerkd-standin" and [c["op"] for c in setup.waits(state)["changes"]] == ["on"]
+    assert setup.switch("research", False, priv, state) == 0                       # a second while it waits
+    assert lines(capsys)[-1] == f"{words.DONE} a restart already waits: the rooms have research off with it"
+    assert len(quiet.started) == 1 and [c["op"] for c in setup.waits(state)["changes"]] == ["on", "off"]
+    (state / setup.WAITS).unlink()
+    quiet.waiting = False
+    (priv / "secrets" / "openai.key").write_text("openai-canary\n")                 # openai on by its key alone
+    typed(monkeypatch, "fish-canary")
+    assert setup.switch("voice-notes", True, priv, state) == 0                      # a key only: nothing to restart
+    assert lines(capsys)[-1] == f"{words.PLAIN} voice-notes: nothing to restart; a key is read at its next call, a job runs as synced"
+    assert len(quiet.started) == 1
+    monkeypatch.setattr(setup.deploy, "unit_of", lambda state, *a, **k: "")         # a yerkd with no unit: by hand
+    typed(monkeypatch, KEY)
+    assert setup.switch("research", True, priv, state) == 0
+    assert lines(capsys)[-1] == f"{words.DONE} restart yerkd: the owner rooms have research on from their next session"
+    monkeypatch.setattr(setup.status, "alive", lambda state: False)                 # no yerkd: nothing to restart
+    assert setup.switch("research", False, priv, state) == 0
+    assert lines(capsys)[-1] == f"{words.PLAIN} no yerkd running: nothing to restart; its next start reads research"
+    assert len(quiet.started) == 1
+
+
+def test_yerk_setup_restart_waits_for_quiet_then_restarts_the_unit_it_was_given_once(layer, monkeypatch, capsys):
+    priv, state = layer
+    quiet = Quiet(monkeypatch)
+    said = iter([(False, "a room had a message"), (False, "a room had a message"), (True, "")])
+    asked: list[float] = []
+    monkeypatch.setattr(setup.deploy, "quiet", lambda st, ask, window, now, *a, **k: asked.append(window) or next(said))
+    monkeypatch.setattr(setup.status, "ask", lambda st, *a, **k: {"rooms": []})
+    setup.keep_waits(state.mkdir() or state, {"unit": "yerkd-standin", "changes": [{"name": "research", "op": "on", "texts": {}, "written": [], "moved": []}]})
+    slept: list[float] = []
+    su = next(a for a in cli.parser()._actions if a.dest == "cmd").choices["setup"]
+    assert "{check,list,on,off,probe}" in su.format_usage() and "restart" in next(a for a in su._actions if a.dest == "action").choices
+    assert setup.restart(priv, state, sleep=slept.append) == 0
+    assert quiet.restarts == ["yerkd-standin"] and asked == [240.0] * 3 and slept == [5.0, 5.0]
+    assert lines(capsys) == [f"{words.DONE} restarted yerkd-standin: yerkd answers its status"]
+    assert not (state / setup.WAITS).exists()
+    assert setup.restart(priv, state) == 0 and lines(capsys) == [f"{words.PLAIN} nothing waits for a restart"]
+
+
+def test_on_is_refused_when_yerkd_s_people_guard_would_refuse_and_a_restart_with_no_status_puts_every_file_back(layer, monkeypatch, capsys):
+    priv, state = layer
+    path, key = priv / "rooms.toml", priv / "secrets" / "exa.key"
+    ladder(priv, state)
+    with path.open("a") as f:
+        f.write(PEOPLE_ROOM)                          # a room with people on the private folder's own layer: rooms() passes it
+    config.rooms(priv)
+    before = path.read_bytes()
+    typed(monkeypatch, KEY)
+    assert setup.switch("research", True, priv, state, restart=False) == 2
+    assert lines(capsys) == [f"{words.NOT_DONE} research is not on: yerkd's start would refuse the files (the people guard: room "
+                             "her-room: people needs a `layer` of its own, holding no memory root, secrets/ or state, its files inside it); "
+                             "nothing written"]
+    assert path.read_bytes() == before and not key.exists() and sys.stdin.read() == KEY + "\n"     # nothing asked either
+    path.write_bytes(before.replace(PEOPLE_ROOM.encode(), b""))
+    before = path.read_bytes()
+    quiet = Quiet(monkeypatch)
+    monkeypatch.setattr(setup.deploy, "quiet", lambda *a, **k: (True, ""))
+    monkeypatch.setattr(setup.status, "ask", lambda st, *a, **k: None)              # the daemon gives no status after the restart
+    typed(monkeypatch, KEY)
+    assert setup.switch("research", True, priv, state) == 0 and len(quiet.started) == 1
+    assert path.read_bytes() != before and key.exists()
+    capsys.readouterr()
+    assert setup.restart(priv, state, sleep=lambda s: None, proof=0) == 1
+    assert lines(capsys) == [f"{words.NOT_DONE} restarted yerkd-standin and yerkd gave no status in 0 s: put back what on research "
+                             "wrote, and restarted yerkd-standin again"]
+    assert quiet.restarts == ["yerkd-standin", "yerkd-standin"]
+    assert path.read_bytes() == before and not key.exists() and not (state / "setup.json").exists()
+    assert [p.read_text() for p in (state / "trash").rglob("exa.key")] == [KEY + "\n"] and not (state / setup.WAITS).exists()
+

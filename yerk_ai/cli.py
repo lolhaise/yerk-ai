@@ -890,18 +890,34 @@ def cmd_add(a: argparse.Namespace) -> int:
     return (addons.add if a.cmd == "add" else addons.remove)(a.source, priv, state_dir(a.state), a.dry_run)
 
 
+class Hidden(list[str]):
+    """An argument's choices as --help lists them, with `hidden` ones taken too (`yerk setup restart`, the waiting run's)."""
+    def __init__(self, shown: list[str], hidden: tuple[str, ...]) -> None:
+        super().__init__(shown)
+        self.hidden = hidden
+
+    def __contains__(self, x: object) -> bool:
+        return list.__contains__(self, x) or x in self.hidden
+
+
 def cmd_setup(a: argparse.Namespace) -> int:
-    """`yerk setup check`, `on browser`, `off browser` and `probe browser [URL]` (setup.py), each line a part or a step."""
+    """`yerk setup check`, `list`, `on NAME`, `off NAME` and `probe browser [URL]` (setup.py), each line a part, an entry or
+    a step; `restart` is the quiet restart's own waiting run."""
     from . import setup, words
+    if a.action in ("on", "off") and a.what and not a.url:
+        priv, state = private_dir(a.private, quiet=True), state_dir(a.state)
+        return setup.switch(a.what, a.action == "on", priv, state, dry=a.dry_run, room=a.room or "", restart=not a.no_restart)
+    if a.action in ("list", "restart") and not (a.what or a.url):
+        priv, state = private_dir(a.private, quiet=a.action == "restart"), state_dir(a.state)
+        return setup.listing(priv, state) if a.action == "list" else setup.restart(priv, state)
+    if a.action in ("on", "off", "list"):
+        print(f"{words.NOT_DONE} " + words.SETUP_NAMES.format(names=", ".join(setup.entries(setup.menu()))), file=sys.stderr)
+        return 2
     if (a.what != "browser" or (a.action == "probe") != bool(a.url)) if a.action != "check" else bool(a.what or a.url):
         print(f"{words.NOT_DONE} {words.SETUP_WHAT}", file=sys.stderr)
         return 2
-    priv, state = private_dir(a.private, quiet=a.action in ("on", "off")), state_dir(a.state)
-    if a.action == "check":
-        return setup.check(priv, state)
-    if a.action == "probe":
-        return setup.probe(priv, state, a.url)
-    return setup.on(priv, state, a.dry_run) if a.action == "on" else setup.off(priv, state, a.dry_run)
+    priv, state = private_dir(a.private), state_dir(a.state)
+    return setup.check(priv, state) if a.action == "check" else setup.probe(priv, state, a.url)
 
 
 def _settings(a: argparse.Namespace) -> list[dict[str, Any]]:
@@ -1187,12 +1203,16 @@ def parser() -> argparse.ArgumentParser:
                     "its early, middle and late send time and its read of the thread at each; counts printed, one private file")
     tx.add_argument("--of", help="replay --sender: only the cuts this finished run's file marks released by the check")
     ab = sub.add_parser("abilities", help="every ability and its state on this install, one line each")
-    su = sub.add_parser("setup", help="an install checked (check: a line a part, ok or missing with the step that fixes it), the web "
-                        "plug-in's browser turned on or off in the owner rooms (on browser, off browser) and tried on a page")
-    su.add_argument("action", choices=["check", "on", "off", "probe"])
-    su.add_argument("what", nargs="?", default="", help="on, off and probe: browser")
+    su = sub.add_parser("setup", help="an install checked (check: a line a part, ok or missing with the step that fixes it), "
+                        "everything Yerk can do listed with its state (list: abilities.toml's [menu]), one turned on or off "
+                        "(on NAME, off NAME: off puts every file back as it was), and the browser tried on a page")
+    su.add_argument("action", choices=Hidden(["check", "list", "on", "off", "probe"], ("restart",)))
+    su.add_argument("what", nargs="?", default="", help="on, off: an entry of yerk setup list, such as browser; probe: browser")
     su.add_argument("url", nargs="?", default="", help="probe: the page it opens, a public http or https address")
     su.add_argument("--dry-run", action="store_true", help="on, off: say each step it would take, write and run nothing")
+    su.add_argument("--room", help="on: the room a job of the entry posts in (default: the first owner room)")
+    su.add_argument("--no-restart", action="store_true", help="on, off: no quiet restart of yerkd; the last line says to "
+                    "restart it by hand (a key is read at its next call either way)")
     ad = sub.add_parser("add", help="an add-on into this install (a folder, a git URL, or an ability whose entry names its repo): "
                         "fetched, checked against its own size, its package, server, tables and units in, its tests run")
     ad.add_argument("source")

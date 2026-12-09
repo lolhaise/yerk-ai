@@ -10,6 +10,8 @@ address only (browser.mjs openable). `off browser` takes out exactly what on wro
 through a short MCP client of its own. `run` runs every subprocess but the probe's server (its stand-in in a test)."""
 from __future__ import annotations
 
+import contextlib
+import getpass
 import json
 import os
 import queue
@@ -18,15 +20,16 @@ import shlex
 import shutil
 import stat
 import subprocess
+import sys
 import threading
 import time
 import tomllib
 from pathlib import Path
 from typing import Any, Callable, NamedTuple
 
-from . import abilities, addons, words
+from . import abilities, addons, deploy, status, words
 from .accounts import load_accounts
-from .config import EXAMPLE_PRIVATE, REPO, flag, load_toml, rooms, table
+from .config import EXAMPLE_PRIVATE, REPO, flag, load_toml, rooms, table, write_private
 from .engine import claude_bin
 
 WEB = REPO / "plugins" / "web"
@@ -543,3 +546,482 @@ def entry_line(name: str, entry: dict[str, Any], st: State) -> str:
     what = str(entry.get("what", ""))
     return words.SETUP_LINE.format(mark=st.mark, name=name, state=st.said, What=what[:1].upper() + what[1:])
 
+
+def listing(private: Path, folder: Path, say: Say = print) -> int:
+    """`yerk setup list`: a line an entry, group by group, state first, as `yerk abilities` lines are; 0."""
+    tab, s = menu(), settings(private, folder)
+    for name in entries(tab):
+        say(entry_line(name, tab[name], state(name, tab[name], private, folder, tab, s)))
+    say(words.SETUP_LIST_END)
+    return 0
+
+
+def journal(folder: Path) -> dict[str, Any]:
+    """setup.json: each entry's files its on wrote, by path under the private folder; never a value."""
+    try:
+        d = json.loads((folder / JOURNAL).read_text())
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def keep_journal(folder: Path, d: dict[str, Any]) -> None:
+    if d:
+        folder.mkdir(parents=True, exist_ok=True)
+        write_private(folder / JOURNAL, json.dumps(d, indent=1, sort_keys=True) + "\n")
+    else:
+        (folder / JOURNAL).unlink(missing_ok=True)
+
+
+def texts(private: Path) -> dict[str, str | None]:
+    return {f: (private / f).read_text() if (private / f).is_file() else None for f in FILES}
+
+
+def zone(localtime: Path | None = None) -> str:
+    """The machine's own zone: the name /etc/localtime links to under zoneinfo, UTC when it cannot be read."""
+    try:
+        m = re.search(r"zoneinfo/(.+)$", os.readlink(localtime or LOCALTIME))
+    except OSError:
+        return "UTC"
+    return m[1] if m else "UTC"
+
+
+def filled(value: Any, blanks: dict[str, str], quote: bool = False) -> Any:
+    """A table's value with its {field} blanks filled; a shell line's each quoted for /bin/sh."""
+    if isinstance(value, list):
+        return [filled(v, blanks, quote) for v in value]
+    if not isinstance(value, str):
+        return value
+    return re.sub(r"\{(\w+)\}", lambda m: (shlex.quote(blanks[m[1]]) if quote else blanks[m[1]]) if m[1] in blanks else m[0], value)
+
+
+def marked(name: str, body: str) -> str:
+    return addons.mark(name, body, words.SETUP_BEGIN, words.SETUP_END)
+
+
+def unmarked(text: str, name: str) -> str:
+    """`text` without every block between NAME's markers."""
+    while (gone := addons.unmark(text, name, words.SETUP_BEGIN, words.SETUP_END)) != text:
+        text = gone
+    return text
+
+
+def starts(private: Path, folder: Path, new: dict[str, str | None]) -> tuple[str, str]:
+    """("", "") when yerkd's start would take these files, else (the check that refuses, its words): rooms.toml through its
+    rooms loader, yerkd.toml through the start's own reading (models, memory, location), the people guard context.walls as
+    Yerkd's start calls it, and jobs.toml through tomllib. config.rooms alone runs no people guard."""
+    from . import context, location, memory
+    from .config import models
+    what = "rooms"
+    try:
+        rs = rooms(private, text=new["rooms.toml"] or "")
+        what = "yerkd"
+        conf = tomllib.loads(new["yerkd.toml"] or "")
+        models(conf)
+        mem = memory.settings(private, folder, dict(conf.get("memory", {})))
+        location.settings(conf.get("location"), private)
+        what = "walls"
+        context.walls(private, folder, mem.scope.roots, rs)
+        what = "jobs"
+        tomllib.loads(new["jobs.toml"] or "")
+    except (ValueError, TypeError, AttributeError, KeyError, SystemExit) as e:
+        return what, words.no_paths(str(e).removeprefix("rooms.toml: ")) or type(e).__name__
+    return "", ""
+
+
+def asked(name: str, ask: dict[str, Any]) -> str:
+    """One ask's value: typed with no echo at a terminal (getpass; a field that is not secret, echoed), else one line of
+    stdin. Never an argument, never kept but in the file it is for."""
+    prompt = words.SETUP_PROMPT.format(what=ask["what"], name=name)
+    if sys.stdin.isatty():
+        return getpass.getpass(prompt) if ask.get("secret") else input(prompt)
+    return sys.stdin.readline().rstrip("\r\n")
+
+
+def sync_jobs(private: Path, folder: Path) -> Any:
+    """`yerk jobs sync`'s own function: the jobs file to its timers, one removed with its job."""
+    from . import jobs
+    return jobs.sync(private / jobs.FILE, jobs.Systemd(), jobs.env_for(private, folder))
+
+
+def trash(folder: Path) -> Path:
+    return folder / "trash" / time.strftime("%Y-%m-%d/%H%M%S") / "setup"
+
+
+def put(private: Path, f: str, text: str | None) -> None:
+    """A config file of the private folder written whole with its own mode (0600 when new), or gone when `text` is None
+    or empty (a file on made, its lines out again)."""
+    p = private / f
+    if not text:
+        p.unlink(missing_ok=True)
+    else:
+        write_private(p, text, stat.S_IMODE(p.stat().st_mode) if p.exists() else 0o600)
+
+
+def steps_of(steps: list[tuple[str, dict[str, Any]]]) -> list[str]:
+    return [s for s, _ in steps]
+
+
+def turn_on(name: str, entry: dict[str, Any], private: Path, folder: Path, tab: dict[str, dict[str, Any]], s: Any, *, dry: bool,
+            room: str, ask: Asker | None, say: Say, sync: Sync, done: dict[str, Any]) -> int:
+    """On's writes in their order (the ask, allow, yerkd, job, then the sync), each a line; every refusal before any ask or
+    write. 0 on (or on already, or dry), 1 a write failed (every file as it was), 2 refused."""
+    W = words
+    if state(name, entry, private, folder, tab, s).kind == "on":
+        say(f"{W.DONE} " + W.SETUP_IS.format(name=name, to="on"))
+        return 0
+    before = texts(private)
+    new = dict(before)
+    steps: list[tuple[str, dict[str, Any]]] = []
+    keys = [(a, secret(a, private, s)) for a in entry.get("ask", []) if a.get("secret")]
+    home = (private / "secrets").resolve()
+    if any(p is None or not p.resolve().is_relative_to(home) for a, p in keys if not abilities.has(p)):
+        say(f"{W.NOT_DONE} " + W.SETUP_OUTSIDE.format(name=name))
+        return 2
+    make = [(a, p) for a, p in keys if not abilities.has(p) and p is not None]
+    if entry.get("allow"):
+        text = before["rooms.toml"] or ""
+        if not (server := serving(text)):
+            say(f"{W.NOT_DONE} {W.SETUP_NO_SERVER}")
+            return 2
+        have = [str(t) for t in tomllib.loads(text).get("defaults", {}).get("allow", [])]
+        if tools := [f"mcp__{server}__{t}" for t in entry["allow"] if f"mcp__{server}__{t}" not in have]:
+            if not (m := addons.ALLOW.search(text)):
+                say(f"{W.NOT_DONE} {W.SETUP_NO_SERVER}")
+                return 2
+            new["rooms.toml"] = text[:m.end()] + marked(name, "".join(f'"{t}",\n' for t in tools)) + text[m.end():]
+            steps.append(("allow", {"n": len(tools), "server": server}))
+    fields: list[dict[str, Any]] = []
+    if entry.get("yerkd") and not tables_there(private, entry):
+        if taken := next((t for t in entry["yerkd"] if t in tomllib.loads(before["yerkd.toml"] or "")), ""):
+            say(f"{W.NOT_DONE} " + W.SETUP_TABLE_TAKEN.format(file="yerkd.toml", table=taken))
+            return 2
+        used = set(re.findall(r"\{(\w+)\}", json.dumps(entry["yerkd"])))
+        fields = [a for a in entry.get("ask", []) if not a.get("secret") and a["field"] in used]
+        steps.append(("yerkd", {"tables": ", ".join(f"[{t}]" for t in entry["yerkd"])}))
+    job: dict[str, Any] = {}
+    if entry.get("job") and not job_there(private, entry):
+        if name in tomllib.loads(before["jobs.toml"] or "").get("jobs", {}):
+            say(f"{W.NOT_DONE} " + W.SETUP_TABLE_TAKEN.format(file="jobs.toml", table=f"jobs.{name}"))
+            return 2
+        owners = [n for n, c in rooms(private).items() if str(c.get("privacy", "owner")) == "owner"]
+        if room and room not in rooms(private):
+            say(f"{W.NOT_DONE} " + W.SETUP_NOT_A_ROOM.format(room=room))
+            return 2
+        if not (room := room or (owners[0] if owners else "")):
+            say(f"{W.NOT_DONE} " + W.SETUP_NO_ROOM.format(name=name))
+            return 2
+        blanks = {"room": room, "tz": zone()}
+        job = {k: filled(v, blanks, quote=k == "command") for k, v in entry["job"].items()}
+        new["jobs.toml"] = (before["jobs.toml"] or "") + marked(name, addons.tables({name: job}, "jobs."))
+        steps.append(("job", {"job": name, "room": room, "tz": blanks["tz"]}))
+    def body(values: dict[str, str]) -> str:
+        return addons.tables({t: {k: filled(v, values) for k, v in dict(x).items()} for t, x in entry["yerkd"].items()})
+    if "yerkd" in steps_of(steps):                             # checked before anything is asked, its blanks held by their names
+        new["yerkd.toml"] = (before["yerkd.toml"] or "") + marked(name, body({str(a["field"]): str(a["field"]) for a in fields}))
+    if (refused := starts(private, folder, new))[0]:
+        say(f"{W.NOT_DONE} " + W.SETUP_START.format(name=name, to="on", file="the files", check=W.SETUP_CHECKS[refused[0]], why=refused[1]))
+        return 2
+    values: dict[str, str] = {}
+    how = W.SETUP_SAYS["how_tty" if sys.stdin.isatty() else "how_stdin"]
+    for a in [a for a in entry.get("ask", []) if any(a is b for b, _ in make) or any(a is f for f in fields)]:
+        if not dry:
+            values[str(a["field"])] = (value := (ask or (lambda x: asked(name, x)))(a).strip())
+            if not value:
+                say(f"{W.NOT_DONE} " + W.SETUP_EMPTY.format(what=a["what"]))
+                return 2
+        say(W.step(W.SETUP_DO, "ask", dry, what=a["what"], how=how))
+    if "yerkd" in steps_of(steps) and not dry:                 # and again with what was typed
+        new["yerkd.toml"] = (before["yerkd.toml"] or "") + marked(name, body(values))
+    if not dry and (refused := starts(private, folder, new))[0]:
+        say(f"{W.NOT_DONE} " + W.SETUP_START.format(name=name, to="on", file="the files", check=W.SETUP_CHECKS[refused[0]], why=refused[1]))
+        return 2
+    rel = [str(p.resolve().relative_to(private.resolve())) for _, p in make]      # under secrets/, as the check above holds
+    if dry:
+        for (a, p), r in zip(make, rel):
+            say(W.step(W.SETUP_DO, "key", True, file=r))
+        for step, said in steps:
+            say(W.step(W.SETUP_DO, step, True, **said))
+        if job:
+            say(W.step(W.SETUP_DO, "sync", True))
+        say(f"{W.PLAIN} {W.SETUP_DRY}")
+        return 0
+    written: list[str] = []
+    try:
+        for (a, p), r in zip(make, rel):
+            p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            write_private(p, values[str(a["field"])] + "\n", 0o600)
+            written.append(r)
+            say(W.step(W.SETUP_DO, "key", False, file=r))
+        for step, said in steps:
+            put(private, (file := {"allow": "rooms.toml", "yerkd": "yerkd.toml", "job": "jobs.toml"}[step]), new[file])
+            say(W.step(W.SETUP_DO, step, False, **said))
+        if job:
+            sync(private, folder)
+            say(W.step(W.SETUP_DO, "sync", False))
+    except (OSError, subprocess.SubprocessError, ValueError) as e:
+        for f in FILES:
+            if texts(private)[f] != before[f]:
+                put(private, f, before[f])
+        for r in written:
+            (private / r).unlink(missing_ok=True)
+        if job and texts(private)["jobs.toml"] == before["jobs.toml"]:
+            with contextlib.suppress(OSError, subprocess.SubprocessError, ValueError):
+                sync(private, folder)
+        say(f"{W.NOT_DONE} " + W.SETUP_FAILED.format(step=name, said=W.no_paths(str(e)) or type(e).__name__))
+        return 1
+    if written:
+        j = journal(folder)
+        j[name] = {"files": sorted({*j.get(name, {}).get("files", []), *written})}
+        keep_journal(folder, j)
+    done["written"] = written
+    say(f"{W.DONE} " + W.SETUP_NOW.format(name=name, to="on"))
+    return 0
+
+
+def turn_off(name: str, entry: dict[str, Any], private: Path, folder: Path, tab: dict[str, dict[str, Any]], s: Any, *, dry: bool,
+             say: Say, sync: Sync, done: dict[str, Any]) -> int:
+    """Off: every block between NAME's markers out of rooms.toml, yerkd.toml and jobs.toml (the sync when a job went),
+    each file setup.json records for NAME moved to the state's trash, never deleted, unless an entry that is on asks it
+    too (kept, said); a file on did not write, and lines yerk setup did not write, stay. 0 off (or dry), 1 a write failed,
+    2 refused."""
+    W = words
+    before = texts(private)
+    new = {f: unmarked(t, name) if t is not None else None for f, t in before.items()}
+    changed = [f for f in FILES if new[f] != before[f]]
+    files = [str(f) for f in journal(folder).get(name, {}).get("files", [])]
+    if not changed and not files:
+        st = state(name, entry, private, folder, tab, s)
+        say(f"{W.PLAIN} " + (W.SETUP_NOT_OURS_FILE.format(file="rooms.toml, yerkd.toml or jobs.toml", name=name) if st.kind != "off"
+                             else W.SETUP_WAS_OFF.format(name=name)))
+        return 0
+    if (refused := starts(private, folder, new))[0]:
+        say(f"{W.NOT_DONE} " + W.SETUP_START.format(name=name, to="off", file="the files", check=W.SETUP_CHECKS[refused[0]], why=refused[1]))
+        return 2
+    keep: dict[str, str] = {}
+    for other, e in tab.items():
+        if other == name or not any(a.get("secret") for a in e.get("ask", [])) or state(other, e, private, folder, tab, s).kind == "off":
+            continue
+        theirs = {str(p.resolve()) for a in e["ask"] if a.get("secret") and (p := secret(a, private, s)) is not None}
+        keep.update({r: other for r in files if str((private / r).resolve()) in theirs and r not in keep})
+    lines: dict[str, tuple[str, dict[str, Any]]] = {"rooms.toml": ("unallow", {"n": len(tools_added(new["rooms.toml"] or "", before["rooms.toml"] or "")), "name": name}),
+             "yerkd.toml": ("untables", {"tables": ", ".join(f"[{t}]" for t in entry.get("yerkd", {})) or "its tables"}),
+             "jobs.toml": ("unjob", {"job": name})}
+    moved: list[list[str]] = []
+    to = trash(folder)
+    try:
+        for f in changed:
+            if not dry:
+                put(private, f, new[f])
+            say(W.step(W.SETUP_DO, lines[f][0], dry, **lines[f][1]))
+        if "jobs.toml" in changed:
+            if not dry:
+                sync(private, folder)
+            say(W.step(W.SETUP_DO, "sync", dry))
+        for r in files:
+            if r in keep:
+                say(f"{W.PLAIN} " + W.SETUP_KEPT_FILE.format(file=r, other=keep[r]))
+            elif (private / r).exists():
+                if not dry:
+                    (to / r).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.move(private / r, to / r)
+                    moved.append([r, str(to / r)])
+                say(W.step(W.SETUP_DO, "trash", dry, file=r))
+    except (OSError, subprocess.SubprocessError, ValueError) as e:
+        for f in FILES:
+            if texts(private)[f] != before[f]:
+                put(private, f, before[f])
+        for r, there in moved:
+            shutil.move(there, private / r)
+        say(f"{W.NOT_DONE} " + W.SETUP_FAILED.format(step=name, said=W.no_paths(str(e)) or type(e).__name__))
+        return 1
+    if dry:
+        say(f"{W.PLAIN} {W.SETUP_DRY}")
+        return 0
+    j = journal(folder)
+    j.pop(name, None)
+    keep_journal(folder, j)
+    done["moved"] = moved
+    say(f"{W.DONE} " + W.SETUP_NOW.format(name=name, to="off"))
+    return 0
+
+
+def switch(name: str, to: bool, private: Path, folder: Path, *, dry: bool = False, room: str = "", restart: bool = True,
+           ask: Asker | None = None, run: addons.Run = subprocess.run, say: Say = print, sync: Sync = sync_jobs) -> int:
+    """`yerk setup on NAME` (`to` true) and `off NAME`, the card's tap and the setup tool, one road: refused on the fake example
+    layer, for a name of no entry, an entry with no switch (its reason), an on while an entry it requires is off and an off
+    while an entry that is on requires it, each naming it; browser is on and off above, untouched. Then the quiet restart
+    when rooms.toml or yerkd.toml changed (`restart` false: the line that says to restart yerkd by hand). 0 done, 1 a step
+    failed (every file as it was), 2 refused."""
+    W, tab = words, menu()
+    if private.resolve() == EXAMPLE_PRIVATE.resolve():
+        say(f"{W.NOT_DONE} {W.NO_LAYER}")
+        return 2
+    if name not in entries(tab):
+        say(f"{W.NOT_DONE} " + W.SETUP_NAMES.format(names=", ".join(entries(tab))))
+        return 2
+    entry, s = tab[name], settings(private, folder)
+    if not switched(entry):
+        say(f"{W.NOT_DONE} " + W.SETUP_HAS_NO_SWITCH.format(name=name, why=reason(entry)))
+        return 2
+    if to and (other := next((r for r in entry.get("requires", []) if state(r, tab[r], private, folder, tab, s).kind != "on"), "")):
+        say(f"{W.NOT_DONE} " + W.SETUP_REQUIRES.format(name=name, other=other))
+        return 2
+    if not to and (other := next((n for n in entries(tab) if name in tab[n].get("requires", [])
+                                  and state(n, tab[n], private, folder, tab, s).kind != "off"), "")):
+        say(f"{W.NOT_DONE} " + W.SETUP_REQUIRED.format(name=name, other=other))
+        return 2
+    before, was = texts(private), journal(folder).get(name)
+    done: dict[str, Any] = {"written": [], "moved": []}
+    if name == "browser":                                      # 47.1's on and off; its restart line is the road's below
+        hand = f"{W.DONE} {W.SETUP_RESTART}"
+        quiet_say: Say = (lambda x: None if x == hand else say(x)) if restart and not dry else say
+        code = on(private, folder, dry, run=run, say=quiet_say) if to else off(private, folder, dry, say=quiet_say)
+        if not restart:                                        # its own last line said to restart yerkd by hand
+            return code
+    else:
+        code = (turn_on(name, entry, private, folder, tab, s, dry=dry, room=room, ask=ask, say=say, sync=sync, done=done) if to
+                else turn_off(name, entry, private, folder, tab, s, dry=dry, say=say, sync=sync, done=done))
+    after = texts(private)
+    if code or dry or after == before and not done["written"] and not done["moved"]:
+        return code
+    if all(after[f] == before[f] for f in ("rooms.toml", "yerkd.toml")):
+        say(f"{W.PLAIN} " + W.SETUP_NO_RESTART.format(name=name))
+        return code
+    by_hand = W.SETUP_RESTART if name == "browser" and to else W.SETUP_BY_HAND.format(name=name, to="on" if to else "off")
+    if not restart:
+        say(f"{W.DONE} {by_hand}")
+        return code
+    change = {"name": name, "op": "on" if to else "off", "texts": before, "journal": was, **done}
+    say(restarting(private, folder, change, by_hand))
+    return code
+
+
+def waits(folder: Path) -> dict[str, Any]:
+    """setup-restart.json: the unit a waiting restart restarts and the changes it takes back if yerkd gives no status after."""
+    try:
+        d = json.loads((folder / WAITS).read_text())
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) and isinstance(d.get("changes"), list) else {}
+
+
+def keep_waits(folder: Path, d: dict[str, Any]) -> None:
+    if d.get("changes"):
+        write_private(folder / WAITS, json.dumps(d) + "\n")
+    else:
+        (folder / WAITS).unlink(missing_ok=True)
+
+
+def begin(argv: list[str]) -> subprocess.CompletedProcess[str]:
+    """The waiting run started outside yerkd's own control group (its stand-in in a test)."""
+    return subprocess.run(argv, capture_output=True, text=True, timeout=60)
+
+
+def yerk_argv() -> list[str]:
+    """This checkout's own `yerk`: the one beside the Python that runs this, else that Python on the package."""
+    exe = Path(sys.executable).parent / "yerk"
+    return [str(exe)] if exe.is_file() else [sys.executable, "-m", "yerk_ai.cli"]
+
+
+def restarting(private: Path, folder: Path, change: dict[str, Any], by_hand: str) -> str:
+    """D5's road, one for the terminal and the card: the unit running this install's yerkd found from its pid (never by a
+    name), then `yerk setup restart` started as a transient unit of the user's manager, which waits for quiet and restarts
+    it; one waits at a time, a second change joining the first's list. The one line said."""
+    W = words
+    if not status.alive(folder):
+        return f"{W.PLAIN} " + W.SETUP_NOT_RUNNING.format(name=change["name"])
+    if not (unit := deploy.unit_of(folder)):
+        return f"{W.DONE} {by_hand}"
+    rec = waits(folder)
+    if rec and deploy.Systemd(UNIT).active():
+        keep_waits(folder, {**rec, "changes": [*rec["changes"], change]})
+        return f"{W.DONE} " + W.SETUP_WAITING.format(name=change["name"], to=change["op"])
+    keep_waits(folder, {"unit": unit, "changes": [change]})
+    argv = ["systemd-run", "--user", "--collect", "--unit", UNIT, "--", *yerk_argv(), "setup", "restart",
+            "--private", str(private.resolve()), "--state", str(folder.resolve())]
+    try:
+        r = begin(argv)
+        why = "" if r.returncode == 0 else (failed(r) or f"exit {r.returncode}")
+    except (OSError, subprocess.SubprocessError) as e:
+        why = str(e) or type(e).__name__
+    if why:
+        keep_waits(folder, {})
+        return f"{W.NOT_DONE} " + W.SETUP_NOT_STARTED.format(why=W.no_paths(why))
+    conf = dict(read(private / "yerkd.toml").get("deploy", {}))
+    return f"{W.DONE} " + W.SETUP_QUIET.format(window=W.span(float(conf.get("quiet_seconds", 240))),
+                                               cap=W.span(float(conf.get("cap_minutes", 60)) * 60), name=change["name"], to=change["op"])
+
+
+def put_back(private: Path, folder: Path, changes: list[dict[str, Any]], sync: Sync = sync_jobs) -> None:
+    """What each change wrote taken back, the last first: rooms.toml, yerkd.toml and jobs.toml as they were before it (byte
+    for byte; one it made, gone), the files its on wrote to the trash, those its off moved there back, setup.json's line
+    for it as it was; then the jobs' sync when jobs.toml moved."""
+    synced = False
+    for c in reversed(changes):
+        for f, text in dict(c.get("texts", {})).items():
+            if f in FILES and texts(private)[f] != text:
+                put(private, f, text)
+                synced = synced or f == "jobs.toml"
+        to = trash(folder)
+        for r in c.get("written", []):
+            if (private / r).exists():
+                (to / r).parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(private / r, to / r)
+        for r, there in c.get("moved", []):
+            if Path(there).exists() and not (private / r).exists():
+                shutil.move(there, private / r)
+        j = journal(folder)
+        j.pop(str(c["name"]), None)
+        keep_journal(folder, {**j, **({str(c["name"]): c["journal"]} if c.get("journal") else {})})
+    if synced:
+        with contextlib.suppress(OSError, subprocess.SubprocessError, ValueError):
+            sync(private, folder)
+
+
+def answered(folder: Path, wait: float, sleep: Callable[[float], None]) -> bool:
+    """yerkd gives its status within `wait` seconds, as the deploy's proof asks it."""
+    end = time.monotonic() + wait
+    while True:
+        if status.alive(folder) and status.ask(folder) is not None:
+            return True
+        if time.monotonic() >= end:
+            return False
+        sleep(2.0)
+
+
+def restart(private: Path, folder: Path, say: Say = print, sleep: Callable[[float], None] = time.sleep, sync: Sync = sync_jobs,
+            proof: float = 60.0) -> int:
+    """`yerk setup restart`, the waiting run's own action (hidden from --help): quiet by deploy.quiet's rule and the deploy's
+    window and cap ([deploy] quiet_seconds, cap_minutes), then the unit restarted through deploy.Systemd; then yerkd's
+    status asked for up to a minute. No answer: every change it waited for taken back (put_back), the unit restarted once
+    more, the line saying both; a restart is never left standing on files yerkd will not start with. A change made while
+    it restarted gets a restart of its own. 0 restarted, 1 put back or gave up."""
+    W = words
+    if not waits(folder).get("changes"):
+        say(f"{W.PLAIN} {W.SETUP_NONE_WAITS}")
+        return 0
+    conf = dict(read(private / "yerkd.toml").get("deploy", {}))
+    window, cap = float(conf.get("quiet_seconds", 240)), float(conf.get("cap_minutes", 60)) * 60
+    end = time.monotonic() + cap
+    while (rec := waits(folder)).get("changes"):
+        sd = deploy.Systemd(str(rec.get("unit", "")))
+        while not deploy.quiet(folder, status.ask, window, time.time())[0]:
+            if time.monotonic() >= end:
+                keep_waits(folder, {})
+                say(f"{W.PLAIN} " + W.SETUP_GAVE_UP.format(cap=W.span(cap)))
+                return 1
+            sleep(5.0)
+        n = len(waits(folder).get("changes", []))
+        sd.restart()
+        if answered(folder, proof, sleep):
+            say(f"{W.DONE} " + W.SETUP_RESTARTED.format(unit=sd.unit))
+            keep_waits(folder, {**(rec := waits(folder)), "changes": rec.get("changes", [])[n:]})
+            continue
+        changes = waits(folder).get("changes", [])
+        put_back(private, folder, changes, sync)
+        keep_waits(folder, {})
+        sd.restart()
+        say(f"{W.NOT_DONE} " + W.SETUP_PUT_BACK.format(unit=sd.unit, s=f"{proof:g}", names=both([f"{c['op']} {c['name']}" for c in changes])))
+        return 1
+    return 0
