@@ -52,6 +52,7 @@ import hashlib
 import json
 import logging
 import mimetypes
+import os
 import re
 import secrets
 import shutil
@@ -69,7 +70,7 @@ import aiohttp
 import discord
 from discord.http import handle_message_parameters
 
-from .. import addons, files as extracted, pictures, status, transcribe, watch, words
+from .. import addons, files as extracted, nolink, pictures, status, transcribe, watch, words
 from ..config import EFFORTS, uncapped, write_private
 from ..ledger import OPEN, Ledger
 from ..lifted.loopguard import LoopGuard
@@ -795,19 +796,30 @@ class DiscordChannel:
         for a in getattr(m, "attachments", []) or []:
             f, name = {"name": a.filename, "size": int(a.size or 0), "type": file_type(a.filename, a.content_type)}, safe_name(a.filename)
             try:
-                dest = room.inbox(str(m.id)) / (name if all(safe_name(x["name"]) != name for x in files) else f"{len(files)}-{name}")   # a name twice: 1-image.png
-                if not dest.is_file() or dest.stat().st_size != f["size"]:
-                    try:
-                        await a.save(dest)
-                    except CUT as e:              # cut off or timed out on the way down: once more, then a miss as below
-                        log.warning("room %s: a file of message %s not fetched, tried once more: %s", room.name, m.id, fault(e))
-                        await a.save(dest)
-                f.update(ok=True, path=str(dest), size=dest.stat().st_size)
+                with nolink.held(room.inbox(str(m.id))) as box:    # held from the room's own folder: a link on the way refused
+                    named = name if all(safe_name(x["name"]) != name for x in files) else f"{len(files)}-{name}"   # a name twice: 1-image.png
+                    if not (st := box.kind(named)) or st.st_size != f["size"]:     # a link at the name: refused, never followed
+                        tmp, into = box.temp(named)     # the file object save writes to, never a path
+                        try:
+                            with into:
+                                try:
+                                    await a.save(into)
+                                except CUT as e:        # cut off or timed out on the way down: once more, then a miss as below
+                                    log.warning("room %s: a file of message %s not fetched, tried once more: %s", room.name, m.id, fault(e))
+                                    into.seek(0)
+                                    into.truncate()
+                                    await a.save(into)
+                            box.settle(tmp, named)
+                        except BaseException:
+                            box.drop(tmp)
+                            raise
+                    dest, size = box.real / named, os.stat(named, dir_fd=box.fd, follow_symlinks=False).st_size
+                f.update(ok=True, path=str(dest), size=size)
                 self.ledger.attachment(message_id=str(m.id), room=room.name, name=a.filename, size=f["size"],
                                        type=f["type"], path=str(dest), state="staged")
                 if extracted.kind(dest) and str(getattr(room, "conf", {}).get("privacy", "owner")) == "owner":   # a person's: never
                     texts.append((f, asyncio.ensure_future(extracted.beside(room.name, dest, self.daemon.memory.tz if self.daemon else None,
-                                                                            bool(self.daemon) and uncapped(self.daemon.budgets)))))
+                                                                            bool(self.daemon) and uncapped(self.daemon.budgets), box.root))))
             except (discord.HTTPException, OSError, *CUT) as e:
                 f.update(ok=False, error=f"{type(e).__name__}: {str(e)[:120]}")
                 self.ledger.attachment(message_id=str(m.id), room=room.name, name=a.filename, size=f["size"],
