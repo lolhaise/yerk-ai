@@ -1249,7 +1249,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-09, people-audience-2026-12-09 fix 3, its second re-judge's W3: the pass's check reads the live process too, a reply kept with who its session was made for and a line built from it given only to a session made for them, and the write's comparison at every write, the owner's ask, not folded to fit: room.py 19. 45,668: 45,649 plus 19.
 
-- `lines = 45668`
+2026-12-09, people-audience-2026-12-09 fix 4, fix 3's roads 1 and 3: the write compares the process with who the room answers then, read last before the write, and /new's label kept with its line in fresh-next, the owner's ask, not folded to fit: room.py 8. 45,676: 45,668 plus 8.
+
+- `lines = 45676`
 
 ## Uncapped
 
