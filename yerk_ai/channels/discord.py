@@ -110,6 +110,18 @@ LOST = (aiohttp.ClientError, OSError, asyncio.TimeoutError)        # a post that
 CUT = (aiohttp.ClientError, asyncio.TimeoutError)                  # a file's download cut off or timed out: once more (stage)
 OFFERS = "offers.json"     # in the state's secrets: each live offer of a saved secret, its token, room, post and due; no value
 OFFER_ID = "yerk-saved:"  # an offer's button: its custom_id is this and the offer's single-use token
+SETUP_ID = "yerk-setup:"  # the setup card's buttons and form: this, an entry's name and on, off or ask; no token, no state
+SETUP_ROW = 5             # buttons to a row of the setup card's post
+
+
+def typed(components: list[Any]) -> list[tuple[str, str]]:
+    """A form's submitted fields, (custom_id, value) each, from its components as Discord sends them (rows or labels)."""
+    out: list[tuple[str, str]] = []
+    for c in (c for c in components if isinstance(c, dict)):
+        if "custom_id" in c and "value" in c:
+            out.append((str(c["custom_id"]), str(c["value"])))
+        out += typed([*(c.get("components") or []), *([c["component"]] if isinstance(c.get("component"), dict) else [])])
+    return out
 
 
 class DeliveryFailed(RuntimeError):
@@ -941,11 +953,14 @@ class DiscordChannel:
 
     async def on_interaction(self, it: Any) -> None:
         """A slash command: the owner's only, in a room only; anyone else, or any other channel, gets one
-        ephemeral line. A tap on a saved secret's offer: _tap. Off (`daemon` None): left to whatever else answers."""
+        ephemeral line. A tap on a saved secret's offer or on the setup card: _tap; the setup card's form submitted:
+        _setup_submit. Off (`daemon` None): left to whatever else answers."""
         if self.daemon is not None and it.type == discord.InteractionType.autocomplete:
             return await self._suggest(it)
         if self.daemon is not None and it.type == discord.InteractionType.component:
             return await self._tap(it)
+        if self.daemon is not None and it.type == discord.InteractionType.modal_submit:
+            return await self._setup_submit(it)
         if self.daemon is None or it.type != discord.InteractionType.application_command:
             return
         data = it.data or {}
@@ -959,6 +974,8 @@ class DiscordChannel:
             await it.response.send_message(f"{words.NOT_DONE} {words.NOT_A_ROOM}", ephemeral=True)
         elif (own := self.names[room.name]) != int(it.channel_id):     # a watched channel: the room answers elsewhere
             await it.response.send_message(f"{words.NOT_DONE} {words.WATCHED.format(room=room.name, own=own)}", ephemeral=True)
+        elif data.get("name") == "setup":             # the card: in the owner's own room alone (_setup_card)
+            await self._setup_card(it, room)
         else:
             await self._answer(it, self._command(str(data.get("name", "")), room.name, args))
             if data.get("name") == "saved":           # the owner's eyes alone, and only for a while
@@ -1403,8 +1420,11 @@ class DiscordChannel:
         command is refused there); a token not in OFFERS, spent or past its due. The owner's first tap in time marks the row
         spent in OFFERS first, so a failure after it still leaves it spent; then the parts are read again (Yerkd.saved_parts)
         and answered as a NEW ephemeral message through _answer, never an edit of the post the channel sees, deleted after
-        `reveal_s` as /saved's is; then the post loses its button. A custom_id not of OFFER_ID is not this code's: no answer."""
-        if not (cid := str((it.data or {}).get("custom_id", ""))).startswith(OFFER_ID):
+        `reveal_s` as /saved's is; then the post loses its button. A custom_id of SETUP_ID is the setup card's (_setup_tap);
+        any other not of OFFER_ID is not this code's: no answer."""
+        if (cid := str((it.data or {}).get("custom_id", ""))).startswith(SETUP_ID):
+            return await self._setup_tap(it)
+        if not cid.startswith(OFFER_ID):
             return
         room, token = self.rooms.get(int(it.channel_id or 0)), cid.removeprefix(OFFER_ID)
         rows = self.offers()
@@ -1449,6 +1469,128 @@ class DiscordChannel:
         else:                                              # nothing there to show, or the reader failed
             self._count(room.name, "refused", row, shown[0] if shown else words.NOT_RUN.replace("\n", "; "))
         await self._end(row, words.SAVED_SHOWN if shown == [""] else words.SAVED_ENDED)
+
+    def _setup_refused(self, it: Any, room: Room | None) -> str:
+        """Why /setup, a tap on its card or its form is refused here, "" for none: a command's refusals in their order (no
+        owner, not the owner, not a room, a watched channel), then a room with people or any room not the owner's alone."""
+        if self.owner is None:
+            return words.NO_OWNER
+        if getattr(it.user, "id", None) != self.owner:
+            return words.NOT_OWNER
+        if room is None:
+            return words.NOT_A_ROOM
+        if (own := self.names[room.name]) != int(it.channel_id):
+            return words.WATCHED.format(room=room.name, own=own)
+        if self.people.get(int(it.channel_id)) or not self.daemon.owner(room.name):
+            return words.SETUP_PEOPLE
+        return ""
+
+    def _setup_view(self, buttons: list[tuple[str, str]]) -> discord.ui.View:
+        """The card's buttons, SETUP_ROW to a row; stopped before it is sent, so the library keeps none of it in its store
+        and every tap is on_interaction's to answer, after a restart as before."""
+        view = discord.ui.View(timeout=None)
+        for i, (act, name) in enumerate(buttons):
+            view.add_item(discord.ui.Button(label=words.SETUP_TURN[act].format(name=name), custom_id=f"{SETUP_ID}{name}:{act}",
+                                            style=discord.ButtonStyle.primary if act == "on" else discord.ButtonStyle.secondary,
+                                            row=i // SETUP_ROW))
+        view.stop()
+        return view
+
+    @staticmethod
+    def _setup_group(group: str, rows: list[tuple[str, str, str]]) -> tuple[str, list[tuple[str, str]]]:
+        """A group's post: its name small and grey, a line an entry, state first; a button for each entry with a switch."""
+        return "\n".join([words.SUB + group, *[line for line, _, _ in rows]]), [(act, name) for _, name, act in rows if act]
+
+    async def _setup_post(self, room: str, text: str, buttons: list[tuple[str, str]]) -> None:
+        """One post of the card in `room`'s own channel, its buttons as the post's components alone, as offer posts its own."""
+        ch = await self._channel(room)
+        with handle_message_parameters(content=text[:MAX], view=self._setup_view(buttons), allowed_mentions=discord.AllowedMentions.none()) as params:
+            post = (await self.client.http.send_message(ch.id, params=params))["id"]
+        self.ledger.outbound(room=room, channel=str(ch.id), kind="setup-card", message_id=str(post), chars=len(text), body=text[:MAX])
+
+    async def _setup_card(self, it: Any, room: Room) -> None:
+        """/setup (D7): refused in a room with people; else answered, for the owner alone, that the card is posted, then posted
+        in the room's own channel: the check's lines and how to bring the card back, then a post a group (reach, mail, media,
+        self), a line an entry and a button for each switch, Turn on or Turn off by its state, read from the install now."""
+        if why := self._setup_refused(it, room):
+            return await it.response.send_message(f"{words.NOT_DONE} {why}", ephemeral=True)
+        await it.response.send_message(f"{words.DONE} {words.SETUP_POSTED}", ephemeral=True)
+        try:
+            lines, groups = await asyncio.to_thread(self.daemon.setup_card)
+            await self._setup_post(room.name, "\n".join([*lines, words.SUB + words.SETUP_AGAIN]), [])
+            for group, rows in groups:
+                await self._setup_post(room.name, *self._setup_group(group, rows))
+        except (discord.HTTPException, *LOST) as e:
+            log.warning("setup: the card was not posted in room %s: %s", room.name, type(e).__name__)
+            await it.followup.send(f"{words.NOT_DONE} " + words.SETUP_NOT_POSTED.format(why=type(e).__name__), ephemeral=True)
+
+    async def _setup_run(self, room: str, name: str, on: bool, values: dict[str, str] | None = None) -> str:
+        r = await self.daemon.setup_switch(room, name, on, values)
+        return "\n".join(r["lines"]) or f"{words.NOT_DONE} {words.NOT_RUN}"
+
+    async def _setup_tap(self, it: Any) -> None:
+        """A tap on the card's Turn on or Turn off (D8), refused in _setup_refused's order, one ephemeral line each and nothing
+        written. Turn on for an entry that asks something not there yet: answered with a form (_setup_form). Else on or off
+        at once through _answer (a slow one, npm and a Chromium download, answered in two), then the post's lines and
+        buttons edited to the install's new state; the answer's last line says when the rooms get it."""
+        name, _, act = str((it.data or {}).get("custom_id", "")).removeprefix(SETUP_ID).rpartition(":")
+        room = self.rooms.get(int(it.channel_id or 0))
+        if why := self._setup_refused(it, room):
+            return await it.response.send_message(f"{words.NOT_DONE} {why}", ephemeral=True)
+        assert room is not None
+        if act not in ("on", "off"):
+            return await it.response.send_message(f"{words.NOT_DONE} {words.NOT_RUN}", ephemeral=True)
+        if act == "on" and (fields := self.daemon.setup_asks(name)):
+            return await self._setup_form(it, name, fields)
+        await self._answer(it, self._setup_run(room.name, name, act == "on"))
+        await self._setup_edit(room.name, name, it)
+
+    async def _setup_form(self, it: Any, name: str, fields: list[dict[str, Any]]) -> None:
+        """The form a Turn on is answered with (D8): its title names the entry and that what is typed goes through Discord to
+        this install's bot, as /login's password does; one short text field an ask, its words the label. Stopped before it
+        is sent, so discord.py keeps it in no store and its submit comes to on_interaction as a new interaction by its id."""
+        modal = discord.ui.Modal(title=words.SETUP_MODAL.format(name=name)[:45], custom_id=f"{SETUP_ID}{name}:ask", timeout=None)
+        for a in fields:
+            what = str(a["what"])
+            modal.add_item(discord.ui.TextInput(label=what if len(what) <= 45 else what[:42].rsplit(" ", 1)[0] + "...",
+                                                custom_id=str(a["field"]), placeholder=what[:100], required=True,
+                                                style=discord.TextStyle.short))
+        modal.stop()
+        await it.response.send_modal(modal)
+
+    async def _setup_submit(self, it: Any) -> None:
+        """The form's submit, refused in _setup_refused's order, nothing written; else on through the daemon off the loop, each
+        value in memory alone and straight to its file. The log line names the entry and its fields, never a value; the
+        answer says what was written and that the terminal's prompt is the road that sends nothing through Discord."""
+        cid = str((it.data or {}).get("custom_id", ""))
+        if not (cid.startswith(SETUP_ID) and cid.endswith(":ask")):
+            return
+        name, room = cid.removeprefix(SETUP_ID).removesuffix(":ask"), self.rooms.get(int(it.channel_id or 0))
+        if why := self._setup_refused(it, room):
+            return await it.response.send_message(f"{words.NOT_DONE} {why}", ephemeral=True)
+        assert room is not None
+        values = dict(typed((it.data or {}).get("components") or []))
+        log.info("setup: the owner's form for %s in room %s, its fields %s", name, room.name, ", ".join(sorted(values)))
+
+        async def run() -> str:
+            return await self._setup_run(room.name, name, True, values) + "\n" + words.SETUP_VIA.format(name=name)
+        await self._answer(it, run())
+        values.clear()
+        await self._setup_edit(room.name, name, it)
+
+    async def _setup_edit(self, room: str, name: str, it: Any) -> None:
+        """The card's post the tap or the form came from, its lines and buttons edited to the install's state now; a post
+        that cannot be edited is one log line."""
+        if (mid := getattr(getattr(it, "message", None), "id", None)) is None:
+            return
+        try:
+            group, rows = next((g, r) for g, r in await asyncio.to_thread(self.daemon.setup_groups) if any(n == name for _, n, _ in r))
+            text, buttons = self._setup_group(group, rows)
+            ch = await self._channel(room)
+            await ch.get_partial_message(int(mid)).edit(content=text[:MAX], view=self._setup_view(buttons))
+            self.ledger.outbound(room=room, channel=str(ch.id), kind="setup-card-edit", message_id=str(mid), chars=len(text), body=text[:MAX])
+        except (StopIteration, discord.HTTPException, *LOST, TypeError, ValueError) as e:
+            log.warning("setup: the card's post for %s was not edited: %s", name, type(e).__name__)
 
     async def lapse(self, late: float = 0.0) -> None:
         """Each offer past its due by `clock` (and `late` seconds, so its own timer never fires a hair early) ended: its post

@@ -662,12 +662,34 @@ def put(private: Path, f: str, text: str | None) -> None:
         write_private(p, text, stat.S_IMODE(p.stat().st_mode) if p.exists() else 0o600)
 
 
+def wants(entry: dict[str, Any], private: Path, s: Any) -> list[dict[str, Any]]:
+    """The asks on would make now, in the entry's order (as turn_on makes them): a secret whose file is not there, and a
+    field that fills a yerkd table not there yet. The card asks these in a form; the setup tool refuses an on that has any."""
+    tables = bool(entry.get("yerkd")) and not tables_there(private, entry)
+    used = set(re.findall(r"\{(\w+)\}", json.dumps(entry.get("yerkd", {})))) if tables else set()
+    return [a for a in entry.get("ask", []) if (not abilities.has(secret(a, private, s)) if a.get("secret") else a["field"] in used)]
+
+
+def groups(private: Path, folder: Path) -> list[tuple[str, list[tuple[str, str, str]]]]:
+    """/setup's card from the install as it is now: each group's entries, each (its line, its name, its button: on, off, or
+    "" for an entry with no switch)."""
+    tab, s = menu(), settings(private, folder)
+    out = []
+    for g in GROUPS:
+        rows = []
+        for n in (n for n in entries(tab) if tab[n]["group"] == g):
+            st = state(n, tab[n], private, folder, tab, s)
+            rows.append((entry_line(n, tab[n], st), n, "" if not switched(tab[n]) else "off" if st.kind == "on" else "on"))
+        out.append((g, rows))
+    return out
+
+
 def steps_of(steps: list[tuple[str, dict[str, Any]]]) -> list[str]:
     return [s for s, _ in steps]
 
 
 def turn_on(name: str, entry: dict[str, Any], private: Path, folder: Path, tab: dict[str, dict[str, Any]], s: Any, *, dry: bool,
-            room: str, ask: Asker | None, say: Say, sync: Sync, done: dict[str, Any]) -> int:
+            room: str, ask: Asker | None, say: Say, sync: Sync, done: dict[str, Any], how: str = "") -> int:
     """On's writes in their order (the ask, allow, yerkd, job, then the sync), each a line; every refusal before any ask or
     write. 0 on (or on already, or dry), 1 a write failed (every file as it was), 2 refused."""
     W = words
@@ -709,7 +731,7 @@ def turn_on(name: str, entry: dict[str, Any], private: Path, folder: Path, tab: 
             say(f"{W.NOT_DONE} " + W.SETUP_TABLE_TAKEN.format(file="jobs.toml", table=f"jobs.{name}"))
             return 2
         owners = [n for n, c in rooms(private).items() if str(c.get("privacy", "owner")) == "owner"]
-        if room and room not in rooms(private):
+        if room and room not in owners:                       # a job's lines are the owner's: never a room with people's
             say(f"{W.NOT_DONE} " + W.SETUP_NOT_A_ROOM.format(room=room))
             return 2
         if not (room := room or (owners[0] if owners else "")):
@@ -727,7 +749,7 @@ def turn_on(name: str, entry: dict[str, Any], private: Path, folder: Path, tab: 
         say(f"{W.NOT_DONE} " + W.SETUP_START.format(name=name, to="on", file="the files", check=W.SETUP_CHECKS[refused[0]], why=refused[1]))
         return 2
     values: dict[str, str] = {}
-    how = W.SETUP_SAYS["how_tty" if sys.stdin.isatty() else "how_stdin"]
+    how = how or W.SETUP_SAYS["how_tty" if sys.stdin.isatty() else "how_stdin"]
     for a in [a for a in entry.get("ask", []) if any(a is b for b, _ in make) or any(a is f for f in fields)]:
         if not dry:
             values[str(a["field"])] = (value := (ask or (lambda x: asked(name, x)))(a).strip())
@@ -851,7 +873,7 @@ def turn_off(name: str, entry: dict[str, Any], private: Path, folder: Path, tab:
 
 
 def switch(name: str, to: bool, private: Path, folder: Path, *, dry: bool = False, room: str = "", restart: bool = True,
-           ask: Asker | None = None, run: addons.Run = subprocess.run, say: Say = print, sync: Sync = sync_jobs) -> int:
+           ask: Asker | None = None, run: addons.Run = subprocess.run, say: Say = print, sync: Sync = sync_jobs, how: str = "") -> int:
     """`yerk setup on NAME` (`to` true) and `off NAME`, the card's tap and the setup tool, one road: refused on the fake example
     layer, for a name of no entry, an entry with no switch (its reason), an on while an entry it requires is off and an off
     while an entry that is on requires it, each naming it; browser is on and off above, untouched. Then the quiet restart
@@ -884,7 +906,7 @@ def switch(name: str, to: bool, private: Path, folder: Path, *, dry: bool = Fals
         if not restart:                                        # its own last line said to restart yerkd by hand
             return code
     else:
-        code = (turn_on(name, entry, private, folder, tab, s, dry=dry, room=room, ask=ask, say=say, sync=sync, done=done) if to
+        code = (turn_on(name, entry, private, folder, tab, s, dry=dry, room=room, ask=ask, say=say, sync=sync, done=done, how=how) if to
                 else turn_off(name, entry, private, folder, tab, s, dry=dry, say=say, sync=sync, done=done))
     after = texts(private)
     if code or dry or after == before and not done["written"] and not done["moved"]:

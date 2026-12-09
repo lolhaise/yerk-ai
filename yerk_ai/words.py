@@ -1278,12 +1278,12 @@ SETUP_START = "{name} is not {to}: yerkd's start would refuse {file} ({check}: {
 SETUP_CHECKS = {"rooms": "its rooms loader", "walls": "the people guard", "yerkd": "its reading of yerkd.toml", "jobs": "the jobs file's reading"}
 SETUP_TABLE_TAKEN = "{file} has [{table}] already and yerk setup did not write it: mend it by hand; nothing written"
 SETUP_OUTSIDE = "{name}'s key file is not under the private folder's secrets: put it there by hand; nothing written"
-SETUP_NO_ROOM, SETUP_NOT_A_ROOM = "no owner room for {name}'s job: pass --room ROOM", "{room} is no room of rooms.toml; nothing written"
+SETUP_NO_ROOM, SETUP_NOT_A_ROOM = "no owner room for {name}'s job: pass --room ROOM", "{room} is no owner room of rooms.toml; nothing written"
 SETUP_IS = "{name} is {to}: nothing written"
 SETUP_WAS_OFF = "{name} is off: no lines yerk setup wrote; nothing written"
 SETUP_KEPT_FILE = "kept: {file}, which {other} asks too"
 SETUP_NOT_OURS_FILE = "{file}'s lines for {name} stay: yerk setup did not write them"
-SETUP_SAYS = {"how_tty": "typed, no echo", "how_stdin": "one line of stdin"}
+SETUP_SAYS = {"how_tty": "typed, no echo", "how_stdin": "one line of stdin", "how_form": "typed in /setup's form"}
 # each write of on and off a step, done or as a dry run would take it (step)
 SETUP_DO = {"ask": ("read", "read", "{what} ({how}), never an argument"),
             "key": ("wrote", "write", "{file}, 0600"),
@@ -1308,6 +1308,18 @@ SETUP_PUT_BACK = ("restarted {unit} and yerkd gave no status in {s} s: put back 
                   "again")
 SETUP_GAVE_UP = "no quiet in {cap}: not restarted; the files stay as written and yerkd's next start reads them"
 SETUP_NONE_WAITS = "nothing waits for a restart"
+# /setup's card in Discord (channels/discord.py) and the `setup` tool (daemon.tool_setup): the owner's, in an owner room alone
+SETUP_TURN = {"on": "Turn on {name}", "off": "Turn off {name}"}      # a button's label, by the entry's state
+SETUP_POSTED, SETUP_AGAIN = "the setup card is posted in this room: a button each", "/setup brings this back"
+SETUP_NOT_POSTED = "the setup card was not posted: Discord did not take it ({why})"
+SETUP_PEOPLE = "the setup card is for a room of yours alone: /setup in one with no people"
+SETUP_MODAL = "{name}: sent through Discord to your bot"        # a modal's title: 45 characters at most, Discord's limit
+SETUP_VIA = ("what you typed went through Discord to this install's bot and into its file; `yerk setup on {name}` in a "
+             "terminal asks it with nothing sent through Discord")
+SETUP_OWNER_ONLY = "setup answers in the owner's own rooms only"
+SETUP_OPS = "op is list, on or off; on and off take an entry of the list by its name"
+SETUP_TOOL_ASKS = ("{name} asks for a key, and a key is never typed in a room: the owner turns it on with its button on /setup's "
+                   "card, or with `yerk setup on {name}` in a terminal")
 
 
 def step(steps: dict[str, tuple[str, str, str]], key: str, dry: bool, **say: Any) -> str:
@@ -1619,7 +1631,8 @@ COMMANDS = {"model": "this room's model or account, from the next reply", "effor
             "status": "what runs now", "fast": "fast mode for this room, on or off, from the next reply",
             "login": "save a site's login for the browser; no room sees it",
             "card": "save a card the browser may pay with; no room sees it",
-            "saved": "a card's or a login's detail you saved, seen by you alone"}
+            "saved": "a card's or a login's detail you saved, seen by you alone",
+            "setup": "the setup card: what Yerk can do here, a button each"}
 CHOICE = {"model": "an account, a model or both, the account first; default clears both", "effort": "a thinking level, or default", "account": "an account by name, or default",
           "fast": "on or off; leave it out for this room's state",
           "name": "a short name for it, such as example", "site": "the site you sign in on, such as example.com",
