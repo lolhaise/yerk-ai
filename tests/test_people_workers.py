@@ -12,10 +12,11 @@ import time
 from pathlib import Path
 from types import SimpleNamespace as NS
 
+import pytest
 from test_trusted_room import TOOLS, layout
 from test_workers import ROOT, Busy, Record
 
-from yerk_ai import gates, jobs, mcp_server, words, workers
+from yerk_ai import config, gates, jobs, mcp_server, words, workers
 from yerk_ai import words as W
 from yerk_ai.accounts import store_token
 from yerk_ai.daemon import Yerkd
@@ -328,7 +329,7 @@ def test_a_people_workers_add_ons_are_its_rooms_own_served_from_outside_its_unit
     tables = folder / workers.ADDONS
     assert tables.stat().st_mode & 0o777 == 0o600 and (folder / "work").stat().st_mode & 0o777 == 0o700
     assert json.loads(tables.read_text()) == {"servers": {"browser": {**BROWSER, "env": {
-        "BROWSER_MODE": "plain", "YERK_WORKER": out["id"], "YERK_WORK_DIR": str(folder / "work")}}}}
+        "BROWSER_MODE": "plain", "YERK_WORKER": out["id"], "YERK_WORK_DIR": str(folder / "work"), "YERK_ROOM": "family-room"}}}}
     unit = f"{out['unit']}{workers.ADDONS_UNIT}"
     served, = p.units.served
     assert served["argv"][-2:] == ["addons", str(folder)] and served["sockets"] == [sock] and served["cap"] == 45 * 60 + 120
@@ -397,3 +398,79 @@ def test_a_start_asking_for_an_add_on_its_room_gives_outside_its_worker_addons_i
         out, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "x", "addons": ["browser"]}))
         assert out == {"ok": False, "line": words.WORKER_HERE_ADDON.format(addons="none", name="browser")}, (named, out)
         assert p.units.served == [] and p.units.calls == [], named
+
+
+WEB = {"type": "stdio", "command": "node", "args": ["/opt/example/web/server.mjs", "--state", "/opt/example/state"], "env": {"WEB_MODE": "plain"}}
+
+
+def started_addons(p, room, table):
+    """`room` given the add-on `web` (`table`) for every worker, one worker started from it, its add-on tables: a people room's
+    from addons.json (served from outside its unit), an owner room's from its mcp.json."""
+    conf = p.y.room_confs[room]
+    p.y.room_confs[room] = {**conf, "allow": [*conf.get("allow", []), "mcp__web"], "mcp": {"web": table}, "worker_addons": ["web"]}
+    out, = go(p.y.tool_worker(room, {"action": "start", "brief": "x"}))
+    folder = Path(out["staging"])
+    got = json.loads((folder / workers.ADDONS).read_text())["servers"] if (folder / workers.ADDONS).exists() else \
+        json.loads((folder / "mcp.json").read_text())["mcpServers"]
+    go(p.y.workers.complete(out["id"]))
+    return out, folder, got
+
+
+def test_a_people_workers_add_ons_are_named_their_room_so_the_web_plug_in_works_in_its_folder_and_an_owner_workers_are_not(tmp_path, monkeypatch):
+    """T1: a people room's web table with no --room: each add-on of its worker is named the room (YERK_ROOM), so the plug-in keeps
+    its files and its browser's profile in the room's work folder (its browser read-only to the worker), never the worker's own
+    folder; an owner room's worker's add-ons, inside its own unit, are as they were: no YERK_ROOM."""
+    p = people(tmp_path, monkeypatch)
+    out, folder, got = started_addons(p, "family-room", WEB)
+    assert got["web"]["env"] == {"WEB_MODE": "plain", "YERK_WORKER": out["id"], "YERK_WORK_DIR": str(folder / "work"), "YERK_ROOM": "family-room"}
+    assert got["web"]["args"] == WEB["args"] and got["web"]["command"] == "node"
+    out, folder, got = started_addons(p, "work-room", WEB)
+    assert got["web"]["env"] == {"WEB_MODE": "plain", "YERK_WORKER": out["id"], "YERK_WORK_DIR": str(folder)}
+
+
+def test_a_people_workers_add_on_table_naming_another_room_in_its_env_gets_its_own_rooms_name(tmp_path, monkeypatch):
+    """T2: the table's own env names another room (YERK_ROOM): the worker's add-on is named its own room, set after the table's."""
+    p = people(tmp_path, monkeypatch)
+    out, folder, got = started_addons(p, "family-room", {**WEB, "env": {"WEB_MODE": "plain", "YERK_ROOM": "work-room"}})
+    assert got["web"]["env"]["YERK_ROOM"] == "family-room" and "work-room" not in json.dumps(got)
+
+
+ROOMS = """[rooms.owner-room]
+channel = "discord:11"
+allow = ["mcp__web"]
+
+[rooms.owner-room.mcp.web]
+command = "node"
+args = {owner_args}
+
+[rooms.fam-room]
+channel = "discord:22"
+privacy = "{privacy}"
+people = [31]
+allow = ["mcp__web"]
+
+[rooms.fam-room.mcp.web]
+command = "node"
+args = {args}
+env = {env}
+"""
+NAMED = ("rooms.toml: fam-room: mcp.web names another room in its --room or YERK_ROOM, and a room with people keeps its add-ons' files "
+         'in its own folder; write "{room}" there, or the room\'s own name')
+
+
+def test_the_start_refuses_a_room_with_people_whose_add_on_table_names_another_room_and_never_says_the_name(tmp_path):
+    """T3 (D2): a room with people whose add-on table names a room not its own, by --room or by YERK_ROOM, stops the start
+    (config.rooms, which yerkd's start and the deploy's both run) naming the room and the server, never the value; "{room}" and the
+    room's own name pass, and so does an owner room's table naming another room (the owner's rooms may point at each other)."""
+    def load(args='["server.mjs"]', env="{}", owner_args='["server.mjs", "--room", "fam-room"]', privacy="family"):
+        return config.rooms(tmp_path, text=ROOMS.format(args=args, env=env, owner_args=owner_args, privacy=privacy))
+    for privacy in ("family", "shared"):
+        for args, env in (('["server.mjs", "--room", "elsewhere-room"]', "{}"), ('["server.mjs"]', '{ YERK_ROOM = "elsewhere-room" }'),
+                          ('["server.mjs", "--room", "fam-room", "--room", "elsewhere-room"]', "{}")):
+            with pytest.raises(SystemExit) as e:
+                load(args, env, privacy=privacy)
+            assert str(e.value) == NAMED and "elsewhere-room" not in str(e.value), (privacy, args, env)
+    for args, env in (('["server.mjs", "--room", "{room}"]', "{}"), ('["server.mjs", "--room", "fam-room"]', '{ YERK_ROOM = "fam-room" }'),
+                      ('["server.mjs"]', '{ YERK_ROOM = "{room}" }'), ('["server.mjs", "--room"]', "{}")):
+        assert load(args, env)["fam-room"]["mcp"]["web"]["args"] == json.loads(args), (args, env)
+    assert load(owner_args='["server.mjs", "--room", "elsewhere-room"]')["owner-room"]["mcp"]["web"]["args"][-1] == "elsewhere-room"

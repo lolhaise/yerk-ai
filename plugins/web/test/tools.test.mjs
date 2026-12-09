@@ -137,6 +137,15 @@ test("a Yerk worker's process writes its state in its own folder and reads the s
   }
 });
 
+test("a people worker's add-on named its room by YERK_ROOM alone, no --room in its table, works in that room's folder, never its own", () => {
+  const folder = "/srv/s/workers/0a1b2c/work";
+  const env = { YERK_WORKER: "0a1b2c", YERK_WORK_DIR: folder, YERK_ROOM: "r" };
+  const w = where(["--state", "/srv/s"], env, folder, () => true);
+  assert.deepEqual([w.room, w.work, w.worker], ["r", "/srv/s/rooms/r/work", "0a1b2c"]);
+  // without the name, the folder it runs in: the worker's own, which its shell can write
+  assert.equal(where(["--state", "/srv/s"], { ...env, YERK_ROOM: undefined }, folder, () => true).work, folder);
+});
+
 test("a key is its file's first line; a missing, empty or unnamed one says why and never carries a value", () => {
   assert.deepEqual(readKey(WITH, "parallel"), { value: FAKE.parallel });
   assert.deepEqual(readKey(WITHOUT, "parallel"), { value: "", why: "secrets/parallel.key is not in the private folder" });

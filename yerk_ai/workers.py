@@ -49,7 +49,8 @@ decision 5), one systemd transient unit `yerk-worker-<id>` each, so it outlives 
   schedule tool to give. Of the room's own add-on tools it gets the ones the room gives every worker started from it
   (rooms.toml worker_addons, an owner room's carried from [defaults]; a job's worker too, with no one to remember them) and
   the ones a start's `addons` names (need 83 of 2026-11-10: a room could not hand a worker the browser), one list with no
-  repeat: each one the room's allow list has, its server's table as the room runs it plus YERK_WORKER and YERK_WORK_DIR;
+  repeat: each one the room's allow list has, its server's table as the room runs it plus YERK_WORKER and YERK_WORK_DIR
+  (a people room's worker's YERK_ROOM too, its room's name over the table's: its add-ons work in its room's folder);
   never one whose table hands it a credential, which the worker's shell could read. A named one the room cannot give
   refuses the start; a default it cannot give is skipped (a credential's with a warning) and the worker starts. Its gate
   (gates.worker_check) refuses any other MCP tool, and every call that carries the owner's word (`confirmed`).
@@ -320,10 +321,11 @@ def mcp_config(state: Path, room: str, tools: list[str], path: Path, servers: di
     return path
 
 
-def room_addons(conf: dict[str, Any], want: Sequence[str], wid: str, folder: Path) -> tuple[dict[str, Any], list[str]] | str:
+def room_addons(conf: dict[str, Any], want: Sequence[str], wid: str, folder: Path, room: str = "") -> tuple[dict[str, Any], list[str]] | str:
     """The room's own add-on tools a worker asks for, from its rooms.toml table (`conf`, [defaults] in it): each a tool's
     name as the room has it (mcp__hands__browser) or a server's name (hands) for every one of its tools the room's allow
-    names. (its servers, each as the room runs it, its env with YERK_WORKER, YERK_WORK_DIR and YERK_TOOL_TIMEOUT; the tools), or why not:
+    names. (its servers, each as the room runs it, its env with YERK_WORKER, YERK_WORK_DIR and YERK_TOOL_TIMEOUT, and with `room`, a
+    people room's worker's, YERK_ROOM set to it after the table's own, so no table names another room's folder; the tools), or why not:
     a tool the room has not, or a server whose table hands over a credential (an env name or header saying key, token,
     secret, pass, auth, cookie or credential), since an add-on's process and its table are the worker's shell's to read."""
     servers = {str(k): v for k, v in dict(conf.get("mcp") or {}).items() if isinstance(v, dict)}
@@ -341,7 +343,7 @@ def room_addons(conf: dict[str, Any], want: Sequence[str], wid: str, folder: Pat
         table = servers[name]
         if any(CREDENTIAL.search(str(k)) for part in ("env", "headers") for k in dict(table.get(part) or {})):
             return f"the add-on {name} is not given to a worker: its rooms.toml table passes a credential, which a worker's shell could read"
-        env = {**dict(table.get("env") or {}), "YERK_WORKER": wid, "YERK_WORK_DIR": str(folder)}
+        env = {**dict(table.get("env") or {}), "YERK_WORKER": wid, "YERK_WORK_DIR": str(folder), **({"YERK_ROOM": room} if room else {})}
         if isinstance(table.get("timeout"), int):
             env["YERK_TOOL_TIMEOUT"] = str(table["timeout"])
         out[name] = {**table, "env": env}
@@ -349,13 +351,13 @@ def room_addons(conf: dict[str, Any], want: Sequence[str], wid: str, folder: Pat
 
 
 def with_defaults(conf: dict[str, Any], given: tuple[dict[str, Any], list[str]], wid: str,
-                  folder: Path) -> tuple[dict[str, Any], list[str]]:
+                  folder: Path, room: str = "") -> tuple[dict[str, Any], list[str]]:
     """A start's own add-ons (`given`, from room_addons) and the room's worker_addons after them, one list with no repeat. A
     default is never a refusal: one the room's allow has not is skipped, one whose server's table passes a credential
-    skipped with one warning."""
+    skipped with one warning. `room`: a people room's worker's, as room_addons takes it."""
     servers, tools, said = dict(given[0]), list(given[1]), set()
     for w in conf.get("worker_addons") or []:
-        if isinstance(got := room_addons(conf, [str(w)], wid, folder), str):
+        if isinstance(got := room_addons(conf, [str(w)], wid, folder, room), str):
             if got not in said and not got.startswith("this room has no"):
                 log.warning("worker %s: worker_addons %s is skipped: %s", wid, w, got)
             said.add(got)
@@ -1474,8 +1476,8 @@ class Workers:
         while self.ledger.worker_get(wid):
             wid = uuid.uuid4().hex[:6]
         d = self.conf.root / wid
-        aside = d / "work" if people else d                 # a people worker's add-ons write outside its unit: their own folder
-        given = served(with_defaults(conf, ({}, []), wid, aside)) if people else room_addons(conf, addons, wid, d) if addons else ({}, [])
+        aside = d / "work" if people else d                 # a people worker's add-ons run outside its unit from their own folder, named its room
+        given = served(with_defaults(conf, ({}, []), wid, aside, room)) if people else room_addons(conf, addons, wid, d) if addons else ({}, [])
         if isinstance(given, str):
             return {"ok": False, "error": given}
         if people and (bad := picked(conf, addons or [], given, wid, aside)):

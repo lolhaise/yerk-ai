@@ -490,11 +490,27 @@ def rooms(private: Path, text: str | None = None, own: bool = False) -> dict[str
             raise SystemExit(f"rooms.toml: {n} watches {w}, {taken[w]}")
         taken[w] = f"which {n} watches too"
     for n, c in rs.items():
-        people(n, c)                                    # a `people` that is not a list of ids stops the start here
+        if people(n, c) and (s := elsewhere(n, c)):    # a `people` not a list of ids stops the start here, so does an add-on of another room
+            raise SystemExit(f'rooms.toml: {n}: mcp.{s} names another room in its --room or YERK_ROOM, and a room with people keeps '
+                             'its add-ons\' files in its own folder; write "{room}" there, or the room\'s own name')
         if not isinstance(c.get("watch_audit", False), bool):   # so does a `watch_audit` that is not true or false
             raise SystemExit(f"rooms.toml: {n}: watch_audit must be true or false, like watch_audit = true, not {c['watch_audit']!r}")
         worker_addons(f"{n}:", c)                       # and a `worker_addons` that is not a list of add-on names
     return rs
+
+
+def elsewhere(name: str, conf: dict[str, Any]) -> str:
+    """The first of a room's add-on servers (its `mcp` tables, each filled as a default's is: {room} is its name) that names
+    a room not its own, by an arg after --room or a YERK_ROOM env value; "" for none. The start refuses it on a room with
+    people (rooms), whose add-ons keep their files, a browser's profile among them, in the folder of the room they name."""
+    tables = conf.get("mcp") if isinstance(conf.get("mcp"), dict) else {}
+    for s, t in ((str(k), filled(v, name)) for k, v in tables.items() if isinstance(v, dict)):
+        args = [str(a) for a in t["args"]] if isinstance(t.get("args"), list) else []
+        env = t["env"] if isinstance(t.get("env"), dict) else {}
+        named = [args[i + 1] for i, a in enumerate(args[:-1]) if a == "--room"] + ([str(env["YERK_ROOM"])] if "YERK_ROOM" in env else [])
+        if any(x and x != name for x in named):
+            return s
+    return ""
 
 
 SHELLS = frozenset({"Bash", "Monitor", "PowerShell", "default"})   # the tools that run a shell ("default" brings Bash)
