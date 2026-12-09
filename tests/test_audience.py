@@ -317,3 +317,118 @@ def test_a_person_dropped_starts_a_new_session_as_one_added_does(room_env, tmp_p
     say(room, ledger, "3", "and on", sender="person")     # the same people: the same session
     wait_idle(room)
     assert row(tmp_path, "r")["session_id"] == room.rp.session_id != first
+
+
+# F1: who the room answers changes during the owner's own turn (the people tool: join_added changes the conf the Room reads
+# in place), and a process starts again inside that run: nothing the earlier session carried reaches the new one.
+SUMMARY = "tinderwick-4419"                       # made up: a move's summary, written while the room answered the owner
+
+
+def seeded(tmp_path, room, **extra):
+    """A move's seed waiting for a fresh session, as _move writes it (seed.json), its summary and last reply SUMMARY."""
+    folder = tmp_path / "rooms" / room.name
+    (folder / "starts").mkdir(exist_ok=True)
+    (folder / "seed.json").write_text(json.dumps({"from": room.rp.session_id, "copy": "c-1", "copy_transcript": "", "summary": SUMMARY,
+                                                  "last_reply": SUMMARY, "tail": "", "made": time.time(), **extra}))
+    return folder
+
+
+def test_the_retry_after_a_change_between_runs_carries_nothing_the_control(room_env, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_CLAUDE_MARK", str(tmp_path / "mark"))
+    make_room, ledger = room_env
+    conf: dict = {}
+    room = make_room(conf)
+    say(room, ledger, "1", f"hello {CANARY}")
+    wait_idle(room)
+    assert CANARY in room.last_reply
+    conf.update(FAMILY)                           # between runs: the run's top (D7)
+    msg, got = say(room, ledger, "2", "SLOW EMPTY_TWICE go on")
+    assert got == "started"
+    wait_idle(room)
+    assert row(tmp_path, "r")["audience"] == audience("r", conf) and CANARY not in msg.sent
+
+
+def test_a_restart_after_a_change_inside_the_run_starts_fresh_and_the_retry_carries_no_last_reply(room_env, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_CLAUDE_MARK", str(tmp_path / "mark"))
+    make_room, ledger = room_env
+    conf: dict = {}
+    room = make_room(conf)
+    say(room, ledger, "1", f"hello {CANARY}")
+    wait_idle(room)
+    first = room.rp.session_id
+    assert CANARY in room.last_reply and row(tmp_path, "r")["audience"] == OWNER_AUDIENCE
+    msg, got = say(room, ledger, "2", "SLOW EMPTY_TWICE go on")     # empty: the same session resumed, then fresh with a recap
+    assert got == "started"
+    until(lambda: room.reading)
+    conf.update(FAMILY)                           # the people tool during the owner's own turn
+    wait_idle(room)
+    r = row(tmp_path, "r")
+    assert r["session_id"] != first and r["audience"] == audience("r", conf)
+    assert "--resume" not in starts(tmp_path)[-2] and CANARY not in msg.sent and room.last_reply != ""
+
+
+def test_a_seed_waiting_is_never_given_to_a_session_started_after_a_change_inside_the_run(room_env, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_CLAUDE_MARK", str(tmp_path / "mark"))
+    make_room, ledger = room_env
+    conf: dict = {}
+    room = make_room(conf)
+    say(room, ledger, "1", "hello")
+    wait_idle(room)
+    folder = seeded(tmp_path, room)
+    msg, got = say(room, ledger, "2", "SLOW EMPTY_TWICE go on")     # its run starts fresh with the seed (owner era: given)
+    assert got == "started"
+    until(lambda: room.reading)
+    assert SUMMARY in msg.sent
+    conf.update(FAMILY)
+    wait_idle(room)
+    assert row(tmp_path, "r")["audience"] == audience("r", conf)
+    assert SUMMARY not in msg.sent and not any((folder / name).exists() for name in CARRY)
+
+
+def test_a_hop_after_a_change_inside_the_run_gives_the_next_accounts_session_no_seed(tmp_path, monkeypatch):
+    monkeypatch.setenv("YERK_CLAUDE", str(FAKE))
+    monkeypatch.setenv("FAKE_CLAUDE_RECORD", str(tmp_path / "argv.jsonl"))
+    ledger = Ledger(tmp_path / "ledger.sqlite")
+    conf: dict = {}
+    spec = lambda: RoomSpec(room="r", model="m", cwd=tmp_path, tools=["Read"], audience=audience("r", conf))  # noqa: E731
+    room = Room("r", conf, spec, [Account("one", tmp_path / "cfg1"), Account("two", tmp_path / "cfg2")], Chan(), tmp_path,
+                ledger, FailureTable.load(table("failures.toml")), Cooldowns(tmp_path / "cooldowns.json"))
+    say(room, ledger, "1", "hello")
+    wait_idle(room)
+    seeded(tmp_path, room)
+    monkeypatch.setenv("FAKE_CLAUDE_FAIL_DIRS", str(tmp_path / "cfg1"))   # account one at its limit from its next process
+    msg, got = say(room, ledger, "2", "SLOW go on")
+    assert got == "started"
+    until(lambda: room.reading)
+    conf.update(FAMILY)
+    wait_idle(room)
+    r = row(tmp_path, "r")
+    if room.rp:
+        room.rp.close()
+    assert r["account"] == "two" and r["audience"] == audience("r", conf) and "--session-id" in starts(tmp_path)[-1]
+    assert SUMMARY not in msg.sent and msg.sent.startswith(AUDIENCE_RECAP)
+
+
+def test_a_seed_is_named_and_given_only_while_the_room_answers_who_it_was_moved_under(room_env, tmp_path):
+    make_room, ledger = room_env
+    conf: dict = {}
+    room = make_room(conf)
+    say(room, ledger, "1", "hello")
+    wait_idle(room)
+    sid = room.rp.session_id
+    folder = seeded(tmp_path, room, audience=OWNER_AUDIENCE, to=sid)
+    assert room._seed_due() is not None           # the owner's room: owed to its session
+    conf.update(FAMILY)
+    assert room._seed_due() is None               # owed to that session no more once the room answers others
+    room._seed_to("s-new")                        # nor named to a session started now
+    assert json.loads((folder / "seed.json").read_text())["to"] == sid
+
+
+def test_the_fresh_retry_line_carries_the_last_reply_only_while_the_room_answers_who_the_run_began_on(room_env):
+    make_room, _ = room_env
+    conf: dict = {}
+    room = make_room(conf)
+    room.last_reply, began = f"echo: {CANARY}", audience("r", conf)
+    assert CANARY in room._retry_recap(began)
+    conf.update(FAMILY)
+    assert room._retry_recap(began) == AUDIENCE_RECAP
