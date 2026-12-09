@@ -1662,15 +1662,11 @@ class Room:
                 fresh = False
                 model = on = self.rp.spec.model if self.rp and not self.out_of else model   # the process's model is the truth: an override off the list was ignored
             assert self.rp
-            note = recap if self.rp.session_id != recap_sid else None   # a recap rides until a session has it
-            made = self.rp.spec.audience          # unstamped (""): never a change (_answers_run), its recap read as the owner's
-            if made and not answers(made, now := audience(self.name, self.conf)):   # made for others than the room answers at
-                self._new_audience()              # this write (a change inside its start and back): never written to; the run
-                fresh, recap, under, answering = True, AUDIENCE_RECAP if note else None, now, now   # starts fresh for who
-                continue                          # it answers, with the pass's check's drops, the line only if a recap rode
             if self.rp.session_id != kept_sid:    # the pack the first message of the session this process runs carried
                 kept_sid = self.rp.session_id     # (none: an old session), never a session this turn replaced (a fresh start)
                 self.evidence.give(kept_pack(self.state, self.name, kept_sid))
+            note = recap if self.rp.session_id != recap_sid else None   # a recap rides until a session has it
+            made = self.rp.spec.audience          # unstamped (""): never a change (_answers_run), its recap read as the owner's
             if made and not answers(made, answering) or note and not answers(made, under):
                 self._new_audience(self.rp)       # started for others than the run's (a change after the pass's check, recap or
                 note = recap = AUDIENCE_RECAP if note else None   # none) or than its recap was chosen for: what the earlier
@@ -1679,6 +1675,10 @@ class Room:
             tail = self._tail_for(self.rp.session_id)   # a taken copy's first message: what the live session said meanwhile
             pack = self._pack_due()                     # and the recall pack, while its session is owed one, built now
             first = "\n\n".join(x for x in (*(seed[:2] if seed else ()), tail[0] if tail else "", note or "", pack or "") if x) or None
+            if made and not answers(made, now := audience(self.name, self.conf)):   # read last before the write: made for
+                self._new_audience()              # others than the room answers now (a change inside its start and back, or one
+                fresh, recap, under, answering = True, AUDIENCE_RECAP if note else None, now, now   # while the pack was
+                continue                          # built), it is never written to: the run starts fresh for who it answers
             with self.lock:                       # Room.stop sets `stopped` under this lock: it sees `reading`
                 halted = self.stopped             # and TERMs the process, or nothing is written here
                 if not halted:

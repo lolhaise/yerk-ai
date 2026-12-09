@@ -759,8 +759,9 @@ def test_a_session_made_inside_the_first_start_for_a_person_added_there_is_the_r
 # start and dropped before its first write: that session is never written to), and /new's line keeps its label, who the
 # session whose reply it carries was made for, in its own file across a restart.
 
+@pytest.mark.parametrize("drop", ["inside_its_start", "while_the_pack_is_built"])
 def test_a_session_made_inside_a_start_for_a_person_dropped_before_its_first_write_is_never_written_to_once_they_are_back(
-        room_env, tmp_path, monkeypatch):
+        room_env, tmp_path, monkeypatch, drop):
     make_room, ledger = room_env
     conf: dict = dict(FAMILY)
     room = make_room(conf)
@@ -768,7 +769,7 @@ def test_a_session_made_inside_a_start_for_a_person_dropped_before_its_first_wri
     wait_idle(room)
     first = room.rp.session_id
     assert room.reap_idle(force=True)             # the idle close: the next run's first pass starts the process again
-    real, made, sends, send = Room._start, [], [], RoomProcess.send
+    real, pack, made, sends, send = Room._start, Room._pack_due, [], [], RoomProcess.send
 
     def start(self, account, fresh=False):
         if made:
@@ -776,12 +777,19 @@ def test_a_session_made_inside_a_start_for_a_person_dropped_before_its_first_wri
         conf.update(BOTH)                         # 22 added inside the start, as join_added does: the session made is theirs
         real(self, account, fresh=fresh)
         made.append((self.rp.session_id, self.rp.spec.audience))
-        conf.update(FAMILY)                       # and dropped again before its first write
+        if drop == "inside_its_start":
+            conf.update(FAMILY)                   # and dropped again before its first write
+
+    def pack_due(self):                           # built at the write, the last step before the message goes
+        if drop == "while_the_pack_is_built" and self.rp.session_id == made[0][0] and conf["people"] == [11, 22]:
+            conf.update(FAMILY)                   # dropped again while it is built
+        return pack(self)
 
     def sending(self, text):                      # every text written: its session, who that was made for, who the room answers
         sends.append((self.session_id, self.spec.audience, audience("r", conf), text))
         return send(self, text)
     monkeypatch.setattr(Room, "_start", start)
+    monkeypatch.setattr(Room, "_pack_due", pack_due)
     monkeypatch.setattr(RoomProcess, "send", sending)
     msg, got = say(room, ledger, "2", "go on")    # sent while the room answers 11 alone
     assert got == "started"
