@@ -18,10 +18,24 @@ files into pieces changes.
 - The sign-ins stay out of the shell's reach: the profile folder in `browser` and its `KEEP` are read-only to the shell,
   and the folder itself cannot be moved aside, so a link still cannot turn the web plug-in's form browser onto another
   folder. The daemon makes the profile and `KEEP` before the room's process starts, a link at either name taken out.
-- A room with people's workers still see the whole `browser` folder read-only.
+- A room with people's workers still see the whole `browser` folder read-only, their shells included (below).
 
 **Upgrading**: nothing to change. At its next start a room with people gets `work/browser/profile` and
 `work/browser/KEEP` made if they are missing.
+
+### need-2026-12-09-163 (a worker from a room with people puts its files in the room's work folder, its browser's too)
+
+- A worker started from a room with people (`shell = "trusted"`) now writes the room's work folder from its shell, as the
+  room's own shell does. Its shell's sandbox wrote only the worker's own folder, which the room never reads, so a file the
+  worker made, or one its browser saved in that folder, could not be copied to where the room reads it, and the room had
+  to do the work again itself.
+- The room's `browser` folder (its sign-ins) and whatever the room's own `[rooms.NAME.sandbox]` table denies writes stay
+  shut to the worker's shell, as they are to the room's. Its unit and its file tools are as they were, and so are an owner
+  room's workers, which already wrote there.
+- The worker's brief says its shell writes there, and asks it to copy what the room needs, its browser's files included,
+  before it ends.
+
+**Upgrading**: nothing to do. A worker started from a room with people gets it at its start, from the deploy on.
 
 ## 2026-12-08
 
