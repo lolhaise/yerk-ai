@@ -27,6 +27,9 @@ files into pieces changes.
   summary.
 - A move's summary that such a change left waiting no longer starts one more new session at every message after it:
   the room's next message drops it, and the room goes on in one session.
+- Two changes in a row, a person added and dropped again (or dropped and added back) while the room is still in one
+  turn, no longer hide each other: the session made in between is never written to again once the room stops answering
+  its people, and what that session said, or a reply from before it, is never given to a session made for anyone else.
 - `yerk room freshen ROOM --back` will not go back to a session made before such a change, and says why.
 - A worker started from a room with people now runs its add-ons named after that room, so the web plug-in keeps its
   files and its form browser's profile in the room's own work folder (read-only to the worker), never in the worker's
