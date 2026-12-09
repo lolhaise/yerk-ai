@@ -233,7 +233,9 @@ class Room:
         self.seen: dict[str, Inbound] = {}        # by text, for the hook's metadata line
         self.answered: set[str] = set()           # sessions with at least one delivered reply
         self.last_reply = ""                      # the first line of the last reply, for a recap
+        self.reply_for = ""                       # who the session that gave it was made for (_said_for)
         self.fresh_next: str | None = None        # a recap: the next turn starts a fresh session
+        self.fresh_for = ""                       # who the session whose reply it carries was made for ("": none)
         self.card = Card()
         self.turn_key = ""                        # the idempotency key of the result being produced
         self.fast_state, self.fast_told = "", False   # fast_mode_state Claude Code last reported; a refusal said already
@@ -1209,7 +1211,7 @@ class Room:
         next message keeps it. A move asked (`freshen`) or a seed waiting (seed.json) goes: the owner asked for a clean session."""
         with self.lock:
             self._drop_fork("/new: the next run starts a fresh session")
-            self.fresh_next = NEW_RECAP.format(last=self.last_reply or "nothing yet")
+            self.fresh_next, self.fresh_for = NEW_RECAP.format(last=self.last_reply or "nothing yet"), self._said_for("")
             (self.state / "rooms" / self.name).mkdir(parents=True, exist_ok=True)
             if self._seeding():                   # the room leaves its old session here: the way back's days run from now
                 self._since()
@@ -1327,16 +1329,17 @@ class Room:
         return bool(rec) and not rec.get("to") and not rec.get("since") and bound == str(rec.get("from") or "") \
             and not (self.state / "rooms" / self.name / "seed.json").is_file()
 
-    def _take_fresh(self) -> str | None:
+    def _take_fresh(self) -> tuple[str | None, str]:
         """The recap the next run starts a fresh session with (a refusal fallback's, or /new's, from its file
-        after a restart), taken once: the file goes with it."""
+        after a restart), taken once: the file goes with it. With it, who the session whose reply it carries was made for
+        (renew: _said_for), "" when it carries none or comes from the file."""
         path = self.state / "rooms" / self.name / "fresh-next"
         with self.lock:
-            recap, self.fresh_next = self.fresh_next, None
+            recap, said, self.fresh_next, self.fresh_for = self.fresh_next, self.fresh_for, None, ""
             if recap is None and path.is_file():
                 recap = path.read_text(errors="replace") or None
             path.unlink(missing_ok=True)
-        return recap
+        return recap, said
 
     def _answers_now(self) -> bool:
         """The session the room's next run would go on with was made for who it answers now (config.audience, of the conf it
@@ -1354,8 +1357,14 @@ class Room:
         """At every pass of a run, before it starts or writes to a process (the run's first, the empty reply's resume, the
         fresh retry, a hop, a dead process, a rerun, a compaction's): the room answers who the run's sessions are made for
         (`answering`: who the run began on, until a change). The run's top (D7) held the live process to it, and every
-        process started in the run since was made for it. The people tool changes the conf in place during the owner's turn."""
-        return audience(self.name, self.conf) == answering
+        process started in the run since was made for it. The people tool changes the conf in place during the owner's turn.
+        The live process too, whatever `answering` says: one made for others than the room answers now is a change, so a change
+        and its change back inside one pass never hide it. A spec with no audience (built by hand, never by the daemon's
+        spec_for) is unstamped: never a change, here or at the write."""
+        now = audience(self.name, self.conf)
+        with self.lock:
+            rp = self.rp if self.rp is not None and self.rp.alive() else None
+        return now == answering and (rp is None or not rp.spec.audience or answers(rp.spec.audience, now))
 
     def _retry_recap(self, began: str) -> str:
         """The fresh retry's line: RESUME_RECAP with the start of the last reply only while the room answers who the run began
@@ -1365,14 +1374,21 @@ class Room:
             return AUDIENCE_RECAP
         return RESUME_RECAP.format(last=self.last_reply or "nothing yet")
 
-    def _fresh_recap(self) -> str | None:
+    def _said_for(self, otherwise: str) -> str:
+        """Who a line built from the last reply (RESUME_RECAP, NEW_RECAP) may be given to, the label the write's comparison
+        reads: the audience of the session that gave the reply, never a read of the conf; `otherwise` with no reply kept."""
+        return self.reply_for if self.last_reply else otherwise
+
+    def _fresh_recap(self, otherwise: str) -> tuple[str | None, str]:
         """At the top of every run, before a recap or a seed is taken: when who the room answers changed (_answers_now), the
         session made for the others and all it would carry go (_new_audience) and the run starts fresh with AUDIENCE_RECAP,
-        which carries nothing of it; else the recap _take_fresh gives, if any."""
+        which carries nothing of it; else the recap _take_fresh gives, if any. With it, who it may be given to (the write
+        compares it): /new's line, the audience of the session whose reply it carries; else `otherwise`."""
         if self._answers_now():
-            return self._take_fresh()
+            recap, said = self._take_fresh()
+            return recap, said or otherwise
         self._new_audience()
-        return AUDIENCE_RECAP
+        return AUDIENCE_RECAP, otherwise
 
     def _new_audience(self, keep: RoomProcess | None = None) -> None:
         """Who the room answers changed: none of the earlier session reaches the next. Each file that would carry its words
@@ -1385,8 +1401,10 @@ class Room:
         with self.lock:
             self._drop_fork("who the room answers changed")
             rp, self.rp, self.fresh_next, self.last_reply, self.context = None if keep else self.rp, keep, None, "", 0
-            for name in CARRY:
-                (folder / name).unlink(missing_ok=True)
+            self.reply_for = self.fresh_for = ""
+            for name in CARRY:                    # with `keep`, a seed stays: _seed_now gives it to no session made for others
+                if not (keep and name == "seed.json"):
+                    (folder / name).unlink(missing_ok=True)
             if rp:
                 self.exited.clear()
         if rp:
@@ -1610,12 +1628,12 @@ class Room:
         self.out_of, model = "", str(override(self.state, self.name).get("model") or self.conf.get("model") or "")   # the pinned model
         on, account = self._fall_back(model, a := self._account(model)) or (model, a)   # `on`: the model the turn runs on
         began = audience(self.name, self.conf)                  # who the run began on answering, read first (_retry_recap)
-        recap = self._fresh_recap()                             # who it answers changed, a refusal fallback last turn, or /new
+        recap, under = self._fresh_recap(began)                 # who it answers changed, a refusal fallback last turn, or /new
         moving = self._seed_fresh()                             # a moved room's seed waits for a fresh session (seed.json)
         fresh, retried, emptied, compacted, reruns, hops, hop = bool(recap) or moving, False, False, False, 0, 0, None
         recap_sid = None                       # the session that already got the recap
         kept_sid = None                        # the session whose kept pack the evidence was given
-        answering = under = began              # who this run's sessions are made for (_answers_run), and the recap (the write)
+        answering = began                      # who this run's sessions are made for (_answers_run, the write)
         resend = batch
         while True:
             if self.closing:                      # the daemon is stopping: no next run, no row, no notice (Room.shutdown)
@@ -1644,10 +1662,11 @@ class Room:
                 kept_sid = self.rp.session_id     # (none: an old session), never a session this turn replaced (a fresh start)
                 self.evidence.give(kept_pack(self.state, self.name, kept_sid))
             note = recap if self.rp.session_id != recap_sid else None   # a recap rides until a session has it
-            if note and not answers(self.rp.spec.audience, under):     # chosen for others than this process was started for
-                self._new_audience(self.rp)       # (a change after the pass's check): never given; as that check does, what
-                note = recap = AUDIENCE_RECAP     # the earlier session carried goes, and this process, theirs, gets the line alone
-                under = answering = self.rp.spec.audience
+            made = self.rp.spec.audience          # unstamped (""): never a change (_answers_run), its recap read as the owner's
+            if made and not answers(made, answering) or note and not answers(made, under):
+                self._new_audience(self.rp)       # started for others than the run's (a change after the pass's check, recap or
+                note = recap = AUDIENCE_RECAP if note else None   # none) or than its recap was chosen for: what the earlier
+                under = answering = self.rp.spec.audience  # session carried goes, and this process, theirs, gets the line alone
             seed = self._seed_due()                     # a moved room's fresh session: the summary it was moved with, its tail
             tail = self._tail_for(self.rp.session_id)   # a taken copy's first message: what the live session said meanwhile
             pack = self._pack_due()                     # and the recall pack, while its session is owed one, built now
@@ -1681,7 +1700,7 @@ class Room:
                 self._end(resend, words.STOPPED, "/stop", "stopped")
                 return
             if step == "fresh":                   # answered on a fallback model (or /new) with messages still waiting
-                fresh, recap, under = True, self._fresh_recap(), answering
+                fresh, (recap, under) = True, self._fresh_recap(answering)
                 continue
             assert turn
             f = turn.failure
@@ -1705,7 +1724,7 @@ class Room:
                 log.info("room %s: %s, starting fresh with a recap", self.name,
                          "empty again" if turn.outcome == "empty" else "the session could not be resumed")
                 self._note(words.NEW_SESSION)
-                fresh, retried, recap, under = True, True, self._retry_recap(began), answering
+                fresh, retried, recap, under = True, True, self._retry_recap(began), self._said_for(answering)
                 continue
             if action == "hop_account" and f:
                 kind = f.kind or "auth"                       # a rate limit rests the account for this model until its reset
@@ -1814,7 +1833,7 @@ class Room:
                 reply_ids = self.channel.silent(self.name, ids, self.card.render(head=head), key=self.turn_key)
             else:
                 reply_ids = self.channel.reply(self.name, text, ids, card, key=self.turn_key)
-                self.last_reply = text.strip().split("\n")[0][:160]
+                self.last_reply, self.reply_for = text.strip().split("\n")[0][:160], self.rp.spec.audience
             now = time.time()
             for m in covered:
                 self.ledger.inbound_set(m.id, state="answered", answered=now, turn_id=turn_id, reply_ids=",".join(reply_ids),

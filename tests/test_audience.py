@@ -565,3 +565,189 @@ def test_a_seed_stranded_by_a_change_inside_its_fresh_start_goes_and_the_next_tw
         wait_idle(room)
         assert row(tmp_path, "r")["session_id"] == second and not (folder / "seed.json").exists()
     assert not any("--session-id" in a for a in starts(tmp_path)[n:])   # no fresh start made due by the seed
+
+
+# Two changes inside one pass: a person added inside a start (the engine makes a session for the room with them) and dropped
+# again during that session's turn, before the next pass's check, or the mirror (dropped inside the start, back during the
+# turn). Every text written to a process (its session, who it was made for, who the room answers then) and every reply posted
+# (its session, who that was made for) is recorded: (i) no text to a session made for one audience holds a reply line a
+# session made for another gave, (ii) no message of the room is written to a session made for others than the room answers.
+BOTH = {"privacy": "family", "people": [11, 22]}
+
+
+def crossing(room_env, tmp_path, monkeypatch, start, inside, then, at=1, reap=True):
+    """The room answering `start`, its first message answered (CANARY in its reply); `inside` made in place at the `at`th
+    start of the next run, before its spec is read; `then` the room's next two messages, the second folded in during the
+    session made inside that start, `start` again right after. Returns the sends, the replies and that session's audience."""
+    monkeypatch.setenv("FAKE_CLAUDE_MARK", str(tmp_path / "mark"))
+    make_room, ledger = room_env
+    conf: dict = dict(start)
+    room = make_room(conf)
+    say(room, ledger, "1", f"hello {CANARY}")
+    wait_idle(room)
+    first = room.rp.session_id
+    assert CANARY in room.last_reply and row(tmp_path, "r")["audience"] == audience("r", start)
+    if reap:
+        assert room.reap_idle(force=True)        # the idle close: the next run's first pass starts the process again
+    sends, replies, calls = [], [], []
+    send, real_start, reply = RoomProcess.send, Room._start, room.channel.reply
+
+    def sending(self, text):
+        sends.append((self.spec.audience, audience("r", conf), text))
+        return send(self, text)
+
+    def starting(self, account, fresh=False):
+        calls.append(fresh)
+        if len(calls) == at:
+            conf.update(inside)                   # as join_added changes it: the spec read inside this start answers it
+        return real_start(self, account, fresh=fresh)
+
+    def replying(name, text, inbound, card=None, key=None):
+        replies.append((room.rp.spec.audience, text))
+        return reply(name, text, inbound, card, key=key)
+    monkeypatch.setattr(RoomProcess, "send", sending)
+    monkeypatch.setattr(Room, "_start", starting)
+    room.channel.reply = replying
+    assert say(room, ledger, "2", then[0])[1] == "started"
+    until(lambda: room.reading and room.rp is not None and room.rp.session_id != first)
+    made = room.rp.spec.audience                  # the session made inside that start
+    assert say(room, ledger, "3", then[1])[1] == "folded"       # during its turn (CHATTY: about 2 s), before the change back
+    conf.update(start)                            # the change back, as join_added makes it: in place
+    wait_idle(room)
+    assert made == audience("r", inside) != audience("r", start) and len(calls) >= at
+    crossed = [(ra, aud) for ra, rt in replies for aud, _, text in sends if aud != ra and rt.strip().split("\n")[0][:160] in text]
+    written = [(aud, now, text) for aud, now, text in sends if aud != now and not text.startswith(("/compact", "/fast"))]
+    assert not crossed, f"(i) a reply of one audience's session reached a session made for another: {crossed}"
+    assert not written, f"(ii) a message written to a session made for others than the room answered: {written}"
+    return sends, replies
+
+
+def test_a_person_added_inside_the_empty_replys_resume_and_dropped_in_its_turn_leaves_the_retry_no_reply_of_theirs(
+        room_env, tmp_path, monkeypatch):
+    (tmp_path / "mark.empty-2").touch()           # EMPTY_TWICE empties once: the retry's own turn answers
+    sends, _ = crossing(room_env, tmp_path, monkeypatch, FAMILY, BOTH, ("EMPTY_ONCE CHATTY go on", "EMPTY_TWICE more"),
+                        at=2, reap=False)         # the run's first start resumes the room's own session, the add in the resume's
+    assert sends[-1] == (audience("r", FAMILY), audience("r", FAMILY), f"{AUDIENCE_RECAP}\n\nEMPTY_TWICE more")
+
+
+def test_a_person_added_inside_the_first_start_and_dropped_in_its_turn_leaves_the_retry_after_the_resume_no_reply_of_theirs(
+        room_env, tmp_path, monkeypatch):
+    sends, _ = crossing(room_env, tmp_path, monkeypatch, FAMILY, BOTH, ("CHATTY go on", "EMPTY_TWICE more"))
+    assert [t for a, _, t in sends if a == audience("r", FAMILY)][-1].endswith("\n\nEMPTY_TWICE more")
+
+
+def test_a_person_added_inside_the_first_start_and_dropped_in_its_turn_is_written_nothing_of_the_room_after(
+        room_env, tmp_path, monkeypatch):
+    sends, replies = crossing(room_env, tmp_path, monkeypatch, FAMILY, BOTH, ("CHATTY go on", "TOO_LONG_ONCE more"))
+    assert replies[-1] == (audience("r", FAMILY), f"echo: {AUDIENCE_RECAP}\n\nTOO_LONG_ONCE more")
+
+
+def test_a_person_dropped_inside_the_first_start_and_back_in_its_turn_leaves_the_retry_no_reply_said_without_them(
+        room_env, tmp_path, monkeypatch):
+    sends, _ = crossing(room_env, tmp_path, monkeypatch, BOTH, FAMILY, ("CHATTY go on", "EMPTY_TWICE more"))
+    assert [t for a, _, t in sends if a == audience("r", BOTH)][-1].endswith("\n\nEMPTY_TWICE more")
+
+
+def recording(monkeypatch, conf):
+    """Every text written to a process: who it was made for, who the room answers then, the text."""
+    sends, real = [], RoomProcess.send
+
+    def send(self, text):
+        sends.append((self.spec.audience, audience("r", conf), text))
+        return real(self, text)
+    monkeypatch.setattr(RoomProcess, "send", send)
+    return sends
+
+
+def test_a_session_the_compactions_own_start_made_for_others_is_never_written_the_room_after_the_change_back(
+        room_env, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_CLAUDE_MARK", str(tmp_path / "mark"))
+    make_room, ledger = room_env
+    conf: dict = dict(FAMILY)
+    room = make_room(conf)
+    say(room, ledger, "1", "hello")
+    wait_idle(room)
+    real = Room._compact
+
+    def compact(self, account):                   # the process died after its failure: the compaction starts one, a person
+        self.rp.close()                           # added inside that start (the session it makes is theirs) and dropped
+        conf.update(BOTH)                         # again once its /compact is written, before the next pass
+        real(self, account)
+        conf.update(FAMILY)
+    monkeypatch.setattr(Room, "_compact", compact)
+    sends = recording(monkeypatch, conf)
+    msg, got = say(room, ledger, "2", "TOO_LONG_ONCE go on")
+    assert got == "started"
+    wait_idle(room)
+    assert [s for s in sends if s[0] != s[1] and not s[2].startswith("/compact")] == []
+    assert msg.sent == f"{AUDIENCE_RECAP}\n\nTOO_LONG_ONCE go on" and row(tmp_path, "r")["audience"] == audience("r", FAMILY)
+
+
+def asked_compaction_adds(room_env, tmp_path, monkeypatch, renew=False):
+    """A family room answered (CANARY in its last reply), its process closed; `yerk room compact` starts one, a person added
+    inside that start: the session it makes is theirs, the reply kept the room's before them. With `renew`, /new first."""
+    monkeypatch.setenv("FAKE_CLAUDE_MARK", str(tmp_path / "mark"))
+    make_room, ledger = room_env
+    conf: dict = dict(FAMILY)
+    room = make_room(conf)
+    say(room, ledger, "1", f"hello {CANARY}")
+    wait_idle(room)
+    assert CANARY in room.last_reply and room.reap_idle(force=True)
+    if renew:
+        room.renew()
+    real = Room._start
+
+    def start(self, account, fresh=False):
+        conf.update(BOTH)
+        return real(self, account, fresh=fresh)
+    monkeypatch.setattr(Room, "_start", start)
+    assert room.compact_now() in ("ok", "empty", "compacted")
+    monkeypatch.setattr(Room, "_start", real)
+    assert row(tmp_path, "r")["audience"] == audience("r", BOTH)
+    return room, ledger
+
+
+def test_a_reply_kept_from_before_a_person_added_inside_an_asked_compactions_start_rides_no_retry_of_theirs(
+        room_env, tmp_path, monkeypatch):
+    room, ledger = asked_compaction_adds(room_env, tmp_path, monkeypatch)
+    msg, got = say(room, ledger, "2", "SLOW EMPTY_TWICE go on")       # empty twice: the fresh retry's RESUME_RECAP
+    assert got == "started"
+    wait_idle(room)
+    assert msg.sent == f"{AUDIENCE_RECAP}\n\nSLOW EMPTY_TWICE go on" and CANARY not in json.dumps(said(tmp_path, "go on"))
+
+
+def test_a_reply_kept_from_before_a_person_added_inside_an_asked_compactions_start_rides_no_new_line_of_theirs(
+        room_env, tmp_path, monkeypatch):
+    room, ledger = asked_compaction_adds(room_env, tmp_path, monkeypatch, renew=True)
+    msg, got = say(room, ledger, "2", "go on")                         # /new's NEW_RECAP, built from that reply
+    assert got == "started"
+    wait_idle(room)
+    assert said(tmp_path, "go on") == [msg.sent] and msg.sent == f"{AUDIENCE_RECAP}\n\ngo on"
+
+
+def test_a_session_made_inside_the_first_start_for_a_person_added_there_is_the_runs_and_the_empty_resume_goes_on_in_it(
+        room_env, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_CLAUDE_MARK", str(tmp_path / "mark"))
+    make_room, ledger = room_env
+    conf: dict = dict(FAMILY)
+    room = make_room(conf)
+    say(room, ledger, "1", f"hello {CANARY}")
+    wait_idle(room)
+    first = room.rp.session_id
+    assert room.reap_idle(force=True)
+    real, calls = Room._start, []
+
+    def start(self, account, fresh=False):
+        calls.append(fresh)
+        if len(calls) == 1:
+            conf.update(BOTH)                     # a person added inside it, as join_added does: the room answers them from now
+        return real(self, account, fresh=fresh)
+    monkeypatch.setattr(Room, "_start", start)
+    sends = recording(monkeypatch, conf)
+    msg, got = say(room, ledger, "2", "EMPTY_ONCE go on")              # empty: the same session once more
+    assert got == "started"
+    wait_idle(room)
+    made = row(tmp_path, "r")
+    assert made["session_id"] != first and made["audience"] == audience("r", BOTH)
+    assert [t for _, _, t in sends] == ["EMPTY_ONCE go on", "EMPTY_ONCE go on"] and msg.sent == "EMPTY_ONCE go on"
+    assert {a for a, _, _ in sends} == {audience("r", BOTH)} and len([s for s in starts(tmp_path) if "--session-id" in s]) == 2
