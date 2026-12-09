@@ -2340,6 +2340,47 @@ async function raced(real, owner, calls, fn) {
 }
 const RACE_CALLS = 300;
 
+// The same race with no gap: a python3 child swaps the real folder and a link to the owner folder in one step
+// (renameat2 RENAME_EXCHANGE), so the name is the folder or the link at every instant and a check made before a use
+// by path loses the race. Null where python3 or the call is missing; it leaves the folder at its name.
+const EXCHANGER = `
+import ctypes, os, sys, time
+libc = ctypes.CDLL(None, use_errno=True)
+real, link, stop = (a.encode() for a in sys.argv[1:4])
+n = 0
+print("ready", flush=True)
+while not os.path.exists(stop):
+    if libc.renameat2(-100, real, -100, link, 2) == 0:
+        n += 1
+    t = time.perf_counter() + 0.00005
+    while time.perf_counter() < t:
+        pass
+if n % 2 and libc.renameat2(-100, real, -100, link, 2) == 0:
+    n += 1
+print(n, flush=True)
+`;
+async function exchanged(real, owner, calls, fn) {
+  const { spawn, spawnSync } = await import("node:child_process");
+  if (spawnSync("python3", ["-c", "import ctypes; ctypes.CDLL(None).renameat2"]).status !== 0) return null;
+  const link = `${real}.link`;
+  const stop = `${real}.stop`;
+  fs.symlinkSync(owner, link);
+  const child = spawn("python3", ["-c", EXCHANGER, real, link, stop], { stdio: ["ignore", "pipe", "inherit"] });
+  let out = "";
+  child.stdout.on("data", (d) => (out += d));
+  await new Promise((resolve) => child.stdout.once("data", resolve));
+  const answers = [];
+  try {
+    for (let i = 0; i < calls; i++) answers.push(await fn(i));
+  } finally {
+    fs.writeFileSync(stop, "");
+    await new Promise((resolve) => child.once("exit", resolve));
+    fs.rmSync(stop);
+    fs.unlinkSync(link);
+  }
+  return { answers, swaps: Number(out.split("\n")[1]) };
+}
+
 test("raced: web_fetch's document save, 300 calls while `web` turns into a link and back; the owner folder never changes", async (c) => {
   const docx = FORM_DOCX();
   const name = `${stemOf(DOCX_URL)}.docx`;
@@ -2360,9 +2401,17 @@ test("raced: web_fetch's document save, 300 calls while `web` turns into a link 
   }
   const moved = changed(before, snap(t.owner));
   c.diagnostic(`swaps ${swaps}, answers ${JSON.stringify({ ...kinds, other: kinds.other.length })}, owner folder entries changed ${moved}`);
+  const x = await exchanged(real, t.owner, RACE_CALLS, async () => textOf(await webFetch({ url: DOCX_URL }, { deps: r.deps, at: t.at })));
+  const counts = x && { saved: x.answers.filter((a) => savedAt(a) === path.join(real, name)).length, line: x.answers.filter((a) => a === line).length };
+  const ownerAfter = changed(before, snap(t.owner));
+  c.diagnostic(x ? `gapless: swaps ${x.swaps}, answers ${JSON.stringify(counts)}, owner folder entries changed ${ownerAfter}` : "no exchanging rename on this machine: the gapless pass did not run");
   assert.equal(moved, 0);
   assert.deepEqual(kinds.other, []);
   assert.ok(swaps > 0 && kinds.line > 0, JSON.stringify(kinds));
+  if (!x) return;
+  assert.equal(ownerAfter, 0);
+  assert.equal(counts.saved + counts.line, RACE_CALLS);
+  assert.ok(x.swaps > 0 && counts.line > 0, JSON.stringify(counts));
 });
 
 test("raced: web_research_result's list, 300 calls while `research` turns into a link to an owner folder holding a canary and back; the canary never shown", async (c) => {
