@@ -35,6 +35,11 @@ files into pieces changes.
   opens a new one. A /new recap waiting across a restart of yerkd keeps who it was said to, so it is never given to a
   session made for anyone else.
 - `yerk room freshen ROOM --back` will not go back to a session made before such a change, and says why.
+- A worker's report is told only in a session made for who its room answered when the worker started: a worker still
+  running when its room's privacy or people change has its report kept for the owner (`yerk worker report`), and the
+  room gets one line saying a worker finished, with nothing of the report in it; its card there shows no line of the
+  report, and the room's `worker` tool reads none of it. A worker started by a version before this one is told as
+  before in an owner room and kept in any other.
 - A worker started from a room with people now runs its add-ons named after that room, so the web plug-in keeps its
   files and its form browser's profile in the room's own work folder (read-only to the worker), never in the worker's
   folder, which its shell can write.

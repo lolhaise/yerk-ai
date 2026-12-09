@@ -1261,7 +1261,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-09, people-audience-2026-12-09: main ac4a1808 folded in (need-2026-12-09-164, at 45,506) beside the branch's own 181, not folded to fit: 45,687, the folded tree counted.
 
-- `lines = 45687`
+2026-12-09, people-audience-2026-12-09 fix 5, its third re-judge's F1 (W5): a worker keeps in its worker.json who its room answered at its start, and its report is held, the room given one fixed line in its place, when the room answers others at the relay or at the room's write, its card and its room's worker tool showing none of it, the owner's ask, not folded to fit: workers.py 25, words.py 7, room.py 4. 45,723: 45,687 plus 36.
+
+- `lines = 45723`
 
 ## Uncapped
 
