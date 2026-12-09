@@ -546,21 +546,24 @@ function snap(dir) {
 }
 
 test("the room's browser never starts on a profile reached by a link: `browser`, then `browser/profile`, a link to the owner folder is the one line, nothing launched and nothing written there", async () => {
-  for (const part of ["browser", "browser/profile"]) {
-    const work = room();
-    const owner = room();
-    fs.writeFileSync(path.join(owner, "marker"), "the owner's own\n");
-    fs.mkdirSync(path.join(owner, "profile"));
-    if (part === "browser/profile") fs.mkdirSync(path.join(work, "browser"));
-    fs.symlinkSync(owner, path.join(work, part));
-    const before = snap(owner);
-    let launched = 0;
-    const r = await browse({ action: "open", url: "https://jobs.example.org/" }, { work, settings: {}, deps: { lookup: PUBLIC, launch: async () => { launched++; throw new Error("no engine"); } } });
-    assert.deepEqual(r, { refused: `web_browser did not start the room's browser: ${LINKED_LINE}.` }, part);
-    assert.equal(launched, 0, part);
-    assert.deepEqual(snap(owner), before, part);
+  try {
+    for (const part of ["browser", "browser/profile"]) {
+      const work = room();
+      const owner = room();
+      fs.writeFileSync(path.join(owner, "marker"), "the owner's own\n");
+      fs.mkdirSync(path.join(owner, "profile"));
+      if (part === "browser/profile") fs.mkdirSync(path.join(work, "browser"));
+      fs.symlinkSync(owner, path.join(work, part));
+      const before = snap(owner);
+      let launched = 0;
+      const r = await browse({ action: "open", url: "https://jobs.example.org/" }, { work, settings: {}, deps: { lookup: PUBLIC, launch: async () => { launched++; throw new Error("no engine"); } } });
+      assert.deepEqual(r, { refused: `web_browser did not start the room's browser: ${LINKED_LINE}.` }, part);
+      assert.equal(launched, 0, part);
+      assert.deepEqual(snap(owner), before, part);
+    }
+  } finally {
+    await closeBrowser();
   }
-  await closeBrowser();
 });
 
 test("upload: a folder on the way that is a link is refused and nothing reaches the page; a plain file reaches it as its name, type and bytes, never a path", async () => {
@@ -568,18 +571,21 @@ test("upload: a folder on the way that is a link is refused and nothing reaches 
   const owner = room();
   fs.writeFileSync(path.join(owner, "cv.pdf"), "%PDF-1.4 the owner's own");
   fs.symlinkSync(owner, path.join(work, "docs"));
-  const { call, calls } = await opened(work);
-  assert.deepEqual(await call({ action: "upload", label: "Resume", path: path.join(work, "docs", "cv.pdf") }), { refused: `web_browser upload: ${LINKED_LINE}` });
-  assert.deepEqual(calls.filter((c) => c[0] === "setInputFiles"), []);
-  fs.mkdirSync(path.join(work, "mine"));
-  fs.writeFileSync(path.join(work, "mine", "resume.pdf"), "%PDF-1.4 a resume");
-  assert.match(await call({ action: "upload", label: "Resume", path: path.join(work, "mine", "resume.pdf") }), /^put resume\.pdf on a file field in tab \d+:/);
-  const sent = calls.filter((c) => c[0] === "setInputFiles");
-  assert.equal(sent.length, 1);
-  const payload = sent[0][2];
-  assert.ok(Buffer.isBuffer(payload?.buffer), `the page was handed ${typeof payload}`);
-  assert.deepEqual({ ...payload, buffer: payload.buffer.toString() }, { name: "resume.pdf", mimeType: "application/pdf", buffer: "%PDF-1.4 a resume" });
-  await closeBrowser();
+  try {
+    const { call, calls } = await opened(work);
+    assert.deepEqual(await call({ action: "upload", label: "Resume", path: path.join(work, "docs", "cv.pdf") }), { refused: `web_browser upload: ${LINKED_LINE}` });
+    assert.deepEqual(calls.filter((c) => c[0] === "setInputFiles"), []);
+    fs.mkdirSync(path.join(work, "mine"));
+    fs.writeFileSync(path.join(work, "mine", "resume.pdf"), "%PDF-1.4 a resume");
+    assert.match(await call({ action: "upload", label: "Resume", path: path.join(work, "mine", "resume.pdf") }), /^put resume\.pdf on a file field in tab \d+:/);
+    const sent = calls.filter((c) => c[0] === "setInputFiles");
+    assert.equal(sent.length, 1);
+    const payload = sent[0][2];
+    assert.ok(Buffer.isBuffer(payload?.buffer), `the page was handed ${typeof payload}`);
+    assert.deepEqual({ ...payload, buffer: payload.buffer.toString() }, { name: "resume.pdf", mimeType: "application/pdf", buffer: "%PDF-1.4 a resume" });
+  } finally {
+    await closeBrowser();
+  }
 });
 
 // A worker thread moves the real folder aside, puts a link to the owner folder at its name, takes it out and moves the
@@ -620,9 +626,15 @@ test("raced: upload, a file taken 300 times while its folder turns into a link t
   const kinds = { room: 0, line: 0, gone: 0, owner: 0, other: [] };
   try {
     for (let i = 0; i < 300; i++) {
-      const f = uploadable(path.join(real, "cv.pdf"), work);
-      // what the page gets: the bytes; a path (main's lib) is read by Chromium later, as here
-      const bytes = f.why ? "" : String(f.buffer ?? fs.readFileSync(f.real));
+      let f, bytes;
+      try {
+        f = uploadable(path.join(real, "cv.pdf"), work);
+        // what the page gets: the bytes; a path (main's lib) is read by Chromium later, as here
+        bytes = f.why ? "" : String(f.buffer ?? fs.readFileSync(f.real));
+      } catch (err) {
+        f = { why: `threw ${err.code}` };
+        bytes = "";
+      }
       if (bytes === "%PDF-1.4 the owner's own") kinds.owner++;
       else if (bytes === "%PDF-1.4 the room's own") kinds.room++;
       else if (f.why === LINKED_LINE) kinds.line++;
