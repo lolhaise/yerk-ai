@@ -16,6 +16,7 @@ from test_people import install
 from test_workers import ended, setup  # noqa: F401  (setup: a fixture)
 
 from yerk_ai import words
+from yerk_ai import workers as wk
 from yerk_ai.accounts import Account, Cooldowns
 from yerk_ai.config import OWNER_AUDIENCE, audience, people, table
 from yerk_ai.daemon import Yerkd
@@ -907,11 +908,13 @@ def test_w5_a_workers_report_reaches_no_session_made_for_another_audience_than_t
     assert BRIEFED in Path(row["report"]).read_text()                                    # kept in its folder for the owner
 
 
-def relay_run(s, tmp_path, monkeypatch, before, after=None, early=None, unstamped=False, report="kept-word-6612 found"):
+def relay_run(s, tmp_path, monkeypatch, before, after=None, early=None, unstamped=False, report="kept-word-6612 found",
+              tool=None, tasks=("look",)):
     """A room answering `before` answers a first message; a worker of it starts (its room changed to `early` first, as the
     people tool in the room's own turn changes it before the worker tool runs; its worker.json stripped of its audience
     with `unstamped`, as one started before this was kept) and its room changes to `after` while it runs. Returns the
-    worker's row once its relay settled, every text written with who its session was made for, and the briefing one's."""
+    worker's row once its relay settled, every text written with who its session was made for, and the briefing one's;
+    `tool`, a list, gets what the room's worker tool reads then: its report, and the list."""
     conf: dict = dict(before)
     spec = lambda: RoomSpec(room="r", model="m", cwd=tmp_path, tools=["Read"], audience=audience("r", conf))  # noqa: E731
     room = Room("r", conf, spec, s.accounts, s.chan, tmp_path, s.ledger,
@@ -935,7 +938,7 @@ def relay_run(s, tmp_path, monkeypatch, before, after=None, early=None, unstampe
         if early is not None:
             conf.clear()
             conf.update(early)
-        out = await w.handle("r", {"action": "start", "brief": f'FAKE ticks=4 gap=0.2 report="{report}"', "tasks": ["look"]})
+        out = await w.handle("r", {"action": "start", "brief": f'FAKE ticks=4 gap=0.2 report="{report}"', "tasks": list(tasks)})
         assert out["ok"], out
         if unstamped:
             f = s.tmp / "workers" / out["id"] / "worker.json"
@@ -943,7 +946,10 @@ def relay_run(s, tmp_path, monkeypatch, before, after=None, early=None, unstampe
         if after is not None:
             conf.clear()
             conf.update(after)
-        return await ended(s.ledger, out["id"], relay="held")
+        row = await ended(s.ledger, out["id"], relay="held")
+        if tool is not None:
+            tool.extend([await w.handle("r", {"action": "report", "id": out["id"]}), await w.handle("r", {"action": "list"})])
+        return row
     return asyncio.run(go()), sends, briefed_by
 
 
@@ -995,3 +1001,20 @@ def test_the_held_line_holds_no_word_of_a_report_and_the_room_writes_it_in_place
         assert "kept-word-6612" not in msg.sent
     else:
         assert msg.text == "kept-word-6612 found" and msg.must == "report saved" and msg.sent.endswith(msg.text)
+
+
+@pytest.mark.parametrize("after,kept", [(None, False), (BOTH, True)])
+def test_a_report_withheld_from_its_room_is_on_no_card_there_and_its_rooms_tool_reads_none_of_it(setup, tmp_path, monkeypatch, after, kept):  # noqa: F811
+    """Its settled card shows no line of the report and no row of the worker's own; the room's worker tool reads none of
+    it (report refused with its line, list without its first line); the owner's own `yerk worker report` reads it whole."""
+    tool: list = []
+    row, _, _ = relay_run(setup, tmp_path, monkeypatch, FAMILY, after=after, tool=tool, tasks=("look at rowword-4471",))
+    settled, (got, listed) = setup.chan.settled[-1][1], tool
+    mine = next(r for r in listed["workers"] if r["id"] == row["id"])
+    assert "kept-word-6612" in wk.report(setup.ledger, row["id"])["text"]                    # the owner's command line
+    if kept:
+        assert row["relay"] == "held" and "kept-word-6612" not in settled and "rowword-4471" not in settled
+        assert got == {"ok": False, "line": words.WORKER_HELD.format(id=row["id"])} and mine["result"] == ""
+    else:
+        assert row["relay"] == "relayed" and "kept-word-6612" in settled and "rowword-4471" in settled
+        assert got["ok"] and "kept-word-6612" in got["text"] and "kept-word-6612" in mine["result"]

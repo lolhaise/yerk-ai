@@ -183,6 +183,7 @@ RELAY_HELD = ("[a worker started before who this room answers changed has finish
               "is not told here: say that in one line, nothing more]")
 HELD_CHANGED = "held: its room answers others than it did when the worker started; the report is kept for the owner"
 HELD_UNKNOWN = "held: it started before a worker kept who its room answered, and its room is not the owner's alone"
+WORKER_HELD = "worker {id} was started before who this room answers changed: its report is kept for the owner, not read here"
 # A room whose privacy is not owner hears what it can do instead and no person as the switch (seen live: a room
 # turned the words for the owner's rooms into the owner's name, as the person who has to turn it on)
 WORKERS_OWNER_ONLY = "workers do not run from this room; do the work here, with this room's own tools"   # start, report, list, stop

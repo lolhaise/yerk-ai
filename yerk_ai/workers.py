@@ -1385,8 +1385,9 @@ class Workers:
     async def _show(self, row: dict[str, Any], end: dict[str, Any] | None = None) -> None:
         if (ch := self.channels.get(row["room"])) is None:
             return
-        text = card_text(row, tasks_of(Path(row["tasks"])), end, accounts=len(self.accounts),
-                         privacy=str(self.room_confs.get(row["room"], {}).get("privacy", "owner")))
+        kept = bool(self.withheld(row))                     # its room answers others now: no row of its, no line of its report
+        text = card_text(row, [] if kept else tasks_of(Path(row["tasks"])), {**end, "result": ""} if kept and end else end,
+                         accounts=len(self.accounts), privacy=str(self.room_confs.get(row["room"], {}).get("privacy", "owner")))
         key = f"worker:{row['id']}"
         try:
             mid = await (ch.worker_card(row["room"], key, text, row.get("card")) if end is None
@@ -1423,9 +1424,12 @@ class Workers:
                                     addons=[str(a) for a in req.get("addons") or []], now=req.get("now") is True)
         if action == "stop":
             return await self.stop(str(req.get("id", "")))
-        if action == "list":
-            return {"ok": True, "workers": listing(self.ledger, room=caller if people else "")}
+        if action == "list":                             # its own room's session reads no line of a report withheld from it
+            return {"ok": True, "workers": [{**r, "result": ""} if r["room"] == caller and self.withheld(
+                {"room": r["room"], "staging": str(Path(r["report"]).parent)}) else r for r in listing(self.ledger, room=caller if people else "")]}
         if action == "report":                           # its git reads off the loop
+            if (row := self.ledger.worker_get(wid)) and row["room"] == caller and self.withheld(row):
+                return {"ok": False, "line": words.WORKER_HELD.format(id=wid)}
             return await asyncio.to_thread(report, self.ledger, wid)
         return {"ok": False, "error": f"no action {action!r}; actions: start, list, stop, report"}
 
