@@ -496,6 +496,9 @@ def worker_check(payload: dict[str, Any], folder: Path, spec: dict[str, Any]) ->
     if (name := own_gate_hit(tool, ti, folder, str(payload.get("cwd") or folder))):
         v = Verdict("worker", "deny", f"Refused: {name} is this worker's own gate file, written by the daemon, and a worker never "
                                       "changes it. Read it if you need it; write your own files beside it.")
+    if v is None and (seen := walled_hit(tool, ti, spec, str(payload.get("cwd") or folder))):
+        v = Verdict("worker", "deny", f"Refused: {seen} holds this worker's login or its processes' environment, and a worker "
+                                      "from a room with people never reads it. Go on with the brief without it.")
     if v is None and tool == "Bash":
         v = check_shell(str(ti.get("command") or ""), str(payload.get("cwd") or folder), s, root=str(folder))
         if v and v.new_input is not None:
@@ -515,6 +518,25 @@ def worker_check(payload: dict[str, Any], folder: Path, spec: dict[str, Any]) ->
                                         "give it. Leave that step ready and say in your report what waits for the word; the "
                                         "room does it once the owner says it.")
     return v.output() if v else {}
+
+
+FILE_TOOLS = ("Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "Glob", "Grep")   # each names its path in one of PATH_KEYS
+PATH_KEYS = ("file_path", "notebook_path", "path")
+
+
+def walled_hit(tool: str, ti: dict[str, Any], spec: dict[str, Any], cwd: str) -> str:
+    """A people room's worker's file tool call (its spec says `people`) on its account's token file, a search over a folder
+    holding it, or anything under /proc or /sys, where its own process's environment holds the token: the path as given, else
+    "". Its shell is the sandbox's to fence (workers.walled_shell)."""
+    if not spec.get("people") or tool not in FILE_TOOLS:
+        return ""
+    token = os.path.realpath(str(spec["token_file"])) if spec.get("token_file") else ""
+    for raw in (str(ti.get(k) or "") for k in PATH_KEYS):
+        at = os.path.join(cwd, os.path.expanduser(raw)) if raw else ""
+        for p in (os.path.abspath(at), os.path.realpath(at)) if at else ():
+            if p == token or p in ("/proc", "/sys") or p.startswith(("/proc/", "/sys/")) or token and tool == "Grep" and token.startswith(p.rstrip("/") + "/"):
+                return raw
+    return ""
 
 
 def given(tool: str, spec: dict[str, Any]) -> bool:

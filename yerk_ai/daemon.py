@@ -540,6 +540,13 @@ class Yerkd:
         """An owner room (rooms.toml privacy, "owner" when unset); a name that is no room is not one."""
         return room in self.room_confs and str(self.room_confs[room].get("privacy", "owner")) == "owner"
 
+    def people(self, room: str) -> bool:
+        """A room with people whose shell runs inside the daemon's wall (shell = "trusted") and whose layer is its own, as a room
+        with a `people` list's must be (unpeopled: no memory root, secrets/ or state in it, no other room's): its workers run
+        behind a wall of their own, its layer, its work folder and its own memory alone (workers.py), and it reaches its own
+        workers only."""
+        return room in self.room_confs and not self.owner(room) and trusted(self.room_confs[room]) and not self.unpeopled(room)
+
     def taste_heard(self, room: str, text: str) -> None:
         """The owner's message in a room's own channel: a verdict on the room's last reply joins the layer's taste.jsonl
         when the room is an owner room whose layer keeps one (taste.py)."""
@@ -565,7 +572,7 @@ class Yerkd:
         return memory.reader_of(room, self.room_confs.get(room))
 
     def check(self) -> mcp_server.Check:
-        return mcp_server.checker(self.secret, self.worker_secret, self.sessions.by_token, self.page.room_of)
+        return mcp_server.checker(self.secret, self.worker_secret, self.sessions.by_token, self.page.room_of, self.workers.token_room)
 
     def add_room(self, name: str, channel: Channel) -> Room:
         conf = self.room_confs[name]
@@ -1873,12 +1880,13 @@ class Yerkd:
             log.info("remember: a line by its day alone with no owes filed in %s, %s", room, "an event" if r.get("event") else "not an event")
         return {**r, "next": words.FILED_NEXT.format(clause=words.FILED_AT_MOST)} if r["ok"] else r
 
-    def owner_only(self, room: str, named: str) -> dict[str, Any] | None:
-        """A room's own call that would start or read a worker: the owner's rooms only (a worker runs as
-        the owner's user), and for the calling room only. None means go on; else the one line."""
+    def owner_only(self, room: str, named: str, action: str = "") -> dict[str, Any] | None:
+        """A room's own call that would start or read a worker: the owner's rooms (a worker runs as the owner's user) and a
+        people room's `worker` start, list, report and stop of its own (`action`; people), for the calling room only. None
+        means go on; else the one line."""
         if not room:                                   # the install's own callers keep every form
             return None
-        if not self.owner(room):
+        if not self.owner(room) and not (action in ("start", "list", "report", "stop") and self.people(room)):
             log.warning("workers: room %s is not an owner room; its worker call was refused", room)
             return {"ok": False, "line": words.WORKERS_OWNER_ONLY}
         if named and named != room:
@@ -1939,9 +1947,10 @@ class Yerkd:
 
     async def tool_worker(self, room: str, req: dict[str, Any]) -> dict[str, Any]:
         """The `worker` tool (rooms only: no server a worker is given holds it). `yerk worker` comes through
-        /control, which keeps every form, for any room."""
-        named = str(req.get("room") or "") if req.get("action") == "start" else ""
-        return self.owner_only(room, named) or await self.workers.handle(room, req)
+        /control, which keeps every form, for any room. A people room's call is its own workers' only (Workers.handle)."""
+        action = str(req.get("action") or "")
+        named = str(req.get("room") or "") if action == "start" else ""
+        return self.owner_only(room, named, action) or await self.workers.handle(room, req, people=self.people(room))
 
     async def tool_schedule(self, room: str, req: dict[str, Any]) -> dict[str, Any]:
         """The `schedule` tool (add, remove, list); the job runner's hand-offs come through /control. An agent,
@@ -2590,7 +2599,8 @@ class Yerkd:
         `yerk room compact ROOM`: the overflow path's /compact, asked for, when no turn runs.
         `yerk worker ...`: start, list, stop, report. `{"job": ...}`: the job runner's fire and result.
         Under the worker secret only `recall` and `read_memory` answer, each alone in its call: a worker starts nothing, and
-        another key beside one of the two would be served before it (2026-11-24: `worker` beside an empty `recall` was)."""
+        another key beside one of the two would be served before it (2026-11-24: `worker` beside an empty `recall` was). Under
+        a people room's worker's own token (its auth names its room) the two answer for that room, whatever room the call names."""
         if auth and auth.get("kind") == "worker" and not (len(payload) == 1 and (isinstance(payload.get("recall"), dict)
                                                                                  or isinstance(payload.get("read_memory"), dict))):
             log.warning("control: a worker-secret call asked for %s; refused", ", ".join(sorted(payload)) or "nothing")
@@ -2607,13 +2617,14 @@ class Yerkd:
             return await self.need_build(dict(payload["needs"]), hand=True)
         if isinstance(payload.get("discord"), dict):    # `yerk texting discord-add KEY --first NAME`, the id on its stdin
             return await self.discord_add(dict(payload["discord"]))
+        mine = str(auth.get("room") or "") if auth and auth.get("kind") == "worker" else ""   # a people room's worker: its room's
         if isinstance(payload.get("recall"), dict):     # a worker's read-only tools, from its own stdio server
             req = dict(payload["recall"])
-            return await self.tool_recall(str(req.get("room", "")), str(req.get("query", "")), int(req.get("k") or memory.RECALL_K),
+            return await self.tool_recall(mine or str(req.get("room", "")), str(req.get("query", "")), int(req.get("k") or memory.RECALL_K),
                                           str(req.get("since") or ""), str(req.get("until") or ""))
         if isinstance(payload.get("read_memory"), dict):
             req = dict(payload["read_memory"])
-            return await self.tool_read_memory(str(req.get("room", "")), str(req.get("path", "")),
+            return await self.tool_read_memory(mine or str(req.get("room", "")), str(req.get("path", "")),
                                                int(req.get("start") or 1), int(req.get("lines") or memory.READ_LINES))
         if isinstance(payload.get("morning") or payload.get("machine"), dict):   # the morning diff, a deploy card:
             req = dict(payload.get("morning") or payload["machine"])                # the machine room only (L197)

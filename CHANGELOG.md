@@ -35,6 +35,55 @@ CloakBrowser from the old defaults sets `localBrowserEngine`, `localCloakModuleP
 now), or `yerk setup on browser`. An install with no GitHub token whose needs built by themselves sets `[needs] auto =
 true` in yerkd.toml; one with a token changes in nothing.
 
+### people-workers-2026-12-08 (a room with people and the trusted shell starts workers of its own, behind its own wall)
+
+- A room whose privacy is not the owner's and whose rooms.toml table says `shell = "trusted"` can now hand a long job
+  to a worker, through the same `worker` tool your own rooms use: start, list, report and stop. It reaches its own
+  workers only: its list shows only them, and asking for another room's worker gets the answer an id that does not
+  exist gets. A room with people and no trusted shell is refused exactly as before.
+- Such a worker runs one at a time for its room, 45 minutes at most, on your accounts' usual order and the room's own
+  model and tools. A start that names an account, a model or a brief file is refused with one line; `now` is ignored.
+- Its unit always hides your home, whatever `[workers] home` says: it sees its own folder, the room's work folder and
+  layer, and Yerk's code without its git history, nothing else of yours. Its shell runs inside the room's wall with the
+  room's own network allowlist (none set: no domain at all), and its file tools cannot read its login or its process's
+  environment. A file it makes for the room goes in the room's work folder, the one place the room reads.
+- With `[workers] yerk_tools`, its memory tools read that room's lines alone, under a token of its own.
+- Its add-ons are only the room's own `worker_addons` (a start may pick among them; any other name is refused), each run
+  outside the worker's unit as the room's own add-on servers run outside the room's sandbox, so a browser add-on reaches
+  what the room's own browser reaches.
+- Your own rooms' workers are unchanged.
+
+**Upgrading**: nothing to do. A room with people gets workers only with `shell = "trusted"`; give it `worker_addons`
+(for a browser, its own browser server's name) to hand its workers add-ons. Those run in a second unit,
+`yerk-worker-<id>-addons`, started before the worker's and stopped at its end; `yerk status` does not list it.
+
+### olderlines-narrow-2026-12-08 (a filed fact comes back with an older summary line only when the line shares three rarer words with it, not two)
+
+- A room that files a fact with `remember` is shown, as `older`, the summary lines on file that name every word of the
+  filing's `about` and share rarer words with the fact or with a line it corrects. A line now needs three such words in
+  common with one of them, where it needed two: in a week of use, the lines that shared only two were mostly on
+  another matter, and a room shown lines that often learns to pass over them. The words are still counted for the fact
+  and for each line it corrects apart, so two shared with the one and two others with the other do not make three.
+- The case the search was built for still comes back whole: a state that flipped, with each summary line on file that
+  still says the old one, every one of them sharing at least three rarer words with the new fact. A filing with none
+  answers as before, and the daemon's log line is unchanged.
+
+**Upgrading**: nothing to do.
+
+### need-2026-12-08-161 (the file a signed-in page's Download button makes, saved in the room's work folder)
+
+- In a room with the hands plug-in's browser, its new `download` action takes the file a control on one of the room's
+  tabs makes, such as a Download button with no link behind it (a script button that fetches the file with the page's
+  own session): by the control's label, and its nth where several share it, judged and clicked as a click by label is,
+  under every guard a click has. The file is caught in the page before the browser saves it on its own computer, read
+  there (the blob itself, or its address fetched by the page), so no cookie or token leaves the browser, and saved in
+  the room's work folder under `hands-downloads/`, its path in the reply for Read or the room's shell.
+- What it cannot take is said and nothing is saved: no file within 30 seconds, a control that leads to a page (the tab
+  stays where it was), a file on another site that does not let the page read it, the site's refusal, and a file over
+  100 MB (hands' branch need-2026-12-08-161).
+- **Upgrading:** budgets.toml's `mcp__hands__` 14,405 and `total` 142,659 (each with its dated note); an install with
+  its own budgets.toml takes the same lines.
+
 ### card-keep-2026-12-08 (a Discord naming card waits for your reply through a restart, up to seven days)
 
 - A Discord naming card, the one `yerk texting discord-add` asks in the [texting] report room, now waits for your reply

@@ -53,6 +53,16 @@ decision 5), one systemd transient unit `yerk-worker-<id>` each, so it outlives 
   never one whose table hands it a credential, which the worker's shell could read. A named one the room cannot give
   refuses the start; a default it cannot give is skipped (a credential's with a warning) and the worker starts. Its gate
   (gates.worker_check) refuses any other MCP tool, and every call that carries the owner's word (`confirmed`).
+- A room with people whose shell is trusted (Yerkd.people) starts workers for itself and reaches its own only (handle:
+  another room's is an id that is no worker's): one at a time, PEOPLE_CAP minutes at most, on the install's account order
+  and its own model and tools. Nothing of the owner's reaches one. Its unit is always the hidden kind, binding back only
+  its own folder, its account's token, its room's work folder and layer, Yerk's checkout with its .git shut, the python,
+  the site-packages and the trash (Systemd.back); its shell runs in its room's wall and network allowlist, kept from the
+  token by the sandbox's own process namespace, Claude Code keeping its login out of the shell, and the token file denied
+  (walled_shell), and its gate keeps that token and /proc and /sys from its file tools.
+  Its memory server sends a token of its own, which reads its room's lines alone (token_room). Its add-ons are its
+  room's own worker_addons only, run outside its unit in a unit of their own, yerk-worker-<id>-addons (serve_addons),
+  each reached from inside through a socket in its folder (BRIDGE).
 - A daemon start re-attaches from the ledger and the unit list: a running unit gets its watch and its
   card back, one that ended while the daemon was away completes, one that vanished settles as lost.
   A relay turn the old process left open, its reply not in the room, is asked again (retell): the telling half of
@@ -65,16 +75,20 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hmac
 import json
 import logging
 import os
 import re
 import shlex
+import secrets
 import shutil
 import site
+import socket
 import struct
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -83,9 +97,10 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Sequence
 
 from . import hold, words
-from .accounts import Account, Cooldowns, account_env, pick
+from .accounts import TOKEN_ENV, Account, Cooldowns, account_env, pick
 from .card import ROWS_SHOWN, short
-from .config import EFFORTS, PACKAGE, clamped_window, room_settings, uncapped
+from .config import EFFORTS, PACKAGE, clamped_window, room_settings, uncapped, write_private
+from .context import layer_dir
 from .engine import claude_bin
 from .gates import GATE_FILES
 from .ledger import Ledger
@@ -138,6 +153,9 @@ WALLS = ("PrivateTmp=yes", "PrivatePIDs=yes", "ProtectSystem=strict", "ProtectCo
 CHECK_UNIT, CHECK_ENV = "yerk-deploy-check-", ("HOME", "USER", "LOGNAME", "LANG", "PATH")   # a deploy's walled check (checked)
 CHECK_PASS = ("YERK_DENYLIST_FILE", "YERK_INDEX_SEEN")   # the two of the deploy's own variables its check is given, when set
 OWN_CONFIG = ".claude-home"     # a hidden worker's Claude config folder, in its own folder (Systemd.own)
+# a people room's worker (Yerkd.people): its cap at most; its uv cache, memory token, add-on tables and their sockets in its folder
+PEOPLE_CAP, OWN_UV, MEMORY_TOKEN, ADDONS, SOCKETS, ADDONS_UNIT = 45.0, ".uv-cache", "memory.token", "addons.json", "addons", "-addons"
+ADDONS_WAIT = 10.0              # seconds its add-ons unit has to open its sockets before its worker's unit starts (Systemd.serve)
 UNIT_GIT = ".git-unit"          # a hidden worker's worktree's .git from its end on (needs.tidy): out here it names another's record
 
 
@@ -202,10 +220,20 @@ def reach(repos: Sequence[Path], gate: str = "", trash: Sequence[str] = ()) -> l
     screenshot); and the pull request gate, read-only (every brief names it)."""
     data, cache = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share"), uv_cache().parents[1]
     out = [(Path(r), "repo") for r in repos] + [(Path(t), "ro") for x in ("uv", "uvx", *trash[:1]) if (t := shutil.which(x))]
-    sites = sorted({Path(site.getusersitepackages()), *(Path(site.getuserbase()) / "lib").glob("python3*/site-packages")})   # each python's
-    out += [(uv_cache(), "rw"), (data / "uv", "ro"), *((p, "ro") for p in sites),
+    out += [(uv_cache(), "rw"), (data / "uv", "ro"), *((p, "ro") for p in sites()),
             (Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or cache / "ms-playwright"), "ro")]
     return out + ([(Path(gate).expanduser(), "ro")] if gate else [])
+
+
+def sites() -> list[Path]:
+    """Each python's user site-packages, as a hidden unit binds them back read-only (reach, Systemd.back)."""
+    return sorted({Path(site.getusersitepackages()), *(Path(site.getuserbase()) / "lib").glob("python3*/site-packages")})
+
+
+def pythons() -> list[Path]:
+    """The python the daemon runs, as a people room's worker's unit binds it back read-only: its venv, its base install as
+    named and as resolved, and the install its interpreter's file resolves to."""
+    return list(dict.fromkeys(Path(p) for p in (sys.prefix, sys.base_prefix, Path(sys.base_prefix).resolve(), Path(sys.executable).resolve().parents[1])))
 
 
 def uv_cache() -> Path:
@@ -257,26 +285,36 @@ def walled_trash(gate: dict[str, Any], folder: Path) -> dict[str, Any]:
     return {**gate, "trash": [*t, "--trash-dir", str(folder / ".trash")]} if t and os.path.basename(t[0]) in ("trash", "trash-put") else gate
 
 
-def gate_settings(folder: Path, window: int = 0) -> Path:
+def gate_settings(folder: Path, window: int = 0, shell: dict[str, Any] | None = None) -> Path:
     """A worker's --settings: one PreToolUse hook on every tool call, the room's gates run as a local
     process (gates.py worker-hook: no daemon round trip, no secret) with the worker's folder as the root. A hook that
     cannot start, times out or dies (a checkout that does not import mid-deploy) blocks the call (`onFailure`), as a
     hook that cannot read it does: Claude Code lets the call through otherwise. `window`: its autoCompactWindow, set by
-    Yerk since Claude Code 2.1.334's own default for -p runs on a 1M model is near 400K (Workers.start); 0: no key."""
+    Yerk since Claude Code 2.1.334's own default for -p runs on a 1M model is near 400K (Workers.start); 0: no key. `shell`:
+    a people room's worker's sandbox (walled_shell)."""
     cmd = shlex.join(["env", f"PYTHONPATH={PACKAGE.parent}", sys.executable, "-P", "-m", "yerk_ai.gates", "worker-hook", str(folder)])
     path = folder / "settings.json"
     gate: dict[str, Any] = {"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [
         {"type": "command", "command": cmd, "timeout": 15, "onFailure": "block"}]}]}}
-    path.write_text(json.dumps({**gate, "autoCompactWindow": window} if window else gate, indent=1))
+    path.write_text(json.dumps({**gate, **({"autoCompactWindow": window} if window else {}), **({"sandbox": shell} if shell else {})}, indent=1))
     return path
 
 
-def mcp_config(state: Path, room: str, tools: list[str], path: Path, servers: dict[str, Any] | None = None) -> Path:
+def walled_shell(conf: dict[str, Any], token: str) -> dict[str, Any]:
+    """A people room's worker's shell: the daemon's wall for a trusted room (daemon.WALL: no command outside it, no start
+    without it), its room's own network allowlist (none: no domain at all) and its account's token file denied a read."""
+    from .daemon import WALL                           # late: the daemon imports this module
+    net = dict(dict(conf.get("sandbox") or {}).get("network") or {"strictAllowlist": True, "allowedDomains": []})
+    return {**WALL, "network": net, "filesystem": {"denyRead": [token] if token else []}}
+
+
+def mcp_config(state: Path, room: str, tools: list[str], path: Path, servers: dict[str, Any] | None = None, token: str = "") -> Path:
     """A worker's --mcp-config: its own stdio server (mcp_server.py `worker`) with only `tools`, when there are any, and the
-    room's add-on servers it was given (`servers`, from room_addons)."""
+    room's add-on servers it was given (`servers`, from room_addons; a people room's worker's, a bridge to each). `token`: the
+    file of a people room's worker's own memory token, which its server sends in place of the worker secret."""
     cfg: dict[str, Any] = dict(servers or {})
     if tools:
-        args = ["-P", "-m", "yerk_ai.mcp_server", "worker", str(state), room, ",".join(tools)]
+        args = ["-P", "-m", "yerk_ai.mcp_server", "worker", str(state), room, ",".join(tools), *([token] if token else [])]
         cfg["yerk"] = {"type": "stdio", "command": sys.executable, "args": args, "env": {"PYTHONPATH": str(PACKAGE.parent)}}
     path.write_text(json.dumps({"mcpServers": cfg}, indent=1))
     return path
@@ -325,6 +363,30 @@ def with_defaults(conf: dict[str, Any], given: tuple[dict[str, Any], list[str]],
         servers |= {k: v for k, v in got[0].items() if k not in servers}
         tools += [t for t in got[1] if t not in tools]
     return servers, tools
+
+
+def picked(conf: dict[str, Any], addons: Sequence[str], given: tuple[dict[str, Any], list[str]], wid: str, folder: Path) -> str:
+    """A people room's start: the first of `addons` that names a tool outside its room's own worker_addons (`given`,
+    with_defaults'), else "": it picks among them and gets no other."""
+    for a in addons:
+        if isinstance(got := room_addons(conf, [a], wid, folder), str) or not set(got[1]) <= set(given[1]):
+            return str(a)
+    return ""
+
+
+def served(given: tuple[dict[str, Any], list[str]]) -> tuple[dict[str, Any], list[str]]:
+    """A people room's worker's add-ons: those with a process to run outside its unit (a stdio table with a command); one a url
+    serves is skipped with a warning, as a default the room cannot give is."""
+    keep = {k: v for k, v in given[0].items() if str(v.get("type", "stdio")) == "stdio" and v.get("command")}
+    if (gone := sorted(set(given[0]) - set(keep))):
+        log.warning("workers: add-on %s skipped: a people room's worker's add-ons run outside its unit, and it has no command", ", ".join(gone))
+    return keep, [t for t in given[1] if (m := ADDON.match(t)) and m.group(1) in keep]
+
+
+def bridge(folder: Path, server: str) -> dict[str, Any]:
+    """The stdio server a people room's worker's claude starts for one of its add-ons: BRIDGE to that add-on's socket in its
+    folder, the add-on itself running outside its unit (serve_addons). The standard library only, nothing of the folder's."""
+    return {"type": "stdio", "command": sys.executable, "args": ["-I", "-S", "-c", BRIDGE, str(folder / SOCKETS / f"{server}.sock")]}
 
 
 def named(brief: str) -> list[str]:
@@ -397,6 +459,31 @@ while True:
 """
 
 
+# a people room's worker's add-on inside its unit (bridge): its claude's stdin to the add-on's socket and the socket to its stdout,
+# until either side ends. Run -I -S: only the standard library, nothing of the folder's. The socket is reached by its name from its
+# own folder, so a folder whose path is longer than a socket's address allows still connects.
+BRIDGE = """import os, socket, sys, threading
+d, n = os.path.split(sys.argv[1])
+os.chdir(d)
+s = socket.socket(socket.AF_UNIX)
+s.connect(n)
+def up():
+    try:
+        while (b := os.read(0, 65536)):
+            s.sendall(b)
+        s.shutdown(socket.SHUT_WR)
+    except OSError:
+        pass
+threading.Thread(target=up, daemon=True).start()
+try:
+    while (b := s.recv(65536)):
+        while b:
+            b = b[os.write(1, b):]
+except OSError:
+    pass
+"""
+
+
 def init(argv: Sequence[str]) -> list[str]:
     """argv behind INIT, run by this interpreter, which a hidden worker's unit and a deploy's check already run."""
     return [sys.executable, "-I", "-S", "-c", INIT, *argv]
@@ -415,18 +502,19 @@ class Systemd:
 
     def hides(self, spec: dict[str, Any]) -> bool:
         """[workers] home: "hidden" hides the home from every worker, "needs" from a need's builder, cold read and fix (their
-        spec carries the need: Workers.start), "open" from none."""
-        return self.home == "hidden" or (self.home == "needs" and bool(spec.get("need")))
+        spec carries the need: Workers.start), "open" from none; a people room's worker's (its spec says `people`) always."""
+        return bool(spec.get("people")) or self.home == "hidden" or (self.home == "needs" and bool(spec.get("need")))
 
-    def own(self, folder: Path, env: dict[str, str]) -> dict[str, str]:
-        """A hidden worker's environment, its two folders made: a Claude config folder of its own and the workers' uv cache. Its
+    def own(self, folder: Path, env: dict[str, str], spec: dict[str, Any] | None = None) -> dict[str, str]:
+        """A hidden worker's environment, its two folders made: a Claude config folder of its own and the workers' uv cache (a
+        people room's worker's, `spec` says, one in its own folder: the shared one is never bound back to it). Its
         account's config folder is not there for it: that one holds every room's transcripts on the account, and the settings and
         wrapper other programs run. Its login is its account's token file alone, so without one it does not start (OSError)."""
         if not env.get("YERK_TOKEN_FILE"):
             raise OSError("its account has no token file (accounts.toml, token), and a worker whose home is hidden has no other login")
         (folder / OWN_CONFIG).mkdir(mode=0o700, exist_ok=True)
-        uv_cache().mkdir(mode=0o700, parents=True, exist_ok=True)
-        return {**env, "CLAUDE_CONFIG_DIR": str(folder / OWN_CONFIG), "UV_CACHE_DIR": str(uv_cache())}
+        (cache := folder / OWN_UV if (spec or {}).get("people") else uv_cache()).mkdir(mode=0o700, parents=True, exist_ok=True)
+        return {**env, "CLAUDE_CONFIG_DIR": str(folder / OWN_CONFIG), "UV_CACHE_DIR": str(cache)}
 
     def sandbox(self, folder: Path, env: dict[str, str]) -> list[str]:
         """The state folder read-only; the worker's own folder writable, and its account's config
@@ -496,7 +584,8 @@ class Systemd:
             # prune` in here (a probe's model ran one by itself, 2026-11-24) would have dropped every other one's record
             props += [f"BindReadOnlyPaths={p}", *(f"BindPaths={p / '.git' / n}" for n in GIT_RW if (p / ".git" / n).exists()),
                       *([f"TemporaryFileSystem={p / '.git' / 'worktrees'}:mode=0700"] if (p / ".git" / "worktrees").is_dir() else [])]
-        props += [f"ReadOnlyPaths={folder / n}" for n in GATE_FILES if (folder / n).is_file()]
+        props += [f"ReadOnlyPaths={folder / n}" for n in (*GATE_FILES, MEMORY_TOKEN, ADDONS) if (folder / n).is_file()]
+        props += [f"TemporaryFileSystem={g}:ro" if g.is_dir() else f"InaccessiblePaths={g}" for g in self._gitless(spec)]
         for p in (h for h in self.hidden if not any(h.is_relative_to(r) for r in roots)):
             mine = bool(token) and Path(token).is_relative_to(p)
             props += [f"TemporaryFileSystem={p}:ro", f"BindReadOnlyPaths=-{token}"] if mine else [f"InaccessiblePaths=-{p}"]
@@ -510,10 +599,17 @@ class Systemd:
         folders (_kin) and, for a worker with yerk_tools, the two files its memory server reads (_server), all read-only; and
         what `reach` names. Never ~/.ssh, ~/.netrc, an account's folder (its own too), the owner's uv cache, the private folder,
         a workspace of the owner's, or the state's ledger, memory, texts, logs, web cache, trash, rooms or another need's or a
-        room's worker."""
+        room's worker. A people room's worker's (its spec says `people`): its own folder, its token, its room's work folder and
+        layer, Yerk's checkout (its .git shut: _gitless), the python the daemon runs, each python's site-packages, the trash a
+        delete becomes and yerkd.json for its memory server, the last six read-only; no repository's .git, uv cache, docs, kin,
+        gate or worker secret."""
         room, token, roots, state = self._bound(spec), env.get("YERK_TOKEN_FILE", ""), self._roots(), self.state or folder
         work = [(state / "rooms" / room / "work", "rw-")] if room and "/" not in room and room not in (".", "..") and not spec.get("need") else []
-        want = [(folder, "rw"), *([(Path(token), "ro-")] if token else []),
+        trash = shutil.which(t) if (t := str((dict(spec.get("gate") or {}).get("trash") or [""])[0])) else None
+        people = [(folder, "rw"), *([(Path(token), "ro-")] if token else []), *work, *([(Path(str(spec["layer"])), "ro")] if spec.get("layer") else []),
+                  (PACKAGE.parent, "ro"), *((p, "ro") for p in pythons()), *((p, "ro") for p in sites()), *([(Path(trash), "ro")] if trash else []),
+                  *([(state / "yerkd.json", "ro")] if spec.get("yerk_tools") else [])]     # its memory server's port; never the worker secret
+        want = people if spec.get("people") else [(folder, "rw"), *([(Path(token), "ro-")] if token else []),
                 *work, (state / "docs", "ro"), *((folder.parent / w, "ro") for w in self._kin(spec) if w != folder.name),
                 *(self._server() if spec.get("yerk_tools") else ()), *self.reach()]
         out: list[tuple[Path, str]] = []
@@ -521,6 +617,12 @@ class Systemd:
             if all(p != q for q, _ in out) and any(p.is_relative_to(r) for r in roots) and (how.endswith("-") or p.exists()):
                 out.append((p, how))
         return out
+
+    @staticmethod
+    def _gitless(spec: dict[str, Any]) -> list[Path]:
+        """What a people room's worker's unit shuts inside what it binds back: Yerk's checkout's .git (its history, its other
+        branches, its stash), wherever the checkout lives."""
+        return [g] if spec.get("people") and (g := PACKAGE.parent / ".git").exists() else []
 
     def _kin(self, spec: dict[str, Any]) -> list[str]:
         """The same need's workers (its builder, cold reads and fixes) by id, as the need's record keeps them (needs.update):
@@ -569,7 +671,7 @@ class Systemd:
         unit (walled) and the question (unseen) share for a hidden worker."""
         roots, token = self._roots(), env.get("YERK_TOKEN_FILE", "")
         backs = tuple(p for p, _ in self.back(spec, folder, env))
-        out = [(r, backs) for r in roots] + [(p, ()) for p, _ in DOORS if p.exists()]
+        out = [(r, backs) for r in roots] + [(p, ()) for p, _ in DOORS if p.exists()] + [(g, ()) for g in self._gitless(spec)]
         return out + [(h, (Path(token),) if token and Path(token).is_relative_to(h) else ()) for h in self.hidden
                       if not any(h.is_relative_to(r) for r in roots)]
 
@@ -630,13 +732,31 @@ class Systemd:
         if p.returncode:
             raise OSError(f"systemd-run exited {p.returncode}: {p.stderr.strip()[:300]}")
 
+    def serve(self, unit: str, argv: list[str], env: dict[str, str], cwd: Path, cap: float, sockets: Sequence[Path]) -> None:
+        """systemd-run for a people room's worker's add-ons (serve_addons), a unit of its own so a daemon restart leaves them
+        running: open, as a room's own servers run outside the room's sandbox, under the worker's memory ceiling. Back once each
+        of `sockets` is there, so the tables were read before the worker that writes its folder runs; OSError when they are
+        not, in ADDONS_WAIT seconds."""
+        cmd = ["systemd-run", "--user", "--unit", unit, "--collect", "--quiet", "--working-directory", str(cwd),
+               "--description", f"Yerk AI worker add-ons {unit.removeprefix(UNIT)}", "-p", f"RuntimeMaxSec={max(1, int(cap))}",
+               "-p", f"StandardOutput=append:{cwd / 'addons.log'}", "-p", f"StandardError=append:{cwd / 'addons.log'}",
+               "-p", "KillMode=control-group", "-p", "TimeoutStopSec=20", "-p", f"MemoryMax={self.memory_max}", "-p", "MemorySwapMax=0",
+               *[f"--setenv={k}={v}" for k, v in env.items()], "--", *argv]
+        if (p := subprocess.run(cmd, capture_output=True, text=True, timeout=60)).returncode:
+            raise OSError(f"systemd-run exited {p.returncode}: {p.stderr.strip()[:300]}")
+        end = time.monotonic() + ADDONS_WAIT
+        while not all(x.is_socket() for x in sockets):
+            if time.monotonic() > end:
+                raise OSError(f"its add-ons opened no socket in {ADDONS_WAIT:g} s")
+            time.sleep(0.1)
+
     def stop(self, unit: str) -> None:
         systemctl("stop", "--no-block", f"{unit}.service")
 
     def running(self) -> set[str]:          # unreadable is not empty (OSError): nobody is declared lost on it
         p = systemctl("list-units", f"{UNIT}*", "--all", "--plain", "--no-legend", "--no-pager", check="list-units")
         rows = [x.split() for x in p.stdout.splitlines() if x.strip()]
-        return {r[0].removesuffix(".service") for r in rows if len(r) > 2 and r[2] not in ("inactive", "failed")}
+        return {u for r in rows if len(r) > 2 and r[2] not in ("inactive", "failed") and not (u := r[0].removesuffix(".service")).endswith(ADDONS_UNIT)}
 
 
 # a deploy's checks behind the wall (deploy.py: the fast tests, each add-on's, the recall controls): one command in a unit of
@@ -812,7 +932,7 @@ def run(spec_path: Path) -> int:
     spec = json.loads(spec_path.read_text())
     tok = os.environ.get("YERK_TOKEN_FILE")
     account = Account(str(spec["account"]), Path(os.environ["CLAUDE_CONFIG_DIR"]), token_file=Path(tok) if tok else None)
-    env = account_env(account, {k: v for k, v in os.environ.items() if k in ENV_KEEP})
+    env = claude_env(spec, account)
     argv = [str(spec["claude"]), "-p", "--output-format", "stream-json", "--verbose", "--model", str(spec["model"]),
             "--session-id", str(spec["session_id"]), "--setting-sources", "", "--strict-mcp-config",
             "--tools", ",".join(spec["tools"]), "--disallowedTools", "Agent", "--permission-mode",
@@ -824,6 +944,69 @@ def run(spec_path: Path) -> int:
         argv += ["--settings", str(spec["settings"])]
     os.dup2(os.open(spec["prompt"], os.O_RDONLY), 0)         # the prompt on stdin; the opened fd closes on exec
     os.execvpe(argv[0], argv, env)
+
+
+def claude_env(spec: dict[str, Any], account: Account) -> dict[str, str]:
+    """claude's environment in the unit, every worker's alike: the unit's own as ENV_KEEP allows it, on its account
+    (account_env). A people room's worker has no CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, because with it this Claude Code asks
+    approval for a pipe, a $(...) or a redirect, which a worker cannot give, and its shell is already kept from the token
+    by the sandbox's own process namespace, Claude Code keeping its login out of the shell, and the token file denied."""
+    return account_env(account, {k: v for k, v in os.environ.items() if k in ENV_KEEP})
+
+
+def serve_addons(folder: Path) -> int:
+    """A people room's worker's add-ons unit (Systemd.serve), outside its unit as a room's own servers run outside the room's
+    sandbox: the tables in its folder's addons.json read once at the start, then one socket each in its folder's addons/, 0600,
+    each server started from its table on a connection with its stdin and stdout pumped to it, one connection at a time."""
+    servers = {str(k): dict(v) for k, v in dict(json.loads((folder / ADDONS).read_text()).get("servers") or {}).items()}
+    (folder / SOCKETS).mkdir(mode=0o700, exist_ok=True)
+    os.chdir(folder / SOCKETS)                          # each socket by its own name: a long folder still binds
+    threads, old = [], os.umask(0o177)                  # each socket 0600 from its bind; its server's files as the unit's own
+    for name, table in servers.items():
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(f"{name}.sock")
+        (sock := socket.socket(socket.AF_UNIX)).bind(f"{name}.sock")
+        sock.listen(1)
+        threads.append(threading.Thread(target=pump_addon, args=(sock, table), daemon=True))
+    os.umask(old)
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    return 0
+
+
+def pump_addon(sock: socket.socket, table: dict[str, Any]) -> None:
+    """One add-on's socket, a connection at a time: its server started from its table (its command, args and env over the
+    unit's), its stdout to the connection and the connection to its stdin; the server ended with the connection."""
+    argv, env = [str(table.get("command") or ""), *(str(a) for a in table.get("args") or [])], {**os.environ, **{str(k): str(v) for k, v in dict(table.get("env") or {}).items()}}
+    while True:
+        conn, _ = sock.accept()
+        try:
+            proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env,       # in its own work folder
+                                    cwd=str(table.get("cwd") or dict(table.get("env") or {}).get("YERK_WORK_DIR") or "") or None)
+        except OSError as e:
+            print(f"add-on {argv[0]!r} did not start: {e}", file=sys.stderr, flush=True)
+            conn.close()
+            continue
+        down = threading.Thread(target=lambda: _pump(proc.stdout.read1, conn.sendall, lambda: conn.shutdown(socket.SHUT_WR)), daemon=True)  # type: ignore[union-attr]
+        down.start()
+        _pump(lambda n: conn.recv(n), lambda b: (proc.stdin.write(b), proc.stdin.flush()), proc.stdin.close)  # type: ignore[union-attr]
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.wait(timeout=5)
+        proc.kill()
+        proc.wait()
+        down.join(timeout=5)
+        conn.close()
+
+
+def _pump(read: Callable[[int], bytes], write: Callable[[bytes], Any], done: Callable[[], Any]) -> None:
+    """Bytes from `read` to `write` until either ends, then `done`; a side that closed ends it quietly."""
+    with contextlib.suppress(OSError, ValueError):
+        while (b := read(65536)):
+            write(b)
+    with contextlib.suppress(OSError, ValueError):
+        done()
 
 
 def post(folder: Path) -> int:
@@ -1141,6 +1324,7 @@ class Workers:
         # harness turns waiting for an idle room (relays, notes): in order, one at a time
         self.waiting: dict[str, list[Inbound]] = {}
         self.asked: dict[str, str] = {}                 # room -> the harness turn it is running now
+        self.tokens: dict[str, tuple[str, str]] = {}    # a people room's worker's id -> its memory token and its room (token_room)
         self.loop: asyncio.AbstractEventLoop | None = None
 
     def begin(self, loop: asyncio.AbstractEventLoop) -> None:
@@ -1150,6 +1334,16 @@ class Workers:
             self.watch = Watch(loop, self._changed)
         except OSError as e:                             # no inotify: the minute backstop still completes them
             log.warning("workers: no file watch (%s); completion falls back to the reap pass", e)
+
+    def token_room(self, value: str) -> str | None:
+        """The room of the people room's worker whose own memory token `value` is (start; a re-attach reads it back), compared in
+        constant time as every secret is: its /control calls read that room's memory alone (Yerkd.control). None for any other."""
+        return next((room for token, room in list(self.tokens.values()) if value and token and hmac.compare_digest(token, value)), None)
+
+    def keep_token(self, row: dict[str, Any]) -> None:
+        """A people room's worker's memory token back from its folder, where its start kept it (0600), at a re-attach."""
+        if self.launcher._spec(d := Path(row["staging"])).get("people") and (d / MEMORY_TOKEN).is_file():
+            self.tokens[str(row["id"])] = ((d / MEMORY_TOKEN).read_text().strip(), str(row["room"]))
 
     def _spawn(self, coro: Any) -> None:
         t = asyncio.ensure_future(coro)
@@ -1181,8 +1375,22 @@ class Workers:
             self.ledger.worker_set(row["id"], card=mid)
 
     # the tool and the command line
-    async def handle(self, caller: str, req: dict[str, Any]) -> dict[str, Any]:
-        if (action := str(req.get("action", ""))) == "start":
+    async def handle(self, caller: str, req: dict[str, Any], people: bool = False) -> dict[str, Any]:
+        """`people`: the caller is a room with people behind its own wall (the daemon's Yerkd.people, never the request's). It
+        starts for itself only, one at a time, on the install's own account order and its own model within PEOPLE_CAP; it
+        lists, reads and stops its own workers only, another room's answered as an id that is no worker's."""
+        action, wid = str(req.get("action", "")), str(req.get("id", ""))
+        if people and action in ("stop", "report") and (self.ledger.worker_get(wid) or {}).get("room") != caller:
+            return {"ok": False, "error": f"no worker {wid!r}"}
+        if people and action == "start":
+            running = next((r["id"] for r in self.ledger.workers(running=True) if r["room"] == caller), None)
+            if (line := words.WORKER_HERE_ACCOUNT if req.get("account") else words.WORKER_HERE_MODEL if req.get("model") else
+                    words.WORKER_HERE_BRIEF if req.get("brief_file") else words.WORKER_HERE_ONE.format(id=running) if running else ""):
+                return {"ok": False, "line": line}
+            return await self.start(caller, str(req.get("brief") or ""), cap_minutes=float(req.get("cap_minutes") or 0),
+                                    tasks=list(req.get("tasks") or []), effort=str(req.get("effort") or ""),
+                                    addons=[str(a) for a in req.get("addons") or []], people=True)
+        if action == "start":
             room = str(req.get("room") or caller) or (next(iter(self.rooms)) if len(self.rooms) == 1 else "")
             return await self.start(room, str(req.get("brief") or ""),
                                     str(req.get("brief_file") or ""), str(req.get("account") or ""),
@@ -1192,9 +1400,9 @@ class Workers:
         if action == "stop":
             return await self.stop(str(req.get("id", "")))
         if action == "list":
-            return {"ok": True, "workers": listing(self.ledger)}
+            return {"ok": True, "workers": listing(self.ledger, room=caller if people else "")}
         if action == "report":                           # its git reads off the loop
-            return await asyncio.to_thread(report, self.ledger, str(req.get("id", "")))
+            return await asyncio.to_thread(report, self.ledger, wid)
         return {"ok": False, "error": f"no action {action!r}; actions: start, list, stop, report"}
 
     # the machine's hold ([workers] hold, else [needs] hold): a worker's start waits in line while it holds
@@ -1229,12 +1437,15 @@ class Workers:
     async def start(self, room: str, brief: str = "", brief_file: str = "", account: str = "", model: str = "",
                     cap_minutes: float = 0.0, tasks: list[str] | None = None, job: str = "",
                     more: dict[str, Any] | None = None, effort: str = "", addons: list[str] | None = None,
-                    now: bool = False) -> dict[str, Any]:
+                    now: bool = False, people: bool = False) -> dict[str, Any]:
         """`more`: keys the daemon's own callers add to worker.json (never the tool's or the command line's), none replacing one.
         `now`: a run the owner asked for while the PC is held starts past the hold ([workers] hold), its account's line still
         its own.
         `addons`: the room's own add-on tools the worker gets (room_addons), refused whole when one is not given; the room's
-        worker_addons come with every start, whoever calls it (with_defaults)."""
+        worker_addons come with every start, whoever calls it (with_defaults).
+        `people`: a room with people behind its own wall started it (handle): its room's own model, tools and worker_addons
+        (a start's `addons` picks among them), its cap PEOPLE_CAP at most, its unit hidden with its room's layer, its memory
+        server under a token of its own (token_room) and its add-ons served from outside its unit (serve_addons)."""
         if room not in self.rooms:
             return {"ok": False, "error": f"no room {room!r}; rooms: {', '.join(self.rooms)}"}
         if brief_file and not brief:
@@ -1245,22 +1456,32 @@ class Workers:
         if not brief.strip():
             return {"ok": False, "error": "a worker needs a brief: give `brief` (text) or `brief_file` (a path)"}
         live = room_settings(self.room_confs.get(room, {}), self.state, room, self.models)  # the room's live model and level
-        model = model or self.conf.model or live["model"][0]
+        model = live["model"][0] if people else model or self.conf.model or live["model"][0]
         if (effort := (effort or self.conf.effort or live["effort"][0]).strip().lower()) and effort not in EFFORTS:
             return {"ok": False, "error": f"no effort level {effort!r}; levels: {', '.join(EFFORTS)}"}
         if (acct := self._account(account, model)) is None:
             return {"ok": False, "error": f"no account {account or self.conf.account!r}; accounts: "
                                           f"{', '.join(a.name for a in self.accounts)}"}
+        conf, private, state = self.room_confs.get(room, {}), Path(self.private).resolve(), self.state.resolve()
+        layer = layer_dir(private, conf)                    # a people room's worker reads it: it holds nothing else of the owner's
+        if people and (not self.private or any(h.is_relative_to(layer) for h in (private, state))
+                       or any(layer.is_relative_to(h) for h in (private / "secrets", state))):
+            return {"ok": False, "error": f"room {room} has no layer of its own, and a worker from a room with people reads that alone"}
+        if people:                                          # its spec's from the start: its unit, its gate and its fence read them
+            more = {**(more or {}), "people": True, "layer": str(layer), "token_file": own_token(acct), "gate": self.gate}
         wid = uuid.uuid4().hex[:6]
         while self.ledger.worker_get(wid):
             wid = uuid.uuid4().hex[:6]
         d = self.conf.root / wid
-        given = room_addons(self.room_confs.get(room, {}), addons, wid, d) if addons else ({}, [])
+        aside = d / "work" if people else d                 # a people worker's add-ons write outside its unit: their own folder
+        given = served(with_defaults(conf, ({}, []), wid, aside)) if people else room_addons(conf, addons, wid, d) if addons else ({}, [])
         if isinstance(given, str):
             return {"ok": False, "error": given}
-        given = with_defaults(self.room_confs.get(room, {}), given, wid, d)
+        if people and (bad := picked(conf, addons or [], given, wid, aside)):
+            return {"ok": False, "line": words.WORKER_HERE_ADDON.format(addons=", ".join(given[1]) or "none", name=bad)}
+        given = given if people else with_defaults(conf, given, wid, d)
         d.mkdir(mode=0o700, parents=True)
-        cap = (cap_minutes or self.conf.cap_minutes) * 60
+        cap = (min(cap_minutes if cap_minutes > 0 else PEOPLE_CAP, PEOPLE_CAP) if people else cap_minutes or self.conf.cap_minutes) * 60
         report, tasks_md = d / REPORT, d / TASKS
         bind, yerk = str((more or {}).get("bind") or ""), [t for t in WORKER_TOOLS if t in self.conf.yerk_tools]   # one list: words, worker.json, server
         hide = self.launcher.hides({**(more or {}), "room": room})            # [workers] home: as the unit will read it
@@ -1289,22 +1510,32 @@ class Workers:
             "Yerk AI's own config are refused. Put what you could not do in your report.\n"
             + (f"- Not there for you, since your unit hides them: {', '.join(unseen)}. The brief names them; name them in your "
                "report's first lines, with what you did without them.\n" if unseen else "")
+            + (f"- A file meant for the room goes in its work folder, {self.state / 'rooms' / room / 'work'}: the one place the room "
+               "can read it.\n" if people else "")
             + "\n"
             f"The brief (also in {d / 'BRIEF.md'}):\n\n{brief.strip()}\n")
         sid = str(uuid.uuid4())
         spec = {"id": wid, "room": room, "account": acct.name, "model": model, "effort": effort, "session_id": sid,
-                "claude": shutil.which(claude_bin()) or claude_bin(), "tools": self.conf.tools,
+                "claude": shutil.which(claude_bin()) or claude_bin(),
+                "tools": [t for t in conf.get("tools") or [] if t in TOOLS] if people else self.conf.tools,
                 "permission_mode": self.conf.permission_mode, "prompt": str(prompt), "report": str(report),
                 "tasks": str(tasks_md), "cap": cap, "gate": walled_trash(self.gate, d) if hide else self.gate,
                 "settings": str(gate_settings(d, clamped_window(self.conf.compact_window) if self.conf.compact_window is not None
-                                              else self.window(room) if self.window else 0))}
+                                              else self.window(room) if self.window else 0, walled_shell(conf, own_token(acct)) if people else None))}
         spec.update({k: v for k, v in (more or {}).items() if k not in spec})
         if yerk:
             spec["yerk_tools"] = yerk
         if given[1]:
             spec["addon_tools"] = given[1]
+        if people and yerk:                                  # its memory server's own token, for its room alone (token_room)
+            self.tokens[wid] = (write_private(d / MEMORY_TOKEN, secrets.token_hex(16)).read_text(), room)
+        if people and given[1]:                             # its add-ons' tables outside its unit, a bridge to each in it
+            write_private(d / ADDONS, json.dumps({"servers": given[0]}, indent=1))
+            aside.mkdir(mode=0o700, exist_ok=True)
+            spec["addons_unit"] = f"{UNIT}{wid}{ADDONS_UNIT}"
         if yerk or given[1]:
-            spec["mcp_config"] = str(mcp_config(self.state, room, yerk, d / "mcp.json", given[0]))
+            spec["mcp_config"] = str(mcp_config(self.state, room, yerk, d / "mcp.json", {n: bridge(d, n) for n in given[0]} if people else given[0],
+                                                str(d / MEMORY_TOKEN) if wid in self.tokens else ""))
         (d / "worker.json").write_text(json.dumps(spec, indent=1))
         on = await self.held()                              # the machine is held: this one waits for room on the PC
         if not on and self.in_line(acct.name):              # the hold ended and the loop has not looked yet: those in
@@ -1367,10 +1598,14 @@ class Workers:
         me = [sys.executable, "-P", "-m", "yerk_ai.workers"]    # -P: nothing in the folder can shadow an import
         try:
             if self.launcher.hides(spec := self.launcher._spec(d)):
-                env = self.launcher.own(d, env)
+                env = self.launcher.own(d, env, spec)
                 # said in its spec, here and never at the start: a worker in line launches under the setting of this moment, and
                 # the daemon runs no git in a folder a hidden unit wrote (hid)
                 (d / "worker.json").write_text(json.dumps({**spec, "hidden": True}, indent=1))
+            if (unit := spec.get("addons_unit")):            # a people room's worker's add-ons: outside its unit, started first
+                names = dict(json.loads((d / ADDONS).read_text()).get("servers") or {})
+                await asyncio.to_thread(self.launcher.serve, str(unit), [*me, "addons", str(d)], {**{k: v for k, v in account_env(acct).items() if k != TOKEN_ENV},
+                                        "PYTHONPATH": str(PACKAGE.parent)}, d, cap + 120, [d / SOCKETS / f"{n}.sock" for n in names])
             await asyncio.to_thread(self.launcher.start, row["unit"], [*me, "run", str(d / "worker.json")], env, d,
                                     d / "stdout.jsonl", d / "stderr.log", cap, [*me, "post", str(d)])
         except (OSError, subprocess.SubprocessError) as e:
@@ -1437,6 +1672,10 @@ class Workers:
             return
         if self.watch:
             self.watch.drop(Path(row["staging"]))
+        self.tokens.pop(wid, None)                           # a people room's worker's memory token opens nothing more
+        if (unit := self.launcher._spec(Path(row["staging"])).get("addons_unit")):
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                await asyncio.to_thread(self.launcher.stop, str(unit))
         fresh = self.ledger.worker_get(wid) or row
         try:
             x = json.loads((Path(row["staging"]) / EXIT).read_text())
@@ -1591,6 +1830,7 @@ class Workers:
         rows = self.ledger.workers(running=True)
         for row in rows:
             d = Path(row["staging"])
+            self.keep_token(row)
             if row.get("waiting"):                       # still in line (its account, or the PC): no unit yet, back in line
                 self.live[row["id"]] = row
                 if self.watch:
@@ -1686,13 +1926,14 @@ class Workers:
         return True
 
 
-def listing(ledger: Ledger, limit: int = 20) -> list[dict[str, Any]]:
-    """The newest workers, running or ended: what `worker list` and `yerk worker list` show."""
-    now = time.time()
+def listing(ledger: Ledger, limit: int = 20, room: str = "") -> list[dict[str, Any]]:
+    """The newest workers, running or ended: what `worker list` and `yerk worker list` show; `room`'s alone when given."""
+    now, rows = time.time(), ledger.workers(limit=1000 if room else limit)
+    rows = [r for r in rows if r["room"] == room][:limit] if room else rows
     return [{"id": r["id"], "room": r["room"], "account": r["account"], "unit": r["unit"], "job": r.get("job") or "",
              "state": r["exit"] or (words.WAITING_ACCOUNT if r.get("waiting") else "running"), "elapsed": took((r["finished"] or now) - r["started"]),
              "cap_minutes": r["cap"] / 60, "result": r["result"], "report": r["report"],
-             "relay": r["relay"], "relay_note": r["relay_note"]} for r in ledger.workers(limit=limit)]
+             "relay": r["relay"], "relay_note": r["relay_note"]} for r in rows]
 
 
 def worktrees(folder: Path) -> list[str]:
@@ -1821,7 +2062,9 @@ def main(argv: list[str] | None = None) -> int:
         return run(Path(a[1]))
     if len(a) == 2 and a[0] == "post":
         return post(Path(a[1]))
-    print("usage: python -m yerk_ai.workers run SPEC | post FOLDER (the unit's own steps)", file=sys.stderr)
+    if len(a) == 2 and a[0] == "addons":
+        return serve_addons(Path(a[1]))
+    print("usage: python -m yerk_ai.workers run SPEC | post FOLDER | addons FOLDER (the units' own steps)", file=sys.stderr)
     return 2
 
 

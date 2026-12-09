@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 142400`
+- `total = 142659`
 
 ## [session_start.claude_code]
 
@@ -200,11 +200,13 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-07, need-2026-12-07-158: the web plug-in's `web_browser` (a browser of the room's own, for a form on its person's own accounts, in a room the owner's browser plug-in never serves), sent in each room that attaches the plug-in and counted in the other entries' line with web-ladder's four: first 1,400, about what a room would send. 2026-12-08, its fix (the form check the person heard, the one profile a room has, the wall, in its words): 1,580 as a room sends it, measured the hands-line way, the entry built from the plug-in's own list as a room's JSON holds it plus Claude Code's own key (31 an entry), a build that gives web_fetch, web_search, web_research_result and web_image exactly as the fixture's live shape holds them (web_research one under, 1,355 to 1,356); so 4,380 to 5,960. No other line was lowered to pay for it, the total rose by the 1,580 (to 142,400).
 
+2026-12-08, need-2026-12-08-161: the hands plug-in's browser gains `download` (the file a control on a room's tab makes, such as a Download button with no link, caught and read in the signed-in page and saved in the room's work folder): the plug-in's own count of its entries 14,029 to 14,287 bytes (its branch need-2026-12-08-161), 259 more as a room's JSON spaces them (the action's one more enum value), so 14,146 to 14,405. No other line was lowered to pay for it, the total rose by the 259 (to 142,659).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
 - `yerk_tools = 37883`
 - `deferred_tool_names = 5960`
-- `mcp__hands__ = 14146`
+- `mcp__hands__ = 14405`
 - `mcp__web-ladder__web_image = 913`
 - `skills = 0`
 
@@ -1213,11 +1215,19 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-08, card-keep-2026-12-08: a Discord naming card kept in the ledger across a restart, the owner's ask, not folded to fit: ledger.py 20 (the naming_cards table and its four calls), daemon.py 9 (the card's row written when asked and ended by its answer, the open cards loaded at the Discord start with one journal line, a docstring's line), texting/discord.py 2 (CARD_DAYS, the module's words on the card's own row), words.py 0 (the gone line's words). 43,738: 43,707 plus 31.
 
+2026-12-08, people-workers-2026-12-08: workers for a room with people, behind that room's own wall, the owner's ask, not folded to fit: workers.py 241 (a people room's start, list, report and stop of its own; its unit's binds, the python and site-packages, Yerk's checkout with its .git shut; its memory token; its shell's wall and environment; its add-ons unit, the socket server and the bridge; the module's words), gates.py 22 (its file tools kept from its token, /proc and /sys), daemon.py 11 (Yerkd.people and its layer's check, owner_only, the tool's caller, control under its token), words.py 6 (the lines it hears), mcp_server.py 6 (the checker's worker tokens, its server's token file), config.py 3 (shell and worker_addons in the key table), jobs.py 2 (post_control's token file). 43,998: main's 43,707 plus 291.
+
+2026-12-08, people-workers-2026-12-08: main 07be56fe folded in (card-keep, at 43,738) beside the branch's own 291, not folded to fit: 44,029, the folded tree counted.
+
+2026-12-08, people-workers-2026-12-08: a people room's worker's claude starts without the subprocess scrub, workers.py 2 (claude_env's docstring says why, the module's words say what keeps its shell from the token), not folded to fit: 44,031.
+
 2026-12-08, out-of-box-browser-2026-12-08: a fresh install's browser, its first-run check and a need that waits for a GitHub login, the owner's ask, not folded to fit: setup.py 371 (yerk setup: check, on browser, off browser, probe browser and its MCP client), words.py 37 (every line it prints), cli.py 20 (its parser and command), pipeline.py 3 (auto()'s default and its words), config.py 0 ([needs] auto's words). 44,169: 43,738 plus 431.
 
 2026-12-08, out-of-box-browser-2026-12-08 fix 1: off browser takes out exactly what on browser wrote, and a failed step names the installer's own error, the owner's ask, not folded to fit: setup.py 29 (taken_off, the marked allow line, failed), words.py 1 (off's line for a server of another name). 44,199: 44,169 plus 30.
 
-- `lines = 44199`
+2026-12-08, out-of-box-browser-2026-12-08: main 3dd64572 folded in (people-workers, at 44,031) beside the branch's own 461, not folded to fit: 44,492, the folded tree counted.
+
+- `lines = 44492`
 
 ## Uncapped
 
