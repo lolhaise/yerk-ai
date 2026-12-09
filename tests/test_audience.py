@@ -6,17 +6,23 @@ behind it: a stand-in room switched to answer a person still held the owner's tu
 read among them, at its first turn with that person. Every person, room and canary here is made up."""
 import json
 import re
+import time
 from pathlib import Path
 
 import pytest
+from test_people import install
 
-from yerk_ai.accounts import Account
-from yerk_ai.config import OWNER_AUDIENCE, audience, table
+from yerk_ai import words
+from yerk_ai.accounts import Account, Cooldowns
+from yerk_ai.config import OWNER_AUDIENCE, audience, people, table
+from yerk_ai.daemon import Yerkd
 from yerk_ai.engine import RoomProcess, RoomSpec, SessionTable
 from yerk_ai.ledger import Ledger
 from yerk_ai.lifted.classify import FailureTable
+from yerk_ai.room import AUDIENCE_RECAP, CARRY, Inbound, Room
 
 FAKE = Path(__file__).with_name("fake_claude.py")
+CANARY = "quillfeather-7731"                      # the earlier session's own word: never in the new one
 FAMILY = {"privacy": "family", "people": [11]}
 
 
@@ -31,6 +37,60 @@ def make(tmp_path, monkeypatch):
         spec = RoomSpec(room="r1", model="m", cwd=tmp_path, tools=["Read"], audience=aud)
         return RoomProcess(spec, Account("one", tmp_path / "cfg"), tmp_path, ledger=ledger, failures=failures)
     return _make
+
+
+class Chan:
+    def __init__(self):
+        self.replies = []
+
+    def open_card(self, room, text, kind="turn"):
+        pass
+
+    def progress(self, room, text):
+        pass
+
+    def reply(self, room, text, inbound, card=None, key=None):
+        self.replies.append(text)
+        return [f"m{len(self.replies)}"]
+
+    def notice(self, room, text, inbound, card=None, key=None):
+        self.replies.append(text)
+        return ["n1"]
+
+    def silent(self, room, inbound, card, key=None):
+        return ["c1"]
+
+
+@pytest.fixture
+def room_env(tmp_path, monkeypatch):
+    """A Room on the stand-in whose spec is built at each start from its conf as the daemon's is (spec_for): its audience
+    from the conf the Room reads, which a test changes in place as the people tool does (join_added)."""
+    monkeypatch.setenv("YERK_CLAUDE", str(FAKE))
+    monkeypatch.setenv("FAKE_CLAUDE_RECORD", str(tmp_path / "argv.jsonl"))
+    ledger = Ledger(tmp_path / "ledger.sqlite")
+
+    def make_room(conf):
+        spec = lambda: RoomSpec(room="r", model="m", cwd=tmp_path, tools=["Read"], audience=audience("r", conf))  # noqa: E731
+        return Room("r", conf, spec, [Account("one", tmp_path / "cfg1")], Chan(), tmp_path, ledger,
+                    FailureTable.load(table("failures.toml")), Cooldowns(tmp_path / "cooldowns.json"))
+    return make_room, ledger
+
+
+def say(room, ledger, mid, text, sender="owner"):
+    ledger.inbound_add(mid, room.name, "c", sender, len(text))
+    msg = Inbound(mid, sender, text)
+    return msg, room.submit(msg)
+
+
+def until(test, timeout=20):
+    end = time.time() + timeout
+    while not test() and time.time() < end:
+        time.sleep(0.02)
+    assert test()
+
+
+def wait_idle(room):
+    until(lambda: not (room.busy or room.queue))
 
 
 def starts(tmp_path):
@@ -108,3 +168,152 @@ def test_a_row_from_before_audiences_goes_on_in_an_owner_room_stamped_and_a_fami
     assert new != sid and row(tmp_path, "r1")["audience"] == fam
     with make(fam) as rp:                                 # once
         assert rp.start() == new
+
+
+# T9 (D7)
+def test_a_room_whose_privacy_changes_starts_a_new_session_with_the_audience_line_alone_and_carries_nothing(room_env, tmp_path):
+    make_room, ledger = room_env
+    conf: dict = {}
+    room = make_room(conf)
+    _, got = say(room, ledger, "1", f"hello {CANARY}")
+    assert got == "started"
+    wait_idle(room)
+    first, folder = room.rp.session_id, tmp_path / "rooms" / "r"
+    (folder / "starts").mkdir(exist_ok=True)             # where a seed given is kept, as a room with a start file has it
+    assert CANARY in room.last_reply
+    room.renew()                                          # /new's recap, its last reply in it; then a move's seed, a copy's
+    assert CANARY in (folder / "fresh-next").read_text()  # tail, the one kept for a way back and an ask to move
+    for name, rec in (("seed.json", {"from": first, "copy": "c-1", "summary": CANARY, "last_reply": CANARY, "tail": CANARY, "made": time.time()}),
+                      ("copy-tail", {"session_id": first, "text": CANARY}), ("back-tail", {"session_id": first, "text": CANARY}),
+                      ("freshen", {"asked": time.time(), "tries": 0, "last": 0})):
+        (folder / name).write_text(json.dumps(rec))
+    assert all((folder / n).is_file() for n in CARRY) and set(CARRY) == {"seed.json", "copy-tail", "back-tail", "fresh-next", "freshen"}
+    conf.update(FAMILY)
+    msg, got = say(room, ledger, "2", "and now?", sender="person")
+    assert got == "started"
+    wait_idle(room)
+    assert msg.sent == f"{AUDIENCE_RECAP}\n\nand now?"
+    assert AUDIENCE_RECAP == ("(Yerk AI: who this room answers changed, so this is a new session; nothing of the earlier one is in this "
+                              "context.)")
+    assert room.rp.session_id != first and (row(tmp_path, "r")["session_id"], row(tmp_path, "r")["audience"]) == (room.rp.session_id, audience("r", conf))
+    assert "--resume" not in starts(tmp_path)[-1] and not any((folder / n).exists() for n in CARRY)
+    assert CANARY not in room.channel.replies[-1] and CANARY not in room.last_reply
+
+
+def test_no_compaction_starts_or_copies_a_session_once_who_the_room_answers_changed(room_env, tmp_path):
+    """The idle compaction and `yerk room compact` start no process for the room between the change and its next run, so
+    no session is made for the new audience outside a run, where the room drops what would carry the old one (_turn)."""
+    make_room, ledger = room_env
+    conf: dict = {}
+    room = make_room(conf)
+    say(room, ledger, "1", f"hello {CANARY}")
+    wait_idle(room)
+    room.window, room.compact_at, room.context = 100000, 0.1, 90000      # big enough to compact
+    conf.update(FAMILY)
+    assert room.idle_compact(asked=True) is False and room.fork is None    # no copy of the owner's session
+    assert room.reap_idle(force=True) and not (room.rp and room.rp.alive())
+    n = len(starts(tmp_path))
+    assert room.compact_now() == "fresh" and len(starts(tmp_path)) == n    # none alive: none started to compact
+    assert room.idle_compact(asked=True) is False and len(starts(tmp_path)) == n
+    msg, _ = say(room, ledger, "2", "hi", sender="person")
+    wait_idle(room)
+    assert msg.sent == f"{AUDIENCE_RECAP}\n\nhi" and len(starts(tmp_path)) == n + 1
+
+
+# T10 (D7, through the people tool)
+def her_room(tmp_path, monkeypatch, **kw):
+    monkeypatch.setenv("YERK_CLAUDE", str(FAKE))
+    monkeypatch.setenv("FAKE_CLAUDE_RECORD", str(tmp_path / "argv.jsonl"))
+    priv, state = install(tmp_path, **kw)
+    y = Yerkd(priv, state, only_account=Account("one", tmp_path / "cfg1"))
+    return y, y.add_room("her-room", Chan()), state
+
+
+def joined(y, *ids):
+    y.joined("her-room", [{"id": str(i), "name": f"p{i}", "day": "Jan 1", "by": "m:1"} for i in ids])
+
+
+def test_a_person_added_by_the_people_tool_meets_a_new_session_idle_or_after_the_running_turn_never_folded_in(tmp_path, monkeypatch):
+    y, room, state = her_room(tmp_path, monkeypatch)
+    _, got = say(room, y.ledger, "1", f"hello {CANARY}")
+    wait_idle(room)
+    first = room.rp.session_id
+    assert y.carried("her-room", "one") == "\n" + words.CARRIED          # an account change's line: the session goes on
+    joined(y, 41)                                         # idle, its process alive
+    assert 41 in people("her-room", y.room_confs["her-room"]) and room.rp is not None and room.rp.alive()
+    assert y.carried("her-room", "one") == ""             # it does not: its next message starts a new one
+    msg, _ = say(room, y.ledger, "2", "hi from the newcomer", sender="person")
+    wait_idle(room)
+    second = room.rp.session_id
+    assert second != first and msg.sent == f"{AUDIENCE_RECAP}\n\nhi from the newcomer"
+    assert row(state, "her-room")["audience"] == audience("her-room", y.room_confs["her-room"])
+    said, _ = say(room, y.ledger, "3", "SLOW a long one", sender="person")   # a person's turn running when the people change
+    until(lambda: room.reading)
+    joined(y, 41, 51)
+    late, got = say(room, y.ledger, "4", "and one more", sender="person")
+    assert got == "queued"                                # a person's line joins a person's turn: never folded into a session made for others
+    wait_idle(room)
+    assert said.sent == "SLOW a long one" and room.rp.session_id not in (first, second)
+    assert late.sent == f"{AUDIENCE_RECAP}\n\nand one more" and "and one more" not in room.channel.replies[-2]
+
+
+# T11 (D7: the way back)
+def test_back_to_a_session_made_for_another_audience_is_refused_and_the_row_stays(room_env, tmp_path):
+    make_room, ledger = room_env
+    conf: dict = {}
+    room = make_room(conf)
+    say(room, ledger, "1", "hello")
+    wait_idle(room)
+    first, folder = room.rp.session_id, tmp_path / "rooms" / "r"
+    say(room, ledger, "2", "and again")
+    wait_idle(room)
+    at = time.time()
+    moved = {"from": "s-before", "from_transcript": "", "from_account": "one", "copy": "c-1", "copy_transcript": "", "to": first, "at": at, "since": at}
+    for rec, now in (({**moved, "from_audience": OWNER_AUDIENCE}, FAMILY), (moved, FAMILY), ({**moved, "from_audience": audience("r", FAMILY)}, {})):
+        conf.clear()
+        conf.update(now)
+        (folder / "moved.json").write_text(json.dumps(rec))
+        before = row(tmp_path, "r")
+        assert room.back() == (False, words.BACK_AUDIENCE), (rec.get("from_audience"), now)
+        assert row(tmp_path, "r") == before and json.loads((folder / "moved.json").read_text()) == rec
+    assert words.BACK_AUDIENCE == ("who this room answers changed since the move: the session it was moved from is not for them, so it "
+                                   "stays on its own")
+    conf.clear()
+    (folder / "moved.json").write_text(json.dumps(moved))   # from before audiences, on an owner room: back as ever
+    ok, _ = room.back()
+    assert ok and row(tmp_path, "r")["session_id"] == "s-before"
+
+
+# T12 (D5, D7: a restart)
+def test_a_restart_that_reads_the_room_as_family_with_people_starts_a_new_session(tmp_path, monkeypatch):
+    y, room, state = her_room(tmp_path, monkeypatch, privacy="owner", listed="")
+    say(room, y.ledger, "1", f"hello {CANARY}")
+    wait_idle(room)
+    first = room.rp.session_id
+    assert row(state, "her-room")["audience"] == OWNER_AUDIENCE
+    room.shutdown()
+    toml = tmp_path / "private" / "rooms.toml"
+    toml.write_text(toml.read_text().replace('privacy = "owner"\npeople = []', 'privacy = "family"\npeople = [31]'))
+    y2 = Yerkd(tmp_path / "private", state, only_account=Account("one", tmp_path / "cfg1"))
+    room2 = y2.add_room("her-room", Chan())
+    msg, _ = say(room2, y2.ledger, "2", "a person's first", sender="person")
+    wait_idle(room2)
+    assert room2.rp.session_id != first and "--resume" not in starts(tmp_path)[-1]
+    assert msg.sent == f"{AUDIENCE_RECAP}\n\na person's first" and row(state, "her-room")["audience"] == audience("her-room", y2.room_confs["her-room"])
+
+
+# T13 (D8)
+def test_a_person_dropped_starts_a_new_session_as_one_added_does(room_env, tmp_path):
+    make_room, ledger = room_env
+    conf = {"privacy": "family", "people": [11, 22]}
+    room = make_room(conf)
+    say(room, ledger, "1", f"hello {CANARY}", sender="person")
+    wait_idle(room)
+    first = room.rp.session_id
+    conf["people"] = [11]
+    msg, _ = say(room, ledger, "2", "just us now", sender="person")
+    wait_idle(room)
+    assert room.rp.session_id != first and msg.sent == f"{AUDIENCE_RECAP}\n\njust us now"
+    say(room, ledger, "3", "and on", sender="person")     # the same people: the same session
+    wait_idle(room)
+    assert row(tmp_path, "r")["session_id"] == room.rp.session_id != first

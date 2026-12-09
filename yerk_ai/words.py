@@ -1778,6 +1778,7 @@ BACK_ALREADY = "this room went back already"
 BACK_OLD = "the move is {days} days old or more: its way back is gone"
 BACK_DONE = "back on the session it was moved from; the room answered {n} turn(s) since the move, which that session does not hold"
 BACK_WITHDRAWN = "the ask is withdrawn: the room stays on its session"
+BACK_AUDIENCE = "who this room answers changed since the move: the session it was moved from is not for them, so it stays on its own"
 COMPACT_MOVING = "a move is pending: the next message starts the new session, so nothing was compacted"
 NOT_RUN = "that did not run\nthe daemon's log says why"
 
