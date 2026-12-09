@@ -7,6 +7,26 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-12-09
+
+### people-audience-2026-12-09 (a room whose privacy or people change starts a new session, and a people room's worker keeps its add-ons' files in the room's folder)
+
+- A room whose privacy or people change, in rooms.toml or by the `people` tool, starts a new session at its next
+  message, opened with one line saying who it answers changed. Nothing of the earlier session is carried into it: not
+  its last reply, not a move's summary or a copy's tail, not a /new recap waiting, and a message that comes while the
+  earlier session's turn runs waits for the new one instead of joining that turn. The room's memory is kept, read as the
+  room reads it now. Dropping a person counts as a change, as adding one does.
+- `yerk room freshen ROOM --back` will not go back to a session made before such a change, and says why.
+- A worker started from a room with people now runs its add-ons named after that room, so the web plug-in keeps its
+  files and its form browser's profile in the room's own work folder (read-only to the worker), never in the worker's
+  folder, which its shell can write.
+- yerkd's start refuses a room with people whose add-on table names another room, by an arg after `--room` or a
+  `YERK_ROOM` in its env, naming the room and the server. Write `"{room}"` there, or the room's own name.
+
+**Upgrading**: an owner room's session goes on as before. A family or shared room's session from before this version
+starts fresh once, at its first message after the upgrade, since whether it was switched cannot be told. If yerkd
+refuses to start on a room's add-on table, change that table as its line says.
+
 ## 2026-12-08
 
 ### setup-menu-2026-12-08 (everything Yerk can do is a menu: one command or one tap turns an entry on, and off puts every file back)

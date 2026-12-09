@@ -1239,7 +1239,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-09, setup-menu-2026-12-08: main 2e0930ac folded in (nolinks-web, at 44,500) beside the branch's own 995, not folded to fit: 45,495, the folded tree counted.
 
-- `lines = 45495`
+2026-12-09, people-audience-2026-12-09: a people worker's add-ons named their room (YERK_ROOM), the start's refusal of a room with people whose add-on table names another room, and every session bound with who its room answers (the audience, read where a session is chosen, at the top of every run, in the fold, the way back and the compactions), the owner's ask, not folded to fit: room.py 49, config.py 32, engine.py 19, daemon.py 2, workers.py 2, words.py 1. 45,600: 45,495 plus 105.
+
+- `lines = 45600`
 
 ## Uncapped
 
