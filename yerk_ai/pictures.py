@@ -143,8 +143,11 @@ def zoom(picture: Path, box: tuple[float, float, float, float], into: Path, root
             done = [int(m[1]) for f in at.iterdir() if (m := re.fullmatch(re.escape(picture.stem) + r"\.zoom-(\d+)\.png", f.name))]
             out = at / f"{picture.stem}.zoom-{max(done, default=0) + 1}.png"
             fit = f"format=rgb24|rgba,crop={cw}:{ch}:{px[0]}:{px[1]},scale={round(cw * scale)}:{round(ch * scale)}:flags=lanczos"
-            if why := ffmpeg(exe, src, fit, out):
+            if why := ffmpeg(exe, src, fit, cut := Path(d) / "zoom.png" if held else out):     # held: cut in its own folder first
                 return {"ok": False, "error": words.REVERSE_NOT_PICTURE.format(name=picture.name, why=why)}
+            if held:                                      # then made new in the held one: a link at its name refused
+                with held.create(out.name, 0o666) as f, cut.open("rb") as c:
+                    shutil.copyfileobj(c, f)
         finally:
             if held:
                 held.close()

@@ -142,6 +142,22 @@ def test_t4_a_link_at_the_zoom_folder_takes_no_zoom_out_of_the_room(tmp_path):
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg is not installed")
+def test_t4_a_link_put_at_the_zooms_own_name_meanwhile_is_never_written_through(tmp_path, monkeypatch):
+    """The shell's link at the zoom's fresh name, put between the listing and the cut: the file it points at unchanged."""
+    from test_zoom import zoom
+    y, work, p = daemon_room(tmp_path)
+    (kept := outside_of(tmp_path) / "kept.png").write_bytes(b"the owner's own")
+    cut = pictures.ffmpeg
+
+    def racing(exe, src, fit, out):
+        (work / pictures.ZOOM / "1001" / "form.zoom-1.png").symlink_to(kept)
+        return cut(exe, src, fit, out)
+    monkeypatch.setattr(pictures, "ffmpeg", racing)
+    assert zoom(y, p, 0, 0, 0.5, 0.5) == {"ok": False, "error": nolink.LINKED}
+    assert kept.read_bytes() == b"the owner's own" and (work / pictures.ZOOM / "1001" / "form.zoom-1.png").is_symlink()
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg is not installed")
 def test_t4_a_link_at_the_voice_folder_takes_no_note_out_of_the_room(tmp_path, monkeypatch):
     y, work, _ = daemon_room(tmp_path)
     outside = outside_of(tmp_path)
