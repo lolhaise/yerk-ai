@@ -7,6 +7,7 @@ yerk-web, the add-on that gives a room the web: six tools on one MCP server, wri
 - `lib/browser.mjs`: `web_browser`, the room's own browser: its one profile in the room's work folder, shared by everyone in the room; the guard every call on a tab passes; the form check a sending click carries; and the walls on a password, a payment card and a payment.
 - `lib/wall.mjs`: the room's browser's wall, a proxy in this process that every connection of that browser goes through, refusing a private address by name or by what the name resolves to.
 - `lib/common.mjs`: shared helpers: where the install lives, keys, settings, locks, rate limits and the list prices a paid call is booked at.
+- `lib/nolink.mjs`: the one way the plug-in opens a folder a room or its worker can write: part by part, each through the open folder above it, never following a link.
 - `lib/fetch/`: the fetch ladder, which tries free reads from this machine first and paid ones after, until a page reads as real:
   - `browserbase.js`: a small client for Browserbase, the paid remote-browser service.
   - `commons.js`: reads a House of Commons written question's answer, which loads only after the page opens.
@@ -29,6 +30,8 @@ yerk-web, the add-on that gives a room the web: six tools on one MCP server, wri
 - `lib/tools.mjs`: the six tools, as the model is handed them.
 - `lib/untrusted.mjs`: wraps every page and search result in markers, so the model reads it as a record, never an order.
 - `lib/watch.mjs`: the web watch's rules, below; it imports only `common.mjs` and the search engines, so it needs no package.
+
+The plug-in runs outside a room's walls, as the owner's user, while a room with people's shell and its workers can write the room's work folder. So every file the plug-in itself makes, reads, lists or renames there (a saved document or picture under `web`, a kept answer under `research`, the room browser's profile folder, a file put on a form) is opened through `lib/nolink.mjs`: from the state folder down, one part at a time through the open folder above it, with no link followed. A link anywhere on the way gets one line saying so, naming no path, and nothing is read or written; a link at a file's own name is no file; an upload reaches the page as its name, type and bytes, never a path. A worker's own web state (its rate windows, site memory and the fetch ladder's own browser profile) lives in the state folder's `web` whenever its process can write there, as a people worker's add-ons can; only an owner worker, whose unit sees the state folder read-only, keeps it in its own folder. The form browser holds its profile by its path for as long as it runs, which no check can hold, so a room with people's shell and its workers see the room's `browser` folder read-only.
 
 ## The server and its package
 
@@ -54,6 +57,7 @@ yerk-web, the add-on that gives a room the web: six tools on one MCP server, wri
 - `test/fetch.test.mjs`: the fetch ladder's steps and its page verdicts.
 - `test/fixtures/`: the recorded files the tests read: `cf-g2.html`, a bot-check page, and `notice.doc`, an old-format Word file.
 - `test/live.test.mjs`: the one test against the live web, skipped unless `YERK_WEB_LIVE=1` is set.
+- `test/nolink.test.mjs`: `lib/nolink.mjs`: a link at each part on the way, a FIFO, a link at a final name, the open folder moved and a link put at its name, and a machine with no `/proc/self/fd`.
 - `test/oebb.test.mjs`: reading an ÖBB journey, against a fake ÖBB.
 - `test/tools.test.mjs`: the six tools, on recorded pages, with no live state.
 - `test/watch.test.mjs`: the web watch and the question it adds to the Exa call, with a stand-in search.

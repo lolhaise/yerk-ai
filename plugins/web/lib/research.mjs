@@ -32,7 +32,8 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { readKey, scrub, spend, withLock, workOf } from "./common.mjs";
+import { readKey, rootOf, scrub, spend, withLock, workOf } from "./common.mjs";
+import { pinned } from "./nolink.mjs";
 
 export const API = "https://api.exa.ai";
 export const PRICE = { minimal: 0.012, low: 0.025, medium: 0.1, high: 0.5, xhigh: 1 };
@@ -323,45 +324,44 @@ function keptFacts(text) {
   return facts.Run ? facts : null;
 }
 
-// The file a run was kept in: a regular file of the folder named for its id's tail whose Run line is its id, else "".
-function keptFile(dir, id) {
+// The file a run was kept in: a regular file of the pinned folder `h` (nolink.mjs) named for its id's tail whose Run line
+// is its id, else "": listed and read through the folder's fd, so a link at a name is no kept file.
+function keptFile(h, dir, id) {
   const end = `-${tailOf(id)}.md`;
-  let entries;
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return "";
-  }
-  for (const e of entries) {
+  for (const e of h.readdir()) {
     if (!e.isFile() || !e.name.endsWith(end) || !KEPT_NAME.test(e.name)) continue;
     try {
-      if (keptFacts(fs.readFileSync(path.join(dir, e.name), "utf8"))?.Run === String(id)) return path.join(dir, e.name);
+      if (keptFacts(h.read(e.name, { encoding: "utf8" }))?.Run === String(id)) return path.join(dir, e.name);
     } catch {}
   }
   return "";
 }
 
 // Keeps a completed run's answer in `work` (above): {file, already} where it is, or {failed} saying why it was not
-// kept; null for a run that is not completed. The key never reaches the file (scrub). Never throws.
-export function keepRun(run, { effort, query, work, key = "", now = new Date() } = {}) {
+// kept; null for a run that is not completed. The key never reaches the file (scrub). Never throws. research/ is made,
+// looked in and written through one pinned folder from `root` (nolink.mjs; the work folder itself when none is given),
+// so a link on the way keeps nothing and its line names no path.
+export function keepRun(run, { effort, query, work, root = work, key = "", now = new Date() } = {}) {
   if (run?.status !== "completed" || !run.id) return null;
   const dir = path.join(work, KEPT_DIR);
+  let h;
   try {
-    const there = keptFile(dir, run.id);
+    h = pinned(dir, { root, make: true });
+    const there = keptFile(h, dir, run.id);
     if (there) return { file: there, already: true };
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     try {
-      fs.writeFileSync(path.join(dir, KEEP), KEEP_WORDS, { mode: 0o600, flag: "wx" });
+      h.writeNew(KEEP, KEEP_WORDS, { mode: 0o600 });
     } catch (err) {
       if (err?.code !== "EEXIST") throw err;
     }
-    const file = path.join(dir, `${dayStamp(now)}-${slugOf(query || run.request?.query)}-${tailOf(run.id)}.md`);
-    const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, scrub(keptText(run, { effort, query, saved: now }), [key]), { mode: 0o600 });
-    fs.renameSync(tmp, file);
-    return { file, already: false };
+    const name = `${dayStamp(now)}-${slugOf(query || run.request?.query)}-${tailOf(run.id)}.md`;
+    h.writeAtomic(name, scrub(keptText(run, { effort, query, saved: now }), [key]), { mode: 0o600 });
+    return { file: path.join(dir, name), already: false };
   } catch (err) {
+    if (err?.code === "ELINKED") return { failed: `it was not saved: ${err.message}` };
     return { failed: `it could not be saved in ${dir} (${err?.code || firstLine(err)})` };
+  } finally {
+    h?.close();
   }
 }
 
@@ -370,25 +370,31 @@ const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 // web_research_result with no run id: the answers kept in `work`'s research/ whose day, in the file's name, is no more
 // than KEPT_DAYS before today, newest first, as [{day, effort, cost, question, file}]. Only the folder's own regular
 // files whose first line is KEPT_HEAD; an older one stays on disk, unlisted. No key read, nothing asked of Exa.
-export function keptAnswers(work, { now = new Date() } = {}) {
+// Listed and read through one pinned folder from `root` (nolink.mjs; the work folder itself when none is given): a
+// link on the way throws ELINKED, a link at a name is never listed or read.
+export function keptAnswers(work, { now = new Date(), root = work } = {}) {
   const dir = path.join(work, KEPT_DIR);
   const from = dayStamp(new Date(now.getFullYear(), now.getMonth(), now.getDate() - KEPT_DAYS));
-  let entries;
+  let h;
   try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
+    h = pinned(dir, { root });
   } catch (err) {
     if (err?.code === "ENOENT") return [];
     throw err;
   }
   const rows = [];
-  for (const e of entries) {
-    const m = KEPT_NAME.exec(e.name);
-    if (!m || !e.isFile() || m[1] < from) continue;
-    let facts = null;
-    try {
-      facts = keptFacts(fs.readFileSync(path.join(dir, e.name), "utf8"));
-    } catch {}
-    if (facts) rows.push({ day: m[1], effort: facts.Effort || "?", cost: facts.Cost || "not reported", question: facts.Question || "", saved: facts.Saved || "", file: path.join(dir, e.name) });
+  try {
+    for (const e of h.readdir()) {
+      const m = KEPT_NAME.exec(e.name);
+      if (!m || !e.isFile() || m[1] < from) continue;
+      let facts = null;
+      try {
+        facts = keptFacts(h.read(e.name, { encoding: "utf8" }));
+      } catch {}
+      if (facts) rows.push({ day: m[1], effort: facts.Effort || "?", cost: facts.Cost || "not reported", question: facts.Question || "", saved: facts.Saved || "", file: path.join(dir, e.name) });
+    }
+  } finally {
+    h.close();
   }
   return rows.sort((a, b) => cmp(b.day, a.day) || cmp(b.saved, a.saved) || cmp(a.file, b.file));
 }
@@ -417,7 +423,7 @@ async function settle(key, run, { effort, query, at, every, deadline, signal, fi
       notes.push(`The ledger row could not be written (${err?.code || "error"}).`);
     }
   }
-  const kept = keepRun(run, { effort, query, work: workOf(at), key, now: clock() });
+  const kept = keepRun(run, { effort, query, work: workOf(at), root: rootOf(at), key, now: clock() });
   return { run, finished, note: notes.join(" "), ...(kept && { kept }) };
 }
 

@@ -1227,7 +1227,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-08, out-of-box-browser-2026-12-08: main 3dd64572 folded in (people-workers, at 44,031) beside the branch's own 461, not folded to fit: 44,492, the folded tree counted.
 
-- `lines = 44492`
+2026-12-08, nolinks-web-2026-12-08: the form browser's folder read-only to a room with people's shell and its workers, not folded to fit: daemon.py 7 (the folder made 0700 before the room's process, a link there taken out, and its denyWrite), workers.py 1 (a people worker's read-only bind of it). 44,500: 44,492 plus 8.
+
+- `lines = 44500`
 
 ## Uncapped
 

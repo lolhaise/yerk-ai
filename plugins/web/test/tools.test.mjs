@@ -129,7 +129,7 @@ test("the command line names the private folder; the state folder and the room f
 
 test("a Yerk worker's process writes its state in its own folder and reads the shared one; a bad id or folder is a room's process", () => {
   const argv = ["--state", "/srv/s", "--room", "gym-room"];
-  const w = where(argv, { YERK_WORKER: "0a1b2c", YERK_WORK_DIR: "/srv/s/workers/0a1b2c" }, "/srv/s/workers/0a1b2c");
+  const w = where(argv, { YERK_WORKER: "0a1b2c", YERK_WORK_DIR: "/srv/s/workers/0a1b2c" }, "/srv/s/workers/0a1b2c", () => false);   // its unit's state is read-only
   assert.deepEqual([w.web, w.own, w.worker, w.work], ["/srv/s/web", "/srv/s/workers/0a1b2c/web", "0a1b2c", "/srv/s/rooms/gym-room/work"]);
   for (const env of [{ YERK_WORKER: "0a1b2c" }, { YERK_WORKER: "0a1b2c", YERK_WORK_DIR: "workers/0a1b2c" }, { YERK_WORKER: "../x", YERK_WORK_DIR: "/srv/x" }, { YERK_WORK_DIR: "/srv/x" }]) {
     const r = where(argv, env, "/srv/elsewhere");
@@ -1309,7 +1309,8 @@ test("a save that fails never fails the call: with a file named research where t
     assert.equal(t.split("\n").at(-1), "[run agent_run_block1 · completed · effort minimal · cost US$0.012]");
     const why = t.split("\n").filter((l) => /kept/i.test(l));
     assert.equal(why.length, 1);
-    assert.match(why[0], new RegExp(`^Not kept: it could not be saved in ${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\((EEXIST|ENOTDIR)\\), so this reply is its only copy\\.$`));
+    // a file where the folder goes is no plain folder on the way (nolink.mjs, BUILD 46): the one line, naming no path
+    assert.equal(why[0], "Not kept: it was not saved: a folder on the way is a link or not a plain folder, so nothing was read or written, so this reply is its only copy.");
     assert.equal(fs.readFileSync(dir, "utf8"), "not a folder\n");
     assert.deepEqual(jsonl(EXA_FILES.ledger).map((r) => r.id), ["agent_run_block1"]);
   } finally {
@@ -2144,4 +2145,339 @@ test("web_fetch answers a 1 KB .docx whose text part is a megabyte of unclosed t
   assert.ok(Date.now() - t0 < 5000, `web_fetch took ${Date.now() - t0} ms`);
   assert.match(t.split("\n")[0], /: HTTP 200, a Word file \(\.docx\), \d+ characters\.$/);
   assert.match(t, /Form 9\.9/);
+});
+
+// ---- a link put in a room's work folder (BUILD 46): the plug-in's own reads and writes never follow it ----------------------
+// Each test on a state folder of its own (rooms/r/work under it) and an "owner" folder beside it, holding a marker and a
+// file named as the call's own would be, compared whole (names, sizes, mtimes) after each call. The line pinned whole.
+const LINKED_LINE = "a folder on the way is a link or not a plain folder, so nothing was read or written";
+const LINKS = path.join(TMP, "links");
+let links = 0;
+function linkRoom(same = {}) {
+  const base = path.join(LINKS, `n${++links}`);
+  const state = path.join(base, "state");
+  const work = path.join(state, "rooms", "r", "work");
+  fs.mkdirSync(work, { recursive: true });
+  const owner = path.join(base, "owner");
+  fs.mkdirSync(owner, { recursive: true });
+  fs.writeFileSync(path.join(owner, "marker"), "the owner's own\n");
+  for (const [name, body] of Object.entries(same)) fs.writeFileSync(path.join(owner, name), body);
+  return { base, state, work, owner, at: { ...WITH, state, web: path.join(state, "web"), room: "r" } };
+}
+// A part of the room's tree (`rooms`, or a folder of its work folder) made a link to `to`, the real one moved aside.
+function linkAt(t, rel, to = t.owner) {
+  const p = path.join(t.state, rel);
+  if (fs.existsSync(p)) fs.renameSync(p, `${p}.real`);
+  fs.symlinkSync(to, p);
+}
+function snap(dir) {
+  const out = {};
+  const walk = (d) => {
+    for (const name of fs.readdirSync(d).sort()) {
+      const p = path.join(d, name);
+      const st = fs.lstatSync(p);
+      out[path.relative(dir, p)] = [st.isSymbolicLink() ? "link" : st.isDirectory() ? "dir" : "file", st.size, st.mtimeMs];
+      if (st.isDirectory() && !st.isSymbolicLink()) walk(p);
+    }
+  };
+  walk(dir);
+  return out;
+}
+const changed = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => !isDeepStrictEqual(a[k], b[k])).length;
+const DOCX_URL = "https://forms.example/form-9-9.docx";
+const DOCX_BY = `${DOCX_URL} at F1 (a plain fetch from this machine, free): HTTP 200, a Word file (.docx)`;
+
+test("web_fetch's saved document: `web`, or `rooms` above the work folder, a link to the owner folder answers one line naming no path and writes nothing there; a plain folder saves", async () => {
+  const docx = FORM_DOCX();
+  const name = `${stemOf(DOCX_URL)}.docx`;
+  for (const part of ["rooms/r/work/web", "rooms"]) {
+    const t = linkRoom({ [name]: "the owner's own file\n" });
+    fs.mkdirSync(path.join(t.owner, "r", "work", "web"), { recursive: true });
+    fs.writeFileSync(path.join(t.owner, "r", "work", "web", name), "the owner's own file\n");
+    linkAt(t, part);
+    const before = snap(t.owner);
+    const r = imageRig({ "forms.example": () => picture(docx, DOC_TYPE) });
+    const out = await webFetch({ url: DOCX_URL }, { deps: r.deps, at: t.at });
+    assert.equal(textOf(out), `web_fetch read ${DOCX_BY}, but did not save it: ${LINKED_LINE}.`, part);
+    assert.equal(out.isError, true);
+    assert.deepEqual(snap(t.owner), before, part);
+  }
+  const t = linkRoom();
+  const r = imageRig({ "forms.example": () => picture(docx, DOC_TYPE) });
+  const text = textOf(await webFetch({ url: DOCX_URL }, { deps: r.deps, at: t.at }));
+  assert.equal(savedAt(text), path.join(t.work, "web", name));
+  assert.ok(fs.readFileSync(path.join(t.work, "web", name)).equals(docx));
+  assert.match(text, /Form 9\.9 Notice of Example/);
+});
+
+test("web_image never answers a copy it reaches by a link: `web` a link to an owner folder holding a fresh copy of the URL is the one line, nothing fetched; a link at a copy's own name is no copy", async () => {
+  const pic = png(64, 48);
+  const url = "https://pics.example/p.png";
+  const name = `${stemOf(url)}.png`;
+  const t = linkRoom({ [name]: png(640, 480) });
+  linkAt(t, "rooms/r/work/web");
+  const before = snap(t.owner);
+  const r = imageRig({ "pics.example": () => picture(pic, "image/png") });
+  const out = await webImage({ url }, { deps: r.deps, at: t.at });
+  assert.equal(textOf(out), `web_image did not look for a saved copy of ${url} and fetched nothing: ${LINKED_LINE}.`);
+  assert.deepEqual(r.seen.local, []);
+  assert.deepEqual(snap(t.owner), before);
+  const u = linkRoom({ [name]: png(640, 480) });
+  fs.mkdirSync(path.join(u.work, "web"));
+  fs.symlinkSync(path.join(u.owner, name), path.join(u.work, "web", name));
+  const was = snap(u.owner);
+  const r2 = imageRig({ "pics.example": () => picture(pic, "image/png") });
+  const text = textOf(await webImage({ url }, { deps: r2.deps, at: u.at }));
+  assert.doesNotMatch(text, /saved copy|640 x 480/);
+  assert.match(text, /^web_image saved https:\/\/pics\.example\/p\.png at F1 .*, image\/png, 64 x 48, /);
+  assert.ok(fs.lstatSync(path.join(u.work, "web", name)).isFile());
+  assert.deepEqual(snap(u.owner), was);
+});
+
+test("web_image's save: a link put at `web`, or at `rooms`, while the picture is fetched answers one line naming no path and writes nothing there; a plain folder saves", async () => {
+  const pic = png(64, 48);
+  const url = "https://pics.example/q.png";
+  const name = `${stemOf(url)}.png`;
+  for (const part of ["rooms/r/work/web", "rooms"]) {
+    const t = linkRoom({ [name]: "the owner's own file\n" });
+    fs.mkdirSync(path.join(t.owner, "r", "work", "web"), { recursive: true });
+    fs.writeFileSync(path.join(t.owner, "r", "work", "web", name), "the owner's own file\n");
+    const before = snap(t.owner);
+    const r = imageRig({ "pics.example": () => (linkAt(t, part), picture(pic, "image/png")) });
+    const out = await webImage({ url }, { deps: r.deps, at: t.at });
+    assert.equal(textOf(out), `web_image read ${url} at F1 but did not save it: ${LINKED_LINE}.`, part);
+    assert.deepEqual(snap(t.owner), before, part);
+  }
+  const t = linkRoom();
+  const r = imageRig({ "pics.example": () => picture(pic, "image/png") });
+  assert.match(textOf(await webImage({ url }, { deps: r.deps, at: t.at })), new RegExp(`^web_image saved ${url.replace(/[./]/g, "\\$&")} at F1 \\(a plain fetch from this machine, free\\): ${path.join(t.work, "web", name).replace(/[./]/g, "\\$&")}, image/png, 64 x 48, `));
+});
+
+// A kept file as keepRun writes it, by hand: its name for the day, the question's slug and the run id's tail.
+const keptBy = (question, id, day = dayStamp(new Date())) => [`${day}-${question.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40)}-${id.slice(-6)}.md`, `${HEAD}\n\nQuestion: ${question}\nRun: ${id}\nEffort: low\nCost: US$0.025\nStatus: completed\nSaved: ${new Date().toISOString()}\n\nAn answer.\n`];
+const CANARY = "Where does the quiet heron canary 7c41 nest";
+
+test("web_research_result's list never reads through a link: `research` a link to an owner folder holding a kept answer is the one line, its question never shown; a link at a kept file's own name is not listed", async () => {
+  const [canaryName, canaryBody] = keptBy(CANARY, "agent_run_owner1");
+  const t = linkRoom({ [canaryName]: canaryBody });
+  linkAt(t, "rooms/r/work/research");
+  const before = snap(t.owner);
+  const text = textOf(await webResearchResult({}, { at: t.at }));
+  assert.equal(text, `web_research_result listed no kept answer: ${LINKED_LINE}.`);
+  assert.doesNotMatch(text, /heron/);
+  assert.deepEqual(snap(t.owner), before);
+  const u = linkRoom({ [canaryName]: canaryBody });
+  const dir = path.join(u.work, "research");
+  fs.mkdirSync(dir);
+  const [mine, body] = keptBy("Which bridge opens first", "agent_run_room22");
+  fs.writeFileSync(path.join(dir, mine), body);
+  fs.symlinkSync(path.join(u.owner, canaryName), path.join(dir, canaryName));
+  const list = textOf(await webResearchResult({}, { at: u.at }));
+  assert.match(list, /^web_research_result: 1 answer this room kept in the last \d+ days, newest first\./);
+  assert.match(list, /"Which bridge opens first"/);
+  assert.doesNotMatch(list, /heron/);
+});
+
+test("keepRun with `research` a link keeps nothing there and says so naming no path; a link put at today's tmp name is never followed", async () => {
+  const { keepRun } = await import("../lib/research.mjs");
+  const t = linkRoom();
+  linkAt(t, "rooms/r/work/research");
+  const before = snap(t.owner);
+  const run = done("agent_run_keep01", "Which bridge opens first", "low", 0.025);
+  const got = keepRun(run, { effort: "low", query: "Which bridge opens first", work: t.work, root: t.state });
+  assert.deepEqual(got, { failed: `it was not saved: ${LINKED_LINE}` });
+  assert.deepEqual(snap(t.owner), before);
+  const u = linkRoom({ "secret.txt": "the owner's own\n" });
+  const dir = path.join(u.work, "research");
+  fs.mkdirSync(dir);
+  const now = new Date();
+  const file = path.join(dir, `${dayStamp(now)}-which-bridge-opens-first-keep01.md`);
+  fs.symlinkSync(path.join(u.owner, "secret.txt"), `${file}.${process.pid}.tmp`);
+  const was = snap(u.owner);
+  const kept = keepRun(run, { effort: "low", query: "Which bridge opens first", work: u.work, root: u.state, now });
+  assert.deepEqual(kept, { file, already: false });
+  assert.match(fs.readFileSync(file, "utf8"), /^Kept by web_research/);
+  assert.deepEqual(snap(u.owner), was);
+});
+
+// ---- raced: a link put in and taken out again and again while the site runs ------------------------------------------------
+// A worker thread moves the real folder aside, puts a link to the owner folder at its name, takes it out and moves the
+// folder back, in a loop, while this thread calls the site 300 times. Node has no exchanging rename, so the name is
+// also missing for an instant twice a turn: an answer then is the site's own for a missing folder.
+const RACER = `
+const { workerData, parentPort } = require("node:worker_threads");
+const fs = require("node:fs");
+const { real, owner, flag } = workerData;
+const stop = new Int32Array(flag);
+const aside = real + ".aside";
+const hold = (us) => { const end = process.hrtime.bigint() + BigInt(us * 1000); while (process.hrtime.bigint() < end); };
+let swaps = 0;
+while (Atomics.load(stop, 0) === 0) {
+  try { fs.renameSync(real, aside); } catch { continue; }
+  try { fs.symlinkSync(owner, real); swaps++; hold(50); } catch {}
+  try { fs.unlinkSync(real); } catch {}
+  try { fs.renameSync(aside, real); } catch { try { fs.rmSync(real, { recursive: true, force: true }); fs.renameSync(aside, real); } catch {} }
+  hold(50);
+}
+parentPort.postMessage(swaps);
+`;
+async function raced(real, owner, calls, fn) {
+  const { Worker } = await import("node:worker_threads");
+  const flag = new SharedArrayBuffer(4);
+  const w = new Worker(RACER, { eval: true, workerData: { real, owner, flag } });
+  const swaps = new Promise((resolve, reject) => {
+    w.once("message", resolve);
+    w.once("error", reject);
+  });
+  await new Promise((resolve) => w.once("online", resolve));
+  const answers = [];
+  try {
+    for (let i = 0; i < calls; i++) answers.push(await fn(i));
+  } finally {
+    Atomics.store(new Int32Array(flag), 0, 1);
+  }
+  return { answers, swaps: await swaps };
+}
+const RACE_CALLS = 300;
+
+// The same race with no gap: a python3 child swaps the real folder and a link to the owner folder in one step
+// (renameat2 RENAME_EXCHANGE), so the name is the folder or the link at every instant and a check made before a use
+// by path loses the race. Null where python3 or the call is missing; it leaves the folder at its name.
+const EXCHANGER = `
+import ctypes, os, sys, time
+libc = ctypes.CDLL(None, use_errno=True)
+real, link, stop = (a.encode() for a in sys.argv[1:4])
+n = 0
+print("ready", flush=True)
+while not os.path.exists(stop):
+    if libc.renameat2(-100, real, -100, link, 2) == 0:
+        n += 1
+    t = time.perf_counter() + 0.00005
+    while time.perf_counter() < t:
+        pass
+if n % 2 and libc.renameat2(-100, real, -100, link, 2) == 0:
+    n += 1
+print(n, flush=True)
+`;
+async function exchanged(real, owner, calls, fn) {
+  const { spawn, spawnSync } = await import("node:child_process");
+  if (spawnSync("python3", ["-c", "import ctypes; ctypes.CDLL(None).renameat2"]).status !== 0) return null;
+  const link = `${real}.link`;
+  const stop = `${real}.stop`;
+  fs.symlinkSync(owner, link);
+  const child = spawn("python3", ["-c", EXCHANGER, real, link, stop], { stdio: ["ignore", "pipe", "inherit"] });
+  let out = "";
+  child.stdout.on("data", (d) => (out += d));
+  await new Promise((resolve) => child.stdout.once("data", resolve));
+  const answers = [];
+  try {
+    for (let i = 0; i < calls; i++) answers.push(await fn(i));
+  } finally {
+    fs.writeFileSync(stop, "");
+    await new Promise((resolve) => child.once("exit", resolve));
+    fs.rmSync(stop);
+    fs.unlinkSync(link);
+  }
+  return { answers, swaps: Number(out.split("\n")[1]) };
+}
+
+test("raced: web_fetch's document save, 300 calls while `web` turns into a link and back; the owner folder never changes", async (c) => {
+  const docx = FORM_DOCX();
+  const name = `${stemOf(DOCX_URL)}.docx`;
+  const t = linkRoom({ [name]: "the owner's own file\n" });
+  const real = path.join(t.work, "web");
+  fs.mkdirSync(real);
+  const before = snap(t.owner);
+  const r = imageRig({ "forms.example": () => picture(docx, DOC_TYPE) });
+  r.deps.settingsOverrides = { ...r.deps.settingsOverrides, localMaxPerHostPerMinute: 0, localMaxPerMinute: 0 };   // 300 reads of one host in a minute
+  const { answers, swaps } = await raced(real, t.owner, RACE_CALLS, async () => textOf(await webFetch({ url: DOCX_URL }, { deps: r.deps, at: t.at })));
+  const line = `web_fetch read ${DOCX_BY}, but did not save it: ${LINKED_LINE}.`;
+  const kinds = { saved: 0, line: 0, gone: 0, other: [] };
+  for (const a of answers) {
+    if (a === line) kinds.line++;
+    else if (savedAt(a) === path.join(real, name)) kinds.saved++;
+    else if (a.startsWith(`web_fetch read ${DOCX_BY}, but could not save it in ${real}: ENOENT.`)) kinds.gone++;
+    else kinds.other.push(a.split("\n")[0].slice(0, 200));
+  }
+  const moved = changed(before, snap(t.owner));
+  c.diagnostic(`swaps ${swaps}, answers ${JSON.stringify({ ...kinds, other: kinds.other.length })}, owner folder entries changed ${moved}`);
+  const x = await exchanged(real, t.owner, RACE_CALLS, async () => textOf(await webFetch({ url: DOCX_URL }, { deps: r.deps, at: t.at })));
+  const counts = x && { saved: x.answers.filter((a) => savedAt(a) === path.join(real, name)).length, line: x.answers.filter((a) => a === line).length };
+  const ownerAfter = changed(before, snap(t.owner));
+  c.diagnostic(x ? `gapless: swaps ${x.swaps}, answers ${JSON.stringify(counts)}, owner folder entries changed ${ownerAfter}` : "no exchanging rename on this machine: the gapless pass did not run");
+  assert.equal(moved, 0);
+  assert.deepEqual(kinds.other, []);
+  assert.ok(swaps > 0 && kinds.line > 0, JSON.stringify(kinds));
+  if (!x) return;
+  assert.equal(ownerAfter, 0);
+  assert.equal(counts.saved + counts.line, RACE_CALLS);
+  assert.ok(x.swaps > 0 && counts.line > 0, JSON.stringify(counts));
+});
+
+test("raced: web_research_result's list, 300 calls while `research` turns into a link to an owner folder holding a canary and back; the canary never shown", async (c) => {
+  const [canaryName, canaryBody] = keptBy(CANARY, "agent_run_owner1");
+  const t = linkRoom({ [canaryName]: canaryBody });
+  const real = path.join(t.work, "research");
+  fs.mkdirSync(real);
+  const [mine, body] = keptBy("Which bridge opens first", "agent_run_room22");
+  fs.writeFileSync(path.join(real, mine), body);
+  const { answers, swaps } = await raced(real, t.owner, RACE_CALLS, async () => textOf(await webResearchResult({}, { at: t.at })));
+  const line = `web_research_result listed no kept answer: ${LINKED_LINE}.`;
+  const kinds = { read: 0, line: 0, gone: 0, canary: 0, other: [] };
+  for (const a of answers) {
+    if (/heron/.test(a)) kinds.canary++;
+    else if (a === line) kinds.line++;
+    else if (/^web_research_result: 1 answer this room kept/.test(a) && a.includes('"Which bridge opens first"')) kinds.read++;
+    else if (/^web_research_result: this room kept no web_research answer/.test(a)) kinds.gone++;
+    else kinds.other.push(a.split("\n")[0].slice(0, 200));
+  }
+  c.diagnostic(`swaps ${swaps}, answers ${JSON.stringify({ ...kinds, other: kinds.other.length })}, answers holding the owner's canary ${kinds.canary}`);
+  assert.equal(kinds.canary, 0);
+  assert.deepEqual(kinds.other, []);
+  assert.ok(swaps > 0 && kinds.line > 0, JSON.stringify(kinds));
+});
+
+test("raced: keepRun, 300 runs kept while `research` turns into a link and back; the owner folder never changes", async (c) => {
+  const { keepRun } = await import("../lib/research.mjs");
+  const t = linkRoom();
+  const real = path.join(t.work, "research");
+  fs.mkdirSync(real);
+  const before = snap(t.owner);
+  const { answers, swaps } = await raced(real, t.owner, RACE_CALLS, async (i) => keepRun(done(`agent_run_r${String(i).padStart(4, "0")}`, "Which bridge opens first", "low", 0.025), { effort: "low", query: "Which bridge opens first", work: t.work, root: t.state }));
+  const kinds = { kept: 0, line: 0, gone: 0, other: [] };
+  for (const a of answers) {
+    if (a?.failed === `it was not saved: ${LINKED_LINE}`) kinds.line++;
+    else if (a?.file && path.dirname(a.file) === real && a.already === false) kinds.kept++;
+    else if (/^it could not be saved in \S+ \(ENOENT\)$/.test(a?.failed || "")) kinds.gone++;
+    else kinds.other.push(JSON.stringify(a).slice(0, 200));
+  }
+  const moved = changed(before, snap(t.owner));
+  c.diagnostic(`swaps ${swaps}, answers ${JSON.stringify({ ...kinds, other: kinds.other.length })}, owner folder entries changed ${moved}`);
+  assert.equal(moved, 0);
+  assert.deepEqual(kinds.other, []);
+  assert.ok(swaps > 0 && kinds.line > 0, JSON.stringify(kinds));
+});
+
+test("a worker whose process can write the state folder (a people worker's add-ons, in an open unit) keeps its web state there, never in its own folder; one that cannot keeps it in its folder", async () => {
+  const argv = ["--state", "/srv/s", "--room", "gym-room"];
+  const env = { YERK_WORKER: "0a1b2c", YERK_WORK_DIR: "/srv/s/workers/0a1b2c/work" };
+  const asked = [];
+  const w = where(argv, env, "/srv/elsewhere", (dir) => (asked.push(dir), true));
+  assert.deepEqual([w.web, w.own, w.worker], ["/srv/s/web", "/srv/s/web", "0a1b2c"]);
+  assert.deepEqual(asked, ["/srv/s"]);
+  assert.equal(where(argv, env, "/srv/elsewhere", () => false).own, "/srv/s/workers/0a1b2c/work/web");
+  assert.equal(where(argv, {}, "/srv/elsewhere", () => assert.fail("asked for a room's process")).own, "/srv/s/web");
+  // a worker-shaped web_fetch on a state folder it can write: its rate window and site memory land in <state>/web
+  const base = path.join(TMP, "people-worker");
+  const state = path.join(base, "state");
+  const folder = path.join(base, "workers", "0a1b2c", "work");
+  fs.mkdirSync(state, { recursive: true });
+  fs.mkdirSync(folder, { recursive: true });
+  const at = { ...where(["--state", state, "--private", WITH.private], { YERK_WORKER: "0a1b2c", YERK_WORK_DIR: folder }, base), room: "gym-room" };
+  assert.equal(at.own, path.join(state, "web"));
+  const r = rig({ pages: { "news.example": { body: ARTICLE, status: 200 } } });
+  const t = textOf(await webFetch({ url: "https://news.example/rain" }, { deps: r.deps, at }));
+  assert.match(t.split("\n")[0], /^web_fetch read https:\/\/news\.example\/rain at F1 /);
+  assert.deepEqual(fs.readdirSync(folder), []);
+  assert.ok(fs.readdirSync(path.join(state, "web", "fetch")).length > 0);
 });

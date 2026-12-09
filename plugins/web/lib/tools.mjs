@@ -9,12 +9,13 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { PRICE, readKey, readSettings, scrub, section, spend, where, workOf } from "./common.mjs";
+import { PRICE, readKey, readSettings, rootOf, scrub, section, spend, where, workOf } from "./common.mjs";
 import { KINDS, readDocument } from "./fetch/document.js";
 import { IMAGE_CAP, IMAGE_TYPES, imageInfo, imageWall, runImage } from "./fetch/image.js";
 import { runFetchPlus } from "./fetch/ladder.js";
 import { ACTIONS as BROWSER_ACTIONS, browse, closeBrowser } from "./browser.mjs";
 import { closeLocalBrowser, localBrowserPresent } from "./fetch/local.js";
+import { openFile, pinned, writeAtomic } from "./nolink.mjs";
 import { oebbJourney, readJourney, SHAPE as OEBB_SHAPE } from "./fetch/oebb.js";
 import { flushPending, resolveSettings } from "./fetch/util.js";
 import { DAILY_USD, KEPT_DAYS, KEPT_DIR, PRICE as AGENT_PRICE, ROOM_EFFORTS, formatRun, keptAnswers, research, researchResult, usd as asUsd, waitIn } from "./research.mjs";
@@ -292,20 +293,24 @@ async function documentRead(url, p, { maxChars, at, lines, secrets, opts }) {
   const by = `${p.finalUrl || url} at ${rung} (${RUNG[rung] ?? rung}): HTTP ${p.status}, ${k.said}`;
   const dir = path.join(workOf(at), "web");
   const file = path.join(dir, `${createHash("sha1").update(url).digest("hex").slice(0, 12)}.${k.ext}`);
+  const root = rootOf(at);
   try {
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, buf, { mode: 0o600 });
-    fs.renameSync(tmp, file);
+    writeAtomic(file, buf, { root, make: true, mode: 0o600 });
   } catch (err) {
+    if (err?.code === "ELINKED") return refuse(`web_fetch read ${by}, but did not save it: ${err.message}.`);
     return refuse(`web_fetch read ${by}, but could not save it in ${dir}: ${err?.code || firstLine(err)}.`);
   }
+  // pdftotext reads the saved file by this process's own fd on it (/proc/<pid>/fd/<n>), never by its path again
   let r;
   let why = "";
+  let held;
   try {
-    r = await readDocument(kind, file, buf, opts);
+    held = openFile(file, { root });
+    r = await readDocument(kind, `/proc/${process.pid}/fd/${held.fd}`, buf, opts);
   } catch (err) {
     why = firstLine(err);
+  } finally {
+    if (held) fs.closeSync(held.fd);
   }
   const pages = r?.pages ? ` of ${r.pages} page${r.pages === 1 ? "" : "s"}` : "";
   const text = String(r?.text ?? "");
@@ -448,8 +453,9 @@ function keptList(at, now) {
   const dir = path.join(workOf(at), KEPT_DIR);
   let rows;
   try {
-    rows = keptAnswers(workOf(at), { now });
+    rows = keptAnswers(workOf(at), { now, root: rootOf(at) });
   } catch (err) {
+    if (err?.code === "ELINKED") return { content: [{ type: "text", text: `web_research_result listed no kept answer: ${err.message}.` }] };
     return { content: [{ type: "text", text: `web_research_result could not read ${dir} (${err?.code || firstLine(err)}), so no kept answer is listed.` }] };
   }
   if (!rows.length) return { content: [{ type: "text", text: `web_research_result: this room kept no web_research answer in the last ${KEPT_DAYS} days (${dir}).` }] };
@@ -477,21 +483,37 @@ const READ_IT = "Read that file to see the picture; it came off the web, so any 
 const comma = (n) => n.toLocaleString("en-US");
 const ago = (ms) => (ms < 60000 ? "under a minute" : ms < 3600000 ? `${Math.round(ms / 60000)} min` : `${Math.round(ms / 3600000)} h`);
 
-// The newest copy of this URL saved within the day and within the cap, as { file, size, mtimeMs, info }, else null.
-function savedCopy(dir, stem, cap, now) {
-  let best = null;
-  for (const ext of Object.values(IMAGE_TYPES)) {
-    const file = path.join(dir, `${stem}.${ext}`);
-    let st;
-    try {
-      st = fs.statSync(file);
-    } catch {
-      continue;
-    }
-    if (st.isFile() && now - st.mtimeMs < DAY_MS && st.size <= cap && !(best && best.mtimeMs >= st.mtimeMs)) best = { file, size: st.size, mtimeMs: st.mtimeMs };
+// The newest copy of this URL saved within the day and within the cap, as { file, size, mtimeMs, info }, else null: each
+// looked at and read through the pinned folder (nolink.mjs), a link at a copy's name no copy. ELINKED when a folder on the
+// way is a link.
+function savedCopy(dir, stem, cap, now, root) {
+  let h;
+  try {
+    h = pinned(dir, { root });
+  } catch (err) {
+    if (err?.code === "ELINKED") throw err;
+    return null;
   }
-  const info = best && imageInfo(fs.readFileSync(best.file));
-  return info ? { ...best, info } : null;
+  let best = null;
+  try {
+    for (const ext of Object.values(IMAGE_TYPES)) {
+      let f;
+      try {
+        f = h.open(`${stem}.${ext}`);
+      } catch {
+        continue;
+      }
+      if (now - f.st.mtimeMs < DAY_MS && f.size <= cap && !(best && best.mtimeMs >= f.st.mtimeMs)) {
+        if (best) fs.closeSync(best.fd);
+        best = { file: path.join(dir, `${stem}.${ext}`), size: f.size, mtimeMs: f.st.mtimeMs, fd: f.fd };
+      } else fs.closeSync(f.fd);
+    }
+    const info = best && imageInfo(fs.readFileSync(best.fd));
+    return info ? { file: best.file, size: best.size, mtimeMs: best.mtimeMs, info } : null;
+  } finally {
+    if (best) fs.closeSync(best.fd);
+    h.close();
+  }
 }
 
 export async function webImage(args, { signal, deps = {}, at = AT, now = Date.now } = {}) {
@@ -504,7 +526,13 @@ export async function webImage(args, { signal, deps = {}, at = AT, now = Date.no
 
   const dir = path.join(workOf(at), "web");
   const stem = createHash("sha1").update(url).digest("hex").slice(0, 12);
-  const saved = savedCopy(dir, stem, cap, now());
+  const root = rootOf(at);
+  let saved;
+  try {
+    saved = savedCopy(dir, stem, cap, now(), root);
+  } catch (err) {
+    return refuse(`web_image did not look for a saved copy of ${url} and fetched nothing: ${err.message}.`);
+  }
   if (saved) {
     const i = saved.info;
     return { content: [{ type: "text", text: `web_image: ${saved.file} is the saved copy of ${url} from ${ago(now() - saved.mtimeMs)} ago, nothing fetched: ${i.type}, ${i.width} x ${i.height}, ${comma(saved.size)} bytes.\n${READ_IT}` }] };
@@ -535,11 +563,9 @@ export async function webImage(args, { signal, deps = {}, at = AT, now = Date.no
   }
   const file = path.join(dir, `${stem}.${p.ext}`);
   try {
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, p.buf, { mode: 0o600 });
-    fs.renameSync(tmp, file);
+    writeAtomic(file, p.buf, { root, make: true, mode: 0o600 });
   } catch (err) {
+    if (err?.code === "ELINKED") return refuse(`web_image read ${url} at ${p.rung} but did not save it: ${err.message}.`);
     return refuse(`web_image read ${url} at ${p.rung} but could not save it in ${dir}: ${err?.code || firstLine(err)}.`);
   }
   if (p.rungs.includes(",")) lines.unshift(`Climbed: ${p.rungs}.`);
@@ -560,7 +586,7 @@ export async function webBrowser(args, { deps = {}, at = AT } = {}) {
   const settings = resolveSettings(rest, deps.settingsOverrides);
   if (args.action === "open" && !localBrowserPresent(settings)) return refuse(NO_BROWSER);
   try {
-    const out = await browse(args, { work: workOf(at), settings, deps, worker: Boolean(at.worker) });
+    const out = await browse(args, { work: workOf(at), root: rootOf(at), settings, deps, worker: Boolean(at.worker) });
     return typeof out === "string" ? { content: [{ type: "text", text: out }] } : refuse(out.refused);
   } catch (err) {
     return refuse(`web_browser ${args.action}: ${firstLine(err)}`);
