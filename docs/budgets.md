@@ -1269,7 +1269,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-09, people-audience-2026-12-09 fix 5: a worker's folder read from its report's when a row carries none (a relay asked with a hand-made row, as tests/test_settings.py asks one), and its worker.json read there, not through the launcher's class a stand-in replaces, one reading of who it was started for, the owner's ask, not folded to fit: workers.py 10. 45,984: 45,974 plus 10.
 
-- `lines = 45984`
+2026-12-09, people-audience-2026-12-09 fix 6, its fourth re-judge's F1 and F2 (W8): a worker's report is written only into a session made for the audience it was briefed for, compared at the room's write with the session it goes into, never with the conf read again, and the room's worker tool holds it from a calling session made for others as well as from a room that answers others, the owner's ask, not folded to fit: workers.py 11, room.py 0. 45,995: 45,984 plus 11.
+
+- `lines = 45995`
 
 ## Uncapped
 
