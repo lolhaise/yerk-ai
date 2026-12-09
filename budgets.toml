@@ -2971,4 +2971,6 @@ secs = 60
 # before it starts or writes to a process (the people tool changes it during the owner's own turn), the fresh retry's line
 # and a move's seed held to who the run and the move answered, and a row's audience read only for the session it was
 # written with, the owner's ask, not folded to fit: room.py 30, engine.py 8, daemon.py 0. 45,638: 45,600 plus 38.
-lines = 45638
+# 2026-12-09, people-audience-2026-12-09 fix 1: the pass's check reads who the run answers alone (the live process's
+# own reading was the run top's already), 3 lines out of room.py. 45,635: 45,638 less 3.
+lines = 45635

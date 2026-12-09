@@ -1346,12 +1346,9 @@ class Room:
     def _answers_run(self, answering: str) -> bool:
         """At every pass of a run, before it starts or writes to a process (the run's first, the empty reply's resume, the
         fresh retry, a hop, a dead process, a rerun, a compaction's): the room answers who the run's sessions are made for
-        (`answering`: who the run began on, until a change) and who the live process's session was made for. The people
-        tool changes the conf in place during the owner's own turn."""
-        now = audience(self.name, self.conf)
-        with self.lock:
-            rp = self.rp
-        return now == answering and (rp is None or answers(rp.spec.audience, now))
+        (`answering`: who the run began on, until a change). The run's top (D7) held the live process to it, and every
+        process started in the run since was made for it. The people tool changes the conf in place during the owner's turn."""
+        return audience(self.name, self.conf) == answering
 
     def _retry_recap(self, began: str) -> str:
         """The fresh retry's line: RESUME_RECAP with the start of the last reply only while the room answers who the run began
