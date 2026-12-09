@@ -72,7 +72,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Iterable
 from urllib.parse import urlencode, urlsplit
 
-from .. import words
+from .. import nolink, words
 from ..config import read_secret, write_private
 from ..ledger import Ledger
 from ..room import Inbound, Room
@@ -593,9 +593,18 @@ class Sheet:
                           "lines": [shown(x) for x in self.lines], "run": self.run, "talk": self.talk,
                           "bubbles": [shown(x) for x in self.bubbles], "typing": self.typing}}
 
+    def held(self) -> nolink.Folder:
+        """The page's folder held open from the room's own folder (nolink): a link on the way refused, never followed."""
+        return nolink.Folder(self.folder.parents[1], *self.folder.parts[-2:])
+
+    def put(self, name: str, text: str) -> Path:
+        with self.held() as d:                   # write_private's temp and rename, inside the held folder
+            write_private(d.proc() / name, text)
+        return self.folder / name
+
     def keep(self) -> None:
         """talk.json: the chat closed or not, and the room's bubbles with their numbering, for after a restart."""
-        write_private(self.folder / TALK, json.dumps({"on": self.talk, "n": self.bubble_n, "bubbles": [
+        self.put(TALK, json.dumps({"on": self.talk, "n": self.bubble_n, "bubbles": [
             {k: v for k, v in b.items() if k != "parts"} for b in self.bubbles]}, ensure_ascii=False))
 
     def shift(self, pane: str, to: Callable[[int], int]) -> None:
@@ -638,15 +647,18 @@ class Page:
         """The room's page, its key minted once, what it showed read back from its folder; a page message a restart left
         open is closed, since its keystrokes are in the room's file and a stale one would run as new."""
         folder = self.state / "rooms" / room.name / "work" / "page"
-        folder.mkdir(parents=True, exist_ok=True)
         s = self.sheets[room.name] = Sheet(room, folder, read_secret(self.key_file(room.name), create=True))
+
+        def back(name: str) -> str:              # what it kept, read with no link followed (nolink): a link there reads as none
+            with s.held() as d:
+                return d.read(name)
         with contextlib.suppress(OSError):
-            s.code = (folder / PROGRAM).read_text()
+            s.code = back(PROGRAM)
         with contextlib.suppress(OSError):
-            s.tests = (folder / TESTS).read_text()
+            s.tests = back(TESTS)
         kept: Any = {}
         with contextlib.suppress(OSError, ValueError):
-            kept = json.loads((folder / TALK).read_text())
+            kept = json.loads(back(TALK))
         s.talk = isinstance(kept, dict) and kept.get("on") is True
         given: list[Any] = kept["bubbles"] if isinstance(kept, dict) and isinstance(kept.get("bubbles"), list) else []
         s.bubbles = [b for b in given if isinstance(b, dict) and type(b.get("n")) is int and b.get("pane") in ("code", "tests")
@@ -654,7 +666,7 @@ class Page:
         s.bubble_n = max([kept["n"] if isinstance(kept, dict) and type(kept.get("n")) is int else 0, *(b["n"] for b in s.bubbles)])
         s.heard = (s.code, s.tests)
         with contextlib.suppress(OSError, ValueError, TypeError):
-            s.lines = [{k: v for k, v in x.items() if k != "parts"} for x in json.loads((folder / CHAT).read_text())   # parts: rich's alone
+            s.lines = [{k: v for k, v in x.items() if k != "parts"} for x in json.loads(back(CHAT))   # parts: rich's alone
                        if isinstance(x, dict) and isinstance(x.get("text"), str)][-LINES_KEPT:]
             s.said_n = max((x.get("n", 0) for x in s.lines if isinstance(x.get("n"), int)), default=0) + 1
         for row in self.ledger.inbound_open(room.name):
@@ -722,7 +734,7 @@ class Page:
     # what the owner does on the page
     def _log(self, s: Sheet, row: dict[str, Any]) -> None:
         try:
-            with (s.folder / "events.jsonl").open("a") as f:
+            with s.held() as d, d.append("events.jsonl") as f:
                 f.write(json.dumps({"t": round(time.time(), 3), **row}, ensure_ascii=False) + "\n")
         except OSError as e:
             log.warning("page %s: an event not written: %s", s.room.name, e)
@@ -742,7 +754,7 @@ class Page:
             old = s.tests if pane == "tests" else s.code
             if new != old:
                 s.tests, s.code = (new, s.code) if pane == "tests" else (s.tests, new)
-                write_private(s.folder / (TESTS if pane == "tests" else PROGRAM), new)
+                s.put(TESTS if pane == "tests" else PROGRAM, new)
                 self._log(s, {"kind": "edit", "pane": pane, **(ch := change(old, new))})
                 if ch["del"].count("\n") != ch["ins"].count("\n"):    # the bubbles and the rest move with their lines
                     s.shift(pane, lambda n: moved(n, ch))
@@ -916,7 +928,7 @@ class Page:
             if isinstance(req.get(pane), str):
                 text, old = req[pane][:TEXT_MAX], getattr(s, pane)
                 setattr(s, pane, text)
-                write_private(s.folder / name, text)
+                s.put(name, text)
                 op[pane] = text
                 if text != old and any(b["pane"] == pane for b in s.bubbles) | (s.typing.get("pane") == pane):
                     stay = kept_lines(old, text)
@@ -1012,7 +1024,7 @@ class Page:
         line = {**line, "parts": rich(line["text"])}           # read here once, for every tab now and each one that opens later
         s.lines = [*[x for x in s.lines if x.get("n") != line["n"]], line][-LINES_KEPT:]
         try:
-            write_private(s.folder / CHAT, json.dumps([{k: v for k, v in x.items() if k != "parts"} for x in s.lines], ensure_ascii=False))
+            s.put(CHAT, json.dumps([{k: v for k, v in x.items() if k != "parts"} for x in s.lines], ensure_ascii=False))
         except OSError as e:
             log.warning("page %s: the chat not written: %s", s.room.name, e)
         self._push(s, {"line": line})

@@ -1263,7 +1263,11 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-09, people-audience-2026-12-09 fix 5, its third re-judge's F1 (W5): a worker keeps in its worker.json who its room answered at its start, and its report is held, the room given one fixed line in its place, when the room answers others at the relay or at the room's write, its card and its room's worker tool showing none of it, the owner's ask, not folded to fit: workers.py 25, words.py 7, room.py 4. 45,723: 45,687 plus 36.
 
-- `lines = 45723`
+2026-12-09: room-links raised it by 251, nothing the daemon writes for a room follows a link a shell of the room put in its work folder, not folded to fit: nolink.py 204 (each folder opened from the room's own folder part by part with O_NOFOLLOW, a file made O_EXCL or through a temp renamed through the fd; the web plug-in's nolink in Python), discord.py 12 and room.py -2 (the staging into a file object of the held inbox), page.py 12, pictures.py 12, daemon.py 9, memory.py 3, files.py 2, taste.py -1, cli.py 0. 45,757: 45,506 plus 251.
+
+2026-12-09, people-audience-2026-12-09: main 1c487705 folded in (room-links-2026-12-09, at 45,757) beside the branch's own 217, not folded to fit: 45,974, the folded tree counted.
+
+- `lines = 45974`
 
 ## Uncapped
 

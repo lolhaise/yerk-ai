@@ -66,7 +66,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
-from . import memory, pictures, transcribe, watch, words
+from . import memory, nolink, pictures, transcribe, watch, words
 from .accounts import Account, Cooldowns, pick
 from .card import Card
 from .config import STARTS, audience, fast_on, flag, override, pinned, write_private
@@ -942,12 +942,10 @@ class Room:
                     return True
         return False
 
-    def inbox(self, message_id: str) -> Any:
-        """The folder a message's files are staged in: inside the room's working folder, so the
-        room's process can read them."""
-        d = self.state / "rooms" / self.name / "work" / "inbox" / message_id
-        d.mkdir(parents=True, exist_ok=True)
-        return d
+    def inbox(self, message_id: str) -> nolink.Folder:
+        """The folder a message's files are staged in, held open: inside the room's working folder, so the room's process
+        can read them, made from the room's own folder with no link followed (nolink: a link at work, inbox or the id refused)."""
+        return nolink.Folder(self.state / "rooms" / self.name, "work", "inbox", message_id)
 
     def unopened(self) -> list[tuple[str, str]]:
         """(name, path) of the images, voice notes and videos sent in this result that the process never Read, transcribed or

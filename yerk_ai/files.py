@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator
 from zoneinfo import ZoneInfo
 
-from . import pictures
+from . import nolink, pictures
 from .config import budgets, write_private
 from .memindex import EXTRACTED, FILE_HEAD
 from .memory import system_zone
@@ -127,10 +127,11 @@ def fit(lines: Iterable[str], cap: int, secs: float = 0) -> list[str]:
     return kept + [CUT.format(cap=cap, left=f"{left:,}")] if left else kept
 
 
-def write(room: str, path: Path, tz: tzinfo, cap: int = 0, whole: bool = False) -> Path:
+def write(room: str, path: Path, tz: tzinfo, cap: int = 0, whole: bool = False, root: Path | None = None) -> Path:
     """The text beside a workbook or a PDF: its header (pictures.header from FILE_HEAD, then what it holds), then its lines
     cut at `cap` and `secs` (budgets.toml [files]), or `whole` (an uncapped install) all of them, however long the read; a PDF
-    with no text on any page, or a file that does not open, its header alone."""
+    with no text on any page, or a file that does not open, its header alone. `root`, a room's own folder the file is
+    below: written through its folder pinned from there (nolink)."""
     sort, conf = kind(path), budgets()["files"]
     try:
         what, lines = (workbook if sort == "workbook" else pdf)(path)
@@ -142,14 +143,15 @@ def write(room: str, path: Path, tz: tzinfo, cap: int = 0, whole: bool = False) 
         what, body = NOT_OPEN.format(kind=sort), []
     if sort == "PDF" and body and all(x.startswith("## page ") or x == NO_TEXT for x in body):
         what, body = f"{what}, {NO_LAYER}", []
-    return write_private(sidecar(path), "\n".join([f"{pictures.header(room, path, tz, FILE_HEAD)}, {what}", *body]) + "\n")
+    text = "\n".join([f"{pictures.header(room, path, tz, FILE_HEAD)}, {what}", *body]) + "\n"
+    return nolink.write(root, sidecar(path), text) if root else write_private(sidecar(path), text)
 
 
-async def beside(room: str, path: Path, tz: tzinfo | None = None, whole: bool = False) -> Path | None:
+async def beside(room: str, path: Path, tz: tzinfo | None = None, whole: bool = False, root: Path | None = None) -> Path | None:
     """On upload: the text written beside it off the event loop, waited on at most WAIT s; a slower file's is written when
     it ends and its message goes in without it. None when it is not there yet or could not be written."""
     try:
-        return await asyncio.wait_for(asyncio.to_thread(write, room, path, tz or ZoneInfo(system_zone()), 0, whole), WAIT)
+        return await asyncio.wait_for(asyncio.to_thread(write, room, path, tz or ZoneInfo(system_zone()), 0, whole, root), WAIT)
     except Exception as e:                       # a slow file, a full disk: the message goes in all the same
         log.warning("files: %s, its text not written yet: %s", path.name, type(e).__name__)
         return None

@@ -50,6 +50,23 @@ files into pieces changes.
 starts fresh once, at its first message after the upgrade, since whether it was switched cannot be told. If yerkd
 refuses to start on a room's add-on table, change that table as its line says.
 
+### room-links-2026-12-09 (a link a room's shell puts in its work folder never takes what Yerk writes there elsewhere)
+
+- A room's work folder is one its shell can write (a room with people's trusted shell, and its people worker's), while
+  Yerk itself writes there as you, outside every wall. A link put there, at `inbox` for one, turned the next message's
+  files into files written wherever the link pointed. Now every folder Yerk writes in a room's work folder is opened
+  from the room's own folder one part at a time without following a link, and each file is made new or written through
+  a temporary file of its own: a link on the way is refused, never followed and never removed.
+- A message's file that meets a link is not saved: it is missing in the ledger with the reason, and the room gets the
+  notice it already gives for a file that cannot be fetched. The zoom tool, the voice note tool, the `seen` text, the
+  text beside a workbook or a PDF (on upload and in `yerk files backfill`), the room's page files and an owner layer's
+  `taste.jsonl` refuse a link the same way.
+- A room whose `inbox` is a link is no uploads root of the memory while the link is there (one log line names the room),
+  and a trusted room's wall never leaves the folder such a link points at out of what it denies.
+
+**Upgrading**: nothing to change. Folders Yerk makes in a room's work folder from now on are made as before; a link
+already in one stops what would be written through it.
+
 ### need-2026-12-09-164 (a room with other people in it writes its browser folder again, all but the browser's sign-ins)
 
 - A room with people's shell writes its `browser` folder again: a browser that sees that folder alone (one run in a
