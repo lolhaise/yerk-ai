@@ -537,13 +537,15 @@ def test_a_seed_is_given_only_to_a_session_made_for_who_it_was_moved_under_whoev
     first = room.rp.session_id
     folder = seeded(tmp_path, room, audience=audience("r", conf))   # moved while the room answered 11 alone: theirs
     hit = inside_start(monkeypatch, conf, {"people": [11, 22]}, after={"people": [11]})   # 22 added, then dropped
+    sends = recording(monkeypatch, conf)
     msg, got = say(room, ledger, "2", "go on")
     assert got == "started"
     wait_idle(room)
-    r = row(tmp_path, "r")
-    assert hit and r["session_id"] != first and r["audience"] == audience("r", {**FAMILY, "people": [11, 22]})
-    assert said(tmp_path, "go on") == [msg.sent] and msg.sent == "go on"     # the session made for 11 and 22: no seed
-    assert "to" not in json.loads((folder / "seed.json").read_text())
+    r, minted = row(tmp_path, "r"), [a[a.index("--session-id") + 1] for a in starts(tmp_path) if "--session-id" in a]
+    assert hit and r["session_id"] == minted[-1] != first and len(minted) == 3 and r["audience"] == audience("r", FAMILY)
+    assert said(tmp_path, "go on") == [msg.sent] and msg.sent == "go on"     # the session made for 11 alone, bare: the one
+    assert sends == [(r["audience"], r["audience"], "go on")]                # made for 11 and 22 given nothing, no seed
+    assert not (folder / "seed.json").exists()    # taken with the change's drops (CARRY), as the pass's check's: it names no session
 
 
 def test_a_seed_stranded_by_a_change_inside_its_fresh_start_goes_and_the_next_two_messages_resume_one_session(
@@ -751,3 +753,76 @@ def test_a_session_made_inside_the_first_start_for_a_person_added_there_is_the_r
     assert made["session_id"] != first and made["audience"] == audience("r", BOTH)
     assert [t for _, _, t in sends] == ["EMPTY_ONCE go on", "EMPTY_ONCE go on"] and msg.sent == "EMPTY_ONCE go on"
     assert {a for a, _, _ in sends} == {audience("r", BOTH)} and len([s for s in starts(tmp_path) if "--session-id" in s]) == 2
+
+
+# Fix 4: a message is written only into a session made for who the room answers when it is written (a person added inside a
+# start and dropped before its first write: that session is never written to), and /new's line keeps its label, who the
+# session whose reply it carries was made for, in its own file across a restart.
+
+def test_a_session_made_inside_a_start_for_a_person_dropped_before_its_first_write_is_never_written_to_once_they_are_back(
+        room_env, tmp_path, monkeypatch):
+    make_room, ledger = room_env
+    conf: dict = dict(FAMILY)
+    room = make_room(conf)
+    say(room, ledger, "1", "hello")
+    wait_idle(room)
+    first = room.rp.session_id
+    assert room.reap_idle(force=True)             # the idle close: the next run's first pass starts the process again
+    real, made, sends, send = Room._start, [], [], RoomProcess.send
+
+    def start(self, account, fresh=False):
+        if made:
+            return real(self, account, fresh=fresh)
+        conf.update(BOTH)                         # 22 added inside the start, as join_added does: the session made is theirs
+        real(self, account, fresh=fresh)
+        made.append((self.rp.session_id, self.rp.spec.audience))
+        conf.update(FAMILY)                       # and dropped again before its first write
+
+    def sending(self, text):                      # every text written: its session, who that was made for, who the room answers
+        sends.append((self.session_id, self.spec.audience, audience("r", conf), text))
+        return send(self, text)
+    monkeypatch.setattr(Room, "_start", start)
+    monkeypatch.setattr(RoomProcess, "send", sending)
+    msg, got = say(room, ledger, "2", "go on")    # sent while the room answers 11 alone
+    assert got == "started"
+    wait_idle(room)
+    conf.update(BOTH)                             # 22 added again before the next run
+    again, got = say(room, ledger, "3", "and again")
+    assert got == "started"
+    wait_idle(room)
+    theirs = made[0][0]
+    assert made[0][1] == audience("r", BOTH) and theirs != first
+    assert [s for s in sends if s[0] == theirs] == [] and [s for s in sends if s[1] != s[2]] == []
+    assert [(a, t) for _, a, _, t in sends] == [(audience("r", FAMILY), "go on"), (audience("r", BOTH), f"{AUDIENCE_RECAP}\n\nand again")]
+    assert msg.sent == "go on" and again.sent == f"{AUDIENCE_RECAP}\n\nand again"
+    r = row(tmp_path, "r")
+    assert r["audience"] == audience("r", BOTH) and r["session_id"] not in (first, theirs)
+
+
+def test_new_kept_across_a_restart_keeps_its_label_and_rides_no_session_made_for_a_person_added_inside_a_start_after(
+        room_env, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_CLAUDE_MARK", str(tmp_path / "mark"))
+    make_room, ledger = room_env
+    conf: dict = dict(FAMILY)
+    room = make_room(conf)
+    say(room, ledger, "1", f"hello {CANARY}")
+    wait_idle(room)
+    assert CANARY in room.last_reply
+    room.renew()                                  # /new: NEW_RECAP, the start of the reply the session made for 11 gave
+    room.shutdown()                               # the daemon goes (a restart, a deploy) ...
+    room = make_room(conf)                        # ... and comes back: a new Room on the same state folder, fresh-next kept
+    real = Room._start
+
+    def start(self, account, fresh=False):
+        conf.update(BOTH)                         # a person added inside the asked compaction's own start: its session is theirs
+        return real(self, account, fresh=fresh)
+    monkeypatch.setattr(Room, "_start", start)
+    assert room.compact_now() in ("ok", "empty", "compacted")
+    monkeypatch.setattr(Room, "_start", real)
+    assert row(tmp_path, "r")["audience"] == audience("r", BOTH)
+    sends = recording(monkeypatch, conf)
+    msg, got = say(room, ledger, "2", "go on")
+    assert got == "started"
+    wait_idle(room)
+    assert said(tmp_path, "go on") == [msg.sent] and msg.sent == f"{AUDIENCE_RECAP}\n\ngo on"
+    assert [t for _, _, t in sends] == [msg.sent] and not (tmp_path / "rooms" / "r" / "fresh-next").exists()

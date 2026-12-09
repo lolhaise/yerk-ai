@@ -1207,8 +1207,8 @@ class Room:
     def renew(self) -> None:
         """/new: the room's next run (the next message, or a running turn's messages still waiting) starts a
         fresh session (memory stays: its start is built as every start is) with the room's recap line. The
-        line is also the daemon's own file, `fresh-next` beside the room's override, so a restart before the
-        next message keeps it. A move asked (`freshen`) or a seed waiting (seed.json) goes: the owner asked for a clean session."""
+        line is also the daemon's own file, `fresh-next` beside the room's override, with its label (_said_for), so a restart
+        before the next message keeps both. A move asked (`freshen`) or a seed waiting (seed.json) goes: the owner asked for a clean session."""
         with self.lock:
             self._drop_fork("/new: the next run starts a fresh session")
             self.fresh_next, self.fresh_for = NEW_RECAP.format(last=self.last_reply or "nothing yet"), self._said_for("")
@@ -1217,7 +1217,7 @@ class Room:
                 self._since()
             for asked in ("freshen", "seed.json"):           # the owner asked for a clean session: no move, no seed
                 (self.state / "rooms" / self.name / asked).unlink(missing_ok=True)
-            write_private(self.state / "rooms" / self.name / "fresh-next", self.fresh_next)
+            write_private(self.state / "rooms" / self.name / "fresh-next", json.dumps({"recap": self.fresh_next, "for": self.fresh_for}))
 
     def freshen(self) -> tuple[bool, str]:
         """`yerk room freshen ROOM`: the room's next compacted copy is not adopted but moved (_move): a fresh session, on today's
@@ -1332,12 +1332,16 @@ class Room:
     def _take_fresh(self) -> tuple[str | None, str]:
         """The recap the next run starts a fresh session with (a refusal fallback's, or /new's, from its file
         after a restart), taken once: the file goes with it. With it, who the session whose reply it carries was made for
-        (renew: _said_for), "" when it carries none or comes from the file."""
+        (renew: _said_for, kept with it in the file), "" when it carries none or comes from a file from before the label was
+        kept (the bare line, read as ever)."""
         path = self.state / "rooms" / self.name / "fresh-next"
         with self.lock:
             recap, said, self.fresh_next, self.fresh_for = self.fresh_next, self.fresh_for, None, ""
             if recap is None and path.is_file():
                 recap = path.read_text(errors="replace") or None
+                with contextlib.suppress(ValueError):     # renew's own form, the line with its label
+                    if recap and isinstance(kept := json.loads(recap), dict) and isinstance(kept.get("recap"), str):
+                        recap, said = kept["recap"] or None, str(kept.get("for") or "")
             path.unlink(missing_ok=True)
         return recap, said
 
@@ -1658,11 +1662,15 @@ class Room:
                 fresh = False
                 model = on = self.rp.spec.model if self.rp and not self.out_of else model   # the process's model is the truth: an override off the list was ignored
             assert self.rp
+            note = recap if self.rp.session_id != recap_sid else None   # a recap rides until a session has it
+            made = self.rp.spec.audience          # unstamped (""): never a change (_answers_run), its recap read as the owner's
+            if made and not answers(made, now := audience(self.name, self.conf)):   # made for others than the room answers at
+                self._new_audience()              # this write (a change inside its start and back): never written to; the run
+                fresh, recap, under, answering = True, AUDIENCE_RECAP if note else None, now, now   # starts fresh for who
+                continue                          # it answers, with the pass's check's drops, the line only if a recap rode
             if self.rp.session_id != kept_sid:    # the pack the first message of the session this process runs carried
                 kept_sid = self.rp.session_id     # (none: an old session), never a session this turn replaced (a fresh start)
                 self.evidence.give(kept_pack(self.state, self.name, kept_sid))
-            note = recap if self.rp.session_id != recap_sid else None   # a recap rides until a session has it
-            made = self.rp.spec.audience          # unstamped (""): never a change (_answers_run), its recap read as the owner's
             if made and not answers(made, answering) or note and not answers(made, under):
                 self._new_audience(self.rp)       # started for others than the run's (a change after the pass's check, recap or
                 note = recap = AUDIENCE_RECAP if note else None   # none) or than its recap was chosen for: what the earlier
