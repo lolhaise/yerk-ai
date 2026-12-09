@@ -129,7 +129,7 @@ test("the command line names the private folder; the state folder and the room f
 
 test("a Yerk worker's process writes its state in its own folder and reads the shared one; a bad id or folder is a room's process", () => {
   const argv = ["--state", "/srv/s", "--room", "gym-room"];
-  const w = where(argv, { YERK_WORKER: "0a1b2c", YERK_WORK_DIR: "/srv/s/workers/0a1b2c" }, "/srv/s/workers/0a1b2c");
+  const w = where(argv, { YERK_WORKER: "0a1b2c", YERK_WORK_DIR: "/srv/s/workers/0a1b2c" }, "/srv/s/workers/0a1b2c", () => false);   // its unit's state is read-only
   assert.deepEqual([w.web, w.own, w.worker, w.work], ["/srv/s/web", "/srv/s/workers/0a1b2c/web", "0a1b2c", "/srv/s/rooms/gym-room/work"]);
   for (const env of [{ YERK_WORKER: "0a1b2c" }, { YERK_WORKER: "0a1b2c", YERK_WORK_DIR: "workers/0a1b2c" }, { YERK_WORKER: "../x", YERK_WORK_DIR: "/srv/x" }, { YERK_WORK_DIR: "/srv/x" }]) {
     const r = where(argv, env, "/srv/elsewhere");
@@ -2456,4 +2456,28 @@ test("raced: keepRun, 300 runs kept while `research` turns into a link and back;
   assert.equal(moved, 0);
   assert.deepEqual(kinds.other, []);
   assert.ok(swaps > 0 && kinds.line > 0, JSON.stringify(kinds));
+});
+
+test("a worker whose process can write the state folder (a people worker's add-ons, in an open unit) keeps its web state there, never in its own folder; one that cannot keeps it in its folder", async () => {
+  const argv = ["--state", "/srv/s", "--room", "gym-room"];
+  const env = { YERK_WORKER: "0a1b2c", YERK_WORK_DIR: "/srv/s/workers/0a1b2c/work" };
+  const asked = [];
+  const w = where(argv, env, "/srv/elsewhere", (dir) => (asked.push(dir), true));
+  assert.deepEqual([w.web, w.own, w.worker], ["/srv/s/web", "/srv/s/web", "0a1b2c"]);
+  assert.deepEqual(asked, ["/srv/s"]);
+  assert.equal(where(argv, env, "/srv/elsewhere", () => false).own, "/srv/s/workers/0a1b2c/work/web");
+  assert.equal(where(argv, {}, "/srv/elsewhere", () => assert.fail("asked for a room's process")).own, "/srv/s/web");
+  // a worker-shaped web_fetch on a state folder it can write: its rate window and site memory land in <state>/web
+  const base = path.join(TMP, "people-worker");
+  const state = path.join(base, "state");
+  const folder = path.join(base, "workers", "0a1b2c", "work");
+  fs.mkdirSync(state, { recursive: true });
+  fs.mkdirSync(folder, { recursive: true });
+  const at = { ...where(["--state", state, "--private", WITH.private], { YERK_WORKER: "0a1b2c", YERK_WORK_DIR: folder }, base), room: "gym-room" };
+  assert.equal(at.own, path.join(state, "web"));
+  const r = rig({ pages: { "news.example": { body: ARTICLE, status: 200 } } });
+  const t = textOf(await webFetch({ url: "https://news.example/rain" }, { deps: r.deps, at }));
+  assert.match(t.split("\n")[0], /^web_fetch read https:\/\/news\.example\/rain at F1 /);
+  assert.deepEqual(fs.readdirSync(folder), []);
+  assert.ok(fs.readdirSync(path.join(state, "web", "fetch")).length > 0);
 });
