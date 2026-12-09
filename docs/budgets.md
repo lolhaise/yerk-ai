@@ -1245,7 +1245,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-09, need-2026-12-09-164: main 0692b467 folded in (need-2026-12-09-163, at 45,499) beside the branch's own 7, not folded to fit: 45,506, the folded tree counted.
 
-- `lines = 45506`
+2026-12-09: room-links raised it by 248, nothing the daemon writes for a room follows a link a shell of the room put in its work folder, not folded to fit: nolink.py 204 (each folder opened from the room's own folder part by part with O_NOFOLLOW, a file made O_EXCL or through a temp renamed through the fd; the web plug-in's nolink in Python), discord.py 12 and room.py -2 (the staging into a file object of the held inbox), page.py 12, daemon.py 9, pictures.py 9, memory.py 3, files.py 2, taste.py -1, cli.py 0. 45,754: 45,506 plus 248.
+
+- `lines = 45754`
 
 ## Uncapped
 

@@ -186,12 +186,6 @@ def held(where: Folder | Path) -> Folder:
     return where if isinstance(where, Folder) else Folder(Path(where))
 
 
-def made(root: Path, *parts: str) -> Path:
-    """root/parts made as `pinned` makes it, closed again: its path, which names no link at the time of the make."""
-    os.close(pinned(root, *parts))
-    return root.joinpath(*parts)
-
-
 def write(root: Path, path: Path, data: str | bytes) -> Path:
     """`data` written to `path`, a file below `root`, through its folder pinned from `root`."""
     with Folder(root, *path.parent.relative_to(root).parts) as d:
