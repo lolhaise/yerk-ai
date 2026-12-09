@@ -354,7 +354,7 @@ class Yerkd:
     def setup_asks(self, name: str) -> list[dict[str, Any]]:
         """What turning `name` on would ask now (setup.wants); [] for a name of no entry."""
         tab = setup.menu()
-        return setup.wants(tab[name], self.private, setup.settings(self.private, self.state)) if name in setup.entries(tab) else []
+        return setup.wants(tab[name], self.private, setup.settings(self.private, self.state), name) if name in setup.entries(tab) else []
 
     async def setup_switch(self, room: str, name: str, on: bool, values: dict[str, str] | None = None) -> dict[str, Any]:
         """/setup's tap and its form, and the setup tool: `yerk setup on NAME` or `off NAME` off the loop, `room` its --room.

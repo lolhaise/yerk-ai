@@ -1283,6 +1283,9 @@ SETUP_IS = "{name} is {to}: nothing written"
 SETUP_WAS_OFF = "{name} is off: no lines yerk setup wrote; nothing written"
 SETUP_KEPT_FILE = "kept: {file}, which {other} asks too"
 SETUP_NOT_OURS_FILE = "{file}'s lines for {name} stay: yerk setup did not write them"
+# an entry's yerkd tables the owner wrote (no yerk setup markers): read as they are, never written or taken out
+SETUP_NOT_OURS_TABLE = "{file}'s {tables} is {name}'s and yerk setup did not write it: its lines stay; nothing written"
+SETUP_OWN_ON = "{name} is on already, from your own {tables} in {file}, which yerk setup did not write; nothing written"
 SETUP_SAYS = {"how_tty": "typed, no echo", "how_stdin": "one line of stdin", "how_form": "typed in /setup's form"}
 # each write of on and off a step, done or as a dry run would take it (step)
 SETUP_DO = {"ask": ("read", "read", "{what} ({how}), never an argument"),

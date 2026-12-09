@@ -718,3 +718,116 @@ def test_a_dry_run_of_on_and_off_says_every_step_and_writes_and_runs_nothing(lay
         assert said[-1] == f"{words.PLAIN} dry run: nothing written, nothing run" and all(x.startswith(f"{words.PLAIN} would ") for x in said[:-1])
         assert files() == was and len(synced) == n and len(quiet.started) == 1
     assert [c["name"] for c in setup.waits(state)["changes"]] == ["research", "email"]    # email's on joined research's wait
+
+
+def snapshot(priv: Path) -> dict[str, bytes]:
+    return {str(p.relative_to(priv)): p.read_bytes() for p in sorted(priv.rglob("*")) if p.is_file()}
+
+
+def own_mail(priv: Path, file: str = "mail/app.password") -> None:
+    """An install set up by hand: its own [gmail] (no yerk setup markers) whose password_file is a file of its own choosing,
+    that file there with a made-up password, and two jobs that run yerk mail-watch."""
+    (priv / "yerkd.toml").write_text(f'[gmail]\nuser = "{ADDRESS}"\npassword_file = "{file}"\n')
+    (priv / file).parent.mkdir(parents=True, exist_ok=True)
+    (priv / file).write_text(PASSWORD + "\n")
+    with (priv / "jobs.toml").open("a") as f:
+        for n in ("watch-one", "watch-two"):
+            f.write(f'\n[jobs.{n}]\nkind = "script"\nschedule = "*-*-* *:00/15:00"\ntz = "UTC"\nroom = "example-room"\ncap = 5\n'
+                    f'deliver = "tell"\ncommand = "yerk mail-watch --room example-room"\n')
+
+
+def test_an_installs_own_gmail_reads_on_whatever_its_password_file_is_and_on_and_off_leave_it_as_it_is(layer, monkeypatch, capsys):
+    priv, state = layer
+    own_mail(priv)
+    was, tab = snapshot(priv), setup.menu()
+    monkeypatch.setattr(setup, "asked", lambda name, a: pytest.fail(f"on asked {a['field']}"))
+    assert setup.listing(priv, state) == 0
+    out = [x for x in lines(capsys) if x.split(":")[0].split(" ")[-1] in ("email", "mail-watch")]
+    assert out == [f"{words.DONE} email: on. Email sent as you from your Gmail, each one after your yes",
+                   f"{words.DONE} mail-watch: on. A line in the room when an answer to an email you sent lands"]
+    assert setup.wants(tab["email"], priv, setup.settings(priv, state), "email") == []
+    assert setup.switch("email", True, priv, state, restart=False) == 0
+    assert lines(capsys) == [f"{words.DONE} email is on already, from your own [gmail] in yerkd.toml, which yerk setup did not write; "
+                             "nothing written"]
+    assert snapshot(priv) == was and not (priv / "secrets" / "gmail.password").exists() and not (state / "setup.json").exists()
+    assert setup.switch("mail-watch", True, priv, state, restart=False, sync=lambda p, s: pytest.fail("synced")) == 0
+    assert lines(capsys) == [f"{words.DONE} mail-watch is on: nothing written"]
+    assert cli.main(["setup", "off", "email", "--no-restart", "--private", str(priv), "--state", str(state)]) == 0
+    assert lines(capsys) == [f"{words.PLAIN} yerkd.toml's [gmail] is email's and yerk setup did not write it: its lines stay; nothing written"]
+    assert snapshot(priv) == was
+    # its password_file named under secrets/ and not there: still the owner's own, so on asks nothing and writes nothing
+    own = (priv / "yerkd.toml").read_text().replace("mail/app.password", "secrets/own.password")
+    (priv / "yerkd.toml").write_text(own)
+    was = snapshot(priv)
+    assert setup.state("email", tab["email"], priv, state).kind == "needs"
+    assert setup.wants(tab["email"], priv, setup.settings(priv, state), "email") == []
+    assert setup.switch("email", True, priv, state, restart=False) == 2
+    assert lines(capsys) == [f"{words.NOT_DONE} yerkd.toml has [gmail] already and yerk setup did not write it: mend it by hand; nothing written"]
+    assert snapshot(priv) == was and not (state / "setup.json").exists()
+
+
+def test_a_fresh_install_s_email_keeps_its_ask_and_secrets_gmail_password_and_reads_on_after(layer, monkeypatch, capsys):
+    priv, state = layer
+    tab = setup.menu()
+    assert [a["field"] for a in setup.wants(tab["email"], priv, setup.settings(priv, state), "email")] == ["address", "password"]
+    typed(monkeypatch, ADDRESS, PASSWORD)
+    assert setup.switch("email", True, priv, state, restart=False) == 0
+    assert (priv / "secrets" / "gmail.password").read_text() == PASSWORD + "\n"
+    assert setup.state("email", tab["email"], priv, state).kind == "on"
+    assert setup.wants(tab["email"], priv, setup.settings(priv, state), "email") == []
+
+
+def test_research_reads_on_where_the_plugins_server_runs_without_web_browser_and_browser_stays_partly_on(layer, monkeypatch, capsys):
+    priv, state = layer
+    path, key = priv / "rooms.toml", priv / "secrets" / "exa.key"
+    ladder(priv, state, browser=False)
+    path.write_text(path.read_text().replace('"mcp__web-ladder__web_image"', '"mcp__web-ladder__web_image", '
+                                             '"mcp__web-ladder__web_research", "mcp__web-ladder__web_research_result"'))
+    key.parent.mkdir(exist_ok=True)
+    key.write_text(KEY + "\n")
+    was, tab = snapshot(priv), setup.menu()
+    assert setup.state("browser", tab["browser"], priv, state) == (
+        "needs", words.WORKING, "partly on: yerk setup on browser writes the rest")
+    assert setup.entry_line("research", tab["research"], setup.state("research", tab["research"], priv, state)) == (
+        f"{words.DONE} research: on. Research with its sources, and a page watched until it says yes")
+    assert setup.switch("research", True, priv, state, restart=False) == 0
+    assert lines(capsys) == [f"{words.DONE} research is on: nothing written"]
+    assert setup.switch("research", False, priv, state, restart=False) == 0
+    assert lines(capsys) == [f"{words.PLAIN} rooms.toml, yerkd.toml or jobs.toml's lines for research stay: yerk setup did not write them"]
+    assert snapshot(priv) == was
+    # its key gone: research needs it, and on asks it and writes it with the server running and web_browser still not allowed
+    key.unlink()
+    assert setup.state("research", tab["research"], priv, state).kind == "needs"
+    typed(monkeypatch, KEY)
+    assert setup.switch("research", True, priv, state, restart=False) == 0
+    assert lines(capsys)[-2:] == [f"{words.DONE} research is on",
+                                  f"{words.PLAIN} research: nothing to restart; a key is read at its next call, a job runs as synced"]
+    assert key.read_text() == KEY + "\n" and path.read_bytes() == was["rooms.toml"]
+
+
+def test_a_file_of_no_bytes_before_on_is_of_no_bytes_after_off_and_after_the_restart_s_put_back(layer, monkeypatch, capsys):
+    priv, state = layer
+    y, jobs, synced = priv / "yerkd.toml", priv / "jobs.toml", []
+    y.write_bytes(b"")
+    jobs.write_bytes(b"")
+
+    def sync(p, s):
+        synced.append(p)
+    typed(monkeypatch, ADDRESS, PASSWORD)
+    assert setup.switch("email", True, priv, state, restart=False) == 0
+    assert setup.switch("mail-watch", True, priv, state, restart=False, sync=sync) == 0
+    assert y.read_bytes() and jobs.read_bytes() and "made" not in json.loads((state / "setup.json").read_text())["email"]
+    assert setup.switch("mail-watch", False, priv, state, restart=False, sync=sync) == 0
+    assert setup.switch("email", False, priv, state, restart=False) == 0
+    assert (y.is_file(), y.read_bytes(), jobs.is_file(), jobs.read_bytes()) == (True, b"", True, b"")
+    # the waiting restart that gets no status puts each back as it was before: of no bytes, not gone
+    quiet = Quiet(monkeypatch)
+    monkeypatch.setattr(setup.deploy, "quiet", lambda *a, **k: (True, ""))
+    monkeypatch.setattr(setup.status, "ask", lambda st, *a, **k: None)
+    typed(monkeypatch, ADDRESS, PASSWORD)
+    assert setup.switch("email", True, priv, state) == 0 and len(quiet.started) == 1
+    assert setup.switch("mail-watch", True, priv, state, restart=False, sync=sync) == 0
+    assert y.read_bytes() and jobs.read_bytes()
+    assert setup.restart(priv, state, sleep=lambda s: None, sync=sync, proof=0) == 1
+    assert (y.is_file(), y.read_bytes(), jobs.is_file(), jobs.read_bytes()) == (True, b"", True, b"")
+    assert not (priv / "secrets" / "gmail.password").exists() and synced[-1] == priv

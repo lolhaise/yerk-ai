@@ -15,7 +15,7 @@ from types import SimpleNamespace as NS
 import discord
 import pytest
 from test_saved import OTHER_CH, OWNER, PERSON, POST, QUIET, QUIET_CH, ROOM, ROOM_CH, STRANGER, Client, Tap, buttons
-from test_setup import LADDER
+from test_setup import LADDER, own_mail, snapshot
 from test_slash import FAKE, It
 
 import yerk_ai.channels.discord as dmod
@@ -146,6 +146,22 @@ def test_a_form_field_past_discords_45_characters_is_cut_at_a_word_and_said_whol
     assert how == "modal" and [(f["label"], f.get("description"), f["component"]["custom_id"]) for f in fields] == [
         ("your Gmail address", None, "address"),
         ("an app password for it, made in your...", "an app password for it, made in your Google account", "password")]
+
+
+def test_a_tap_on_email_where_the_install_has_its_own_gmail_answers_without_a_form_and_writes_nothing(y, monkeypatch):
+    monkeypatch.setattr(dmod, "QUICK", 30.0)                         # one answer, however busy the machine
+    own_mail(y.private)
+    was = snapshot(y.private)
+    dc, client = on_discord(y)
+    assert run(dc, Form("yerk-setup:email:on")) == [
+        ("message", f"{words.DONE} email is on already, from your own [gmail] in yerkd.toml, which yerk setup did not write; nothing written",
+         True)]
+    assert run(dc, Form("yerk-setup:email:off")) == [
+        ("message", f"{words.PLAIN} yerkd.toml's [gmail] is email's and yerk setup did not write it: its lines stay; nothing written", True)]
+    assert snapshot(y.private) == was and not (y.private / "secrets" / "gmail.password").exists()
+    assert [c for _, _, c, _ in client.edits][-1].splitlines()[1:3] == [
+        f"{words.DONE} email: on. Email sent as you from your Gmail, each one after your yes",
+        f"{words.DONE} mail-watch: on. A line in the room when an answer to an email you sent lands"]
 
 
 def test_a_slow_tap_is_answered_in_two_and_its_post_edited_once(y, monkeypatch):

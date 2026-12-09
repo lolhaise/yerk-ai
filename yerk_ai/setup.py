@@ -458,11 +458,45 @@ def settings(private: Path, folder: Path) -> Any:
     return memory.settings(private, folder)
 
 
-def secret(ask: dict[str, Any], private: Path, s: Any) -> Path | None:
-    """Where a secret ask's value lives: its `key` as abilities.key resolves it, else its `file` under the private folder."""
+def secret(ask: dict[str, Any], private: Path, s: Any, entry: dict[str, Any] | None = None) -> Path | None:
+    """Where a secret ask's value lives: its `key` as abilities.key resolves it; else, where the entry's yerkd table names
+    its `file` (email's [gmail] password_file), the file yerkd.toml's own table names there, under the private folder with
+    ~ expanded as the daemon reads it (emails.password), whatever its name; else its `file` under the private folder."""
     if ask.get("key"):
         return abilities.key(str(ask["key"]), s)
-    return private / str(ask["file"]) if ask.get("file") else None
+    if not ask.get("file"):
+        return None
+    conf = read(private / "yerkd.toml") if entry and entry.get("yerkd") else {}
+    for t, x in dict((entry or {}).get("yerkd", {})).items():
+        mine: dict[str, Any] = c if isinstance(c := conf.get(t), dict) else {}
+        if path := next((mine[k] for k, v in dict(x).items() if v == ask["file"] and isinstance(mine.get(k), str) and mine[k]), ""):
+            return private / Path(path).expanduser()
+    return private / str(ask["file"])
+
+
+def own(name: str, entry: dict[str, Any], private: Path) -> list[str]:
+    """The entry's yerkd tables yerkd.toml holds outside NAME's markers: the owner's own, read as they are, which on and off
+    never write or take out."""
+    try:
+        text = (private / "yerkd.toml").read_text() if (private / "yerkd.toml").is_file() else ""
+        conf = tomllib.loads(unmarked(text, name))
+    except (OSError, ValueError):
+        return []
+    return [str(t) for t in entry.get("yerkd", {}) if t in conf]
+
+
+def serves(private: Path) -> bool:
+    """A [defaults] server of rooms.toml, of any name, runs the plug-in (serving: runs_plugin's rule)."""
+    try:
+        return bool(serving((private / "rooms.toml").read_text()))
+    except (OSError, ValueError):
+        return False
+
+
+def met(r: str, tab: dict[str, dict[str, Any]], private: Path, folder: Path, s: Any, seen: tuple[str, ...] = ()) -> bool:
+    """A required entry is met when it is on, or, for one with a `server`, when that server runs: research's two tools and
+    its key need the plug-in's server, not browser's own web_browser."""
+    return ("server" in tab[r] and serves(private)) or state(r, tab[r], private, folder, tab, s, seen).kind == "on"
 
 
 def allowed(private: Path, tools: list[str]) -> int:
@@ -511,7 +545,7 @@ def parts(entry: dict[str, Any], private: Path, s: Any) -> dict[str, float]:
     if entry.get("allow"):
         got["allow"] = allowed(private, list(entry["allow"])) / len(entry["allow"])
     for a in (a for a in entry.get("ask", []) if a.get("secret")):
-        got["ask:" + str(a["field"])] = float(abilities.has(secret(a, private, s)))
+        got["ask:" + str(a["field"])] = float(abilities.has(secret(a, private, s, entry)))
     if "yerkd" in entry:
         got["yerkd"] = float(tables_there(private, entry))
     if "job" in entry:
@@ -531,8 +565,7 @@ def state(name: str, entry: dict[str, Any], private: Path, folder: Path, tab: di
         reg = abilities.manifest(folder)
         marks = [abilities.state(m, reg[m], reg, s)[0] for m in entry.get("abilities", []) if m in reg]
         return State("shown", next((m for m in marks if m != W.DONE), W.DONE), W.SETUP_SHOWN.format(why=reason(entry)))
-    off = [r for r in entry.get("requires", []) if r in tab and r not in seen
-           and state(r, tab[r], private, folder, tab, s, (*seen, name)).kind != "on"]
+    off = [r for r in entry.get("requires", []) if r in tab and r not in seen and not met(r, tab, private, folder, s, (*seen, name))]
     got = parts(entry, private, s)
     asks = [str(a["what"]) for a in entry.get("ask", []) if not a.get("secret") or got.get("ask:" + str(a["field"])) != 1.0]
     said = W.SETUP_OFF_STATE + (W.SETUP_NEEDS_ON.format(names=both(off)) if off else "") + (W.SETUP_ASKS.format(what=both(asks)) if asks else "")
@@ -561,7 +594,8 @@ def listing(private: Path, folder: Path, say: Say = print) -> int:
 
 
 def journal(folder: Path) -> dict[str, Any]:
-    """setup.json: each entry's files its on wrote, by path under the private folder; never a value."""
+    """setup.json: each entry's files its on wrote, by path under the private folder, and the config files its on made where
+    none was (`made`, which off takes out whole again); never a value."""
     try:
         d = json.loads((folder / JOURNAL).read_text())
     except (OSError, ValueError):
@@ -578,6 +612,7 @@ def keep_journal(folder: Path, d: dict[str, Any]) -> None:
 
 
 def texts(private: Path) -> dict[str, str | None]:
+    """Each config file's text: None when it is not there, "" when it is there with no bytes; put keeps the two apart."""
     return {f: (private / f).read_text() if (private / f).is_file() else None for f in FILES}
 
 
@@ -653,21 +688,24 @@ def trash(folder: Path) -> Path:
 
 
 def put(private: Path, f: str, text: str | None) -> None:
-    """A config file of the private folder written whole with its own mode (0600 when new), or gone when `text` is None
-    or empty (a file on made, its lines out again)."""
+    """A config file of the private folder written whole with its own mode (0600 when new), "" as a file of no bytes, or
+    gone when `text` is None (a file that was not there; off gives None for a file on made, its lines out again)."""
     p = private / f
-    if not text:
+    if text is None:
         p.unlink(missing_ok=True)
     else:
         write_private(p, text, stat.S_IMODE(p.stat().st_mode) if p.exists() else 0o600)
 
 
-def wants(entry: dict[str, Any], private: Path, s: Any) -> list[dict[str, Any]]:
+def wants(entry: dict[str, Any], private: Path, s: Any, name: str = "") -> list[dict[str, Any]]:
     """The asks on would make now, in the entry's order (as turn_on makes them): a secret whose file is not there, and a
-    field that fills a yerkd table not there yet. The card asks these in a form; the setup tool refuses an on that has any."""
+    field that fills a yerkd table not there yet; none for an entry NAME whose yerkd tables are the owner's own (on asks
+    nothing there). The card asks these in a form; the setup tool refuses an on that has any."""
+    if name and own(name, entry, private):
+        return []
     tables = bool(entry.get("yerkd")) and not tables_there(private, entry)
     used = set(re.findall(r"\{(\w+)\}", json.dumps(entry.get("yerkd", {})))) if tables else set()
-    return [a for a in entry.get("ask", []) if (not abilities.has(secret(a, private, s)) if a.get("secret") else a["field"] in used)]
+    return [a for a in entry.get("ask", []) if (not abilities.has(secret(a, private, s, entry)) if a.get("secret") else a["field"] in used)]
 
 
 def groups(private: Path, folder: Path) -> list[tuple[str, list[tuple[str, str, str]]]]:
@@ -699,7 +737,7 @@ def turn_on(name: str, entry: dict[str, Any], private: Path, folder: Path, tab: 
     before = texts(private)
     new = dict(before)
     steps: list[tuple[str, dict[str, Any]]] = []
-    keys = [(a, secret(a, private, s)) for a in entry.get("ask", []) if a.get("secret")]
+    keys = [(a, secret(a, private, s, entry)) for a in entry.get("ask", []) if a.get("secret")]
     home = (private / "secrets").resolve()
     if any(p is None or not p.resolve().is_relative_to(home) for a, p in keys if not abilities.has(p)):
         say(f"{W.NOT_DONE} " + W.SETUP_OUTSIDE.format(name=name))
@@ -796,9 +834,13 @@ def turn_on(name: str, entry: dict[str, Any], private: Path, folder: Path, tab: 
                 sync(private, folder)
         say(f"{W.NOT_DONE} " + W.SETUP_FAILED.format(step=name, said=W.no_paths(str(e)) or type(e).__name__))
         return 1
-    if written:
+    made = [f for f in FILES if before[f] is None and (private / f).is_file()]     # off takes each out whole again
+    if written or made:
         j = journal(folder)
-        j[name] = {"files": sorted({*j.get(name, {}).get("files", []), *written})}
+        rec: dict[str, Any] = {"files": sorted({*j.get(name, {}).get("files", []), *written})}
+        if made := sorted({*j.get(name, {}).get("made", []), *made}):
+            rec["made"] = made
+        j[name] = rec
         keep_journal(folder, j)
     done["written"] = written
     say(f"{W.DONE} " + W.SETUP_NOW.format(name=name, to="on"))
@@ -812,8 +854,9 @@ def turn_off(name: str, entry: dict[str, Any], private: Path, folder: Path, tab:
     too (kept, said); a file on did not write, and lines yerk setup did not write, stay. 0 off (or dry), 1 a write failed,
     2 refused."""
     W = words
-    before = texts(private)
+    before, made = texts(private), set(journal(folder).get(name, {}).get("made", []))
     new = {f: unmarked(t, name) if t is not None else None for f, t in before.items()}
+    new = {f: None if f in made and t == "" else t for f, t in new.items()}      # a file on made gone again; one of no bytes stays
     changed = [f for f in FILES if new[f] != before[f]]
     files = [str(f) for f in journal(folder).get(name, {}).get("files", [])]
     if not changed and not files:
@@ -828,7 +871,7 @@ def turn_off(name: str, entry: dict[str, Any], private: Path, folder: Path, tab:
     for other, e in tab.items():
         if other == name or not any(a.get("secret") for a in e.get("ask", [])) or state(other, e, private, folder, tab, s).kind == "off":
             continue
-        theirs = {str(p.resolve()) for a in e["ask"] if a.get("secret") and (p := secret(a, private, s)) is not None}
+        theirs = {str(p.resolve()) for a in e["ask"] if a.get("secret") and (p := secret(a, private, s, e)) is not None}
         keep.update({r: other for r in files if str((private / r).resolve()) in theirs and r not in keep})
     lines: dict[str, tuple[str, dict[str, Any]]] = {"rooms.toml": ("unallow", {"n": len(tools_added(new["rooms.toml"] or "", before["rooms.toml"] or "")), "name": name}),
              "yerkd.toml": ("untables", {"tables": ", ".join(f"[{t}]" for t in entry.get("yerkd", {})) or "its tables"}),
@@ -890,7 +933,17 @@ def switch(name: str, to: bool, private: Path, folder: Path, *, dry: bool = Fals
     if not switched(entry):
         say(f"{W.NOT_DONE} " + W.SETUP_HAS_NO_SWITCH.format(name=name, why=reason(entry)))
         return 2
-    if to and (other := next((r for r in entry.get("requires", []) if state(r, tab[r], private, folder, tab, s).kind != "on"), "")):
+    if mine := own(name, entry, private):                      # the owner's own tables: read as they are, never written or taken out
+        tables = both([f"[{t}]" for t in mine])
+        if not to:
+            say(f"{W.PLAIN} " + W.SETUP_NOT_OURS_TABLE.format(file="yerkd.toml", tables=tables, name=name))
+            return 0
+        if state(name, entry, private, folder, tab, s).kind == "on":
+            say(f"{W.DONE} " + W.SETUP_OWN_ON.format(name=name, file="yerkd.toml", tables=tables))
+            return 0
+        say(f"{W.NOT_DONE} " + W.SETUP_TABLE_TAKEN.format(file="yerkd.toml", table=mine[0]))
+        return 2
+    if to and (other := next((r for r in entry.get("requires", []) if r in tab and not met(r, tab, private, folder, s)), "")):
         say(f"{W.NOT_DONE} " + W.SETUP_REQUIRES.format(name=name, other=other))
         return 2
     if not to and (other := next((n for n in entries(tab) if name in tab[n].get("requires", [])
