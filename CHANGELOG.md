@@ -9,6 +9,35 @@ files into pieces changes.
 
 ## 2026-12-08
 
+### setup-menu-2026-12-08 (everything Yerk can do is a menu: one command or one tap turns an entry on, and off puts every file back)
+
+- `yerk setup list` says everything Yerk can do on this install, a line an entry, state first: browser, research,
+  the live page, the desktop browser, email, mail-watch, texting, OpenAI's transcripts and meaning search, voice
+  notes, documents and self-upgrades, each on, off, needing something (named), or with no switch and its reason.
+  abilities.toml's new `[menu]` family places every built ability in exactly one entry.
+- `yerk setup on NAME` turns an entry on: a key it needs is asked at the terminal with nothing echoed (or read from a
+  line of stdin, never an argument) and kept in its own file under the private folder's secrets, 0600; its lines go
+  into rooms.toml, yerkd.toml or jobs.toml between two marker lines of its own, each file checked first the way
+  yerkd's start reads it, so an on that would keep yerkd from starting writes nothing and names why. `--dry-run`
+  says every step and writes nothing. An entry that needs another (research needs browser, mail-watch needs email,
+  voice-notes needs openai) says so first.
+- `yerk setup off NAME` takes out exactly the lines on wrote and moves the key files on made to the state folder's
+  trash, never deleting them: rooms.toml, yerkd.toml and jobs.toml are byte for byte as before on. A key that was
+  there before on stays, and so do lines you wrote by hand.
+- When on or off changed rooms.toml or yerkd.toml, yerkd restarts by itself once no room has had a message for the
+  deploy's quiet window, then checks it answers, and if it does not, puts every file back and restarts again.
+  `--no-restart` leaves the restart to you. A key alone needs no restart: it is read at its next use.
+- `/setup` in Discord posts the same menu in the room, a button each (Turn on, Turn off), in your own rooms only.
+  A key is asked in a form and written straight to its file; what you type there goes through Discord to your bot,
+  as /login's password does, and `yerk setup on NAME` at a terminal is the way that sends nothing through Discord.
+  An owner room's session gets a `setup` tool that lists the menu and turns an entry on or off, never one that asks
+  for a key.
+- `yerk setup check` reads an install whose browser engine is CloakBrowser: its packages line needs no
+  playwright-core there, and `yerk setup on browser` skips the Chromium download.
+
+**Upgrading**: nothing to do. `yerk setup list` shows what your install already has on; nothing is changed until you
+turn something on or off.
+
 ### out-of-box-browser-2026-12-08 (a fresh install gets the web plug-in's browser with one command, and a check that names what is missing)
 
 - `yerk setup on browser` installs the web plug-in's packages and playwright-core's own Chromium, then writes the

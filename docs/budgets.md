@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 142659`
+- `total = 143289`
 
 ## [session_start.claude_code]
 
@@ -202,9 +202,11 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-08, need-2026-12-08-161: the hands plug-in's browser gains `download` (the file a control on a room's tab makes, such as a Download button with no link, caught and read in the signed-in page and saved in the room's work folder): the plug-in's own count of its entries 14,029 to 14,287 bytes (its branch need-2026-12-08-161), 259 more as a room's JSON spaces them (the action's one more enum value), so 14,146 to 14,405. No other line was lowered to pay for it, the total rose by the 259 (to 142,659).
 
+2026-12-08, setup-menu-2026-12-08: Yerk's own `setup` tool (the menu's list, an entry on or off, the owner's rooms alone), 630 as a room's JSON spaces its entry, the owner's ask: yerk_tools 37,883 to 38,513. No other line was lowered to pay for it, the total rose by the 630 (to 143,289).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 37883`
+- `yerk_tools = 38513`
 - `deferred_tool_names = 5960`
 - `mcp__hands__ = 14405`
 - `mcp__web-ladder__web_image = 913`
@@ -1227,7 +1229,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-08, out-of-box-browser-2026-12-08: main 3dd64572 folded in (people-workers, at 44,031) beside the branch's own 461, not folded to fit: 44,492, the folded tree counted.
 
-- `lines = 44492`
+2026-12-08, setup-menu-2026-12-08: everything Yerk can do as a menu, turned on and off from the terminal, from /setup's card in Discord and from an owner room's setup tool, the owner's ask, not folded to fit: setup.py 653 (the menu, each entry's state, list, on, off, the quiet restart and its put-back, the cloak check), channels/discord.py 142 (the card, its tap, its form and the form's submit), words.py 66 (every line they print), daemon.py 47 (the card's and the tool's methods, the tool kept off a non-owner room's allow), cli.py 20 (the parser and the command), mcp_server.py 9 (the tool), addons.py 1 (mark and unmark take the marker), needs.py 0. 45,430: 44,492 plus 938.
+
+- `lines = 45430`
 
 ## Uncapped
 

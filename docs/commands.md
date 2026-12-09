@@ -288,12 +288,14 @@ every ability and its state on this install, one line each
 
 ### yerk setup ACTION [WHAT] [URL]
 
-an install checked (check: a line a part, ok or missing with the step that fixes it), the web plug-in's browser turned on or off in the owner rooms (on browser, off browser) and tried on a page
+an install checked (check: a line a part, ok or missing with the step that fixes it), everything Yerk can do listed with its state (list: abilities.toml's [menu]), one turned on or off (on NAME, off NAME: off puts every file back as it was), and the browser tried on a page
 
-- `ACTION`: one of check, on, off, probe
-- `[WHAT]`: on, off and probe: browser
+- `ACTION`: one of check, list, on, off, probe
+- `[WHAT]`: on, off: an entry of yerk setup list, such as browser; probe: browser
 - `[URL]`: probe: the page it opens, a public http or https address
 - `--dry-run`: on, off: say each step it would take, write and run nothing
+- `--room ROOM`: on: the room a job of the entry posts in (default: the first owner room)
+- `--no-restart`: on, off: no quiet restart of yerkd; the last line says to restart it by hand (a key is read at its next call either way)
 - `--private PRIVATE`: private folder (default: $YERK_PRIVATE, else the fake example layer)
 - `--state STATE`: state folder (default: $YERK_STATE, else ~/.local/state/yerk)
 

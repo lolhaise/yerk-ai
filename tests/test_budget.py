@@ -364,7 +364,8 @@ def test_claude_codes_parts_as_the_rooms_send_them_fit_their_lines_and_what_is_l
     # 2026-12-07, need-2026-12-07-158: 140,820 to 142,220, the web plug-in's `web_browser` entry in the other entries (1,400)
     # 2026-12-08, need-2026-12-07-158: 142,220 to 142,400, that entry measured as a room sends it (1,580, LIVE_TOOLS above)
     # 2026-12-08, need-2026-12-08-161: 142,400 to 142,659, the hands browser's `download` (259 as a room's JSON spaces it)
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 142659
+    # 2026-12-08, setup-menu-2026-12-08: 142,659 to 143,289, Yerk AI's `setup` tool (630 as a room's JSON spaces its entry)
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 143289
 
 
 def room_sent(tmp_path, tools, file="# Yerk AI mechanics\n- an example line"):
@@ -895,10 +896,11 @@ def test_the_rulebook_line_keeps_about_1000_over_the_largest_room_text_and_what_
     description: a button in the room, never a direct message), no other line lowered, to 139,039 (the same branch); then the
     mechanics line (100, the code line's clause on a plug-in's checkout), no part could pay, to 139,139 (need-2026-12-06-152); then
     Yerk AI's tools (1,119, the `logins` tool's entry), no other line lowered, to 140,258 (need-2026-12-05-151); then the hands
-    line (259, the browser entry's `download` as a room's JSON spaces it), no other line lowered, to 142,659 (need-2026-12-08-161)."""
+    line (259, the browser entry's `download` as a room's JSON spaces it), no other line lowered, to 142,659 (need-2026-12-08-161);
+    then Yerk AI's tools (630, the `setup` tool's entry), no other line lowered, to 143,289 (setup-menu-2026-12-08)."""
     s = budgets()["session_start"]
     assert 900 <= s["appended"]["rulebook"] - LIVE_RULEBOOK <= 1400 and s["appended"]["rules"] == 16000
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 142659
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 143289
     private = tmp_path / "private"
     shutil.copytree(EXAMPLE_PRIVATE, private)
     (private / "rulebook.md").write_text("r" * (LIVE_RULEBOOK - 1) + "\n")
