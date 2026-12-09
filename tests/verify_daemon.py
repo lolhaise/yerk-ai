@@ -51,7 +51,7 @@ for p in (str(ROOT), str(HERE)):                 # the package from this tree, a
         sys.path.insert(0, p)
 
 import yerk_ai.channels.discord as dmod          # noqa: E402
-from yerk_ai import daemon, doctor, jobs, paycards, pipeline, usage, words, workers   # noqa: E402
+from yerk_ai import daemon, doctor, jobs, paycards, pipeline, setup, usage, words, workers   # noqa: E402
 from yerk_ai.channels import page                # noqa: E402
 from yerk_ai.config import EXAMPLE_PRIVATE       # noqa: E402
 from yerk_ai.daemon import Yerkd                 # noqa: E402
@@ -65,6 +65,14 @@ LIVE = (Path.home() / ".local" / "state" / "yerk", Path.home() / "yerk-private")
 OWNER, BOT, GUILD = 7, 99, 1
 ROOM, QUIET = "example-room", "example-quiet"    # the example layer's two rooms, given channels 11 and 12
 CHANNEL = {ROOM: 11, QUIET: 12}
+LADDER = """
+[defaults]
+allow = ["mcp__web-ladder__web_fetch", "mcp__web-ladder__web_search", "mcp__web-ladder__web_image", "mcp__web-ladder__web_browser"]
+[defaults.mcp.web-ladder]
+type = "stdio"
+command = "node"
+args = ["{server}", "--private", "{private}", "--state", "{state}", "--room", "{{room}}"]
+"""                                              # the browser on as the example's own [defaults] writes it, for /setup's check
 IDLE_MINUTES = 0.03                              # yerkd --idle-minutes: a room's process closes 1.8 s idle, reaped every 0.9 s
 RELAY_IDLE = 6.0                                 # [workers] idle_seconds: a worker's result waits for the room this quiet
 INBOX_POLL = 0.5                                 # [imessage] poll_seconds: the inbox check's period
@@ -616,6 +624,23 @@ class Run:
         self.say(good, f"the saved tool's button in {ROOM}: the owner's tap answered once, ephemeral, the post's button gone",
                  "the parts to the first tap alone, the second told the offer is spent" if good
                  else f"taps {[[(h, t[:40], e) for h, t, e in x] for x in taps]}, post edits {post.edits}")
+
+        # /setup's card in its room (the check's post and a post a group) and the owner's tap on its first button: answered
+        # once, for the owner alone. The browser is on by a [defaults] yerk setup did not write, so the first button is
+        # browser's Turn off, which leaves those lines as they are: nothing installed, written or restarted
+        rooms = (self.private / "rooms.toml").read_text()
+        (self.private / "rooms.toml").write_text(rooms + LADDER.format(server=setup.SERVER, private=self.private, state=self.state))
+        before = len(own.sent)
+        card = self.slash(ROOM, "setup").said
+        posts = own.sent[before:]
+        first = next((b["custom_id"] for p in posts for r in getattr(p, "components", []) for b in r.get("components", [])), "")
+        tapped = self.tap(ROOM, first).said if first else []
+        (self.private / "rooms.toml").write_text(rooms)
+        good = card == [("message", f"{words.DONE} {words.SETUP_POSTED}", True)] and len(posts) == 5 \
+            and first == "yerk-setup:browser:off" and len(tapped) == 1 and tapped[0][2] is True and words.NOT_DONE not in tapped[0][1]
+        self.say(good, f"/setup's card in {ROOM}: posted, and the owner's tap on its first button answered once, ephemeral",
+                 f"{len(posts)} posts, {first} answered {tapped[0][1].splitlines()[0]!r}" if good
+                 else f"answered {card}, {len(posts)} posts, first button {first!r}, tap {tapped}")
 
         # the worker ends on the fakes, with its card and its exit record
         if not asked.get("ok"):
