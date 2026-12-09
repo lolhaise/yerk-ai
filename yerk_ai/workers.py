@@ -1368,11 +1368,21 @@ class Workers:
         spec = getattr(getattr(self.rooms.get(room), "rp", None), "spec", None)
         return str(getattr(spec, "audience", "") or "") or self.answering(room)
 
-    def withheld(self, row: dict[str, Any]) -> str:
+    def calling(self, room: str) -> str:
+        """Who the session that calls `room`'s worker tool was made for: its live process's audience, read once at the call (an
+        unstamped one, built by hand, read as the owner's, as the room reads it); with no process, who the room answers now."""
+        spec = getattr(getattr(self.rooms.get(room), "rp", None), "spec", None)
+        return self.answering(room) if spec is None else str(getattr(spec, "audience", "") or "") or OWNER_AUDIENCE
+
+    def withheld(self, row: dict[str, Any], session: str = "") -> str:
         """Why a worker's report is kept from its room, "" when it is not: its room answers others than its worker.json says
-        it did at the start; one that says none (started before this was kept) is told in a room that answers the owner alone."""
+        it did at the start; one that says none (started before this was kept) is told in a room that answers the owner alone.
+        `session` (the room's tool, `calling`): kept too from a session made for others than it was briefed for, the stricter
+        of the two, so neither that session nor the room's people now read a report briefed for others. The card and the relay
+        give none: who the room answers alone."""
         made = started_for(row)
-        return "" if (made or OWNER_AUDIENCE) == self.answering(str(row["room"])) else words.HELD_CHANGED if made else words.HELD_UNKNOWN
+        mine = made or OWNER_AUDIENCE
+        return "" if mine == self.answering(str(row["room"])) and mine == (session or mine) else words.HELD_CHANGED if made else words.HELD_UNKNOWN
 
     def keep_token(self, row: dict[str, Any]) -> None:
         """A people room's worker's memory token back from its folder, where its start kept it (0600), at a re-attach."""
@@ -1435,10 +1445,11 @@ class Workers:
         if action == "stop":
             return await self.stop(str(req.get("id", "")))
         if action == "list":                             # its own room's session reads no line of a report withheld from it
-            return {"ok": True, "workers": [{**r, "result": ""} if r["room"] == caller and self.withheld(r) else r
+            session = self.calling(caller)               # or briefed for others than that session was made for (read once)
+            return {"ok": True, "workers": [{**r, "result": ""} if r["room"] == caller and self.withheld(r, session) else r
                                             for r in listing(self.ledger, room=caller if people else "")]}
         if action == "report":                           # its git reads off the loop
-            if (row := self.ledger.worker_get(wid)) and row["room"] == caller and self.withheld(row):
+            if (row := self.ledger.worker_get(wid)) and row["room"] == caller and self.withheld(row, self.calling(caller)):
                 return {"ok": False, "line": words.WORKER_HELD.format(id=wid)}
             return await asyncio.to_thread(report, self.ledger, wid)
         return {"ok": False, "error": f"no action {action!r}; actions: start, list, stop, report"}

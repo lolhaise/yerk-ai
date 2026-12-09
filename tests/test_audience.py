@@ -6,7 +6,9 @@ behind it: a stand-in room switched to answer a person still held the owner's tu
 read among them, at its first turn with that person. Every person, room and canary here is made up."""
 import asyncio
 import json
+import linecache
 import re
+import sys
 import time
 import tomllib
 from pathlib import Path
@@ -15,6 +17,7 @@ import pytest
 from test_people import install
 from test_workers import ended, setup  # noqa: F401  (setup: a fixture)
 
+from yerk_ai import room as roommod
 from yerk_ai import words
 from yerk_ai import workers as wk
 from yerk_ai.accounts import Account, Cooldowns
@@ -1018,3 +1021,216 @@ def test_a_report_withheld_from_its_room_is_on_no_card_there_and_its_rooms_tool_
     else:
         assert row["relay"] == "relayed" and "kept-word-6612" in settled and "rowword-4471" in settled
         assert got["ok"] and "kept-word-6612" in got["text"] and "kept-word-6612" in mine["result"]
+
+
+# W8: a report made for one audience of a room reaches no session made for another audience of it, whatever the room
+# answers when it is compared. The write: the room's write compares a report's `made` with the session it is written into,
+# never with the conf read again after the process was compared (a person added while the relay waits, so the run starts
+# a session made for B, then dropped again just after that read, as the people tool changes the conf in place). The tool:
+# a worker briefed by a session made for A and relayed there; a person added, so the next message runs in a session made
+# for B; inside that session's turn the person is dropped again and the room's worker tool reads the report and the list.
+WORD = "fernhollow-5817"                     # made up: a word only the report made for A holds
+
+
+@pytest.mark.parametrize("back", [False, True], ids=["control", "change_back_between_the_writes_two_reads"])
+def test_w8_write_a_report_made_for_one_audience_is_written_into_no_session_made_for_another(room_env, monkeypatch, back):
+    make_room, ledger = room_env
+    conf = dict(FAMILY)
+    room = make_room(conf)
+    A, B = audience("r", FAMILY), audience("r", BOTH)
+    names = {A: "A(11)", B: "B(11,22)"}
+    sends, real_send = [], RoomProcess.send
+
+    def sending(self, text):
+        sends.append((self.session_id, self.spec.audience, audience("r", conf), text))
+        return real_send(self, text)
+    monkeypatch.setattr(RoomProcess, "send", sending)
+    say(room, ledger, "1", "hello")                        # the session made for A, the one that briefed the worker
+    wait_idle(room)
+    assert room.rp.spec.audience == A
+    conf.clear()
+    conf.update(BOTH)                                      # 22 added while the relay waits: the room answers B
+    real_aud, fired = roommod.audience, []
+
+    def spy(name, c):
+        got = real_aud(name, c)
+        f = sys._getframe(1)
+        if back and not fired and "read last before the write" in linecache.getline(f.f_code.co_filename, f.f_lineno):
+            fired.append(f.f_lineno)
+            c.clear()
+            c.update(FAMILY)                               # 22 dropped again, landing just after that read
+        return got
+    monkeypatch.setattr(roommod, "audience", spy)
+    ledger.inbound_add("relay-w8", "r", "worker", "yerk", 30)
+    msg = Inbound("relay-w8", "yerk", f"{WORD} found and kept", must="report saved", made=A, alone=True)
+    room.submit(msg)
+    wait_idle(room)
+    room.shutdown()
+    for sid, made, now, text in sends:
+        print(f"  W8 send {sid[:8]} made-for {names.get(made, made)} room-answers {names.get(now, now)}: "
+              f"{text.replace(chr(10), ' / ')[:220]!r}")
+    crossed = [(names.get(made, made), t[:120]) for _, made, _, t in sends if WORD in t and made != A]
+    print(f"W8 write[{'back' if back else 'control'}]: the change back landed at room.py line {fired or 'never'}; "
+          f"the report's word written to a session made for another than A: {len(crossed)}; msg.made={names.get(msg.made, msg.made)!r}")
+    if back:
+        assert fired, "the write's last read was never reached"
+    else:
+        assert msg.text == words.RELAY_HELD          # the control: the room's write holds it (made A, the room B)
+    assert not crossed, f"a report made for A written to a session made for another: {crossed}"
+
+
+def test_w8_tool_a_report_made_for_one_audience_is_read_by_no_session_made_for_another(setup, tmp_path, monkeypatch):  # noqa: F811
+    s = setup
+    conf: dict = dict(FAMILY)
+    spec = lambda: RoomSpec(room="r", model="m", cwd=tmp_path, tools=["Read"], audience=audience("r", conf))  # noqa: E731
+    room = Room("r", conf, spec, s.accounts, s.chan, tmp_path, s.ledger,
+                FailureTable(tomllib.loads(table("failures.toml").read_text())), Cooldowns(None))
+    A, B = audience("r", FAMILY), audience("r", BOTH)
+    names = {A: "A(11)", B: "B(11,22)"}
+    s.ledger.inbound_add("1", "r", "c", "owner", 5)
+    room.submit(Inbound("1", "owner", "hello"))
+    end = time.time() + 20
+    while (room.busy or room.queue) and time.time() < end:
+        time.sleep(0.05)
+    briefed_by, room.last_human = room.rp.spec.audience, time.time() - 600
+
+    async def idle():
+        end = time.time() + 20
+        while (room.busy or room.queue) and time.time() < end:
+            await asyncio.sleep(0.05)
+
+    async def go():
+        w = s.make({"r": room})
+        w.begin(asyncio.get_running_loop())
+        out = await w.handle("r", {"action": "start", "brief": f'FAKE ticks=2 gap=0.1 report="{WORD} found"', "tasks": ["look"]})
+        assert out["ok"], out
+        row = await ended(s.ledger, out["id"], relay="held")
+        end = time.time() + 20                             # its relay told in the session made for A, settled, first
+        while (s.ledger.worker_get(out["id"]) or {}).get("relay") not in ("relayed", "held", "failed", "skipped") and time.time() < end:
+            await asyncio.sleep(0.05)
+        row = s.ledger.worker_get(out["id"]) or row
+        await idle()
+        conf.clear()
+        conf.update(BOTH)                                  # 22 added: the next message starts a session made for B
+        s.ledger.inbound_add("2", "r", "c", "owner", 5)
+        room.last_human = time.time()
+        room.submit(Inbound("2", "owner", "and now"))
+        await asyncio.sleep(0.1)
+        await idle()
+        caller = room.rp.spec.audience if room.rp else ""
+        conf.clear()
+        conf.update(FAMILY)                                # inside that session's turn, 22 dropped again (in place)
+        got = await w.handle("r", {"action": "report", "id": out["id"]}, people=True)
+        listed = await w.handle("r", {"action": "list"}, people=True)
+        return out["id"], row, caller, got, listed
+    wid, row, caller, got, listed = asyncio.run(go())
+    room.shutdown()
+    mine = next(r for r in listed["workers"] if r["id"] == wid)
+    in_report, in_list = WORD in str(got.get("text", "")), WORD in str(mine.get("result", ""))
+    print(f"\nW8 tool: worker {wid} briefed by a session made-for {names.get(briefed_by, briefed_by)}, relay={row['relay']}; "
+          f"the calling session made-for {names.get(caller, caller)}, the room answers {names.get(audience('r', conf))}; "
+          f"report ok={got.get('ok')} holds the word: {in_report}; list result holds the word: {in_list}")
+    assert briefed_by == A and caller == B, (names.get(briefed_by), names.get(caller))
+    assert not in_report, "the room's worker tool gave a report made for A to a session made for B"
+    assert not in_list, "the room's worker tool listed the first line of a report made for A to a session made for B"
+
+
+def told(s, tmp_path, conf, inside, unstamped=False):
+    """A room answering `conf` answers a first message in a session made for it (built by hand with no audience with
+    `unstamped`, as no daemon builds one); a worker that session starts settles and its relay is told or held; then
+    `inside(w, wid, room)` runs in the same loop, the room idle. Returns the worker's row and what `inside` returns."""
+    made = {} if unstamped else {"audience": audience("r", conf)}
+    spec = lambda: RoomSpec(room="r", model="m", cwd=tmp_path, tools=["Read"], **made)  # noqa: E731
+    room = Room("r", conf, spec, s.accounts, s.chan, tmp_path, s.ledger,
+                FailureTable(tomllib.loads(table("failures.toml").read_text())), Cooldowns(None))
+    s.ledger.inbound_add("1", "r", "c", "owner", 5)
+    room.submit(Inbound("1", "owner", "hello"))
+    until(lambda: not (room.busy or room.queue))
+    room.last_human = time.time() - 600
+
+    async def go():
+        w = s.make({"r": room})
+        w.begin(asyncio.get_running_loop())
+        out = await w.handle("r", {"action": "start", "brief": f'FAKE ticks=2 gap=0.1 report="{WORD} found"', "tasks": ["look"]})
+        assert out["ok"], out
+        await ended(s.ledger, out["id"], relay="held")
+        end = time.time() + 20                             # its relay settled and the room idle again
+        while ((s.ledger.worker_get(out["id"]) or {}).get("relay") not in ("relayed", "held", "failed", "skipped")
+               or room.busy or room.queue) and time.time() < end:
+            await asyncio.sleep(0.05)
+        return s.ledger.worker_get(out["id"]), await inside(w, out["id"], room)
+    try:
+        return asyncio.run(go())
+    finally:
+        room.shutdown()
+
+
+def test_a_session_made_for_who_briefed_a_worker_reads_none_of_its_report_once_its_room_answers_others_in_its_turn(
+        setup, tmp_path):  # noqa: F811
+    """F2's stricter half: the session made for A that briefed the worker, and was told its report, calls the room's worker
+    tool after the people tool changed the room to B in its own turn, with no change back: the report briefed for A is
+    held from it too, since the room's people now are others than it was briefed for. Its line holds no word of it."""
+    conf: dict = dict(FAMILY)
+
+    async def inside(w, wid, room):
+        caller = room.rp.spec.audience
+        conf.clear()
+        conf.update(BOTH)                                  # 22 added in that session's turn: the room answers B
+        return caller, await w.handle("r", {"action": "report", "id": wid}, people=True), await w.handle("r", {"action": "list"}, people=True)
+    row, (caller, got, listed) = told(setup, tmp_path, conf, inside)
+    mine = next(r for r in listed["workers"] if r["id"] == row["id"])
+    assert row["relay"] == "relayed" and caller == audience("r", FAMILY)             # told in the session that briefed it
+    assert got == {"ok": False, "line": words.WORKER_HELD.format(id=row["id"])} and WORD not in got["line"]
+    assert mine["result"] == "" and WORD not in json.dumps(listed)
+    assert WORD in wk.report(setup.ledger, row["id"])["text"]                        # the owner's command line reads it whole
+
+
+@pytest.mark.parametrize("before,given", [({}, True), (FAMILY, False)], ids=["owner", "family"])
+def test_a_session_with_no_audience_recorded_reads_through_the_tool_as_the_owners_alone(setup, tmp_path, before, given):  # noqa: F811
+    """A session whose spec has no audience (built by hand) is read at the room's tool as the owner's, as the room reads it:
+    in an owner room it reads its own worker's report as today; in a family room a report briefed for its people is held
+    from it, the line alone, never a word of the report."""
+    async def inside(w, wid, room):
+        assert room.rp.spec.audience == ""
+        people = bool(before)
+        return await w.handle("r", {"action": "report", "id": wid}, people=people), await w.handle("r", {"action": "list"}, people=people)
+    row, (got, listed) = told(setup, tmp_path, dict(before), inside, unstamped=True)
+    mine = next(r for r in listed["workers"] if r["id"] == row["id"])
+    assert json.loads((Path(row["staging"]) / "worker.json").read_text())["audience"] == audience("r", before)
+    if given:
+        assert got["ok"] and WORD in got["text"] and WORD in mine["result"]
+    else:
+        assert got == {"ok": False, "line": words.WORKER_HELD.format(id=row["id"])} and mine["result"] == ""
+        assert WORD not in json.dumps(got) and WORD not in json.dumps(listed)
+
+
+@pytest.mark.parametrize("before,made,held", [({}, OWNER_AUDIENCE, False), ({}, "family", True), (FAMILY, "family", True)],
+                         ids=["owner-owners", "owner-familys", "family-familys"])
+def test_a_session_with_no_audience_recorded_is_written_a_report_made_for_the_owner_alone(room_env, tmp_path, monkeypatch, before, made,
+                                                                                         held):
+    """The room's write reads a session whose spec has no audience (built by hand) as the owner's, as _answers_run and its
+    recap do: a report briefed for the owner is written into it as is; one briefed for others is held, its line alone,
+    with no line the reply must carry and no word of the report in any text written."""
+    make_room, ledger = room_env
+    room = make_room(dict(before))
+    room.spec = lambda: RoomSpec(room="r", model="m", cwd=tmp_path, tools=["Read"])  # noqa: E731
+    sends, real_send = [], RoomProcess.send
+
+    def sending(self, text):
+        sends.append((self.spec.audience, text))
+        return real_send(self, text)
+    say(room, ledger, "1", "hello")
+    wait_idle(room)
+    monkeypatch.setattr(RoomProcess, "send", sending)
+    ledger.inbound_add("relay-u", "r", "worker", "yerk", 20)
+    msg = Inbound("relay-u", "yerk", f"{WORD} found", must="report saved", alone=True,
+                  made=audience("r", FAMILY) if made == "family" else made)
+    room.submit(msg)
+    wait_idle(room)
+    room.shutdown()
+    assert sends and all(aud == "" for aud, _ in sends)                              # every session it ran unstamped
+    if held:
+        assert msg.text == words.RELAY_HELD and msg.must == "" and msg.sent.endswith(words.RELAY_HELD)
+        assert not [t for _, t in sends if WORD in t]
+    else:
+        assert msg.text == f"{WORD} found" and msg.must == "report saved" and msg.sent.endswith(msg.text)
