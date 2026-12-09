@@ -172,7 +172,7 @@ def test_a_people_workers_unit_binds_back_its_folders_layer_and_yerks_code_alone
     token, work, layer = Path(env["YERK_TOKEN_FILE"]), p.state / "rooms" / "family-room" / "work", (p.private / "mom").resolve()
     props = p.units.sandbox(folder, env)[1::2]
     binds = [x for x in props if x.startswith(("BindPaths=", "BindReadOnlyPaths="))]
-    assert binds == [f"BindPaths={folder}", f"BindReadOnlyPaths=-{token}", f"BindPaths=-{work}", f"BindReadOnlyPaths={layer}",
+    assert binds == [f"BindPaths={folder}", f"BindReadOnlyPaths=-{token}", f"BindPaths=-{work}", f"BindReadOnlyPaths=-{work / 'browser'}", f"BindReadOnlyPaths={layer}",
                      f"BindReadOnlyPaths={p.repo}", f"BindReadOnlyPaths={p.py}", f"BindReadOnlyPaths={p.site}", f"BindReadOnlyPaths={p.trash}",
                      f"BindReadOnlyPaths={p.state / 'yerkd.json'}"] + [x for x in binds if x.startswith("BindReadOnlyPaths=/") and
                                                                       not x.split("=", 1)[1].startswith(str(p.home))]
@@ -195,6 +195,38 @@ def test_a_people_workers_unit_binds_back_its_folders_layer_and_yerks_code_alone
         assert str(q) in asked, q
     for q in (layer / "recipes.md", work / "a.md", p.repo / "README.md", folder / "x.md", p.state / "yerkd.json"):
         assert str(q) not in asked, q
+
+
+def test_a_people_workers_unit_sees_its_rooms_browser_folder_read_only_over_its_work_folder_and_an_owner_workers_none(tmp_path, monkeypatch):
+    """The web plug-in's form browser holds work/browser/profile by its path for its whole run, so a people worker's unit binds
+    that folder back read-only right after its room's work folder (systemd mounts the deeper path after its parent); an owner
+    worker's unit binds no browser folder."""
+    p = people(tmp_path, monkeypatch)
+    out, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "x"}))
+    folder, env, work = Path(out["staging"]), p.units.calls[0]["env"], p.state / "rooms" / "family-room" / "work"
+    binds = [x for x in p.units.sandbox(folder, env)[1::2] if x.startswith(("BindPaths=", "BindReadOnlyPaths="))]
+    at = binds.index(f"BindPaths=-{work}")
+    assert binds[at + 1] == f"BindReadOnlyPaths=-{work / 'browser'}"
+    assert [x for x in binds if "browser" in x] == [binds[at + 1]]
+    mine, = go(p.y.tool_worker("work-room", {"action": "start", "brief": "the owner's own"}))
+    assert mine["ok"], mine
+    assert not any("browser" in x for x in p.units.sandbox(Path(mine["staging"]), p.units.calls[-1]["env"]))
+
+
+def test_a_people_workers_add_ons_unit_leaves_the_state_folder_writable_for_the_web_plug_in(tmp_path, monkeypatch):
+    """A guard on the web plug-in's ground: it keeps a people worker's web state (rate windows, site memory, the fetch ladder's
+    own browser profile) in the state folder whenever its process can write there (plugins/web where's `own`), never in a
+    folder the worker can write, so the add-ons' own unit (serve) holds nothing that shuts the state folder or the home."""
+    home = tmp_path / "home"
+    state = home / ".local" / "state" / "yerk"
+    seen: list[list[str]] = []
+    monkeypatch.setattr(workers.subprocess, "run", lambda cmd, **kw: seen.append(cmd) or subprocess.CompletedProcess(cmd, 0, "", ""))
+    workers.Systemd(state).serve("yerk-worker-0a1b2c-addons", ["node", "server.mjs"], {"YERK_WORKER": "0a1b2c"}, home / "w", 60.0, [])
+    cmd, = seen
+    props = [cmd[i + 1] for i, x in enumerate(cmd) if x == "-p"]
+    shuts = [x for x in props if x.startswith(("ReadOnlyPaths=", "InaccessiblePaths=", "TemporaryFileSystem=", "ProtectSystem=", "ProtectHome="))
+             and (x.startswith("Protect") or any(Path(q.lstrip("-").split(":")[0]) in (state, *state.parents) for q in x.split("=", 1)[1].split()))]
+    assert shuts == [], "the web plug-in keeps a people worker's web state in the state folder, so its add-ons' unit must leave it writable"
 
 
 def test_a_people_workers_memory_token_reads_its_own_rooms_lines_alone_and_the_shared_secret_is_as_it_was(tmp_path, monkeypatch):

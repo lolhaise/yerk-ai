@@ -599,14 +599,15 @@ class Systemd:
         folders (_kin) and, for a worker with yerk_tools, the two files its memory server reads (_server), all read-only; and
         what `reach` names. Never ~/.ssh, ~/.netrc, an account's folder (its own too), the owner's uv cache, the private folder,
         a workspace of the owner's, or the state's ledger, memory, texts, logs, web cache, trash, rooms or another need's or a
-        room's worker. A people room's worker's (its spec says `people`): its own folder, its token, its room's work folder and
-        layer, Yerk's checkout (its .git shut: _gitless), the python the daemon runs, each python's site-packages, the trash a
-        delete becomes and yerkd.json for its memory server, the last six read-only; no repository's .git, uv cache, docs, kin,
-        gate or worker secret."""
+        room's worker. A people room's worker's (its spec says `people`): its own folder, its token, its room's work folder (its
+        browser folder read-only: the web plug-in's form browser holds its profile by path) and layer, Yerk's checkout (its .git
+        shut: _gitless), the python the daemon runs, each python's site-packages, the trash a delete becomes and yerkd.json for
+        its memory server, the last six read-only; no repository's .git, uv cache, docs, kin, gate or worker secret."""
         room, token, roots, state = self._bound(spec), env.get("YERK_TOKEN_FILE", ""), self._roots(), self.state or folder
         work = [(state / "rooms" / room / "work", "rw-")] if room and "/" not in room and room not in (".", "..") and not spec.get("need") else []
+        shut = [(state / "rooms" / room / "work" / "browser", "ro-")] if work else []    # its form browser's profile (daemon wall)
         trash = shutil.which(t) if (t := str((dict(spec.get("gate") or {}).get("trash") or [""])[0])) else None
-        people = [(folder, "rw"), *([(Path(token), "ro-")] if token else []), *work, *([(Path(str(spec["layer"])), "ro")] if spec.get("layer") else []),
+        people = [(folder, "rw"), *([(Path(token), "ro-")] if token else []), *work, *shut, *([(Path(str(spec["layer"])), "ro")] if spec.get("layer") else []),
                   (PACKAGE.parent, "ro"), *((p, "ro") for p in pythons()), *((p, "ro") for p in sites()), *([(Path(trash), "ro")] if trash else []),
                   *([(state / "yerkd.json", "ro")] if spec.get("yerk_tools") else [])]     # its memory server's port; never the worker secret
         want = people if spec.get("people") else [(folder, "rw"), *([(Path(token), "ro-")] if token else []),

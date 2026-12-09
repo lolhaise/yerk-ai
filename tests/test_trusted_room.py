@@ -47,6 +47,27 @@ def covered(path: Path, entries: list[str]) -> bool:
     return any(path == Path(e) or path.is_relative_to(Path(e)) for e in entries)
 
 
+def test_a_people_rooms_wall_shuts_its_browser_folder_to_writes_made_0700_before_its_first_process(tmp_path, monkeypatch):
+    """The web plug-in's form browser runs on work/browser/profile by its path, outside the wall, for its whole run, so a room
+    with people's shell sees that folder read-only (denyWrite), the daemon making it 0700 before the room's first process: a
+    link put there before is taken out, its target untouched. The rest of the work folder stays the room's; an owner room's
+    wall shuts no browser folder."""
+    home, private, state = layout(tmp_path, monkeypatch)
+    work, elsewhere = state / "rooms" / "family-room" / "work", tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "marker").write_text("not the room's\n")
+    work.mkdir(parents=True)
+    (work / "browser").symlink_to(elsewhere)
+    y = Yerkd(private, state)
+    fs = y.spec_for("family-room").settings["sandbox"]["filesystem"]
+    browser = work.resolve() / "browser"
+    assert str(browser) in fs["denyWrite"] and not covered(browser, fs["denyRead"])
+    assert browser.is_dir() and not browser.is_symlink() and browser.stat().st_mode & 0o777 == 0o700
+    assert [x.name for x in elsewhere.iterdir()] == ["marker"]
+    assert not covered(work.resolve() / "notes.md", fs["denyWrite"])
+    assert not any(e.endswith("/browser") for e in y.wall("work-room")["filesystem"]["denyWrite"])
+
+
 def test_a_trusted_people_room_starts_with_the_owner_tools_and_its_shell_inside_the_daemons_wall(tmp_path, monkeypatch):
     home, private, state = layout(tmp_path, monkeypatch, mom=f'shell = "trusted"\ntools = {TOOLS}\n'
                                   '[rooms.family-room.sandbox.filesystem]\ndenyRead = ["/srv/elsewhere"]\n'
