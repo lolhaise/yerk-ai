@@ -224,10 +224,14 @@ class Yerkd:
         conf = self.room_confs[name]
         rdir = self.state / "rooms" / name
         (work := rdir / "work").mkdir(parents=True, exist_ok=True)
-        if self.people(name):             # its form browser's profile, read only to its shell (wall): a folder before its first process
-            if (browser := work / "browser").is_symlink():
-                browser.unlink()
-            browser.mkdir(mode=0o700, exist_ok=True)
+        if self.people(name):             # its browser's folder, profile and KEEP before its first process: the wall's denies land on them
+            for part in (browser := work / "browser", browser / "profile"):
+                if part.is_symlink():
+                    part.unlink()
+                if not part.exists():                   # a plain file at the profile's name stays: the plug-in refuses it in words
+                    part.mkdir(mode=0o700)
+            if (keep := browser / "KEEP").is_symlink() or not keep.exists():      # the nightly sweep's mark (retention.KEEP)
+                write_private(keep, "this room's own browser profile: its sign-ins\n")
         layer = context.layer_dir(self.private, conf)
         self.rules_news(name)          # first, the look a new session starts with: a rule filed meanwhile is told twice, never lost
         parts = context.session_start(self.private, conf, self.budgets, self.memory.root / memory.RULES, name)   # no pack: first_pack
@@ -323,13 +327,16 @@ class Yerkd:
         """A trusted room's sandbox: the daemon's (WALL), its rooms.toml table adding denies and the network allowlist only
         (config.unwalled refused the rest). The walled folders are denied the shell for reads and writes, the room's outbox
         for writes (what went out stays as it went), and the owner's Python libraries re-opened to it read only. A room with
-        people's work/browser is denied writes too: the web plug-in's form browser runs on its profile by path, outside the
-        wall, for its whole run, so a link the shell put there would turn it onto another folder (the plug-in's nolink)."""
+        people's work/browser/profile and its KEEP are denied writes too: the web plug-in's form browser runs on that profile
+        by path, outside the wall, for its whole run, so a link the shell put there would turn it onto another folder (the
+        plug-in's nolink). The sandbox pins each folder above a denied path in place (a mount point is never renamed), so
+        browser/ cannot be moved aside for one with a link in it, and the rest of it stays the shell's: a browser that sees
+        that folder alone (a container's) puts a file on a form from there (need 164)."""
         own = dict(self.room_confs[name].get("sandbox") or {})
         fs = {k: [str(x) for x in v] for k, v in dict(own.get("filesystem") or {}).items()}
         walled = [str(p) for p in self.walled(name)]
         outbox = str((self.state / "rooms" / name / "outbox").resolve())
-        browser = [str((self.state / "rooms" / name / "work").resolve() / "browser")] if self.people(name) else []
+        browser = [str((self.state / "rooms" / name / "work").resolve() / "browser" / p) for p in ("profile", "KEEP")] if self.people(name) else []
         fs["denyRead"] = list(dict.fromkeys([*fs.get("denyRead", []), *walled]))
         fs["denyWrite"] = list(dict.fromkeys([*fs.get("denyWrite", []), *walled, outbox, *browser]))
         fs["allowRead"] = [str(p) for p in site_packages()]
