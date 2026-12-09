@@ -467,3 +467,81 @@ def test_an_audience_written_for_another_session_is_read_as_none_fresh_once_in_a
     with make(OWNER_AUDIENCE) as rp:
         assert rp.start() == newer
     assert row(tmp_path, "r1")["audience_for"] == newer
+
+
+# Fix 2: what a session is given in its first message is chosen for the audience of the process it is written into (its
+# spec's, fixed at its start), never for a reading of the conf at another moment: a change can land after the pass's check
+# and before the start reads the spec (the old process's close, the wait for it), as the people tool changes it in place.
+
+def inside_start(monkeypatch, conf, before, after=None):
+    """At the room's next fresh start (Room._start, fresh): its conf changed in place as join_added changes it, by `before`
+    once the pass's check passed and the spec is not read yet, then by `after` once the process started, nothing written to
+    it yet. The list it returns holds True once that start ran."""
+    real, hit = Room._start, []
+
+    def start(self, account, fresh=False):
+        if not fresh or hit:
+            return real(self, account, fresh=fresh)
+        hit.append(True)
+        conf.update(before)
+        real(self, account, fresh=fresh)
+        conf.update(after or {})
+    monkeypatch.setattr(Room, "_start", start)
+    return hit
+
+
+def test_a_change_after_the_pass_check_inside_the_fresh_retrys_start_gives_its_session_no_last_reply(room_env, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_CLAUDE_MARK", str(tmp_path / "mark"))
+    make_room, ledger = room_env
+    conf: dict = {}
+    room = make_room(conf)
+    say(room, ledger, "1", f"hello {CANARY}")
+    wait_idle(room)
+    first = room.rp.session_id
+    assert CANARY in room.last_reply and row(tmp_path, "r")["audience"] == OWNER_AUDIENCE
+    hit = inside_start(monkeypatch, conf, FAMILY)
+    msg, got = say(room, ledger, "2", "SLOW EMPTY_TWICE go on")     # empty twice: resumed, then the fresh retry's RESUME_RECAP
+    assert got == "started"
+    wait_idle(room)
+    r = row(tmp_path, "r")
+    assert hit and r["session_id"] != first and r["audience"] == audience("r", conf)
+    assert said(tmp_path, "go on")[2:] == [msg.sent] and msg.sent == f"{AUDIENCE_RECAP}\n\nSLOW EMPTY_TWICE go on"
+
+
+def test_a_change_inside_the_start_of_a_run_begun_on_new_gives_its_session_no_last_reply(room_env, tmp_path, monkeypatch):
+    make_room, ledger = room_env
+    conf: dict = {}
+    room = make_room(conf)
+    say(room, ledger, "1", f"hello {CANARY}")
+    wait_idle(room)
+    first = room.rp.session_id
+    room.renew()                                  # /new: the next run starts fresh on NEW_RECAP, the start of the last reply in it
+    assert CANARY in (tmp_path / "rooms" / "r" / "fresh-next").read_text()
+    hit = inside_start(monkeypatch, conf, FAMILY)
+    msg, got = say(room, ledger, "2", "go on")
+    assert got == "started"
+    wait_idle(room)
+    r = row(tmp_path, "r")
+    assert hit and r["session_id"] != first and r["audience"] == audience("r", conf)
+    assert said(tmp_path, "go on") == [msg.sent] and msg.sent == f"{AUDIENCE_RECAP}\n\ngo on"
+    assert not (tmp_path / "rooms" / "r" / "fresh-next").exists()
+
+
+def test_a_seed_is_given_only_to_a_session_made_for_who_it_was_moved_under_whoever_the_room_answers_at_the_write(
+        room_env, tmp_path, monkeypatch):
+    make_room, ledger = room_env
+    conf: dict = dict(FAMILY)
+    room = make_room(conf)
+    say(room, ledger, "1", "hello")
+    wait_idle(room)
+    first = room.rp.session_id
+    folder = seeded(tmp_path, room, audience=audience("r", conf))   # moved while the room answered 11 alone: theirs
+    hit = inside_start(monkeypatch, conf, {"people": [11, 22]}, after={"people": [11]})   # 22 added, then dropped
+    msg, got = say(room, ledger, "2", "go on")
+    assert got == "started"
+    wait_idle(room)
+    r = row(tmp_path, "r")
+    assert hit and r["session_id"] != first and r["audience"] == audience("r", {**FAMILY, "people": [11, 22]})
+    assert said(tmp_path, "go on") == [msg.sent] and msg.sent == "go on"     # the session made for 11 and 22: no seed
+    assert "to" not in json.loads((folder / "seed.json").read_text())
+
