@@ -1251,7 +1251,11 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-09, people-audience-2026-12-09 fix 4, fix 3's roads 1 and 3: the write compares the process with who the room answers then, read last before the write, and /new's label kept with its line in fresh-next, the owner's ask, not folded to fit: room.py 8. 45,676: 45,668 plus 8.
 
-- `lines = 45676`
+2026-12-09, need-2026-12-09-163: a people room's worker's shell writes its room's work folder as the room's own shell does, but the room's browser folder and the room's own denyWrite, since its sandbox wrote its own folder alone, which the room never reads, and a file its browser saved there never reached the room; folded in part, so the README's 45,000 holds: workers.py 4 (walled_shell's grant and its docstring; the start's room work folder named once on the line of its add-ons' folder, the prompt's line on copying there before the end and the module's words, each on the lines it had). 45,499: 45,495 plus 4.
+
+2026-12-09, people-audience-2026-12-09: main 0692b467 folded in (need-2026-12-09-163, at 45,499) beside the branch's own 181, not folded to fit: 45,680, the folded tree counted.
+
+- `lines = 45680`
 
 ## Uncapped
 
