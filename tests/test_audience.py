@@ -67,6 +67,7 @@ def room_env(tmp_path, monkeypatch):
     from the conf the Room reads, which a test changes in place as the people tool does (join_added)."""
     monkeypatch.setenv("YERK_CLAUDE", str(FAKE))
     monkeypatch.setenv("FAKE_CLAUDE_RECORD", str(tmp_path / "argv.jsonl"))
+    monkeypatch.setenv("FAKE_CLAUDE_STDIN", str(tmp_path / "said.jsonl"))
     ledger = Ledger(tmp_path / "ledger.sqlite")
 
     def make_room(conf):
@@ -324,6 +325,11 @@ def test_a_person_dropped_starts_a_new_session_as_one_added_does(room_env, tmp_p
 SUMMARY = "tinderwick-4419"                       # made up: a move's summary, written while the room answered the owner
 
 
+def said(tmp_path, end):
+    """Every text the stand-in was given (FAKE_CLAUDE_STDIN), in order, that ends with `end`."""
+    return [t for t in map(json.loads, (tmp_path / "said.jsonl").read_text().splitlines()) if t.endswith(end)]
+
+
 def seeded(tmp_path, room, **extra):
     """A move's seed waiting for a fresh session, as _move writes it (seed.json), its summary and last reply SUMMARY."""
     folder = tmp_path / "rooms" / room.name
@@ -362,9 +368,9 @@ def test_a_restart_after_a_change_inside_the_run_starts_fresh_and_the_retry_carr
     until(lambda: room.reading)
     conf.update(FAMILY)                           # the people tool during the owner's own turn
     wait_idle(room)
-    r = row(tmp_path, "r")
-    assert r["session_id"] != first and r["audience"] == audience("r", conf)
-    assert "--resume" not in starts(tmp_path)[-2] and CANARY not in msg.sent and room.last_reply != ""
+    r, after = row(tmp_path, "r"), said(tmp_path, "go on")[1:]      # what each process was given after the change
+    assert r["session_id"] != first and r["audience"] == audience("r", conf) and len(after) == 2
+    assert after[0] == after[1] == msg.sent == f"{AUDIENCE_RECAP}\n\nSLOW EMPTY_TWICE go on"   # the retry's line too
 
 
 def test_a_seed_waiting_is_never_given_to_a_session_started_after_a_change_inside_the_run(room_env, tmp_path, monkeypatch):
@@ -381,13 +387,16 @@ def test_a_seed_waiting_is_never_given_to_a_session_started_after_a_change_insid
     assert SUMMARY in msg.sent
     conf.update(FAMILY)
     wait_idle(room)
-    assert row(tmp_path, "r")["audience"] == audience("r", conf)
-    assert SUMMARY not in msg.sent and not any((folder / name).exists() for name in CARRY)
+    after = said(tmp_path, "go on")[1:]
+    assert row(tmp_path, "r")["audience"] == audience("r", conf) and len(after) == 2
+    assert after[0] == after[1] == f"{AUDIENCE_RECAP}\n\nSLOW EMPTY_TWICE go on"
+    assert not any((folder / name).exists() for name in CARRY)
 
 
 def test_a_hop_after_a_change_inside_the_run_gives_the_next_accounts_session_no_seed(tmp_path, monkeypatch):
     monkeypatch.setenv("YERK_CLAUDE", str(FAKE))
     monkeypatch.setenv("FAKE_CLAUDE_RECORD", str(tmp_path / "argv.jsonl"))
+    monkeypatch.setenv("FAKE_CLAUDE_STDIN", str(tmp_path / "said.jsonl"))
     ledger = Ledger(tmp_path / "ledger.sqlite")
     conf: dict = {}
     spec = lambda: RoomSpec(room="r", model="m", cwd=tmp_path, tools=["Read"], audience=audience("r", conf))  # noqa: E731
@@ -406,7 +415,7 @@ def test_a_hop_after_a_change_inside_the_run_gives_the_next_accounts_session_no_
     if room.rp:
         room.rp.close()
     assert r["account"] == "two" and r["audience"] == audience("r", conf) and "--session-id" in starts(tmp_path)[-1]
-    assert SUMMARY not in msg.sent and msg.sent.startswith(AUDIENCE_RECAP)
+    assert msg.sent == f"{AUDIENCE_RECAP}\n\nSLOW go on" and SUMMARY not in said(tmp_path, "go on")[-1]
 
 
 def test_a_seed_is_named_and_given_only_while_the_room_answers_who_it_was_moved_under(room_env, tmp_path):

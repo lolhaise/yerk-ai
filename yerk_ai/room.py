@@ -1343,18 +1343,20 @@ class Room:
         row = SessionTable(self.state / "sessions.json").get(self.name)
         return row is None or answers(made_for(row), now)
 
-    def _answers_run(self, began: str) -> bool:
+    def _answers_run(self, answering: str) -> bool:
         """At every pass of a run, before it starts or writes to a process (the run's first, the empty reply's resume, the
-        fresh retry, a hop, a dead process, a rerun, a compaction's): the room answers who the run began on (`began`) and who
-        the live process's session was made for. The people tool changes the conf in place during the owner's own turn."""
+        fresh retry, a hop, a dead process, a rerun, a compaction's): the room answers who the run's sessions are made for
+        (`answering`: who the run began on, until a change) and who the live process's session was made for. The people
+        tool changes the conf in place during the owner's own turn."""
         now = audience(self.name, self.conf)
         with self.lock:
             rp = self.rp
-        return now == began and (rp is None or answers(rp.spec.audience, now))
+        return now == answering and (rp is None or answers(rp.spec.audience, now))
 
     def _retry_recap(self, began: str) -> str:
         """The fresh retry's line: RESUME_RECAP with the start of the last reply only while the room answers who the run began
-        on; after a change, AUDIENCE_RECAP alone (the next pass's _answers_run drops the rest)."""
+        on; after a change inside the run, AUDIENCE_RECAP alone, for every retry of it (the next pass's _answers_run drops
+        the rest)."""
         if audience(self.name, self.conf) != began:
             return AUDIENCE_RECAP
         return RESUME_RECAP.format(last=self.last_reply or "nothing yet")
@@ -1601,12 +1603,13 @@ class Room:
         self._new_card(words.AFTER_FAILED if any(m.after for m in batch) else "", early)
         self.out_of, model = "", str(override(self.state, self.name).get("model") or self.conf.get("model") or "")   # the pinned model
         on, account = self._fall_back(model, a := self._account(model)) or (model, a)   # `on`: the model the turn runs on
-        began = audience(self.name, self.conf)                  # who the run answers, read first: _answers_run at every pass
+        began = audience(self.name, self.conf)                  # who the run began on answering, read first (_retry_recap)
         recap = self._fresh_recap()                             # who it answers changed, a refusal fallback last turn, or /new
         moving = self._seed_fresh()                             # a moved room's seed waits for a fresh session (seed.json)
         fresh, retried, emptied, compacted, reruns, hops, hop = bool(recap) or moving, False, False, False, 0, 0, None
         recap_sid = None                       # the session that already got the recap
         kept_sid = None                        # the session whose kept pack the evidence was given
+        answering = began                      # who this run's sessions are made for (_answers_run): a change moves it
         resend = batch
         while True:
             if self.closing:                      # the daemon is stopping: no next run, no row, no notice (Room.shutdown)
@@ -1614,9 +1617,9 @@ class Room:
             if self.stopped:                      # /stop between two runs: no next run is started or fed
                 self._end(resend, words.STOPPED, "/stop", "stopped")
                 return
-            if not self._answers_run(began):      # who it answers changed inside the run: as at its top (D7), nothing of the
+            if not self._answers_run(answering):  # who it answers changed inside the run: as at its top (D7), nothing of the
                 self._new_audience()              # earlier session reaches the next, whatever made this pass start one
-                fresh, recap, began = True, AUDIENCE_RECAP, audience(self.name, self.conf)
+                fresh, recap, answering = True, AUDIENCE_RECAP, audience(self.name, self.conf)
             with self.lock:
                 old = self.rp
                 if (restart := old is None or not old.alive() or old.account != account or old.spec.model != on or fresh):
