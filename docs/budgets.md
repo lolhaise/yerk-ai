@@ -1231,7 +1231,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-08, setup-menu-2026-12-08: everything Yerk can do as a menu, turned on and off from the terminal, from /setup's card in Discord and from an owner room's setup tool, the owner's ask, not folded to fit: setup.py 653 (the menu, each entry's state, list, on, off, the quiet restart and its put-back, the cloak check), channels/discord.py 142 (the card, its tap, its form and the form's submit), words.py 66 (every line they print), daemon.py 47 (the card's and the tool's methods, the tool kept off a non-owner room's allow), cli.py 20 (the parser and the command), mcp_server.py 9 (the tool), addons.py 1 (mark and unmark take the marker), needs.py 0. 45,430: 44,492 plus 938.
 
-- `lines = 45430`
+2026-12-08, setup-menu-2026-12-08 fix 1: the setup card's form gives each field a Label (discord.py 2.6 deprecates a text input's own label), its whole ask the description when the label is cut, the owner's ask, not folded to fit: channels/discord.py 1. 45,431: 45,430 plus 1.
+
+- `lines = 45431`
 
 ## Uncapped
 

@@ -114,13 +114,13 @@ SETUP_ID = "yerk-setup:"  # the setup card's buttons and form: this, an entry's 
 SETUP_ROW = 5             # buttons to a row of the setup card's post
 
 
-def typed(components: list[Any]) -> list[tuple[str, str]]:
-    """A form's submitted fields, (custom_id, value) each, from its components as Discord sends them (rows or labels)."""
+def submitted(components: list[Any]) -> list[tuple[str, str]]:
+    """A form's submitted fields, (custom_id, value) each, from its components as Discord sends them (labels or rows)."""
     out: list[tuple[str, str]] = []
     for c in (c for c in components if isinstance(c, dict)):
         if "custom_id" in c and "value" in c:
             out.append((str(c["custom_id"]), str(c["value"])))
-        out += typed([*(c.get("components") or []), *([c["component"]] if isinstance(c.get("component"), dict) else [])])
+        out += submitted([*(c.get("components") or []), *([c["component"]] if isinstance(c.get("component"), dict) else [])])
     return out
 
 
@@ -1547,14 +1547,15 @@ class DiscordChannel:
 
     async def _setup_form(self, it: Any, name: str, fields: list[dict[str, Any]]) -> None:
         """The form a Turn on is answered with (D8): its title names the entry and that what is typed goes through Discord to
-        this install's bot, as /login's password does; one short text field an ask, its words the label. Stopped before it
-        is sent, so discord.py keeps it in no store and its submit comes to on_interaction as a new interaction by its id."""
+        this install's bot, as /login's password does; one short text field an ask, its words the field's label (45 characters
+        at most, Discord's limit: a longer one cut at a word, the whole of it the label's description). Stopped before it is
+        sent, so discord.py keeps it in no store and its submit comes to on_interaction as a new interaction by its id."""
         modal = discord.ui.Modal(title=words.SETUP_MODAL.format(name=name)[:45], custom_id=f"{SETUP_ID}{name}:ask", timeout=None)
         for a in fields:
             what = str(a["what"])
-            modal.add_item(discord.ui.TextInput(label=what if len(what) <= 45 else what[:42].rsplit(" ", 1)[0] + "...",
-                                                custom_id=str(a["field"]), placeholder=what[:100], required=True,
-                                                style=discord.TextStyle.short))
+            modal.add_item(discord.ui.Label(text=what if len(what) <= 45 else what[:42].rsplit(" ", 1)[0] + "...",
+                                            description=what[:100] if len(what) > 45 else None, component=discord.ui.TextInput(
+                                                custom_id=str(a["field"]), required=True, style=discord.TextStyle.short)))
         modal.stop()
         await it.response.send_modal(modal)
 
@@ -1569,7 +1570,7 @@ class DiscordChannel:
         if why := self._setup_refused(it, room):
             return await it.response.send_message(f"{words.NOT_DONE} {why}", ephemeral=True)
         assert room is not None
-        values = dict(typed((it.data or {}).get("components") or []))
+        values = dict(submitted((it.data or {}).get("components") or []))
         log.info("setup: the owner's form for %s in room %s, its fields %s", name, room.name, ", ".join(sorted(values)))
 
         async def run() -> str:

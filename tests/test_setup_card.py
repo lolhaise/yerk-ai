@@ -61,8 +61,9 @@ class Form(Tap):
         self.response.send_modal = self._modal
         if fields is not None:
             self.type = discord.InteractionType.modal_submit
-            self.data = {"custom_id": custom_id, "components": [{"type": 1, "components": [{"type": 4, "custom_id": k, "value": v}]}
-                                                                for k, v in fields.items()]}
+            self.data = {"custom_id": custom_id, "components": [{"type": 18, "id": i, "component": {"type": 4, "id": i + 1, "custom_id": k,
+                                                                                                    "value": v}}
+                                                                for i, (k, v) in enumerate(fields.items(), 1)]}
 
     async def _modal(self, modal):
         self.said.append(("modal", modal, None))
@@ -112,8 +113,9 @@ def test_a_tap_that_asks_for_a_key_is_a_form_kept_in_no_store_and_its_submit_wri
     modal = said[0][1]
     assert modal.is_finished() and modal.custom_id == "yerk-setup:research:ask" and len(modal.title) <= 45
     assert modal.to_dict()["title"] == "research: sent through Discord to your bot"
-    (field,) = modal.children
-    assert (field.custom_id, field.label, field.required, field.style) == ("key", "an Exa key", True, discord.TextStyle.short)
+    (field,) = modal.to_dict()["components"]
+    assert (field["type"], field["label"], field.get("description")) == (18, "an Exa key", None)
+    assert {k: field["component"][k] for k in ("type", "style", "custom_id", "required")} == {"type": 4, "style": 1, "custom_id": "key", "required": True}
     assert not key.exists()
     # the same submit from anyone else, or from a room with people: refused, nothing written
     assert run(dc, Form("yerk-setup:research:ask", user=STRANGER, fields={"key": KEY})) == [("message", f"{words.NOT_DONE} {words.NOT_OWNER}", True)]
@@ -135,6 +137,15 @@ def test_a_tap_that_asks_for_a_key_is_a_form_kept_in_no_store_and_its_submit_wri
     dump = "\n".join(sqlite3.connect(y.state / "ledger.sqlite").iterdump())
     assert KEY not in caplog.text and KEY not in dump and KEY not in json.dumps(client.posts) and KEY not in content
     assert any("setup: the owner's form for research in room example-room, its fields key" in r.getMessage() for r in caplog.records)
+
+
+def test_a_form_field_past_discords_45_characters_is_cut_at_a_word_and_said_whole_in_its_description(y):
+    dc, _ = on_discord(y)
+    ((how, modal, _),) = run(dc, Form("yerk-setup:email:on"))
+    fields = modal.to_dict()["components"]
+    assert how == "modal" and [(f["label"], f.get("description"), f["component"]["custom_id"]) for f in fields] == [
+        ("your Gmail address", None, "address"),
+        ("an app password for it, made in your...", "an app password for it, made in your Google account", "password")]
 
 
 def test_a_slow_tap_is_answered_in_two_and_its_post_edited_once(y, monkeypatch):
