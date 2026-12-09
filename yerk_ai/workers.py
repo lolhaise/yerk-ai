@@ -100,7 +100,7 @@ from typing import Any, Awaitable, Callable, Sequence
 from . import hold, words
 from .accounts import TOKEN_ENV, Account, Cooldowns, account_env, pick
 from .card import ROWS_SHOWN, short
-from .config import EFFORTS, PACKAGE, clamped_window, room_settings, uncapped, write_private
+from .config import EFFORTS, OWNER_AUDIENCE, PACKAGE, audience, clamped_window, room_settings, uncapped, write_private
 from .context import layer_dir
 from .engine import claude_bin
 from .gates import GATE_FILES
@@ -1347,6 +1347,23 @@ class Workers:
         constant time as every secret is: its /control calls read that room's memory alone (Yerkd.control). None for any other."""
         return next((room for token, room in list(self.tokens.values()) if value and token and hmac.compare_digest(token, value)), None)
 
+    def answering(self, room: str) -> str:
+        """Who `room` answers now: config.audience over the conf its Room reads (the daemon's room_confs entry, one dict)."""
+        conf = getattr(self.rooms.get(room), "conf", None)
+        return audience(room, conf if isinstance(conf, dict) else self.room_confs.get(room, {}))
+
+    def briefed(self, room: str) -> str:
+        """Who a worker of `room` is started for, kept in its worker.json (read-only to its unit): the audience the room's
+        session was made for, the session that briefs a worker its tool starts, else who the room answers now."""
+        spec = getattr(getattr(self.rooms.get(room), "rp", None), "spec", None)
+        return str(getattr(spec, "audience", "") or "") or self.answering(room)
+
+    def withheld(self, row: dict[str, Any]) -> str:
+        """Why a worker's report is kept from its room, "" when it is not: its room answers others than its worker.json says
+        it did at the start; one that says none (started before this was kept) is told in a room that answers the owner alone."""
+        made = str(Systemd._spec(Path(str(row["staging"]))).get("audience") or "")
+        return "" if (made or OWNER_AUDIENCE) == self.answering(str(row["room"])) else words.HELD_CHANGED if made else words.HELD_UNKNOWN
+
     def keep_token(self, row: dict[str, Any]) -> None:
         """A people room's worker's memory token back from its folder, where its start kept it (0600), at a re-attach."""
         if self.launcher._spec(d := Path(row["staging"])).get("people") and (d / MEMORY_TOKEN).is_file():
@@ -1526,7 +1543,7 @@ class Workers:
                 "claude": shutil.which(claude_bin()) or claude_bin(),
                 "tools": [t for t in conf.get("tools") or [] if t in TOOLS] if people else self.conf.tools,
                 "permission_mode": self.conf.permission_mode, "prompt": str(prompt), "report": str(report),
-                "tasks": str(tasks_md), "cap": cap, "gate": walled_trash(self.gate, d) if hide else self.gate,
+                "tasks": str(tasks_md), "cap": cap, "gate": walled_trash(self.gate, d) if hide else self.gate, "audience": self.briefed(room),
                 "settings": str(gate_settings(d, clamped_window(self.conf.compact_window) if self.conf.compact_window is not None
                                               else self.window(room) if self.window else 0, walled_shell(conf, own_token(acct), work) if people else None))}
         spec.update({k: v for k, v in (more or {}).items() if k not in spec})
@@ -1738,7 +1755,8 @@ class Workers:
         "" when the turn is asked or waiting). `text` replaces the harness line (a job's result);
         `after` hears how the turn ended, after the ledger does. `end`'s "again" (retell's) is a relay a restart cut, asked
         again: its own inbound row back to received, its attempts so far carried, so a third run never happens, and past
-        none, RELAY_AGAIN at its end (retold)."""
+        none, RELAY_AGAIN at its end (retold). Held (`withheld`, returned): its room answers others than at its start, so the
+        turn is RELAY_HELD alone, `after` never hears it, and the report stays in its folder for the owner."""
         room = self.rooms.get(row["room"])
         why = "no such room in this daemon" if room is None else ""
         if end["exit"] == "did not start":
@@ -1747,7 +1765,8 @@ class Workers:
             self.ledger.worker_set(row["id"], relay="skipped", relay_note=why)
             log.info("worker %s: relay skipped: %s", row["id"], why)
             return why
-        text, n = text or relay_text(row, end, self.conf.relay_message, retold(end)), end.get("again")
+        held = self.withheld(row)                            # its room answers others now: the fixed line alone, never its report
+        text, n = words.RELAY_HELD if held else text or relay_text(row, end, self.conf.relay_message, retold(end)), end.get("again")
         mid = f"relay-{row['id']}"
         if n is None:
             self.ledger.inbound_add(mid, row["room"], "worker", "yerk", len(text))
@@ -1756,17 +1775,19 @@ class Workers:
             end["asked"] = True
 
         def then(state: str, ids: list[str], chars: int) -> None:
-            self.ledger.worker_set(row["id"], relay="relayed" if state == "answered" else "failed", relay_chars=chars,
-                                   relay_note=f"inbound {mid}, {state}, message(s) {','.join(ids)}")
-            if after:
+            kept = msg.text == words.RELAY_HELD              # held here, or by the room at its write (Room: Inbound.made)
+            self.ledger.worker_set(row["id"], relay="held" if kept else "relayed" if state == "answered" else "failed", relay_chars=chars,
+                                   relay_note=f"inbound {mid}, {state}, message(s) {','.join(ids)}" + f"; {held or words.HELD_CHANGED}" * kept)
+            if after and not kept:
                 after(state, ids, chars)
         busy = room.idle_reason(self.conf.idle_seconds) if room is not None else ""
         self.ledger.worker_set(row["id"], relay="waiting" if busy or self.waiting.get(row["room"]) or n is not None else "sent",
                                relay_note=f"inbound {mid}" + (f", waiting: {busy}" if busy else "") if n is None else
                                f"inbound {mid}, asked again after a restart" + ", a second telling" * bool(n))
-        self.ask(row["room"], Inbound(mid, "yerk", text, attempt=n or 0, cap=self.conf.relay_reply, must=relay_line(row),
-                                      then=then, alone=True))
-        return ""
+        msg = Inbound(mid, "yerk", text, attempt=n or 0, cap=self.conf.relay_reply, must="" if held else relay_line(row),
+                      then=then, alone=True, made="" if held else Systemd._spec(Path(str(row["staging"]))).get("audience") or OWNER_AUDIENCE)
+        self.ask(row["room"], msg)
+        return held
 
     # harness turns: one at a time per room, in order, each alone, when the room is idle
     def ask(self, room: str, msg: Inbound) -> None:

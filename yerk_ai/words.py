@@ -177,6 +177,12 @@ RELAY_AGAIN = ("[redelivered after a restart: the turn that began to tell this w
                "tell it now, once]")
 RELAY_CUT_TWICE = "the relay turn was cut by a daemon restart twice; the card has the result"
 RELAY_LOST = "the relay could not be asked again after a restart: {why}; the card has the result"
+# a worker whose room answers others than it did when the worker started (Workers.withheld): the one line the room gets in its
+# report's place, no word of the report in it, and why the relay held it
+RELAY_HELD = ("[a worker started before who this room answers changed has finished; its report is kept for the owner and "
+              "is not told here: say that in one line, nothing more]")
+HELD_CHANGED = "held: its room answers others than it did when the worker started; the report is kept for the owner"
+HELD_UNKNOWN = "held: it started before a worker kept who its room answered, and its room is not the owner's alone"
 # A room whose privacy is not owner hears what it can do instead and no person as the switch (seen live: a room
 # turned the words for the owner's rooms into the owner's name, as the person who has to turn it on)
 WORKERS_OWNER_ONLY = "workers do not run from this room; do the work here, with this room's own tools"   # start, report, list, stop

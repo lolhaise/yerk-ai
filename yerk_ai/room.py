@@ -98,6 +98,7 @@ class Inbound:
                                           # closed room it resumes the room's session, as any message does
     after: bool = False                   # it folded into a turn that failed: it runs next as its own turn, and its card says so
     sent: str = ""                        # the exact text written to stdin (a recap or the fold's line ahead of it too): what its replay carries
+    made: str = ""                        # a worker's report: written only into a session made for this audience (RELAY_HELD else)
 
 
 HARNESS = "yerk"                          # the sender of Yerk AI's own messages (a worker's relay)
@@ -1679,6 +1680,9 @@ class Room:
                 self._new_audience()              # others than the room answers now (a change inside its start and back, or one
                 fresh, recap, under, answering = True, AUDIENCE_RECAP if note else None, now, now   # while the pack was
                 continue                          # built), it is never written to: the run starts fresh for who it answers
+            for m in resend:                      # a report briefed for others than the room answers at its write: the line alone
+                if m.made and m.made != audience(self.name, self.conf):
+                    m.text, m.must, m.made = words.RELAY_HELD, "", ""
             with self.lock:                       # Room.stop sets `stopped` under this lock: it sees `reading`
                 halted = self.stopped             # and TERMs the process, or nothing is written here
                 if not halted:
