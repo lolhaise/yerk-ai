@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import hashlib
 import json
 import logging
 import os
@@ -562,6 +563,21 @@ def people(name: str, conf: dict[str, Any]) -> frozenset[int]:
     if trusted(conf) and (why := unwalled(conf)):
         raise SystemExit(f'rooms.toml: {name}: shell = "trusted" needs the daemon\'s wall whole: {why}')
     return frozenset(i for i in ids if i)
+
+
+def audience(name: str, conf: dict[str, Any]) -> str:
+    """Who a room answers, as one value its session is bound with (engine.SessionTable.bind): the first 16 hex of the SHA-256
+    of its privacy as the start reads it (owner when unset) and the sorted ids `people` gives, in one fixed form. A session
+    made for one audience is never resumed, copied or carried into the room once it answers another (engine.RoomProcess.start,
+    room.Room); a `people` the start would refuse gives a value of its own, which no session was made for."""
+    try:
+        ids = ",".join(map(str, sorted(people(name, conf))))
+    except SystemExit:
+        ids = f"refused {conf.get('people')!r}"
+    return hashlib.sha256(f"privacy={conf.get('privacy', 'owner')!s}\npeople={ids}\n".encode()).hexdigest()[:16]
+
+
+OWNER_AUDIENCE = audience("", {})       # an owner room's: privacy owner, no people; a row from before audiences goes on there alone
 
 
 def assistants(conf: dict[str, Any], humans: frozenset[int | None] = frozenset()) -> frozenset[int]:

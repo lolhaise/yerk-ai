@@ -35,8 +35,8 @@ from . import (beat, context, curate, deletes, deploy, docs, doctor, due, emails
 from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
 from .channels import page
 from .channels.page import Page
-from .config import (EFFORTS, REPO, SHELLS, STARTS, account_and_model, account_named, added, assistants, budgets, clamped_window, discord_id, fast_on, flag,
-                     load_toml, models, override, people, pinned, private_dir, read_secret, room_id, room_settings, rooms, state_dir, table, trusted,
+from .config import (EFFORTS, REPO, SHELLS, STARTS, account_and_model, account_named, added, assistants, audience, budgets, clamped_window, discord_id, fast_on,
+                     flag, load_toml, models, override, people, pinned, private_dir, read_secret, room_id, room_settings, rooms, state_dir, table, trusted,
                      uncapped, write_private)
 from .engine import FAST_MODELS, RoomSpec, SessionTable, fast_probe
 from .ledger import Ledger
@@ -257,7 +257,7 @@ class Yerkd:
         return RoomSpec(room=name, model=now["model"][0], cwd=work, tools=list(conf.get("tools", [])), settings=settings,
                         context_file=ctx, mcp_config=mcp_server.room_config(f"{self.url}/mcp", name, rdir / "mcp.json", token, conf.get("mcp")),
                         extra_args=extra, token=token, add_dirs=dirs, fast=fast_on(self.state, name),   # engine.fast_reaches decides
-                        sizes={p.name: p.size for p in parts})
+                        sizes={p.name: p.size for p in parts}, audience=audience(name, conf))   # the conf its Room reads (join_added)
 
     def cut_said(self, name: str, parts: list[context.Part]) -> None:
         """Each part a session start sent with lines of its own dropped to fit its key (whole lines, never a blank, a `[from`
