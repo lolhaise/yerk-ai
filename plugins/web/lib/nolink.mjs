@@ -31,8 +31,9 @@ function plain(name) {
   return name;
 }
 
-// `dir` held open, as { fd, path, at(name), close() }: `path` is the open folder itself and at(name) a name in it, each
-// through the fd, so neither follows what the folder's own path names later. The root is opened by its path (made first,
+// `dir` held open, as { fd, path, at(name), close() } and the calls made in it (readdir, lstat, open, read, writeNew,
+// writeAtomic): `path` is the open folder itself and at(name) a name in it, each through the fd, so none follows what the
+// folder's own path names later. The root is opened by its path (made first,
 // 0700, with `make`), then each part of `dir` below it through the folder above's fd; with `make` a missing part is made
 // 0700 through the same fd path (mkdir never follows a link at its last part) and opened the same way. `proc` is the fd
 // folder, /proc/self/fd (the tests point it at a missing one).
