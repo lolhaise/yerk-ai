@@ -2953,4 +2953,8 @@ secs = 60
 # 2026-12-08, setup-menu-2026-12-08 fix 1: the setup card's form gives each field a Label (discord.py 2.6 deprecates a
 # text input's own label), its whole ask the description when the label is cut, the owner's ask, not folded to fit:
 # channels/discord.py 1. 45,431: 45,430 plus 1.
-lines = 45431
+# 2026-12-08, setup-menu-2026-12-08, its judge's F1 and F2: an install's own settings read as they are (email's [gmail]
+# password_file resolved as the daemon reads it, a [gmail] without yerk setup's markers left by on and off, a requires
+# entry with a server met where that server runs) and off giving a file of no bytes back as one, the owner's ask, not
+# folded to fit: setup.py 53, words.py 3, daemon.py 0. 45,487: 45,431 plus 56.
+lines = 45487

@@ -34,6 +34,9 @@ files into pieces changes.
   for a key.
 - `yerk setup check` reads an install whose browser engine is CloakBrowser: its packages line needs no
   playwright-core there, and `yerk setup on browser` skips the Chromium download.
+- Settings you made yourself are read as they are: an email set up by hand in yerkd.toml's `[gmail]`, its app
+  password in a file of your own naming, reads on (and mail-watch with it), and on, off and the card's button leave it
+  as it is and say so; research reads on wherever the web plug-in's server runs with research's own tools allowed.
 
 **Upgrading**: nothing to do. `yerk setup list` shows what your install already has on; nothing is changed until you
 turn something on or off.
