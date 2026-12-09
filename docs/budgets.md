@@ -1245,7 +1245,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-09, people-audience-2026-12-09 fix 1: the pass's check reads who the run answers alone (the live process's own reading was the run top's already), 3 lines out of room.py. 45,635: 45,638 less 3.
 
-- `lines = 45635`
+2026-12-09, people-audience-2026-12-09 fix 2, its re-judge's F1 and W2: what a session is given in its first message chosen for who its process was started for (the recap carries who it was chosen for, one comparison at the write; a move's seed named and given only to a session made for who it was moved under), and a seed a change stranded removed at the next run, the owner's ask, not folded to fit: room.py 14. 45,649: 45,635 plus 14.
+
+- `lines = 45649`
 
 ## Uncapped
 

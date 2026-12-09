@@ -21,6 +21,12 @@ files into pieces changes.
   the same line, and nothing of the earlier one goes into it, not its last reply and not a move's summary.
 - A session started by a version before this one is never taken for one made for the room's people, even after going
   back to that version and forward again: a family or shared room starts a new session once, an owner room goes on.
+- What a new session is given in its first message is chosen for who the room answered when that session was started,
+  whatever moment a change lands at: a change made while the room is still starting it (closing the earlier session,
+  waiting for it) gives it the same line alone, never the earlier session's last reply or a /new recap, nor a move's
+  summary.
+- A move's summary that such a change left waiting no longer starts one more new session at every message after it:
+  the room's next message drops it, and the room goes on in one session.
 - `yerk room freshen ROOM --back` will not go back to a session made before such a change, and says why.
 - A worker started from a room with people now runs its add-ons named after that room, so the web plug-in keeps its
   files and its form browser's profile in the room's own work folder (read-only to the worker), never in the worker's
