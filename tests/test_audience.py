@@ -432,3 +432,29 @@ def test_the_fresh_retry_line_carries_the_last_reply_only_while_the_room_answers
     assert CANARY in room._retry_recap(began)
     conf.update(FAMILY)
     assert room._retry_recap(began) == AUDIENCE_RECAP
+
+
+# F2: an audience is read as made for the session it was written with: a row whose session changed under it (main's bind
+# after a rollback merges, so the field stays) is a row from before audiences (D6)
+def test_an_audience_written_for_another_session_is_read_as_none_fresh_once_in_a_family_room_resumed_in_an_owners(make, tmp_path):
+    def main_bound(aud):
+        with make(aud) as rp:
+            older = rp.start()
+            rp.ask("one", timeout=20)
+        with make(aud) as rp:                     # a fresh start main made: its bind wrote no audience and merged
+            newer = rp.start(fresh=True)
+            rp.ask("two", timeout=20)
+        SessionTable(tmp_path / "sessions.json").update("r1", audience_for=older)
+        return newer
+    fam = audience("r1", FAMILY)
+    newer = main_bound(fam)
+    with make(fam) as rp:
+        fresh = rp.start()
+    assert fresh != newer and "--resume" not in starts(tmp_path)[-1]
+    assert row(tmp_path, "r1")["audience"] == fam and row(tmp_path, "r1")["audience_for"] == fresh
+    with make(fam) as rp:                         # once
+        assert rp.start() == fresh
+    newer = main_bound(OWNER_AUDIENCE)
+    with make(OWNER_AUDIENCE) as rp:
+        assert rp.start() == newer
+    assert row(tmp_path, "r1")["audience_for"] == newer

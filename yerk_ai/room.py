@@ -72,7 +72,7 @@ from .card import Card
 from .config import STARTS, audience, fast_on, flag, override, pinned, write_private
 from .context import MOVE_KEPT_DAYS, PACK, PACK_KEPT, SEED_KEPT, carried, kept_pack, kept_seed, moved, packless, summary_of
 from .hooks import record
-from .engine import FAST_MODELS, RoomProcess, RoomSpec, SessionTable, Turn, answers, fast_reaches
+from .engine import FAST_MODELS, RoomProcess, RoomSpec, SessionTable, Turn, answers, fast_reaches, made_for
 from .evidence import DOCUMENT, QUOTED, Evidence, pasted, people, quotes, read_any, sheet_written, shipped
 from .ledger import COMPACTED_IN_TURN, Ledger
 from .lifted.classify import Failure, FailureTable
@@ -1341,7 +1341,7 @@ class Room:
         if rp is not None:
             return answers(rp.spec.audience, now)
         row = SessionTable(self.state / "sessions.json").get(self.name)
-        return row is None or answers(str(row.get("audience") or ""), now)
+        return row is None or answers(made_for(row), now)
 
     def _answers_run(self, began: str) -> bool:
         """At every pass of a run, before it starts or writes to a process (the run's first, the empty reply's resume, the

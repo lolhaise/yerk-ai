@@ -38,7 +38,7 @@ from .channels.page import Page
 from .config import (EFFORTS, REPO, SHELLS, STARTS, account_and_model, account_named, added, assistants, audience, budgets, clamped_window, discord_id, fast_on,
                      flag, load_toml, models, override, people, pinned, private_dir, read_secret, room_id, room_settings, rooms, state_dir, table, trusted,
                      uncapped, write_private)
-from .engine import FAST_MODELS, RoomSpec, SessionTable, answers, fast_probe
+from .engine import FAST_MODELS, RoomSpec, SessionTable, answers, fast_probe, made_for
 from .ledger import Ledger
 from .lifted.classify import FailureTable
 from .lifted.loopguard import LoopGuard
@@ -2132,7 +2132,7 @@ class Yerkd:
         (/new's, a refusal's, or who the room answers changed since its session was made)."""
         row, r = self.sessions.get(room) or {}, self.rooms.get(room)
         if not row or r is None or r.fresh_next or (self.state / "rooms" / room / "fresh-next").is_file() \
-                or not answers(str(row.get("audience") or ""), audience(room, r.conf)):
+                or not answers(made_for(row), audience(room, r.conf)):
             return ""
         model = room_settings(r.conf, self.state, room, self.models)["model"][0]      # a rest keyed to another model does not count
         same = row.get("account") == pick(r.accounts, self.cooldowns, first=pin, model=model).name

@@ -140,12 +140,13 @@ def hashed(rows: dict[str, Any]) -> dict[str, Any]:
 
 
 class SessionTable:
-    """room -> {session_id, account, bound, token_sha256, transcript, audience}: a JSON file only Yerk AI writes.
+    """room -> {session_id, account, bound, token_sha256, transcript, audience, audience_for}: a JSON file only Yerk AI writes.
     `token_sha256` is the hash of the credential the room's process sends on every hook and MCP call
     (the daemon knows the room by it: identity from the binding, never from a header a caller picks);
     the token itself is never written, so a copy of the file opens nothing. `transcript` is the
     session's transcript path, learnt from the first hook call, so a hop resumes by path. `audience` is who the room
-    answered when the session was made (config.audience), written by every bind, so a row never holds another session's.
+    answered when the session was made (config.audience), written by every bind with the session's id (`audience_for`), so a
+    row whose session changed under it (an older bind that merged) is read as none (made_for).
     Every write holds the table's lock file (flock) and lands through a temp file of the writer's own,
     so two rooms binding together both keep their rows (restart test R3)."""
 
@@ -212,7 +213,8 @@ class SessionTable:
         prev = self.get(room) or {}
         keep = transcript or (str(prev.get("transcript") or "") if prev.get("session_id") == session_id else "")
         self.update(room, session_id=session_id, account=account, bound=round(time.time(), 3),
-                    token_sha256=token_hash(token or secrets.token_hex(16)), transcript=keep, audience=audience)
+                    token_sha256=token_hash(token or secrets.token_hex(16)), transcript=keep, audience=audience,
+                    audience_for=session_id)
 
 
 def answers(had: str, now: str) -> bool:
@@ -220,6 +222,12 @@ def answers(had: str, now: str) -> bool:
     (config.audience): the same one, or none on file in a room that answers the owner alone, whose sessions were all the
     owner's; never in a family or shared room, since whether it was switched cannot be read from the row."""
     return had == now or (not had and now == OWNER_AUDIENCE)
+
+
+def made_for(row: dict[str, Any]) -> str:
+    """Who a row's session was made for: its `audience` when written for that session (`audience_for`), else "", as a row from
+    before audiences (answers). A bind that writes no audience (main's, after a rollback) merges a new session under the field."""
+    return str(row.get("audience") or "") if row.get("audience_for") == row.get("session_id") else ""
 
 
 class SessionLock:
@@ -439,7 +447,7 @@ class RoomProcess:
         row = None if fresh else self.sessions.get(self.spec.room)
         if resume and not answers(audience, self.spec.audience):
             raise RuntimeError(f"room {self.spec.room}: the session to resume was made for another audience: never resumed here")
-        if row and not resume and not answers(str(row.get("audience") or ""), self.spec.audience):
+        if row and not resume and not answers(made_for(row), self.spec.audience):
             if fork:
                 raise RuntimeError(f"room {self.spec.room}: its bound session was made for another audience: no copy of it is made")
             log.info("room %s: who it answers changed: a new session", self.spec.room)
