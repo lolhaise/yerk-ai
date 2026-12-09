@@ -15,11 +15,22 @@ import path from "node:path";
 // <state>/rooms/<room>/work; with no room, the folder it runs in. `limit`: the room's own limit on a call to this server,
 // in ms, from YERK_TOOL_TIMEOUT, which Yerk sets from the server's `timeout` in rooms.toml (Claude Code cuts a call there
 // and drops its answer, and ignores one under a second); null when none is set. `own`, where this process writes its
-// state: <state>/web, else, for a Yerk worker (YERK_WORKER its id, hex, at most 12 characters, and YERK_WORK_DIR its own
-// folder, as Yerk's worker start sets them), <its folder>/web, since its unit mounts the state folder read-only (need 109
-// of 2026-11-18: every web_fetch in a worker failed on the rate window's lock). <state>/web stays `web`, read for what
-// every room's process booked and learned there (takeWindow's `also`, the site memory) and never written by a worker.
-export function where(argv = process.argv.slice(2), env = process.env, cwd = process.cwd()) {
+// state: <state>/web whenever this process can write the state folder (a room's process, and a people worker's add-ons,
+// which run in an open unit of their own: so no state of theirs, and no fetch browser's profile, is ever in a folder
+// their shell can write). Only for a Yerk worker (YERK_WORKER its id, hex, at most 12 characters, and YERK_WORK_DIR its
+// own folder, as Yerk's worker start sets them) that cannot, an owner worker's add-ons inside its unit, whose state
+// folder is mounted read-only (need 109 of 2026-11-18: every web_fetch in a worker failed on the rate window's lock), is
+// it <its folder>/web; <state>/web stays `web` there, read for what every room's process booked and learned (takeWindow's
+// `also`, the site memory) and never written. `writable` asks once, for a worker only; the tests stand in for it.
+const canWrite = (dir) => {
+  try {
+    fs.accessSync(dir, fs.constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+};
+export function where(argv = process.argv.slice(2), env = process.env, cwd = process.cwd(), writable = canWrite) {
   const arg = (name) => {
     const i = argv.indexOf(`--${name}`);
     return i >= 0 && argv[i + 1] ? argv[i + 1] : undefined;
@@ -35,12 +46,27 @@ export function where(argv = process.argv.slice(2), env = process.env, cwd = pro
   const folder = String(env.YERK_WORK_DIR || "");
   const worker = /^[0-9a-f]{1,12}$/.test(String(env.YERK_WORKER || "")) && path.isAbsolute(folder) ? String(env.YERK_WORKER) : null;
   const web = path.join(state, "web");
-  return { private: priv ? path.resolve(priv) : "", state, web, own: worker ? path.join(path.resolve(folder), "web") : web, worker, room: room || null, work, limit: Number.isInteger(limit) && limit >= 1000 ? limit : null };
+  return { private: priv ? path.resolve(priv) : "", state, web, own: worker && !writable(state) ? path.join(path.resolve(folder), "web") : web, worker, room: room || null, work, limit: Number.isInteger(limit) && limit >= 1000 ? limit : null };
 }
 
 // The room's work folder, as where() names it; an `at` made by hand (the tests) gives the folder its room implies.
 // web_image saves a picture there and web_research keeps an answer there.
 export const workOf = (at) => at.work || (at.room ? path.join(at.state, "rooms", at.room, "work") : process.cwd());
+
+// The root a room's folders are opened from without following a link (nolink.mjs): the state folder when the work folder
+// lies inside it (by its path, or by the state folder's real path), so every part from there down (rooms, the room,
+// work, web) is opened that way; else the work folder itself, so every part below it is.
+export function rootOf(at) {
+  const work = path.resolve(workOf(at));
+  const holds = (root) => Boolean(root) && work.startsWith(root + path.sep);
+  const state = at.state ? path.resolve(at.state) : "";
+  if (holds(state)) return state;
+  let real = "";
+  try {
+    real = state && fs.realpathSync(state);
+  } catch {}
+  return holds(real) ? real : work;
+}
 
 // ---- keys and settings, read on every call --------------------------------------------------------
 // One file per key in <private>/secrets/, its first line, as the harness keeps its own (secrets/openai.key).
@@ -117,8 +143,9 @@ export function withLock(file, fn) {
 // Each room that attaches yerk-web starts its own process, so a cap kept in one process's memory would grow with the
 // rooms. Every cap is booked here instead, in one file the processes share: null when a slot was booked, else "all"
 // (the window holds perMinute already) or "key" (it holds perKey for this key, a host). `also`: windows counted with
-// this one and never written, the shared one a worker reads but may not write (where's `own`), so its reads keep to
-// the caps with every room's; the rooms do not count a worker's, since a worker's shell can write its folder.
+// this one and never written, the shared one an owner worker reads but may not write (where's `own`), so its reads keep
+// to the caps with every room's; the rooms do not count an owner worker's, since its shell can write its folder. A people
+// worker's add-ons book in the shared window itself (where's `own`), so its bookings count with the rooms'.
 const inWindow = (file, now) => {
   try {
     const t = JSON.parse(fs.readFileSync(file, "utf8")).t;

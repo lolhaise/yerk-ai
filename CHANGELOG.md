@@ -41,6 +41,23 @@ files into pieces changes.
 **Upgrading**: nothing to do. `yerk setup list` shows what your install already has on; nothing is changed until you
 turn something on or off.
 
+### nolinks-web-2026-12-08 (a room with other people in it, or its worker, can no longer point the web tools at another folder with a link)
+
+- The web tools open every folder a room with people or its worker can write (its work folder's `web`, `research`
+  and `browser`) one part at a time, never following a link. A link put there, or anywhere on the way, now gets one
+  line saying a folder on the way is a link or not a plain folder, so nothing was read or written; a link at a saved
+  picture's or a kept answer's own name is never read. A plain file where one of those folders goes gets the same line.
+- web_browser hands a form an upload's name, type and bytes, never its path, and refuses a link anywhere on the way,
+  inside the room's work folder too.
+- A room with people's shell, and its workers, see the room's `browser` folder (the room browser's sign-ins)
+  read-only; the daemon makes it before the room's process starts.
+- A worker started from a room with people keeps its web state (rate windows, site memory, the fetch browser's
+  profile) in the state folder's `web`, never in its own folder, and its bookings count with the rooms'. An owner
+  worker's is where it was.
+
+**Upgrading**: nothing to change. At its next start a room with people gets `work/browser` made if it is missing, and
+a link at that name is taken out.
+
 ### out-of-box-browser-2026-12-08 (a fresh install gets the web plug-in's browser with one command, and a check that names what is missing)
 
 - `yerk setup on browser` installs the web plug-in's packages and playwright-core's own Chromium, then writes the

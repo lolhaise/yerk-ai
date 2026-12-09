@@ -224,6 +224,10 @@ class Yerkd:
         conf = self.room_confs[name]
         rdir = self.state / "rooms" / name
         (work := rdir / "work").mkdir(parents=True, exist_ok=True)
+        if self.people(name):             # its form browser's profile, read only to its shell (wall): a folder before its first process
+            if (browser := work / "browser").is_symlink():
+                browser.unlink()
+            browser.mkdir(mode=0o700, exist_ok=True)
         layer = context.layer_dir(self.private, conf)
         self.rules_news(name)          # first, the look a new session starts with: a rule filed meanwhile is told twice, never lost
         parts = context.session_start(self.private, conf, self.budgets, self.memory.root / memory.RULES, name)   # no pack: first_pack
@@ -318,13 +322,16 @@ class Yerkd:
     def wall(self, name: str) -> dict[str, Any]:
         """A trusted room's sandbox: the daemon's (WALL), its rooms.toml table adding denies and the network allowlist only
         (config.unwalled refused the rest). The walled folders are denied the shell for reads and writes, the room's outbox
-        for writes (what went out stays as it went), and the owner's Python libraries re-opened to it read only."""
+        for writes (what went out stays as it went), and the owner's Python libraries re-opened to it read only. A room with
+        people's work/browser is denied writes too: the web plug-in's form browser runs on its profile by path, outside the
+        wall, for its whole run, so a link the shell put there would turn it onto another folder (the plug-in's nolink)."""
         own = dict(self.room_confs[name].get("sandbox") or {})
         fs = {k: [str(x) for x in v] for k, v in dict(own.get("filesystem") or {}).items()}
         walled = [str(p) for p in self.walled(name)]
         outbox = str((self.state / "rooms" / name / "outbox").resolve())
+        browser = [str((self.state / "rooms" / name / "work").resolve() / "browser")] if self.people(name) else []
         fs["denyRead"] = list(dict.fromkeys([*fs.get("denyRead", []), *walled]))
-        fs["denyWrite"] = list(dict.fromkeys([*fs.get("denyWrite", []), *walled, outbox]))
+        fs["denyWrite"] = list(dict.fromkeys([*fs.get("denyWrite", []), *walled, outbox, *browser]))
         fs["allowRead"] = [str(p) for p in site_packages()]
         return {**own, **WALL, "autoAllowBashIfSandboxed": own.get("autoAllowBashIfSandboxed", True), "filesystem": fs}
 

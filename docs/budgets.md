@@ -1229,13 +1229,17 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-08, out-of-box-browser-2026-12-08: main 3dd64572 folded in (people-workers, at 44,031) beside the branch's own 461, not folded to fit: 44,492, the folded tree counted.
 
+2026-12-08, nolinks-web-2026-12-08: the form browser's folder read-only to a room with people's shell and its workers, not folded to fit: daemon.py 7 (the folder made 0700 before the room's process, a link there taken out, and its denyWrite), workers.py 1 (a people worker's read-only bind of it). 44,500: 44,492 plus 8.
+
 2026-12-08, setup-menu-2026-12-08: everything Yerk can do as a menu, turned on and off from the terminal, from /setup's card in Discord and from an owner room's setup tool, the owner's ask, not folded to fit: setup.py 653 (the menu, each entry's state, list, on, off, the quiet restart and its put-back, the cloak check), channels/discord.py 142 (the card, its tap, its form and the form's submit), words.py 66 (every line they print), daemon.py 47 (the card's and the tool's methods, the tool kept off a non-owner room's allow), cli.py 20 (the parser and the command), mcp_server.py 9 (the tool), addons.py 1 (mark and unmark take the marker), needs.py 0. 45,430: 44,492 plus 938.
 
 2026-12-08, setup-menu-2026-12-08 fix 1: the setup card's form gives each field a Label (discord.py 2.6 deprecates a text input's own label), its whole ask the description when the label is cut, the owner's ask, not folded to fit: channels/discord.py 1. 45,431: 45,430 plus 1.
 
 2026-12-08, setup-menu-2026-12-08, its judge's F1 and F2: an install's own settings read as they are (email's [gmail] password_file resolved as the daemon reads it, a [gmail] without yerk setup's markers left by on and off, a requires entry with a server met where that server runs) and off giving a file of no bytes back as one, the owner's ask, not folded to fit: setup.py 53, words.py 3, daemon.py 0. 45,487: 45,431 plus 56.
 
-- `lines = 45487`
+2026-12-09, setup-menu-2026-12-08: main 2e0930ac folded in (nolinks-web, at 44,500) beside the branch's own 995, not folded to fit: 45,495, the folded tree counted.
+
+- `lines = 45495`
 
 ## Uncapped
 
