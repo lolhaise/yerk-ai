@@ -136,9 +136,10 @@ def check(private: Path, state: Path, run: addons.Run = subprocess.run, say: Say
         line("node", True, f"v{v[0]}.{v[1]}")
     else:
         line("node", False, W.SETUP_NODE_OLD.format(v=f"v{v[0]}.{v[1]}") if v else W.SETUP_NO_NODE, W.SETUP_GET_NODE)
-    lost = [p for p in PACKAGES if not (WEB / "node_modules" / p / "package.json").is_file()]
-    line("packages", not lost, "" if not lost else W.SETUP_NO_PACKAGE.format(package=lost[0]), W.SETUP_ON)
     said = engine(private, run) if v else {}
+    cloak = said.get("engine") == "cloak"                        # CloakBrowser's own module: no playwright-core
+    lost = [p for p in (PACKAGES[:1] if cloak else PACKAGES) if not (WEB / "node_modules" / p / "package.json").is_file()]
+    line("packages", not lost, W.SETUP_NO_PACKAGE.format(package=lost[0]) if lost else W.SETUP_CLOAK if cloak else "", W.SETUP_ON)
     if said.get("present"):
         line("engine", True, str(said.get("engine", "")))
     else:
@@ -227,6 +228,9 @@ def on(private: Path, state: Path, dry: bool = False, run: addons.Run = subproce
                            "--no-shell", "chromium"])]
     for step, argv in steps:
         said = ""
+        if step == "chromium" and not dry and (eng := engine(private, run)).get("engine") == "cloak" and eng.get("present"):
+            say(f"{W.NOTHING} {W.SETUP_CLOAK_SKIP}")              # its own browser is there: no Chromium download
+            continue
         if not dry:
             try:
                 r = run(argv, cwd=WEB, capture_output=True, text=True, timeout=1800)

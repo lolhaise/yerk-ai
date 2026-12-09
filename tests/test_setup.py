@@ -152,9 +152,10 @@ def test_on_runs_npm_then_the_installer_from_the_plugins_folder_and_writes_the_s
         f.write(PEOPLE_ROOM)
     run = stand_in()
     assert setup.on(priv, state, run=run) == 0
-    web = [(c, cwd) for c, cwd in run.ran if cwd == setup.WEB]
+    web = [(c, cwd) for c, cwd in run.ran if cwd == setup.WEB and "--input-type=module" not in c]     # the engine's ask: D6's skip
     assert [c[:3] for c, _ in web] == [["npm", "ci", "--omit=dev"], ["node", str(REPO / "plugins" / "web" / "node_modules" / "playwright-core" / "cli.js"), "install"]]
-    assert web[1][0][-2:] == ["--no-shell", "chromium"] and len(run.ran) == 3 and run.ran[0][0] == ["node", "--version"]
+    assert web[1][0][-2:] == ["--no-shell", "chromium"] and len(run.ran) == 4 and run.ran[0][0] == ["node", "--version"]
+    assert "--input-type=module" in run.ran[2][0]                 # after npm, before the installer: chromium, so it runs
     text = (priv / "rooms.toml").read_text()
     assert "# add-on web: yerk add wrote these lines, yerk remove web takes them out\n[defaults.mcp.web]\n" in text
     base = config.load_toml(priv / "rooms.toml")["defaults"]
@@ -665,3 +666,55 @@ def test_on_is_refused_when_yerkd_s_people_guard_would_refuse_and_a_restart_with
     assert path.read_bytes() == before and not key.exists() and not (state / "setup.json").exists()
     assert [p.read_text() for p in (state / "trash").rglob("exa.key")] == [KEY + "\n"] and not (state / setup.WAITS).exists()
 
+
+def test_check_on_cloak_needs_the_sdk_alone_and_on_browser_skips_the_chromium_step(layer, bare, monkeypatch, capsys):
+    priv, state = layer
+    monkeypatch.setattr(setup.shutil, "which", which("claude"))
+    sdk = bare / "node_modules" / "@modelcontextprotocol" / "sdk"
+    sdk.mkdir(parents=True)
+    (sdk / "package.json").write_text("{}")
+    cloak = {"engine": "cloak", "present": True}
+    setup.check(priv, state, run=stand_in(cloak))
+    out = lines(capsys)
+    assert out[3:5] == [f"{words.DONE} the web plug-in's packages: ok (cloak: its own module)", f"{words.DONE} the browser's engine: ok (cloak)"]
+    setup.check(priv, state, run=stand_in({"engine": "chromium", "present": True}))
+    assert lines(capsys)[3] == f"{words.NOT_DONE} the web plug-in's packages: missing, no playwright-core in plugins/web/node_modules; {STEP}"
+    run = stand_in(cloak)
+    assert setup.on(priv, state, run=run) == 0
+    assert [c[:2] for c, _ in run.ran if c[:2] != ["node", "--version"] and "--input-type=module" not in c] == [["npm", "ci"]]
+    assert lines(capsys)[1:3] == [f"{words.DONE} installed the web plug-in's packages (npm ci --omit=dev in plugins/web)",
+                                  f"{words.NOTHING} skipped playwright-core's own Chromium: the engine is CloakBrowser, and it is there"]
+
+
+def test_a_dry_run_of_on_and_off_says_every_step_and_writes_and_runs_nothing(layer, monkeypatch, capsys, tmp_path):
+    priv, state = layer
+    ladder(priv, state)
+    quiet, synced = Quiet(monkeypatch), []
+
+    def sync(p, s):
+        synced.append(1)
+
+    def files() -> dict[str, bytes]:
+        return {str(p): p.read_bytes() for root in (priv, state) if root.exists() for p in sorted(root.rglob("*")) if p.is_file()}
+    for name, want in (("research", ["would read an Exa key (one line of stdin), never an argument", "would write secrets/exa.key, 0600",
+                                     "would write 2 allow line(s) for [defaults.mcp.web-ladder] in rooms.toml"]),
+                       ("email", ["would read your Gmail address (one line of stdin), never an argument",
+                                  "would read an app password for it, made in your Google account (one line of stdin), never an argument",
+                                  "would write secrets/gmail.password, 0600", "would write [gmail] in yerkd.toml"]),
+                       ("mail-watch", ["would write [jobs.mail-watch] in jobs.toml, for example-room in UTC",
+                                       "would sync the jobs' timers (yerk jobs sync)"])):
+        monkeypatch.setattr(setup, "LOCALTIME", tmp_path / "no-such-link")
+        was, started = files(), len(quiet.started)
+        typed(monkeypatch)
+        assert setup.switch(name, True, priv, state, dry=True, sync=sync) == 0
+        assert lines(capsys) == [f"{words.PLAIN} {x}" for x in want] + [f"{words.PLAIN} dry run: nothing written, nothing run"]
+        assert files() == was and len(quiet.started) == started and synced == []
+        typed(monkeypatch, *([KEY] if name == "research" else [ADDRESS, PASSWORD] if name == "email" else []))
+        assert setup.switch(name, True, priv, state, sync=sync) == 0
+        capsys.readouterr()
+        was, n = files(), len(synced)
+        assert setup.switch(name, False, priv, state, dry=True, sync=sync) == 0
+        said = lines(capsys)
+        assert said[-1] == f"{words.PLAIN} dry run: nothing written, nothing run" and all(x.startswith(f"{words.PLAIN} would ") for x in said[:-1])
+        assert files() == was and len(synced) == n and len(quiet.started) == 1
+    assert [c["name"] for c in setup.waits(state)["changes"]] == ["research", "email"]    # email's on joined research's wait

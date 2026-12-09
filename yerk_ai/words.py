@@ -1255,6 +1255,8 @@ SETUP_KEPT, SETUP_CHROMIUM = "kept: the plug-in's packages in {packages} and {ch
 # `yerk setup probe browser`: one line, the page's title and its length, or the refusal's own words
 PROBE_OPENED, PROBE_REFUSED = 'the browser opened {url}: "{title}", {n} characters', "the browser did not open {url}: {said}"
 PROBE_GONE, PROBE_SLOW = "the plug-in's server ended before it answered", "the plug-in's server did not answer within {s} s"
+SETUP_CLOAK = "cloak: its own module"      # check's packages line on CloakBrowser, which needs no playwright-core
+SETUP_CLOAK_SKIP = "skipped playwright-core's own Chromium: the engine is CloakBrowser, and it is there"
 # `yerk setup list`, `on NAME` and `off NAME` (setup.py): abilities.toml's [menu.*], an entry a line, state first; every line on
 # writes sits between its entry's two markers, and off takes out exactly those
 SETUP_BEGIN = "# yerk setup {name}: yerk setup on {name} wrote these lines, yerk setup off {name} takes them out\n"
