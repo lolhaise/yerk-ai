@@ -5,12 +5,15 @@ as the owner's user, outside every wall. Every folder it makes or writes there i
 folder with O_NOFOLLOW (yerk_ai/nolink.py), so a link at any part is refused, never followed and never removed. Rooms,
 people, ids and files made up."""
 import asyncio
+import logging
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from test_discord import Attachment
 
-from yerk_ai import words
+from yerk_ai import files, memory, nolink, pictures, taste, voice_note, words
 from yerk_ai.accounts import Account, Cooldowns
 from yerk_ai.channels.discord import DiscordChannel
 from yerk_ai.config import table
@@ -113,3 +116,114 @@ def test_the_plain_road_stages_the_file_in_the_rooms_inbox(tmp_path):
     dest = tmp_path / "rooms" / "r" / "work" / "inbox" / "4411" / "notes.txt"
     assert dest.read_bytes() == b"a person's own file" and not said
     assert files[0]["ok"] and files[0]["path"] == str(dest) and rows == [("notes.txt", "staged")]
+
+
+# T4: each other folder the daemon writes in a room's work folder, a link in its place. Main's own tests of each site (the
+# zoom's, the voice note's, the page's, the watch's and the transcripts') stay as they were: the plain road unchanged.
+
+def daemon_room(tmp_path):
+    """The example room of a daemon of its own, a picture sent to it in its inbox: (daemon, the work folder, the picture)."""
+    from test_zoom import made, room
+    y, inbox = room(tmp_path)
+    return y, inbox.parents[1], made(inbox / "form.png", "64x48")
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg is not installed")
+def test_t4_a_link_at_the_zoom_folder_takes_no_zoom_out_of_the_room(tmp_path):
+    from test_zoom import zoom
+    y, work, p = daemon_room(tmp_path)
+    outside = outside_of(tmp_path)
+    (work / pictures.ZOOM).symlink_to(outside)
+    r = zoom(y, p, 0, 0, 0.5, 0.5)
+    assert r["ok"] is False and r["error"] == nolink.LINKED and not landed(outside)
+    (work / pictures.ZOOM).unlink()
+    r = zoom(y, p, 0, 0, 0.5, 0.5)                                         # the plain road: as before
+    assert r["ok"] and r["file"] == str(work / pictures.ZOOM / "1001" / "form.zoom-1.png") and Path(r["file"]).is_file()
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg is not installed")
+def test_t4_a_link_at_the_voice_folder_takes_no_note_out_of_the_room(tmp_path, monkeypatch):
+    y, work, _ = daemon_room(tmp_path)
+    outside = outside_of(tmp_path)
+
+    def run(script, name, folder, *a):                     # the engines stood in: the note written where it is told to
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "note.ogg").write_bytes(b"a made-up note")
+        return {"ok": True, "file": str(folder / "note.ogg"), "engine": "e/1", "duration_s": 1.0, "usd": 0.0}
+    monkeypatch.setattr(voice_note, "run", run)
+    (work / voice_note.FOLDER).symlink_to(outside)
+    r = asyncio.run(y.tool_voice_note("example-room", "hello there"))
+    assert r == {"ok": False, "error": nolink.LINKED} and not landed(outside)
+    (work / voice_note.FOLDER).unlink()
+    r = asyncio.run(y.tool_voice_note("example-room", "hello there"))
+    assert r["ok"] and r["file"] == str(work / voice_note.FOLDER / "note.ogg") and Path(r["file"]).read_bytes() == b"a made-up note"
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg is not installed")
+def test_t4_a_link_at_the_inbox_files_no_seen_text_outside_the_room(tmp_path):
+    y, work, p = daemon_room(tmp_path)
+    outside = outside_of(tmp_path)
+    shutil.move(work / "inbox", outside / "was")
+    (work / "inbox").symlink_to(outside / "was")
+    r = asyncio.run(y.tool_seen("example-room", str(work / "inbox" / "1001" / "form.png"), "a made-up line", "a test card"))
+    assert r == {"ok": False, "error": words.SEEN_NOT_HERE.format(name="form.png")}
+    assert landed(outside) == ["was/1001/form.png"]
+    (work / "inbox").unlink()
+    shutil.move(outside / "was", work / "inbox")
+    r = asyncio.run(y.tool_seen("example-room", str(work / "inbox" / "1001" / "form.png"), "a made-up line", "a test card"))
+    assert r["ok"] and (work / "inbox" / "1001" / "form.seen.txt").is_file()
+
+
+def test_t4_a_link_at_the_page_folder_keeps_nothing_outside_the_room(tmp_path):
+    from test_page import hub
+    outside = outside_of(tmp_path)
+    (outside / "program.py").write_text("an owner's own file\n")
+    (work := tmp_path / "rooms" / "r" / "work").mkdir(parents=True)
+    (work / "page").symlink_to(outside)
+    p, _ = hub(tmp_path)
+    s = p.sheets["r"]
+    assert s.code == ""                                                     # nothing read through the link
+    with pytest.raises(OSError):
+        s.keep()
+    p._log(s, {"kind": "edit"})
+    assert landed(outside) == ["program.py"] and (work / "page").is_symlink()
+
+
+def test_t4_a_files_text_is_never_written_through_a_link_at_its_folder(tmp_path):
+    from datetime import timezone
+    outside = outside_of(tmp_path)
+    (outside / "5").mkdir()
+    (outside / "5" / "budget.pdf").write_bytes(b"not a pdf at all")
+    (root := tmp_path / "rooms" / "r").mkdir(parents=True)
+    (root / "work").mkdir()
+    (root / "work" / "inbox").symlink_to(outside)
+    with pytest.raises(nolink.Linked):
+        files.write("r", root / "work" / "inbox" / "5" / "budget.pdf", timezone.utc, root=root)
+    assert landed(outside) == ["5/budget.pdf"]
+
+
+def test_t4_a_link_at_the_layers_taste_file_is_never_appended_to(tmp_path):
+    outside = outside_of(tmp_path)
+    (kept := outside / "kept.txt").write_text("an owner's own line\n")
+    (layer := tmp_path / "layer").mkdir()
+    (layer / taste.FILE).symlink_to(kept)
+    from datetime import timezone
+    with pytest.raises(nolink.Linked):
+        taste.record(layer / taste.FILE, "r", "c", "too long", {"id": "m1", "sent": 0, "text": "a reply"}, timezone.utc)
+    assert kept.read_text() == "an owner's own line\n" and (layer / taste.FILE).is_symlink()
+
+
+def test_t5_a_link_at_the_inbox_gives_the_room_no_uploads_root(tmp_path, caplog):
+    from test_zoom import EXAMPLE_PRIVATE
+    shutil.copytree(EXAMPLE_PRIVATE, private := tmp_path / "private")
+    outside = outside_of(tmp_path)
+    (work := tmp_path / "state" / "rooms" / "example-room" / "work").mkdir(parents=True)
+    (work / "inbox").symlink_to(outside)
+    with caplog.at_level(logging.WARNING, logger="yerk.memory"):
+        s = memory.settings(private, tmp_path / "state")
+    assert outside.resolve() not in s.uploads and outside.resolve() not in memory.INBOXES
+    said = [r.getMessage() for r in caplog.records if "inbox" in r.getMessage()]
+    assert said == ["room example-room: a link on the way to its inbox, so it is no uploads root while one is there"]
+    (work / "inbox").unlink()
+    (work / "inbox").mkdir()
+    assert (work / "inbox").resolve() in memory.settings(private, tmp_path / "state").uploads     # the plain road

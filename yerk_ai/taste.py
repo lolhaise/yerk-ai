@@ -11,13 +11,12 @@ taste.jsonl gets no row and no part, and a room that is not the owner's gets nei
 from __future__ import annotations
 
 import json
-import os
 import re
 from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import Any
 
-from . import words
+from . import nolink, words
 from .context import chars, layer_dir
 
 FILE = "taste.jsonl"
@@ -95,7 +94,7 @@ def record(path: Path, room: str, channel: str, text: str, reply: dict[str, Any]
     row = {"ts": datetime.now(tz).strftime("%Y-%m-%dT%H:%M:%S"), "channel": channel, "verdict": verdict,
            "signal": text.strip()[:300], "reply_id": reply["id"], "reply_at": datetime.fromtimestamp(reply["sent"], tz).strftime("%H:%M"),
            "reply": reply["text"][:4000], "room": room}
-    with os.fdopen(os.open(path, os.O_WRONLY | os.O_APPEND), "a", encoding="utf-8") as f:
+    with nolink.Folder(path.parent) as layer, layer.append(path.name) as f:     # a link at its name refused, never followed
         f.write(json.dumps(row, ensure_ascii=False) + "\n")
     return row
 

@@ -148,6 +148,18 @@ class Folder:
             self.drop(tmp)
             raise
 
+    def read(self, name: str) -> str:
+        """The text of the regular file at `name`: Linked at a link, OSError for anything but a file (O_NONBLOCK: a FIFO
+        never holds the call)."""
+        try:
+            fd = os.open(plain(name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=self.fd)
+        except OSError as e:
+            raise Linked() if e.errno == errno.ELOOP else e from None
+        with open(fd, encoding="utf-8", errors="replace") as f:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise OSError(errno.EINVAL, "not a regular file, so nothing was read")
+            return f.read()
+
     def append(self, name: str) -> io.TextIOWrapper:
         """`name` open to append text, made 0600 when missing: Linked at a link."""
         try:
@@ -186,10 +198,13 @@ def write(root: Path, path: Path, data: str | bytes) -> Path:
         return d.write(path.name, data)
 
 
-def clean(root: Path, *parts: str) -> bool:
-    """Whether root/parts is there with no link and no file at any part (a root a reader may take as it stands)."""
+def linked(root: Path, *parts: str) -> bool:
+    """Whether a part of root/parts is a link or a file (Linked), so a reader takes no root through it; a part not there
+    yet is neither."""
     try:
         os.close(pinned(root, *parts, make=False))
+    except Linked:
+        return True
     except OSError:
         return False
-    return True
+    return False
