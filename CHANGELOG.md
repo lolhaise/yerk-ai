@@ -16,6 +16,11 @@ files into pieces changes.
   its last reply, not a move's summary or a copy's tail, not a /new recap waiting, and a message that comes while the
   earlier session's turn runs waits for the new one instead of joining that turn. The room's memory is kept, read as the
   room reads it now. Dropping a person counts as a change, as adding one does.
+- A change the `people` tool makes during the room's own turn counts from that moment: whatever the turn starts next
+  (a retry after an empty reply, a move to another account, a compaction, a second try) is the new session, opened with
+  the same line, and nothing of the earlier one goes into it, not its last reply and not a move's summary.
+- A session started by a version before this one is never taken for one made for the room's people, even after going
+  back to that version and forward again: a family or shared room starts a new session once, an owner room goes on.
 - `yerk room freshen ROOM --back` will not go back to a session made before such a change, and says why.
 - A worker started from a room with people now runs its add-ons named after that room, so the web plug-in keeps its
   files and its form browser's profile in the room's own work folder (read-only to the worker), never in the worker's
