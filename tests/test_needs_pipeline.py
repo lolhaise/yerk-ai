@@ -125,6 +125,24 @@ def test_auto_starts_a_builder_queues_the_next_and_starts_it_once_the_first_is_l
     assert units.argv == []                              # a proven deploy already holds the merge: no second deploy
 
 
+@pytest.mark.parametrize(("tok", "auto", "starts"), [("", None, False), (TOK, None, True), ("", True, True), (TOK, False, False)])
+def test_with_no_github_login_and_no_auto_key_a_filed_need_starts_no_builder_and_its_line_names_the_command(pipe, monkeypatch, tok, auto, starts):
+    y, rec, hub, units, rooms = pipe
+    monkeypatch.setattr(github, "token", lambda private: tok)
+    if auto is not None:
+        y.conf["needs"]["auto"] = auto
+    day = need(y, "example-room", *ASK)["day"]
+    if starts:
+        assert row(y, day)["state"] == "building" and len(y.workers.launcher.calls) == 1
+        assert rec.lines[0] == words.NEED_STARTS.format(n=1, room="example-room", ability=ASK[2])
+        return
+    assert row(y, day)["state"] == "filed" and y.workers.launcher.calls == []
+    assert rec.lines == [words.NEED_FILED.format(n=1, room="example-room", ability=ASK[2], day=day)]
+    assert rec.lines[0].endswith(f"; `yerk needs build {day} 1`")
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "filed" and y.workers.launcher.calls == [] and hub.calls == []
+
+
 def test_auto_off_starts_nothing_and_the_line_carries_the_command(pipe):
     y, rec, hub, units, rooms = pipe
     y.conf["needs"]["auto"] = False
@@ -591,6 +609,7 @@ def test_a_rooms_live_line_waits_out_its_turn_and_neither_the_machine_rooms_line
 
 def test_no_token_skips_github_says_so_once_and_done_still_closes_it_by_hand(pipe, monkeypatch, capsys):
     y, rec, hub, units, rooms = pipe
+    y.conf["needs"]["auto"] = True                       # no GitHub login: a builder starts only with auto set
     monkeypatch.setattr(github, "token", lambda private: "")
     day = need(y, "example-room", *ASK)["day"]
     end(y, row(y, day)["worker"], f"branch need-{day}-1 at 1234567: it reads pictures")
@@ -741,6 +760,7 @@ def test_a_plugin_branch_that_cannot_land_holds_the_need_and_nothing_is_merged(p
 
 def test_done_by_hand_lands_the_needs_plugin_branch_too(pipe, tmp_path, monkeypatch, capsys):
     y, rec, hub, units, rooms = pipe
+    y.conf["needs"]["auto"] = True                       # no GitHub login: a builder starts only with auto set
     monkeypatch.setattr(github, "token", lambda private: "")
     p = attach(y, tmp_path)
     day = need(y, "example-room", *ASK)["day"]
@@ -834,6 +854,7 @@ def test_a_plugin_branch_goes_in_its_own_repository_and_never_on_github(pipe, tm
 
 def test_the_hand_road_reaches_the_same_drop_and_with_no_token_github_is_never_called(pipe, tmp_path, monkeypatch, caplog):
     y, rec, hub, units, rooms = pipe
+    y.conf["needs"]["auto"] = True                       # no GitHub login: a builder starts only with auto set
     caplog.set_level("INFO", logger="yerk.needs")
     monkeypatch.setattr(github, "token", lambda private: "")
     day = need(y, "example-room", *ASK)["day"]

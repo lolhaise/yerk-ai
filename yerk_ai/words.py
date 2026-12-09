@@ -1218,6 +1218,44 @@ ADDED, REMOVED, NOT_REMOVED = "added {name} {version}: the rooms get it at yerkd
 ADDONS, NO_ADDONS, OF_ADDON = "add-ons: {names}", "none installed", "the fast tests of add-on {name} failed"
 NOT_UNINSTALLED = "not uninstalled: its package {package}; the rest is removed"
 
+# `yerk setup` (setup.py): check's line a part, ok or missing with the one step that fixes it, then three that never fail it
+SETUP_PARTS = {"private": "the private folder", "claude": "Claude Code", "node": "Node 22.13 or newer", "packages": "the web plug-in's packages",
+               "engine": "the browser's engine", "on": "the browser in an owner room", "discord": "Discord", "upgrades": "self-upgrades", "bwrap": "bwrap"}
+SETUP_OK, SETUP_MISSING, SETUP_NAMED = "{part}: ok{said}", "{part}: missing, {why}; {step}", "{part}: {said}"
+SETUP_UNREAD, SETUP_MAKE = "it cannot be read ({why})", "make it: cp -r examples/private {path} && chmod 700 {path} (README.md, Install)"
+SETUP_MODE, SETUP_CHMOD, SETUP_ROOMS = "it is {mode}, so another user of this machine may read it", "chmod 700 {path}", "mend rooms.toml as rooms.toml.example shows"
+SETUP_NO_CLAUDE, SETUP_GET_CLAUDE = "no claude on the PATH", "install Claude Code and log in on each account accounts.toml names (README.md, Install)"
+SETUP_NO_ACCOUNT, SETUP_LOG_IN = "account {name}'s config folder {dir} is not there", "log in there: CLAUDE_CONFIG_DIR={dir} claude"
+SETUP_NO_ACCOUNTS, SETUP_ACCOUNTS, SETUP_ACCOUNTS_N = "accounts.toml names no account", "name one in accounts.toml (README.md, Install)", "{n} account(s)"
+SETUP_NO_NODE, SETUP_NODE_OLD, SETUP_GET_NODE = "no node on the PATH", "node is {v}", "install Node 22.13 or newer (nodejs.org)"
+SETUP_NO_PACKAGE, SETUP_ON = "no {package} in plugins/web/node_modules", "run `yerk setup on browser`"
+SETUP_NO_ENGINE, SETUP_NO_ANSWER = "its engine, {engine}, is not installed on this machine", "the plug-in did not say which engine it runs"
+SETUP_ON_IN, SETUP_OFF = "{room}, as {name}", "no owner room runs plugins/web/server.mjs with its web_browser allowed"
+SETUP_DISCORD = "the bot's token file is there"
+SETUP_NO_DISCORD = "no bot token file yet ([discord] token_file in yerkd.toml): make the bot as README.md, Install, says; Discord is the way in"
+SETUP_TOKEN, SETUP_NO_TOKEN = "a GitHub login is there (secrets/github.token)", "no GitHub login (secrets/github.token)"
+SETUP_BUILDS, SETUP_WAITS, SETUP_AUTO = "a filed need starts its builder", "a filed need waits for `yerk needs build`", " ([needs] auto = {auto})"
+SETUP_BWRAP, SETUP_NO_BWRAP = "on the PATH", "not on the PATH: TeX and page runs need it (sudo apt install bubblewrap)"
+# `yerk setup on browser` and `off browser`: each step as done, and as a dry run says it would be (step)
+SETUP_STEP = {"node": ("checked", "check", "Node 22.13 or newer{v}"),
+              "packages": ("installed", "install", "the web plug-in's packages (npm ci --omit=dev in plugins/web)"),
+              "chromium": ("installed", "install", "playwright-core's own Chromium"),
+              "server": ("wrote", "write", "[defaults.mcp.{name}] and {n} allow line(s) in rooms.toml"),
+              "allow": ("wrote", "write", "{n} allow line(s) for [defaults.mcp.{name}] in rooms.toml"),
+              "off": ("took", "take", "[defaults.mcp.{name}] and its allow lines out of rooms.toml"),
+              "unallow": ("took", "take", "{n} allow line(s) for [defaults.mcp.{name}] out of rooms.toml")}
+SETUP_NOT_ON, SETUP_FAILED = "the browser is not on: {why}", "{step} failed: {said}"
+SETUP_WHAT = "yerk setup takes check, on browser, off browser or probe browser URL (a public http or https page: web_browser opens no other)"
+SETUP_TAKEN = "[defaults.mcp.{name}] runs something else: give it another name and turn it on again"
+SETUP_IS_ON = "the browser is on: rooms.toml's [defaults.mcp.{name}] runs it with web_browser allowed; nothing written"
+SETUP_IS_OFF = "the browser is off: rooms.toml holds no lines yerk setup wrote; nothing written"
+SETUP_NOT_OURS = "rooms.toml's [defaults.mcp.{name}] runs the plug-in and yerk setup did not write it: its lines stay; nothing written"
+SETUP_DRY, SETUP_RESTART = "dry run: nothing written, nothing run", "restart yerkd: the owner rooms get the browser at their next session; `yerk setup probe browser URL` tries it on a public page"
+SETUP_KEPT, SETUP_CHROMIUM = "kept: the plug-in's packages in {packages} and {chromium}", "playwright-core's Chromium in its own cache (~/.cache/ms-playwright)"
+# `yerk setup probe browser`: one line, the page's title and its length, or the refusal's own words
+PROBE_OPENED, PROBE_REFUSED = 'the browser opened {url}: "{title}", {n} characters', "the browser did not open {url}: {said}"
+PROBE_GONE, PROBE_SLOW = "the plug-in's server ended before it answered", "the plug-in's server did not answer within {s} s"
+
 
 def step(steps: dict[str, tuple[str, str, str]], key: str, dry: bool, **say: Any) -> str:
     """A `yerk add` or `yerk remove` step, state first: done, or what a dry run would do."""

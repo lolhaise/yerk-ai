@@ -2932,4 +2932,13 @@ secs = 60
 # folded to fit: 44,029, the folded tree counted.
 # 2026-12-08, people-workers-2026-12-08: a people room's worker's claude starts without the subprocess scrub, workers.py 2
 # (claude_env's docstring says why, the module's words say what keeps its shell from the token), not folded to fit: 44,031.
-lines = 44031
+# 2026-12-08, out-of-box-browser-2026-12-08: a fresh install's browser, its first-run check and a need that waits for a
+# GitHub login, the owner's ask, not folded to fit: setup.py 371 (yerk setup: check, on browser, off browser, probe
+# browser and its MCP client), words.py 37 (every line it prints), cli.py 20 (its parser and command), pipeline.py 3
+# (auto()'s default and its words), config.py 0 ([needs] auto's words). 44,169: 43,738 plus 431.
+# 2026-12-08, out-of-box-browser-2026-12-08 fix 1: off browser takes out exactly what on browser wrote, and a failed
+# step names the installer's own error, the owner's ask, not folded to fit: setup.py 29 (taken_off, the marked allow
+# line, failed), words.py 1 (off's line for a server of another name). 44,199: 44,169 plus 30.
+# 2026-12-08, out-of-box-browser-2026-12-08: main 3dd64572 folded in (people-workers, at 44,031) beside the branch's own
+# 461, not folded to fit: 44,492, the folded tree counted.
+lines = 44492

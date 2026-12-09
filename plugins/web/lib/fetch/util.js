@@ -4,6 +4,7 @@
 // Privacy rules for everything written here: hostnames only, never a URL, never
 // page text, never a key. State dir is 0700, files are 0600.
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
@@ -54,10 +55,10 @@ export const DEFAULTS = Object.freeze({
   localFetchTimeoutMs: 12000,
   localMaxBytes: 5 * 1024 * 1024,
   localBrowserEnabled: true,
-  localBrowserEngine: "cloak", // cloak (CloakBrowser stealth Chromium) | chromium (plain Chromium)
-  localCloakModulePath: "~/.local/share/fetch-plus-local/cloak/node_modules/cloakbrowser/dist/index.js",
-  localCloakCacheDir: "~/.local/share/fetch-plus-local/cloakbrowser-bin",
-  localChromiumPath: "~/.cache/ms-playwright/chromium-1234/chrome-linux64/chrome",
+  localBrowserEngine: "auto", // auto (cloak when localCloakModulePath's file is there, else chromium) | cloak (CloakBrowser stealth Chromium) | chromium (plain Chromium)
+  localCloakModulePath: "", // CloakBrowser's module, set in web.json on a machine that has it; no machine's folder by default
+  localCloakCacheDir: "",
+  localChromiumPath: "", // empty: playwright-core's own Chromium (chromiumOf), as `yerk setup on browser` installs it
   localBrowserMaxSeconds: 35,
   localMaxPages: 2,
   localIdleCloseMs: 120000,
@@ -108,6 +109,31 @@ function oneOf(value, allowed, fallback) {
   return typeof value === "string" && allowed.includes(value) ? value : fallback;
 }
 
+const pathOf = (value) => (typeof value === "string" && value.trim() ? expandHome(value.trim()) : "");
+
+// The Chromium playwright-core installs for itself (chromium.executablePath()), from playwrightCorePath when set, else this
+// plug-in's own package; "" when playwright-core is missing or throws. Asked once a process per playwrightCorePath.
+const chromiumPaths = new Map();
+const requireHere = createRequire(import.meta.url);
+export function chromiumOf(playwrightCorePath = "") {
+  if (!chromiumPaths.has(playwrightCorePath)) {
+    let found = "";
+    try {
+      const p = requireHere(playwrightCorePath || "playwright-core").chromium.executablePath();
+      found = typeof p === "string" ? p : "";
+    } catch {}
+    chromiumPaths.set(playwrightCorePath, found);
+  }
+  return chromiumPaths.get(playwrightCorePath);
+}
+
+// The engine F2 and web_browser run: one named in web.json stays as named; auto is cloak when localCloakModulePath is set
+// and its file is there, else chromium.
+function engineOf(named, cloakModule) {
+  const e = oneOf(named, ["auto", "cloak", "chromium"], DEFAULTS.localBrowserEngine);
+  return e !== "auto" ? e : cloakModule && fs.existsSync(cloakModule) ? "cloak" : "chromium";
+}
+
 export function pluginConfigOf(config) {
   return config && typeof config === "object" && !Array.isArray(config) ? config : {};
 }
@@ -123,6 +149,9 @@ export function resolveSettings(config, overrides = {}) {
     }
   }
   const base = typeof m.apiBaseUrl === "string" && /^https?:\/\//.test(m.apiBaseUrl.trim()) ? m.apiBaseUrl.trim().replace(/\/+$/, "") : DEFAULTS.apiBaseUrl;
+  const playwrightCorePath = typeof m.playwrightCorePath === "string" ? expandHome(m.playwrightCorePath.trim()) : "";
+  const cloakModule = pathOf(m.localCloakModulePath);
+  const engine = engineOf(m.localBrowserEngine, cloakModule);
   return {
     apiBaseUrl: base,
     fetchFormat: oneOf(m.fetchFormat, ["raw", "markdown"], DEFAULTS.fetchFormat),
@@ -158,17 +187,17 @@ export function resolveSettings(config, overrides = {}) {
     alertBrowserHours: intIn(m.alertBrowserHours, 1, 1e6, DEFAULTS.alertBrowserHours),
     stateDir: expandHome(typeof m.stateDir === "string" && m.stateDir.trim() ? m.stateDir.trim() : DEFAULTS.stateDir),
     sharedStateDir: typeof m.sharedStateDir === "string" && m.sharedStateDir.trim() ? expandHome(m.sharedStateDir.trim()) : "",
-    playwrightCorePath: typeof m.playwrightCorePath === "string" ? expandHome(m.playwrightCorePath.trim()) : "",
+    playwrightCorePath,
     localEnabled: bool(m.localEnabled, DEFAULTS.localEnabled),
     localLocale: typeof m.localLocale === "string" && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(m.localLocale.trim()) ? m.localLocale.trim() : MACHINE.locale || "en-US",
     localTimezone: typeof m.localTimezone === "string" && m.localTimezone.trim() ? m.localTimezone.trim() : MACHINE.timeZone || "UTC",
     localFetchTimeoutMs: intIn(m.localFetchTimeoutMs, 2000, 60000, DEFAULTS.localFetchTimeoutMs),
     localMaxBytes: intIn(m.localMaxBytes, 65536, 50 * 1024 * 1024, DEFAULTS.localMaxBytes),
     localBrowserEnabled: bool(m.localBrowserEnabled, DEFAULTS.localBrowserEnabled),
-    localBrowserEngine: oneOf(m.localBrowserEngine, ["cloak", "chromium"], DEFAULTS.localBrowserEngine),
-    localCloakModulePath: expandHome(typeof m.localCloakModulePath === "string" && m.localCloakModulePath.trim() ? m.localCloakModulePath.trim() : DEFAULTS.localCloakModulePath),
-    localCloakCacheDir: expandHome(typeof m.localCloakCacheDir === "string" && m.localCloakCacheDir.trim() ? m.localCloakCacheDir.trim() : DEFAULTS.localCloakCacheDir),
-    localChromiumPath: expandHome(typeof m.localChromiumPath === "string" && m.localChromiumPath.trim() ? m.localChromiumPath.trim() : DEFAULTS.localChromiumPath),
+    localBrowserEngine: engine,
+    localCloakModulePath: cloakModule,
+    localCloakCacheDir: pathOf(m.localCloakCacheDir),
+    localChromiumPath: pathOf(m.localChromiumPath) || (engine === "chromium" ? chromiumOf(playwrightCorePath) : ""),
     localBrowserMaxSeconds: intIn(m.localBrowserMaxSeconds, 5, 120, DEFAULTS.localBrowserMaxSeconds),
     localMaxPages: intIn(m.localMaxPages, 1, 4, DEFAULTS.localMaxPages),
     localIdleCloseMs: intIn(m.localIdleCloseMs, 1000, 3600000, DEFAULTS.localIdleCloseMs),

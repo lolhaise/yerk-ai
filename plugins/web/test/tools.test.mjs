@@ -33,7 +33,7 @@ const ARTICLE = `<!doctype html><html><head><title>Rain moves into the city toni
 const SPEND_TABLE = /CREATE TABLE IF NOT EXISTS spend \([^;]*?\);/.exec(fs.readFileSync(new URL("../../../yerk_ai/ledger.py", import.meta.url), "utf8"))?.[0];
 
 const WEB_JSON = {
-  fetch: { localTrawlUrl: "http://127.0.0.1:9", localCloakModulePath: path.join(TMP, "no-cloak.js") },
+  fetch: { localTrawlUrl: "http://127.0.0.1:9", localBrowserEngine: "cloak", localCloakModulePath: path.join(TMP, "no-cloak.js") },
   search: { searchOrder: ["exa", "parallel-paid", "firecrawl"], videoLeg: false, cacheTtlMinutes: 0, parallelApiKey: "par_IN_WEB_JSON_never_used_1234" },
 };
 

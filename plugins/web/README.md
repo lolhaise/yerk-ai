@@ -19,7 +19,7 @@ yerk-web, the add-on that gives a room the web: six tools on one MCP server, wri
   - `ladder.js`: the ladder itself, step by step.
   - `local.js`: the free steps run from this machine: a plain fetch and local headless browsers.
   - `oebb.js`: reads an ÖBB (Austrian railways) journey: the trains, times and fares for a dated trip.
-  - `util.js`: shared helpers: settings, state files, monthly usage counts and the call log.
+  - `util.js`: shared helpers: settings, state files, monthly usage counts and the call log. The browser's engine is `auto` by default: CloakBrowser where `localCloakModulePath` names its module and the file is there, else Chromium, at `localChromiumPath` or, unset, playwright-core's own (as `yerk setup on browser` installs it); no default names a folder of any machine.
 - `lib/research.mjs`: runs Exa Agent research jobs for `web_research` and `web_research_result`.
 - `lib/search/`: web search:
   - `engines.js`: the search engines it can call, each returning results in one common shape.
@@ -33,7 +33,7 @@ yerk-web, the add-on that gives a room the web: six tools on one MCP server, wri
 ## The server and its package
 
 - `package-lock.json`: npm's lock file: the exact versions of the dependencies.
-- `package.json`: the npm package file: its name, its three dependencies and its test command (`npm test`).
+- `package.json`: the npm package file: its name, its four dependencies (playwright-core among them, pinned, for the browser's engine) and its test command (`npm test`).
 - `server.mjs`: starts the plug-in as one MCP server, the way a room's Claude Code attaches it.
 - `watch.mjs`: the web watch's command line, which `yerk web-watch` runs under node.
 
@@ -47,9 +47,10 @@ yerk-web, the add-on that gives a room the web: six tools on one MCP server, wri
 
 ## The tests: test/
 
-- `test/browser-engine.test.mjs`: the room's own browser on each real engine the machine has (skipped where it has none): every connection through its wall, a redirect, a frame, a fetch and a page's own navigation to a private address refused, and the scan on a two-step form, against local page servers.
+- `test/browser-engine.test.mjs`: the room's own browser on each real engine the machine has (skipped where it has none; CloakBrowser's only where `YERK_WEB_CLOAK_MODULE` names its module): every connection through its wall, a redirect, a frame, a fetch and a page's own navigation to a private address refused, and the scan on a two-step form, against local page servers.
 - `test/browser.test.mjs`: the room's own browser, its guard and its walls on a stand-in browser, and its wall through a plain client.
 - `test/commons.test.mjs`: reading a House of Commons written answer, on recorded pages.
+- `test/engine.test.mjs`: the engine as a fresh install resolves it: defaults that name no machine's folders, auto, playwright-core's own Chromium, and web_browser refused before any launch where no engine is installed.
 - `test/fetch.test.mjs`: the fetch ladder's steps and its page verdicts.
 - `test/fixtures/`: the recorded files the tests read: `cf-g2.html`, a bot-check page, and `notice.doc`, an old-format Word file.
 - `test/live.test.mjs`: the one test against the live web, skipped unless `YERK_WEB_LIVE=1` is set.

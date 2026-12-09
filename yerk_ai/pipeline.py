@@ -2,7 +2,8 @@
 merged, deployed and live with no person in the loop, except a change to a sensitive part, which waits for one. Yerk maintains
 itself this way: one need at a time (two open PRs that both move the code ceiling or the CHANGELOG conflict), the rest queued.
 
-- Start ([needs] auto, default true; false is the hand road of needs.py exactly): a new need starts its builder when no need
+- Start ([needs] auto, default true where the private folder holds a GitHub login and false where it holds none; false is the
+  hand road of needs.py exactly): a new need starts its builder when no need
   is in flight (needs.FLIGHT, and for a start a need stuck waiting on its checks too, `waiting`, so none is built off a main
   without it), else it is queued; a need that reaches live, held or stuck first takes up a stuck need whose checks are all
   in and final (`late`, oldest first), and only when none was, starts the oldest queued one. A
@@ -156,7 +157,9 @@ class Pipeline:
         return dict(self.y.conf.get("needs", {}))
 
     def auto(self) -> bool:
-        return flag(self.conf().get("auto"), True)
+        """[needs] auto as set; unset, whether the private folder holds a GitHub login (github.token): with none, a filed need
+        starts no builder whose branch could never become a pull request, and waits for `yerk needs build`."""
+        return flag(self.conf().get("auto"), bool(github.token(self.y.private)))
 
     def flight(self, starting: bool = False, but: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         """The needs on the road; a merged one only when it has a merge time (one merged before the pipeline is done); for

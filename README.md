@@ -51,19 +51,20 @@ It can reach your files, your mail and your accounts, so its limits are part of 
 
 ## Install
 
-You need Linux with systemd, Python 3.12 or newer, [uv](https://docs.astral.sh/uv/), Claude Code logged in on each account you name, and a Discord bot (below); `yerk abilities` names what some add (ffmpeg, yt-dlp, LibreOffice, TeX Live, node).
+You need Linux with systemd, Python 3.12 or newer, [uv](https://docs.astral.sh/uv/), Node 22.13 or newer, Claude Code logged in on each account you name, and a Discord bot (below); `yerk abilities` names what some add (ffmpeg, yt-dlp, LibreOffice, TeX Live).
 
 ```sh
 git clone <this repository's URL> yerk-ai && cd yerk-ai
 uv sync
 uv run yerk map example-room  # the example room's context against budgets.toml
 cp -r examples/private ~/yerk-private && chmod 700 ~/yerk-private && mkdir -m 700 ~/yerk-private/secrets
-YERK_PRIVATE=~/yerk-private uv run yerkd  # once yerkd.toml (below) names the bot's token; one line says so until then
+export YERK_PRIVATE=~/yerk-private
+uv run yerk setup on browser
+uv run yerk setup check
+uv run yerkd  # once yerkd.toml (below) names the bot's token; one line says so until then
 ```
 
-A deploy's checks fail on an environment whose packages link out of its folder (`UV_LINK_MODE=symlink`); a plain `uv sync` is fine.
-
-Between the last two, make the folder yours. The bot: make an application in Discord's Developer Portal, turn on its bot's Message Content intent (or it reads nothing) and copy its token; invite it to your server with the `bot` and `applications.commands` scopes and permissions `274878008384` (View Channels, Send Messages, Send Messages in Threads, Read Message History, Add Reactions, Attach Files); [docs/GUIDE.md](docs/GUIDE.md), The private folder, has the rest. The token goes in `~/yerk-private/secrets/discord.token`, 0600. An id comes from Discord's Developer Mode (User Settings, Advanced): right-click the channel and Copy Channel ID, your name and Copy User ID. A first room's `~/yerk-private/yerkd.toml` is only this:
+Before the last line, make the folder yours. The bot: make an application in Discord's Developer Portal, turn on its bot's Message Content intent (or it reads nothing) and copy its token; invite it to your server with the `bot` and `applications.commands` scopes and permissions `274878008384` (View Channels, Send Messages, Send Messages in Threads, Read Message History, Add Reactions, Attach Files); [docs/GUIDE.md](docs/GUIDE.md), The private folder, has the rest. The token goes in `~/yerk-private/secrets/discord.token`, 0600. An id comes from Discord's Developer Mode (User Settings, Advanced): right-click the channel and Copy Channel ID, your name and Copy User ID. A first room's `~/yerk-private/yerkd.toml` is only this:
 
 ```toml
 [discord]
@@ -93,7 +94,7 @@ Everything of yours lives in one folder outside the repository, named by `--priv
 
 ## Add-ons
 
-Past Claude Code's own tools and Yerk AI's own ([docs/tools.md](docs/tools.md)), a room's abilities come from add-ons: MCP servers (the standard way to hand a model new tools) named in rooms.toml. One ships here, `plugins/web`: web pages, PDF and Word files, search and research. `examples/addons/hello` is a small one to copy, and [docs/GUIDE.md](docs/GUIDE.md), Add-ons, has the rest.
+Past Claude Code's own tools and Yerk AI's own ([docs/tools.md](docs/tools.md)), a room's abilities come from add-ons: MCP servers (the standard way to hand a model new tools) named in rooms.toml. One ships here, `plugins/web`: web pages, PDF and Word files, search, research and a browser, which the install's `yerk setup on browser` turns on. `examples/addons/hello` is a small one to copy, and [docs/GUIDE.md](docs/GUIDE.md), Add-ons, has the rest.
 
 ## The docs
 
