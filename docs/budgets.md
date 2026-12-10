@@ -1281,7 +1281,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-10, people-audience-2026-12-09: main 5ffe534f folded in (need-2026-12-09-165, at 45,776) beside the branch's own 348, not folded to fit: 46,124, the folded tree counted.
 
-- `lines = 46124`
+2026-12-10, people-audience-2026-12-09 fix 9, its sixth re-judge's W11: the jobs runner reaches a room's channel only through one gate that reads the job's stamp at the post, so a script job's output, its late post, an alert naming a job and the edits of its post reach no room that answers others than the job was set for, the owner told in the machine room, the owner's ask, not folded to fit: jobs.py 36, words.py 2. 46,162: 46,124 plus 38.
+
+- `lines = 46162`
 
 ## Uncapped
 
