@@ -573,7 +573,8 @@ def test_an_undo_cuts_its_own_block_by_its_text_and_never_says_the_name_is_free_
     """Finding B (K2): rooms.toml rewritten after this call's write (a line put at its top), then a fault in the measure: the
     block goes by its own text, every other line kept, and the name is free again. The block's own text changed meanwhile,
     or there twice: nothing is cut, the channel is still deleted and the layer trashed, and the line says the block could
-    not be taken back and the name stays taken, never that it is free."""
+    not be taken back and the name stays taken, never that it is free. And when the undo itself fails on the way (the layer
+    could not be moved) with the block left there, the call is never said as made."""
     y, home, fake, changes, voice = made
     toml, top, left = y.private / "rooms.toml", "# a line another writer put at the top\n", []
     before = toml.read_text()
@@ -595,6 +596,14 @@ def test_an_undo_cuts_its_own_block_by_its_text_and_never_says_the_name_is_free_
         stays = words.NEW_ROOM_STAYS.format(why=words.NEW_ROOM_FAILED["measure"], channel=words.NEW_ROOM_GONE, room=f"{name}-on-yerk")
         assert got == {"ok": False, "line": stays} and "free again" not in got["line"] and toml.read_text() == left[-1] != before
         assert ("delete_channel", MADE) in fake.calls and not (y.private / name).exists() and changes == []
+
+    def stuck(*a, **kw):
+        raise OSError(13, "a placeholder fault moving the folder")
+    toml.write_text(before)
+    rewrite(lambda t: t.replace("made new by", "made new, then noted, by"))
+    monkeypatch.setattr(move.shutil, "move", stuck)
+    got = tool(y, name="stuck", voice=str(voice))
+    assert got == {"ok": False, "line": words.NEW_ROOM_NOT_MADE.format(why=words.NEW_ROOM_FAILED["measure"])} and changes == []
 
 
 def test_a_swap_of_the_voice_s_folder_or_one_above_it_for_a_link_after_the_check_is_never_read_through(made, tmp_path, monkeypatch):

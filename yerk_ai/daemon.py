@@ -1739,7 +1739,7 @@ class Yerkd:
                       "discord") or str(e).startswith("Discord said no") else "")
         log.info("new_room: room %s made %s-on-yerk like %s for %s: exit %s; %s", room, n, like, pid, code, " | ".join(said_lines)[-600:])
         why, undone = fault or words.no_paths(said_lines[-1] if said_lines else str(code))[:300], getattr(a, "undone", "")
-        if undone or (made := rooms(self.private, own=True).get(f"{n}-on-yerk")) is None:   # Discord's own words in the log alone (STYLE 4)
+        if undone or code == 2 or (made := rooms(self.private, own=True).get(f"{n}-on-yerk")) is None:   # a fault is never said as made
             gone = words.NEW_ROOM_GONE if undone == "deleted" else words.NEW_ROOM_KEPT.format(room=f"{n}-on-yerk")
             return {"ok": False, "line": words.NEW_ROOM_STAYS.format(why=why, channel=gone, room=f"{n}-on-yerk") if undone and not getattr(
                 a, "cut", True) else words.NEW_ROOM_UNDONE.format(why=why) if undone == "deleted" else words.NEW_ROOM_STRANDED.format(
