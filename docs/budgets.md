@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 143588`
+- `total = 143808`
 
 ## [session_start.claude_code]
 
@@ -204,12 +204,14 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-08, setup-menu-2026-12-08: Yerk's own `setup` tool (the menu's list, an entry on or off, the owner's rooms alone), 630 as a room's JSON spaces its entry, the owner's ask: yerk_tools 37,883 to 38,513. No other line was lowered to pay for it, the total rose by the 630 (to 143,289).
 
-2026-12-10, need-2026-12-09-166: the `logins` tool's sentence that a login a person already has is theirs to save with /login in their own room, never in a message (a person's room, offered such a login, had no way to take it and read the tool as making new ones alone): its entry 99 characters more as Claude Code counts them, measured the way the lines above were (the entry's name, description and input schema as compact JSON) on main and on this tree, 1,170 to 1,269 in this environment, all 30 at 36,815 to 36,914; so 38,513 to 38,612. No other line was lowered to pay for it, the total rose by the 99 (to 143,588 on main's 143,489).
+2026-12-09, need-2026-12-09-169: the web plug-in's `web_browser` gains `hand` and `take` (a tab put on the person's own screen as a live view, so they pass a robot check in front of a form the room filled and send it themselves, a room's own browser having no owner's hold to give) and its sentence on them: measured the way its 1,580 was, the entry built from the plug-in's own list as a room's JSON spaces it, 1,576 on main to 1,796 on this branch, 220 more; so 5,960 to 6,180. No other line was lowered to pay for it, the total rose by the 220 (to 143,509 on 143,289; to 143,709 on main's 143,489, need-2026-12-09-165's 200 on the mechanics line beside it).
+
+2026-12-10, need-2026-12-09-166: the `logins` tool's sentence that a login a person already has is theirs to save with /login in their own room, never in a message (a person's room, offered such a login, had no way to take it and read the tool as making new ones alone): its entry 99 characters more as Claude Code counts them, measured the way the lines above were (the entry's name, description and input schema as compact JSON) on main and on this tree, 1,170 to 1,269 in this environment, all 30 at 36,815 to 36,914; so 38,513 to 38,612. No other line was lowered to pay for it, the total rose by the 99 (to 143,588 on main's 143,489; to 143,808 on main's 143,709, need-2026-12-09-169's 220 on the other entries' line beside it).
 
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
 - `yerk_tools = 38612`
-- `deferred_tool_names = 5960`
+- `deferred_tool_names = 6180`
 - `mcp__hands__ = 14405`
 - `mcp__web-ladder__web_image = 913`
 - `skills = 0`
