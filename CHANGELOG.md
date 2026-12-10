@@ -50,6 +50,12 @@ files into pieces changes.
   the note or the finding in it; an agent job then starts no worker and the machine room is told why. A transcripts
   run's end is told the same way. A job set before this version counts as set for who its room answers at the first
   start of this one.
+- A room's `schedule` tool shows, counts and takes out only the notes set for the people its session was made for and
+  the room answers now: after the room's privacy or people change, a note set before is kept for the owner, listed
+  there by no name or time, never counted toward the room's limit and never taken out from there; an add by a name
+  another job has is told the name is taken, not whose it is; the limit on adds a few minutes apart counts the adds of
+  sessions made for the same people. A second `transcripts` call while a run goes is told that run's name and count
+  only by a session made for who started it, in a room that still answers them; any other is told one run is going.
 - A worker started from a room with people now runs its add-ons named after that room, so the web plug-in keeps its
   files and its form browser's profile in the room's own work folder (read-only to the worker), never in the worker's
   folder, which its shell can write.

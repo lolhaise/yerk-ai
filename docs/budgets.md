@@ -1273,7 +1273,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-09, people-audience-2026-12-09 fix 7, its fifth re-judge's F1 (W9): a job keeps who its room answered when it was set, by the code, and a note's, a watch's or a transcripts run's words reach only a session made for that, an agent job set for others starts no worker, the owner's ask, not folded to fit: jobs.py 69, words.py 12, daemon.py 6, room.py 1, cli.py 0. 46,083: 45,995 plus 88.
 
-- `lines = 46083`
+2026-12-09, people-audience-2026-12-09 fix 8, the lane's W10: a room's schedule tool lists, names, counts and removes only the notes set for the audience its calling session and the room answer now, says another job's name is taken without naming it, counts no other audience's adds in its rate window, and a transcripts run's busy line names the run only to who started it, the owner's ask, not folded to fit: jobs.py 16, daemon.py 4, words.py 2. 46,105: 46,083 plus 22.
+
+- `lines = 46105`
 
 ## Uncapped
 
