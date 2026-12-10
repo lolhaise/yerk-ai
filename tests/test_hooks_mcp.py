@@ -87,14 +87,15 @@ def test_the_hook_endpoint_answers_over_http(tmp_path):
     assert other.json() == {}
 
 
-def test_thirty_preloaded_tools_with_slim_schemas(tmp_path):
+def test_thirty_one_preloaded_tools_with_slim_schemas(tmp_path):
     y = daemon(tmp_path)
     tools = {t.name: t for t in asyncio.run(mcp_server.build(y, y.port, y.hook).list_tools())}
     assert set(tools) == {"send", "unsend", "hold", "recall", "read_memory", "remember", "worker", "schedule", "settings", "transcribe",
                           "voice_note", "seen", "render", "watch", "transcripts", "need", "text", "email", "delete",
                           "github_state", "page", "texts", "texting", "attachments", "zoom", "show", "people", "saved",
-                          "logins", "setup"}
+                          "logins", "setup", "new_room"}
     assert list(tools["setup"].inputSchema["properties"]) == ["op", "name"]
+    assert list(tools["new_room"].inputSchema["properties"]) == ["name", "person", "voice", "who", "said", "like"]
     assert list(tools["transcripts"].inputSchema["properties"]) == ["url", "links", "owner_yes", "most", "path"]
     assert list(tools["logins"].inputSchema["properties"]) == ["op", "name", "site", "user", "length", "symbols"]
     assert list(tools["unsend"].inputSchema["properties"]) == ["messages", "text"]

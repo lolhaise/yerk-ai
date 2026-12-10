@@ -2,9 +2,10 @@
 # official Python SDK) and the send tool's shape are adapted from Hermes Agent v0.22.2,
 # mcp_serve.py (create_mcp_server, messages_send), https://github.com/NousResearch/hermes-agent
 # Copyright (c) 2025 Nous Research. MIT License. See NOTICE.
-"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: thirty tools (send,
+"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: thirty-one tools (send,
 unsend, hold, recall, read_memory, remember, worker, schedule, settings, transcribe, voice_note, seen, render, watch, transcripts, need, text, email, delete, github_state,
-page, texts, texting, attachments, zoom, show, people, saved, logins, setup; setup the owner's rooms' alone). Transcribe, voice_note, watch, transcripts, text, email, github_state, attachments, unsend
+page, texts, texting, attachments, zoom, show, people, saved, logins, setup, new_room; setup and new_room the owner's rooms' alone, new_room because
+no room writes rooms.toml or acts as the bot). Transcribe, voice_note, watch, transcripts, text, email, github_state, attachments, unsend
 and saved are here and not plug-ins because the daemon has the network (github_state the token, unsend and saved the bot) and a room's shell has none, saved
 also because only the daemon reads the secrets and no room may, logins because no room writes the secrets folder, seen because no owner
 room has a Write tool, render because LibreOffice needs a writable /tmp a room's sandbox does not give (and LaTeX a sandbox of its own, a shell or
@@ -106,6 +107,7 @@ class Daemon(Protocol):
     async def tool_logins(self, room: str, op: str = "", name: str = "", site: str = "", user: str = "", length: int = 16,
                           symbols: bool = True) -> dict[str, Any]: ...
     async def tool_setup(self, room: str, op: str = "list", name: str = "") -> dict[str, Any]: ...
+    async def tool_new_room(self, room: str, name: str, person: str, voice: str, who: str, said: str, like: str = "") -> dict[str, Any]: ...
 
 
 def caller_room(ctx: Context) -> str:
@@ -364,6 +366,16 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         this one. An entry that asks for a key is refused: the owner types a key on the /setup card, never in a room. The
         owner's own rooms only. Say its lines."""
         return json.dumps(await daemon.tool_setup(caller_room(ctx), op, name))
+
+    @mcp.tool()
+    async def new_room(name: str, person: str, voice: str, who: str, said: str, like: str = "", *, ctx: Context) -> str:
+        """A new room for a person, when the owner asks (a test room, one for someone new): a private Discord channel
+        NAME-on-yerk (`name`: lowercase letters, digits, hyphens) with `person` let in (a Discord user id; the owner's own for
+        a test the owner plays), sealed, with a new persona and rulebook and the wall of `like`, a person room (default the
+        last one); `voice`, a file of its instructions in your work folder or one your sandbox writes; `who`, one sentence on
+        who the person is to the owner. It answers after Yerk's quiet restart. `said`: the owner's own words in this turn
+        asking it, three or more. Say its `line`."""
+        return json.dumps(await daemon.tool_new_room(caller_room(ctx), name, person, voice, who, said, like))
 
     @mcp.tool()
     async def transcribe(path: str, owner_yes: bool = False, *, ctx: Context) -> str:

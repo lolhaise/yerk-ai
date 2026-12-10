@@ -1,20 +1,25 @@
 """`yerk room add NAME --from discord:ID`: a Discord chat moves in as a room. Its channel, its voice, its rooms.toml
 block (a template in examples/rooms/, owner.toml or person.toml, over a room of the same kind it is made like), its
 history through the one import below (its files in <layer>/NAME-attachments, added to the block's `also` when it has
-one), its test webhook; then the deploy line, the check and the two backfills of those files. Discord through
+one), its test webhook; then the deploy line, the check and the two backfills of those files. With no --from it is a new
+room, a channel of its own and no history: the same road an owner room's new_room tool takes (daemon.tool_new_room). Discord through
 discord.py's REST client and the bot token yerkd.toml names, never printed. --dry-run reads and prints, and writes
 and sends nothing. It never restarts the daemon: a deploy runs detached from any room. `yerk import` files a chat's
 history, or every chat's on the server, through the same import with no room made."""
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
+import re
+import shutil
 import sys
 from contextlib import suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
+import aiohttp
 import discord
 
 from . import context, memory, words
@@ -24,10 +29,18 @@ from .config import REPO, added, budgets, load_toml, people, private_dir, room_i
 MAX_FILE = 25_000_000                               # bytes: a larger attachment is named in its line, not saved
 HOOK = "yerk-test-sender"                           # the test webhook, named as `yerk setup-room` names it
 SINCE = datetime(2015, 1, 1, tzinfo=timezone.utc)   # before Discord: the whole history
+# the folders Yerk writes at the private folder's top, each a name no room takes, there yet or not: a room's layer is
+# <private>/NAME, so a room named backups would hold the copy of rooms.toml made before its own block and every later backup
+OWN_NAMES = frozenset({"attachments", "backups", "evals", "imports", "memory", "openclaw", "rooms", "secrets"})
 CHATS = {0: "text", 2: "voice", 5: "news", 13: "stage", 15: "forum", 16: "media", 10: "thread", 11: "thread", 12: "private thread"}
 HOLD = (0, 5, 15, 16)                               # the channels threads hang off
 ARCHIVED = (("get_public_archived_threads", False), ("get_private_archived_threads", False),
             ("get_joined_private_archived_threads", True))     # each paged by the last one's archive time, or its id
+# the bot's own member overwrite on the new_room tool's channel: what the daemon does in a room's channel (channels/discord.py),
+# view it 1024, read its history 65536, send 2048 (and type), embed links 16384, attach files 32768, react 64. It makes no
+# thread there and posts in none, and a voice note Discord refuses goes as its plain file. The person's allow (person.toml)
+# gives the same bits, and Discord lets a bot allow on a channel only what it holds itself: no new bit is asked of it
+BOT_ALLOW = 1024 | 65536 | 2048 | 16384 | 32768 | 64
 
 
 def made_like(c: dict[str, Any], person: bool) -> bool:
@@ -42,6 +55,47 @@ def answers(state: Path, name: str, c: dict[str, Any]) -> frozenset[int]:
     """The people room `name` answers besides the owner: rooms.toml's and those the owner had it answer by asking (the people
     tool, kept in the daemon's override), whom the daemon joins to them at its start."""
     return people(name, c) | {int(p["id"]) for p in added(state, name)}
+
+
+class Unread(Exception):
+    """The new_room tool's: the channel of the room it is made like, which Yerk's bot cannot read (Discord's 403 or 404)."""
+
+
+def carried(t: dict[str, Any], like: dict[str, Any], was: str, paths: list[str]) -> str:
+    """The first key, dotted, of what a block made like room `was` keeps of it (its keys less the template's drop and [set],
+    at any depth) with a value that names that room or holds one of `paths`, its own folders: "" for none. The new_room
+    tool's road takes nothing of that room's own; renamed() has renamed each plug-in value that is its name already."""
+    name = re.compile(rf"(?<![\w-]){re.escape(was)}(?![\w-])")
+
+    def bad(v: Any, at: str) -> str:
+        if isinstance(v, dict):
+            return next((k for x, y in v.items() if (k := bad(y, f"{at}.{x}"))), "")
+        if isinstance(v, list):
+            return next((k for y in v if (k := bad(y, at))), "")
+        return at if isinstance(v, str) and (bool(name.search(v)) or any(p in v for p in paths)) else ""
+    return next((k for x, v in like.items() if x not in (*t["drop"], *t["set"], "people") and (k := bad(v, x))), "")
+
+
+def down(e: BaseException) -> bool:
+    """Discord not answering (a 5xx, a connection fault, a timeout), never a refusal: run it again in a while."""
+    return isinstance(e, discord.HTTPException) and e.status >= 500 or isinstance(e, (aiohttp.ClientError, asyncio.TimeoutError, ConnectionError))
+
+
+def let_in(ows: list[dict[str, Any]], guild: Any, owner: Any, bot: Any, roles: list[Any], person: Any, allow: int) -> list[dict[str, Any]]:
+    """The new_room tool's channel: of the like channel's overwrites @everyone's (the guild's id), the bot's own managed
+    role's and the owner's member overwrite alone, each as found; the bot's own member overwrite always, by its user id,
+    BOT_ALLOW and any allow found for that id with deny 0, where that id's was or else after them (a like channel that lets
+    the bot in by a plain role, or one with nothing for it, still gives a channel the bot sees); then the person's, `allow`
+    with deny 0 in place of any found for that id, or for a test the owner plays joined to the owner's (its allow and
+    `allow`, its deny less every bit `allow` gives). One overwrite an id; no other member or role of that channel is let in."""
+    keep, me = {(str(guild), 0), (str(owner), 1), *((str(r), 0) for r in roles)}, (str(bot), 1)
+    was = next((int(o["allow"]) for o in ows if (str(o["id"]), int(o["type"])) == me), 0)
+    bots: dict[str, Any] = {"id": str(bot), "type": 1, "allow": str(BOT_ALLOW | was), "deny": "0"}
+    got = [bots if (str(o["id"]), int(o["type"])) == me else o for o in ows if (str(o["id"]), int(o["type"])) in {*keep, me}]
+    got += [] if any(o is bots for o in got) else [bots]
+    if mine := next((o for o in got if str(o["id"]) == str(person) == str(owner)), None):
+        return [o | {"allow": str(int(o["allow"]) | allow), "deny": str(int(o["deny"]) & ~allow)} if o is mine else o for o in got]
+    return [o for o in got if str(o["id"]) != str(person)] + [{"id": str(person), "type": 1, "allow": str(allow), "deny": "0"}]
 
 
 def block_of(t: dict[str, Any], like: dict[str, Any], fill: dict[str, str]) -> dict[str, Any]:
@@ -114,10 +168,17 @@ async def login(priv: Path, d: dict[str, Any]) -> discord.Client:
     return client
 
 
-async def add(a: argparse.Namespace) -> int:
+async def add(a: argparse.Namespace, say: Callable[[str], None] = print) -> int:
     """Each step said as it is done, or as it would be with --dry-run; the block loads and passes the daemon's people
-    guard before anything changes. A second run finds what the first made, keeps it, and tops the history up."""
-    priv, state, dry = private_dir(a.private), state_dir(a.state), a.dry_run
+    guard before anything changes. A second run finds what the first made, keeps it, and tops the history up. No
+    `source`: a new room, nothing read or filed; `hook` false: no test webhook; `who` and `owner`: the person template's
+    sentence on who the person is and the owner's name, else its placeholders; `voice_text`: the voice itself. `fresh`, the
+    new_room tool's road: no file of the room it is made like is read (the template's [new] persona and rulebook), its own
+    name or folders in a value it gives stop it, the channel lets in @everyone's overwrite, the bot, the owner and the
+    person alone (let_in), and a failure after the channel is made deletes it and puts what it wrote back (`a.undone`, and
+    `a.cut` false when rooms.toml's block could not be). `a.step`: what a fault failed at, which the tool's line names."""
+    priv, state, dry, hooking = private_dir(a.private), state_dir(a.state), a.dry_run, getattr(a, "hook", True)
+    fresh, made, done, wrote, laid, a.step = bool(getattr(a, "fresh", False)), "", False, "", False, "discord"
     conf = load_toml(priv / "yerkd.toml")
     d, s = conf["discord"], memory.settings(priv, state, dict(conf.get("memory", {})))
     rs = rooms(priv, own=True)                      # each as written: a new owner room inherits [defaults] under its own name
@@ -125,94 +186,165 @@ async def add(a: argparse.Namespace) -> int:
     room = t["room"].format(name=a.room)
     kind, _, old = a.source.partition(":")
     like = a.like or next((n for n in reversed(rs) if n != room and made_like(rs[n], bool(a.person))), "")
-    if kind != "discord" or not old.isdigit() or not made_like(rs.get(like, {}), bool(a.person)):
-        print("--from takes discord:<channel or thread id>" if kind != "discord" or not old.isdigit() else
+    if a.room in OWN_NAMES:
+        print(f"{a.room}: Yerk writes a folder of that name in {priv} itself; a room takes another name", file=sys.stderr)
+        return 2
+    if a.source and (kind != "discord" or not old.isdigit()) or not made_like(rs.get(like, {}), bool(a.person)):
+        print("--from takes discord:<channel or thread id>" if a.source and (kind != "discord" or not old.isdigit()) else
               f"--like: {like or 'none'} is no {'person' if a.person else 'owner'} room on Discord to make {room} like",
               file=sys.stderr)
         return 2
+    own_dirs = [str(context.layer_dir(priv, rs[like])), str(priv / str(rs[like].get("layer", "."))), str(state / "rooms" / like / "work"),
+                str((state / "rooms" / like / "work").resolve())]                 # its layer and its work folder, as given and resolved
+    if fresh and (key := carried(t, renamed(rs[like], like, room), like, own_dirs)):
+        raise SystemExit(words.NEW_ROOM_LIKE_OWN.format(key=key, like=like))
     client = await login(priv, d)
     try:
         http: Any = client.http                     # the raw REST calls: payloads exactly as Discord takes them
-        await http.logs_from(old, 1)                # the old chat is read first: a 403 here stops it before anything is written
+        if old:
+            await http.logs_from(old, 1)            # the old chat is read first: a 403 here stops it before anything is written
         have = rs.get(room)
         found = [c["id"] for c in await http.get_all_guild_channels(d["guild"]) if c["name"] == room and c["type"] == 0]
         cid = str(have["channel"]).partition(":")[2] if have else found[0] if found else ""
-        out = answers(state, like, rs[like])        # its people, never let into the new room
-        ows = [o for o in (await http.get_channel(rs[like]["channel"].partition(":")[2]))["permission_overwrites"] if int(o["id"]) not in out]
-        ows += [{"id": str(a.person), "type": 1, "allow": str(t["allow"]), "deny": "0"}] if a.person else []
-        fill = {"name": a.room, "channel": cid or "NEW", "layer": str(priv.resolve() / a.room)}
+        if found and not have and getattr(a, "fresh", False):   # the new_room tool's: a channel kept as it is lets no one in
+            raise SystemExit(words.NEW_ROOM_CHANNEL_THERE.format(room=room))
+        try:
+            ows = (await http.get_channel(rs[like]["channel"].partition(":")[2]))["permission_overwrites"]
+        except (discord.Forbidden, discord.NotFound) as e:
+            if fresh:
+                raise Unread(e.text or str(e)) from e
+            raise
+        if fresh:                                   # built: no other member or role of that channel is let in
+            bot = getattr(getattr(client, "user", None), "id", 0)
+            mine = [r["id"] for r in await http.get_roles(d["guild"]) if str((r.get("tags") or {}).get("bot_id", "")) == str(bot)] if bot else []
+            ows = let_in(ows, d["guild"], d["owner"], bot, mine, a.person, int(t["allow"]))
+        else:
+            out = answers(state, like, rs[like])    # its people, never let into the new room
+            ows = [o for o in ows if int(o["id"]) not in out]
+            ows += [{"id": str(a.person), "type": 1, "allow": str(t["allow"]), "deny": "0"}] if a.person and str(a.person) not in {
+                str(o["id"]) for o in ows} else []       # one there already (the owner's, for a test the owner plays) is kept
+        fill = {"name": a.room, "channel": cid or "NEW", "layer": str(priv.resolve() / a.room),
+                "who": getattr(a, "who", "") or t.get("who", ""), "owner": getattr(a, "owner", "") or t.get("owner", "")}
         block = have or renamed(block_of(t, rs[like], fill), like, room) | ({"people": [a.person]} if a.person else {})
         saved = context.attachments_dir(priv, room, block)       # the history's files: in its also, its recall and backfills reach them
-        if listing := not have and not a.person and isinstance(block.get("also"), list) and str(saved) not in block["also"]:
+        if listing := bool(old) and not have and not a.person and isinstance(block.get("also"), list) and str(saved) not in block["also"]:
             block["also"] = [*block["also"], str(saved)]         # a block with no also reads every root: never cut to this one
-        text, head = (priv / "rooms.toml").read_text(), f"\n# {room}: moved in from {a.source} by `yerk room add`\n"
-        if not have:                                # the file it would write loads, with the room as built
-            got = rooms(priv, text + head + "\n".join(toml_lines(f"rooms.{room}", block)), own=True)
+        head = f"\n# {room}: {f'moved in from {a.source}' if a.source else 'made new'} by `yerk room add`\n"
+
+        def loads(text: str) -> str:                # the file it would write, which loads with the room as built
+            got = rooms(priv, whole := text + head + "\n".join(toml_lines(f"rooms.{room}", block)), own=True)
             if got.get(room) != block:
                 raise SystemExit(f"rooms.toml: {room} would not load as it was built")
             context.walls(priv, state, s.scope.roots, got)
-        lay, was = context.layer_dir(priv, block), context.layer_dir(priv, rs[like])
-        files = {str(block[k]): own(t, k, (was / str(rs[like][k])).read_text(), str(was), fill) for k in t.get("copy", [])}
+            return whole
+        a.step = "rooms"                            # what a fault past here failed at, in the new_room tool's words
+        if not have:                                # off the daemon's loop: the load and its walls, the writes, the measure
+            await asyncio.to_thread(lambda: loads((priv / "rooms.toml").read_text()))
+        lay, was, a.step = context.layer_dir(priv, block), context.layer_dir(priv, rs[like]), "folder"
+        files = {str(block[k]): t["new"][k].format(**fill) + ("\n" + t["about"].format(**fill) if k == "persona" else "")
+                 for k in t.get("copy", [])} if fresh else {
+            str(block[k]): own(t, k, (was / str(rs[like][k])).read_text(), str(was), fill) for k in t.get("copy", [])}
         files |= {k.format(**fill): v.format(**fill) for k, v in t["files"].items()}
-        if a.voice:
-            files[str(block["voice"])] = Path(a.voice).expanduser().read_text()
+        if a.voice or getattr(a, "voice_text", ""):      # the new_room tool's, read once by the daemon
+            files[str(block["voice"])] = getattr(a, "voice_text", "") or Path(a.voice).expanduser().read_text()
         if a.person and (leak := [k for k, v in files.items() if str(priv.resolve()) in v.replace(str(lay), "")]):
             raise SystemExit(f"{', '.join(leak)}: a path into {priv} outside the room's own layer; a person room holds none")
-        print(f"channel: #{room} {cid} is there, kept as it is" if cid else f"channel: {'would make' if dry else 'making'} "
-              f"#{room}: POST /guilds/{d['guild']}/channels {json.dumps({'name': room, 'type': 0, 'permission_overwrites': ows})}")
+        say(f"channel: #{room} {cid} is there, kept as it is" if cid else f"channel: {'would make' if dry else 'making'} "
+            f"#{room}: POST /guilds/{d['guild']}/channels {json.dumps({'name': room, 'type': 0, 'permission_overwrites': ows})}")
         if not cid and not dry:
+            a.step = "discord"
             cid = str((await http.create_channel(d["guild"], 0, name=room, permission_overwrites=ows))["id"])
             block["channel"] = f"discord:{cid}"
-        for k, v in files.items():
-            p = lay / k
-            print(f"{k}: there, {'the same' if p.read_text() == v else 'kept as it is'}" if p.is_file() else
-                  f"{k}: {'would write' if dry else 'written'}, {len(v):,} characters, in {lay}")
-            if not p.exists() and not dry:
-                lay.mkdir(mode=0o700, exist_ok=True)
-                p.parent.mkdir(mode=0o700, exist_ok=True)
-                write_private(p, v)
-        if a.person:
-            print(f"{block['persona']}: OWNER, PERSON and RELATION in its last section are yours to fill in before they are let in")
+            made, laid = cid if fresh else "", not lay.exists()
+
+        def layer() -> None:
+            for k, v in files.items():
+                p = lay / k
+                say(f"{k}: there, {'the same' if p.read_text() == v else 'kept as it is'}" if p.is_file() else
+                    f"{k}: {'would write' if dry else 'written'}, {len(v):,} characters, in {lay}")
+                if not p.exists() and not dry:
+                    lay.mkdir(mode=0o700, exist_ok=True)
+                    p.parent.mkdir(mode=0o700, exist_ok=True)
+                    write_private(p, v)
+        a.step = "folder"
+        await asyncio.to_thread(layer)
+        if a.person and not getattr(a, "who", ""):
+            say(f"{block['persona']}: OWNER, PERSON and RELATION in its last section are yours to fill in before they are let in")
         body = "\n".join(toml_lines(f"rooms.{room}", block))
-        print(f"rooms.toml: {room} is there, kept as it is" if have else
-              f"rooms.toml: {'would append' if dry else 'appending'}, after a timestamped copy in backups/:{head}{body}")
+        say(f"rooms.toml: {room} is there, kept as it is" if have else
+            f"rooms.toml: {'would append' if dry else 'appending'}, after a timestamped copy in backups/:{head}{body}")
         if listing:
-            print(f"also: {'would list' if dry else 'listing'} {saved} in it, the folder the history's files go to")
-        if not have and not dry:
-            (priv / "backups").mkdir(mode=0o700, exist_ok=True)
-            write_private(priv / "backups" / f"rooms.toml.pre-{a.room}-{datetime.now():%Y-%m-%d-%H%M%S}", text)
-            write_private(priv / "rooms.toml", text + head + body)
-        log = memory.DailyLog(s.daily, s.tz, {room: (room_id(room, block), memory.room_class(block))})
-        since = datetime.fromisoformat(a.since).replace(tzinfo=s.tz) if a.since else SINCE
-        roles = {str(d["owner"]): "owner", **({str(a.person): "person"} if a.person else {})}
-        n = await history(http, log, room, old, roles, saved, since, dry)
-        print(f"history: {n['messages']} messages from {a.source}, {n['new']} {'to file' if dry else 'filed'}, "
-              f"{n['messages'] - n['new']} there already; {n['files']} files up to 25 MB, {n['saved']} {'to save' if dry else 'saved'}")
-        hooks = [w for w in await http.channel_webhooks(cid) if w["name"] == HOOK] if cid else []
-        hook = hooks[0] if hooks else None if dry else await http.create_webhook(cid, name=HOOK)
+            say(f"also: {'would list' if dry else 'listing'} {saved} in it, the folder the history's files go to")
+        if not have and not dry:                    # read again after Discord's round trip: a block written meanwhile is kept
+            def append() -> str:
+                whole = loads(text := (priv / "rooms.toml").read_text())
+                (priv / "backups").mkdir(mode=0o700, exist_ok=True)
+                write_private(priv / "backups" / f"rooms.toml.pre-{a.room}-{datetime.now():%Y-%m-%d-%H%M%S}", text)
+                write_private(priv / "rooms.toml", whole)
+                return whole[len(text):]            # the text this call appended, which undo finds and cuts
+            a.step = "rooms"
+            wrote = await asyncio.to_thread(append)
+        if old:                                     # a new room has no history to file
+            log = memory.DailyLog(s.daily, s.tz, {room: (room_id(room, block), memory.room_class(block))})
+            since = datetime.fromisoformat(a.since).replace(tzinfo=s.tz) if a.since else SINCE
+            roles = {str(d["owner"]): "owner", **({str(a.person): "person"} if a.person else {})}
+            n = await history(http, log, room, old, roles, saved, since, dry)
+            say(f"history: {n['messages']} messages from {a.source}, {n['new']} {'to file' if dry else 'filed'}, "
+                f"{n['messages'] - n['new']} there already; {n['files']} files up to 25 MB, {n['saved']} {'to save' if dry else 'saved'}")
+        hooks = [w for w in await http.channel_webhooks(cid) if w["name"] == HOOK] if cid and hooking else []
+        hook = hooks[0] if hooks else None if dry or not hooking else await http.create_webhook(cid, name=HOOK)
         url = priv / "secrets" / f"discord-{a.room}-webhook.url"
         if hook and not dry and not url.exists():
             write_private(url, f"https://discord.com/api/webhooks/{hook['id']}/{hook['token']}\n")
-    except discord.Forbidden:
-        raise SystemExit(f"Discord said no (403): Yerk's bot cannot read {a.source} or may not act here; let it in and run this again") from None
+        a.step = "measure"
+        bad, done = (await asyncio.to_thread(measure, priv, block, room, conf, s))[1], True
+    except BaseException as e:
+        if made and not done:                       # the new_room tool's channel and no room behind it: never left so
+            a.undone, a.cut = await undo(http, made, priv, state, lay if laid else None, wrote)
+        if isinstance(e, discord.Forbidden) and not fresh:
+            raise SystemExit(f"Discord said no (403): Yerk's bot {f'cannot read {a.source} or ' if a.source else ''}may not act here; "
+                             "let it in and run this again") from None
+        raise
     finally:
         await client.close()
     ids, wid = list(d.get("test_senders", [])), int(hook["id"]) if hook else "NEW"
-    print(f"yerkd.toml: test_senders has the test webhook {wid} already" if wid in ids else "yerkd.toml [discord], by "
-          f"hand before the deploy:\n- test_senders = {toml_value(ids)}\n+ test_senders = {toml_value([*ids, wid])}")
+    if hooking:
+        say(f"yerkd.toml: test_senders has the test webhook {wid} already" if wid in ids else "yerkd.toml [discord], by "
+            f"hand before the deploy:\n- test_senders = {toml_value(ids)}\n+ test_senders = {toml_value([*ids, wid])}")
     also = [(priv / Path(str(x)).expanduser()).resolve() for x in block.get("also") or []]
     if saved in also and saved not in s.scope.roots:            # a room's also outside them stops yerkd's start (memory.Settings.only)
-        print(f"yerkd.toml [memory] also, by hand before the deploy, or yerkd does not start: add \"{saved}\"")
-    bad = measure(priv, block, room, conf, s)[1]
-    print(f"map: {'; '.join(bad) if bad else 'under budget'} (`yerk map {room}` after the deploy shows each part)")
-    print(f"deploy, detached at a quiet moment: setsid nohup yerk deploy > {state}/deploy-{a.room}.log 2>&1 < /dev/null &")
-    print(f"warm-up, after it: curl -s -H 'Content-Type: application/json' -d '{{\"content\": \"...\"}}' \"$(cat {url})\"")
+        say(f"yerkd.toml [memory] also, by hand before the deploy, or yerkd does not start: add \"{saved}\"")
+    say(f"map: {'; '.join(bad) if bad else 'under budget'} (`yerk map {room}` after the deploy shows each part)")
+    say(f"deploy, detached at a quiet moment: setsid nohup yerk deploy > {state}/deploy-{a.room}.log 2>&1 < /dev/null &")
+    if hooking:
+        say(f"warm-up, after it: curl -s -H 'Content-Type: application/json' -d '{{\"content\": \"...\"}}' \"$(cat {url})\"")
     if saved in also:
-        print("\n".join(f"{k}, after the deploy: {c.format(room=room, folder=saved)}" for k, c in zip(("pictures", "files"), words.BACKFILLS)))
-    elif not a.person:
-        print(f"backfill: {saved} is not in {room}'s also; add it there and to yerkd.toml [memory] also by hand" if "also" in block else
-              f"backfill: none, {room} has no also (it recalls every [memory] also root) and a backfill takes only a folder it lists")
+        say("\n".join(f"{k}, after the deploy: {c.format(room=room, folder=saved)}" for k, c in zip(("pictures", "files"), words.BACKFILLS)))
+    elif not a.person and old:
+        say(f"backfill: {saved} is not in {room}'s also; add it there and to yerkd.toml [memory] also by hand" if "also" in block else
+            f"backfill: none, {room} has no also (it recalls every [memory] also root) and a backfill takes only a folder it lists")
     return 1 if bad else 0
+
+
+async def undo(http: Any, cid: str, priv: Path, state: Path, lay: Path | None, wrote: str) -> tuple[str, bool]:
+    """What the new_room tool made before a failure, taken back: the channel it made, by its id ("deleted", else "kept"
+    when Discord would not); `wrote`, the text this call appended to rooms.toml, cut by that text wherever it stands and
+    every other line kept as it is (True, and True when it wrote none), or nothing cut when that text is not there exactly
+    once (False: the file was rewritten since); and the layer it made moved to the trash as setup's put-back moves one."""
+    from .setup import trash
+    try:
+        await http.delete_channel(cid)
+        gone = "deleted"
+    except Exception:
+        gone = "kept"
+    now = (priv / "rooms.toml").read_text() if wrote else ""
+    cut = not wrote or now.count(wrote) == 1            # never by length or place: a line put anywhere since is kept
+    if wrote and cut:
+        write_private(priv / "rooms.toml", now.replace(wrote, "", 1))
+    if lay and lay.exists():
+        (to := trash(state) / lay.name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(lay, to)
+    return gone, cut
 
 
 def measure(priv: Path, block: dict[str, Any], room: str, conf: dict[str, Any], s: memory.Settings) -> tuple[list[context.Part], list[str]]:
