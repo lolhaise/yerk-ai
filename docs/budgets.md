@@ -1285,7 +1285,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-10, people-audience-2026-12-09 fix 10, its seventh re-judge's W12: a run keeps its job's stamp, its room and its delivery in its own ledger row from its making, and no road after reads a name for it (the gate takes the run's stamp), so a name that changes hands while a run goes sends nothing of it elsewhere, the owner's ask, not folded to fit: jobs.py 51, ledger.py 17. 46,230: 46,162 plus 68.
 
-- `lines = 46230`
+2026-12-10, people-audience-2026-12-09 fix 11, its eighth re-judge's W13 and W14: a run belongs to one taking of its job's name (a generation kept at every add and with the run at its making, with its cap and clock), and no read after its making crosses to another taking's definition, queue, counts, minutes or clock, the owner's ask, not folded to fit: jobs.py 87, ledger.py 20, words.py 3. 46,340: 46,230 plus 110.
+
+- `lines = 46340`
 
 ## Uncapped
 

@@ -88,6 +88,10 @@ install that keeps its own budgets.toml raises them the same.
   its told turn or its alerts go. A run still going at the first start of this version takes them once from its job, if
   the jobs file still holds that name for that room; one whose job has left the file is said only in a room that answers
   the owner alone.
+- A scheduled run belongs to the one setting of its job it was made from: a job removed and set again under the same
+  name, by any road, is a new setting, and a run of the old one never takes the new one's text, its held findings,
+  its wakes in the hour, its failure count, its time limit or its clock. An agent run whose job was set again before
+  it started starts no worker and is kept for the owner; the new job runs at its own time.
 - A worker started from a room with people now runs its add-ons named after that room, so the web plug-in keeps its
   files and its form browser's profile in the room's own work folder (read-only to the worker), never in the worker's
   folder, which its shell can write.
