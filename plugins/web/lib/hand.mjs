@@ -12,6 +12,10 @@
 // point at it) is refused, and so is every call once 50 came with a wrong key. The view reaches that one tab alone: a tap
 // at a point inside its last frame, text typed into what has focus, a few named keys and a scroll; never an address, a
 // script or another tab, and the wall stays on every connection the tab makes.
+// The process serves the room's every web tool, so nothing a caller sends, with a key or none, ends it: a request the
+// view cannot read is refused alone, and a fault met answering one ends that one request (viewServer). An ended view
+// answers "ended" for a minute, and a hand asked for its port (browserHandPort) takes the port at once and says "ended"
+// to its old key itself.
 import { execFile } from "node:child_process";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import http from "node:http";
@@ -23,6 +27,11 @@ export const MOST_BAD_KEYS = 50;
 const BODY_CAP = 4096;
 const FRAME_MS = 10000;
 const GONE_MS = 60000; // an ended view keeps answering "ended" this long, so the person reads why rather than a dead link
+// The ended views still answering "ended", by the address and port they are on: { close, past }, `past` each key that
+// ended there with its why and until when it is answered. A hand asked for one of those ports closes that server and
+// answers those keys "ended" itself, each until its own time, so a fixed port is the next hand's the moment a view
+// ends, and a key that ended there never counts as a wrong one.
+const lingering = new Map();
 
 const quad = (ip) => ip.split(".").map(Number);
 export const tailnet = (ip) => net.isIPv4(ip) && quad(ip)[0] === 100 && quad(ip)[1] >= 64 && quad(ip)[1] <= 127;
@@ -96,6 +105,25 @@ function reply(res, status, body = "", type = "text/plain; charset=utf-8", extra
   res.end(body);
 }
 
+// The view's server: `serve(req, res)` answers each request. Whatever it throws or rejects with ends that request alone
+// (a 500, or its connection cut once its head went out), and an error the server meets once listening (a connection it
+// could not take) is that connection's alone; neither reaches the process. The listen's own error still reaches the
+// listener startHand puts on it.
+export function viewServer(serve) {
+  const server = http.createServer((req, res) => {
+    new Promise((resolve) => resolve(serve(req, res))).catch(() => {
+      try {
+        if (res.headersSent) res.destroy();
+        else reply(res, 500, "the view could not answer that; try again");
+      } catch {
+        res.destroy();
+      }
+    });
+  });
+  server.on("error", () => {});
+  return server;
+}
+
 function bodyOf(req) {
   return new Promise((resolve) => {
     const parts = [];
@@ -132,23 +160,29 @@ export function judgeInput(b, size) {
   return Number.isInteger(b.scroll) && Math.abs(b.scroll) <= 2000 ? "" : "a scroll is a whole number of pixels, 2000 at most either way";
 }
 
-// One hand of `page`: the server on `host` (loopback when ""), on `port` (any free one when 0). `onEnd(why)` runs once,
-// when it ends. Returns { link, host, port, minutes, until, end(why), ended() }.
+// One hand of `page`: the server on `host` (loopback when ""), on `port` (any free one when 0; an ended view still on it
+// is closed first, its keys answered here). `onEnd(why)` runs once, when it ends. Returns { link, host, port, minutes,
+// until, end(why), ended(), close() }.
 export async function startHand(page, { host = "", port = 0, minutes = 15, onEnd = () => {}, key = randomBytes(32).toString("base64url"), now = Date.now } = {}) {
   const at = host || "127.0.0.1";
   const want = Buffer.from(key);
+  const before = port ? lingering.get(`${at}:${port}`) : undefined;
+  if (before) await before.close();
+  const past = (before?.past ?? []).filter((p) => p.until > now());
   let ended = "";
   let bad = 0;
   let size = [0, 0];
   let framing = null;
   let timer = null;
+  let gone = null;
   let bound = 0;
-  const keyed = (req) => {
+  const keyedWith = (req, k) => {
     const got = Buffer.from(String(req.headers["x-yerk-hand"] ?? ""));
-    return got.length === want.length && timingSafeEqual(got, want);
+    return got.length === k.length && timingSafeEqual(got, k);
   };
-  const server = http.createServer(async (req, res) => {
-    const { pathname } = new URL(req.url, "http://hand.invalid");
+  const server = viewServer(async (req, res) => {
+    // the path as it came, up to its query, never parsed: a target no URL parse takes (`//a:99999`) is a path not served
+    const pathname = String(req.url ?? "").split("?")[0];
     const named = [`${at}:${bound}`, ...(host ? [] : [`localhost:${bound}`])];
     if (!named.includes(String(req.headers.host ?? ""))) return reply(res, 421, "this view answers only at the address in its link");
     if (req.method === "GET" && pathname === "/hand") {
@@ -159,7 +193,9 @@ export async function startHand(page, { host = "", port = 0, minutes = 15, onEnd
     }
     if (!["/hand/frame", "/hand/input", "/hand/done"].includes(pathname)) return reply(res, 404, "not found");
     if (ended) return reply(res, 410, `this view has ended: ${ended}`);
-    if (!keyed(req)) {
+    const old = past.find((p) => p.until > now() && keyedWith(req, p.want));
+    if (old) return reply(res, 410, `this view has ended: ${old.why}`);
+    if (!keyedWith(req, want)) {
       bad++;
       if (bad >= MOST_BAD_KEYS) end(`${MOST_BAD_KEYS} calls came with a wrong key`);
       return reply(res, 403, "this view needs the whole link the room gave, its key included");
@@ -196,15 +232,24 @@ export async function startHand(page, { host = "", port = 0, minutes = 15, onEnd
     }
     return reply(res, 204);
   });
+  // The server closed now, its connections cut; resolves once it is.
+  function shut() {
+    clearTimeout(timer);
+    clearTimeout(gone);
+    if (lingering.get(`${at}:${bound}`)?.close === shut) lingering.delete(`${at}:${bound}`);
+    return new Promise((r) => {
+      server.close(() => r());
+      server.closeAllConnections?.();
+    });
+  }
   function end(why) {
     if (ended) return;
     ended = why;
     clearTimeout(timer);
-    const shut = setTimeout(() => {
-      server.close();
-      server.closeAllConnections?.();
-    }, GONE_MS);
-    shut.unref?.();
+    past.push({ want, why, until: now() + GONE_MS });
+    lingering.set(`${at}:${bound}`, { close: shut, past });
+    gone = setTimeout(shut, GONE_MS);
+    gone.unref?.();
     server.closeIdleConnections?.();
     onEnd(why);
   }
@@ -221,10 +266,7 @@ export async function startHand(page, { host = "", port = 0, minutes = 15, onEnd
     until: now() + minutes * 60000,
     end,
     ended: () => ended,
-    close: () => new Promise((r) => {
-      server.close(() => r());
-      server.closeAllConnections?.();
-    }),
+    close: shut,
   };
   hand.link = `http://${at}:${hand.port}/hand#key=${key}`;
   timer = setTimeout(() => end(`its ${minutes} minutes ran out`), minutes * 60000);

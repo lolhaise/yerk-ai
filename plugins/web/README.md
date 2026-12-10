@@ -57,7 +57,7 @@ The plug-in runs outside a room's walls, as the owner's user, while a room with 
 - `test/engine.test.mjs`: the engine as a fresh install resolves it: defaults that name no machine's folders, auto, playwright-core's own Chromium, and web_browser refused before any launch where no engine is installed.
 - `test/fetch.test.mjs`: the fetch ladder's steps and its page verdicts.
 - `test/fixtures/`: the recorded files the tests read: `cf-g2.html`, a bot-check page, and `notice.doc`, an old-format Word file.
-- `test/hand.test.mjs`: the hand's live view on a stand-in tab, through a plain client on loopback: its address, its key and Host checks, what an input may be, and its ends.
+- `test/hand.test.mjs`: the hand's live view on a stand-in tab, through a plain client on loopback: its address, its key and Host checks, what an input may be, its ends, a request it cannot read (no key, a target no URL parse takes) refused alone, and an ended view's port taken by the next hand at once.
 - `test/live.test.mjs`: the one test against the live web, skipped unless `YERK_WEB_LIVE=1` is set.
 - `test/nolink.test.mjs`: `lib/nolink.mjs`: a link at each part on the way, a FIFO, a link at a final name, the open folder moved and a link put at its name, and a machine with no `/proc/self/fd`.
 - `test/oebb.test.mjs`: reading an ÖBB journey, against a fake ÖBB.

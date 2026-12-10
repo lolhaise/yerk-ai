@@ -30,6 +30,11 @@ files into pieces changes.
   link's fragment, which a link preview never reads; a call with the wrong key, or at another name than the address in
   the link, is refused, and 50 wrong keys end the view. A tap lands only inside the last frame shown, and the view
   reaches no address, script or other tab; the browser's wall stays on every connection the tab makes.
+- The view's server keeps whatever a caller sends to that one request: a target no URL parse takes (`//a:99999`), with
+  no key, is a path it does not serve (404), where it threw and took the plug-in's whole process down, every web tool of
+  the room with it; a fault met answering a request ends that request alone. An ended view still answers "ended" for a
+  minute, and with `browserHandPort` set it held that port, so the next hand within the minute met EADDRINUSE: a hand
+  now takes the port of an ended view at once and answers the old link's key "ended" itself, never as a wrong key.
 
 **Upgrading**: nothing to change for a room on the box's tailnet. web.json's `fetch` section takes `browserHandListen`
 (a tailnet or LAN address to serve the view on; `127.0.0.1` keeps it on the box), `browserHandPort` (the view's one

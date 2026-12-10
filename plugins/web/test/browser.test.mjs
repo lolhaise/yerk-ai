@@ -730,6 +730,41 @@ test("hand's address: the box's tailnet address when it has one, a set browserHa
   await closeBrowser();
 });
 
+// An ended view answers "ended" for a minute; with browserHandPort set it held that port, so the next hand within the
+// minute was refused with EADDRINUSE.
+test("with browserHandPort set, a tab handed again right after a take is on that same port, and the first link reads that its view ended", async () => {
+  const b = await opened(room());
+  try {
+    // a port free on loopback now, as browserHandPort names one
+    const port = await new Promise((resolve) => {
+      const s = net.createServer().listen(0, "127.0.0.1", () => {
+        const free = s.address().port;
+        s.close(() => resolve(free));
+      });
+    });
+    const deps = { ...b.deps, tailnet: async () => "" };
+    const call = (args) => browse({ tab: b.tab, ...args }, { work: room(), settings: { browserHandPort: port, browserHandMinutes: 15 }, deps });
+    const linkOf = (out) => /\n(http:\/\/127\.0\.0\.1:(\d+)\/hand#key=[A-Za-z0-9_-]{43})\n/.exec(typeof out === "string" ? out : out.refused);
+    const first = linkOf(await call({ action: "hand" }));
+    assert.equal(Number(first?.[2]), port);
+    assert.match(await call({ action: "take" }), new RegExp(`^tab ${b.tab} is back: the person's view of it ended`));
+    const again = await call({ action: "hand" });
+    assert.equal(typeof again, "string", again.refused);
+    const second = linkOf(again);
+    assert.equal(Number(second?.[2]), port);
+    assert.notEqual(second[1], first[1]);
+    const u = new URL(first[1]);
+    const told = await fetch(`${u.origin}/hand/frame`, { headers: { "x-yerk-hand": u.hash.slice(5) } });
+    assert.deepEqual([told.status, await told.text()], [410, "this view has ended: the room took it back"]);
+    // the second link's key is the live view's: the stand-in tab draws no frame, so it is asked to retry, never refused
+    const v = new URL(second[1]);
+    const live = await fetch(`${v.origin}/hand/frame`, { headers: { "x-yerk-hand": v.hash.slice(5) } });
+    assert.deepEqual([live.status, await live.text()], [503, "the tab did not draw; trying again"]);
+  } finally {
+    await closeBrowser();
+  }
+});
+
 // A puzzle shown at submit is drawn only once the page's script has asked its service, after the click came back: the
 // click waits for it (browserCheckWaitMs), probing again, and stops early on a check drawn, another address, or the send gone.
 test("a robot check drawn only after the send's click is named on that click, the form not gone; with none, another address or the send gone ends the wait early", async () => {

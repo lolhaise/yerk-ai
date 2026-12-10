@@ -2,8 +2,9 @@
 // http client; no Chromium, no network, no tailscale.
 import assert from "node:assert/strict";
 import http from "node:http";
+import net from "node:net";
 import { test } from "node:test";
-import { handHost, judgeInput, KEYS, lan, MOST_BAD_KEYS, startHand, tailnet } from "../lib/hand.mjs";
+import { handHost, judgeInput, KEYS, lan, MOST_BAD_KEYS, startHand, tailnet, viewServer } from "../lib/hand.mjs";
 
 // A stand-in tab: what the view asks of it is written down; it draws a 1366 by 900 frame of a few bytes.
 function fakeTab({ draws = true } = {}) {
@@ -37,6 +38,21 @@ function ask(hand, method, path, { key, body, host } = {}) {
 }
 
 const keyOf = (hand) => new URL(hand.link).hash.slice("#key=".length);
+
+// One request written as it goes on the wire, on a connection of its own the server closes after its answer: all of
+// what came back, "" when nothing came within 5 s. A request no http client sends (a target no URL parse takes) goes
+// this way.
+function raw(port, text) {
+  return new Promise((resolve, reject) => {
+    const s = net.connect(port, "127.0.0.1", () => s.write(text));
+    const parts = [];
+    s.setTimeout(5000, () => s.destroy());
+    s.on("data", (b) => parts.push(b));
+    s.on("close", () => resolve(Buffer.concat(parts).toString()));
+    s.on("error", reject);
+  });
+}
+const statusOf = (answer) => answer.split("\r\n")[0];
 
 test("the view's address: the box's tailnet one, else loopback; a tailnet or LAN address set is taken, 127.0.0.1 keeps it on loopback, anything else is refused in words", async () => {
   assert.deepEqual(await handHost("", async () => "100.64.0.7"), { host: "100.64.0.7" });
@@ -156,4 +172,106 @@ test("a tab that does not draw answers a retry, never the view's end", async () 
   assert.deepEqual([r.status, r.text], [503, "the tab did not draw; trying again"]);
   assert.equal(hand.ended(), "");
   await hand.close();
+});
+
+// A target no URL parse takes, with no key: before, the view's handler threw at its first line, and the rejection ended
+// the plug-in's process, the room's every web tool with it.
+test("a request the view cannot read, with no key, is refused alone: the view, its tab and the process go on", async () => {
+  const tab = fakeTab();
+  const ends = [];
+  const hand = await startHand(tab, { onEnd: (why) => ends.push(why) });
+  try {
+    const at = `Host: 127.0.0.1:${hand.port}\r\nConnection: close\r\n`;
+    for (const target of ["//a:99999", "//:", "http://[", "//[::1/hand/frame", "*"]) {
+      assert.equal(statusOf(await raw(hand.port, `GET ${target} HTTP/1.1\r\n${at}\r\n`)), "HTTP/1.1 404 Not Found", target);
+      assert.equal(statusOf(await raw(hand.port, `POST ${target} HTTP/1.1\r\n${at}Content-Length: 2\r\n\r\n{}`)), "HTTP/1.1 404 Not Found", target);
+      assert.equal(statusOf(await raw(hand.port, `GET ${target} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`)), "HTTP/1.1 421 Misdirected Request", target);
+    }
+    // the view's own paths are as they were: its page, and its frame to the key alone
+    assert.equal(statusOf(await raw(hand.port, `GET /hand?x=1 HTTP/1.1\r\n${at}\r\n`)), "HTTP/1.1 200 OK");
+    assert.equal(statusOf(await raw(hand.port, `GET /hand/frame HTTP/1.1\r\n${at}\r\n`)), "HTTP/1.1 403 Forbidden");
+    assert.equal((await ask(hand, "GET", "/hand/frame", { key: keyOf(hand) })).status, 200);
+    assert.equal(hand.ended(), "");
+    assert.deepEqual(ends, []);
+    assert.deepEqual(tab.did.filter((d) => d[0] !== "screenshot"), []);
+  } finally {
+    await hand.close();
+  }
+});
+
+test("whatever answering one request meets ends that request alone, and an error the server meets once listening reaches nothing", async () => {
+  const server = viewServer((req, res) => {
+    if (req.url === "/throws") throw new Error("a fault while answering");
+    if (req.url === "/rejects") return Promise.reject(new Error("a fault later"));
+    if (req.url === "/half") {
+      res.writeHead(200, { "content-type": "text/plain" });
+      res.write("a part");
+      throw new Error("a fault after the head went out");
+    }
+    res.end("answered");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const port = server.address().port;
+    const get = (p) => raw(port, `GET ${p} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`);
+    for (const p of ["/throws", "/rejects"]) {
+      const answer = await get(p);
+      assert.equal(statusOf(answer), "HTTP/1.1 500 Internal Server Error", p);
+      assert.ok(answer.includes("\r\nthe view could not answer that; try again\r\n"), answer);
+    }
+    // its head gone out, the connection is cut: the answer never ends as a whole one does
+    const half = await get("/half");
+    assert.equal(statusOf(half), "HTTP/1.1 200 OK");
+    assert.ok(!half.endsWith("\r\n0\r\n\r\n"), half);
+    // a connection the server could not take (EMFILE at its accept) is emitted on it; an emit with no listener throws
+    assert.doesNotThrow(() => server.emit("error", Object.assign(new Error("accept EMFILE"), { code: "EMFILE" })));
+    assert.ok((await get("/")).endsWith("\r\n\r\nanswered"));
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+// browserHandPort fixes the port: before, an ended view kept it for its minute, so a hand within it met EADDRINUSE.
+test("an ended view's port is the next hand's at once, and its old link still reads that it ended, never a wrong key, for its minute", async () => {
+  let t = 1_000_000;
+  const now = () => t;
+  const first = await startHand(fakeTab(), { now });
+  const { port } = first;
+  const k1 = keyOf(first);
+  first.end("the room took it back");
+  const told = (r) => [r.status, r.text];
+  assert.deepEqual(told(await ask(first, "GET", "/hand/frame", { key: k1 })), [410, "this view has ended: the room took it back"]);
+  const tab = fakeTab();
+  const ends = [];
+  const second = await startHand(tab, { port, now, onEnd: (why) => ends.push(why) });
+  let third;
+  try {
+    assert.equal(second.port, port);
+    const k2 = keyOf(second);
+    assert.notEqual(k2, k1);
+    // the first key is told its view ended, as many times as it asks, and counts as no wrong key
+    for (let i = 0; i < MOST_BAD_KEYS; i++) assert.deepEqual(told(await ask(second, "GET", "/hand/frame", { key: k1 })), [410, "this view has ended: the room took it back"]);
+    assert.deepEqual(told(await ask(second, "POST", "/hand/input", { key: k1, body: { key: "Enter" } })), [410, "this view has ended: the room took it back"]);
+    assert.equal(second.ended(), "");
+    assert.equal((await ask(second, "GET", "/hand/frame", { key: k2 })).status, 200);
+    assert.equal((await ask(second, "POST", "/hand/input", { key: k2, body: { key: "Enter" } })).status, 204);
+    assert.equal((await ask(second, "GET", "/hand/frame", { key: "x".repeat(43) })).status, 403);
+    assert.deepEqual(tab.did.filter((d) => d[0] !== "screenshot"), [["press", "Enter"]]);
+    // a third hand on that port after the second's Done answers both keys that ended there, each with its own why
+    assert.equal((await ask(second, "POST", "/hand/done", { key: k2, body: {} })).status, 204);
+    assert.deepEqual(ends, ["the person pressed Done"]);
+    third = await startHand(fakeTab(), { port, now });
+    assert.equal(third.port, port);
+    assert.deepEqual(told(await ask(third, "GET", "/hand/frame", { key: k1 })), [410, "this view has ended: the room took it back"]);
+    assert.deepEqual(told(await ask(third, "GET", "/hand/frame", { key: k2 })), [410, "this view has ended: the person pressed Done"]);
+    assert.equal((await ask(third, "GET", "/hand/frame", { key: keyOf(third) })).status, 200);
+    // past its minute a key that ended is a wrong one, as on any other view
+    t += 60001;
+    assert.equal((await ask(third, "GET", "/hand/frame", { key: k1 })).status, 403);
+    assert.equal(third.ended(), "");
+  } finally {
+    await third?.close();
+    await second.close();
+    await first.close();
+  }
 });
