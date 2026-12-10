@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+from types import SimpleNamespace
 
 import pytest
 from test_discord import OWNER, ROOM_CH
@@ -22,8 +24,8 @@ from yerk_ai.daemon import WHO_MOST
 from yerk_ai.room import Inbound
 
 GUILD, NEWCOMER, MADE = 100, 41, "77"
-ASK = "please make a room where the intake can be tried"
-WHO = "Robin is the owner of this install and plays a customer here to try the room out."
+ASK = "please make a room where the new voice can be tried"
+WHO = "Robin is the owner of this install and talks here to try the room out."
 OWS = [{"id": str(OWNER), "type": 1, "allow": "536988752", "deny": "0"}, {"id": str(GUILD), "type": 0, "allow": "0", "deny": "1024"},
        {"id": str(LISTED), "type": 1, "allow": "117824", "deny": "0"}]
 LET_IN = {"id": str(NEWCOMER), "type": 1, "allow": "117824", "deny": "0"}
@@ -71,6 +73,7 @@ def made(tmp_path, monkeypatch):
                                      '[import]\nme = "Robin"\n')
     y, dc, ch, her, taken = start(tmp_path)
     home = y.add_room("example-room", dc)
+    y.room_confs["example-room"]["sandbox"] = {"enabled": True, "filesystem": {"allowWrite": [str(tmp_path / "desk")]}}   # its own folder
     fake = Discord()
 
     class Client:
@@ -132,7 +135,7 @@ def test_each_wall_refuses_with_its_line_and_nothing_is_made_or_sent(made, tmp_p
     (link := tmp_path / "desk" / "link.md").symlink_to(y.private / "secrets" / "discord.token")
     work = y.state / "rooms" / "example-room" / "work"
     (fifo := work / "pipe.md").parent.mkdir(parents=True, exist_ok=True)
-    __import__("os").mkfifo(fifo)
+    os.mkfifo(fifo)
     cases = [(dict(room="her-room"), words.NEW_ROOM_OWNER_ONLY), (dict(said="a few other words"), words.PEOPLE_NOT_SAID),
              (dict(name="Not A Name"), words.NEW_ROOM_NAME.format(name="Not A Name")),
              (dict(name="memory"), words.NEW_ROOM_NAME.format(name="memory")),          # a folder of the private layer already
@@ -152,6 +155,27 @@ def test_each_wall_refuses_with_its_line_and_nothing_is_made_or_sent(made, tmp_p
     assert fake.calls == [] and changes == [] and tree(y.private) == kept
 
 
+def test_a_name_a_channel_has_already_is_refused_and_a_refusal_from_discord_reaches_the_room_in_words(made):
+    """A channel of that name already there would be kept as it is, with whoever it lets in and its person not let in: refused,
+    nothing made. A refusal from Discord reaches the room as a line of words, its status code in the log alone (STYLE rule 4)."""
+    y, home, fake, changes, voice = made
+    kept, before = tree(y.private), fake.get_all_guild_channels
+
+    async def with_one(guild):
+        return [*(await before(guild)), {"id": "55", "name": "tryout-on-yerk", "type": 0}]
+    fake.get_all_guild_channels = with_one
+    there = words.NEW_ROOM_NOT_MADE.format(why=words.NEW_ROOM_CHANNEL_THERE.format(room="tryout-on-yerk"))
+    assert tool(y, voice=str(voice)) == {"ok": False, "line": there}
+    fake.get_all_guild_channels = before
+    for status, kind in ((403, move.discord.Forbidden), (400, move.discord.HTTPException)):
+        async def refused(guild, kind_=0, _k=kind, _s=status, **kw):
+            raise _k(SimpleNamespace(status=_s, reason="Refused"), "a placeholder refusal")
+        fake.create_channel = refused
+        got = tool(y, voice=str(voice))
+        assert got == {"ok": False, "line": words.NEW_ROOM_DISCORD_NO} and str(status) not in got["line"], status
+    assert changes == [] and tree(y.private) == kept and "tryout-on-yerk" not in rooms(y.private)
+
+
 def test_a_room_for_a_test_the_owner_plays_lets_no_one_else_in_and_keeps_the_owner_s_own_overwrite(made):
     y, home, fake, changes, voice = made
     assert tool(y, person=f"<@{OWNER}>", voice=str(voice))["ok"] and rooms(y.private)["tryout-on-yerk"]["people"] == [OWNER]
@@ -163,6 +187,26 @@ def test_a_voice_in_the_room_s_own_work_folder_is_taken(made):
     (mine := y.state / "rooms" / "example-room" / "work" / "draft.md").parent.mkdir(parents=True, exist_ok=True)
     mine.write_text("# a draft of how the new room talks\n")
     assert tool(y, voice="draft.md")["ok"] and (y.private / "tryout" / "rooms" / "tryout.md").read_text() == mine.read_text()
+
+
+def test_a_voice_is_read_from_the_room_s_own_folders_alone_never_a_hidden_name_a_secret_s_shape_or_a_folder_holding_yerk_s(made, tmp_path):
+    """may_send's rule, not whatever the daemon can read: a key in a home dot folder outside the room's folders, a hidden name
+    inside one, a text of a secret's shape, and a sandbox folder that holds Yerk's own (it opens nothing) are each refused,
+    nothing made or sent; a folder the room's `read` opens is its own."""
+    y, home, fake, changes, voice = made
+    kept, desk = tree(y.private), tmp_path / "desk"
+    (key := tmp_path / "home" / ".ssh" / "id_ed25519").parent.mkdir(parents=True)
+    key.write_text("placeholder key text, no secret's shape at all\n")
+    (hid := desk / ".ssh" / "id_ed25519").parent.mkdir()
+    hid.write_text(key.read_text())
+    (shaped := desk / "notes.md").write_text("# how this room talks\n-----BEGIN OPENSSH " + "PRIVATE KEY-----\n")   # built: no key here
+    for p in (key, hid, shaped):
+        assert tool(y, voice=str(p)) == {"ok": False, "line": words.NEW_ROOM_VOICE_WHERE.format(name=p.name)}, p
+    y.room_confs["example-room"]["sandbox"]["filesystem"]["allowWrite"] = [str(tmp_path)]       # holds the private and state folders
+    assert tool(y, voice=str(voice)) == {"ok": False, "line": words.NEW_ROOM_VOICE_WHERE.format(name="voice.md")}
+    assert fake.calls == [] and changes == [] and tree(y.private) == kept
+    y.read_dirs["example-room"] = [desk.resolve()]
+    assert tool(y, voice=str(voice))["ok"] and (y.private / "tryout" / "rooms" / "tryout.md").read_text() == voice.read_text()
 
 
 def test_the_tool_is_on_the_owner_rooms_allow_alone_and_says_its_line_through_the_server(made, monkeypatch):

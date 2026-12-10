@@ -557,7 +557,7 @@ def test_a_room_asked_for_a_new_channel_to_try_a_room_in_hears_the_new_room_way(
     reads and posts and `yerk room add` writes rooms.toml, which no room writes. Asked that way, a room gets the new-room
     entry: its `new_room` tool, on the owner's own words, makes the channel and the room behind it."""
     y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
-    found = abilities.asked("could you set up a new channel so the intake room can be tried the way a buyer would?", y.memory, TAB)
+    found = abilities.asked("could you set up a new channel to try a room out in?", y.memory, TAB)
     assert "new-room" in [e["key"] for e in found]
     text = next(e["text"] for e in found if e["key"] == "new-room")
     assert "the room's `new_room` tool makes a private Discord channel NAME-on-yerk with the person let in" in text

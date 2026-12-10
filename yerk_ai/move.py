@@ -141,6 +141,8 @@ async def add(a: argparse.Namespace, say: Callable[[str], None] = print) -> int:
         have = rs.get(room)
         found = [c["id"] for c in await http.get_all_guild_channels(d["guild"]) if c["name"] == room and c["type"] == 0]
         cid = str(have["channel"]).partition(":")[2] if have else found[0] if found else ""
+        if found and not have and getattr(a, "fresh", False):   # the new_room tool's: a channel kept as it is lets no one in
+            raise SystemExit(words.NEW_ROOM_CHANNEL_THERE.format(room=room))
         out = answers(state, like, rs[like])        # its people, never let into the new room
         ows = [o for o in (await http.get_channel(rs[like]["channel"].partition(":")[2]))["permission_overwrites"] if int(o["id"]) not in out]
         ows += [{"id": str(a.person), "type": 1, "allow": str(t["allow"]), "deny": "0"}] if a.person and str(a.person) not in {

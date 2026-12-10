@@ -16,13 +16,18 @@ files into pieces changes.
   play), and the room behind it, made like a person room you have, so its wall is reused. No room could before: its
   Discord tool only reads and posts, and `yerk room add` writes rooms.toml, which no room writes.
 - It takes the road `yerk room add` takes: the channel, a layer of the room's own with that room's persona and rulebook
-  less its own text, the voice the room wrote (a file in its work folder or in your own folders outside Yerk's, never a
-  secret or anything in the private or state folder), the block loaded and through the people guard before anything is
+  less its own text, the voice the room wrote, the block loaded and through the people guard before anything is
   written, and rooms.toml backed up first. The persona's section on its person is filled with the room's one sentence on
   who the person is and your name from `[import] me`.
 - Only on your own words of that turn, only in your own rooms, and the tool is on no other room's allow. Then the quiet
   restart `yerk setup on` uses, which puts rooms.toml and the new layer back if yerkd will not start on them.
 - `yerk room add NAME` with no `--from` makes a new room the same way, with no history to move in.
+- The voice is read from the asking room's own folders alone, as a file the room sends is: its work folder, or a folder
+  its `read` or its shell's sandbox opens to it, never one holding or inside Yerk's own folders. A hidden file or folder
+  there (`.ssh`, `.env`), a secret, or a text with a key, token or password line in it is refused, so another tool's
+  login never becomes the voice of a room someone else reads.
+- A name a Discord channel has already is refused, since that channel would be kept as it is, with whoever it lets in
+  and not the person. A refusal from Discord reaches the room in plain words, its code in the log only.
 
 **Upgrading**: nothing to change. Yerk's bot needs Manage Channels on the server, as `yerk room add` does, and `[import]
 me` in yerkd.toml names you in a new room's persona (else "the owner").

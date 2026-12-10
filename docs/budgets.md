@@ -1251,7 +1251,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-09, need-2026-12-09-170: an owner room makes a new room for a person, its Discord channel and the room behind it, on the owner's own words, by `yerk room add`'s own road, not folded to fit: daemon.py 65 (the new_room tool, its voice file read once through no link, the tool kept off a non-owner room's allow), move.py 10 (room add with no chat to move in, its steps said to a caller's say, no test webhook, the person template's who and owner, an overwrite already there for the person kept), mcp_server.py 12 (the tool), words.py 12 (every line it says), cli.py 1. 45,857: 45,757 plus 100.
 
-- `lines = 45857`
+2026-12-10, need-2026-12-09-170's fix: a new room's voice is read from the calling room's own folders alone, not folded to fit: daemon.py 13 (voice_of's roots, may_send's with the folders the room's `read` and its shell sandbox open, a hidden name and a secret's shape refused; a refusal from Discord said in words), move.py 2 (a channel of that name already there refused for the tool), words.py 2. 45,874: 45,857 plus 17.
+
+- `lines = 45874`
 
 ## Uncapped
 

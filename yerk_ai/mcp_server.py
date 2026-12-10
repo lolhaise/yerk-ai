@@ -372,7 +372,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         """A new room for a person, when the owner asks (a test room, a customer's): a private Discord channel NAME-on-yerk
         (`name`: lowercase letters, digits, hyphens) with `person` let in (a Discord user id; the owner's own for a test the
         owner plays), made `like` a person room (default the last one), its wall and persona reused; `voice`, a file of its
-        instructions in your work folder or the owner's folders outside Yerk's; `who`, one sentence on who the person is to
+        instructions in your work folder or a folder opened to you; `who`, one sentence on who the person is to
         the owner. It answers after Yerk's quiet restart. `said`: the owner's own words in this turn asking it, three or
         more. Say its `line`."""
         return json.dumps(await daemon.tool_new_room(caller_room(ctx), name, person, voice, who, said, like))
