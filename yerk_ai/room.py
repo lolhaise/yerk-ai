@@ -1189,13 +1189,15 @@ class Room:
         log.info("room %s: idle process closed, session %s kept", self.name, rp.session_id)
         return True
 
-    def respec(self) -> None:
-        """The room's model, effort or account changed: never mid-turn. With no turn running the process closes now, else
-        when the turn ends; the next message resumes the same session on the new spec (another account: as a hop does)."""
+    def respec(self, why: str = "the room's model, effort or account changed") -> bool:
+        """The room's model, effort or account changed, or a file its add-ons read at their start alone did (a person's
+        /login, its browser.env): never mid-turn. With no turn running the process closes now, else when the turn ends (True);
+        the next message resumes the same session on the new spec (another account: as a hop does)."""
         with self.lock:
             self.stale = self.busy
             rp, self.rp = (None, self.rp) if self.busy else (self.rp, None)
-            self._drop_fork("the room's model, effort or account changed")   # a copy runs on the old spec
+            self._drop_fork(why)                  # a copy runs on the old spec, its add-ons on the old files
+            later = self.stale
             if rp:
                 self.exited.clear()
         if rp:
@@ -1203,6 +1205,7 @@ class Room:
                 rp.close()
             finally:
                 self.exited.set()
+        return later
 
     def renew(self) -> None:
         """/new: the room's next run (the next message, or a running turn's messages still waiting) starts a

@@ -39,7 +39,8 @@
   value, with one button; the owner's tap is answered where only the owner sees it, deleted after `[discord]
   reveal_seconds`; the offer's token only in the state's secrets until its tap or its end. Never a direct message.
 - Slash commands (/model, /effort, /new, /stop, /status, /fast, /login, /card, /saved): on connect exactly this install's, on the
-  guilds its rooms live in, never global; the owner's only, in a room only, each the daemon method
+  guilds its rooms live in, never global; the owner's only (/login a person's too, in their own room, as its own login),
+  in a room only, each the daemon method
   the room's tool or `yerk` command calls; every answer ephemeral, inside Discord's three seconds;
   /status's from what is on hand, the meters asked now edited into it once they come.
   `[discord] commands = false` in yerkd.toml: none registered, none answered.
@@ -965,8 +966,10 @@ class DiscordChannel:
 
     async def on_interaction(self, it: Any) -> None:
         """A slash command: the owner's only, in a room only; anyone else, or any other channel, gets one
-        ephemeral line. A tap on a saved secret's offer or on the setup card: _tap; the setup card's form submitted:
-        _setup_submit. Off (`daemon` None): left to whatever else answers."""
+        ephemeral line. /login is a person's too (need 166): one the room answers (people), in a person's room's own
+        channel, saving a login of their own as the room's (Yerkd.login_save), never the owner's. A tap on a saved secret's
+        offer or on the setup card: _tap; the setup card's form submitted: _setup_submit. Off (`daemon` None): left to
+        whatever else answers."""
         if self.daemon is not None and it.type == discord.InteractionType.autocomplete:
             return await self._suggest(it)
         if self.daemon is not None and it.type == discord.InteractionType.component:
@@ -977,10 +980,12 @@ class DiscordChannel:
             return
         data = it.data or {}
         args = {str(o["name"]): str(o.get("value", "")) for o in data.get("options") or []}
-        room = self.rooms.get(int(it.channel_id or 0))
+        room, uid = self.rooms.get(int(it.channel_id or 0)), getattr(it.user, "id", None)
+        person = (data.get("name") == "login" and room is not None and uid != self.owner          # need 166: their own login,
+                  and uid in self.people.get(int(it.channel_id or 0), ()) and not self.daemon.owner(room.name))   # their room's
         if self.owner is None:                    # yerkd.toml names no owner: no one is, and the line says so
             await it.response.send_message(f"{words.NOT_DONE} {words.NO_OWNER}", ephemeral=True)
-        elif getattr(it.user, "id", None) != self.owner:
+        elif uid != self.owner and not person:
             await it.response.send_message(f"{words.NOT_DONE} {words.NOT_OWNER}", ephemeral=True)
         elif room is None:
             await it.response.send_message(f"{words.NOT_DONE} {words.NOT_A_ROOM}", ephemeral=True)
@@ -989,7 +994,7 @@ class DiscordChannel:
         elif data.get("name") == "setup":             # the card: in the owner's own room alone (_setup_card)
             await self._setup_card(it, room)
         else:
-            await self._answer(it, self._command(str(data.get("name", "")), room.name, args))
+            await self._answer(it, self._command(str(data.get("name", "")), room.name, args, uid if person else None))
             if data.get("name") == "saved":           # the owner's eyes alone, and only for a while
                 self._forget(it)
 
@@ -1020,10 +1025,12 @@ class DiscordChannel:
             picks = []
         await it.response.autocomplete([discord.app_commands.Choice(name=n[:100], value=v[:100]) for n, v in picks])
 
-    async def _command(self, name: str, room: str, args: dict[str, str]) -> str | tuple[str, Callable[[], Awaitable[str]]]:
+    async def _command(self, name: str, room: str, args: dict[str, str], person: int | None = None) -> str | tuple[str, Callable[[], Awaitable[str]]]:
         """Each command is the daemon method the room's tool or `yerk` command calls; no second path. /status: the room's own
         card (not yerk status') from what is on hand; while an account on it has no reading under a minute old, a line
-        saying its meters are being asked, and the call that asks them now (usage.py), whose card _answer edits in."""
+        saying its meters are being asked, and the call that asks them now (usage.py), whose card _answer edits in.
+        `person`: the id of a person of a person's room who typed /login there (on_interaction), the room's own login stamped
+        with it (need 166); None, the owner's."""
         d = self.daemon
         if name == "status":
             card = status.room_card(s := await d.status_now({}), room)       # no Claude Code started
@@ -1039,7 +1046,7 @@ class DiscordChannel:
                        else d.tool_settings(room, "", args.get("effort", ""), by_owner=True))
             return f"{words.DONE if r['ok'] and args else words.PLAIN if r['ok'] else words.NOT_DONE} {r['line']}"
         if name == "login":      # need 127: an interaction, never a message, so no room's session sees the password
-            r = await d.login_save(room, args.get("name", ""), args.get("site", ""), args.get("user", ""), args.get("password", ""))
+            r = await d.login_save(room, args.get("name", ""), args.get("site", ""), args.get("user", ""), args.get("password", ""), person)
             return f"{words.DONE if r['ok'] else words.NOT_DONE} {r['line']}"
         if name == "card":       # need 140: the same, so no room's session sees the card it may pay with
             r = await d.card_save(room, args.get("card", ""), args.get("number", ""), args.get("expiry", ""), args.get("cvc", ""),
