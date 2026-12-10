@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 144586`
+- `total = 144806`
 
 ## [session_start.claude_code]
 
@@ -204,14 +204,18 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-08, setup-menu-2026-12-08: Yerk's own `setup` tool (the menu's list, an entry on or off, the owner's rooms alone), 630 as a room's JSON spaces its entry, the owner's ask: yerk_tools 37,883 to 38,513. No other line was lowered to pay for it, the total rose by the 630 (to 143,289).
 
+2026-12-09, need-2026-12-09-169: the web plug-in's `web_browser` gains `hand` and `take` (a tab put on the person's own screen as a live view, so they pass a robot check in front of a form the room filled and send it themselves, a room's own browser having no owner's hold to give) and its sentence on them: measured the way its 1,580 was, the entry built from the plug-in's own list as a room's JSON spaces it, 1,576 on main to 1,796 on this branch, 220 more; so 5,960 to 6,180. No other line was lowered to pay for it, the total rose by the 220 (to 143,509 on 143,289; to 143,709 on main's 143,489, need-2026-12-09-165's 200 on the mechanics line beside it).
+
 2026-12-09, need-2026-12-09-170: Yerk's own `new_room` tool (an owner room makes a person's room, its Discord channel and the room behind it, on the owner's own words), 1,078 as a room's JSON spaces its entry: yerk_tools 38,513 to 39,591. No other line was lowered to pay for it, the total rose by the 1,078 (to 144,567 on main's 143,489).
 
 2026-12-10, need-2026-12-09-170's third fix: the `new_room` entry measured again as a room's JSON spaces it, 1,097 (its description says the room is sealed with a new persona and rulebook, its voice from a folder the room writes): yerk_tools 39,591 to 39,610. No other line was lowered to pay for it, the total rose by the 19 (to 144,586).
 
+2026-12-10, need-2026-12-09-170: main ee4fd4cb folded in (need-2026-12-09-169's 220 on deferred_tool_names, to 6,180) beside this branch's 1,097 on yerk_tools (to 39,610): each part as the side that moved it has it, the total the sum of the merged parts, 144,806.
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
 - `yerk_tools = 39610`
-- `deferred_tool_names = 5960`
+- `deferred_tool_names = 6180`
 - `mcp__hands__ = 14405`
 - `mcp__web-ladder__web_image = 913`
 - `skills = 0`
