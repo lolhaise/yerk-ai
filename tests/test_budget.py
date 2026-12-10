@@ -230,10 +230,12 @@ def test_the_rules_file_is_a_part_of_its_own_so_a_full_rulebook_never_pushes_a_r
 # web_research 1,356 with its clause and web_research_result 522: 4,380 with the placeholder, where 3,914 stood 466 under.
 # web_browser then (need-2026-12-07-158, 2026-12-08) as a room sends it, built from the plug-in's own list as the hands
 # entries were (a build that gives the four web entries above exactly and web_research one under): 1,580, so 5,960.
+# web_browser then (need-2026-12-09-169) with `hand` and `take` and its sentence on them, built the same way: 220 more,
+# 1,800, so 6,180.
 LIVE_PROMPT = 10889
 LIVE_TOOLS = {"Bash": 4248, "Edit": 1037, "Glob": 785, "Grep": 3362, "Read": 2006, "Write": 694, "mcp__web-ladder__web_fetch": 1228,
               "mcp__web-ladder__web_search": 1060, "mcp__web-ladder__web_research": 1356, "mcp__web-ladder__web_research_result": 522,
-              "mcp__web-ladder__web_image": 913, "mcp__web-ladder__web_browser": 1580, "mcp__hands__browser": 7920, "mcp__hands__desktop": 1381, "mcp__hands__discord": 1168,
+              "mcp__web-ladder__web_image": 913, "mcp__web-ladder__web_browser": 1800, "mcp__hands__browser": 7920, "mcp__hands__desktop": 1381, "mcp__hands__discord": 1168,
               "mcp__hands__mac": 1309, "mcp__hands__mail": 1525, "mcp__hands__applied": 1102, "mcp__yerk__hold": 481, "mcp__yerk__read_memory": 551, "mcp__yerk__recall": 656,
               "mcp__yerk__remember": 1656, "mcp__yerk__schedule": 2180, "mcp__yerk__send": 604, "mcp__yerk__settings": 878,
               "mcp__yerk__transcribe": 840, "mcp__yerk__voice_note": 911, "mcp__yerk__seen": 861, "mcp__yerk__need": 824,
@@ -344,7 +346,7 @@ def test_claude_codes_parts_as_the_rooms_send_them_fit_their_lines_and_what_is_l
         r"(?: \(.*?\))?\s+([\d,]+)\s+([\d,]+)", out, re.M)}
     cc = b["session_start"]["claude_code"]
     assert rows == {"system prompt: Claude Code's own": (LIVE_PROMPT, cc["claude_code_prompt"]), "built-in tools": (12132, cc["builtin_tools"]),
-                    "Yerk AI's tools": (11734, cc["yerk_tools"]), "other tool entries": (5960, cc["deferred_tool_names"]),
+                    "Yerk AI's tools": (11734, cc["yerk_tools"]), "other tool entries": (6180, cc["deferred_tool_names"]),
                     "mcp__hands__": (14405, cc["mcp__hands__"]), "mcp__web-ladder__web_image": (913, cc["mcp__web-ladder__web_image"])}
     builtin, other = (next(x for x in out.splitlines() if x.startswith(f"  {k} (")) for k in ("built-in tools", "other tool entries"))
     assert "DeferredToolPlaceholder" in other and "DeferredToolPlaceholder" not in builtin and "hands" not in other and "web_image" not in other
@@ -366,7 +368,8 @@ def test_claude_codes_parts_as_the_rooms_send_them_fit_their_lines_and_what_is_l
     # 2026-12-08, need-2026-12-08-161: 142,400 to 142,659, the hands browser's `download` (259 as a room's JSON spaces it)
     # 2026-12-08, setup-menu-2026-12-08: 142,659 to 143,289, Yerk AI's `setup` tool (630 as a room's JSON spaces its entry)
     # 2026-12-10, need-2026-12-09-165: 143,289 to 143,489, the mechanics line's 200 for another room's work files
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 143489
+    # 2026-12-09, need-2026-12-09-169: 143,489 to 143,709, `web_browser`'s `hand` and `take` (220 as a room's JSON spaces them)
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 143709
 
 
 def room_sent(tmp_path, tools, file="# Yerk AI mechanics\n- an example line"):
@@ -899,10 +902,11 @@ def test_the_rulebook_line_keeps_about_1000_over_the_largest_room_text_and_what_
     Yerk AI's tools (1,119, the `logins` tool's entry), no other line lowered, to 140,258 (need-2026-12-05-151); then the hands
     line (259, the browser entry's `download` as a room's JSON spaces it), no other line lowered, to 142,659 (need-2026-12-08-161);
     then Yerk AI's tools (630, the `setup` tool's entry), no other line lowered, to 143,289 (setup-menu-2026-12-08); then the
-    mechanics line (200, the line on another room's work files), no part could pay, to 143,489 (need-2026-12-09-165)."""
+    mechanics line (200, the line on another room's work files), no part could pay, to 143,489 (need-2026-12-09-165); then the
+    other entries' line (220, web_browser's `hand` and `take`), no other line lowered, to 143,709 (need-2026-12-09-169)."""
     s = budgets()["session_start"]
     assert 900 <= s["appended"]["rulebook"] - LIVE_RULEBOOK <= 1400 and s["appended"]["rules"] == 16000
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 143489
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 143709
     private = tmp_path / "private"
     shutil.copytree(EXAMPLE_PRIVATE, private)
     (private / "rulebook.md").write_text("r" * (LIVE_RULEBOOK - 1) + "\n")

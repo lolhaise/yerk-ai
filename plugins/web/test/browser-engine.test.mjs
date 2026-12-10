@@ -12,7 +12,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import { browse, closeBrowser, launch, scan } from "../lib/browser.mjs";
+import { browse, challenge, closeBrowser, launch, scan } from "../lib/browser.mjs";
 import { localBrowserPresent } from "../lib/fetch/local.js";
 import { resolveSettings } from "../lib/fetch/util.js";
 import { judgeHost } from "../lib/wall.mjs";
@@ -46,6 +46,20 @@ const WIZARD = `<div id="s1"><label>First name <input name="a"></label><label>La
   <div><label>Country <input name="e" oninput="if(this.value==='Other'){x.style.display='block'}"></label>
   <div id="x" style="display:none"><label>Which country <input name="f" value="prefilled"></label></div></div>`;
 
+// A form with a reCAPTCHA as a page carries it: the widget's own box (304 by 78), its badge (256 by 60), and the picture
+// challenge's frame (400 by 580) drawn off the page and hidden, as it waits; the send draws it 400 ms after its click,
+// as a puzzle shown at submit is drawn once the page's script has asked its service. The frames' addresses are
+// refused by the wall (the test's judge refuses every host but jobs.test, before any lookup): the probe reads the
+// frame elements alone, so nothing leaves this machine.
+const RC = "https://www.google.com/recaptcha/api2";
+const CHECKS_PAGE = `<div><label>Full name <input name="n"></label>
+  <button type="button" id="go">Submit application</button></div>
+  <iframe title="reCAPTCHA" src="${RC}/anchor?k=x&size=normal" width="304" height="78"></iframe>
+  <iframe title="reCAPTCHA" src="${RC}/anchor?k=x&size=invisible" width="256" height="60" style="position:fixed;bottom:14px;right:0"></iframe>
+  <iframe id="bf" title="recaptcha challenge expires in two minutes" src="${RC}/bframe?k=x" width="400" height="580" style="position:absolute;top:-10000px;visibility:hidden"></iframe>
+  <iframe id="clear" src="${RC}/bframe?k=y" width="400" height="580" style="opacity:0"></iframe>
+  <script>go.onclick = () => setTimeout(() => { bf.style.top = "10px"; bf.style.visibility = "visible"; }, 400);</script>`;
+
 const hits = [];
 let S;
 let P;
@@ -71,6 +85,7 @@ before(async () => {
     "/jsnav": `<script>setTimeout(()=>{location.href="http://127.0.0.1:${S}/jsnav"},50)</script><p>will move</p>`,
     "/img": `<img src="http://localhost:${S}/img-by-name"><img src="http://[::1]:${S}/img-v6">`,
     "/wizard": WIZARD,
+    "/checks": CHECKS_PAGE,
   };
   P = await listen((req, res) => {
     if (req.url === "/redirect") {
@@ -164,6 +179,33 @@ for (const { engine, settings, opts } of ENGINES) {
     assert.ok(shown.some((c) => c.label === "Which country"));
     assert.equal(await page.evaluate(() => document.querySelectorAll("[data-yerk]").length), shown.length);
     assert.match(await call({ action: "fields", tab }), /text "Which country": prefilled/);
+    await closeBrowser();
+  });
+
+  test(`${engine}: the check probe on a page: a hidden picture challenge, the widget's box, its badge and a see-through frame name nothing; the challenge drawn 400 ms after the send's click is named on that click, the form not gone`, opts, async () => {
+    await closeBrowser();
+    const work = fs.mkdtempSync(path.join(TMP, "work-"));
+    const { seen, deps } = seams();
+    deps.judge = async (host, port) => (host === "jobs.test" && port === P ? { ok: true, address: "127.0.0.1" } : { ok: false });
+    const call = (args) => browse(args, { work, settings, deps });
+    const out = await call({ action: "open", url: `http://jobs.test:${P}/checks` });
+    const tab = /in tab (\d+)/.exec(out)[1];
+    const page = seen.ctx.pages().find((p) => p.url().endsWith("/checks"));
+    assert.equal(await page.evaluate(challenge), "");
+    assert.doesNotMatch(await call({ action: "read", tab }), /robot check/);
+    assert.match(await call({ action: "fill", tab, label: "Full name", value: "Sam Placeholder" }), /"Full name": Sam Placeholder\n/);
+    const heard = /form check: ([0-9a-f]{8})/.exec(await call({ action: "fields", tab }))[1];
+    const t0 = Date.now();
+    const met = await call({ action: "click", tab, label: "Submit application", confirmed: true, heard });
+    assert.match(met, new RegExp(`^web_browser clicked in tab ${tab}, the form's send, and a robot check stood up in front of it: the form has not gone\n`));
+    assert.match(met, /a robot check stands in front of tab \d+: a reCAPTCHA picture challenge\./);
+    assert.ok(Date.now() - t0 < settings.browserCheckWaitMs, `the click took ${Date.now() - t0} ms`);
+    assert.equal(await page.evaluate(challenge), "a reCAPTCHA picture challenge");
+    assert.match(await call({ action: "read", tab }), /a robot check stands in front of tab \d+: a reCAPTCHA picture challenge\./);
+    // drawn but see-through, or the challenge's frame hidden again: nothing
+    await page.evaluate(() => { bf.style.visibility = "hidden"; });
+    assert.equal(await page.evaluate(challenge), "");
+    assert.equal(hits.length, 0, hits.join(" "));
     await closeBrowser();
   });
 }
