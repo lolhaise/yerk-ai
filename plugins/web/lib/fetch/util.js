@@ -65,6 +65,8 @@ export const DEFAULTS = Object.freeze({
   browserIdleCloseMs: 1800000, // web_browser's own: a filled form may wait that long on a person's yes (F2's 2 min suits one page)
   browserHandMinutes: 15, // web_browser hand: how long a tab stays on the person's screen at most (need 169)
   browserHandListen: "", // web_browser hand: a tailnet or LAN address to serve the view on; empty: the box's tailnet address, else loopback
+  browserHandPort: 0, // web_browser hand: the view's one port (1024 to 65535), so a tailnet share can name it; 0: any free port
+  browserCheckWaitMs: 5000, // web_browser: how long a click on a form's send waits for a robot check drawn after it
   localQueueWaitMs: 15000,
   localNetworkIdleMs: 6000, // the ceiling of F2's readable-stop wait (2026-10-21; measured: op.gg's content lands up to 5.1 s after domcontentloaded)
   localChallengeWaitMs: 15000,
@@ -206,6 +208,8 @@ export function resolveSettings(config, overrides = {}) {
     browserIdleCloseMs: intIn(m.browserIdleCloseMs, 60000, 14400000, DEFAULTS.browserIdleCloseMs),
     browserHandMinutes: intIn(m.browserHandMinutes, 1, 60, DEFAULTS.browserHandMinutes),
     browserHandListen: typeof m.browserHandListen === "string" ? m.browserHandListen.trim() : DEFAULTS.browserHandListen,
+    browserHandPort: Number.isInteger(m.browserHandPort) && m.browserHandPort >= 1024 && m.browserHandPort <= 65535 ? m.browserHandPort : DEFAULTS.browserHandPort,
+    browserCheckWaitMs: intIn(m.browserCheckWaitMs, 0, 30000, DEFAULTS.browserCheckWaitMs),
     localQueueWaitMs: intIn(m.localQueueWaitMs, 0, 120000, DEFAULTS.localQueueWaitMs),
     localNetworkIdleMs: intIn(m.localNetworkIdleMs, 500, 60000, DEFAULTS.localNetworkIdleMs),
     localChallengeWaitMs: intIn(m.localChallengeWaitMs, 0, 120000, DEFAULTS.localChallengeWaitMs),

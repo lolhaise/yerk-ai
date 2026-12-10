@@ -190,6 +190,25 @@ const checkOn = async (page) => {
   const c = await page.evaluate(challenge).catch(() => "");
   return CHECKS.includes(c) ? c : "";
 };
+// Runs in the page: whether the control marked `i` is still in it (a form answered in place takes its send away).
+export const present = (i) => Boolean(document.querySelector(`[data-yerk="${i}"]`));
+
+// After a click on a form's send. A puzzle shown at submit is drawn only once the page's script has asked its service,
+// after the click came back, so the check is asked again every CHECK_POLL_MS for up to browserCheckWaitMs (5 s unless set;
+// none when the settings name none); the wait ends early on a check drawn, on the tab gone to another address, or on the
+// send gone from the page.
+const CHECK_POLL_MS = 250;
+async function awaitCheck(page, i, at, settings) {
+  const ms = Number(settings?.browserCheckWaitMs);
+  if (!(ms > 0)) return;
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    if (await checkOn(page)) return;
+    if (page.url() !== at || !(await page.evaluate(present, i).catch(() => false))) break;
+    await new Promise((r) => setTimeout(r, Math.min(CHECK_POLL_MS, Math.max(0, until - Date.now()))));
+  }
+  await page.waitForLoadState?.("domcontentloaded", { timeout: WAIT_MS }).catch(() => {});
+}
 
 // The form check: eight hex of a sha256 over every field's label, type and value in scan order (a password counts empty).
 // fields and fill give it; the room reads the fields back with it, and a sending click carries the one the person heard.
@@ -523,7 +542,8 @@ const ACT = {
     if (!state.hand) {
       const { host, why } = await handHost(settings?.browserHandListen, deps.tailnet);
       try {
-        const hand = await (deps.startHand || startHand)(page, { host, minutes: Number(settings?.browserHandMinutes) || 15, onEnd: (w) => handEnded(id, w, settings) });
+        const port = Number(settings?.browserHandPort) || 0;
+        const hand = await (deps.startHand || startHand)(page, { host, port, minutes: Number(settings?.browserHandMinutes) || 15, onEnd: (w) => handEnded(id, w, settings) });
         state.hand = { id, hand, why };
       } catch (err) {
         return { refused: `web_browser hand: the view did not start: ${failed(err)}` };
@@ -536,7 +556,7 @@ const ACT = {
     state.hand.hand.end(TAKEN);
     return { answer: async () => `tab ${id} is back: the person's view of it ended. Read it to see whether the form went, never taken as sent before that` };
   },
-  async click(id, page, args, { worker }, c, controls) {
+  async click(id, page, args, { worker, settings }, c, controls) {
     if (money(c)) return { refused: MONEY_NO };
     const sending = sends(c);
     if (sending) {
@@ -552,8 +572,10 @@ const ACT = {
         return { refused: `the form changed after the person heard it (check ${heard}, now ${now}): nothing was sent. Read the changed fields back and ask again. What changed:\n${record(changed(then, controls).join("\n"))}` };
       }
     }
+    const at = page.url();
     await page.locator(`[data-yerk="${c.i}"]`).click({ timeout: WAIT_MS });
     await page.waitForLoadState?.("domcontentloaded", { timeout: WAIT_MS }).catch(() => {});
+    if (sending) await awaitCheck(page, c.i, at, settings);
     const head = (check) => `web_browser clicked in tab ${id}${!sending ? "" : check ? ", the form's send, and a robot check stood up in front of it: the form has not gone" : ", which sent the form"}`;
     return { answer: () => show(id, page, head, args.max_chars, `clicked: "${c.label}"`) };
   },

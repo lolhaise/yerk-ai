@@ -8,7 +8,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { browse, card, challenge, closeBrowser, formCheck, launch, LOOPBACK, MOST_TABS, money, openable, password, pick, scan, sends, uploadable } from "../lib/browser.mjs";
+import { browse, card, challenge, closeBrowser, formCheck, launch, LOOPBACK, MOST_TABS, money, openable, password, pick, present, scan, sends, uploadable } from "../lib/browser.mjs";
 import { callTool, TOOLS } from "../lib/tools.mjs";
 import { judgeHost, REFUSAL, startWall } from "../lib/wall.mjs";
 import { resolveSettings } from "../lib/fetch/util.js";
@@ -50,6 +50,7 @@ function fakeBrowser(controls, { text = "Apply for the role", title = "A job for
       async evaluate(fn, arg) {
         if (fn === scan) return structuredClone(controls);
         if (fn === challenge) return view.check ?? "";
+        if (fn === present) return !view.gone;
         return arg === undefined ? view.text : view.text.trim() === arg;
       },
       locator(sel) {
@@ -726,5 +727,43 @@ test("hand's address: the box's tailnet address when it has one, a set browserHa
   const failedStart = await on({}, { tailnet: async () => "", startHand: async () => { throw new Error("listen EADDRINUSE"); } });
   assert.equal(failedStart.refused, "web_browser hand: the view did not start: listen EADDRINUSE");
   assert.match(await browse({ action: "fill", tab: b.tab, label: "Full name", value: "Sam Placeholder" }, { work: room(), settings: {}, deps: b.deps }), /^filled in tab/);
+  await closeBrowser();
+});
+
+// A puzzle shown at submit is drawn only once the page's script has asked its service, after the click came back: the
+// click waits for it (browserCheckWaitMs), probing again, and stops early on a check drawn, another address, or the send gone.
+test("a robot check drawn only after the send's click is named on that click, the form not gone; with none, another address or the send gone ends the wait early", async () => {
+  let b;
+  const later = (i) => i === 5 && setTimeout(() => { b.view.check = "a reCAPTCHA picture challenge"; }, 300);
+  b = await opened(room(), structuredClone(FORM), { on: { click: later } }, { settings: { browserCheckWaitMs: 4000 } });
+  let heard = checkOf(await b.call({ action: "fields" }));
+  let t0 = Date.now();
+  const met = await b.call({ action: "click", label: "Submit application", confirmed: true, heard });
+  assert.match(met, new RegExp(`^web_browser clicked in tab ${b.tab}, the form's send, and a robot check stood up in front of it: the form has not gone\n`));
+  assert.match(outside(met), /a robot check stands in front of tab \d+: a reCAPTCHA picture challenge\./);
+  assert.ok(Date.now() - t0 < 2000, `the click waited ${Date.now() - t0} ms for a check drawn at 300 ms`);
+  // the page goes on to its confirmation: the click comes back at once as a send
+  b = await opened(room(), structuredClone(FORM), { on: { click: (i, page) => i === 5 && (page.at = "https://jobs.example.org/thanks") } }, { settings: { browserCheckWaitMs: 4000 } });
+  heard = checkOf(await b.call({ action: "fields" }));
+  t0 = Date.now();
+  assert.match(await b.call({ action: "click", label: "Submit application", confirmed: true, heard }), new RegExp(`^web_browser clicked in tab ${b.tab}, which sent the form\n`));
+  assert.ok(Date.now() - t0 < 2000, `the click waited ${Date.now() - t0} ms after the page went on`);
+  // the form answered in place, its send gone: the same
+  b = await opened(room(), structuredClone(FORM), { on: { click: (i) => i === 5 && (b.view.gone = true) } }, { settings: { browserCheckWaitMs: 4000 } });
+  heard = checkOf(await b.call({ action: "fields" }));
+  t0 = Date.now();
+  assert.match(await b.call({ action: "click", label: "Submit application", confirmed: true, heard }), /, which sent the form\n/);
+  assert.ok(Date.now() - t0 < 2000, `the click waited ${Date.now() - t0} ms after the send was gone`);
+  // nothing drawn, the page as it was: the whole wait, then a send; a click that sends nothing never waits
+  b = await opened(room(), structuredClone(FORM), {}, { settings: { browserCheckWaitMs: 700 } });
+  heard = checkOf(await b.call({ action: "fields" }));
+  t0 = Date.now();
+  assert.match(await b.call({ action: "click", label: "Submit application", confirmed: true, heard }), /, which sent the form\n/);
+  assert.ok(Date.now() - t0 >= 650, `the click came back after ${Date.now() - t0} ms of a 700 ms wait`);
+  t0 = Date.now();
+  assert.match(await b.call({ action: "click", label: "Privacy" }), new RegExp(`^web_browser clicked in tab ${b.tab}\n`));
+  assert.ok(Date.now() - t0 < 500);
+  assert.equal(resolveSettings({}).browserCheckWaitMs, 5000);
+  assert.equal(resolveSettings({ browserCheckWaitMs: 99999 }).browserCheckWaitMs, 30000);
   await closeBrowser();
 });

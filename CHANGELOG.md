@@ -14,7 +14,10 @@ files into pieces changes.
 - A room's own browser (the web plug-in's `web_browser`, in a room with people) that meets a robot check in front of a
   form's send now says so: a check's own frame drawn at least 200 by 200 in front of the page (a reCAPTCHA's picture
   challenge, or hCaptcha's, Cloudflare's or Arkose's) is named after a click and on read, and a click on the send that
-  met one says the form has not gone. Before, the click came back as a send, and the room had no way past the check:
+  met one says the form has not gone. A puzzle shown at submit is drawn only after the click came back, once the page's
+  script has asked its service, so a click on a send asks again every quarter second for up to `browserCheckWaitMs`
+  (5 s), and stops early on a check drawn, the tab gone to another address or the send gone from the page. Before, the
+  click came back as a send, and the room had no way past the check:
   the owner's `hold` puts a tab on the owner's screen, never on the person's, so each such form was redone by hand.
 - `web_browser` gains `hand`: the tab goes on the person's own phone or computer as a live view, a link the room gives
   them in the room. The view shows the tab as it is drawn and passes the person's own taps, typing, a few named keys and
@@ -29,8 +32,15 @@ files into pieces changes.
   reaches no address, script or other tab; the browser's wall stays on every connection the tab makes.
 
 **Upgrading**: nothing to change for a room on the box's tailnet. web.json's `fetch` section takes `browserHandListen`
-(a tailnet or LAN address to serve the view on; `127.0.0.1` keeps it on the box) and `browserHandMinutes` (1 to 60). A
-person on another tailnet opens the link once the box is shared with them in Tailscale. budgets.toml: the other tool
+(a tailnet or LAN address to serve the view on; `127.0.0.1` keeps it on the box), `browserHandPort` (the view's one
+port, 1024 to 65535; unset, any free port), `browserHandMinutes` (1 to 60) and `browserCheckWaitMs` (0 to 30,000). A
+person on another tailnet reaches the view only once the box is shared with them in Tailscale, and a share opens more
+than the view: under the default policy a shared user reaches every port the box serves on its tailnet address, every
+service there that takes tailnet membership as its sign-in included. Before sharing, set `browserHandPort` and narrow
+the share in the tailnet's policy to that one port (a random port cannot be named there); a person who is on no
+tailnet is better served on a LAN address. A LAN `browserHandListen` carries the view, its key and the form's frames
+over that network in plain text, so anyone who can see its traffic can watch the form and use the view while it is
+open. budgets.toml: the other tool
 entries' line 5,960 to 6,180 and the session-start total 143,289 to 143,509 (`web_browser`'s entry, 220 more as a room
 sends it), each with its dated note; an install that keeps its own budgets.toml raises both.
 
