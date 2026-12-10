@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from yerk_ai import card, daemon, usage, words
+from yerk_ai.accounts import Account
 from yerk_ai.daemon import Yerkd
 from yerk_ai.engine import RoomProcess, RoomSpec, Turn, used
 from yerk_ai.ledger import Ledger
@@ -23,6 +24,7 @@ from yerk_ai.workers import run_use
 from fake_channel import ConsoleChannel
 
 EXAMPLE_PRIVATE = Path(__file__).resolve().parents[1] / "examples" / "private"
+FAKE = Path(__file__).with_name("fake_claude.py")
 NOW = 1_800_000_000.0
 DAY = 86400.0
 
@@ -45,8 +47,7 @@ def process(tmp_path: Path, ledger: Ledger | None = None) -> RoomProcess:
     return RoomProcess(RoomSpec(room="example-room", model="fake-model", cwd=tmp_path), _account(tmp_path), tmp_path, ledger=ledger)
 
 
-def _account(tmp_path: Path) -> Any:
-    from yerk_ai.accounts import Account
+def _account(tmp_path: Path) -> Account:
     return Account(name="one", config_dir=tmp_path / "claude-one")
 
 
@@ -73,12 +74,26 @@ def test_a_resumed_session_is_measured_from_its_newest_row_and_a_copy_s_first_tu
     row = led.rows(1)[0]
     assert (row["tokens_in"], row["tokens_cached"], row["tokens_out"], row["usd"], row["spent"]) == (210, 3000, 40, 0.5, 1.5)
     assert led.last_spent("sid-1") == 1.5 and led.last_spent("sid-other") is None
-    rp.resume_arg, rp.fork_of = "sid-1", None                 # what start() reads for a resume: the restored total's row
-    rp.spent = 0.0 if not rp.resume_arg else led.last_spent(rp.session_id)
-    assert rp.spend(turn(result(1.75))) == 0.25               # the restored 1.5 is never this turn's
-    copy = process(tmp_path, led)
-    copy.spent = None                                         # a copy (fork) restores the source's saved totals: unknown
-    assert copy.spend(turn(result(9.0))) is None and copy.spend(turn(result(9.5))) == 0.5
+
+
+def test_start_measures_a_fresh_session_from_nothing_a_resumed_one_from_its_newest_row_and_a_copy_from_nothing_known(tmp_path, monkeypatch):
+    monkeypatch.setenv("YERK_CLAUDE", str(FAKE))
+    monkeypatch.setenv("FAKE_CLAUDE_RECORD", str(tmp_path / "argv.jsonl"))
+    led = Ledger(tmp_path / "ledger.sqlite")
+
+    def make() -> RoomProcess:
+        return RoomProcess(RoomSpec(room="example-room", model="m", cwd=tmp_path, tools=["Read"]), Account("one", tmp_path / "cfg"),
+                           tmp_path, ledger=led)
+    with make() as rp:
+        sid = rp.start()
+        assert rp.spent == 0.0
+    led.record(room="example-room", account="one", session_id=sid, started=NOW, ended=NOW, outcome="ok", spent=1.5)
+    with make() as rp:
+        assert rp.start() == sid and rp.spent == 1.5          # Claude Code restores the session's 1.5: never this turn's
+        assert rp.spend(turn(result(1.75))) == 0.25
+    with make() as rp:
+        rp.start(fork=True)                                   # a copy restores the source's saved totals, whenever saved
+        assert rp.spent is None and rp.spend(turn(result(9.0))) is None and rp.spend(turn(result(9.5))) == 0.5
 
 
 def test_the_ledger_sums_a_rooms_turns_and_workers_by_account_over_a_window(tmp_path):
