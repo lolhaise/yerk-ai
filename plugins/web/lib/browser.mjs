@@ -16,17 +16,19 @@
 // say yes); a password field, a payment card's field and a payment control are refused outright (a sign-in goes by a code or
 // a link the person reads in their own mail; money is the owner's); upload takes a file of the room's own work folder by its
 // real path, 20 MB at most. Whatever a page says (its text, address, title, labels, values, options) comes back inside a
-// record, never as an instruction.
+// record, never as an instruction. A robot check drawn in front of a page is named, and hand puts that tab on the person's
+// own screen (hand.mjs): they pass the check and press the send themselves; the browser never solves one.
 import { createHash } from "node:crypto";
 import dns from "node:dns/promises";
 import fs from "node:fs";
 import path from "node:path";
 import { isPrivateHost } from "./fetch/util.js";
+import { handHost, startHand, tailnet } from "./hand.mjs";
 import { LINKED, mkdirs, openFile, writeNew } from "./nolink.mjs";
 import { truncateSanitized, wrapWebContent } from "./untrusted.mjs";
 import { REFUSAL as WALL_REFUSAL, startWall } from "./wall.mjs";
 
-export const ACTIONS = ["open", "read", "fields", "fill", "click", "upload", "close"];
+export const ACTIONS = ["open", "read", "fields", "fill", "click", "upload", "hand", "take", "close"];
 export const MOST_TABS = 6;
 export const UPLOAD_CAP = 20 * 1024 * 1024;
 // Chromium sends loopback around a proxy unless told; named, so no engine's own default decides it.
@@ -161,6 +163,34 @@ const pageText = () => (document.body?.innerText || "").replace(/\n{3,}/g, "\n\n
 // Runs in the page: whether it is the wall's refusal.
 const wallShown = (line) => (document.body?.innerText || "").trim() === line;
 
+// Runs in the page: the robot check drawn in front of it, a check's own frame at least 200 by 200 on the screen (its
+// picture challenge; the widget's box and the badge are smaller, and a challenge not shown is hidden or off the page), by
+// its host and path, "" when none. What it returns is taken only when it is one of CHECKS, since a page's script can
+// change what runs in it.
+export const CHECKS = ["a reCAPTCHA picture challenge", "an hCaptcha challenge", "Cloudflare's check", "an Arkose puzzle"];
+export function challenge() {
+  const kinds = [[/(?:^|\.)(?:google\.com|recaptcha\.net)$/, /\/recaptcha\/.*bframe/, "a reCAPTCHA picture challenge"], [/(?:^|\.)hcaptcha\.com$/, /./, "an hCaptcha challenge"],
+    [/^challenges\.cloudflare\.com$/, /./, "Cloudflare's check"], [/(?:^|\.)(?:arkoselabs\.com|funcaptcha\.com)$/, /./, "an Arkose puzzle"]];
+  for (const f of document.querySelectorAll("iframe")) {
+    let u;
+    try {
+      u = new URL(f.src, location.href);
+    } catch {
+      continue;
+    }
+    const kind = kinds.find(([h, p]) => h.test(u.hostname) && p.test(u.pathname));
+    if (!kind) continue;
+    const r = f.getBoundingClientRect();
+    const st = getComputedStyle(f);
+    if (r.width >= 200 && r.height >= 200 && r.bottom > 0 && r.right > 0 && st.visibility !== "hidden" && st.display !== "none" && Number(st.opacity) > 0) return kind[2];
+  }
+  return "";
+}
+const checkOn = async (page) => {
+  const c = await page.evaluate(challenge).catch(() => "");
+  return CHECKS.includes(c) ? c : "";
+};
+
 // The form check: eight hex of a sha256 over every field's label, type and value in scan order (a password counts empty).
 // fields and fill give it; the room reads the fields back with it, and a sending click carries the one the person heard.
 export function formCheck(controls) {
@@ -184,7 +214,7 @@ function changed(then, now) {
 
 // The room's tabs and its one browser, this process's, behind its wall. `checks` keeps, per tab, the form checks it gave
 // with the scan each was taken from; `notes` go out with the next answer.
-const state = { context: null, wall: null, launching: null, closing: null, tabs: new Map(), checks: new Map(), blank: [], next: 1, opening: 0, active: 0, idleTimer: null, closed: "", notes: [] };
+const state = { context: null, wall: null, launching: null, closing: null, tabs: new Map(), checks: new Map(), blank: [], next: 1, opening: 0, active: 0, idleTimer: null, closed: "", notes: [], hand: null };
 
 // The engine on the wall: playwright-core's own proxy option, or CloakBrowser's (a proxy without credentials it hands to
 // Playwright as the same option). Loopback named, service workers blocked, WebRTC kept off any road around the proxy.
@@ -278,6 +308,7 @@ function keep(page) {
   page.on?.("close", () => {
     state.tabs.delete(id);
     state.checks.delete(id);
+    if (state.hand?.id === id) state.hand.hand.end("the tab closed");
   });
   return id;
 }
@@ -305,6 +336,9 @@ function forget() {
 export async function closeBrowser(why = "") {
   clearTimeout(state.idleTimer);
   state.idleTimer = null;
+  const out = state.hand;
+  state.hand = null;
+  out?.hand.end("the room's browser closed");
   const ctx = state.context;
   const wall = state.wall;
   forget();
@@ -325,7 +359,7 @@ function idleLater(settings) {
   clearTimeout(state.idleTimer);
   state.idleTimer = null;
   const ms = Number(settings?.browserIdleCloseMs);
-  if (state.active || !state.context || !(ms > 0)) return;
+  if (state.active || state.hand || !state.context || !(ms > 0)) return;
   state.idleTimer = setTimeout(() => {
     if (!state.active) closeBrowser(`the room's browser closed after ${ms >= 1000 ? `${Math.round(ms / 1000)} s` : `${ms} ms`} with no call (its sign-ins are kept)`);
   }, ms);
@@ -352,12 +386,41 @@ async function guard(id, page, deps) {
 }
 
 // What a call answers with: its head, then the page as a record: what the call names on it, the address, the title, the text.
+// A robot check drawn in front of the page is named after the head (head may be a function of it), with the way past it.
 async function show(id, page, head, maxChars = READ_CHARS, named = "") {
+  const check = await checkOn(page);
   const body = await page.evaluate(pageText).catch(() => "");
   const title = await page.title().catch(() => "");
   const { text, truncated } = truncateSanitized(String(body ?? ""), maxChars);
   const more = truncated ? ` (the first ${maxChars} characters; read with a larger max_chars for more)` : "";
-  return [`${head}${more}`, record([named, `address: ${page.url()}`, `title: ${title}`, "", text].filter((x, i) => i || x).join("\n"), true)].join("\n");
+  const way = state.hand?.id === id ? "the person has this tab on their own screen to pass it" : "the person passes it on this tab as filled: hand puts the tab on their own screen, and read after says whether it went";
+  const note = check ? [`a robot check stands in front of tab ${id}: ${check}. This browser neither solves a check nor passes itself off as a person, and another send from it meets the same check, so send nothing more from it; ${way}.`] : [];
+  return [`${typeof head === "function" ? head(check) : head}${more}`, ...note, record([named, `address: ${page.url()}`, `title: ${title}`, "", text].filter((x, i) => i || x).join("\n"), true)].join("\n");
+}
+
+// The hand (hand.mjs): one tab at a time on the person's own screen. `TAKEN` is the room's own take, which its answer says.
+const TAKEN = "the room took it back";
+function handEnded(id, why, settings) {
+  if (state.hand?.id !== id) return;
+  state.hand = null;
+  if (why !== TAKEN) {
+    const after = state.tabs.has(id) ? "; read it to see whether the form went, never taken as sent before that" : "";
+    state.notes.push({ text: `tab ${id} is back from the person's screen: ${why}${after}` });
+  }
+  idleLater(settings);
+}
+
+function handed(id) {
+  const { hand, why } = state.hand;
+  const left = Math.max(1, Math.round((hand.until - Date.now()) / 60000));
+  const where = hand.host === "127.0.0.1"
+    ? `on this machine alone (${why || "it has no tailnet address: tailscale is not up, or web.json's browserHandListen keeps it there"})`
+    : `on a phone or computer on this machine's ${tailnet(hand.host) ? "tailnet" : "network"}`;
+  return [
+    `tab ${id} is on the person's screen for ${left} min at most. Give the person whose form it is this link, in this room, to open ${where}:`,
+    hand.link,
+    "It shows the tab live and passes their own taps, typing and scrolling to it, so they pass its robot check and press its send themselves; Done there hands it back. Until then the room's fill, click and upload on this tab wait (take ends it now); read and fields look at it, and read after says whether it went, never taken as sent before that.",
+  ].join("\n");
 }
 
 const listed = (cs) => cs.map((c) => `${c.kind === "field" ? c.type : c.kind} "${c.label}"${c.required ? " required" : ""}${c.value ? `: ${c.value}` : ""}${c.options ? ` (options: ${c.options.join(" | ")})` : ""}${c.submits || (c.kind !== "field" && sends(c)) ? " [sends the form]" : ""}`).join("\n");
@@ -454,6 +517,25 @@ const ACT = {
     const check = gave(id, await page.evaluate(scan));
     return { answer: async () => [`put ${f.name} on a file field in tab ${id}:`, record(`"${c.label}"`), `form check: ${check}`].join("\n") };
   },
+  async hand(id, page, args, { settings, deps, worker }) {
+    if (worker) return { refused: "a tab is never handed from a worker: a worker has no person to hand it to" };
+    if (state.hand && state.hand.id !== id) return { refused: `tab ${state.hand.id} is on the person's screen; one tab at a time, so take it back first` };
+    if (!state.hand) {
+      const { host, why } = await handHost(settings?.browserHandListen, deps.tailnet);
+      try {
+        const hand = await (deps.startHand || startHand)(page, { host, minutes: Number(settings?.browserHandMinutes) || 15, onEnd: (w) => handEnded(id, w, settings) });
+        state.hand = { id, hand, why };
+      } catch (err) {
+        return { refused: `web_browser hand: the view did not start: ${failed(err)}` };
+      }
+    }
+    return { answer: async () => handed(id) };
+  },
+  async take(id) {
+    if (state.hand?.id !== id) return { refused: `tab ${id} is not on the person's screen${state.hand ? `; tab ${state.hand.id} is` : ""}` };
+    state.hand.hand.end(TAKEN);
+    return { answer: async () => `tab ${id} is back: the person's view of it ended. Read it to see whether the form went, never taken as sent before that` };
+  },
   async click(id, page, args, { worker }, c, controls) {
     if (money(c)) return { refused: MONEY_NO };
     const sending = sends(c);
@@ -472,7 +554,8 @@ const ACT = {
     }
     await page.locator(`[data-yerk="${c.i}"]`).click({ timeout: WAIT_MS });
     await page.waitForLoadState?.("domcontentloaded", { timeout: WAIT_MS }).catch(() => {});
-    return { answer: () => show(id, page, `web_browser clicked in tab ${id}${sending ? ", which sent the form" : ""}`, args.max_chars, `clicked: "${c.label}"`) };
+    const head = (check) => `web_browser clicked in tab ${id}${!sending ? "" : check ? ", the form's send, and a robot check stood up in front of it: the form has not gone" : ", which sent the form"}`;
+    return { answer: () => show(id, page, head, args.max_chars, `clicked: "${c.label}"`) };
   },
 };
 
@@ -503,6 +586,9 @@ async function dispatch(a, args, o) {
     return { refused: `there is no tab ${id || "named"} in this room's browser${state.tabs.size ? `; its tabs: ${[...state.tabs.keys()].join(", ")}` : `${why}; open one first`}` };
   }
   if (a === "close") {
+    const out = state.hand?.id === id ? state.hand : null;
+    state.hand = out ? null : state.hand;
+    out?.hand.end("the room closed the tab");
     await page.close().catch(() => {});
     state.tabs.delete(id);
     state.checks.delete(id);
@@ -511,7 +597,8 @@ async function dispatch(a, args, o) {
   const before = await guard(id, page, o.deps);
   if (before) return before;
   let done;
-  if (a === "read" || a === "fields") done = await ACT[a](id, page, args, o);
+  if (["read", "fields", "hand", "take"].includes(a)) done = await ACT[a](id, page, args, o);
+  else if (state.hand?.id === id) done = { refused: `tab ${id} is on the person's screen: its fill, click and upload wait until they press Done there or the room takes it back (take); read and fields look at it meanwhile` };
   else {
     const controls = await page.evaluate(scan);
     const { c, why, page: named } = pick(controls.filter((x) => (a === "click" ? x.kind !== "field" || ["checkbox", "radio"].includes(x.type) : x.kind === "field")), args.label, args.nth);

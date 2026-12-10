@@ -9,6 +9,31 @@ files into pieces changes.
 
 ## 2026-12-09
 
+### need-2026-12-09-169 (a form the room filled goes on the person's own screen, so they pass its robot check and send it)
+
+- A room's own browser (the web plug-in's `web_browser`, in a room with people) that meets a robot check in front of a
+  form's send now says so: a check's own frame drawn at least 200 by 200 in front of the page (a reCAPTCHA's picture
+  challenge, or hCaptcha's, Cloudflare's or Arkose's) is named after a click and on read, and a click on the send that
+  met one says the form has not gone. Before, the click came back as a send, and the room had no way past the check:
+  the owner's `hold` puts a tab on the owner's screen, never on the person's, so each such form was redone by hand.
+- `web_browser` gains `hand`: the tab goes on the person's own phone or computer as a live view, a link the room gives
+  them in the room. The view shows the tab as it is drawn and passes the person's own taps, typing, a few named keys and
+  scrolling to it, so they pass the check and press the send themselves; the browser never solves a check or passes
+  itself off as a person. One tab at a time, 15 minutes at most; it ends on the person's Done, the room's `take`, the
+  tab's close or its time, and the next answer says the tab is back. Meanwhile the room's own fill, click and upload on
+  that tab wait, and a read after says whether the form went, never taken as sent before that. A worker hands no tab.
+- The view is served by the plug-in's own process on the box's own tailnet address (as `tailscale ip -4` prints it),
+  else on the box alone, and the answer says which; never a public address. Its key, 32 random bytes, rides in the
+  link's fragment, which a link preview never reads; a call with the wrong key, or at another name than the address in
+  the link, is refused, and 50 wrong keys end the view. A tap lands only inside the last frame shown, and the view
+  reaches no address, script or other tab; the browser's wall stays on every connection the tab makes.
+
+**Upgrading**: nothing to change for a room on the box's tailnet. web.json's `fetch` section takes `browserHandListen`
+(a tailnet or LAN address to serve the view on; `127.0.0.1` keeps it on the box) and `browserHandMinutes` (1 to 60). A
+person on another tailnet opens the link once the box is shared with them in Tailscale. budgets.toml: the other tool
+entries' line 5,960 to 6,180 and the session-start total 143,289 to 143,509 (`web_browser`'s entry, 220 more as a room
+sends it), each with its dated note; an install that keeps its own budgets.toml raises both.
+
 ### room-links-2026-12-09 (a link a room's shell puts in its work folder never takes what Yerk writes there elsewhere)
 
 - A room's work folder is one its shell can write (a room with people's trusted shell, and its people worker's), while

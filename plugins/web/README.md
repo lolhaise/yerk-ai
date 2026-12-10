@@ -1,10 +1,11 @@
 # web
 
-yerk-web, the add-on that gives a room the web: six tools on one MCP server, written in JavaScript for Node.js. `web_fetch` reads a page or a PDF or Word file, `web_search` searches, `web_research` and `web_research_result` run a longer research job and fetch its answer, `web_image` saves one picture, and `web_browser` is a browser of the room's own that fills in and sends a form on its person's own accounts.
+yerk-web, the add-on that gives a room the web: six tools on one MCP server, written in JavaScript for Node.js. `web_fetch` reads a page or a PDF or Word file, `web_search` searches, `web_research` and `web_research_result` run a longer research job and fetch its answer, `web_image` saves one picture, and `web_browser` is a browser of the room's own that fills in and sends a form on its person's own accounts, and hands a tab to the person's own screen when a robot check stands in front of its send.
 
 ## The code: lib/
 
 - `lib/browser.mjs`: `web_browser`, the room's own browser: its one profile in the room's work folder, shared by everyone in the room; the guard every call on a tab passes; the form check a sending click carries; and the walls on a password, a payment card and a payment.
+- `lib/hand.mjs`: `web_browser`'s hand: one tab put on the person's own screen as a live view this process serves (the tab as drawn, and the person's own taps, typing and scrolling passed to it), on the box's tailnet address, its key in the link's fragment, so the person passes a robot check in front of a form the room filled and sends it themselves.
 - `lib/wall.mjs`: the room's browser's wall, a proxy in this process that every connection of that browser goes through, refusing a private address by name or by what the name resolves to.
 - `lib/common.mjs`: shared helpers: where the install lives, keys, settings, locks, rate limits and the list prices a paid call is booked at.
 - `lib/nolink.mjs`: the one way the plug-in opens a folder a room or its worker can write: part by part, each through the open folder above it, never following a link.
@@ -56,6 +57,7 @@ The plug-in runs outside a room's walls, as the owner's user, while a room with 
 - `test/engine.test.mjs`: the engine as a fresh install resolves it: defaults that name no machine's folders, auto, playwright-core's own Chromium, and web_browser refused before any launch where no engine is installed.
 - `test/fetch.test.mjs`: the fetch ladder's steps and its page verdicts.
 - `test/fixtures/`: the recorded files the tests read: `cf-g2.html`, a bot-check page, and `notice.doc`, an old-format Word file.
+- `test/hand.test.mjs`: the hand's live view on a stand-in tab, through a plain client on loopback: its address, its key and Host checks, what an input may be, and its ends.
 - `test/live.test.mjs`: the one test against the live web, skipped unless `YERK_WEB_LIVE=1` is set.
 - `test/nolink.test.mjs`: `lib/nolink.mjs`: a link at each part on the way, a FIFO, a link at a final name, the open folder moved and a link put at its name, and a machine with no `/proc/self/fd`.
 - `test/oebb.test.mjs`: reading an ÖBB journey, against a fake ÖBB.

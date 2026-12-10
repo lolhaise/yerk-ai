@@ -63,6 +63,8 @@ export const DEFAULTS = Object.freeze({
   localMaxPages: 2,
   localIdleCloseMs: 120000,
   browserIdleCloseMs: 1800000, // web_browser's own: a filled form may wait that long on a person's yes (F2's 2 min suits one page)
+  browserHandMinutes: 15, // web_browser hand: how long a tab stays on the person's screen at most (need 169)
+  browserHandListen: "", // web_browser hand: a tailnet or LAN address to serve the view on; empty: the box's tailnet address, else loopback
   localQueueWaitMs: 15000,
   localNetworkIdleMs: 6000, // the ceiling of F2's readable-stop wait (2026-10-21; measured: op.gg's content lands up to 5.1 s after domcontentloaded)
   localChallengeWaitMs: 15000,
@@ -202,6 +204,8 @@ export function resolveSettings(config, overrides = {}) {
     localMaxPages: intIn(m.localMaxPages, 1, 4, DEFAULTS.localMaxPages),
     localIdleCloseMs: intIn(m.localIdleCloseMs, 1000, 3600000, DEFAULTS.localIdleCloseMs),
     browserIdleCloseMs: intIn(m.browserIdleCloseMs, 60000, 14400000, DEFAULTS.browserIdleCloseMs),
+    browserHandMinutes: intIn(m.browserHandMinutes, 1, 60, DEFAULTS.browserHandMinutes),
+    browserHandListen: typeof m.browserHandListen === "string" ? m.browserHandListen.trim() : DEFAULTS.browserHandListen,
     localQueueWaitMs: intIn(m.localQueueWaitMs, 0, 120000, DEFAULTS.localQueueWaitMs),
     localNetworkIdleMs: intIn(m.localNetworkIdleMs, 500, 60000, DEFAULTS.localNetworkIdleMs),
     localChallengeWaitMs: intIn(m.localChallengeWaitMs, 0, 120000, DEFAULTS.localChallengeWaitMs),
