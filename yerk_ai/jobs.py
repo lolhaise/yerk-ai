@@ -55,8 +55,9 @@ from typing import Any, Callable, Collection, Iterable, Iterator
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import words
-from .config import ADDON_NAME, EFFORTS, REPO, toml_value, write_private
+from .config import ADDON_NAME, EFFORTS, OWNER_AUDIENCE, REPO, toml_value, write_private
 from .config import rooms as read_rooms
+from .engine import answers
 from .ledger import Ledger
 from .lifted.killtree import stop_group
 from .room import HARNESS, Inbound
@@ -79,6 +80,7 @@ ALERT_MAX, STOP_WAIT = 300, 150      # STOP_WAIT: seconds `systemctl stop` may t
 DEFAULT_CAP = {"script": 10.0, "agent": 15.0, "note": 0.0}     # a note runs nothing: no cap
 PAGE = 500                         # a job's runs read back at a time (paged): a streak and a failing job read past it
 KEPT, UNHEARD, RETRY_WITHIN = "job.json", "undelivered: the daemon is not running", 86400.0   # an agent run no daemon took (Jobs.retry)
+MADE = "audience.json"             # state/jobs/NAME/: who the job's room answered when it was set (stamp)
 RETRY_EVERY, RETRY_SPARE = 3.0, 30.0     # an agent job's hand-off that finds no daemon listening yet (at boot the timers start before yerkd) is
                                          # tried every RETRY_EVERY s until its unit's limit less RETRY_SPARE s; a script or a note gives up at once
 ROOM_NOTES, ROOM_NOTE_MINUTES, NOTE_CHARS = 20, 5, 600     # the [jobs] defaults (CONF)
@@ -792,6 +794,23 @@ def told_id(run: dict[str, Any]) -> str:
     return f"{'note' if run['kind'] == 'note' else 'watch'}-{run['id']}"
 
 
+def stamp(state: Path, name: str, room: str, made: str) -> None:
+    """Who job `name` was set for in `room` (config.audience), kept by the code when it is added (schedule_add) or, set
+    before this was kept, once at a start (Jobs.stamp_all): in the job's own folder of the state folder (0600), never in the
+    jobs file (the owner's) and never from a request. Its tell and its fire compare it with who the room answers then."""
+    (d := state / "jobs" / name).mkdir(parents=True, exist_ok=True)
+    write_private(d / MADE, json.dumps({"room": room, "audience": made}))
+
+
+def stamped(state: Path, name: str, room: str) -> str:
+    """The audience job `name` was set for in `room`; "" when none is kept for that room (set before this, or by hand)."""
+    try:
+        d = json.loads((state / "jobs" / name / MADE).read_text())
+    except (OSError, ValueError):
+        return ""
+    return str(d.get("audience") or "") if isinstance(d, dict) and d.get("room") == room else ""
+
+
 def post_control(state: Path, payload: dict[str, Any], timeout: float = 120, worker: bool = False, path: str = "control",
                  token_file: str = "") -> dict[str, Any]:
     """One POST to the running daemon's /control (or /status) under the install's secret (a worker's own
@@ -907,11 +926,12 @@ def brief_for(job: Job, run_id: int, fired: float) -> str:
 def schedule_add(path: Path, units: Systemd, env: Env, name: str, kind: str, when: str, what: str, room: str, tz: str,
                  deliver: str = "announce", cap: float = 0.0, account: str = "", note_chars: int = NOTE_CHARS,
                  model: str = "", effort: str = "", models: dict[str, str] | None = None, addons: Collection[str] = (),
-                 room_conf: dict[str, Any] | None = None, wakes: int = 0) -> dict[str, Any]:
+                 room_conf: dict[str, Any] | None = None, wakes: int = 0, made: str = "") -> dict[str, Any]:
     """Write the job to the file, sync, and answer with the next fire time read back from systemd;
     a job systemd will not schedule is taken out of the file again. A note longer than `note_chars` is refused, and so is
     a `model` off the install's list (`models`, alias = full id), an alias kept as its lowercase name so the job follows the list,
-    and an agent job's `addons` its room (`room_conf`) cannot give its worker, before anything is written."""
+    and an agent job's `addons` its room (`room_conf`) cannot give its worker, before anything is written. `made`: who the
+    caller's code says the job is set for (stamp), kept once the job is in the file and before its timer is."""
     name, low, effort = name.strip().lower(), model.strip().lower(), effort.strip().lower()
     model = low if low in (models or {}) else model.strip()
     if kind == "note" and len(what) > note_chars:
@@ -927,6 +947,12 @@ def schedule_add(path: Path, units: Systemd, env: Env, name: str, kind: str, whe
     try:
         fields = fields_for(kind, when, what, room, tz, deliver, cap, account, model, effort, addons, wakes)
         job = add(path, name, fields)
+        try:
+            if made:                            # every caller's code gives one (Jobs.add, yerk schedule); none: unstamped
+                stamp(env.state, name, room, made)
+        except OSError as e:                    # no job runs without who it was set for: out of the file again
+            remove(path, name)
+            return {"ok": False, "error": f"who the job is set for could not be kept ({e}); it was taken out of the file again"}
         p, back = sync(path, units, env)
     except JobError as e:
         return {"ok": False, "error": str(e)}
@@ -1102,6 +1128,7 @@ class Jobs:
         self.releases: dict[str, asyncio.TimerHandle] = {}   # a watch whose findings the bound holds: its release
         self.added: dict[str, list[float]] = {}         # a room that is not the owner's: when it added its recent notes
         workers.hooks.append(self.worker_done)
+        self.stamp_all()
 
     def env(self) -> Env:
         return env_for(self.private, self.state)
@@ -1109,10 +1136,29 @@ class Jobs:
     def jobs(self) -> dict[str, Job]:
         return load(self.path, now=0)[0]
 
+    def stamp_all(self) -> None:
+        """At a start: each job of the file with none kept for its room (set before stamps were kept, or written in by hand) is
+        stamped once with who its room answers now, never read from the conf again: a later change holds it as any."""
+        for name, job in self.jobs().items():
+            if job.room in self.room_confs and not stamped(self.state, name, job.room):
+                try:
+                    stamp(self.state, name, job.room, self.workers.answering(job.room))
+                except OSError as e:
+                    log.warning("job %s: who its room answers could not be kept: %s", name, e)
+
+    def made_now(self, caller: str, req: dict[str, Any]) -> str:
+        """Who a job added now is set for, by the code, never by the request: a room's own tool for itself, the session that
+        calls it (Workers.calling, read once at the call); a job for another room, or with no room calling, who it answers now."""
+        room = self.room_of(caller, req)
+        return self.workers.calling(room) if caller and room == caller else self.workers.answering(room)
+
+    def room_of(self, caller: str, req: dict[str, Any]) -> str:
+        return str(req.get("room") or caller) or (next(iter(self.room_confs)) if len(self.room_confs) == 1 else "")
+
     # the schedule tool and yerk schedule
     async def handle(self, caller: str, req: dict[str, Any]) -> dict[str, Any]:
         if (action := str(req.get("action", ""))) == "add":
-            return await asyncio.to_thread(self.add, caller, req)
+            return await asyncio.to_thread(self.add, caller, req, self.made_now(caller, req))
         if action == "remove":
             return await asyncio.to_thread(self.remove, str(req.get("name", "")))
         if action == "list":
@@ -1158,8 +1204,8 @@ class Jobs:
         log.warning("jobs: room %s is not an owner room; its %s call was refused (its own notes only)", room, action)
         return {"ok": False, "line": words.JOBS_OWNER_ONLY}
 
-    def add(self, caller: str, req: dict[str, Any]) -> dict[str, Any]:
-        room = str(req.get("room") or caller) or (next(iter(self.room_confs)) if len(self.room_confs) == 1 else "")
+    def add(self, caller: str, req: dict[str, Any], made: str = "") -> dict[str, Any]:
+        room = self.room_of(caller, req)
         if room not in self.room_confs:
             return {"ok": False, "error": f"no room {room!r}; rooms: {', '.join(self.room_confs)}"}
         tz = str(req.get("tz") or "") or default_tz(self.room_confs, room, self.daemon_conf)
@@ -1168,7 +1214,7 @@ class Jobs:
                            str(req.get("deliver") or "announce"), float(req.get("cap_minutes") or 0),
                            str(req.get("account") or ""), int(self.conf.get("note_chars", NOTE_CHARS)),
                            str(req.get("model") or ""), str(req.get("effort") or ""), self.workers.models,
-                           [str(a) for a in req.get("addons") or []], self.room_confs[room], int(req.get("wakes") or 0))
+                           [str(a) for a in req.get("addons") or []], self.room_confs[room], int(req.get("wakes") or 0), made)
         if out["ok"]:
             log.info("job %s: added from %s (%s), next %s", out["name"], caller or "the command line", out["schedule"], out["next_text"])
         return out
@@ -1217,6 +1263,12 @@ class Jobs:
             return self.tell(run, job.deliver)
         if job.kind != "agent":
             return {"ok": False, "error": f"job {name} is a {job.kind} job; only agent jobs and notes are fired this way"}
+        if not answers(had := stamped(self.state, name, job.room), self.workers.answering(job.room)):   # set for others: no worker
+            self.ledger.job_run_set(run_id, ended=time.time(), exit="not run", result="did not start",
+                                    delivery=words.JOB_HELD if had else words.JOB_HELD_UNKNOWN)
+            await self.alert(job, words.JOB_HELD_LINE.format(name=name, room=job.room), run_id, owners=True)
+            log.info("job %s: run %d held, its room answers others than it was set for", name, run_id)
+            return {"ok": True, "run": run_id, "held": True}
         out = await self.workers.start(job.room, brief_for(job, run_id, float(run["fired"])), account=job.account,
                                        cap_minutes=job.cap, job=name, effort=job.effort, addons=list(job.addons),
                                        model=self.workers.models.get(job.model.lower(), job.model))   # an alias, by the list
@@ -1232,27 +1284,40 @@ class Jobs:
         """A note is due, or a watch found something (a script job with deliver = "tell" whose run had output): its room's
         own session is told the text the runner kept in the run's folder (the note's message, the script's stdout), in a
         harness turn of its own once the room is idle (as a job worker's result is), and says it in its voice. The run
-        reads undelivered until that turn ends, so a restart before then has it told at the next start (reattach)."""
+        reads undelivered until that turn ends, so a restart before then has it told at the next start (reattach). Its job
+        set for others than the room answers now (its stamp; none kept, in a room not the owner's alone): the room is told the
+        note's or the watch's own held line alone and the run reads held, its text left in the run's folder for the owner.
+        Told, the turn carries that stamp (`made`), so the room's write holds it from a session made for others, the same line."""
         rid, room, note, mid = int(run["id"]), str(run["room"]), run["kind"] == "note", told_id(run)
         done = {"ended": time.time(), "exit": "done", "result": "note"} if note else {}     # a script's own end stays
         if deliver == "silent" or room not in self.rooms:
             why = "silent (deliver = silent)" if deliver == "silent" else f"skipped: no room {room!r} in this daemon"
             self.ledger.job_run_set(rid, **done, delivery=why)
             return {"ok": True, "run": rid}
-        try:
-            text = self.told_text(run)
-        except OSError as e:
-            return {"ok": False, "error": f"the {'note' if note else 'watch'}'s text could not be read: {e}"}
+        line, had = words.NOTE_HELD if note else words.FOUND_HELD, stamped(self.state, str(run["job"]), room)
+        if held := not answers(had, self.workers.answering(room)):
+            text = line
+        else:
+            try:
+                text = self.told_text(run)
+            except OSError as e:
+                return {"ok": False, "error": f"the {'note' if note else 'watch'}'s text could not be read: {e}"}
         self.ledger.inbound_add(mid, room, "note" if note else "watch", HARNESS, len(text))
-        self.ledger.job_run_set(rid, delivery=WAITING, told=time.time())
+        self.ledger.job_run_set(rid, **(done if held else {}), delivery=(words.JOB_HELD if had else words.JOB_HELD_UNKNOWN)
+                                if held else WAITING, told=time.time())
         self.told.add(rid)
 
         def then(state: str, ids: list[str], chars: int) -> None:
-            self.ledger.job_run_set(rid, **({**done, "ended": time.time()} if note else {}),
-                                    delivery="delivered" if state == "answered" else "failed", message_ids=",".join(ids))
-        self.workers.ask(room, Inbound(mid, HARNESS, text, cap=self.workers.conf.relay_reply, then=then, alone=True))
-        log.info("%s %s: run %d asked a turn in %s", "note" if note else "watch", run["job"], rid, room)
-        return {"ok": True, "run": rid, "inbound": mid}
+            if held:
+                self.ledger.job_run_set(rid, message_ids=",".join(ids))
+                return
+            self.ledger.job_run_set(rid, **({**done, "ended": time.time()} if note else {}), message_ids=",".join(ids),
+                                    delivery=words.JOB_HELD if not msg.made else "delivered" if state == "answered" else "failed")
+        msg = Inbound(mid, HARNESS, text, cap=self.workers.conf.relay_reply, then=then, alone=True,
+                      made="" if held else had or OWNER_AUDIENCE, held=line)     # made cleared: the room's write held it
+        self.workers.ask(room, msg)
+        log.info("%s %s: run %d %s in %s", "note" if note else "watch", run["job"], rid, "held" if held else "asked a turn", room)
+        return {"ok": True, "run": rid, "inbound": mid, **({"held": True} if held else {})}
 
     def found(self, job: Job, run: dict[str, Any]) -> dict[str, Any]:
         """A watch's run had output: told now when its room was told fewer than the job's `wakes` times in the last hour
@@ -1417,9 +1482,13 @@ class Jobs:
             await self.edit(job, rows, f"{DONE} " + words.JOB_OK_AGAIN.format(name=job.name, at=t[0], failed=failed))
         return False
 
-    async def alert(self, job: Job | None, line: str, run_id: int, room: str = "") -> list[str]:
-        """One line to the machine room (rooms.toml role = "machine"), else [jobs] ops_room, else the job's room."""
+    async def alert(self, job: Job | None, line: str, run_id: int, room: str = "", owners: bool = False) -> list[str]:
+        """One line to the machine room (rooms.toml role = "machine"), else [jobs] ops_room, else the job's room; `owners`:
+        the owner's alone, said only where it lands in an owner room, never in a room with people (the log has it then)."""
         target = self.alert_room(job, room)
+        if owners and str(self.room_confs.get(target, {}).get("privacy", "owner")) != "owner":
+            log.warning("jobs: not said in %s, a room that is not the owner's: %s", target, line)
+            return []
         if (ch := self.channels.get(target)) is None:
             log.warning("jobs: no room to alert (%r); %s", target, line)
             return []

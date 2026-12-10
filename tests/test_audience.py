@@ -12,11 +12,14 @@ import sys
 import time
 import tomllib
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from test_jobs import FakeSystemd, write_jobs
 from test_people import install
 from test_workers import ended, setup  # noqa: F401  (setup: a fixture)
 
+from yerk_ai import jobs
 from yerk_ai import room as roommod
 from yerk_ai import words
 from yerk_ai import workers as wk
@@ -1234,3 +1237,317 @@ def test_a_session_with_no_audience_recorded_is_written_a_report_made_for_the_ow
         assert not [t for _, t in sends if WORD in t]
     else:
         assert msg.text == f"{WORD} found" and msg.must == "report saved" and msg.sent.endswith(msg.text)
+
+
+# W9: a note a room's own session adds (the schedule tool: a room with people's own notes through jobs.notes, an owner room's
+# through jobs.handle, as daemon.tool_schedule routes them) is told when due (jobs.run, Jobs.fire, Jobs.tell) only into a session
+# made for the audience it was set for; after a change of who the room answers its words reach no session, and the room is told
+# the note's own held line. Every room, person and word here is made up.
+NOTE_WORD = "marrowfen-3307"                     # made up: a word only the session that added the note had
+
+
+def quiet(t, wait=20.0):
+    """The room idle and no harness turn of the daemon's waiting or asked in it."""
+    end = time.time() + wait
+    while (t.room.busy or t.room.queue or t.w.waiting.get("r") or t.w.asked.get("r")) and time.time() < end:
+        time.sleep(0.05)
+
+
+def job_room(s, tmp_path, monkeypatch, before):
+    """A real Room `r` on the stand-in answering `before`, its first message answered in a session made for it, every
+    RoomProcess.send recorded with the audience its session was made for, and a real jobs.Jobs on the same ledger (fake units)."""
+    priv, state = tmp_path / "private", tmp_path / "state"
+    priv.mkdir(exist_ok=True)
+    state.mkdir(exist_ok=True)
+    s.ledger.__init__(state / "ledger.sqlite")   # the runner opens <state>/ledger.sqlite
+    conf: dict = {"model": "m", "timezone": "UTC", **before}
+    spec = lambda: RoomSpec(room="r", model="m", cwd=tmp_path, tools=["Read"], audience=audience("r", conf))  # noqa: E731
+    room = Room("r", conf, spec, s.accounts, s.chan, tmp_path, s.ledger,
+                FailureTable(tomllib.loads(table("failures.toml").read_text())), Cooldowns(None))
+    sends, real_send = [], RoomProcess.send
+
+    def sending(self, text):
+        sends.append((self.session_id, self.spec.audience, text))
+        return real_send(self, text)
+    monkeypatch.setattr(RoomProcess, "send", sending)
+    s.ledger.inbound_add("1", "r", "c", "owner", 5)
+    room.submit(Inbound("1", "owner", "hello"))  # the room's session, made for who it answers now
+    end = time.time() + 20
+    while (room.busy or room.queue) and time.time() < end:
+        time.sleep(0.05)
+    room.last_human = time.time() - 600          # that message long past: the room idle for a told turn
+    w = s.make({"r": room})
+    sd = FakeSystemd(tmp_path / "units")
+    write_jobs(priv / "jobs.toml", "")
+    t = SimpleNamespace(s=s, priv=priv, state=state, conf=conf, room=room, sends=sends, w=w, sd=sd)
+    t.j = jobs.Jobs(priv, state, s.ledger, {}, {"r": room}, {"r": s.chan}, {"r": conf}, {}, w, units=sd)
+    return t
+
+
+def change(conf, to):
+    for k in ("privacy", "people"):
+        conf.pop(k, None)
+    conf.update(to)
+
+
+async def due(t, name):
+    """The note's timer fires: jobs.run hands it to the daemon (Jobs.handle, fire, tell), as its unit would; the run's row
+    once its turn, told or held, has ended."""
+    loop = asyncio.get_running_loop()
+    handoff = lambda p: asyncio.run_coroutine_threadsafe(t.j.handle("", p["job"]), loop).result(30)  # noqa: E731
+    rc = await asyncio.to_thread(jobs.run, name, t.priv, t.state, t.sd, handoff)
+    await asyncio.sleep(0.1)
+    await asyncio.to_thread(quiet, t)
+    return rc, t.s.ledger.job_runs(job=name)[0]
+
+
+def word_in(t, word, made=None):
+    """The texts holding `word` written to a session, with the audience each was made for (`made`: only those made for it)."""
+    return [(m, x[:120]) for _, m, x in t.sends if word in x and (made is None or m == made)]
+
+
+@pytest.mark.parametrize("case,before,after", [("control", FAMILY, FAMILY), ("owner_to_family", {}, FAMILY),
+                                               ("person_added", FAMILY, BOTH), ("person_dropped", BOTH, FAMILY)])
+def test_w9_a_note_added_by_a_session_made_for_one_audience_is_told_to_no_session_made_for_another(
+        setup, tmp_path, monkeypatch, case, before, after):  # noqa: F811
+    t = job_room(setup, tmp_path, monkeypatch, before)
+    added_by = t.room.rp.spec.audience            # the session that adds the note
+
+    async def go():
+        t.w.begin(asyncio.get_running_loop())
+        add = {"action": "add", "name": "w9-note", "kind": "note", "when": "2099-01-03 10:00",
+               "what": f"Tell them {NOTE_WORD} was the word."}
+        out = await (t.j.handle("r", add) if not before else t.j.notes("r", add))   # as daemon.tool_schedule routes the call
+        assert out.get("ok"), out
+        change(t.conf, after)                     # who the room answers changes before the note comes due
+        return await due(t, "w9-note")
+    rc, run = asyncio.run(go())
+    t.room.shutdown()
+    names = {audience("r", {}): "owner", audience("r", FAMILY): "A(11)", audience("r", BOTH): "B(11,22)"}
+    told = word_in(t, NOTE_WORD)
+    crossed = [(names.get(m, m), x) for m, x in told if m != added_by]
+    print(f"\nW9 {case}: added by a session made-for {names.get(added_by, added_by)}; rc={rc}; delivery={run['delivery']}; "
+          f"texts holding the note's word {len(told)}, to a session made for another {len(crossed)}")
+    assert rc == 0
+    assert not crossed, f"a note added by a session made for {names.get(added_by)} told to a session made for another: {crossed}"
+    if before == after:
+        assert run["delivery"] == "delivered" and told
+    else:
+        assert run["delivery"] == words.JOB_HELD and not told
+        assert [x for _, _, x in t.sends if words.NOTE_HELD in x]    # the note's own held line was told: the road was driven
+
+
+# Each comparison of a job's road, with a case only it catches (made-up rooms, people and words).
+OTHER_WORD, WATCH_WORD, AGENT_WORD, TRANSCRIPT_WORD = "dunmarsh-4419", "brackenlow-6203", "thistlecombe-1187", "sallowmere-2290"
+
+
+def note_add(name, word):
+    return {"action": "add", "name": name, "kind": "note", "when": "2099-01-03 10:00", "what": f"Say {word} now."}
+
+
+def test_a_note_is_held_at_its_tell_when_the_people_changed_before_it_was_due_its_own_line_alone(setup, tmp_path, monkeypatch):  # noqa: F811
+    """The tell's comparison (Jobs.tell): the turn it asks holds the note's held line alone, no word of the message, and the
+    run reads held from the tell on; the message stays in the run's folder for the owner."""
+    t = job_room(setup, tmp_path, monkeypatch, FAMILY)
+    asked, ask = [], t.w.ask
+    monkeypatch.setattr(t.w, "ask", lambda room, msg: (asked.append((msg.text, msg.made, t.s.ledger.job_runs(job="kept")[0]["delivery"])),
+                                                       ask(room, msg))[1])
+
+    async def go():
+        t.w.begin(asyncio.get_running_loop())
+        assert (await t.j.notes("r", note_add("kept", NOTE_WORD))).get("ok")
+        change(t.conf, BOTH)                      # 22 added before the note is due
+        return await due(t, "kept")
+    rc, run = asyncio.run(go())
+    t.room.shutdown()
+    assert rc == 0 and asked == [(words.NOTE_HELD, "", words.JOB_HELD)]
+    assert not word_in(t, NOTE_WORD) and [x for _, m, x in t.sends if words.NOTE_HELD in x and m == audience("r", BOTH)]
+    assert (run["delivery"], run["result"], bool(run["ended"])) == (words.JOB_HELD, "note", True)
+    assert NOTE_WORD in (Path(run["folder"]) / "message").read_text()       # kept for the owner
+
+
+def test_a_note_told_while_its_room_answered_its_stamp_is_held_at_the_write_when_the_people_change_before_it(
+        setup, tmp_path, monkeypatch):  # noqa: F811
+    """The room's write (room.py): the tell found the room answering the note's stamp and asked its turn with `made`; 22 is
+    added before the room takes it, so the run starts a session made for B and the write puts the note's own line in its place."""
+    t = job_room(setup, tmp_path, monkeypatch, FAMILY)
+    submit = t.room.submit
+
+    def submitting(msg):
+        if msg.id.startswith("note-"):
+            change(t.conf, BOTH)                  # after the tell's comparison, before the room's write
+        return submit(msg)
+    monkeypatch.setattr(t.room, "submit", submitting)
+
+    async def go():
+        t.w.begin(asyncio.get_running_loop())
+        assert (await t.j.notes("r", note_add("late", NOTE_WORD))).get("ok")
+        return await due(t, "late")
+    rc, run = asyncio.run(go())
+    t.room.shutdown()
+    assert rc == 0 and not word_in(t, NOTE_WORD)
+    assert [x for _, m, x in t.sends if words.NOTE_HELD in x and m == audience("r", BOTH)] and run["delivery"] == words.JOB_HELD
+
+
+def test_a_note_a_session_made_for_a_adds_after_the_people_changed_inside_its_turn_is_set_for_a_and_held(
+        setup, tmp_path, monkeypatch):  # noqa: F811
+    """The tool's stamp is the calling session's (Workers.calling), never who the room answers at the call."""
+    t = job_room(setup, tmp_path, monkeypatch, FAMILY)
+
+    async def go():
+        t.w.begin(asyncio.get_running_loop())
+        change(t.conf, BOTH)                      # 22 added inside the turn of the session made for A, still the live one
+        assert (await t.j.notes("r", note_add("inside", NOTE_WORD))).get("ok")
+        return jobs.stamped(t.state, "inside", "r"), await due(t, "inside")
+    made, (rc, run) = asyncio.run(go())
+    t.room.shutdown()
+    assert made == audience("r", FAMILY) and rc == 0
+    assert run["delivery"] == words.JOB_HELD and not word_in(t, NOTE_WORD)
+
+
+def test_a_note_from_the_command_line_for_a_room_with_people_is_told_while_they_are_as_at_the_add_and_held_after(
+        setup, tmp_path, monkeypatch):  # noqa: F811
+    """`yerk schedule add` sets its job for who the room answers by rooms.toml as it reads it, with no daemon."""
+    from yerk_ai import cli
+    t = job_room(setup, tmp_path, monkeypatch, FAMILY)
+    monkeypatch.setattr(jobs, "Systemd", lambda: t.sd)
+    monkeypatch.setattr(cli, "rooms", lambda p: {"r": {"timezone": "UTC", **FAMILY}})
+
+    def add(name, word):
+        assert cli.main(["schedule", "add", name, "--kind", "note", "--when", "2099-01-03 10:00", "--what", f"Say {word}.",
+                         "--room", "r", "--private", str(t.priv), "--state", str(t.state)]) == 0
+
+    async def go():
+        t.w.begin(asyncio.get_running_loop())
+        await asyncio.to_thread(add, "cli-one", NOTE_WORD)
+        one = await due(t, "cli-one")
+        await asyncio.to_thread(add, "cli-two", OTHER_WORD)
+        change(t.conf, BOTH)                      # one person added after the add
+        return one, await due(t, "cli-two")
+    (rc1, one), (rc2, two) = asyncio.run(go())
+    t.room.shutdown()
+    assert (rc1, rc2, one["delivery"], two["delivery"]) == (0, 0, "delivered", words.JOB_HELD)
+    assert word_in(t, NOTE_WORD, made=audience("r", FAMILY)) and not word_in(t, OTHER_WORD)
+
+
+def test_a_made_or_audience_key_in_the_schedule_request_changes_nothing(setup, tmp_path, monkeypatch):  # noqa: F811
+    t = job_room(setup, tmp_path, monkeypatch, FAMILY)
+    B = audience("r", BOTH)
+
+    async def go():
+        t.w.begin(asyncio.get_running_loop())
+        assert (await t.j.notes("r", {**note_add("asked", NOTE_WORD), "made": B, "audience": B})).get("ok")
+        made = jobs.stamped(t.state, "asked", "r")
+        change(t.conf, BOTH)
+        return made, await due(t, "asked")
+    made, (rc, run) = asyncio.run(go())
+    t.room.shutdown()
+    assert made == audience("r", FAMILY) and run["delivery"] == words.JOB_HELD and not word_in(t, NOTE_WORD)
+
+
+def test_a_watchs_finding_across_an_owner_rooms_switch_to_family_is_held_its_output_kept(setup, tmp_path, monkeypatch):  # noqa: F811
+    t = job_room(setup, tmp_path, monkeypatch, {})
+
+    async def go():
+        t.w.begin(asyncio.get_running_loop())
+        out = await t.j.handle("r", {"action": "add", "name": "pond-watch", "kind": "script", "deliver": "tell", "when": "*:0/30",
+                                     "what": f"echo {WATCH_WORD}"})
+        assert out.get("ok"), out
+        change(t.conf, FAMILY)                    # the owner room switched to family (rooms.toml, read at a restart)
+        return await due(t, "pond-watch")
+    rc, run = asyncio.run(go())
+    t.room.shutdown()
+    assert rc == 0 and not word_in(t, WATCH_WORD) and [x for _, _, x in t.sends if words.FOUND_HELD in x]
+    assert run["delivery"] == words.JOB_HELD and WATCH_WORD in (Path(run["folder"]) / "stdout").read_text()
+
+
+class Said:
+    def __init__(self):
+        self.lines = []
+
+    async def notify(self, room, line):
+        self.lines.append((room, line))
+        return [f"m{len(self.lines)}"]
+
+
+def test_an_agent_job_across_a_change_starts_no_worker_and_only_the_owner_is_told(setup, tmp_path, monkeypatch):  # noqa: F811
+    t = job_room(setup, tmp_path, monkeypatch, FAMILY)
+    machine, here = Said(), Said()
+    t.j.channels.update({"r": here, "m": machine})
+    t.j.room_confs["m"] = {"role": "machine"}
+    agent = {"action": "add", "room": "r", "kind": "agent", "when": "2099-01-03 10:00", "what": f"Look up {AGENT_WORD}."}
+
+    async def go():
+        t.w.begin(asyncio.get_running_loop())
+        assert (await t.j.handle("", {**agent, "name": "look-job"})).get("ok")
+        assert (await t.j.handle("", {**agent, "name": "look-two"})).get("ok")
+        n = len(t.sends)
+        change(t.conf, BOTH)
+        first = await due(t, "look-job")
+        del t.j.room_confs["m"], t.j.channels["m"]    # no machine room and no ops_room: the owner's road is no room with people
+        return n, first, await due(t, "look-two")
+    n, (rc, run), (rc2, two) = asyncio.run(go())
+    t.room.shutdown()
+    assert (rc, rc2) == (0, 0) and len(t.sends) == n and not word_in(t, AGENT_WORD)
+    for r in (run, two):
+        assert (r["result"], r["delivery"], r["worker"]) == ("did not start", words.JOB_HELD, None)
+    assert not [w for w in t.s.ledger.workers(limit=50) if w.get("job") in ("look-job", "look-two")]
+    assert machine.lines == [("m", words.JOB_HELD_LINE.format(name="look-job", room="r"))] and here.lines == []
+
+
+@pytest.mark.parametrize("changed", [False, True], ids=["unchanged", "changed"])
+def test_the_transcripts_turn_goes_only_to_a_session_made_for_who_its_calling_session_was_made_for(tmp_path, monkeypatch, changed):
+    from fake_channel import ConsoleChannel
+
+    from yerk_ai import transcripts
+    from yerk_ai.config import EXAMPLE_PRIVATE
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    y.add_room("example-room", ConsoleChannel())
+    conf = y.room_confs["example-room"]
+    videos = [{"id": "1", "url": "https://www.example.com/v/1", "title": "", "seconds": 60.0}]
+    monkeypatch.setattr(transcripts, "listing", lambda url, most, accounts: {"ok": True, "name": TRANSCRIPT_WORD, "videos": videos})
+    monkeypatch.setattr(transcripts, "engine", lambda *keys: ("groq", "placeholder"))
+
+    def run(*a, **k):                             # the run, off the loop: the room switched to family with 11 meanwhile
+        if changed:
+            conf.update(privacy="family", people=[11])
+        return {"ok": True, "folder": "f", "all": "a", "videos": 1, "before": 0, "captions": 1, "heard": 0, "failed": [], "speed": 1.0,
+                "check": "", "usd": 0.0, "engine": "groq", "left": 0, "wall": ""}
+    monkeypatch.setattr(transcripts, "run", run)
+    asked = []
+    monkeypatch.setattr(y.workers, "ask", lambda room, msg: asked.append((room, msg.text, msg.made, msg.held)))
+
+    async def go():
+        assert (await y.tool_transcripts("example-room", "https://www.example.com/profile", [], False, 1))["ok"]
+        while y.later:
+            await asyncio.gather(*list(y.later))
+    asyncio.run(go())
+    if changed:
+        assert asked == [("example-room", words.TRANSCRIPTS_HELD, "", words.TRANSCRIPTS_HELD)]
+    else:
+        assert len(asked) == 1 and TRANSCRIPT_WORD in asked[0][1] and asked[0][2:] == (OWNER_AUDIENCE, words.TRANSCRIPTS_HELD)
+
+
+def test_a_note_from_before_the_stamp_is_stamped_once_at_the_first_start_told_after_and_held_after_a_later_change(
+        setup, tmp_path, monkeypatch):  # noqa: F811
+    t = job_room(setup, tmp_path, monkeypatch, FAMILY)
+    write_jobs(t.priv / "jobs.toml", f'[jobs.daily]\nkind = "note"\nschedule = "*-*-* 10:00"\ntz = "UTC"\nroom = "r"\n'
+                                     f'message = "Say {NOTE_WORD} today."\n')
+    assert not jobs.stamped(t.state, "daily", "r")       # from before the stamp: none kept
+
+    def start():
+        return jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd)
+
+    async def go():
+        t.w.begin(asyncio.get_running_loop())
+        t.j = start()                             # the first start of this version: stamped once, with who the room answers then
+        one = await due(t, "daily")
+        t.j = start()                             # a restart, nothing changed: the stamp kept, never taken again
+        two = await due(t, "daily")
+        change(t.conf, BOTH)                      # 22 added later
+        return one, two, await due(t, "daily")
+    (_, one), (_, two), (_, three) = asyncio.run(go())
+    t.room.shutdown()
+    assert jobs.stamped(t.state, "daily", "r") == audience("r", FAMILY)
+    assert (one["delivery"], two["delivery"], three["delivery"]) == ("delivered", "delivered", words.JOB_HELD)
+    assert len(word_in(t, NOTE_WORD, made=audience("r", FAMILY))) == 2 and not word_in(t, NOTE_WORD, made=audience("r", BOTH))

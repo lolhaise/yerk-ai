@@ -99,6 +99,7 @@ class Inbound:
     after: bool = False                   # it folded into a turn that failed: it runs next as its own turn, and its card says so
     sent: str = ""                        # the exact text written to stdin (a recap or the fold's line ahead of it too): what its replay carries
     made: str = ""                        # a worker's report: written only into a session made for this audience (RELAY_HELD else)
+    held: str = ""                        # a note's, a watch's or a transcripts turn's own line in its place there (RELAY_HELD unset)
 
 
 HARNESS = "yerk"                          # the sender of Yerk AI's own messages (a worker's relay)
@@ -1680,7 +1681,7 @@ class Room:
                 continue                          # built), it is never written to: the run starts fresh for who it answers
             for m in resend:                      # a report briefed for others than the session it is written into (`made`, read
                 if m.made and not answers(made, m.made):   # once; unstamped, the owner's), never the conf again: the line alone
-                    m.text, m.must, m.made = words.RELAY_HELD, "", ""
+                    m.text, m.must, m.made = m.held or words.RELAY_HELD, "", ""
             with self.lock:                       # Room.stop sets `stopped` under this lock: it sees `reading`
                 halted = self.stopped             # and TERMs the process, or nothing is written here
                 if not halted:

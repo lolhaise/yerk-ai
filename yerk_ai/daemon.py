@@ -1017,9 +1017,11 @@ class Yerkd:
         at its end one harness turn in the room, alone, with what it made (words.TRANSCRIPTS_DONE). An Instagram profile,
         listed to a signed-in reader only, is said with the way past it: the room's browser add-on's reels action when it
         has one (watch.browses), which saves the profile's reel links for `path`, else `links`. The owner's saved accounts
-        (signin.accounts) list and read in an owner's room alone, as logins are its alone: a person's room reads logged out."""
+        (signin.accounts) list and read in an owner's room alone, as logins are its alone: a person's room reads logged out.
+        Its turn goes only to a session made for who the calling session was made for (Workers.calling, read here, once)."""
         if room not in self.rooms:
             return {"ok": False, "error": words.WATCH_NO_ROOM.format(room=room)}
+        made = self.workers.calling(room)
         p = Path(path).expanduser().resolve() if path.strip() else None
         if sum(map(bool, (url.strip(), links, p))) > 1:
             return {"ok": False, "error": words.TRANSCRIPTS_BOTH}
@@ -1069,7 +1071,7 @@ class Yerkd:
         self.transcribing[room] = (got["name"], len(todo))
         line = float("inf") if owner_yes or uncapped(self.budgets) else transcribe.GATE_USD     # the run books no more than it was let
         said = words.TRANSCRIPTS_FILE.format(n=len(got["videos"]), name=p.name) if p else words.TRANSCRIPTS_LINKS.format(n=len(got["videos"]))
-        task = asyncio.get_running_loop().create_task(self.transcripts_run(room, url.strip() or said, got, folder, line))
+        task = asyncio.get_running_loop().create_task(self.transcripts_run(room, url.strip() or said, got, folder, line, made))
         self.later.add(task)
         task.add_done_callback(self.later.discard)
         log.info("transcripts: %s, %s, %d videos (%d to do), up to US$%.2f", room, got["name"], len(got["videos"]), len(todo), usd)
@@ -1083,9 +1085,10 @@ class Yerkd:
                                                          usd=usd, engine=engine, signed=signed, folder=folder,
                                                          paced=words.TRANSCRIPTS_PACED.format(took=words.span(took)) if took else "")}
 
-    async def transcripts_run(self, room: str, url: str, got: dict[str, Any], folder: Path, line: float) -> None:
+    async def transcripts_run(self, room: str, url: str, got: dict[str, Any], folder: Path, line: float, made: str) -> None:
         """The run off the loop, then its one turn in the room (a run that broke says why in its turn); the room is free
-        for its next run either way."""
+        for its next run either way. The turn carries `made` (who the calling session was made for) and goes only to a session
+        made for it; when the room answers others by then, its own held line alone (TRANSCRIPTS_HELD)."""
         try:
             r = await asyncio.to_thread(transcripts.run, url, got["videos"], folder, self.private / transcribe.GROQ_KEY,
                                         self.memory.embeddings_key, self.booker(room, "transcripts"), self.stopping, line,
@@ -1108,9 +1111,12 @@ class Yerkd:
         else:
             text = words.TRANSCRIPTS_BROKE.format(name=got["name"], why=r["error"])
         log.info("transcripts: %s, %s", room, text[:200])
+        if held := made != self.workers.answering(room):
+            text = words.TRANSCRIPTS_HELD
         mid = f"transcripts-{int(time.time() * 1000)}"
         self.ledger.inbound_add(mid, room, "transcripts", HARNESS, len(text))
-        self.workers.ask(room, Inbound(mid, HARNESS, text, cap=self.workers.conf.relay_reply, alone=True))
+        self.workers.ask(room, Inbound(mid, HARNESS, text, cap=self.workers.conf.relay_reply, alone=True, made="" if held else made,
+                                       held=words.TRANSCRIPTS_HELD))
 
     async def tool_attachments(self, room: str, message: str, name: str) -> dict[str, Any]:
         """The `attachments` tool: the files an earlier Discord message carries saved again to the calling room's inbox by its
