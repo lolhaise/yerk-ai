@@ -9,6 +9,45 @@ files into pieces changes.
 
 ## 2026-12-10
 
+### need-2026-12-09-166 (a person saves a login they already have with /login in their own room, for that room's browser)
+- A login a person saved with /login is typed by the room's browser only while the room answers that person alone: when the owner has the room answer someone else too, or instead, that login's lines leave its browser.env (the people tool's line names it) and the room's process closes so its browser reads the file again; a start does the same for rooms.toml's people, and the person's login is typed again once the room answers them alone.
+- A start, and the people tool, never write a person's room's browser.env over whole: only the lines of a login a person saved there leave or come back (put back at the end), every other line, one you wrote there by hand too, kept as it was and in its order, and the file is not written at all when nothing changes. A make with the `logins` tool, and a person's `/login`, still write that file whole from the room's saved logins, so a line you wrote there by hand goes then.
+- A person's `/login` is theirs: the login keeps the id of the one who typed it, and it is saved only while the room answers that person alone, judged as the room's browser.env is written, under the room's lock; a room whose people changed meanwhile refuses it, nothing written. A make, a start and the people tool read who the room answers at that same moment, so a person's login is never typed for two people after the people tool said it is held back.
+- A link or a file in the place of a person's room's folder in the secrets is refused by the people tool and a start, never followed: the people tool's line says the room's browser file was not written again.
+- A password a person saved with /login is looked for by value in that person's room alone (its `seen` calls), never in an owner room's `seen` nor in the doctor's check and scrub of the owner's memory, since it may be any text.
+
+- A person who offered their room a login they already had, for a site whose sign-in takes a password alone, could not
+  hand it over: the `logins` tool makes new logins with passwords the daemon draws, the web plug-in's form browser types
+  no password, `/login` answered the owner alone, and a password sent in a message stays in the chat. The room said no
+  and worked around the sign-in.
+- Now a person a room answers types `/login` in that room's own channel, as you do: the name, the site, their user and
+  their password. A slash command reaches the daemon alone, never a room's session, and the answer only they see names
+  the login, its site and their user, never the password.
+- It is kept as the room's own login, `secrets/rooms/ROOM/NAME.login` in the private folder, and written to the room's
+  `browser.env` with it (`NAME_USER`, `NAME_PASSWORD`), the two or neither: a `browser.env` that is a folder refuses it,
+  and one that cannot be written puts a replaced login back as it was and takes a new one out. The same name again is
+  the person's new password.
+- The room's browser reads `browser.env` only when it starts, so the room's process closes then, at once or when its
+  answer ends, and its next turn signs in with the login. The room lists it with `logins`, made by no room.
+- A person's `/login` saves in their own person's room alone: never in an owner room, the channel a room watches or
+  another room, and every other slash command stays yours. Your own `/login` saves your login wherever you type it, as
+  before.
+- The `logins` tool's own words and its list now tell a person's room that a login its person already has is theirs to
+  save with `/login` there, never sent in a message; `yerk explain person-logins` has the rest.
+- Refused before anything is written, in words of its own: a user or a password holding `'`, a backtick and `"` (or
+  `'`, a backtick and a backslash) together, which no `browser.env` line carries, so the browser would type its name
+  into the account in place of the password; and a person's `/login` in a room that answers more than one person,
+  whose browser types the room's logins for any of them. Best a password used nowhere else: the room's browser types a
+  saved login on any site and into any field the room asks.
+
+**Upgrading**: nothing to set beyond need 160's: a person's room whose browser add-on reads its `browser.env` signs in
+with the saved login. budgets.toml's `yerk_tools` rises by 99 to 39,709 and the session start's `total` with it, to
+144,905 with need-2026-12-09-170's 1,097 in, for the `logins` tool's sentence; `[per_message.on_hit] recall` by 15 to
+2,715 and `[per_message] cap` by the same 15 to 6,365, as with need-2026-12-09-169's `form-hand` name,
+need-2026-12-09-170's `new-room` name and this one's `person-logins` in, the answer to "what can you do" on a fresh
+install goes 15 over 2,700; and `[code] lines` by 167 to 46,232. An install that keeps its own budgets.toml raises them
+the same.
+
 ### need-2026-12-09-170 (an owner room makes a new room for a person: its Discord channel and the room behind it)
 
 - An owner room can now make a person's room when you ask it there, for a test or for someone new: its `new_room` tool

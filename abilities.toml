@@ -590,7 +590,7 @@ how = [
   "Never over a login: a name already saved, a link in its place too, is refused and left as it was, so the owner's own login is replaced by /login alone.",
   "A person's room (need 160): its logins are its own, in the private folder's secrets/rooms/ROOM, 0600 in 0700 folders no room reads; it lists and makes those alone, never the owner's or another room's, and each make writes the room's browser.env beside them, each login as NAME_USER and NAME_PASSWORD in the dotenv shape a browser add-on reads its secrets from (Playwright MCP's --secrets), so the room's own browser types a part when the room types its name. No list, card or file of Yerk's holds the password, and the browser blanks its exact text in what it says back, not a page's own copies (a field that shows it, a screenshot, a page's script, a request's details); it types it wherever the room asks, checking no site as hands does, so the room types a login only into its own site's password fields and reads such a page by its text alone. yerkd makes browser.env, empty, before that browser starts (at its start and at the room's logins call), and a make writes the login and the file together or neither, under one lock a room. The browser reads the file only when it starts, so a login made in a conversation types from its next start, never in that conversation, and the room sends no sign-up with it before then. The seen tool and the doctor look for its passwords whatever the room's name; a room named \".\" or \"..\", or with a slash in its name, is no folder of its own and keeps none.",
   "Typed unseen: the browser's type takes the login by its name, the user into the email field and the password into each password field, a confirm field too, only on the login's own site over https (the logins ability); the plug-in, the seen tool and the doctor look for a made password as for a saved one.",
-  "An account the owner has already, whose password is not saved, is theirs to save with /login, or the site's own reset sets a new password made this way; sending the sign-up or the sign-in is still an outward click that waits for the owner's word.",
+  "An account the owner has already, whose password is not saved, is theirs to save with /login, or the site's own reset sets a new password made this way; in a person's room, one its person has is theirs to save with /login there (person-logins); sending the sign-up or the sign-in is still an outward click that waits for the owner's word.",
 ]
 tier = "free"
 needs = "the logins tool, every room's; in an owner's room the browser ability with type's login in its plug-in, in a person's room a browser add-on started with the room's browser.env as its secrets file (--secrets), and with --image-responses omit"
@@ -599,6 +599,28 @@ free_path = "this is the free path"
 asked_as = ["make me an account", "create an account for me", "make an account for me", "sign me up on", "sign up for me",
             "register me on", "open an account for me", "new account on the site", "is a login saved", "which logins are saved",
             "a password for the new account"]
+
+# need-2026-12-09-166: a person offered their room a login they already had, for a site whose sign-in takes a password
+# alone; the logins tool made new logins only, the form browser types no password, /login was the owner's alone, and a
+# password sent in a message stays in the chat.
+[abilities.person-logins]
+state = "built"
+what = "Saves a login a person already has for their own room's browser: in a person's room, a person the room answers types /login there, the name, the site, their user and their password, and the daemon keeps it as that room's own login with its browser.env, so the room's browser signs in with it by name from the room's next turn and no room, reply or log line holds the password."
+how = [
+  "Saved with /login in the person's own room's channel, the command the owner saves theirs with: a slash command reaches the daemon alone, never a room's session as a message would, and the answer only the person sees names the login, its site and their user, never the password.",
+  "Kept as the room's own login, secrets/rooms/ROOM/NAME.login in the private folder, 0600 in 0700 folders no room reads, and written to the room's browser.env with it as NAME_USER and NAME_PASSWORD, the two or neither, under the room's lock (site-accounts); the same name again is the person's new password, and a link in its place is refused.",
+  "The room's process then closes, at once or when its answer ends, since its browser reads browser.env at its own start alone: the room's next turn signs in with the login, which its logins list shows, made by no room.",
+  "Never the owner's: a person's /login saves in their own person's room alone, never in an owner room, the channel a room watches or another room, and every other command stays the owner's; the owner's own /login saves the owner's login, as before.",
+  "A room offered a password in a message asks the person to save it with /login instead, never for the password itself: the logins tool's words and its list say so.",
+  "Refused before anything is written, in words of its own: a user or a password holding ' a backtick and \" (or ' a backtick and a backslash) together, which no browser.env line carries, so the browser would type its name in place of it; and a person's /login in a room that answers more than one person, whose browser types the room's logins for any of them.",
+  "Best a password used nowhere else: the room's browser types a saved login on any site and into any field the room asks (site-accounts), and a person cannot take one back but by a new password on the site.",
+]
+tier = "free"
+needs = "a person's room on Discord with its slash commands on, and its browser add-on started with the room's browser.env as its secrets file (site-accounts)"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["use my existing login", "save the password i already use", "take my login", "a login i already have", "save my own login",
+            "sign in with my own account"]
 
 # need-2026-11-29-140: a room asked to buy a ticket for the owner got the store's ticket box to its total, and the browser
 # refused the box's checkout button as a pay button, so neither the cart nor the checkout was reached; and no room held a card.
@@ -2704,5 +2726,5 @@ needs = ["later", "key:github"]
 what = "always on: memory, rooms, jobs, workers, the gates and the docs"
 group = "core"
 default = "on"
-abilities = ["abilities", "assistant-files", "attachments", "browser-folder", "capture", "claude-docs", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "new-room", "open-loops", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-files", "room-people", "room-settings", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
+abilities = ["abilities", "assistant-files", "attachments", "browser-folder", "capture", "claude-docs", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "new-room", "open-loops", "person-logins", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-files", "room-people", "room-settings", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
 needs = []

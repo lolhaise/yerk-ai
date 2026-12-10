@@ -158,9 +158,10 @@ def mend(path: Path, daylog: bool, backup: Path, dry: bool) -> list[int]:
     return rewrite(path, backup, fix, dry)
 
 
-def kept(private: Path) -> tuple[str, ...]:
-    """The values a line is looked through for by value: each saved login's password and each saved card's number."""
-    return logins.passwords(private) + paycards.shown(private)
+def kept(private: Path, room: str = "") -> tuple[str, ...]:
+    """The values a line is looked through for by value: each saved login's password and each saved card's number; a
+    password a person saved with /login in `room` alone (logins.passwords), never in the owner's memory or another room."""
+    return logins.passwords(private, room) + paycards.shown(private)
 
 
 def leaked(private: Path, m: memory.Settings, now: float, values: tuple[str, ...] | None = None) -> dict[Path, list[tuple[int, str]]]:

@@ -178,9 +178,9 @@ def test_a_browser_file_that_cannot_be_written_takes_the_login_back_out_or_says_
     real, folder = logins.browser, tmp_path / "private" / "secrets" / "rooms" / PERSON
     refusals = ["full"]
 
-    def standin(private, room):
+    def standin(private, room, alone=None):
         if not refusals:
-            return real(private, room)
+            return real(private, room, alone)
         if refusals.pop(0) == "locked":
             folder.chmod(0o500)                         # the folder takes no removal now
         raise OSError(errno.ENOSPC, "no space left on the device")

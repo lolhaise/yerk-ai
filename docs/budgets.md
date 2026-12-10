@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 144806`
+- `total = 144905`
 
 ## [session_start.claude_code]
 
@@ -206,15 +206,19 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-09, need-2026-12-09-169: the web plug-in's `web_browser` gains `hand` and `take` (a tab put on the person's own screen as a live view, so they pass a robot check in front of a form the room filled and send it themselves, a room's own browser having no owner's hold to give) and its sentence on them: measured the way its 1,580 was, the entry built from the plug-in's own list as a room's JSON spaces it, 1,576 on main to 1,796 on this branch, 220 more; so 5,960 to 6,180. No other line was lowered to pay for it, the total rose by the 220 (to 143,509 on 143,289; to 143,709 on main's 143,489, need-2026-12-09-165's 200 on the mechanics line beside it).
 
+2026-12-10, need-2026-12-09-166: the `logins` tool's sentence that a login a person already has is theirs to save with /login in their own room, never in a message (a person's room, offered such a login, had no way to take it and read the tool as making new ones alone): its entry 99 characters more as Claude Code counts them, measured the way the lines above were (the entry's name, description and input schema as compact JSON) on main and on this tree, 1,170 to 1,269 in this environment, all 30 at 36,815 to 36,914; so 38,513 to 38,612. No other line was lowered to pay for it, the total rose by the 99 (to 143,588 on main's 143,489; to 143,808 on main's 143,709, need-2026-12-09-169's 220 on the other entries' line beside it).
+
 2026-12-09, need-2026-12-09-170: Yerk's own `new_room` tool (an owner room makes a person's room, its Discord channel and the room behind it, on the owner's own words), 1,078 as a room's JSON spaces its entry: yerk_tools 38,513 to 39,591. No other line was lowered to pay for it, the total rose by the 1,078 (to 144,567 on main's 143,489).
 
 2026-12-10, need-2026-12-09-170's third fix: the `new_room` entry measured again as a room's JSON spaces it, 1,097 (its description says the room is sealed with a new persona and rulebook, its voice from a folder the room writes): yerk_tools 39,591 to 39,610. No other line was lowered to pay for it, the total rose by the 19 (to 144,586).
 
 2026-12-10, need-2026-12-09-170: main ee4fd4cb folded in (need-2026-12-09-169's 220 on deferred_tool_names, to 6,180) beside this branch's 1,097 on yerk_tools (to 39,610): each part as the side that moved it has it, the total the sum of the merged parts, 144,806.
 
+2026-12-10, need-2026-12-09-166: main 9f698e76 folded in (need-2026-12-09-170's `new_room` entry, 1,097 as a room's JSON spaces it, the name as Claude Code hands it, measured again on main and on the merged tree) beside this branch's 99 on the `logins` entry (1,232 to 1,331 measured the same way on ee4fd4cb and on the merged tree): each side's measured change on the line both moved from 38,513, so 39,709, and the total the sum of the merged parts, 144,905 on 143,709.
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 39610`
+- `yerk_tools = 39709`
 - `deferred_tool_names = 6180`
 - `mcp__hands__ = 14405`
 - `mcp__web-ladder__web_image = 913`
@@ -326,7 +330,11 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-08, need-2026-12-07-158: on need-2026-12-07-159's same 100, folded over it (the recall part's note below).
 
-- `cap = 6350`
+2026-12-10, need-2026-12-09-166 folded over need-2026-12-09-169: 6,350 to 6,355, the recall part's 5 below.
+
+2026-12-10, need-2026-12-09-166 folded over need-2026-12-09-170: 6,355 to 6,365, the recall part's 10 below.
+
+- `cap = 6365`
 
 ## [per_message.parts]
 
@@ -371,7 +379,11 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-08, need-2026-12-07-158 folded over need-2026-12-07-159: with both names in (room-browser and form-checks) the answer to "what can you do" on a fresh install is 2,621 as the recall part renders it, 79 under 2,700, so 159's 100 holds both and the line stays 2,700, the cap above with it.
 
-- `recall = 2700`
+2026-12-10, need-2026-12-09-166 folded over need-2026-12-09-169: 2,705. On a fresh install (no key, none of the programs) the answer to "what can you do" sat at 2,679 on main 5ffe534f as the recall part renders it; this branch's person-logins name (a person saves a login they already have with /login, for their own room's browser) took it to 2,694 alone, and main's form-hand name (a form's robot check handed to the person's own screen, need-2026-12-09-169) to 2,690 on main ee4fd4cb alone. Each side fit: the two met when main was folded in, 2,705 with both names in, 5 over the line, and the census rides whole or not at all; so 5 more, exactly what the two names need, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 5.
+
+2026-12-10, need-2026-12-09-166 folded over need-2026-12-09-170: 2,715. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,700 on main 9f698e76 alone as the recall part renders it, with its new-room name (an owner room makes a person's room and its channel), and 2,705 on this branch alone, with its person-logins name; each fit its own line. With both names in, on the merged tree, it needs 2,715, 10 over 2,705, and the census rides whole or not at all; so 10 more, exactly what the two names need, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 10.
+
+- `recall = 2715`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 
@@ -1271,7 +1283,19 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-10, need-2026-12-09-170's fourth fix: the bot always let into the channel the tool makes, an undo that never says more than it did, the voice read from the root of the disk with no link and no `..`, not folded to fit: move.py 19 (BOT_ALLOW and the bot's own member overwrite in let_in; the block cut by its own text; what a fault failed at), daemon.py 11 (each voice root resolved once and matched as written or resolved, the open from the root of the disk, a `..` refused; the room's line by what failed, and a block that could not be taken back), words.py 8. 46,065: 46,027 plus 38.
 
-- `lines = 46065`
+2026-12-10, need-2026-12-09-166: a person saves a login they already have with /login in their own room, as that room's own login with its browser.env, the two or neither, and the room's process closes so its browser reads the file at its next turn, not folded to fit: logins.py 26 (save's room: its lock, the browser file's check and write, the put-back; the module's paragraph), daemon.py 13 (login_save's person), words.py 13 (the person's answers, the room's two lines naming /login), channels/discord.py 6 (a person's /login taken in their own room's own channel), room.py 3 (respec's why and its answer), mcp_server.py 1 (the logins tool's sentence). 45,838: 45,776 plus 62.
+
+2026-12-10, need-2026-12-09-166's cold read: a person's /login refused, before anything is written, for a user or a password no browser.env line carries (its browser would type the name, never the value) and in a room that answers more than one person (its browser types the room's logins for any of them), not folded to fit: logins.py 4 (the check and save's docstring), daemon.py 4 (login_save's people count and its docstring), words.py 4 (the two answers). 45,850: 45,838 plus 12.
+
+2026-12-10, need-2026-12-09-166's second cold read: a person's own login is typed only while the room answers that person alone (its browser.env written again when its people change, at a start and by the people tool), and a password a person picks is looked for in their room alone, never in the owner's memory or another room's seen, not folded to fit: logins.py, daemon.py, doctor.py and words.py. 45,903: 45,850 plus 53.
+
+2026-12-10, need-2026-12-09-166's third fix: a start never writes a person's room's browser.env over whole, nor the people tool: only the lines of the logins a person saved there leave or come back, every other line kept byte for byte and in its order, the file not written when nothing changes (a make and a person's /login still write it whole from the room's saved logins, so a line written there by hand goes then), not folded to fit: logins.py 23 (again's lines, the one whole write browser and again share), daemon.py 1 (the docstrings). 45,927: 45,903 plus 24.
+
+2026-12-10, need-2026-12-09-166's fourth fix: a person's login is typed only while the room answers that person alone, judged as its browser.env is written, under the room's lock, and a person's /login is stamped with the one who typed it and refused there unless the room answers them alone; again takes its folder from folders(), so a link in a room folder's place is refused, not folded to fit: logins.py 10 (browser and again call the reader under the lock, again's folder, save's refusal, the docstrings), daemon.py 5 (the readers passed, login_save's person id, the docstrings), channels/discord.py 1 (the id of the one who typed /login). 45,943: 45,927 plus 16.
+
+2026-12-10, need-2026-12-09-166: main 9f698e76 folded in (need-2026-12-09-170, at 46,065) beside the branch's own 167 (62, 12, 53, 24 and 16 above, on 45,776), not folded to fit: 46,232, the folded tree counted.
+
+- `lines = 46232`
 
 ## Uncapped
 
