@@ -442,7 +442,7 @@ how = [
   "The check named on a full page too: a check's own frame drawn at least 200 by 200 in front of the page (its picture challenge; a reCAPTCHA by its host and path, or hCaptcha, Cloudflare's or Arkose's), on open, on read and after a click; and the page's own words that its check refused this browser (reCAPTCHA verification failed, an invalid captcha, flagged as possible spam) after a click on a form's send only, when the click brought them; the widget's own box, its badge and the words that a page is protected by reCAPTCHA name nothing, nor do a check's words that stood on the page before the click (a form's please complete the captcha below, a help page on the error, a spam folder).",
   "The note after the click: what the check guards has not gone through, the browser neither solves a check nor spoofs one, and another send from it meets the same check, so the room stops sending.",
   "The person's step on the same tab: on the owner's word, hold puts that tab on the owner's screen with the form as filled, the owner passes the check and sends it, and release gives the tab back; a read then says whether it went (its confirmation), never taken as sent before that.",
-  "A page that refuses the person there too: theirs to send from their own browser, the room giving what it filled; a room whose browser has no hold to give, such as a person's room's own, has no way past the check yet and says so, never retrying it.",
+  "A page that refuses the person there too: theirs to send from their own browser, the room giving what it filled; a room whose browser has no hold to give, such as a person's room's own, hands the tab to the person's own screen instead (form-hand), never retrying it.",
 ]
 tier = "free"
 needs = "the browser ability's plug-in at a version that names a check in front of a form, and tab-hold on the computer its profile runs on"
@@ -2049,6 +2049,17 @@ needs = "a room on Discord whose privacy is family or shared, with a layer of it
 free_path = "this is the free path"
 asked_as = ["answer them too", "answer this person too", "reply to them too", "add a person to this room", "who do you answer here"]
 
+# need-2026-12-09-170: an owner room was asked for a new channel to try a person's room out in, and could make neither the
+# channel (its Discord tool only reads and posts) nor the room behind it (`yerk room add` writes rooms.toml, which no room
+# writes), so a person had to run it.
+[abilities.new-room]
+state = "built"
+what = "Makes a new room for a person when the owner asks an owner room for one, for a test or for someone new: the room's `new_room` tool makes a private Discord channel NAME-on-yerk with the person let in by their Discord user id (the owner's own for a test the owner plays) and the room behind it, made like a person room on Discord (its `like`, else the last one) by `yerk room add`'s own road, so that room's wall is reused and nothing else of it: sealed, a layer of its own with a new persona and rulebook from the person template (no file of that room's read; a value of it naming that room or holding one of its folders stops it), the channel letting in the owner, the bot and the person alone, the voice file the room names (in a folder it writes itself, its work folder or one its shell's sandbox lets it write, never one holding or inside Yerk's or an account's, never its layer or a `read` folder; never a hidden name there, a secret or a text of a secret's shape; read part by part with no link on the way, within the room_voice budget), its persona's section on its person filled with the room's one sentence on who the person is and the owner's name ([import] me), the block loaded and through the people guard before anything is written, rooms.toml backed up first; no test webhook; a name a channel has already refused, as is one Yerk writes a folder of at the private folder's top (backups, memory, secrets), there yet or not. Two calls run one at a time, a setup switch waiting too, and rooms.toml is read again just before the block is written, so neither loses a block. Only on the owner's own words of that turn, in the owner's own rooms, the tool on no other room's allow. A failure after the channel is made deletes it and puts the rest back, rooms.toml's block by its own text, so the name is free again, or the answer says what stays. Then the quiet restart `yerk setup on` uses, which puts rooms.toml and the new layer back when yerkd gives no status on them; the channel stays then. `yerk room add NAME` with no --from makes one the same way from a terminal."
+tier = "free"
+needs = "a person room on Discord to make it like, and Yerk's bot with Manage Channels on the server; nothing to set"
+free_path = "this is the free path"
+asked_as = ["make a new room", "a new channel", "a room for someone new", "a test room", "a room for a new person"]
+
 [abilities.retention]
 state = "built"
 what = "Keeps the state folder from growing forever: `yerk retention` runs each night (units/yerk-retention.timer) and keeps a room's stream log and assembled log 14 days, gzipped a day at a time; a room's Claude Code transcripts 30 days after their last write, and never the session the room is on, one written in the last 24 hours or one of a room mid-turn or with a message waiting; the ledger's timing rows 90 days; a finished worker's folder and its transcript 30 days; a room's scratch, its work folder but the person's files and any top folder holding a file named KEEP, and the copies of what it sent, 2 days, and past 500 MB its oldest files first, never one written in the last hour or while the room has a turn running; a swept room finds what went where, and for how long, in its work/RETENTION.md. Nothing is deleted on the spot: what leaves waits 7 days in the state folder's trash, a room's scratch 1 day, so a wrong rule costs a week (scratch: a day), not data. It never touches the memory tree, the private folder, a room's attachments, a KEEP folder or a file still open. The days are [retention] in yerkd.toml; `yerk retention --dry-run` says what would go and how much, and the morning diff says what went and from which room's folders."
@@ -2228,6 +2239,25 @@ price = "none"
 free_path = "this is the free path"
 asked_as = ["apply to jobs for me", "fill in this application", "fill out the form for me", "submit the form for me",
             "sign me up on the site", "a browser of my own", "upload my resume to the site"]
+
+# need-2026-12-09-169: a room with people filling job applications on its person's word met a reCAPTCHA picture challenge
+# at every send on one job board's forms, and its own browser had no hold to give: the owner's hold puts a tab on the
+# owner's screen, and the person was on a device of their own, so each filled form was redone there by hand.
+[abilities.form-hand]
+state = "built"
+what = "Hands a form the room filled to the person's own screen: when a robot check stands in front of its send, the web plug-in's web_browser names it after the click, and hand puts that tab on the person's phone or computer as a live view, a link the room gives them, so they pass the check and press the send themselves; the browser never solves a check or passes itself off as a person."
+how = [
+  "The check named: a check's own frame drawn at least 200 by 200 in front of the page (a reCAPTCHA's picture challenge, hCaptcha's, Cloudflare's or Arkose's), after a click and on read; a click on the send that met one says the form has not gone.",
+  "hand serves one tab as a live page from the plug-in's own process: the tab as it is drawn, refreshed under a second, and the person's own taps, typing, a few named keys and scrolling passed to it through the browser's own input; never an address, a script or another tab.",
+  "Its address is the box's own tailnet address, or browserHandListen in web.json's fetch section (a tailnet or LAN address; 127.0.0.1 keeps it on the box), never a public one; its key rides in the link's fragment, which a link preview never reads, and its Host is checked.",
+  "One tab at a time, 15 minutes at most (browserHandMinutes); it ends on the person's Done, the room's take, the tab's close or its time. Until then the room's fill, click and upload on that tab wait; a read after says whether the form went, never taken as sent before that.",
+]
+tier = "free"
+needs = "room-browser in the room, and the person's device on the box's tailnet (or its network, with browserHandListen set); with neither, the view opens on the box alone and says so"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["a live view of the browser", "show me the browser on my phone", "let me solve the captcha on my phone",
+            "i'll pass the robot check myself", "hand me the form to submit", "send me the filled form to submit myself"]
 
 [abilities.web-watch]
 state = "built"
@@ -2576,7 +2606,7 @@ asked_as = ["delete a file in the work folder", "delete a file of your own", "re
 what = "pages, search and pictures from the web, and a browser that opens, reads and fills pages"
 group = "reach"
 default = "on"
-abilities = ["web", "web-documents", "room-browser", "bookings-guest", "commons-answers", "oebb-trains", "worker-web"]
+abilities = ["web", "web-documents", "room-browser", "form-hand", "bookings-guest", "commons-answers", "oebb-trains", "worker-web"]
 needs = ["node", "chromium"]
 server = "web"
 allow = ["web_fetch", "web_search", "web_image", "web_browser"]
@@ -2674,5 +2704,5 @@ needs = ["later", "key:github"]
 what = "always on: memory, rooms, jobs, workers, the gates and the docs"
 group = "core"
 default = "on"
-abilities = ["abilities", "assistant-files", "attachments", "browser-folder", "capture", "claude-docs", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "open-loops", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-files", "room-people", "room-settings", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
+abilities = ["abilities", "assistant-files", "attachments", "browser-folder", "capture", "claude-docs", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "new-room", "open-loops", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-files", "room-people", "room-settings", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
 needs = []

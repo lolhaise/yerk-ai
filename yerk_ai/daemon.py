@@ -11,6 +11,7 @@ import argparse
 import asyncio
 import contextlib
 import difflib
+import errno
 import fcntl
 import hashlib
 import json
@@ -20,6 +21,7 @@ import re
 import secrets
 import signal
 import socket
+import stat
 import sys
 import threading
 import time
@@ -30,7 +32,7 @@ from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from . import (beat, context, curate, deletes, deploy, docs, doctor, due, emails, evidence, gates, github, hooks, inbox, jobs, location, logins, mcp_server,
-               memory, mentions, needs, nolink, paycards, pictures, pipeline, render, shape, signin, status, taste, texts, transcribe, transcripts, usage, voice_note,
+               memory, mentions, move, needs, nolink, paycards, pictures, pipeline, render, shape, signin, status, taste, texts, transcribe, transcripts, usage, voice_note,
                watch, workers)
 from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
 from .channels import page
@@ -56,8 +58,10 @@ YERK_TOOLS = ["mcp__yerk__send", "mcp__yerk__hold", "mcp__yerk__recall", "mcp__y
               "mcp__yerk__voice_note", "mcp__yerk__seen", "mcp__yerk__render", "mcp__yerk__watch", "mcp__yerk__need", texts.TOOL, deletes.TOOL, emails.TOOL,
               "mcp__yerk__github_state", "mcp__yerk__page", "mcp__yerk__texts", "mcp__yerk__transcripts",
               "mcp__yerk__attachments", "mcp__yerk__zoom", "mcp__yerk__texting", "mcp__yerk__show", "mcp__yerk__people", "mcp__yerk__unsend",
-              "mcp__yerk__saved", "mcp__yerk__logins", "mcp__yerk__setup"]
+              "mcp__yerk__saved", "mcp__yerk__logins", "mcp__yerk__setup", "mcp__yerk__new_room"]
 SETUP_TOOL = "mcp__yerk__setup"      # the owner's rooms' alone: spec_for leaves it off every other room's allow
+OWNER_TOOLS = (SETUP_TOOL, "mcp__yerk__new_room")     # each the owner's rooms' alone, as setup is
+WHO_MOST = 300         # characters: the new_room tool's sentence on who the person is, written into the new room's persona
 UNSEND_MOST = 20       # the messages one `unsend` call takes back, each read and then deleted or edited on its own
 SAVED_PARTS = {"card": paycards.PARTS, "login": logins.PARTS}   # what the `saved` tool's tap and /saved show of each kind, in order
 # A shell room's sandbox when rooms.toml gives it no [rooms.NAME.sandbox] table: unsandboxed, a Read deny stops `cat` and
@@ -168,6 +172,7 @@ class Yerkd:
         self.sends = 0
         self.pastes: dict[str, tuple[str, dict[str, tuple[str, str]]]] = {}   # room -> (today, its earlier days' blocks)
         self.paste_lock = threading.Lock()
+        self.rooms_lock = asyncio.Lock()     # rooms.toml's writers here, new_room and setup: each reads what the last one wrote
         # a worker's unit never sees the install's secret, any room's folder (each room's token, settings and override)
         # or the private layer's secrets/ (every provider key: money is the daemon's to spend, through its tools, their
         # gates and the ledger). The first two exist before the first unit, since a hidden path that is missing fails its
@@ -241,7 +246,7 @@ class Yerkd:
         token = secrets.token_hex(16)                      # this process's credential, bound with its session
         header = write_private(rdir / "hook-header", f"{mcp_server.HEADER}: {token}\n")    # curl reads it: never in an argv
         code = [*self.code_reads(), *self.plugin_reads(), *self.worker_reads(name), *self.docs_reads(name), *self.room_reads(name)] if self.owner(name) else []   # the checkouts that run, each worker's folder, Yerk's docs, the other rooms' work
-        ours = [t for t in YERK_TOOLS if t != SETUP_TOOL or self.owner(name)]      # setup: the owner's rooms alone
+        ours = [t for t in YERK_TOOLS if t not in OWNER_TOOLS or self.owner(name)]      # setup, new_room: the owner's rooms alone
         settings: dict[str, Any] = {"permissions": {"allow": [f"Read(/{layer}/**)", *code, *ours, *conf.get("allow", [])],
                                                     "deny": [*self.never_read(), *self.sign_ins(name)]}, "hooks": hooks.settings_for(f"{self.url}/hook", header)}
         shell = conf.get("sandbox", dict(SANDBOX) if SHELLS & set(conf.get("tools") or []) else None)   # Claude Code's own
@@ -377,8 +382,9 @@ class Yerkd:
         or answered: the log line names the entry and the room only."""
         given = dict(values or {})
         lines: list[str] = []
-        code = await asyncio.to_thread(setup.switch, name, on, self.private, self.state, room=room,
-                                       ask=lambda a: given.pop(str(a["field"]), ""), say=lines.append, how=words.SETUP_SAYS["how_form"])
+        async with self.rooms_lock:
+            code = await asyncio.to_thread(setup.switch, name, on, self.private, self.state, room=room,
+                                           ask=lambda a: given.pop(str(a["field"]), ""), say=lines.append, how=words.SETUP_SAYS["how_form"])
         given.clear()
         log.info("setup: room %s turned %s %s: %s", room, name, "on" if on else "off", {0: "done", 2: "refused"}.get(code, "failed"))
         return {"ok": code == 0, "lines": lines}
@@ -1646,6 +1652,112 @@ class Yerkd:
         elif gone := sorted(set(ids) & bots):
             log.warning("people: room %s answers %s no more: [watch] assistants lists them", room, ", ".join(map(str, gone)))
         conf["people"] = [*sorted(self.listed[room]), *(i for i in dict.fromkeys(ids) if i not in self.listed[room] | bots and not why)]
+
+    def voice_of(self, room: str, path: str) -> tuple[str, str]:
+        """A new room's voice (tool_new_room): (the text of the file at `path`, read once through no link, ""), or ("", why not):
+        a path holding a `..` part as written (read lexically it names another file than the room's shell reads there);
+        outside the folders the calling room writes itself, its work folder and its shell sandbox's allowWrite folders (each
+        of those only when it neither holds nor sits in a Yerk folder or an account's: the owner's memory and other rooms'
+        files never reach a room another person reads; its layer and its `read` folders it reads and never writes, so no
+        voice comes from them), a hidden name below that folder (a tool's login: .ssh, .env), a secret (secrets_at) or a text
+        of a secret's shape (doctor.first_secret), not a file of text, or past the room_voice budget. Each of those folders
+        is resolved once (the owner's own setting may pass through a link above it), and the path is matched to it as written
+        or as resolved; the file is then opened from the root of the disk, part by part with no link anywhere on the way, that
+        folder's own parts included (nolink.pinned from "/"): a link, or a folder swapped for one after the resolve, is
+        refused even when it points inside the room's own folders. A relative path is from the work folder, as the room's own
+        shell has it."""
+        conf, written, (folders, files) = self.room_confs[room], self.state / "rooms" / room / "work", self.secrets_at()
+        work, yerk = written.resolve(), [self.private.resolve(), self.state.resolve(), *(a.config_dir.expanduser().resolve() for a in self.accounts)]
+        box = s if isinstance(s := conf.get("sandbox"), dict) else {}     # a shell room's sandbox table, as Claude Code takes it
+        fs = got if isinstance(got := box.get("filesystem"), dict) else {}
+        given = [written / Path(w[1:] if w.startswith("//") else w).expanduser() for w in fs.get("allowWrite") or [] if isinstance(w, str)]
+        roots = [(written, work), *((g, r) for g, r in ((g, g.resolve()) for g in given)      # each resolved once, as written beside it
+                                    if not any(y.is_relative_to(r) or r.is_relative_to(y) for y in yerk))]
+        p = written / Path(path).expanduser()     # as written: no `..` read lexically, no link resolved
+        if ".." in Path(path).parts:
+            return "", words.NEW_ROOM_VOICE_BACK.format(name=p.name)
+        under, parts = next(((r, p.relative_to(x).parts) for g, r in roots for x in (g, r) if p.is_relative_to(x)), (None, ()))
+        real = under.joinpath(*parts) if under else p
+        if under is None or real in files or any(real.is_relative_to(d) for d in folders) or any(x.startswith(".") for x in parts):
+            return "", words.NEW_ROOM_VOICE_WHERE.format(name=p.name)
+        most = int(self.budgets["session_start"]["appended"]["room_voice"])
+        try:                                      # from "/": no link followed on the way, the root's own parts too, a pipe never waited on
+            at = nolink.pinned(Path("/"), *under.parts[1:], *parts[:-1], make=False)
+            try:
+                fd = os.open(nolink.plain(parts[-1] if parts else ""), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=at)
+            finally:
+                os.close(at)
+            with open(fd, encoding="utf-8") as f:
+                text = f.read(most + 1) if stat.S_ISREG(os.fstat(f.fileno()).st_mode) else ""
+        except nolink.Linked:
+            return "", words.NEW_ROOM_VOICE_LINK.format(name=p.name)
+        except OSError as e:
+            if e.errno == errno.ELOOP:
+                return "", words.NEW_ROOM_VOICE_LINK.format(name=p.name)
+            text = ""
+        except UnicodeDecodeError:
+            text = ""
+        if not text.strip():
+            return "", words.NEW_ROOM_VOICE_FILE.format(name=p.name)
+        if len(text) > most:
+            return "", words.NEW_ROOM_VOICE_SIZE.format(name=p.name, most=most)
+        return ("", words.NEW_ROOM_VOICE_WHERE.format(name=p.name)) if doctor.first_secret({"voice": text}, ()) else (text, "")
+
+    async def tool_new_room(self, room: str, name: str, person: str, voice: str, who: str, said: str, like: str = "") -> dict[str, Any]:
+        """The `new_room` tool (need 170): a person's room made from an owner room, on the owner's own words of this turn
+        (owner_said), by `yerk room add`'s own road with no chat moved in (move.add: a channel of its own with the person let
+        in, the layer written from the person template with the voice, never copied from the room it is made like, the block
+        loaded and through the people guard before anything is written; no test webhook), then setup's quiet restart, which
+        puts rooms.toml and the new layer back when yerkd gives no status on them. A name already a room or a layer, a person
+        not a Discord user id, a voice voice_of refuses, a `who` not one sentence of three words or more, or a `like` that is
+        no person room on Discord: refused, and nothing made. One call at a time, setup's switch waiting too (rooms_lock), so
+        a second reads the first one's block."""
+        if not self.owner(room) or room not in self.rooms:
+            return {"ok": False, "line": words.NEW_ROOM_OWNER_ONLY}
+        if self.owner_said(room, said) is None:
+            return {"ok": False, "line": words.PEOPLE_NOT_SAID}
+        async with self.rooms_lock:          # from the name check to the restart's hand-off
+            return await self.new_room(room, name, person, voice, who, like)
+
+    async def new_room(self, room: str, name: str, person: str, voice: str, who: str, like: str) -> dict[str, Any]:
+        """tool_new_room's own steps, under rooms_lock; a name Yerk writes a folder of in the private folder is never taken."""
+        n, pid, who = name.strip().lower().removesuffix("-on-yerk"), discord_id(person.strip().strip("<@!>")), " ".join(who.split())
+        rs = rooms(self.private, own=True)
+        if not logins.NAME.fullmatch(n) or f"{n}-on-yerk" in rs or n in move.OWN_NAMES or (self.private / n).exists():
+            return {"ok": False, "line": words.NEW_ROOM_NAME.format(name=words.no_paths(name.strip())[:60])}
+        if not pid:
+            return {"ok": False, "line": words.NEW_ROOM_PERSON}
+        text, why = self.voice_of(room, voice)
+        if why:
+            return {"ok": False, "line": why}
+        if len(who.split()) < 3 or len(who) > WHO_MOST:
+            return {"ok": False, "line": words.NEW_ROOM_WHO.format(most=WHO_MOST)}
+        kinds = [x for x in rs if move.made_like(rs[x], True)]
+        if (like := like.strip() or (kinds[-1] if kinds else "")) not in kinds:
+            return {"ok": False, "line": words.NEW_ROOM_LIKE.format(like=like or "none", rooms=", ".join(kinds) or "none")}
+        before, said_lines, fault = setup.texts(self.private), list[str](), ""
+        a = argparse.Namespace(room=n, source="", person=pid, voice="", voice_text=text, since=None, like=like, fresh=True,
+                               dry_run=False, private=str(self.private), state=str(self.state), hook=False, who=who,
+                               owner=self.owner_names[0] if self.owner_names else "the owner")
+        try:
+            code, no = await move.add(a, said_lines.append), ""
+        except (SystemExit, Exception) as e:      # move.add's refusal in its own words, or a fault (Discord's): never the daemon's
+            code, said_lines = 2, [*said_lines, str(e) or type(e).__name__]
+            fault = "" if isinstance(e, SystemExit) else words.NEW_ROOM_FAILED[getattr(a, "step", "discord")]   # its words: the log's
+            no = (words.NEW_ROOM_LIKE_UNREAD.format(like=like) if isinstance(e, move.Unread) else words.NEW_ROOM_DISCORD_DOWN
+                  if move.down(e) else words.NEW_ROOM_DISCORD_NO if not isinstance(e, SystemExit) and type(e).__module__.startswith(
+                      "discord") or str(e).startswith("Discord said no") else "")
+        log.info("new_room: room %s made %s-on-yerk like %s for %s: exit %s; %s", room, n, like, pid, code, " | ".join(said_lines)[-600:])
+        why, undone = fault or words.no_paths(said_lines[-1] if said_lines else str(code))[:300], getattr(a, "undone", "")
+        if undone or code == 2 or (made := rooms(self.private, own=True).get(f"{n}-on-yerk")) is None:   # a fault is never said as made
+            gone = words.NEW_ROOM_GONE if undone == "deleted" else words.NEW_ROOM_KEPT.format(room=f"{n}-on-yerk")
+            return {"ok": False, "line": words.NEW_ROOM_STAYS.format(why=why, channel=gone, room=f"{n}-on-yerk") if undone and not getattr(
+                a, "cut", True) else words.NEW_ROOM_UNDONE.format(why=why) if undone == "deleted" else words.NEW_ROOM_STRANDED.format(
+                why=why, room=f"{n}-on-yerk") if undone else no or words.NEW_ROOM_NOT_MADE.format(why=why)}
+        change = {"name": f"{n}-on-yerk", "op": "added", "texts": before, "journal": None, "written": [n], "moved": []}
+        later = await asyncio.to_thread(setup.restarting, self.private, self.state, change, words.NEW_ROOM_BY_HAND)
+        return {"ok": True, "line": words.NEW_ROOM_MADE.format(room=f"{n}-on-yerk", like=like, channel=str(made["channel"]).partition(":")[2])
+                + "\n" + later}
 
     def texting_read(self, file: Path, op: str, key: str, day: str) -> dict[str, Any]:
         """`sheet`: a person's sheet and standing release; `log`: their texts and decisions on `day` (YYYY-MM-DD, default

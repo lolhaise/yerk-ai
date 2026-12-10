@@ -512,7 +512,11 @@ def test_the_morning_stamp_holds_the_pack_under_its_own_key_and_the_start_size_l
     # 2026-12-08, need-2026-12-08-161: 142,400 to 142,659, the hands browser's `download` (259)
     # 2026-12-08, setup-menu-2026-12-08: 142,659 to 143,289, Yerk AI's `setup` tool (630)
     # 2026-12-10, need-2026-12-09-165: 143,289 to 143,489, the mechanics line's 200 for another room's work files
-    assert b["session_start"]["total"] == 143489 and context.PACK not in b["session_start"]["appended"]
+    # 2026-12-09, need-2026-12-09-169: 143,489 to 143,709, web_browser's `hand` and `take` (220)
+    # 2026-12-10, need-2026-12-09-170: 143,489 to 144,567, Yerk AI's `new_room` tool (1,078)
+    # 2026-12-10, need-2026-12-09-170's third fix: 144,567 to 144,586, that entry measured again (1,097)
+    # 2026-12-10, need-2026-12-09-170 with main ee4fd4cb folded in: both of the above, 144,806
+    assert b["session_start"]["total"] == 144806 and context.PACK not in b["session_start"]["appended"]
     assert b[context.FIRST] == {context.PACK: 6000, "due": 2400} and b["per_message"]["cap"] == 6350   # need-2026-12-04-146, need-2026-12-06-152 (need-2026-12-05-151 on the same 100) and need-2026-12-07-159 (need-2026-12-07-158 on the same 100): the recall line's 100 each
 
 

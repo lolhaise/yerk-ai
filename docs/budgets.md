@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 143489`
+- `total = 144806`
 
 ## [session_start.claude_code]
 
@@ -204,10 +204,18 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-08, setup-menu-2026-12-08: Yerk's own `setup` tool (the menu's list, an entry on or off, the owner's rooms alone), 630 as a room's JSON spaces its entry, the owner's ask: yerk_tools 37,883 to 38,513. No other line was lowered to pay for it, the total rose by the 630 (to 143,289).
 
+2026-12-09, need-2026-12-09-169: the web plug-in's `web_browser` gains `hand` and `take` (a tab put on the person's own screen as a live view, so they pass a robot check in front of a form the room filled and send it themselves, a room's own browser having no owner's hold to give) and its sentence on them: measured the way its 1,580 was, the entry built from the plug-in's own list as a room's JSON spaces it, 1,576 on main to 1,796 on this branch, 220 more; so 5,960 to 6,180. No other line was lowered to pay for it, the total rose by the 220 (to 143,509 on 143,289; to 143,709 on main's 143,489, need-2026-12-09-165's 200 on the mechanics line beside it).
+
+2026-12-09, need-2026-12-09-170: Yerk's own `new_room` tool (an owner room makes a person's room, its Discord channel and the room behind it, on the owner's own words), 1,078 as a room's JSON spaces its entry: yerk_tools 38,513 to 39,591. No other line was lowered to pay for it, the total rose by the 1,078 (to 144,567 on main's 143,489).
+
+2026-12-10, need-2026-12-09-170's third fix: the `new_room` entry measured again as a room's JSON spaces it, 1,097 (its description says the room is sealed with a new persona and rulebook, its voice from a folder the room writes): yerk_tools 39,591 to 39,610. No other line was lowered to pay for it, the total rose by the 19 (to 144,586).
+
+2026-12-10, need-2026-12-09-170: main ee4fd4cb folded in (need-2026-12-09-169's 220 on deferred_tool_names, to 6,180) beside this branch's 1,097 on yerk_tools (to 39,610): each part as the side that moved it has it, the total the sum of the merged parts, 144,806.
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 38513`
-- `deferred_tool_names = 5960`
+- `yerk_tools = 39610`
+- `deferred_tool_names = 6180`
 - `mcp__hands__ = 14405`
 - `mcp__web-ladder__web_image = 913`
 - `skills = 0`
@@ -1287,7 +1295,21 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-10, people-audience-2026-12-09 fix 11, its eighth re-judge's W13 and W14: a run belongs to one taking of its job's name (a generation kept at every add and with the run at its making, with its cap and clock), and no read after its making crosses to another taking's definition, queue, counts, minutes or clock, the owner's ask, not folded to fit: jobs.py 87, ledger.py 20, words.py 3. 46,340: 46,230 plus 110.
 
-- `lines = 46340`
+2026-12-09, need-2026-12-09-170: an owner room makes a new room for a person, its Discord channel and the room behind it, on the owner's own words, by `yerk room add`'s own road, not folded to fit: daemon.py 65 (the new_room tool, its voice file read once through no link, the tool kept off a non-owner room's allow), move.py 10 (room add with no chat to move in, its steps said to a caller's say, no test webhook, the person template's who and owner, an overwrite already there for the person kept), mcp_server.py 12 (the tool), words.py 12 (every line it says), cli.py 1. 45,857: 45,757 plus 100.
+
+2026-12-10, need-2026-12-09-170's fix: a new room's voice is read from the calling room's own folders alone, not folded to fit: daemon.py 13 (voice_of's roots, may_send's with the folders the room's `read` and its shell sandbox open, a hidden name and a secret's shape refused; a refusal from Discord said in words), move.py 2 (a channel of that name already there refused for the tool), words.py 2. 45,874: 45,857 plus 17.
+
+2026-12-10, need-2026-12-09-170: main 5ffe534f folded in (need-2026-12-09-165, at 45,776) beside the branch's own 117, not folded to fit: 45,893, the folded tree counted.
+
+2026-12-10, need-2026-12-09-170's second fix: two new_room calls at once each kept their block, and a name Yerk writes a folder of in the private folder refused, not folded to fit: daemon.py 7 (rooms_lock, held by new_room from its name check to the restart's hand-off and by setup's switch; new_room's steps split from the owner checks; OWN_NAMES in the name check), move.py 11 (OWN_NAMES and its refusal; rooms.toml read again and loaded and walled again just before the write), words.py 1. 45,912: 45,893 plus 19.
+
+2026-12-10, need-2026-12-09-170's third fix: a room the new_room tool makes starts from nothing written for another audience, not folded to fit: move.py 90 (the template's persona and rulebook in place of a copy on the tool's road; the like room's own name or folders inside a value it gives stop it; the channel's overwrites built, @everyone's, the bot's, the owner's and the person's alone; a failure past the channel deletes it and puts back what was written; Discord's faults told apart; the files' work off the daemon's loop), daemon.py 16 (the voice from the folders the room writes, read part by part with no link on the way; each Discord fault its own line, the undone line), words.py 9, mcp_server.py 0. 46,027: 45,912 plus 115.
+
+2026-12-10, need-2026-12-09-170's fourth fix: the bot always let into the channel the tool makes, an undo that never says more than it did, the voice read from the root of the disk with no link and no `..`, not folded to fit: move.py 19 (BOT_ALLOW and the bot's own member overwrite in let_in; the block cut by its own text; what a fault failed at), daemon.py 11 (each voice root resolved once and matched as written or resolved, the open from the root of the disk, a `..` refused; the room's line by what failed, and a block that could not be taken back), words.py 8. 46,065: 46,027 plus 38.
+
+2026-12-10, people-audience-2026-12-09: main 9f698e76 folded in (need-2026-12-09-169 and need-2026-12-09-170, at 46,065) beside the branch's own 564, not folded to fit: 46,629, the folded tree counted.
+
+- `lines = 46629`
 
 ## Uncapped
 

@@ -1019,7 +1019,8 @@ def parser() -> argparse.ArgumentParser:
                        "undoes it), add one (a Discord chat moved in), or print the address of its live page (page)")
     r.add_argument("action", choices=["close", "compact", "new", "freshen", "add", "page"])
     r.add_argument("room", help="the room; add: NAME, for a room NAME-on-yerk")
-    r.add_argument("--from", dest="source", default="", help="add: discord:<channel or thread id>, the chat that moves in")
+    r.add_argument("--from", dest="source", default="", help="add: discord:<channel or thread id>, the chat that moves in "
+                   "(none: a new room, a channel of its own and no history)")
     r.add_argument("--person", type=int, default=0, help="add: a person room, for this Discord user id, behind the wall")
     r.add_argument("--voice", help="add: the voice file copied in (default: a one-line placeholder)")
     r.add_argument("--since", help="add: the history from this day on, YYYY-MM-DD (default: all of it)")
