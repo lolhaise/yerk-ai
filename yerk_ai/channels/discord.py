@@ -994,7 +994,7 @@ class DiscordChannel:
         elif data.get("name") == "setup":             # the card: in the owner's own room alone (_setup_card)
             await self._setup_card(it, room)
         else:
-            await self._answer(it, self._command(str(data.get("name", "")), room.name, args, person))
+            await self._answer(it, self._command(str(data.get("name", "")), room.name, args, uid if person else None))
             if data.get("name") == "saved":           # the owner's eyes alone, and only for a while
                 self._forget(it)
 
@@ -1025,11 +1025,12 @@ class DiscordChannel:
             picks = []
         await it.response.autocomplete([discord.app_commands.Choice(name=n[:100], value=v[:100]) for n, v in picks])
 
-    async def _command(self, name: str, room: str, args: dict[str, str], person: bool = False) -> str | tuple[str, Callable[[], Awaitable[str]]]:
+    async def _command(self, name: str, room: str, args: dict[str, str], person: int | None = None) -> str | tuple[str, Callable[[], Awaitable[str]]]:
         """Each command is the daemon method the room's tool or `yerk` command calls; no second path. /status: the room's own
         card (not yerk status') from what is on hand; while an account on it has no reading under a minute old, a line
         saying its meters are being asked, and the call that asks them now (usage.py), whose card _answer edits in.
-        `person`: /login from a person of a person's room (on_interaction), the room's own login (need 166)."""
+        `person`: the id of a person of a person's room who typed /login there (on_interaction), the room's own login stamped
+        with it (need 166); None, the owner's."""
         d = self.daemon
         if name == "status":
             card = status.room_card(s := await d.status_now({}), room)       # no Claude Code started

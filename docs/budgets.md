@@ -1265,9 +1265,11 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-10, need-2026-12-09-166's second cold read: a person's own login is typed only while the room answers that person alone (its browser.env written again when its people change, at a start and by the people tool), and a password a person picks is looked for in their room alone, never in the owner's memory or another room's seen, not folded to fit: logins.py, daemon.py, doctor.py and words.py. 45,903: 45,850 plus 53.
 
-2026-12-10, need-2026-12-09-166's third fix: a start never writes a person's room's browser.env over whole, nor the people tool: only the lines of the logins a person saved there leave or come back, every other line kept byte for byte and in its order, the file not written when nothing changes, not folded to fit: logins.py 23 (again's lines, the one whole write browser and again share), daemon.py 1 (the docstrings). 45,927: 45,903 plus 24.
+2026-12-10, need-2026-12-09-166's third fix: a start never writes a person's room's browser.env over whole, nor the people tool: only the lines of the logins a person saved there leave or come back, every other line kept byte for byte and in its order, the file not written when nothing changes (a make and a person's /login still write it whole from the room's saved logins, so a line written there by hand goes then), not folded to fit: logins.py 23 (again's lines, the one whole write browser and again share), daemon.py 1 (the docstrings). 45,927: 45,903 plus 24.
 
-- `lines = 45927`
+2026-12-10, need-2026-12-09-166's fourth fix: a person's login is typed only while the room answers that person alone, judged as its browser.env is written, under the room's lock, and a person's /login is stamped with the one who typed it and refused there unless the room answers them alone; again takes its folder from folders(), so a link in a room folder's place is refused, not folded to fit: logins.py 10 (browser and again call the reader under the lock, again's folder, save's refusal, the docstrings), daemon.py 5 (the readers passed, login_save's person id, the docstrings), channels/discord.py 1 (the id of the one who typed /login). 45,943: 45,927 plus 16.
+
+- `lines = 45943`
 
 ## Uncapped
 

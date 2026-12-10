@@ -43,7 +43,7 @@ import re
 import secrets
 import tempfile
 import threading
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -271,20 +271,23 @@ def typed(login: dict[str, Any], alone: int | None) -> bool:
     return "by" not in login or alone is not None and login["by"] == alone
 
 
-def again(private: Path, room: str, alone: int | None) -> tuple[bool, list[str]]:
+def again(private: Path, room: str, alone: Callable[[], int | None]) -> tuple[bool, list[str]]:
     """A person's room's browser.env made right for the people it answers now (typed), under its lock, where it is a file,
     never written over whole: only the lines of the logins a person saved there (save's `by`), by their own names (env),
     change, each taken out while the room must not type it and put back while it may (in its place, else at the end);
     every other line, a hand-written one or a made login's, kept byte for byte and in its order, and the file not written
-    at all when nothing changes. Whether it changed, so its browser reads it again (Room.respec), and the logins it holds
-    back, by name."""
+    at all when nothing changes. `alone` reads the one person the room answers, called once the lock is taken, never a
+    value read before it, which the people tool may have changed since. Its folder is folders()'s: a link or a file in a
+    folder's place is refused (NotADirectoryError), never followed. Whether it changed, so its browser reads it again
+    (Room.respec), and the logins it holds back, by name."""
     with lock(private, room):
-        if not (file := own(private, room) / ENV).is_file() or file.is_symlink():
+        if not (file := folders(private, room) / ENV).is_file() or file.is_symlink():
             return False, []
+        now = alone()                                    # who the room answers, read under the lock that writes the file
         theirs = [(n, login) for n, login in kept(private, room) if "by" in login]
         names = {env(n, k).encode() for n, _ in theirs for k in PARTS[1:]}
         want = {env(n, k).encode(): f"{env(n, k)}={dotenv(login[k])}".encode() for n, login in theirs
-                if typed(login, alone) and all(dotenv(login[x]) for x in PARTS[1:]) for k in PARTS[1:]}
+                if typed(login, now) and all(dotenv(login[x]) for x in PARTS[1:]) for k in PARTS[1:]}
         before, out, put = file.read_bytes(), list[bytes](), set[bytes]()
         for line in before.splitlines(keepends=True):
             if (k := m.group(1) if (m := LINE.match(line)) else b"") not in names:
@@ -297,7 +300,7 @@ def again(private: Path, room: str, alone: int | None) -> tuple[bool, list[str]]
             out[-1] += b"\n"                             # a last line with no end gets one before a login's line after it
         if (after := b"".join(out + rest)) != before:
             swap(file.parent, after)
-        return after != before, [n for n, login in theirs if not typed(login, alone)]
+        return after != before, [n for n, login in theirs if not typed(login, now)]
 
 
 def swap(folder: Path, data: bytes) -> None:
@@ -312,29 +315,31 @@ def swap(folder: Path, data: bytes) -> None:
         raise
 
 
-def browser(private: Path, room: str, alone: int | None = None) -> int:
+def browser(private: Path, room: str, alone: Callable[[], int | None] | None = None) -> int:
     """A person's room's browser.env beside its logins (own), written whole as write writes a login (0600, under a temporary
     name of its own, moved over the one there): each of the room's logins as NAME_USER and NAME_PASSWORD (env), so a browser
     add-on that reads its secrets from it types a login's part by that name and its replies name the secret, never the value.
     How many logins it holds; one with a value no line can carry (dotenv) is left out whole, and so is a person's own one
-    while the room answers anyone but that person alone (`alone`, typed). Its caller holds the room's
-    lock (lock), so the logins it reads are every one of the room's when it writes, never a make's left out."""
-    keys = PARTS[1:]
+    while the room answers anyone but that person alone (typed): `alone` reads the one person it answers, called here, under
+    the lock, never a value read before it (None: no one alone). Its caller holds the room's lock (lock), so the logins it
+    reads are every one of the room's when it writes, never a make's left out."""
+    keys, now = PARTS[1:], alone() if alone is not None else None
     lines = [f"{env(n, k)}={dotenv(login[k])}" for n, login in kept(private, room)
-             if typed(login, alone) and all(dotenv(login[x]) for x in keys) for k in keys]
+             if typed(login, now) and all(dotenv(login[x]) for x in keys) for k in keys]
     swap(folders(private, room), "".join(x + "\n" for x in lines).encode())
     return len(lines) // len(keys)
 
 
 def make(private: Path, name: str, where: str, user: str, room: str, size: int = SIZE, symbols: bool = True,
-         mine: str = "", alone: int | None = None) -> dict[str, Any]:
+         mine: str = "", alone: Callable[[], int | None] | None = None) -> dict[str, Any]:
     """The `logins` tool's make: a new login for a site account a room opens for the owner, its password drawn here and
     written as save writes one, with the room that made it, so the browser types it by name and no one sees it. A new name
     only, never over a login saved or made before: the owner's own is replaced by /login alone. The line back names the
     login, its site and its user, never the password. `mine`, a person's room's name: the login is that room's own (own) and
     its browser.env is written again with it (browser), the line naming the two names that room's browser types. The two
     are one (need 160): a browser.env that cannot be written takes the login back out, so the line's not saved is true and
-    a retry makes it; under the room's lock (lock), so two makes at once each end in the file."""
+    a retry makes it; under the room's lock (lock), so two makes at once each end in the file. `alone` reads the one person
+    the room answers, called under that lock as browser writes the file (typed), never a value read before it."""
     name, host = name.strip().lower().removesuffix(".login"), site(where)
     if not NAME.fullmatch(name):
         return {"ok": False, "line": words.LOGIN_NAME}
@@ -370,15 +375,18 @@ def make(private: Path, name: str, where: str, user: str, room: str, size: int =
     return {"ok": True, "name": name, "site": host, "user": login["user"], "line": said}
 
 
-def save(private: Path, name: str, where: str, user: str, password: str, room: str = "", by: int | None = None) -> dict[str, Any]:
+def save(private: Path, name: str, where: str, user: str, password: str, room: str = "", by: int | None = None,
+         alone: Callable[[], int | None] | None = None) -> dict[str, Any]:
     """Write the login, the owner's own word, so replacing one of the same name is theirs to do (a changed password). The
     line back names the login, its site and its user, never the password, nor its length. `room`, a person's room's name
     (need 166): its person's own word, from /login in that room, so the login is the room's own (own) and its browser.env
     is written again with it (browser), the two together or neither, as make's are, under the room's lock: when the file
     cannot be written, a new login is taken back out and a replaced one put back as it was. A user or a password no dotenv
     line carries (dotenv: ' ` and " in it, or ' ` and a backslash) is refused before anything is written, as browser would
-    leave it out and the room's browser would type its name, never its value, into the person's account. `by`, the one person
-    the room answers: kept in the login, so its browser types it only while the room answers them alone (typed)."""
+    leave it out and the room's browser would type its name, never its value, into the person's account. `by`, the person
+    who typed /login: kept in the login, so its browser types it only while the room answers them alone (typed). `alone`
+    reads the one person the room answers, called under the room's lock before anything is written: a login is saved only
+    while it answers `by` alone, else refused (LOGIN_OWN_SHARED), never one kept with no `by` or typed for someone else."""
     name, host = name.strip().lower().removesuffix(".login"), site(where)
     if not NAME.fullmatch(name):
         return {"ok": False, "line": words.LOGIN_NAME}
@@ -390,6 +398,8 @@ def save(private: Path, name: str, where: str, user: str, password: str, room: s
         return {"ok": False, "line": words.LOGIN_OWN_QUOTES}
     login = {"site": host, "user": user.strip(), "password": password, "saved": date.today().isoformat(), **({"by": by} if room else {})}
     with lock(private, room) if room else contextlib.nullcontext():
+        if room and (by is None or alone is None or alone() != by):     # the room answers someone else, or more, by now
+            return {"ok": False, "line": words.LOGIN_OWN_SHARED}
         try:
             if room and not ready(private, room):        # a folder where its browser.env goes: no login written beside it
                 return {"ok": False, "line": words.LOGIN_OWN_FOLDER}
@@ -401,7 +411,7 @@ def save(private: Path, name: str, where: str, user: str, password: str, room: s
             return {"ok": False, "line": words.LOGIN_UNWRITTEN}
         try:
             if room:
-                browser(private, room, by)
+                browser(private, room, alone)
         except OSError:                                  # all or nothing: the login is put back as it was
             try:
                 if old:

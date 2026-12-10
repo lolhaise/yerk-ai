@@ -13,6 +13,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 from test_logins import PASSWORD
+from test_logins_own import y as own_y  # noqa: F401  (own_y: test_logins_own's daemon, an owner room and rooms answering 31 and 32)
 from test_slash import FAKE, OWNER, STRANGER, Bot, Chan, It
 
 from yerk_ai import logins, mcp_server, words
@@ -27,6 +28,7 @@ PERSON, OTHER = 31, 32                              # the room's person, and one
 SITE = "social.example.com"
 USER = "@".join(("member", "example.org"))          # an address, put together here: the repository holds none
 NEW = "pw-Fake-8-placeholder"                       # the person's changed password
+PICKED = "notes-9-placeholder"                       # a password a person picked
 
 
 @pytest.fixture
@@ -149,7 +151,7 @@ def test_a_persons_login_is_refused_as_the_owners_is_and_a_room_with_no_folder_o
     for room in ("..", f"{ROOM}/x", OWNERS, "no-such-room"):
         if room not in (OWNERS, "no-such-room"):
             y.room_confs[room], y.rooms[room] = dict(y.room_confs[ROOM]), y.rooms[ROOM]
-        r = asyncio.run(y.login_save(room, "example-two", SITE, USER, PASSWORD, person=True))
+        r = asyncio.run(y.login_save(room, "example-two", SITE, USER, PASSWORD, person=PERSON))
         assert r == {"ok": False, "line": words.LOGIN_OWN_ROOM}, room
     assert not list((tmp_path / "private").rglob("example-two*"))
 
@@ -236,7 +238,7 @@ def test_a_persons_own_login_is_typed_only_while_the_room_answers_them_alone(y, 
     room answers that person alone; a login the room made stays typed for whoever it answers."""
     wire(y)
     env = tmp_path / "private" / "secrets" / "rooms" / ROOM / logins.ENV
-    assert asyncio.run(y.login_save(ROOM, "example", SITE, USER, PASSWORD, person=True))["ok"]
+    assert asyncio.run(y.login_save(ROOM, "example", SITE, USER, PASSWORD, person=PERSON))["ok"]
     assert asyncio.run(y.tool_logins(ROOM, "make", "made", "jobs.example.com", "member", 16, True))["ok"]
     assert PASSWORD in env.read_text() and "MADE_PASSWORD" in env.read_text()
     for now in ([PERSON, OTHER], [OTHER]):                   # a second person added, then another in the person's place
@@ -250,8 +252,22 @@ def test_a_persons_own_login_is_typed_only_while_the_room_answers_them_alone(y, 
     assert y.relogin(ROOM) == "" and PASSWORD in env.read_text()
     y.room_confs[ROOM]["people"] = [PERSON, OTHER]           # rooms.toml lists a second one at a start, before any process
     assert asyncio.run(y.browsers()) == "" and PASSWORD not in env.read_text() and "MADE_PASSWORD" in env.read_text()
-    assert not asyncio.run(y.login_save(ROOM, "example", SITE, USER, NEW, person=True))["ok"]     # and no save meanwhile
+    assert not asyncio.run(y.login_save(ROOM, "example", SITE, USER, NEW, person=PERSON))["ok"]     # and no save meanwhile
     assert json.loads((env.parent / "example.login").read_text())["by"] == PERSON
+
+
+def test_judge_a_make_in_a_room_answering_two_never_types_a_persons_login(own_y, tmp_path):  # noqa: F811
+    """Y09-make-first-person: a make while the room answers two people leaves the person's login out of browser.env,
+    whichever of the two the room's set of people lists first (OTHER's person, 32, comes first beside 33 or 31)."""
+    from test_logins_own import OTHER
+    y = own_y
+    assert asyncio.run(y.login_save(OTHER, "example", SITE, USER, PICKED, person=32))["ok"]
+    env = tmp_path / "private" / "secrets" / "rooms" / OTHER / logins.ENV
+    for i, newcomer in enumerate((33, 31)):
+        y.room_confs[OTHER]["people"] = [32, newcomer]
+        y.relogin(OTHER)
+        assert asyncio.run(y.tool_logins(OTHER, "make", f"made-{i}", "jobs.example.com", "member", 16, True))["ok"]
+        assert PICKED.encode() not in env.read_bytes(), newcomer
 
 
 def test_a_password_a_person_picks_is_looked_for_in_their_room_alone_never_in_the_owners(y, tmp_path):
@@ -260,7 +276,7 @@ def test_a_password_a_person_picks_is_looked_for_in_their_room_alone_never_in_th
     person's room alone; the owner's own and a drawn one are looked for everywhere, as before."""
     from yerk_ai import doctor
     wire(y)
-    assert asyncio.run(y.login_save(ROOM, "common", SITE, USER, "https://www", person=True))["ok"]
+    assert asyncio.run(y.login_save(ROOM, "common", SITE, USER, "https://www", person=PERSON))["ok"]
     assert asyncio.run(y.tool_logins(ROOM, "make", "made", "jobs.example.com", "member", 16, True))["ok"]
     drawn = json.loads((tmp_path / "private" / "secrets" / "rooms" / ROOM / "made.login").read_text())["password"]
     line = {"text": "the page is at https://www.example.org/a", "shows": "a page"}
@@ -271,3 +287,19 @@ def test_a_password_a_person_picks_is_looked_for_in_their_room_alone_never_in_th
     day = tmp_path / "day.md"
     day.write_text("- 2026-12-10 09:00 owner: read https://www.example.org/a later\n")
     assert doctor.scan(day, None, doctor.kept(y.private)) == []
+
+
+def test_judge_the_owners_own_saved_password_is_looked_for_in_every_room(own_y, tmp_path):  # noqa: F811
+    """L21-owner-pw-not-in-person-rooms: the owner's own /login password stays in every room's seen refusal, a person's
+    room's too, as on main."""
+    from test_logins_own import OTHER, OWNER, PERSON
+    y = own_y
+    owner_pw = "Owner-Placeholder-77!"
+    assert logins.save(y.private, "owners", "example.com", "someone", owner_pw)["ok"]
+    for room in (OWNER, PERSON, OTHER):
+        assert owner_pw in doctor_kept(y, room), room
+
+
+def doctor_kept(y, room):
+    from yerk_ai import doctor
+    return doctor.kept(y.private, "" if y.owner(room) else room)

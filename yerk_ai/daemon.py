@@ -12,6 +12,7 @@ import asyncio
 import contextlib
 import difflib
 import fcntl
+import functools
 import hashlib
 import json
 import logging
@@ -349,7 +350,9 @@ class Yerkd:
         return clamped_window(self.room_confs[name].get("compact_window", self.budgets.get("session", {}).get("compact_window", 0)))
 
     def alone(self, room: str) -> int | None:
-        """The one person a room answers besides the owner, None for none or several: whose own /login its browser types."""
+        """The one person a room answers besides the owner, None for none or several: whose own /login its browser types.
+        logins reads it through a reader (functools.partial) under the room's lock, as it writes browser.env, never a value
+        read here before, which the people tool may change meanwhile."""
         return next(iter(ids)) if len(ids := people(room, self.room_confs[room])) == 1 else None
 
     def relogin(self, room: str) -> str:
@@ -359,7 +362,7 @@ class Yerkd:
         if self.owner(room) or not logins.apart(room):
             return ""
         try:
-            changed, held = logins.again(self.private, room, self.alone(room))
+            changed, held = logins.again(self.private, room, functools.partial(self.alone, room))
         except OSError as e:
             log.warning("logins: room %s: its browser.env was not written again: %s", room, e)
             return words.PEOPLE_LOGINS_UNWRITTEN
@@ -367,27 +370,28 @@ class Yerkd:
             self.rooms[room].respec("its people changed, and its browser.env with them")
         return words.PEOPLE_LOGINS_HELD.format(names=", ".join(held)) if held else ""
 
-    async def login_save(self, room: str, name: str, site: str, user: str, password: str, person: bool = False) -> dict[str, Any]:
+    async def login_save(self, room: str, name: str, site: str, user: str, password: str, person: int | None = None) -> dict[str, Any]:
         """/login (need 127): the owner's own login saved as NAME.login in the private folder's secrets, which no room
-        reads; the log line names the login and its site, never the user's password. `person` (need 166): a person the room
-        answers, in its own channel (DiscordChannel.on_interaction), saving one they already have as the room's own
-        (logins.save with the room), in a person's room only, never an owner's, whose logins are the owner's, nor one that
-        answers more than one person, whose browser would type it for any of them, unsaid; its browser.env
-        made first where none is (browsers). Once saved the room's process closes, now or at its turn's end (Room.respec),
+        reads; the log line names the login and its site, never the user's password. `person` (need 166): the id of the one
+        the room answers who typed it, in its own channel (DiscordChannel.on_interaction), saving one they already have as
+        the room's own (logins.save with the room, stamped with that id), in a person's room only, never an owner's, whose
+        logins are the owner's, nor one that answers more than one person or anyone but them, whose browser would type it
+        for someone else, unsaid: the count here is a first answer, the rule is save's, under the room's lock; its
+        browser.env made first where none is (browsers). Once saved the room's process closes, now or at its turn's end (Room.respec),
         since its browser reads that file at its own start alone: the login signs in from the room's next turn."""
-        if person and (room not in self.rooms or self.owner(room) or not logins.apart(room)):
+        if person is not None and (room not in self.rooms or self.owner(room) or not logins.apart(room)):
             log.warning("room %s: a person's /login refused: the room keeps no logins of its own", room)
             return {"ok": False, "line": words.LOGIN_OWN_ROOM}
-        if person and len(people(room, self.room_confs[room])) > 1:     # its browser types the room's logins for any of them
+        if person is not None and len(people(room, self.room_confs[room])) > 1:     # a first answer: save's is the rule
             log.warning("room %s: a person's /login refused: the room answers more than one person", room)
             return {"ok": False, "line": words.LOGIN_OWN_SHARED}
-        if person and (said := await self.browsers([room])):
+        if person is not None and (said := await self.browsers([room])):
             await self.jobs.alert(None, said, 0)
-        r = await asyncio.to_thread(logins.save, self.private, name, site, user, password, room if person else "",
-                                    self.alone(room) if person else None)
-        log.info("room %s: /login%s %s %s", room, " by a person" if person else "", "saved" if r["ok"] else "refused",
+        r = await asyncio.to_thread(logins.save, self.private, name, site, user, password, room if person is not None else "",
+                                    person, functools.partial(self.alone, room))
+        log.info("room %s: /login%s %s %s", room, " by a person" if person is not None else "", "saved" if r["ok"] else "refused",
                  f"{r['name']} for {r['site']}" if r["ok"] else "")
-        if person and r["ok"]:
+        if person is not None and r["ok"]:
             later = await asyncio.to_thread(self.rooms[room].respec, "a person saved a login with /login")
             r["line"] += "\n" + (words.LOGIN_OWN_AFTER if later else words.LOGIN_OWN_NEXT)
         return r
@@ -456,7 +460,8 @@ class Yerkd:
             await self.jobs.alert(None, said, 0)
         if op != "make":
             return await asyncio.to_thread(logins.listed, self.private, site, mine)
-        r = await asyncio.to_thread(logins.make, self.private, name, site, user, room, length, symbols, mine, self.alone(room))
+        r = await asyncio.to_thread(logins.make, self.private, name, site, user, room, length, symbols, mine,
+                                    functools.partial(self.alone, room))
         log.info("logins: %s, make %s", room, f"{r['name']} for {r['site']}" if r["ok"] else "refused")
         return r
 
@@ -2344,7 +2349,7 @@ class Yerkd:
                 if not await asyncio.to_thread(logins.ready, self.private, name):
                     folded.append(name)
                 elif names is None:                      # at the start: a person's logins for the people it answers now
-                    await asyncio.to_thread(logins.again, self.private, name, self.alone(name))
+                    await asyncio.to_thread(logins.again, self.private, name, functools.partial(self.alone, name))
             except OSError as e:
                 log.warning("logins: room %s: its browser.env was not made: %s", name, e)
         if not (new := [n for n in folded if n not in self.folders_said]):
