@@ -276,6 +276,55 @@ test("an ended view's port is the next hand's at once, and its old link still re
   }
 });
 
+// `n` ports in a row held by plain servers the test opens (another room's views or another program, from here), the
+// port after them free when it returns.
+async function heldRun(n) {
+  const on = (p) => new Promise((resolve) => {
+    const s = net.createServer();
+    s.once("error", () => resolve(null));
+    s.listen(p, "127.0.0.1", () => resolve(s));
+  });
+  const off = (s) => new Promise((r) => s.close(() => r()));
+  for (;;) {
+    const any = await on(0);
+    const first = any.address().port;
+    await off(any);
+    if (first + n > 65535) continue;
+    const held = [];
+    for (let p = first; p <= first + n; p++) {
+      const s = await on(p);
+      if (!s) break;
+      held.push(s);
+    }
+    if (held.length === n + 1) {
+      await off(held.pop());
+      return { first, held };
+    }
+    for (const s of held) await off(s);
+  }
+}
+
+test("this process's own ended view on the range's second port, the first held by another: the next hand takes the second over, and the old key reads ended", async () => {
+  const { first, held } = await heldRun(1);
+  const tab = fakeTab();
+  const one = await startHand(tab, { port: first, last: first + 1 });
+  let two;
+  try {
+    assert.equal(one.port, first + 1);
+    const k1 = keyOf(one);
+    one.end("the person pressed Done");
+    two = await startHand(tab, { port: first, last: first + 1 });
+    assert.equal(two.port, first + 1);
+    const r = await ask(two, "GET", "/hand/frame", { key: k1 });
+    assert.deepEqual([r.status, r.text], [410, "this view has ended: the person pressed Done"]);
+    assert.equal((await ask(two, "GET", "/hand/frame", { key: keyOf(two) })).status, 200);
+  } finally {
+    await two?.close();
+    await one.close();
+    for (const s of held) await new Promise((r) => s.close(r));
+  }
+});
+
 // A set port is a range: a port in use is skipped, but any other listen error ends the start at once. 198.51.100.4 is a
 // documentation address no machine has, so its listen fails with EADDRNOTAVAIL at the range's first port.
 test("a listen error other than a port in use ends the start at once, at the range's first port, no other port tried", async () => {
@@ -283,6 +332,52 @@ test("a listen error other than a port in use ends the start at once, at the ran
     assert.deepEqual([err.code, err.port], ["EADDRNOTAVAIL", 41000]);
     return true;
   });
+});
+
+// Port 1023 is under the start of the ports a user may listen on (1024 on the box), so a listen there fails with
+// EACCES: a refusal, never a port in use. Where this user may listen on 1023, the case has nothing to show and skips
+// itself.
+test("a listen error of EACCES ends the start at once at the range's first port, never taken as a port in use", async (t) => {
+  const low = await new Promise((resolve) => {
+    const s = net.createServer();
+    s.once("error", (e) => resolve(e.code));
+    s.listen(1023, "127.0.0.1", () => s.close(() => resolve("free")));
+  });
+  if (low !== "EACCES") return t.skip(`a listen on port 1023 here: ${low}`);
+  await assert.rejects(startHand(fakeTab(), { port: 1023, last: 1030 }), (err) => {
+    assert.deepEqual([err.code, err.port], ["EACCES", 1023]);
+    return true;
+  });
+});
+
+test("a range of one port in use is refused naming that one port", async () => {
+  const { first, held } = await heldRun(1);
+  try {
+    await assert.rejects(startHand(fakeTab(), { port: first }), { message: `every port it may use (${first}) is in use, by another room's view or another program: try again in a few minutes` });
+  } finally {
+    for (const s of held) await new Promise((r) => s.close(r));
+  }
+});
+
+// Before, a try that failed left its listening callback on the server, so a walk past ten ports in use printed Node's
+// MaxListenersExceededWarning on the plug-in's stderr.
+test("a range of twelve, the first eleven in use: the view lands on the twelfth, and no listener of a failed try is left behind to warn", async () => {
+  const { first, held } = await heldRun(11);
+  const warned = [];
+  const heard = (w) => warned.push(`${w.name}: ${w.message}`);
+  process.on("warning", heard);
+  let hand;
+  try {
+    hand = await startHand(fakeTab(), { port: first, last: first + 11 });
+    assert.equal(hand.port, first + 11);
+    assert.equal((await ask(hand, "GET", "/hand/frame", { key: keyOf(hand) })).status, 200);
+    await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(warned.filter((w) => w.includes("MaxListeners")), []);
+  } finally {
+    process.off("warning", heard);
+    await hand?.close();
+    for (const s of held) await new Promise((r) => s.close(r));
+  }
 });
 
 // Before, a keyed body past 4 KB had its request destroyed, which fires neither end nor error: its read never settled.
@@ -300,6 +395,26 @@ test("a keyed body over 4 KB is answered 413 and its connection closed; the view
     assert.ok(Date.now() - t0 < 2000, `its connection stayed open ${Date.now() - t0} ms`);
     assert.equal((await ask(hand, "POST", "/hand/input", { key, body: { key: "Enter" } })).status, 204);
     assert.deepEqual(tab.did, [["press", "Enter"]]);
+    assert.equal(hand.ended(), "");
+  } finally {
+    await hand.close();
+  }
+});
+
+test("a keyed body of exactly 4 KB is read and judged; one byte more is answered 413", async () => {
+  const tab = fakeTab();
+  const hand = await startHand(tab, {});
+  try {
+    const key = keyOf(hand);
+    const sized = (n) => JSON.stringify({ text: "y".repeat(n - Buffer.byteLength(JSON.stringify({ text: "" }))) });
+    const post = (body) => raw(hand.port, `POST /hand/input HTTP/1.1\r\nHost: 127.0.0.1:${hand.port}\r\nx-yerk-hand: ${key}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
+    assert.deepEqual([sized(4096), sized(4097)].map((b) => Buffer.byteLength(b)), [4096, 4097]);
+    const at = await post(sized(4096));
+    assert.equal(statusOf(at), `HTTP/1.1 400 ${http.STATUS_CODES[400]}`, at);
+    assert.ok(at.includes("\r\ntext is 1 to 500 characters"), at);
+    const past = await post(sized(4097));
+    assert.equal(statusOf(past), `HTTP/1.1 413 ${http.STATUS_CODES[413]}`, past);
+    assert.deepEqual(tab.did, []);
     assert.equal(hand.ended(), "");
   } finally {
     await hand.close();

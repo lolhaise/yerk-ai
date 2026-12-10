@@ -437,7 +437,9 @@ function handEnded(slot, why, settings) {
 
 // The slot claimed for tab `id`, its view starting on the range browserHandPort and browserHandPortCount name (cut at
 // 65535; any free port when no port is set). A start an end met is shut the moment its listen returns, with no ended
-// minute (nobody was given its link), and refused in words; a start that fails frees the slot.
+// minute (nobody was given its link), and refused in words; one whose view took over this room's ended view is ended
+// instead, its slot freed first so the end says nothing, so that old link reads why for the rest of its minute. A start
+// that fails frees the slot.
 function claim(id, page, settings, deps) {
   const slot = { id, why: "", hand: null, cut: "" };
   state.hand = slot;
@@ -454,7 +456,10 @@ function claim(id, page, settings, deps) {
       no = `web_browser hand: the view did not start: ${failed(err)}`;
     }
     if (slot.cut) {
-      await hand?.close();
+      if (hand?.took) {
+        if (state.hand === slot) state.hand = null;
+        hand.end(slot.cut);
+      } else await hand?.close();
       no = `web_browser hand: tab ${id} was not handed: ${slot.cut} before its view started`;
     } else slot.hand = hand;
     if (!slot.hand && state.hand === slot) state.hand = null;
@@ -472,8 +477,12 @@ async function endSlot(slot, why) {
   await slot.starting;
 }
 
+// The hand's answer from its own slot: its link, or a refusal when its view ended before the room was told of it (a
+// take, a close or Done met while the hand's own guard ran after its start).
 function handed(id, slot) {
   const { hand, why } = slot;
+  const gone = hand.ended();
+  if (gone) return { refused: `web_browser hand: tab ${id} was not handed: its view ended before the room was told of its link: ${gone}` };
   const left = Math.max(1, Math.round((hand.until - Date.now()) / 60000));
   const where = hand.host === "127.0.0.1"
     ? `on this machine alone (${why || "it has no tailnet address: tailscale is not up, or web.json's browserHandListen keeps it there"})`

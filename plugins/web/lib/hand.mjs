@@ -172,7 +172,8 @@ export function judgeInput(b, size) {
 // free one when `port` is 0). In order: a port this process's own ended view is still on is taken over (that view closed,
 // its keys answered here); one in use by anything else (another room's view, another program) is skipped; any other
 // listen error ends the start at once; every port in use is refused in words. `onEnd(why)` runs once, when it ends.
-// Returns { link, host, port, minutes, until, end(why), ended(), close() }.
+// Returns { link, host, port, minutes, until, took, end(why), ended(), close() }, `took` true when it answers the keys
+// of an ended view it took over.
 export async function startHand(page, { host = "", port = 0, last = port, minutes = 15, onEnd = () => {}, key = randomBytes(32).toString("base64url"), now = Date.now } = {}) {
   const at = host || "127.0.0.1";
   const want = Buffer.from(key);
@@ -266,12 +267,13 @@ export async function startHand(page, { host = "", port = 0, last = port, minute
     const before = p ? lingering.get(`${at}:${p}`) : undefined;
     if (before) await before.close();
     try {
+      // a try that fails takes its own two listeners off, so a long walk leaves none behind on the server
       await new Promise((resolve, reject) => {
-        server.once("error", reject);
-        server.listen(p, at, () => {
-          server.off("error", reject);
-          resolve();
-        });
+        const up = () => (server.off("error", no), resolve());
+        const no = (err) => (server.off("listening", up), reject(err));
+        server.once("error", no);
+        server.once("listening", up);
+        server.listen(p, at);
       });
       past.push(...(before?.past ?? []).filter((x) => x.until > now()));
       break;
@@ -287,6 +289,7 @@ export async function startHand(page, { host = "", port = 0, last = port, minute
     port: bound,
     minutes,
     until: now() + minutes * 60000,
+    took: past.length > 0,
     end,
     ended: () => ended,
     close: shut,

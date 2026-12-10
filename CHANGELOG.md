@@ -74,7 +74,7 @@ install that keeps its own budgets.toml raises them the same.
 **Upgrading**: nothing to change for a room on the box's tailnet. web.json's `fetch` section takes `browserHandListen`
 (a tailnet or LAN address to serve the view on; `127.0.0.1` keeps it on the box), `browserHandPort` (the first port of
 the view's range, 1024 to 65535; unset, any free port), `browserHandPortCount` (how many ports from it, 1 to 64, 8
-unless set: as many views open at once across the install's rooms), `browserHandMinutes` (1 to 60) and
+unless set: at most that many views open at once across the install's rooms), `browserHandMinutes` (1 to 60) and
 `browserCheckWaitMs` (0 to 30,000). A person on another tailnet reaches the view only once the box is shared with them
 in Tailscale, and a share opens more than the view: under the default policy a shared user reaches every port the box
 serves on its tailnet address, every service there that takes tailnet membership as its sign-in included. Before

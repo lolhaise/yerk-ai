@@ -892,6 +892,51 @@ test("a take while the hand is starting: take answers that the tab is back, the 
   }
 });
 
+// need 169, fix 4: an end met after the hand's start settled and before its answer. The hand's own guard after its act
+// is made slow once its view is up (the address lookup waits 200 ms), so a take lands in between; `up` gives that view.
+function slowAfter(b) {
+  let view = null;
+  let seen;
+  const up = new Promise((r) => (seen = r));
+  const lookup = () => (view ? pause(200).then(PUBLIC) : PUBLIC());
+  return { up, deps: { ...b.deps, tailnet: async () => "", lookup, startHand: async (page, o) => (seen((view = await startHand(page, o))), view) } };
+}
+
+test("a take met after the hand's start settled and before its answer: no link the answer carries is another tab's or live", async () => {
+  const work = room();
+  const b = await opened(work);
+  const two = /in tab (\d+)/.exec(await browse({ action: "open", url: "https://jobs.example.org/two" }, { work, settings: {}, deps: b.deps }))[1];
+  const { up, deps } = slowAfter(b);
+  const asked = browse({ tab: b.tab, action: "hand" }, { work, settings: { browserHandMinutes: 15 }, deps });
+  const view = await up;
+  await pause(20);
+  assert.equal(await browse({ tab: b.tab, action: "take" }, { work, settings: {}, deps: b.deps }), BACK(b.tab));
+  // another tab handed meanwhile holds the one slot when the first hand answers
+  const other = linkIn(await browse({ tab: two, action: "hand" }, { work, settings: { browserHandMinutes: 15 }, deps: { ...b.deps, tailnet: async () => "" } }));
+  assert.equal(await statusAt(other), 503);
+  const out = await asked;
+  const given = linkIn(out);
+  assert.notEqual(given, other, `the answer for tab ${b.tab} carries tab ${two}'s live view: ${JSON.stringify(out)}`);
+  if (given) assert.equal(await statusAt(given), 410);
+  assert.equal(await statusAt(view.link), 410);
+  await closeBrowser();
+});
+
+test("a take met after the hand's start settled and before its answer: take answers that the tab is back, and the hand is refused saying its view ended before the room was told of it", async () => {
+  const work = room();
+  const b = await opened(work);
+  const { up, deps } = slowAfter(b);
+  const asked = browse({ tab: b.tab, action: "hand" }, { work, settings: { browserHandMinutes: 15 }, deps });
+  const view = await up;
+  await pause(20);
+  assert.equal(await browse({ tab: b.tab, action: "take" }, { work, settings: {}, deps: b.deps }), BACK(b.tab));
+  const out = await asked;
+  assert.equal(out.refused, `web_browser hand: tab ${b.tab} was not handed: its view ended before the room was told of its link: the room took it back`, JSON.stringify(out));
+  assert.equal(await statusAt(view.link), 410);
+  assert.match(await browse({ tab: b.tab, action: "fill", label: "Full name", value: "Sam Placeholder" }, { work, settings: {}, deps: b.deps }), /^filled in tab/);
+  await closeBrowser();
+});
+
 test("the browser closed while the hand is starting: the hand is refused naming the close, no view it made answers once the close returns, and the next browser's tab is handed", async () => {
   for (const step of ["ask", "listen"]) {
     const work = room();
@@ -946,6 +991,24 @@ test("the tab closed while the hand is starting: the hand is refused naming the 
   assert.equal(await browse({ tab: b.tab, action: "close" }, { work, settings: {}, deps: b.deps }), `tab ${b.tab} closed`);
   assert.equal((await asked).refused, `web_browser hand: tab ${b.tab} closed before it was handed`);
   assert.equal(made.length, 0);
+  await closeBrowser();
+});
+
+test("another tab closed, by the close action or by its own close event, leaves the handed tab's view live", async () => {
+  const work = room();
+  const b = await opened(work);
+  const opens = async (url) => /in tab (\d+)/.exec(await browse({ action: "open", url }, { work, settings: {}, deps: b.deps }))[1];
+  const two = await opens("https://jobs.example.org/two");
+  await opens("https://jobs.example.org/three");
+  const on = (tab, args) => browse({ tab, ...args }, { work, settings: { browserHandMinutes: 15 }, deps: { ...b.deps, tailnet: async () => "" } });
+  const link = linkIn(await on(b.tab, { action: "hand" }));
+  assert.equal(await statusAt(link), 503);
+  assert.equal(await on(two, { action: "close" }), `tab ${two} closed`);
+  assert.equal(await statusAt(link), 503, "after another tab's close action");
+  await b.pages.find((p) => p.at === "https://jobs.example.org/three").close();
+  assert.equal(await statusAt(link), 503, "after another tab's own close");
+  assert.match((await on(b.tab, { action: "fill", label: "Full name", value: "Sam Placeholder" })).refused ?? "", WAITS(b.tab));
+  assert.equal(await on(b.tab, { action: "take" }), BACK(b.tab));
   await closeBrowser();
 });
 
@@ -1055,6 +1118,57 @@ test("every port of the range in use: the hand is refused naming the range and w
     assert.equal(new URL(linkIn(await browse({ tab: b.tab, action: "hand" }, { work: room(), settings, deps })) ?? "http://x/").port, String(first + 1));
   } finally {
     for (const s of held) await free(s);
+    await closeBrowser();
+  }
+});
+
+// need 169, fix 4: a start cut while listening, whose view took over this room's ended view on a set port. Before, that
+// start's server was shut, so the old link answered nothing inside the minute its view's end keeps for it.
+test("a start cut while its view takes over this room's ended view: the old link still reads why it ended, the cut view's own link answers ended, and the port is the next hand's; a cut by the tab's own close is refused naming it alone", async () => {
+  const { first, held } = await holdRun(1);
+  await free(held[0]);
+  const b = await opened(room());
+  const settings = { browserHandPort: first, browserHandPortCount: 2, browserHandMinutes: 15 };
+  const on = (args, deps = {}) => browse({ tab: b.tab, ...args }, { work: room(), settings, deps: { ...b.deps, tailnet: async () => "", ...deps } });
+  // what a link's frame answers, on a connection of its own (a takeover closes the old server's, so none is kept):
+  // [0, ""] when nothing answers at its port
+  const why = (link) => new Promise((resolve) => {
+    const u = new URL(link);
+    const r = http.get({ host: u.hostname, port: u.port, path: "/hand/frame", headers: { "x-yerk-hand": u.hash.slice(5) }, agent: false }, (res) => {
+      const parts = [];
+      res.on("data", (b) => parts.push(b));
+      res.on("end", () => resolve([res.statusCode, Buffer.concat(parts).toString()]));
+    });
+    r.on("error", () => resolve([0, ""]));
+  });
+  try {
+    const old = linkIn(await on({ action: "hand" }));
+    assert.equal(new URL(old).port, String(first));
+    assert.equal(await on({ action: "take" }), BACK(b.tab));
+    const made = [];
+    const asked = on({ action: "hand" }, slowAt("listen", made));
+    await pause(50);
+    assert.equal(await on({ action: "take" }), BACK(b.tab));
+    assert.equal((await asked).refused, `web_browser hand: tab ${b.tab} was not handed: the room took it back before its view started`);
+    assert.equal(made.length, 1);
+    assert.equal(made[0].port, first);
+    assert.deepEqual(await why(old), [410, "this view has ended: the room took it back"]);
+    assert.deepEqual(await why(made[0].link), [410, "this view has ended: the room took it back"]);
+    const next = linkIn(await on({ action: "hand" }));
+    assert.equal(new URL(next).port, String(first));
+    assert.deepEqual(await why(next), [503, "the tab did not draw; trying again"]);
+    assert.deepEqual(await why(old), [410, "this view has ended: the room took it back"]);
+    assert.equal(await on({ action: "take" }), BACK(b.tab));
+    // the tab's own close met while the next start takes that port over: the refusal names the close and nothing more,
+    // and the link just taken back still reads that it ended, now with the why of the cut view that holds its key (an
+    // ended view answers every key it holds with its own end's why)
+    const asked2 = on({ action: "hand" }, slowAt("listen", made));
+    await pause(50);
+    await b.pages.find((p) => p.at === "https://jobs.example.org/apply").close();
+    assert.equal((await asked2).refused, `web_browser hand: tab ${b.tab} was not handed: the tab closed before its view started`);
+    assert.deepEqual([made.length, made[1].port], [2, first]);
+    assert.deepEqual(await why(next), [410, "this view has ended: the tab closed"]);
+  } finally {
     await closeBrowser();
   }
 });
