@@ -416,7 +416,9 @@ JOB_HELD = "held: its room answers others than it did when the job was set; kept
 JOB_HELD_UNKNOWN = "held: it was set before a job kept who its room answered, and its room is not the owner's alone; kept for the owner"
 JOB_HELD_LINE = ("job {name} did not run: room {room} answers others than it did when the job was set, so no worker was started "
                  "for it; set it again for the room as it is now")
-WATCH_HELD = "{n} more {findings} held back {since}; the newest is below. "
+JOB_OUTPUT_HELD_LINE = ("job {name} ran, and its output was held for the owner, not posted: room {room} answers others than it did "
+                        "when the job was set; it is in the run's folder; set the job again for the room as it is now")
+WATCH_HELD ="{n} more {findings} held back {since}; the newest is below. "
 WATCH_KIND = "script that tells the room, at most {wakes} turns an hour"     # yerk jobs list, yerk schedule list
 TELL_NO_ROOM = "room {room!r} is not in rooms.toml, so the watch (deliver = \"tell\") has no room to tell"
 # where the owner is (location.py): an owner room's per-message line, and the day's places as one day-log line

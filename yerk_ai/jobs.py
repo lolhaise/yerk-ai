@@ -1414,17 +1414,22 @@ class Jobs:
                 delivery = str((self.ledger.job_run_get(run_id) or {}).get("delivery") or "")
                 log.info("job %s: run %d %s, %s", name, run_id, result, delivery)
                 return {"ok": True, "run": run_id, "result": result, "delivery": delivery, "message_ids": []}
+            elif (posted := await self.post(name, room, capped(output), f"job-{run_id}-out")) is None:   # held from its room
+                ids, delivery = await self.output_held(job, name, room, run_id)
             else:
-                ids = await self.post(room, capped(output), f"job-{run_id}-out")
-                delivery = "delivered" if ids else "undelivered: the room could not be posted to"
+                ids, delivery = posted, "delivered" if posted else "undelivered: the room could not be posted to"
         else:
             result, delivery = "nothing", "silent (no output)"
         self.ledger.job_run_set(run_id, result=result, delivery=delivery, message_ids=",".join(ids))
         log.info("job %s: run %d %s, %s", name, run_id, result, delivery)
         return {"ok": True, "run": run_id, "result": result, "delivery": delivery, "message_ids": ids}
 
-    async def post(self, room: str, text: str, key: str) -> list[str]:
-        if (ch := self.channels.get(room)) is None:
+    async def post(self, name: str, room: str, text: str, key: str, what: str = "output") -> list[str] | None:
+        """Job `name`'s output into `room` through the gate (`_channel`): None when it is held from there, nothing posted;
+        else the post's ids, none when the room has no channel or the post failed."""
+        if (got := self._channel(name, room, what))[0]:
+            return None
+        if (ch := got[1]) is None:
             log.warning("jobs: no channel for room %r; nothing posted", room)
             return []
         try:
@@ -1432,6 +1437,29 @@ class Jobs:
         except Exception:
             log.exception("jobs: posting to %s failed", room)
             return []
+
+    async def output_held(self, job: Job | None, name: str, room: str, run_id: int) -> tuple[list[str], str]:
+        """A script run's output held from its room: the owner is told as an agent job's held fire is (said only where the
+        alert lands in an owner room), and the run reads held (fix 7's line); the output stays in the run's folder."""
+        ids = await self.alert(job, words.JOB_OUTPUT_HELD_LINE.format(name=name, room=room), run_id, room, owners=True)
+        log.info("job %s: run %d's output held, its room answers others than it was set for", name, run_id)
+        return ids, words.JOB_HELD if stamped(self.state, name, room) else words.JOB_HELD_UNKNOWN
+
+    def reaches(self, name: str, room: str) -> bool:
+        """The runner's one gate: whether job `name`'s words or its name may reach `room` now. The room answers the owner alone,
+        or the job's stamp kept for it (its own room's) answers who it answers now, read here at each post, never kept; a job
+        with none kept (or no job) passes only where the room answers the owner alone, as `tell` reads it."""
+        now = self.workers.answering(room)
+        return now == OWNER_AUDIENCE or answers(stamped(self.state, name, room) if name else "", now)
+
+    def _channel(self, name: str, room: str, what: str) -> tuple[bool, Any]:
+        """(held, channel): `room`'s channel for job `name`'s `what` (its output, an alert, an edit of one), handed back only
+        once `reaches` lets it there; held, none and the log says so. post, alert and edit reach a channel through this
+        alone, and alert_room reads which rooms have one by name (tests/test_audience.py reads jobs.py for it)."""
+        if not self.reaches(name, room):
+            log.warning("job %s: its %s not said in %s, a room that answers others than it was set for", name or "-", what, room)
+            return True, None
+        return False, self.channels.get(room)
 
     def alert_room(self, job: Job | None, room: str = "") -> str:
         machine = [n for n, c in self.room_confs.items() if c.get("role") == "machine" and n in self.channels]
@@ -1451,10 +1479,11 @@ class Jobs:
             out.append(r)
         return out
 
-    async def edit(self, job: Job, rows: list[dict[str, Any]], text: str, room: str = "") -> bool:
-        """The alert post of `rows` edited in the machine room; False when it cannot be (no edit_post, deleted, refused)."""
+    async def edit(self, job: Job, rows: list[dict[str, Any]], text: str, room: str = "", what: str = "streak edit") -> bool:
+        """The alert post of `rows` edited where the alert went; False when it cannot be (held there by the gate, no edit_post,
+        deleted, refused): the post is left as it is."""
         target = self.alert_room(job, room)
-        if (edit := getattr(self.channels.get(target), "edit_post", None)) is None:
+        if (edit := getattr(self._channel(job.name, target, what)[1], "edit_post", None)) is None:
             return False
         try:
             await edit(target, str(rows[0]["message_ids"]).split(",")[0], text)
@@ -1495,17 +1524,21 @@ class Jobs:
             t = [self.hhmm(float(x), job) for x in (float((self.ledger.job_run_get(run_id) or {}).get("ended") or time.time()),
                                                    rows[-1]["ended"], rows[0]["ended"])]
             failed = f"at {t[1]}" if len(rows) == 1 else words.JOB_AGAIN.format(n=len(rows), since=t[1], last=t[2])
-            await self.edit(job, rows, f"{DONE} " + words.JOB_OK_AGAIN.format(name=job.name, at=t[0], failed=failed))
+            await self.edit(job, rows, f"{DONE} " + words.JOB_OK_AGAIN.format(name=job.name, at=t[0], failed=failed), what="ok-again edit")
         return False
 
     async def alert(self, job: Job | None, line: str, run_id: int, room: str = "", owners: bool = False) -> list[str]:
-        """One line to the machine room (rooms.toml role = "machine"), else [jobs] ops_room, else the job's room; `owners`:
+        """One line to the machine room (rooms.toml role = "machine"), else [jobs] ops_room, else the job's room, only where the
+        gate lets the job's name there (`_channel`; a run's job read from the run when the job left the file); `owners`:
         the owner's alone, said only where it lands in an owner room, never in a room with people (the log has it then)."""
         target = self.alert_room(job, room)
         if owners and str(self.room_confs.get(target, {}).get("privacy", "owner")) != "owner":
             log.warning("jobs: not said in %s, a room that is not the owner's: %s", target, line)
             return []
-        if (ch := self.channels.get(target)) is None:
+        name = job.name if job else str((self.ledger.job_run_get(run_id) or {}).get("job") or "") if run_id else ""
+        if (got := self._channel(name, target, "alert"))[0]:
+            return []
+        if (ch := got[1]) is None:
             log.warning("jobs: no room to alert (%r); %s", target, line)
             return []
         try:
@@ -1626,8 +1659,11 @@ class Jobs:
                 self.ledger.job_run_set(int(r["id"]), delivery="silent (late; no output or deliver = silent)")
                 continue
             text = f"(late: the daemon was not running when job {r['job']} ran at {when_text(r['fired'], job.tz if job else 'UTC')})\n{output[:OUTPUT_MAX]}"
-            ids = await self.post(str(r["room"]), text, f"job-{r['id']}-late")
-            self.ledger.job_run_set(int(r["id"]), delivery="delivered late" if ids else r["delivery"], message_ids=",".join(ids))
+            if (late := await self.post(str(r["job"]), str(r["room"]), text, f"job-{r['id']}-late", "late output")) is None:
+                ids, why = await self.output_held(job, str(r["job"]), str(r["room"]), int(r["id"]))   # held from its room
+            else:
+                ids, why = late, "delivered late" if late else str(r["delivery"])
+            self.ledger.job_run_set(int(r["id"]), delivery=why, message_ids=",".join(ids))
         for name in dict.fromkeys(str(r["job"]) for r in self.ledger.job_runs(delivery=HELD, limit=10**6)):
             self.release(name)                            # a watch's findings the bound held when the last process stopped
 

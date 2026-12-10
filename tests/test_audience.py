@@ -15,7 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from test_jobs import FakeSystemd, write_jobs
+from test_jobs import ENV, FakeSystemd, Rec, manager, write_jobs
 from test_people import install
 from test_workers import ended, setup  # noqa: F401  (setup: a fixture)
 
@@ -1373,8 +1373,103 @@ def test_w10_a_note_set_by_a_session_made_for_one_audience_is_listed_to_no_sessi
         assert not gone.get("ok"), f"a note set for another audience was taken out by its name: {json.dumps(gone)[:300]}"
 
 
+# W11: a script job's output. With deliver = "announce" (the default) Jobs.result posts it into the job's room; a script run
+# that ended while no daemon was up is posted late by Jobs.reattach; a failed run's alert names the job, and with no machine
+# room and no ops_room it lands in the job's own room. Each reaches the room only while it answers who the job was set for
+# (its stamp) or the owner alone. The two cases of each: the control (no change) and an owner room switched to family with
+# person 11 after the job was stamped (on an install: rooms.toml read at a restart). Every room, person and word is made up.
+OUTPUT_WORD = "quillbrook-4471"                   # made up: a word only the owner's script prints
+W11_JOB = f'[jobs.w11]\nkind = "script"\nschedule = "*:00"\ntz = "UTC"\nroom = "r"\ncommand = "echo {OUTPUT_WORD}"\n'
+
+
+def w11_names():
+    return {audience("r", {}): "owner", audience("r", FAMILY): "A(11)"}
+
+
+@pytest.mark.parametrize("case", ["control", "owner_to_family"])
+def test_w11_a_script_jobs_output_is_posted_into_no_room_that_answers_others_than_it_was_set_for(setup, tmp_path, case):  # noqa: F811
+    s = setup
+    rec, room = Rec(), s.room()
+    j, w, sd, priv, state = manager(setup, tmp_path, {"r": room}, {"r": rec})
+    s.ledger.__init__(state / "ledger.sqlite")          # the runner opens the ledger at <state>/ledger.sqlite
+    j.ledger = w.ledger = s.ledger
+    write_jobs(priv / "jobs.toml", W11_JOB)
+    j.stamp_all()                                        # the start's stamp: who the room answers then (the owner)
+    set_for = jobs.stamped(state, "w11", "r")
+    if case == "owner_to_family":
+        room.conf.update(FAMILY)                         # who the room answers changes before the job runs
+    jobs.sync(priv / "jobs.toml", sd, ENV)
+    handoff = lambda payload: asyncio.run(j.handle("", payload["job"]))  # noqa: E731  (the daemon's /control)
+    rc = jobs.run("w11", priv, state, units=sd, handoff=handoff)
+    run, = s.ledger.job_runs()
+    now = w.answering("r")
+    posted = [t for _, t, _ in rec.sent if OUTPUT_WORD in t]
+    print(f"\nW11 {case}: job set for {w11_names().get(set_for, set_for or 'none')}; runner rc={rc}; run delivery={run['delivery']}; "
+          f"the room answers {w11_names().get(now, now)} at the post; posts holding the word: {len(posted)}")
+    assert rc == 0 and set_for == audience("r", {}), (rc, set_for)
+    if case == "control":
+        assert posted, "the control's output was not posted: the road was not driven"
+    else:
+        assert not posted, f"a script job set for the owner posted its output into a room that answers others: {posted}"
+
+
+@pytest.mark.parametrize("case", ["control", "owner_to_family"])
+def test_w11_a_script_run_no_daemon_took_is_posted_late_into_no_room_that_answers_others_than_it_was_set_for(setup, tmp_path, case):  # noqa: F811
+    s = setup
+    rec, room = Rec(), s.room()
+    j, w, sd, priv, state = manager(setup, tmp_path, {"r": room}, {"r": rec})
+    s.ledger.__init__(state / "ledger.sqlite")
+    j.ledger = w.ledger = s.ledger
+    write_jobs(priv / "jobs.toml", W11_JOB)
+    j.stamp_all()                                        # the first start: stamped for the owner
+
+    def down(payload):
+        raise OSError("connection refused")
+    assert jobs.run("w11", priv, state, units=sd, handoff=down) == 1    # it ran while no daemon was up
+    if case == "owner_to_family":
+        room.conf.update(FAMILY)                         # the next start reads the room as family with person 11
+    j2 = jobs.Jobs(priv, state, s.ledger, {}, {"r": room}, {"r": rec}, {"r": room.conf}, {}, w, units=sd)   # that start
+    asyncio.run(j2.reattach())
+    run, = s.ledger.job_runs()
+    now = w.answering("r")
+    posted = [t for _, t, _ in rec.sent if OUTPUT_WORD in t]
+    print(f"\nW11 late {case}: job set for {w11_names().get(jobs.stamped(state, 'w11', 'r'), 'none')}; run delivery={run['delivery']}; "
+          f"the room answers {w11_names().get(now, now)} at the post; posts holding the word: {len(posted)}")
+    if case == "control":
+        assert posted, "the control's late output was not posted: the road was not driven"
+    else:
+        assert not posted, f"a script run set for the owner was posted late into a room that answers others: {posted}"
+
+
+@pytest.mark.parametrize("case", ["control", "owner_to_family"])
+def test_w11_a_failed_jobs_alert_naming_it_lands_in_no_room_that_answers_others_than_it_was_set_for(setup, tmp_path, case):  # noqa: F811
+    """A failed run's line, the job's NAME in it, goes to Jobs.alert_room (the machine room, else [jobs] ops_room, else the
+    job's own room). An install with no machine room and no ops_room: the owner's script job fails after its room became
+    family with person 11."""
+    s = setup
+    rec, room = Rec(), s.room()
+    j, w, sd, priv, state = manager(setup, tmp_path, {"r": room}, {"r": rec})
+    s.ledger.__init__(state / "ledger.sqlite")
+    j.ledger = w.ledger = s.ledger
+    write_jobs(priv / "jobs.toml", f'[jobs.w11-{OUTPUT_WORD}]\nkind = "script"\nschedule = "*:00"\ntz = "UTC"\nroom = "r"\ncommand = "exit 3"\n')
+    j.stamp_all()
+    if case == "owner_to_family":
+        room.conf.update(FAMILY)
+    jobs.sync(priv / "jobs.toml", sd, ENV)
+    handoff = lambda payload: asyncio.run(j.handle("", payload["job"]))  # noqa: E731
+    rc = jobs.run(f"w11-{OUTPUT_WORD}", priv, state, units=sd, handoff=handoff)
+    run, = s.ledger.job_runs()
+    named = [t for _, t in rec.notified if OUTPUT_WORD in t]
+    print(f"\nW11 alert {case}: job set for {w11_names().get(jobs.stamped(state, f'w11-{OUTPUT_WORD}', 'r'), 'none')}; runner rc={rc}; "
+          f"run delivery={run['delivery']}; the room answers {w11_names().get(w.answering('r'))} at the post; alerts naming the job there: {len(named)}")
+    if case == "control":
+        assert named, "the control's alert was not posted: the road was not driven"
+    else:
+        assert not named, f"an alert naming a job set for the owner was posted into a room that answers others: {named}"
+
+
 # Each comparison of a job's road, with a case only it catches (made-up rooms, people and words).
-OTHER_WORD, WATCH_WORD, AGENT_WORD, TRANSCRIPT_WORD = "dunmarsh-4419", "brackenlow-6203", "thistlecombe-1187", "sallowmere-2290"
+OTHER_WORD, WATCH_WORD, AGENT_WORD, TRANSCRIPT_WORD ="dunmarsh-4419", "brackenlow-6203", "thistlecombe-1187", "sallowmere-2290"
 
 
 def note_add(name, word):
@@ -1856,3 +1951,177 @@ def test_the_add_rate_counts_the_adds_of_sessions_made_for_who_calls_now_alone(s
     assert [x.get("ok") for x in a] == [True, True, False] and a[2]["line"].startswith("not scheduled: 2 notes per 5 min here\n")
     assert [x.get("ok") for x in b] == [True, True, False], b
     assert b[2]["line"].startswith("not scheduled: 2 notes per 5 min here\n")
+
+
+# The runner's own posts (Jobs.post, alert, edit) reach a room's channel only through its one gate (Jobs.reaches, by way of
+# Jobs._channel): the room answers the owner alone, or the job's stamp for it answers who it answers at the post. Each test
+# has a case only its own part catches. Every room, person and word here is made up.
+HELD_WORD, LATE_WORD, FAM_WORD = "wrenmoor-5163", "gillyfen-2748", "hobcastle-3391"
+
+
+class Edits(Rec):
+    """A room's channel that can edit its posts (the alert streak's edit), each edit kept."""
+
+    def __init__(self):
+        super().__init__()
+        self.edits = []
+
+    async def edit_post(self, room, mid, text):
+        self.edits.append((room, mid, text))
+
+
+def script_room(s, tmp_path, conf=None, machine=False, chan=None):
+    """A Jobs on the worker fixture with room `r` (its conf the one dict the daemon's Room and Jobs both read, as there), and
+    with `machine` a machine room `m` of its own; nothing stamped yet."""
+    rec, room = chan or Rec(), s.room()
+    room.conf.update({"model": "m", "timezone": "UTC", **(conf or {})})
+    channels, confs = {"r": rec}, {"r": room.conf}
+    if machine:
+        channels["m"], confs["m"] = Rec(), {"model": "m", "timezone": "UTC", "role": "machine"}
+    j, w, sd, priv, state = manager(s, tmp_path, {"r": room}, channels, room_confs=confs)
+    s.ledger.__init__(state / "ledger.sqlite")          # the runner opens the ledger at <state>/ledger.sqlite
+    j.ledger = w.ledger = s.ledger
+    return SimpleNamespace(s=s, j=j, w=w, sd=sd, priv=priv, state=state, rec=rec, room=room, m=channels.get("m"))
+
+
+def script_job(t, name, command, stamp=True):
+    write_jobs(t.priv / "jobs.toml", f'[jobs.{name}]\nkind = "script"\nschedule = "*:00"\ntz = "UTC"\nroom = "r"\ncommand = "{command}"\n')
+    if stamp:
+        t.j.stamp_all()                                  # the start's stamp: who the room answers then
+    jobs.sync(t.priv / "jobs.toml", t.sd, ENV)
+
+
+def run_script(t, name):
+    handoff = lambda payload: asyncio.run(t.j.handle("", payload["job"]))  # noqa: E731  (the daemon's /control)
+    rc = jobs.run(name, t.priv, t.state, units=t.sd, handoff=handoff)
+    return rc, t.s.ledger.job_runs(job=name)[0]
+
+
+@pytest.mark.parametrize("machine", [True, False], ids=["machine_room", "no_machine_room"])
+def test_a_held_script_output_posts_nothing_its_run_reads_held_and_the_owner_is_told_only_in_an_owner_room(setup, tmp_path, machine):  # noqa: F811
+    t = script_room(setup, tmp_path, machine=machine)
+    script_job(t, "held-out", f"echo {HELD_WORD}")       # set while the room answers the owner
+    change(t.room.conf, FAMILY)
+    rc, run = run_script(t, "held-out")
+    assert rc == 0 and (t.rec.sent, t.rec.notified) == ([], [])
+    assert (run["result"], run["delivery"]) == ("output", words.JOB_HELD)
+    assert HELD_WORD in (Path(run["folder"]) / "stdout").read_text()       # kept for the owner in the run's folder
+    if machine:
+        assert t.m.notified == [("m", words.JOB_OUTPUT_HELD_LINE.format(name="held-out", room="r"))] and t.m.sent == []
+
+
+@pytest.mark.parametrize("machine", [True, False], ids=["machine_room", "no_machine_room"])
+def test_a_late_script_output_is_held_the_same_nothing_posted_and_the_owner_told_only_in_an_owner_room(setup, tmp_path, machine):  # noqa: F811
+    t = script_room(setup, tmp_path, machine=machine)
+    script_job(t, "late-out", f"echo {LATE_WORD}")
+
+    def down(payload):
+        raise OSError("connection refused")
+    assert jobs.run("late-out", t.priv, t.state, units=t.sd, handoff=down) == 1    # it ran while no daemon was up
+    change(t.room.conf, FAMILY)                          # the next start reads the room as family with person 11
+    j2 = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, t.j.channels, t.j.room_confs, {}, t.w, units=t.sd)
+    asyncio.run(j2.reattach())
+    run, = t.s.ledger.job_runs(job="late-out")
+    assert (t.rec.sent, t.rec.notified) == ([], []) and run["delivery"] == words.JOB_HELD
+    assert LATE_WORD in (Path(run["folder"]) / "stdout").read_text()
+    if machine:
+        assert t.m.notified == [("m", words.JOB_OUTPUT_HELD_LINE.format(name="late-out", room="r"))] and t.m.sent == []
+
+
+@pytest.mark.parametrize("machine", [True, False], ids=["machine_room", "no_machine_room"])
+def test_a_failed_runs_alert_is_held_from_the_jobs_own_room_once_it_answers_others_and_said_in_the_machine_room_as_before(
+        setup, tmp_path, machine):  # noqa: F811
+    t = script_room(setup, tmp_path, machine=machine)
+    script_job(t, "fails-here", "exit 3")
+    change(t.room.conf, FAMILY)
+    rc, run = run_script(t, "fails-here")
+    line = words.job_line("fails-here", "failed", result="exit-code")
+    assert rc == 1 and (run["result"], run["delivery"]) == ("exit 3", "alert") and t.rec.notified == []
+    assert t.m.notified == [("m", line)] if machine else run["message_ids"] == ""
+
+
+@pytest.mark.parametrize("case", ["control", "owner_to_family"])
+def test_a_streak_edit_of_an_alert_post_in_a_room_that_answers_others_now_leaves_it_and_posts_nothing_there(setup, tmp_path, case):  # noqa: F811
+    t = script_room(setup, tmp_path, chan=Edits())       # no machine room: the alerts land in the job's own room
+    script_job(t, "fails-twice", "exit 3")
+    rc1, one = run_script(t, "fails-twice")              # alerted while the room answers the owner
+    if case == "owner_to_family":
+        change(t.room.conf, FAMILY)
+    rc2, two = run_script(t, "fails-twice")              # the same failure again: its post edited, or posted anew
+    assert (rc1, rc2, len(t.rec.notified), one["message_ids"]) == (1, 1, 1, "n1")
+    if case == "control":
+        assert [(r, m) for r, m, _ in t.rec.edits] == [("r", "n1")] and two["message_ids"] == "n1"
+    else:
+        assert t.rec.edits == [] and t.rec.sent == [] and two["message_ids"] == ""
+
+
+@pytest.mark.parametrize("case", ["control", "owner_to_family"])
+def test_an_ok_again_edit_of_an_alert_post_in_a_room_that_answers_others_now_leaves_it_untouched(setup, tmp_path, case):  # noqa: F811
+    t = script_room(setup, tmp_path, chan=Edits())
+    script_job(t, "comes-back", "exit 3")
+    rc1, _ = run_script(t, "comes-back")                 # alerted while the room answers the owner
+    script_job(t, "comes-back", "true", stamp=False)     # mended by hand; its stamp kept
+    if case == "owner_to_family":
+        change(t.room.conf, FAMILY)
+    rc2, two = run_script(t, "comes-back")               # a good run: the alert post said ok again, or left
+    assert (rc1, rc2, len(t.rec.notified), t.rec.sent, two["result"]) == (1, 0, 1, [], "nothing")
+    if case == "control":
+        assert [(r, m, x.split(" ", 1)[1].startswith("job comes-back is ok again")) for r, m, x in t.rec.edits] == [("r", "n1", True)]
+    else:
+        assert t.rec.edits == []
+
+
+@pytest.mark.parametrize("conf", [{}, FAMILY], ids=["owner_room", "family_room"])
+def test_an_unstamped_script_job_posts_in_an_owner_room_and_is_held_in_a_room_with_people(setup, tmp_path, conf):  # noqa: F811
+    t = script_room(setup, tmp_path, conf=conf)
+    script_job(t, "by-hand", f"echo {HELD_WORD}", stamp=False)   # written in by hand after the start: no stamp kept
+    rc, run = run_script(t, "by-hand")
+    assert rc == 0 and jobs.stamped(t.state, "by-hand", "r") == ""
+    if conf:
+        assert (t.rec.sent, t.rec.notified, run["delivery"]) == ([], [], words.JOB_HELD_UNKNOWN)
+    else:
+        assert [x for _, x, _ in t.rec.sent if HELD_WORD in x] and run["delivery"] == "delivered"
+
+
+def test_a_script_job_the_command_line_set_for_a_family_room_posts_there_while_it_answers_them_and_is_held_after(
+        setup, tmp_path, monkeypatch):  # noqa: F811
+    from yerk_ai import cli
+    t = script_room(setup, tmp_path, conf=FAMILY)
+    monkeypatch.setattr(jobs, "Systemd", lambda: t.sd)
+    monkeypatch.setattr(cli, "rooms", lambda p: {"r": {"timezone": "UTC", **FAMILY}})
+    assert cli.main(["schedule", "add", "fam-job", "--kind", "script", "--when", "*:00", "--what", f"echo {FAM_WORD}",
+                     "--room", "r", "--private", str(t.priv), "--state", str(t.state)]) == 0
+    assert jobs.stamped(t.state, "fam-job", "r") == audience("r", FAMILY)     # set for the family, with no daemon
+    rc1, one = run_script(t, "fam-job")
+    change(t.room.conf, BOTH)                            # one person added after
+    rc2, two = run_script(t, "fam-job")
+    assert (rc1, rc2, one["delivery"], two["delivery"]) == (0, 0, "delivered", words.JOB_HELD)
+    assert len([x for _, x, _ in t.rec.sent if FAM_WORD in x]) == 1 and t.rec.notified == []
+
+
+def test_no_function_of_jobs_py_but_its_one_accessor_reaches_a_rooms_channel():
+    """jobs.py read with ast: `self.channels` is read by the accessor (Jobs._channel) alone, set in Jobs.__init__ and
+    otherwise asked only whether a room's name is in it; a channel's send, notify or edit is named only in post, alert and
+    edit, and each of them takes its channel from the accessor. So no new way of the runner's reaches a room around the gate."""
+    import ast
+    tree = ast.parse(Path(jobs.__file__).read_text())
+    parent = {c: p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
+
+    def where(n):
+        while n in parent and not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            n = parent[n]
+        return getattr(n, "name", "<module>")
+    around, sends, takes = [], set(), set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Attribute) and n.attr == "channels" or isinstance(n, ast.Constant) and n.value == "channels":
+            p, f = parent[n], where(n)
+            named = isinstance(p, ast.Compare) and n in p.comparators and all(isinstance(o, (ast.In, ast.NotIn)) for o in p.ops)
+            if not (f == "_channel" or named or f == "__init__" and isinstance(getattr(n, "ctx", None), ast.Store)):
+                around.append(f"{f} :{n.lineno}")
+        if isinstance(n, ast.Attribute) and n.attr in ("send_text", "notify", "edit_post") or \
+                isinstance(n, ast.Constant) and n.value in ("send_text", "notify", "edit_post"):
+            sends.add(where(n))
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "_channel":
+            takes.add(where(n))
+    assert not around, f"jobs.py reaches a room's channel around the gate's accessor: {around}"
+    assert sends <= {"post", "alert", "edit"} <= takes, f"sent from {sorted(sends)}; the accessor taken by {sorted(takes)}"
