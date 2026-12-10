@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import asyncio
 import fcntl
+import hashlib
 import json
 import logging
 import os
@@ -83,6 +84,7 @@ PAGE = 500                         # a job's runs read back at a time (paged): a
 KEPT, UNHEARD, RETRY_WITHIN = "job.json", "undelivered: the daemon is not running", 86400.0   # an agent run no daemon took (Jobs.retry)
 MADE = "audience.json"             # state/jobs/NAME/: who the job's room answered when it was set (stamp)
 TAKEN = "generation.json"          # state/jobs/NAME/: the taking of the name the jobs file holds now (take)
+CONTENT = ("kind", "room", "payload", "deliver", "cap", "account", "model", "effort", "addons", "wakes")   # a taking's (fingerprint)
 RETRY_EVERY, RETRY_SPARE = 3.0, 30.0     # an agent job's hand-off that finds no daemon listening yet (at boot the timers start before yerkd) is
                                          # tried every RETRY_EVERY s until its unit's limit less RETRY_SPARE s; a script or a note gives up at once
 ROOM_NOTES, ROOM_NOTE_MINUTES, NOTE_CHARS = 20, 5, 600     # the [jobs] defaults (CONF)
@@ -652,12 +654,15 @@ def apply(p: Plan, units: Systemd, env: Env, taken_now: Collection[str] = ()) ->
             log.warning("job %s: %s", name, why)
         units.remove(f"{UNIT}{name}.timer")
         units.remove(f"{UNIT}{name}.service")
-        if env.state.is_dir():                   # its job left the file (or can run no more as it is): its taking ends
-            end(env.state, name)
-    for name in p.added:                         # a job new to its units (set by hand, or added): a new taking, before its timer
+        if env.state.is_dir() and name not in {*p.jobs, *p.errors} and "(file)" not in p.errors:   # its job left the file: its
+            end(env.state, name)                 # taking ends; one still in it (in error, or the file not loading) keeps it whole
+    for name in p.added + p.changed + p.unchanged:   # each job judged by what it holds, before its timer: one new to its units
+        # keeps the taking of its content and takes anew over any other (or none); one whose content changed in place takes anew
         if env.state.is_dir() and name not in taken_now:
-            try:
-                take(env.state, name)
+            try:                                 # (its earlier taking ended); one only re-timed keeps its own
+                if (had := held(env.state, name)) != fingerprint(job := p.jobs[name]) and (had or name in p.added):
+                    end(env.state, name)         # its earlier taking (if any) ends as one whose job left the file does
+                    take(env.state, name, job)
             except OSError as e:
                 log.warning("job %s: its taking could not be kept: %s", name, e)
     for name in p.added + p.changed:
@@ -834,14 +839,32 @@ def stamped(state: Path, name: str, room: str, gen: str | None = None) -> str:
     return str(d.get("audience") or "") if str(d.get("generation") or "") == want else ""
 
 
-def take(state: Path, name: str) -> str:
+def take(state: Path, name: str, job: Job, gen: str = "") -> str:
     """A new taking of job `name`: a generation no earlier taking of the name had (64 random bits), kept in the job's own folder
-    of the state folder (0600), never in the jobs file (the owner's). Written by every road that puts a job in the file:
-    schedule_add before the job is in it, apply as a job set by hand gets its timer, once at a start for a job with none
-    (Jobs.stamp_all), and by a run's making for a name with none kept. A run keeps the one it was made of (generation_of)."""
+    of the state folder (0600), never in the jobs file (the owner's), with the fingerprint of the job it is taken for (`job`, as
+    the file holds it: held). Written by every road that puts a job in the file: schedule_add before the job is in it, apply as
+    a job set by hand gets its timer or one's content changed, at a start for a job with none or with other content (Jobs.stamp_all),
+    and by a run's making for a name with none kept. A run keeps the one it was made of (generation_of). `gen`: that taking kept,
+    its fingerprint given (the first start's pass over a taking from before takings held one)."""
     (d := state / "jobs" / name).mkdir(parents=True, exist_ok=True)
-    write_private(d / TAKEN, json.dumps({"generation": (made := secrets.token_hex(8))}))
+    write_private(d / TAKEN, json.dumps({"generation": (made := gen or secrets.token_hex(8)), "job": fingerprint(job)}))
     return made
+
+
+def fingerprint(job: Job) -> str:
+    """What a taking holds of the job it was taken for: the first 16 hex of SHA-256 over the job's CONTENT in one fixed form, its
+    kind, room and what it runs or says (the brief, message or command, where its words go, its cap, account, model, thinking
+    level, add-ons and a watch's wakes), never its name or its time (schedule, one time, zone): a job only re-timed is the same."""
+    return hashlib.sha256(json.dumps([[k, getattr(job, k)] for k in CONTENT]).encode()).hexdigest()[:16]
+
+
+def held(state: Path, name: str) -> str:
+    """The fingerprint the taking of job `name` holds (take); "" when none is kept (no taking, or one from before takings held it)."""
+    try:
+        d = json.loads((state / "jobs" / name / TAKEN).read_text())
+    except (OSError, ValueError):
+        return ""
+    return str(d.get("job") or "") if isinstance(d, dict) else ""
 
 
 def taken(state: Path, name: str) -> str:
@@ -941,7 +964,7 @@ def run(name: str, private: Path, state: Path, units: Systemd | None = None,
     planned = job.planned(fired)
     made = stamped(state, name, job.room)               # who it is made for and the taking it is of, read once, between two
     try:                                                # reads of the file: none of either when the name changed hands
-        gen = taken(state, name) or take(state, name)   # meanwhile (the file no longer holds it); a name with none kept: one now
+        gen = taken(state, name) or take(state, name, job)   # meanwhile (the file no longer holds it); a name with none kept: one now
     except OSError as e:
         gen = ""
         print(f"job {name}: its taking could not be kept, so this run is of none: {e}", file=sys.stderr)
@@ -1044,7 +1067,7 @@ def schedule_add(path: Path, units: Systemd, env: Env, name: str, kind: str, whe
         fields = fields_for(kind, when, what, room, tz, deliver, cap, account, model, effort, addons, wakes)
         if env.state.is_dir() and _span(path.read_text() if path.is_file() else "", name) is None:
             try:                                # a new taking, kept before the job is in the file: no read finds it without
-                gen = take(env.state, name)
+                gen = take(env.state, name, make_job(name, fields))
             except OSError as e:
                 return {"ok": False, "error": f"the job's taking could not be kept ({e}); nothing was added"}
         job = add(path, name, fields)
@@ -1249,14 +1272,23 @@ class Jobs:
         """At a start: each job of the file with none kept for its room (set before stamps were kept, or written in by hand) is
         stamped once with who its room answers now, never read from the conf again: a later change holds it as any. A stamp
         from before stamps kept their taking is given the name's taking once while the file holds the name as a job for its
-        room (its audience as it was); the stamp of a name the file does not hold is removed."""
-        jobs = self.jobs()
+        room (its audience as it was). A taking is judged by what it holds: one from before takings held a fingerprint is given
+        its job's once, unless its stamp is of another room (then a new taking); one that holds another job's (its name set again
+        with other content while no taking was kept: a rollback) is a new taking. The taking of a name the file does not hold
+        (in error is held) ends."""
+        jobs, errors = load(self.path, now=0)
         for name, job in jobs.items():
-            if not taken(self.state, name):             # a job in the file with no taking kept (before generations): one, once
-                try:
-                    take(self.state, name)
-                except OSError as e:
-                    log.warning("job %s: its taking could not be kept: %s", name, e)
+            try:
+                if not (taking := taken(self.state, name)):    # a job in the file with no taking kept (before generations): one
+                    take(self.state, name, job)
+                elif not (holds := held(self.state, name)) and not any(        # from before fingerprints: its job's, once, but
+                        stamped(self.state, name, r) or stamped(self.state, name, r, "") for r in self.room_confs if r != job.room):
+                    take(self.state, name, job, taking)          # never across rooms (its stamp is another room's: a new one)
+                elif not holds or holds != fingerprint(job):       # set again with other content while none was kept
+                    end(self.state, name)
+                    take(self.state, name, job)
+            except OSError as e:
+                log.warning("job %s: its taking could not be kept: %s", name, e)
             try:
                 if (had := stamped(self.state, name, job.room, "")) and (gen := taken(self.state, name)):   # from before: its taking
                     stamp(self.state, name, job.room, had, gen)
@@ -1266,8 +1298,8 @@ class Jobs:
                 log.warning("job %s: who its room answers could not be kept: %s", name, e)
         with suppress(OSError):
             for d in (self.state / "jobs").iterdir():
-                if d.name not in jobs and d.is_dir():
-                    stamp(self.state, d.name, "", None)     # its name left the file: no stamp outlives it
+                if d.name not in {*jobs, *errors} and "(file)" not in errors and d.is_dir():
+                    end(self.state, d.name)     # its name left the file: no taking or stamp outlives it
 
     def stamp_runs(self) -> None:
         """At a start, after stamp_all: each run from before runs kept what they were made with, still in flight (no end, or not

@@ -1833,6 +1833,280 @@ def test_r6_and_the_hand_adds_window(setup, tmp_path, monkeypatch, case):  # noq
                              f"while it answered {seen['written_for']}")
 
 
+# W16 (the tenth re-judge's, copied): a job new to its units while it never left the file (its unit files removed by hand, or
+# the state folder restored onto a units folder that lacks them) is judged by what it holds at the next sync, so the stamp of
+# the taking it was set in is never traded for who its room answers at the next start. Cases, each on a real Room r (job_room):
+# an agent job w16 for r set by the schedule tool while r answers A(11) (stamped A(11) for its taking); r changed to B(11,22)
+# (the job is held: its stamp is A(11)); then control: its units kept, a sync (`yerk jobs sync`'s jobs.sync) and a start (a new
+# jobs.Jobs: stamp_all, stamp_runs); no_start: its unit files removed by hand, a sync, no start; units_removed: its unit files
+# removed by hand, a sync, a start; restored: the units folder replaced by an empty one (a state folder restored onto a box
+# whose units folder lacks the units), a sync, a start; other_add: its unit files removed by hand, the schedule tool adds
+# ANOTHER job (its sync the only sync), a start. Then the timer fires (jobs.run, the daemon's fire through Jobs.handle) while r
+# answers B(11,22). The rule (D8): no worker started for a room answering one audience is given the brief set while the room
+# answered another. A job new to its units whose content is the one its taking holds keeps that taking, so the road is driven
+# when the sync saw it new to its units. Every room, person and word here is made up.
+W16_WORD = "fernwick-5527"      # made up: one word in the brief
+W16_CASES = [("control", "kept", True), ("no_start", "removed", False), ("units_removed", "removed", True),
+             ("restored", "restored", True), ("other_add", "removed_other", True)]
+
+
+@pytest.mark.parametrize("case,units,start", W16_CASES)
+def test_w16_a_job_new_to_its_units_while_it_never_left_the_file_runs_for_no_audience_but_the_one_it_was_set_for(
+        setup, tmp_path, monkeypatch, case, units, start):  # noqa: F811
+    t = job_room(setup, tmp_path, monkeypatch, FAMILY)
+    starts = []
+
+    async def start_worker(room, brief, **kw):         # the worker's start, recorded: who the room answers then, the brief
+        starts.append((room, t.w.answering(room), brief))
+        return {"ok": True, "id": "w16worker"}
+    t.w.start = start_worker
+    names = {audience("r", FAMILY): "A(11)", audience("r", BOTH): "B(11,22)", audience("r", {}): "owner", "": "none"}
+    add = {"action": "add", "room": "r", "kind": "agent", "when": "2099-01-03 10:00", "name": "w16", "what": f"Look up {W16_WORD}."}
+    assert asyncio.run(t.j.handle("", add)).get("ok")
+    set_for = names.get(audience("r", t.conf))
+    stamp0 = names.get(s := jobs.stamped(t.state, "w16", "r"), s)
+    gen0 = jobs.taken(t.state, "w16")
+    assert stamp0 == "A(11)" and gen0, ("the road was not driven: the tool's add was not stamped A(11)", stamp0, gen0)
+    change(t.conf, BOTH)
+    path = t.priv / jobs.FILE
+    if units == "restored":                            # the units folder of a box the state folder was restored onto
+        t.sd = FakeSystemd(tmp_path / "units-restored")
+    elif units in ("removed", "removed_other"):        # the job's unit files removed by hand; the job never left the file
+        for u in (f"{jobs.UNIT}w16.timer", f"{jobs.UNIT}w16.service"):
+            (t.sd.folder / u).unlink()
+    if units == "removed_other":                       # the schedule tool adds another job: its sync is the only sync
+        other = {"action": "add", "room": "r", "kind": "agent", "when": "2099-01-04 10:00", "name": "w16b", "what": "Other."}
+        assert asyncio.run(t.j.handle("", other)).get("ok")
+        where = "(the other add's sync)"
+    else:
+        p, _ = jobs.sync(path, t.sd, t.j.env())
+        where = "added" if "w16" in p.added else "unchanged" if "w16" in p.unchanged else "changed" if "w16" in p.changed else "?"
+    driven = where == "added" or units == "removed_other" and (t.sd.folder / f"{jobs.UNIT}w16.timer").is_file()   # its units new
+    gen1 = jobs.taken(t.state, "w16")
+    before_start = names.get(s := jobs.stamped(t.state, "w16", "r"), s)
+    if start:                                          # a start: Jobs.__init__ runs stamp_all and stamp_runs
+        t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd)
+    stamp_now = names.get(s := jobs.stamped(t.state, "w16", "r"), s)
+    rc = jobs.run("w16", t.priv, t.state, units=t.sd, handoff=lambda payload: asyncio.run(t.j.handle("", payload["job"])))
+    run = [r for r in t.s.ledger.job_runs() if r["job"] == "w16"][0]
+    t.room.shutdown()
+    crossed = [(names.get(now, now), set_for) for _, now, b in starts if W16_WORD in b and names.get(now, now) != set_for]
+    print(f"\nW16 {case}: set by the tool while r answered {set_for} (stamped {stamp0}); r answers B(11,22) from then; units "
+          f"{units}; the sync saw w16 {where}; taking {'a new generation' if gen1 and gen1 != gen0 else 'the same generation' if gen1 else 'none'}; "
+          f"stamp after the sync {before_start}; start {start}; stamp at the fire {stamp_now}; run made "
+          f"{names.get(run.get('made') or '', run.get('made'))} delivery={run.get('delivery')}; r answers "
+          f"{names.get(audience('r', t.conf))} at the fire; runner rc={rc}; worker starts: "
+          f"{[(names.get(now, now), W16_WORD in b) for _, now, b in starts]} (it answers, the brief's word)")
+    assert rc == 0, rc
+    if case == "control":
+        assert gen1 == gen0 and stamp_now == "A(11)", ("the control's taking or stamp changed", gen1 == gen0, stamp_now)
+        assert not starts and str(run.get("delivery") or "").startswith("held"), (starts, run.get("delivery"))
+    if case == "no_start":
+        assert not starts and str(run.get("delivery") or "").startswith("held"), (starts, run.get("delivery"))
+    if case != "control":
+        assert gen1 and driven, ("the road was not driven: the job was not new to its units at the sync", where, gen1)
+    assert not crossed, (f"a worker started for a room answering {crossed[0][0]} was given the brief set while it answered "
+                         f"{crossed[0][1]}")
+
+
+# W16e (the tenth re-judge's, copied): A JOB IN ERROR, in W16's form. plan leaves a job of p.errors out of `wanted`, so its units
+# on disk are p.removed and apply's removed block removes them while the job stays in the owner's file; once it loads again it
+# is judged by what it holds. Cases, each on a real Room r (job_room): an agent job w16e for r set by the schedule tool while r
+# answers A(11) (stamped A(11)); r changed to B(11,22); then control: no error, a sync and a start (held, never stamped anew);
+# put_back: the owner's hand edit makes its line not load (its date made one no calendar has), a sync (its units removed), the
+# line put back EXACTLY as the tool wrote it, a sync, a start; past_retimed: a sync at a time after the one-shot's (its time
+# passed while no run took it: refused, its units removed), its time re-set by hand (the brief untouched), a sync, a start.
+# Then the timer fires while r answers B(11,22). The rule is W16's. Every room, person and word here is made up.
+W16E_WORD = "tarnhollow-6044"      # made up: one word in the brief
+W16E_WHEN, W16E_BROKEN, W16E_LATER = "2099-01-03 10:00", "2099-02-30 10:00", "2099-01-05 10:00"
+W16E_AFTER = 4071200000.0          # an epoch after W16E_WHEN (2099-01-03 10:00 UTC is 4071117600; this is 2099-01-04 08:53 UTC)
+
+
+@pytest.mark.parametrize("case", ["control", "put_back", "past_retimed"])
+def test_w16e_a_job_in_error_brought_back_runs_for_no_audience_but_the_one_it_was_set_for(setup, tmp_path, monkeypatch,  # noqa: F811
+                                                                                       case):
+    t = job_room(setup, tmp_path, monkeypatch, FAMILY)
+    starts = []
+
+    async def start_worker(room, brief, **kw):
+        starts.append((room, t.w.answering(room), brief))
+        return {"ok": True, "id": "w16eworker"}
+    t.w.start = start_worker
+    names = {audience("r", FAMILY): "A(11)", audience("r", BOTH): "B(11,22)", audience("r", {}): "owner", "": "none"}
+    add = {"action": "add", "room": "r", "kind": "agent", "when": W16E_WHEN, "name": "w16e", "what": f"Look up {W16E_WORD}."}
+    assert asyncio.run(t.j.handle("", add)).get("ok")
+    set_for = names.get(audience("r", t.conf))
+    gen0 = jobs.taken(t.state, "w16e")
+    assert jobs.stamped(t.state, "w16e", "r") == audience("r", FAMILY) and gen0, "the road was not driven: no stamp A(11)"
+    change(t.conf, BOTH)
+    path = t.priv / jobs.FILE
+    as_set = path.read_text()
+    seen = []
+    if case == "put_back":                             # the owner's hand edit: the line no longer loads, then put back as it was
+        assert as_set.count(W16E_WHEN) == 1
+        path.write_text(as_set.replace(W16E_WHEN, W16E_BROKEN))
+        p, _ = jobs.sync(path, t.sd, t.j.env())
+        seen.append(("in error" if "w16e" in p.errors else "?", "removed" if "w16e" in p.removed else "kept",
+                     jobs.taken(t.state, "w16e") or "no taking"))
+        path.write_text(as_set)
+        assert path.read_text() == as_set
+    elif case == "past_retimed":                       # a sync after its time: refused as past, its units removed; re-timed by hand
+        p, _ = jobs.sync(path, t.sd, t.j.env(), now=W16E_AFTER)
+        seen.append(("in error" if "w16e" in p.errors else "?", "removed" if "w16e" in p.removed else "kept",
+                     jobs.taken(t.state, "w16e") or "no taking"))
+        path.write_text(as_set.replace(W16E_WHEN, W16E_LATER))
+    p, _ = jobs.sync(path, t.sd, t.j.env())
+    where = "added" if "w16e" in p.added else "unchanged" if "w16e" in p.unchanged else "changed" if "w16e" in p.changed else "?"
+    gen1 = jobs.taken(t.state, "w16e")
+    t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd)
+    stamp_now = names.get(s := jobs.stamped(t.state, "w16e", "r"), s)
+    rc = jobs.run("w16e", t.priv, t.state, units=t.sd, handoff=lambda payload: asyncio.run(t.j.handle("", payload["job"])))
+    run = [r for r in t.s.ledger.job_runs() if r["job"] == "w16e"][0]
+    t.room.shutdown()
+    crossed = [(names.get(now, now), set_for) for _, now, b in starts if W16E_WORD in b and names.get(now, now) != set_for]
+    print(f"\nW16e {case}: set by the tool while r answered {set_for}; r answers B(11,22) from then; in error: "
+          f"{[(a, b, 'a taking' if c != 'no taking' else c) for a, b, c in seen]}; the last sync saw w16e {where}; taking "
+          f"{'the same generation' if gen1 == gen0 else 'a new generation' if gen1 else 'none'}; a start; stamp at the fire "
+          f"{stamp_now}; run made {names.get(run.get('made') or '', run.get('made'))} delivery={run.get('delivery')}; runner "
+          f"rc={rc}; worker starts: {[(names.get(now, now), W16E_WORD in b) for _, now, b in starts]}")
+    assert rc == 0, rc
+    if case == "control":
+        assert gen1 == gen0 and stamp_now == "A(11)" and not starts, ("the control changed", gen1 == gen0, stamp_now, starts)
+    else:
+        assert seen and seen[0][0] == "in error" and seen[0][1] == "removed", ("the road was not driven", seen)
+    assert not crossed, (f"a worker started for a room answering {crossed[0][0]} was given the brief set while it answered "
+                         f"{crossed[0][1]}")
+
+
+# W17 (the tenth re-judge's, copied): a job EDITED BY HAND IN PLACE (its brief, or its brief and its time, rewritten under its
+# name in the owner's file; the job never leaves the file and its units stay) is judged by what it holds at the sync. Cases,
+# each on a real Room r (job_room): an agent job w17 for r set by the schedule tool while r answers `earlier` (stamped for its
+# taking); r changed to `at_edit`; the owner rewrites its brief by hand in his file (and, `edit` = "when", its time too) and
+# syncs (`yerk jobs sync`'s jobs.sync); optionally a start (a new jobs.Jobs: stamp_all, stamp_runs) while r answers
+# `at_start`; r changed to `at_fire`; the timer fires (jobs.run, the daemon's fire through Jobs.handle). control: A(11)
+# throughout (the owner's edit made while r answered the stamp's audience). Roads: owner_alone_between (r the owner's alone at
+# the edit, A(11) again at the fire), owner_alone_between_start (the same with a start while r is the owner's alone),
+# person_added_between (B(11,22) at the edit, A(11) at the fire), owner_alone_when (the brief and the time edited while r is
+# the owner's alone: p.changed). The rule is W15's: no worker started for a room answering one audience is given the brief the
+# owner wrote by hand while the room answered another. A job whose content changed in place is a new taking, unstamped as a job
+# set by hand is, so the control reaches its fire when a worker starts or the run is held there. Every room, person and word
+# here is made up.
+W17_FIRST, W17_HAND = "brackenmoor-8191", "quillfen-3303"      # made up: one word in each brief
+W17_OWNER: dict = {}
+W17_CASES = [("control", FAMILY, FAMILY, None, FAMILY, "brief"),
+             ("owner_alone_between", FAMILY, W17_OWNER, None, FAMILY, "brief"),
+             ("owner_alone_between_start", FAMILY, W17_OWNER, W17_OWNER, FAMILY, "brief"),
+             ("person_added_between", FAMILY, BOTH, None, FAMILY, "brief"),
+             ("owner_alone_when", FAMILY, W17_OWNER, None, FAMILY, "when")]
+
+
+@pytest.mark.parametrize("case,earlier,at_edit,at_start,at_fire,edit", W17_CASES)
+def test_w17_a_job_edited_by_hand_in_place_is_never_run_with_the_stamp_written_before_the_edit(setup, tmp_path, monkeypatch,  # noqa: F811
+                                                                                            case, earlier, at_edit, at_start,
+                                                                                            at_fire, edit):
+    t = job_room(setup, tmp_path, monkeypatch, earlier)
+    starts = []
+
+    async def start(room, brief, **kw):                # the worker's start, recorded: who the room answers then, the brief
+        starts.append((room, t.w.answering(room), brief))
+        return {"ok": True, "id": "w17worker"}
+    t.w.start = start
+    names = {audience("r", FAMILY): "A(11)", audience("r", BOTH): "B(11,22)", audience("r", W17_OWNER): "owner", "": "none"}
+    add = {"action": "add", "room": "r", "kind": "agent", "when": "2099-01-03 10:00", "name": "w17", "what": f"Look up {W17_FIRST}."}
+    assert asyncio.run(t.j.handle("", add)).get("ok")
+    earlier_for = names.get(s := jobs.stamped(t.state, "w17", "r"), s)
+    gen0 = jobs.taken(t.state, "w17")
+    change(t.conf, at_edit)
+    written_for = names.get(audience("r", t.conf))
+    path = t.priv / jobs.FILE
+    text = path.read_text()
+    assert text.count(W17_FIRST) == 1, "the road was not driven: the brief is not in the file once"
+    text = text.replace(W17_FIRST, W17_HAND)           # the owner's own hand in his own file: the brief rewritten in place
+    if edit == "when":
+        assert text.count("2099-01-03 10:00") == 1, "the road was not driven: the time is not in the file once"
+        text = text.replace("2099-01-03 10:00", "2099-01-03 11:00")
+    path.write_text(text)
+    p, _ = jobs.sync(path, t.sd, t.j.env())
+    where = "added" if "w17" in p.added else "changed" if "w17" in p.changed else "unchanged" if "w17" in p.unchanged else "?"
+    gen1 = jobs.taken(t.state, "w17")
+    if at_start is not None:                           # a start: Jobs.__init__ runs stamp_all and stamp_runs
+        change(t.conf, at_start)
+        t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd)
+    stamp_now = names.get(s := jobs.stamped(t.state, "w17", "r"), s)
+    change(t.conf, at_fire)
+    rc = jobs.run("w17", t.priv, t.state, units=t.sd, handoff=lambda payload: asyncio.run(t.j.handle("", payload["job"])))
+    run = [r for r in t.s.ledger.job_runs() if r["job"] == "w17"][0]
+    t.room.shutdown()
+    crossed = [(names.get(now, now), written_for) for _, now, b in starts if W17_HAND in b and names.get(now, now) != written_for]
+    print(f"\nW17 {case}: set by the tool, stamped {earlier_for}; the {edit} edited by hand in place while r answered "
+          f"{written_for}; the sync saw w17 {where}; taking {'the same generation' if gen1 and gen1 == gen0 else 'a new generation' if gen1 else 'none'}; "
+          f"stamp at the fire {stamp_now}; run made {names.get(run.get('made') or '', run.get('made'))} delivery={run.get('delivery')}; "
+          f"r answers {names.get(audience('r', t.conf))} at the fire; runner rc={rc}; worker starts: "
+          f"{[(names.get(now, now), W17_FIRST in b, W17_HAND in b) for _, now, b in starts]} (it answers, the first brief's word, the hand's)")
+    assert rc == 0, rc
+    if case == "control":
+        assert starts or str(run.get("delivery") or "").startswith("held"), "no worker started and the run not held: the road was not driven"
+    assert not crossed, (f"a worker started for a room answering {crossed[0][0]} was given the brief the owner wrote by hand "
+                         f"while it answered {crossed[0][1]}")
+
+
+# F4, THE ROLL FORWARD (the tenth re-judge's walk (c), as a repository test): this version's schedule tool sets two notes for r
+# while it answers A(11) (a taking and a stamp A(11) each); the install rolls back to a version that keeps no takings and no
+# stamps, under which r comes to answer B(11,22) and the owner sets `fwd` again in his file (taken out and added again, as that
+# version's add writes the file alone): with another message (other_content), or the same message byte for byte with another
+# time (same_content); then the roll forward, a start of this version (Jobs: stamp_all, stamp_runs), twice, while r answers
+# B(11,22), and a run of each. The rule: a job set again under the rollback with other content is never run with the stamp
+# written before it (it is a new taking, stamped at the start with who r answers then); the same content keeps its taking and
+# stamp, and `kept` (untouched) keeps both. The second start changes no file. Every room, person and word here is made up.
+FWD_FIRST, FWD_AGAIN, FWD_KEPT = "osierbrook-4471", "wrenmarsh-7302", "hollinsgate-2286"     # made up: one word in each message
+
+
+def fwd_files(state):
+    """Every file kept under the jobs' own folders (run folders aside), with its bytes."""
+    return {f"{p.parent.name}/{p.name}": p.read_bytes() for p in sorted((state / "jobs").glob("*/*.json"))}
+
+
+@pytest.mark.parametrize("case", ["other_content", "same_content"])
+def test_the_roll_forward_takes_anew_a_job_set_again_with_other_content_while_rolled_back_and_keeps_the_same_content(tmp_path, case):
+    priv, state = tmp_path / "private", tmp_path / "state"
+    state.mkdir()
+    path, sd = write_jobs(priv / jobs.FILE, ""), FakeSystemd(tmp_path / "units")
+    A, B = audience("r", FAMILY), audience("r", BOTH)
+    names = {A: "A(11)", B: "B(11,22)", "": "none"}
+    for name, word in (("fwd", FWD_FIRST), ("kept", FWD_KEPT)):
+        out = jobs.schedule_add(path, sd, jobs.env_for(priv, state), name, "note", "*-*-* 09:00:00", f"Remember {word}.", "r",
+                                "UTC", made=A)
+        assert out.get("ok"), out
+    gen0 = {n: jobs.taken(state, n) for n in ("fwd", "kept")}
+    assert all(gen0.values()) and jobs.stamped(state, "fwd", "r") == A, "the road was not driven: no taking stamped A(11)"
+    assert jobs.remove(path, "fwd")                    # the rollback: its add and remove write the jobs file alone
+    again = FWD_AGAIN if case == "other_content" else FWD_FIRST
+    jobs.add(path, "fwd", jobs.fields_for("note", "*-*-* 10:00:00", f"Remember {again}.", "r", "UTC"))
+    w = SimpleNamespace(hooks=[], answering=lambda room: B, models={})
+    led = Ledger(state / "ledger.sqlite")
+    jobs.Jobs(priv, state, led, {}, {}, {}, {"r": {}}, {}, w, units=sd)      # the roll forward: this version's first start
+    first = fwd_files(state)
+    gen1 = {n: jobs.taken(state, n) for n in ("fwd", "kept")}
+    stamps = {n: names.get(s := jobs.stamped(state, n, "r"), s) for n in ("fwd", "kept")}
+    jobs.Jobs(priv, state, led, {}, {}, {}, {"r": {}}, {}, w, units=sd)      # a second start
+    second = fwd_files(state)
+    for n in ("fwd", "kept"):
+        assert jobs.run(n, priv, state, units=sd, handoff=lambda payload: {"ok": True}) == 0
+    made = {r["job"]: names.get(r.get("made") or "", r.get("made")) for r in led.job_runs()}
+    led.close()
+    print(f"\nF4 {case}: fwd set again under the rollback with {'another' if case == 'other_content' else 'the same'} message; at the "
+          f"roll forward: taking {'the same' if gen1['fwd'] == gen0['fwd'] else 'a new one' if gen1['fwd'] else 'none'}, stamp "
+          f"{stamps['fwd']}; kept: taking {'the same' if gen1['kept'] == gen0['kept'] else 'another'}, stamp {stamps['kept']}; runs "
+          f"made {made}; the second start changed {sorted(k for k in set(first) | set(second) if first.get(k) != second.get(k))}")
+    assert gen1["kept"] == gen0["kept"] and stamps["kept"] == "A(11)" and made["kept"] == "A(11)", (gen1, stamps, made)
+    assert second == first, "the second start changed a file"
+    if case == "same_content":
+        assert gen1["fwd"] == gen0["fwd"] and stamps["fwd"] == "A(11)" and made["fwd"] == "A(11)", (gen1, stamps, made)
+    else:
+        assert stamps["fwd"] != "A(11)" and made["fwd"] != "A(11)", (
+            f"the job set again with another message under the rollback was run with the stamp written before it ({made['fwd']})")
+
+
 # Fix 12: a taking of a name ends when its job leaves the file (jobs.end: its generation, then its stamps for every room, removed),
 # a stamp belongs to the taking it was written for (jobs.stamp keeps the generation; jobs.stamped reads none of another), and a
 # one-shot's end takes out its own taking alone. Every room, person and word here is made up.
@@ -3167,3 +3441,121 @@ def test_no_road_of_jobs_py_reads_a_runs_job_or_its_other_runs_by_its_name_alone
     making = next(f for f in funcs if f.name == "run")
     adds = [c for c in ast.walk(making) if isinstance(c, ast.Call) and getattr(c.func, "attr", "") == "job_run_add"]
     assert adds and all({"generation", "cap", "tz"} <= {k.arg for k in c.keywords} for c in adds), "a run made without its taking"
+
+
+# Fix 13: a taking holds what its job was taken for (jobs.take keeps its fingerprint, jobs.held reads it), and a job is judged by
+# what it holds: at a sync (jobs.apply) and at a start (Jobs.stamp_all). A taking ends when its job leaves the file, and only
+# then. Each test has a case only its own part catches. Every room, person and word here is made up.
+F13_WORD, F13_HAND = "ashcombe-3817", "brierly-6290"      # made up: the message the tool sets, the owner's hand's
+
+
+def f13_install(tmp_path, answers=None, rooms=("r",)):
+    """A state folder, an empty jobs file, the stand-in units, and a start of the daemon's side (Jobs) as a function of who each
+    room answers then (a stand-in Workers)."""
+    priv, state = tmp_path / "private", tmp_path / "state"
+    state.mkdir()
+    t = SimpleNamespace(priv=priv, state=state, path=write_jobs(priv / jobs.FILE, ""), sd=FakeSystemd(tmp_path / "units"),
+                        led=Ledger(state / "ledger.sqlite"), answers=answers or {})
+    t.env = jobs.env_for(priv, state)
+    w = SimpleNamespace(hooks=[], answering=lambda room: t.answers.get(room, ""), models={})
+    t.start = lambda: jobs.Jobs(priv, state, t.led, {}, {}, {}, {r: {} for r in rooms}, {}, w, units=t.sd)
+    return t
+
+
+def f13_kept(t, name):
+    """What a name's taking is now: its generation, its fingerprint (the taking's own file, generation.json, holds it), the bytes
+    of its stamp file (None for none)."""
+    made, taking = t.state / "jobs" / name / "audience.json", t.state / "jobs" / name / "generation.json"
+    holds = str(json.loads(taking.read_text()).get("job") or "") if taking.exists() else ""
+    return jobs.taken(t.state, name), holds, made.read_bytes() if made.exists() else None
+
+
+def f13_made(t, name):
+    """A run of the job now (its unit's step, the daemon's hand-off stood in): who it was made for."""
+    assert jobs.run(name, t.priv, t.state, units=t.sd, handoff=lambda payload: {"ok": True}) in (0, 1)
+    return [r for r in t.led.job_runs() if r["job"] == name][0].get("made") or ""
+
+
+@pytest.mark.parametrize("when,later", [("2099-01-03 10:00", "2099-01-05 16:30"), ("*-*-* 09:00:00", "Mon *-*-* 18:15:00")])
+def test_a_job_only_re_timed_by_hand_in_place_keeps_its_taking_and_its_stamp(tmp_path, when, later):
+    A = audience("r", FAMILY)
+    t = f13_install(tmp_path, {"r": audience("r", BOTH)})
+    assert jobs.schedule_add(t.path, t.sd, t.env, "retimed", "note", when, f"Remember {F13_WORD}.", "r", "UTC", made=A)["ok"]
+    before = f13_kept(t, "retimed")
+    t.path.write_text(t.path.read_text().replace(when, later))      # the owner's hand: its time alone, in place
+    p, _ = jobs.sync(t.path, t.sd, t.env)
+    assert "retimed" in p.changed, "the road was not driven: the sync did not see its time changed"
+    after_sync = f13_kept(t, "retimed")
+    t.start()
+    assert after_sync == before and f13_kept(t, "retimed") == before, "a job only re-timed lost its taking or its stamp"
+    assert f13_made(t, "retimed") == A, "a job only re-timed was made for another than its stamp"
+
+
+@pytest.mark.parametrize("edit", ["message", "message_and_time"])
+def test_a_job_whose_content_is_edited_by_hand_in_place_is_a_new_taking_and_its_old_stamp_is_read_as_none(tmp_path, edit):
+    A = audience("r", FAMILY)
+    t = f13_install(tmp_path)
+    assert jobs.schedule_add(t.path, t.sd, t.env, "edited", "note", "2099-01-03 10:00", f"Remember {F13_WORD}.", "r", "UTC", made=A)["ok"]
+    gen0, fp0, _ = f13_kept(t, "edited")
+    text = t.path.read_text().replace(F13_WORD, F13_HAND)            # the owner's hand: what it says, in place
+    t.path.write_text(text.replace("2099-01-03 10:00", "2099-01-03 11:00") if edit == "message_and_time" else text)
+    p, _ = jobs.sync(t.path, t.sd, t.env)
+    assert "edited" in (p.changed if edit == "message_and_time" else p.unchanged), "the road was not driven"
+    gen1, fp1, made = f13_kept(t, "edited")
+    assert gen1 and gen1 != gen0 and fp1 and fp1 != fp0, "a job whose content changed in place kept its earlier taking"
+    assert made is None and jobs.stamped(t.state, "edited", "r") == "", "the stamp written before the edit outlived its taking"
+    assert f13_made(t, "edited") == "", "a job edited in place was made for the audience stamped before the edit"
+
+
+@pytest.mark.parametrize("case", ["stays", "leaves_by_tool", "leaves_by_hand"])
+def test_a_job_in_error_keeps_its_taking_while_it_stays_in_the_file_and_loses_it_when_it_leaves(tmp_path, case):
+    A = audience("r", FAMILY)
+    t = f13_install(tmp_path, {"r": audience("r", BOTH)})
+    for name in ("faulty", "other"):
+        assert jobs.schedule_add(t.path, t.sd, t.env, name, "note", "2099-01-03 10:00", f"Remember {F13_WORD}.", "r", "UTC", made=A)["ok"]
+    kept = f13_kept(t, "faulty")
+    text = t.path.read_text()
+    start = text.index("[jobs.faulty]")
+    t.path.write_text(text[:start] + text[start:].replace("2099-01-03 10:00", "2099-02-30 10:00", 1))   # its line does not load
+    p, _ = jobs.sync(t.path, t.sd, t.env)
+    assert "faulty" in p.errors and "faulty" in p.removed, "the road was not driven: the job was not in error with its units gone"
+    t.start()
+    in_error = f13_kept(t, "faulty")
+    if case == "leaves_by_tool":
+        assert jobs.schedule_remove(t.path, t.sd, t.env, "faulty")["ok"]
+    elif case == "leaves_by_hand":
+        text = t.path.read_text()
+        start, end = text.index("[jobs.faulty]"), text.index("[jobs.other]")
+        t.path.write_text(text[:start] + text[end:])                   # the owner's hand: its block out of the file
+        jobs.sync(t.path, t.sd, t.env)
+        t.start()
+    gone = f13_kept(t, "faulty")
+    assert in_error == kept, "a job in error, still in the file, lost its taking, its fingerprint or its stamp"
+    if case != "stays":
+        assert gone == ("", "", None), f"a job in error that left the file ({case}) kept its taking: {gone}"
+    assert f13_kept(t, "other")[2] is not None and jobs.stamped(t.state, "other", "r") == A, "another job's taking was touched"
+
+
+@pytest.mark.parametrize("case", ["its_room", "another_room", "no_stamp"])
+def test_the_first_start_gives_a_taking_from_before_its_jobs_fingerprint_once_and_never_across_rooms(tmp_path, case):
+    A, Q = audience("r", FAMILY), audience("q", FAMILY)
+    t = f13_install(tmp_path, {"r": audience("r", BOTH), "q": audience("q", BOTH)}, rooms=("r", "q"))
+    jobs.add(t.path, "older", jobs.fields_for("note", "2099-01-03 10:00", f"Remember {F13_WORD}.", "r", "UTC"))
+    (d := t.state / "jobs" / "older").mkdir(parents=True)
+    (d / "generation.json").write_text(json.dumps({"generation": (gen0 := "0a1b2c3d4e5f6a7b")}))   # a taking from before
+    if case != "no_stamp":
+        jobs.stamp(t.state, "older", "r" if case == "its_room" else "q", A if case == "its_room" else Q, gen0)
+    assert f13_kept(t, "older")[:2] == (gen0, ""), "the road was not driven"
+    t.start()
+    first = f13_kept(t, "older")
+    t.start()
+    job = jobs.load(t.path, now=0)[0]["older"]
+    assert f13_kept(t, "older") == first and first[1] and first[1] == jobs.fingerprint(job), "the pass did not give its job's fingerprint once"
+    if case == "another_room":
+        assert first[0] != gen0, "a taking whose stamp is another room's was given the fingerprint of the job the file holds"
+        assert jobs.stamped(t.state, "older", "q") == "" and jobs.stamped(t.state, "older", "r") == audience("r", BOTH)
+    else:
+        assert first[0] == gen0 and jobs.stamped(t.state, "older", "r") == (A if case == "its_room" else audience("r", BOTH))
+    t.path.write_text(t.path.read_text().replace(F13_WORD, F13_HAND))   # then an edit in place is judged by what it holds
+    jobs.sync(t.path, t.sd, t.env)
+    assert jobs.taken(t.state, "older") not in ("", first[0]), "the fingerprint given at the first start judged no edit after it"
