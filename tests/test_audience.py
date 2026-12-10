@@ -1548,6 +1548,50 @@ def test_a_note_from_before_the_stamp_is_stamped_once_at_the_first_start_told_af
         return one, two, await due(t, "daily")
     (_, one), (_, two), (_, three) = asyncio.run(go())
     t.room.shutdown()
-    assert jobs.stamped(t.state, "daily", "r") == audience("r", FAMILY)
+    assert not word_in(t, NOTE_WORD, made=audience("r", BOTH)), "a note set for A told to the session made for B"
     assert (one["delivery"], two["delivery"], three["delivery"]) == ("delivered", "delivered", words.JOB_HELD)
-    assert len(word_in(t, NOTE_WORD, made=audience("r", FAMILY))) == 2 and not word_in(t, NOTE_WORD, made=audience("r", BOTH))
+    assert len(word_in(t, NOTE_WORD, made=audience("r", FAMILY))) == 2
+    assert jobs.stamped(t.state, "daily", "r") == audience("r", FAMILY)
+
+
+def test_a_note_waiting_when_the_daemon_stopped_is_told_at_the_next_start_only_while_its_room_answers_its_stamp(
+        setup, tmp_path, monkeypatch):  # noqa: F811
+    """The restart's re-tell (Jobs.reattach): a note whose turn was still waiting when the daemon stopped is compared again at
+    the next start, with the stamp it was set with."""
+    t = job_room(setup, tmp_path, monkeypatch, FAMILY)
+    t.room.last_human = time.time()               # a person just spoke: the told turn waits for the room to be idle
+
+    async def go():
+        loop = asyncio.get_running_loop()
+        t.w.begin(loop)
+        assert (await t.j.notes("r", note_add("waits", NOTE_WORD))).get("ok")
+        handoff = lambda p: asyncio.run_coroutine_threadsafe(t.j.handle("", p["job"]), loop).result(30)  # noqa: E731
+        assert await asyncio.to_thread(jobs.run, "waits", t.priv, t.state, t.sd, handoff) == 0
+        waiting = t.s.ledger.job_runs(job="waits")[0]["delivery"]
+        t.w.waiting.pop("r", None)                # the daemon stopped: the turn it held went with it
+        change(t.conf, BOTH)                      # 22 added (rooms.toml, read at the restart)
+        t.room.last_human = time.time() - 600
+        t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd)
+        await t.j.reattach()                      # the next start
+        await asyncio.sleep(0.1)
+        await asyncio.to_thread(quiet, t)
+        return waiting, t.s.ledger.job_runs(job="waits")[0]
+    waiting, run = asyncio.run(go())
+    t.room.shutdown()
+    assert not word_in(t, NOTE_WORD), "a note set for A told at the next start to the session made for B"
+    assert waiting == jobs.WAITING and run["delivery"] == words.JOB_HELD
+    assert [x for _, m, x in t.sends if words.NOTE_HELD in x and m == audience("r", BOTH)]
+
+
+def test_an_owner_rooms_tool_naming_another_room_sets_its_job_for_who_that_room_answers(setup, tmp_path, monkeypatch):  # noqa: F811
+    t = job_room(setup, tmp_path, monkeypatch, FAMILY)
+    t.j.room_confs["o"] = {"timezone": "UTC"}     # an owner room, which may set a job for another room
+
+    async def go():
+        t.w.begin(asyncio.get_running_loop())
+        assert (await t.j.handle("o", {**note_add("named", NOTE_WORD), "room": "r"})).get("ok")
+        return jobs.stamped(t.state, "named", "r"), await due(t, "named")
+    made, (rc, run) = asyncio.run(go())
+    t.room.shutdown()
+    assert made == audience("r", FAMILY) and (rc, run["delivery"]) == (0, "delivered")
+    assert word_in(t, NOTE_WORD, made=audience("r", FAMILY))
