@@ -44,6 +44,12 @@ files into pieces changes.
   added and dropped again while the room writes the report leaves it out of a session made with that person, and the
   room's `worker` tool reads none of it to a session made for other people, or while the room answers other people
   than the worker was started for.
+- A scheduled job keeps who its room answered when it was set (a room's own `schedule` tool, the session that set it),
+  and its words reach only a session made for that: a note or a watch due after the room's privacy or people changed
+  is kept for the owner in its run's folder, its run reads held, and the room gets one line saying so with nothing of
+  the note or the finding in it; an agent job then starts no worker and the machine room is told why. A transcripts
+  run's end is told the same way. A job set before this version counts as set for who its room answers at the first
+  start of this one.
 - A worker started from a room with people now runs its add-ons named after that room, so the web plug-in keeps its
   files and its form browser's profile in the room's own work folder (read-only to the worker), never in the worker's
   folder, which its shell can write.

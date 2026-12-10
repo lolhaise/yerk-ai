@@ -1271,7 +1271,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-09, people-audience-2026-12-09 fix 6, its fourth re-judge's F1 and F2 (W8): a worker's report is written only into a session made for the audience it was briefed for, compared at the room's write with the session it goes into, never with the conf read again, and the room's worker tool holds it from a calling session made for others as well as from a room that answers others, the owner's ask, not folded to fit: workers.py 11, room.py 0. 45,995: 45,984 plus 11.
 
-- `lines = 45995`
+2026-12-09, people-audience-2026-12-09 fix 7, its fifth re-judge's F1 (W9): a job keeps who its room answered when it was set, by the code, and a note's, a watch's or a transcripts run's words reach only a session made for that, an agent job set for others starts no worker, the owner's ask, not folded to fit: jobs.py 69, words.py 12, daemon.py 6, room.py 1, cli.py 0. 46,083: 45,995 plus 88.
+
+- `lines = 46083`
 
 ## Uncapped
 
