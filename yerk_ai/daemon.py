@@ -240,10 +240,10 @@ class Yerkd:
         hooks.record(self.state, name, "session_start", "", {p.name: p.size for p in parts}, "", file=str(ctx))
         token = secrets.token_hex(16)                      # this process's credential, bound with its session
         header = write_private(rdir / "hook-header", f"{mcp_server.HEADER}: {token}\n")    # curl reads it: never in an argv
-        code = [*self.code_reads(), *self.plugin_reads(), *self.worker_reads(name), *self.docs_reads(name)] if self.owner(name) else []   # the checkouts that run, each worker's folder, Yerk's docs
+        code = [*self.code_reads(), *self.plugin_reads(), *self.worker_reads(name), *self.docs_reads(name), *self.room_reads(name)] if self.owner(name) else []   # the checkouts that run, each worker's folder, Yerk's docs, the other rooms' work
         ours = [t for t in YERK_TOOLS if t != SETUP_TOOL or self.owner(name)]      # setup: the owner's rooms alone
         settings: dict[str, Any] = {"permissions": {"allow": [f"Read(/{layer}/**)", *code, *ours, *conf.get("allow", [])],
-                                                    "deny": self.never_read()}, "hooks": hooks.settings_for(f"{self.url}/hook", header)}
+                                                    "deny": [*self.never_read(), *self.sign_ins(name)]}, "hooks": hooks.settings_for(f"{self.url}/hook", header)}
         shell = conf.get("sandbox", dict(SANDBOX) if SHELLS & set(conf.get("tools") or []) else None)   # Claude Code's own
         dirs, writes = [layer, *self.read_dirs.get(name, [])], [work.resolve()]      # `read`, as F4 judged it; where Write, Edit and a redirect land
         if trusted(conf):                    # the daemon's wall; Write and Edit on its layer too; its outbox read only
@@ -597,6 +597,25 @@ class Yerkd:
         if self.reader(room).sealed:
             return [f"Read(/{self.memory.docs}/claude/**)", f"Read(/{self.memory.docs}/{docs.YERK}/**)"]
         return [f"Read(/{self.memory.docs}/**)", f"Read(/{(self.state / doctor.LAST).resolve()})"]
+
+    def room_reads(self, room: str) -> list[str]:
+        """Read rules opening each other room's work folder whole to an owner room's Read, Grep and Glob, read only (need 165: a
+        room asked to put a figure another room had counted on a document had its Read of that room's file refused, and gave
+        the figure on the other room's word): each room rooms.toml names, so a file one writes after this room's process
+        starts is reached too, but one whose work folder a link takes out of its room's folder. A sealed room reads only its
+        own room's lines and gets none, nor does a room whose privacy is not owner. Rules, never a `read` folder: that is an
+        --add-dir, which Claude Code's sandbox opens to the room's shell for writing, refused inside the state folder (F4).
+        never_read's denies and sign_ins' still beat them."""
+        if not self.owner(room) or self.reader(room).sealed:
+            return []
+        rooms = (self.state / "rooms").resolve()
+        return [f"Read(/{w}/**)" for n in self.room_confs if n != room and (w := (rooms / n / "work").resolve()) == rooms / n / "work"]
+
+    def sign_ins(self, room: str) -> list[str]:
+        """Read denies on the browser profile of each room room_reads opens, its Read tool's and its shell's: the web plug-in's
+        form browser keeps a room's sign-ins in work/browser/profile, which no other room reads. What else is in `browser`
+        (a file put there for a form, one its browser saved) stays open."""
+        return [r.removesuffix("/**)") + "/browser/profile/**)" for r in self.room_reads(room)]
 
     def owner(self, room: str) -> bool:
         """An owner room (rooms.toml privacy, "owner" when unset); a name that is no room is not one."""

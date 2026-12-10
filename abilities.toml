@@ -2121,6 +2121,17 @@ needs = "an owner room with Read, Grep or Glob in its tools that is not sealed; 
 free_path = "this is the free path"
 asked_as = ["read the worker's folder", "read a worker's folder", "read the worker's patch", "read a worker's patch", "the worker's files"]
 
+# need-2026-12-09-165: a room asked to put a figure another room had counted on a document had its Read of that room's file
+# refused, and the `read` setting, which refuses a folder inside the state folder, could not open it.
+[abilities.room-files]
+state = "built"
+what = "Reads another room's work files, read only: every owner room's Read, Grep and Glob reach each other room's work folder whole (`rooms/<name>/work/` in the state folder, beside its own), and the mechanics say so, so a figure or a claim another room gave (a count, a total, what a file of its holds) is checked in that room's own files before it goes on a document or to the owner, never on the other room's word. The daemon writes one read rule a room into each owner room's settings at its process start, so a file written after it is reached too; never an added folder, which Claude Code's sandbox would open to the shell for writing, and the secrets' denies still beat it, as does a deny on each of those rooms' browser profile, the web plug-in's form browser's sign-ins. A work folder that is a link out of its room's folder gets none. A sealed room keeps to its own folders, since another room's work carries that room's lines; a room whose privacy is not owner reads its own folders only, as before; and the `read` setting still names no folder inside the state folder."
+tier = "free"
+needs = "an owner room with Read, Grep or Glob in its tools that is not sealed; nothing to set"
+free_path = "this is the free path"
+asked_as = ["read another room's files", "read another room's work", "another room's work files", "another room's work folder", "another room's files",
+            "the other room's files", "check another room's figures", "check another room's numbers"]
+
 # need-2026-12-09-163: a worker a room with people started saved its browser's files in its own folder, and its shell, whose
 # sandbox wrote that folder alone, could not copy them into the room's work folder, the one place the room reads.
 [abilities.worker-files]
@@ -2663,5 +2674,5 @@ needs = ["later", "key:github"]
 what = "always on: memory, rooms, jobs, workers, the gates and the docs"
 group = "core"
 default = "on"
-abilities = ["abilities", "assistant-files", "attachments", "browser-folder", "capture", "claude-docs", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "open-loops", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-people", "room-settings", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
+abilities = ["abilities", "assistant-files", "attachments", "browser-folder", "capture", "claude-docs", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "open-loops", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-files", "room-people", "room-settings", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
 needs = []

@@ -348,7 +348,8 @@ def test_no_room_may_read_a_secret_by_its_read_tool_or_its_shell(tmp_path):
     p, s = private.resolve(), state.resolve()
     assert deny == [f"Read(/{p}/secrets/**)", f"Read(/{s}/secrets/**)"] + [f"Read(/{s}/rooms/{r}/{f})" for r in (
         "example-room", "example-quiet") for f in ("hook-header", "mcp.json")] + [
-        f"Read(/{p}/keys/one.token)", f"Read(/{p}/keys/bot.token)", f"Read(/{tmp_path.resolve()}/c1/.*)"]
+        f"Read(/{p}/keys/one.token)", f"Read(/{p}/keys/bot.token)", f"Read(/{tmp_path.resolve()}/c1/.*)",
+        f"Read(/{s}/rooms/example-quiet/work/browser/profile/**)"]           # the other room's sign-ins (room_reads opens its work)
     assert not [r for r in deny if "/rooms/example-room/work" in r or r == f"Read(/{p}/**)"]
     (private / "keys").mkdir()
     (private / "keys" / "one.token").write_text("x")                 # inside the owner room's layer, so `send` reached it
@@ -422,13 +423,14 @@ def test_the_secrets_sit_outside_every_rooms_layer(tmp_path):
     assert "layer" not in y.room_confs["example-room"]
     spec = y.spec_for("example-room")
     layer = context.layer_dir(private, y.room_confs["example-room"])
-    opened = [*y.code_reads(), *y.worker_reads("example-room"), *y.docs_reads("example-room")]
+    opened = [*y.code_reads(), *y.worker_reads("example-room"), *y.docs_reads("example-room"), *y.room_reads("example-room")]
     rules = [r for r in spec.settings["permissions"]["allow"] if r.startswith("Read(") and r.endswith("/**)") and r not in opened]
     folders = [layer, *spec.add_dirs] + [Path("/" + r[len("Read("):-len("/**)")].lstrip("/")) for r in rules]
     assert layer == private.resolve() and rules and all(f.resolve() == layer for f in folders)
     code = [Path("/" + r[len("Read("):-len("/**)")].lstrip("/")) for r in y.code_reads()]     # the checkout that runs, read too
     code.append(y.workers.conf.root.resolve())                                               # each worker's folder in it, too
     code += [y.memory.docs, tmp_path / "state" / "doctor.json"]                              # the fetched docs, the doctor's findings
+    code += [Path("/" + r[len("Read("):-len("/**)")].lstrip("/")) for r in y.room_reads("example-room")]    # each other room's work folder
     for secret in (y.secret_file, y.worker_secret_file):
         assert secret.is_relative_to(tmp_path / "state") and oct(secret.stat().st_mode & 0o777) == "0o600"
         assert not any(secret.resolve().is_relative_to(f.resolve()) for f in [*folders, *code]), secret.name
