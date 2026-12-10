@@ -188,6 +188,12 @@ install that keeps its own budgets.toml raises them the same.
   answers. A one-shot's end takes out only its own setting; one set again under its name while it ran stays and runs
   at its own time. Who a job was set for, kept before this version, is kept at the first start while the job is in
   the file, and dropped when it is not.
+- A setting of a job holds what the job runs or says (its message, brief or command, its room and its settings, never its
+  time): a job edited by hand in place, or set again with other words while an earlier version ran, is a new setting,
+  held in a room with people until a start says who its room answers; a job given only a new time keeps its own. A job
+  whose unit files go while it stays in the jobs file (removed by hand, a state folder brought back onto another box, a
+  line that does not load for a while, a one-shot past its time) keeps who it was set for, and runs for them alone
+  when it loads again holding the same.
 - A worker started from a room with people now runs its add-ons named after that room, so the web plug-in keeps its
   files and its form browser's profile in the room's own work folder (read-only to the worker), never in the worker's
   folder, which its shell can write.
