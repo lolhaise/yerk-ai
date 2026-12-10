@@ -9,6 +9,19 @@ files into pieces changes.
 
 ## 2026-12-10
 
+### need-2026-12-10-171 (a file of gigabytes a signed-in page's Download button makes, saved in the room's work folder)
+
+- The hands plug-in's browser `download` takes a file of up to 4 GB, where it refused one over 100 MB with nothing
+  saved. The page keeps the file as it caught it and hands takes it a slice at a time, each slice written to the file
+  as it comes, so neither the page nor hands holds the whole file at once; a fetched file whose answer says it is over
+  the cap is refused before its body is read.
+- One call spends 75 seconds at most on the file. A file not whole by then is kept part way, under a temporary name in
+  the room's work folder, and the reply says how much is saved and to call `download` again with that tab and no
+  label, which goes on from there and clicks nothing. A file the page is still fetching is asked after the same way.
+- Said and nothing written: a disk that could not hold the file with 512 MB left after it. A page that let a part-way
+  file go (a reload, another page) is said and its part removed (hands' branch need-2026-12-10-171).
+- **Upgrading:** nothing to do. The plug-in's tool entries do not change, so budgets.toml keeps its lines.
+
 ### need-2026-12-09-166 (a person saves a login they already have with /login in their own room, for that room's browser)
 - A login a person saved with /login is typed by the room's browser only while the room answers that person alone: when the owner has the room answer someone else too, or instead, that login's lines leave its browser.env (the people tool's line names it) and the room's process closes so its browser reads the file again; a start does the same for rooms.toml's people, and the person's login is typed again once the room answers them alone.
 - A start, and the people tool, never write a person's room's browser.env over whole: only the lines of a login a person saved there leave or come back (put back at the end), every other line, one you wrote there by hand too, kept as it was and in its order, and the file is not written at all when nothing changes. A make with the `logins` tool, and a person's `/login`, still write that file whole from the room's saved logins, so a line you wrote there by hand goes then.

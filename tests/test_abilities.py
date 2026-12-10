@@ -260,6 +260,30 @@ def test_a_room_whose_page_gives_a_file_through_a_button_with_no_link_hears_the_
     assert not abilities.asked("the file came through already, it is in the folder", y.memory, TAB)
 
 
+def test_a_room_whose_download_is_gigabytes_hears_it_is_saved_over_calls(tmp_path):
+    """need-2026-12-10-171: a signed-in page's Download button gave a file of well over a gigabyte, and the browser plug-in's
+    download refused it at its 100 MB cap, nothing saved. Asked that way, a room gets page-downloads whole: a file up to
+    4 GB taken a slice at a time, one longer than a call kept part way and gone on with by download on the tab alone, and
+    the disk's room said before anything is written."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    for ask in ("the file is too big to download, a couple of gigabytes", "it said download takes 100 MB at most",
+                "the archive is a file of gigabytes"):
+        found = abilities.asked(ask, y.memory, TAB)
+        assert [e["key"] for e in found] == ["page-downloads"], ask
+        text = found[0]["text"]
+        for want in ("such as a Download button with no link behind it, up to 4 GB, in the room's work folder",
+                     "A file of gigabytes; Misses in words, nothing saved."):
+            assert want in text, want
+        assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+    how = " ".join(TAB["page-downloads"]["how"])
+    for want in ("a slice at a time, each written to a part file as it comes", "75 seconds at most",
+                 "call download with that tab and no label, which goes on from there, nothing clicked", "a file over 4 GB",
+                 "512 MB left after it", "a page that let a file part way go (its part removed)"):
+        assert want in how, want
+    assert "over 100 MB" not in how
+    assert not abilities.asked("the file is small and it came through already", y.memory, TAB)
+
+
 def test_a_room_asked_to_keep_a_key_a_page_shows_hears_the_keep_way_never_the_read(tmp_path):
     """need-2026-11-09-76: a room asked to keep a bot's API key, shown on a signed-in settings page, in a locked file found
     the page's Copy button copied onto the browser computer's clipboard, a room cannot write the secrets folder, and

@@ -497,22 +497,25 @@ asked_as = ["attach a photo to the form", "upload a photo to the site", "add pho
 
 # need-2026-12-08-161: a signed-in page handed out a file through a Download button with no link (a script button), and no
 # room could save it: a click landed, and whatever the browser saved stayed on the browser's own computer.
+# need-2026-12-10-171: a signed-in page's file of well over a gigabyte met the download's 100 MB cap, and nothing was saved.
 [abilities.page-downloads]
 state = "described"
-what = "Saves the file a control on a signed-in page makes, such as a Download button with no link behind it, in the room's work folder through the browser ability's browser, so the room opens it with Read or unpacks it in its shell."
+what = "Saves the file a control on a signed-in page makes, such as a Download button with no link behind it, up to 4 GB, in the room's work folder through the browser ability's browser, so the room opens it with Read or unpacks it in its shell."
 how = [
   "One browser action, download, on one of the room's tabs: the control by its label, and its nth where several share it, judged and clicked as a click by label is, under every guard a click has.",
   "Caught in the page for that call only: the file the page's own script makes from the click (a blob, a data address, an anchor it clicks, a window it opens, or an address it sends the tab to) is held before the browser saves it on its own computer, and a route change inside the page is let through.",
   "Read in the signed-in page: the blob itself, or the address fetched by the page with its own session, so no cookie or token leaves the browser and no address comes back, only its host; the page is asked each second, since a hidden tab's timers are slowed.",
   "Saved in the room's own work folder, a folder for the site and the time, under the name the page gave it made safe: walked a part at a time, never through a link the room's shell left there, written under a new temporary name and renamed into place.",
-  "Misses in words, nothing saved: no file in 30 seconds (read the tab, since a dialog or a choice may come first), a control that leads to a page (the tab stays where it was), a file another site keeps from the page, the site's refusal, and a file over 100 MB.",
+  "A file of gigabytes: the page keeps it as its blob and hands takes it a slice at a time, each written to a part file as it comes; one call spends 75 seconds at most on it, and a file not whole by then is kept part way, the reply saying how much and to call download with that tab and no label, which goes on from there, nothing clicked.",
+  "Misses in words, nothing saved: no file in 30 seconds (read the tab, since a dialog or a choice may come first), a control that leads to a page (the tab stays where it was), a file another site keeps from the page, the site's refusal, a file over 4 GB, one the work folder's disk cannot hold with 512 MB left after it, and a page that let a file part way go (its part removed).",
 ]
 tier = "free"
 needs = "the browser ability with a download action in its plug-in, its browser signed in to the site"
 price = "none"
 free_path = "this is the free path"
 why_not = "It rides on the browser ability, which is not in this repo; an install whose browser plug-in carries the download action has it there, and a room that meets a Download button with no link downloads with it, never reading the browser computer's own Downloads folder."
-asked_as = ["download button has no link", "save what the download button gives", "the file behind the download button", "download the file from the signed-in page"]
+asked_as = ["download button has no link", "save what the download button gives", "the file behind the download button", "download the file from the signed-in page",
+            "too big to download", "download takes 100 mb at most", "a file of gigabytes", "large file from the download button"]
 
 # need-2026-10-28-28: a room asked for a picture of the page it was filling in had only the desktop's screenshot, which
 # shoots the owner's screen, and the browser it drives showed no window there to shoot.
