@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 143289`
+- `total = 143489`
 
 ## [session_start.claude_code]
 
@@ -272,7 +272,9 @@ Yerk AI's own parts, joined into the one file passed by --append-system-prompt-f
 
 2026-12-06, need-2026-12-06-152: the code line's clause (a plug-in's code is the checkout its rooms run, which `worker` report names as a branch's `repo`, open to an owner room's Read and Grep like Yerk's own, so a claim on how a plug-in does a thing is checked there; a room asked to check a plug-in worker's claim about the code its rooms run had its Grep of that checkout refused, the worker's own worktree the one copy open) took the mechanics file to 8,965, 9,089 with a checkout's path of 130 characters; so 9,100, a checkout's path of up to 141. No part was measured again to pay for it, so the total rose by the 100, to 139,139 on main's 139,039.
 
-- `mechanics = 9100`
+2026-12-10, need-2026-12-09-165: the line on another room's work files (`rooms/<name>/work/` beside the room's own, open to an owner room's Read and Grep, a sealed room's none, so a figure another room gave is checked in its files before it is used; a room asked to put such a figure on a document had its Read of the other room's file refused, and the figure went on that room's word) took the mechanics file to 9,171, 9,295 with a checkout's path of 130 characters; so 9,300, a checkout's path of up to 135. No part was measured again to pay for it, so the total rose by the 200, to 143,489 on main's 143,289.
+
+- `mechanics = 9300`
 - `persona = 11800`
 - `rulebook = 14000`
 - `room_voice = 5500`
@@ -1275,7 +1277,11 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-09, people-audience-2026-12-09 fix 8, the lane's W10: a room's schedule tool lists, names, counts and removes only the notes set for the audience its calling session and the room answer now, says another job's name is taken without naming it, counts no other audience's adds in its rate window, and a transcripts run's busy line names the run only to who started it, the owner's ask, not folded to fit: jobs.py 16, daemon.py 4, words.py 2. 46,105: 46,083 plus 22.
 
-- `lines = 46105`
+2026-12-10, need-2026-12-09-165: an owner room's Read, Grep and Glob reach each other room's work folder, read only, that room's browser profile denied, so a figure another room gave is checked in its files, not folded to fit: daemon.py 19 (room_reads and sign_ins with their docstrings; spec_for's allow and deny on the lines they had). 45,776: 45,757 plus 19.
+
+2026-12-10, people-audience-2026-12-09: main 5ffe534f folded in (need-2026-12-09-165, at 45,776) beside the branch's own 348, not folded to fit: 46,124, the folded tree counted.
+
+- `lines = 46124`
 
 ## Uncapped
 
