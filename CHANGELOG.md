@@ -83,6 +83,11 @@ install that keeps its own budgets.toml raises them the same.
   was set for: after the room's privacy or people change, the output is kept for the owner in its run's folder, its run
   reads held, and the owner is told in the machine room when there is one; an alert or an edit that would land in that
   room is not said there.
+- A scheduled run keeps who its job was set for, its room and its delivery from the moment it fires: a job removed while
+  its run goes, and a note or a job that takes its name after, change nothing of where that run's output, its late post,
+  its told turn or its alerts go. A run still going at the first start of this version takes them once from its job, if
+  the jobs file still holds that name for that room; one whose job has left the file is said only in a room that answers
+  the owner alone.
 - A worker started from a room with people now runs its add-ons named after that room, so the web plug-in keeps its
   files and its form browser's profile in the room's own work folder (read-only to the worker), never in the worker's
   folder, which its shell can write.
