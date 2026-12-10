@@ -146,8 +146,10 @@ WORKERS = ("room", "account", "unit", "model", "session_id", "brief", "staging",
            "started", "finished", "exit", "exit_detail", "result", "stop_requested", "relay", "relay_note",
            "relay_chars", "job", "queued", "waiting", "past")
 JOB_RUNS = ("job", "kind", "room", "unit", "planned", "fired", "ended", "exit", "result", "delivery", "message_ids",
-            "worker", "chars", "folder", "note", "told")
+            "worker", "chars", "folder", "note", "told", "made", "deliver")
 ADDED["job_runs"] = {"told": "REAL"}     # when the run's room was asked its told turn (a note, a watch's finding: its wakes)
+ADDED["job_runs"] = {**ADDED["job_runs"], "made": "TEXT", "deliver": "TEXT"}   # who and how the run was made for (jobs.run)
+MADE_WITH = ("room", "made", "deliver")  # a run's own record of where its words go: written at its making, never again
 TEXTING = ("person", "handle", "inbound", "decision", "parts", "react", "reply_to", "statements", "verdict", "delay",
            "fire_at", "state", "reason", "approval_id", "card", "handed", "claimed", "account", "seconds", "tokens", "mode",
            "shown", "why")
@@ -575,7 +577,22 @@ class Ledger:
 
     def job_run_set(self, run_id: int, **fields: Any) -> None:
         known(fields, JOB_RUNS, "job_runs")
+        if kept := sorted(set(fields) & set(MADE_WITH)):
+            raise ValueError(f"job_runs {kept}: written once, at the run's making")
         self._update("job_runs", "id", run_id, fields)
+
+    def job_run_made(self, run_id: int, made: str, deliver: str) -> bool:
+        """A run from before runs kept what they were made with given it once (jobs.Jobs.stamp_runs): only where none is kept."""
+        with self.lock:
+            cur = self.db.execute("UPDATE job_runs SET made = ?, deliver = ? WHERE id = ? AND made IS NULL", (made, deliver, run_id))
+        return bool(cur.rowcount)
+
+    def job_runs_unmade(self, *waits: str) -> list[dict[str, Any]]:
+        """The runs with no `made` kept still in flight: no end, or ended with no delivery yet, undelivered, or a delivery that
+        starts with any of `waits` (a watch's findings its bound holds); oldest first."""
+        held = "".join(" OR delivery LIKE ?" for _ in waits)
+        return self._select("SELECT * FROM job_runs WHERE made IS NULL AND (ended IS NULL OR delivery IS NULL OR "
+                            f"delivery LIKE 'undelivered:%'{held}) ORDER BY id", tuple(w + "%" for w in waits))
 
     def texting_add(self, **row: Any) -> int:
         """One texting decision (texting/intake.py); `inbound`: the comma-joined guids of the texts it answers."""

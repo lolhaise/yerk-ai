@@ -811,6 +811,19 @@ def stamped(state: Path, name: str, room: str) -> str:
     return str(d.get("audience") or "") if isinstance(d, dict) and d.get("room") == room else ""
 
 
+def made_of(run: dict[str, Any] | None) -> str:
+    """Who a run was made for: its job's stamp for its room as jobs.run read it at the run's making (or Jobs.stamp_runs once, for
+    a run from before runs kept one), never read from the job's name after; "" for none and for no run (the daemon's own
+    lines), which passes only where the room answers the owner alone."""
+    return str((run or {}).get("made") or "")
+
+
+def deliver_of(run: dict[str, Any]) -> str:
+    """How a run's words go (announce, tell or silent), as its job said at the run's making; a run that never kept one: announce,
+    as a run whose job had left the file always was."""
+    return str(run.get("deliver") or "announce")
+
+
 def post_control(state: Path, payload: dict[str, Any], timeout: float = 120, worker: bool = False, path: str = "control",
                  token_file: str = "") -> dict[str, Any]:
     """One POST to the running daemon's /control (or /status) under the install's secret (a worker's own
@@ -850,13 +863,14 @@ def run(name: str, private: Path, state: Path, units: Systemd | None = None,
     if (job := jobs.get(name)) is None:
         why = errors.get(name, "not in the jobs file")
         ledger.job_run_add(job=name, kind="", room="", unit=f"{UNIT}{name}", planned=fired, fired=fired, ended=fired,
-                           exit="not run", result=f"no such job: {why}", delivery="none")
+                           exit="not run", result=f"no such job: {why}", delivery="none", made="", deliver="")
         print(f"job {name}: {why}; `yerk jobs sync` removes its timer", file=sys.stderr)
         return 2
     folder = state / "jobs" / name / time.strftime("%Y%m%d-%H%M%S", time.localtime(fired))
     folder.mkdir(parents=True, exist_ok=True)
     planned = job.planned(fired)
-    run_id = ledger.job_run_add(job=name, kind=job.kind, room=job.room, unit=job.unit, planned=planned, fired=fired, folder=str(folder))
+    run_id = ledger.job_run_add(job=name, kind=job.kind, room=job.room, unit=job.unit, planned=planned, fired=fired, folder=str(folder),
+                                made=stamped(state, name, job.room), deliver=job.deliver)   # what it is made with: kept, never read again
     log.info("job %s: run %d fired %.1f s after its time", name, run_id, fired - planned)
     rc = 0
     if job.kind == "script":
@@ -1130,6 +1144,7 @@ class Jobs:
         self.added_for: dict[str, str] = {}             # ...made for whom: the window counts no other audience's adds
         workers.hooks.append(self.worker_done)
         self.stamp_all()
+        self.stamp_runs()
 
     def env(self) -> Env:
         return env_for(self.private, self.state)
@@ -1146,6 +1161,23 @@ class Jobs:
                     stamp(self.state, name, job.room, self.workers.answering(job.room))
                 except OSError as e:
                     log.warning("job %s: who its room answers could not be kept: %s", name, e)
+
+    def stamp_runs(self) -> None:
+        """At a start, after stamp_all: each run from before runs kept what they were made with, still in flight (no end, or not
+        yet delivered or told), is given once its name's stamp and its job's delivery when the jobs file still holds that name
+        as a job of its kind for its room; else none (held in any room with people) and announce. Never from the name again."""
+        jobs = self.jobs()
+        for r in self.ledger.job_runs_unmade(HELD, BATCHED):
+            if (job := jobs.get(name := str(r["job"]))) is not None and (job.kind, job.room) != (r["kind"], r["room"]):
+                job = None
+            self.ledger.job_run_made(int(r["id"]), stamped(self.state, name, job.room) if job else "", job.deliver if job else "announce")
+
+    def job_of(self, run: dict[str, Any]) -> Job | None:
+        """The jobs file's job by the run's name while it is still a job of the run's kind for the run's room: its schedule, cap,
+        wakes and clock (how often and how long). Where and how the run's words go is read from the run alone (its room,
+        made_of, deliver_of); None when the name left the file or is another kind's or room's now."""
+        job = self.jobs().get(str(run["job"]))
+        return job if job is not None and (job.kind, job.room) == (run["kind"], run["room"]) else None
 
     def made_now(self, caller: str, req: dict[str, Any]) -> str:
         """Who a job added now is set for, by the code, never by the request: a room's own tool for itself, the session that
@@ -1271,21 +1303,25 @@ class Jobs:
 
     # the runner's hand-offs
     async def fire(self, name: str, run_id: int, job: Job | None = None) -> dict[str, Any]:
-        job = job or self.jobs().get(name)
-        run = self.ledger.job_run_get(run_id)
-        if job is None or run is None:
-            return {"ok": False, "error": f"no job {name!r}" if job is None else f"no run {run_id}"}
-        if job.kind == "note":
-            return self.tell(run, job.deliver)
+        """A run the runner made, fired: a note's told from the run's own record (tell); an agent job's worker started in the run's
+        room only while the room answers the stamp the run was made with (made_of), its definition the job's while the name still
+        holds a job of the run's kind for that room (job_of; retry gives the one kept in the run's folder)."""
+        if (run := self.ledger.job_run_get(run_id)) is None:
+            return {"ok": False, "error": f"no run {run_id}"}
+        if run["kind"] == "note":
+            return self.tell(run)
+        name, room = str(run["job"]), str(run["room"])
+        if (job := job or self.job_of(run)) is None:
+            return {"ok": False, "error": f"no job {name!r}"}
         if job.kind != "agent":
             return {"ok": False, "error": f"job {name} is a {job.kind} job; only agent jobs and notes are fired this way"}
-        if not answers(had := stamped(self.state, name, job.room), self.workers.answering(job.room)):   # set for others: no worker
+        if not answers(had := made_of(run), self.workers.answering(room)):   # made for others: no worker
             self.ledger.job_run_set(run_id, ended=time.time(), exit="not run", result="did not start",
                                     delivery=words.JOB_HELD if had else words.JOB_HELD_UNKNOWN)
-            await self.alert(job, words.JOB_HELD_LINE.format(name=name, room=job.room), run_id, owners=True)
+            await self.alert(job, words.JOB_HELD_LINE.format(name=name, room=room), run_id, owners=True)
             log.info("job %s: run %d held, its room answers others than it was set for", name, run_id)
             return {"ok": True, "run": run_id, "held": True}
-        out = await self.workers.start(job.room, brief_for(job, run_id, float(run["fired"])), account=job.account,
+        out = await self.workers.start(room, brief_for(job, run_id, float(run["fired"])), account=job.account,
                                        cap_minutes=job.cap, job=name, effort=job.effort, addons=list(job.addons),
                                        model=self.workers.models.get(job.model.lower(), job.model))   # an alias, by the list
         if not out.get("ok"):
@@ -1296,21 +1332,22 @@ class Jobs:
         self.ledger.job_run_set(run_id, worker=out["id"])
         return {"ok": True, "worker": out["id"], "run": run_id}
 
-    def tell(self, run: dict[str, Any], deliver: str = "announce") -> dict[str, Any]:
+    def tell(self, run: dict[str, Any]) -> dict[str, Any]:
         """A note is due, or a watch found something (a script job with deliver = "tell" whose run had output): its room's
         own session is told the text the runner kept in the run's folder (the note's message, the script's stdout), in a
         harness turn of its own once the room is idle (as a job worker's result is), and says it in its voice. The run
         reads undelivered until that turn ends, so a restart before then has it told at the next start (reattach). Its job
         set for others than the room answers now (its stamp; none kept, in a room not the owner's alone): the room is told the
         note's or the watch's own held line alone and the run reads held, its text left in the run's folder for the owner.
-        Told, the turn carries that stamp (`made`), so the room's write holds it from a session made for others, the same line."""
-        rid, room, note, mid = int(run["id"]), str(run["room"]), run["kind"] == "note", told_id(run)
+        Told, the turn carries that stamp (`made`), so the room's write holds it from a session made for others, the same line.
+        The stamp, the room and the delivery are the run's own (made_of, deliver_of), never read by its job's name."""
+        rid, room, note, mid, deliver = int(run["id"]), str(run["room"]), run["kind"] == "note", told_id(run), deliver_of(run)
         done = {"ended": time.time(), "exit": "done", "result": "note"} if note else {}     # a script's own end stays
         if deliver == "silent" or room not in self.rooms:
             why = "silent (deliver = silent)" if deliver == "silent" else f"skipped: no room {room!r} in this daemon"
             self.ledger.job_run_set(rid, **done, delivery=why)
             return {"ok": True, "run": rid}
-        line, had = words.NOTE_HELD if note else words.FOUND_HELD, stamped(self.state, str(run["job"]), room)
+        line, had = words.NOTE_HELD if note else words.FOUND_HELD, made_of(run)
         if held := not answers(had, self.workers.answering(room)):
             text = line
         else:
@@ -1341,7 +1378,7 @@ class Jobs:
         output in its run's folder, until the hour allows (release)."""
         if not self.ledger.job_runs(job=job.name, delivery=HELD, limit=1) and \
                 len(self.ledger.job_told(job.name, time.time() - HOUR)) < job.wakes:
-            return self.tell(run, job.deliver)
+            return self.tell(run)
         self.ledger.job_run_set(int(run["id"]), delivery=HELD)
         log.info("watch %s: run %s held, past its %d wakes in the hour", job.name, run["id"], job.wakes)
         self.release(job.name)
@@ -1353,7 +1390,7 @@ class Jobs:
         on the daemon's loop for when the hour allows (the next run of it, or the next start, releases them too)."""
         if not (held := self.ledger.job_runs(job=name, delivery=HELD, limit=10**6)):
             return
-        job, now = self.jobs().get(name), time.time()
+        job, now = self.job_of(held[0]), time.time()
         wakes = job.wakes if job else WAKES
         if len(told := self.ledger.job_told(name, now - HOUR)) >= wakes:
             if (h := self.releases.pop(name, None)) is not None:
@@ -1365,7 +1402,7 @@ class Jobs:
         for r in held[1:]:
             self.ledger.job_run_set(int(r["id"]), delivery=f"{BATCHED}{newest['id']}")
         self.ledger.job_run_set(int(newest["id"]), note=HELD_BACK)
-        self.tell({**newest, "note": HELD_BACK}, job.deliver if job else "tell")
+        self.tell({**newest, "note": HELD_BACK})
 
     def told_text(self, run: dict[str, Any]) -> str:
         """The told turn's text: words.NOTE_DUE with the note's message, or words.WATCH_FOUND with the script's output
@@ -1384,13 +1421,12 @@ class Jobs:
         return words.WATCH_FOUND.format(name=run["job"], at=at, held=held, output=output, under=under)
 
     async def result(self, req: dict[str, Any]) -> dict[str, Any]:
-        """A script's end, delivered by the cron-wrap rule."""
-        name, run_id = str(req.get("name", "")), int(req.get("run") or 0)
-        job, run = self.jobs().get(name), self.ledger.job_run_get(run_id)
-        if run is None:
+        """A script's end, delivered by the cron-wrap rule where and how the run's own record says (its room, made_of,
+        deliver_of); its job by name (job_of) only for its cap and its streak."""
+        run_id = int(req.get("run") or 0)
+        if (run := self.ledger.job_run_get(run_id)) is None:
             return {"ok": False, "error": f"no run {run_id}"}
-        room = job.room if job else str(run["room"])
-        deliver = job.deliver if job else "announce"
+        name, room, deliver, job = str(run["job"]), str(run["room"]), deliver_of(run), self.job_of(run)
         output, tail = str(req.get("output") or ""), str(req.get("stderr_tail") or "")
         code, timed_out = req.get("exit"), bool(req.get("timed_out"))
         ids: list[str] = []
@@ -1408,14 +1444,14 @@ class Jobs:
             if deliver == "silent":
                 delivery = "silent (deliver = silent)"
             elif deliver == "tell":                 # the room's own session is told it, as a due note is (W1)
-                if not (told := self.found(job, run) if job else self.tell(run, deliver)).get("ok"):   # read again at the next start
+                if not (told := self.found(job, run) if job else self.tell(run)).get("ok"):   # read again at the next start
                     self.ledger.job_run_set(run_id, delivery=f"undelivered: {told.get('error')}")
                 self.ledger.job_run_set(run_id, result=result)
                 delivery = str((self.ledger.job_run_get(run_id) or {}).get("delivery") or "")
                 log.info("job %s: run %d %s, %s", name, run_id, result, delivery)
                 return {"ok": True, "run": run_id, "result": result, "delivery": delivery, "message_ids": []}
-            elif (posted := await self.post(name, room, capped(output), f"job-{run_id}-out")) is None:   # held from its room
-                ids, delivery = await self.output_held(job, name, room, run_id)
+            elif (posted := await self.post(run, capped(output), f"job-{run_id}-out")) is None:   # held from its room
+                ids, delivery = await self.output_held(run)
             else:
                 ids, delivery = posted, "delivered" if posted else "undelivered: the room could not be posted to"
         else:
@@ -1424,10 +1460,11 @@ class Jobs:
         log.info("job %s: run %d %s, %s", name, run_id, result, delivery)
         return {"ok": True, "run": run_id, "result": result, "delivery": delivery, "message_ids": ids}
 
-    async def post(self, name: str, room: str, text: str, key: str, what: str = "output") -> list[str] | None:
-        """Job `name`'s output into `room` through the gate (`_channel`): None when it is held from there, nothing posted;
-        else the post's ids, none when the room has no channel or the post failed."""
-        if (got := self._channel(name, room, what))[0]:
+    async def post(self, run: dict[str, Any], text: str, key: str, what: str = "output") -> list[str] | None:
+        """A run's output into its own room through the gate (`_channel`) with the stamp the run was made with: None when it is
+        held from there, nothing posted; else the post's ids, none when the room has no channel or the post failed."""
+        room = str(run["room"])
+        if (got := self._channel(made_of(run), room, what, str(run["job"])))[0]:
             return None
         if (ch := got[1]) is None:
             log.warning("jobs: no channel for room %r; nothing posted", room)
@@ -1438,32 +1475,37 @@ class Jobs:
             log.exception("jobs: posting to %s failed", room)
             return []
 
-    async def output_held(self, job: Job | None, name: str, room: str, run_id: int) -> tuple[list[str], str]:
+    async def output_held(self, run: dict[str, Any]) -> tuple[list[str], str]:
         """A script run's output held from its room: the owner is told as an agent job's held fire is (said only where the
-        alert lands in an owner room), and the run reads held (fix 7's line); the output stays in the run's folder."""
-        ids = await self.alert(job, words.JOB_OUTPUT_HELD_LINE.format(name=name, room=room), run_id, room, owners=True)
+        alert lands in an owner room), and the run reads held (fix 7's line, by the run's own stamp); the output stays in the
+        run's folder."""
+        name, room, run_id = str(run["job"]), str(run["room"]), int(run["id"])
+        ids = await self.alert(None, words.JOB_OUTPUT_HELD_LINE.format(name=name, room=room), run_id, room, owners=True)
         log.info("job %s: run %d's output held, its room answers others than it was set for", name, run_id)
-        return ids, words.JOB_HELD if stamped(self.state, name, room) else words.JOB_HELD_UNKNOWN
+        return ids, words.JOB_HELD if made_of(run) else words.JOB_HELD_UNKNOWN
 
-    def reaches(self, name: str, room: str) -> bool:
-        """The runner's one gate: whether job `name`'s words or its name may reach `room` now. The room answers the owner alone,
-        or the job's stamp kept for it (its own room's) answers who it answers now, read here at each post, never kept; a job
-        with none kept (or no job) passes only where the room answers the owner alone, as `tell` reads it."""
+    def reaches(self, made: str, room: str) -> bool:
+        """The runner's one gate: whether a run's words or its job's name may reach `room` now, given the stamp the run was made
+        with (made_of: "" for none, and for the daemon's own lines). The room answers the owner alone, or that stamp answers
+        who it answers now, read here at each post, never kept; none passes only where the room answers the owner alone, as
+        `tell` reads it. It takes the run's stamp, never a name: a name can change hands after the run was made."""
         now = self.workers.answering(room)
-        return now == OWNER_AUDIENCE or answers(stamped(self.state, name, room) if name else "", now)
+        return now == OWNER_AUDIENCE or answers(made, now)
 
-    def _channel(self, name: str, room: str, what: str) -> tuple[bool, Any]:
-        """(held, channel): `room`'s channel for job `name`'s `what` (its output, an alert, an edit of one), handed back only
-        once `reaches` lets it there; held, none and the log says so. post, alert and edit reach a channel through this
-        alone, and alert_room reads which rooms have one by name (tests/test_audience.py reads jobs.py for it)."""
-        if not self.reaches(name, room):
+    def _channel(self, made: str, room: str, what: str, name: str = "") -> tuple[bool, Any]:
+        """(held, channel): `room`'s channel for a run's `what` (its output, an alert, an edit of one) by the stamp it was made
+        with, handed back only once `reaches` lets it there; held, none and the log says so (`name`, its job's, for the log
+        alone). post, alert and edit reach a channel through this alone, and alert_room reads which rooms have one by name
+        (tests/test_audience.py reads jobs.py for it)."""
+        if not self.reaches(made, room):
             log.warning("job %s: its %s not said in %s, a room that answers others than it was set for", name or "-", what, room)
             return True, None
         return False, self.channels.get(room)
 
-    def alert_room(self, job: Job | None, room: str = "") -> str:
+    def alert_room(self, room: str) -> str:
+        """Where an alert goes: the machine room, else [jobs] ops_room, else `room` (a run's own, read from its record)."""
         machine = [n for n, c in self.room_confs.items() if c.get("role") == "machine" and n in self.channels]
-        return (machine or [self.ops_room if self.ops_room in self.channels else (job.room if job else room)])[0]
+        return (machine or [self.ops_room if self.ops_room in self.channels else room])[0]
 
     def streak(self, name: str, run_id: int, result: str) -> list[dict[str, Any]]:
         """The job's failed runs just before run `run_id` with `result`, alerted by one post, newest first (J2): its ended
@@ -1479,23 +1521,27 @@ class Jobs:
             out.append(r)
         return out
 
-    async def edit(self, job: Job, rows: list[dict[str, Any]], text: str, room: str = "", what: str = "streak edit") -> bool:
-        """The alert post of `rows` edited where the alert went; False when it cannot be (held there by the gate, no edit_post,
-        deleted, refused): the post is left as it is."""
-        target = self.alert_room(job, room)
-        if (edit := getattr(self._channel(job.name, target, what)[1], "edit_post", None)) is None:
+    async def edit(self, run_id: int, rows: list[dict[str, Any]], text: str, what: str = "streak edit") -> bool:
+        """The alert post of `rows` edited where run `run_id`'s alert goes (its own room's, from its record), only where the gate
+        lets both the run whose post it edits (rows[0], which carries its ids) and run `run_id` there, each by the stamp it was
+        made with; False when it cannot be (held, no edit_post, deleted, refused): the post is left as it is."""
+        run, name = self.ledger.job_run_get(run_id) or {}, str(rows[0]["job"])
+        target = self.alert_room(str(run.get("room") or ""))
+        if self._channel(made_of(rows[0]), target, what, name)[0]:
+            return False
+        if (edit := getattr(self._channel(made_of(run), target, what, name)[1], "edit_post", None)) is None:
             return False
         try:
             await edit(target, str(rows[0]["message_ids"]).split(",")[0], text)
         except Exception as e:
-            log.warning("jobs: the alert post of %s could not be edited (%s); posted anew", job.name, e)
+            log.warning("jobs: the alert post of %s could not be edited (%s); posted anew", name, e)
             return False
         return True
 
-    def hhmm(self, t: float, job: Job, room: str = "") -> str:      # a time in the machine room's clock, its date on another day
-        tz = None                                                   # than the one it is said on there: "Nov 27 23:50"
+    def hhmm(self, t: float, room: str) -> str:      # a time in the alert room's clock, its date on another day
+        tz = None                                     # than the one it is said on there: "Nov 27 23:50"
         with suppress(JobError):
-            tz = zone(default_tz(self.room_confs, self.alert_room(job, room), self.daemon_conf) or "UTC")
+            tz = zone(default_tz(self.room_confs, self.alert_room(room), self.daemon_conf) or "UTC")
         at = datetime.fromtimestamp(t, tz)
         return f"{at:%H:%M}" if at.date() == datetime.fromtimestamp(time.time(), tz).date() else f"{at:%b} {at.day} {at:%H:%M}"
 
@@ -1506,9 +1552,9 @@ class Jobs:
         if job is not None and job.when != "at" and (rows := self.streak(job.name, run_id, result)):
             at = lambda r: float(r["ended"] or r["fired"])  # noqa: E731
             now = at(self.ledger.job_run_get(run_id) or {"ended": time.time()})
-            text = f"{line[:ALERT_MAX]}\n" + words.JOB_AGAIN.format(n=len(rows) + 1, since=self.hhmm(at(rows[-1]), job, room),
-                                                                   last=self.hhmm(now, job, room))
-            if await self.edit(job, rows, text, room):
+            text = f"{line[:ALERT_MAX]}\n" + words.JOB_AGAIN.format(n=len(rows) + 1, since=self.hhmm(at(rows[-1]), room),
+                                                                   last=self.hhmm(now, room))
+            if await self.edit(run_id, rows, text):
                 self.ledger.job_run_set(run_id, message_ids=str(rows[0]["message_ids"]))
                 return str(rows[0]["message_ids"]).split(",")
         return await self.alert(job, line, run_id, room)
@@ -1521,22 +1567,24 @@ class Jobs:
         prev = next((r for r in self.ledger.job_runs(job=job.name, limit=500) if int(r["id"]) < run_id and r["ended"]
                      and r["result"] != "stopped"), None)
         if prev is not None and (rows := self.streak(job.name, run_id, str(prev["result"]))):
-            t = [self.hhmm(float(x), job) for x in (float((self.ledger.job_run_get(run_id) or {}).get("ended") or time.time()),
-                                                   rows[-1]["ended"], rows[0]["ended"])]
+            run = self.ledger.job_run_get(run_id) or {}
+            t = [self.hhmm(float(x), str(run.get("room") or "")) for x in (float(run.get("ended") or time.time()), rows[-1]["ended"],
+                                                                          rows[0]["ended"])]
             failed = f"at {t[1]}" if len(rows) == 1 else words.JOB_AGAIN.format(n=len(rows), since=t[1], last=t[2])
-            await self.edit(job, rows, f"{DONE} " + words.JOB_OK_AGAIN.format(name=job.name, at=t[0], failed=failed), what="ok-again edit")
+            await self.edit(run_id, rows, f"{DONE} " + words.JOB_OK_AGAIN.format(name=job.name, at=t[0], failed=failed), what="ok-again edit")
         return False
 
     async def alert(self, job: Job | None, line: str, run_id: int, room: str = "", owners: bool = False) -> list[str]:
-        """One line to the machine room (rooms.toml role = "machine"), else [jobs] ops_room, else the job's room, only where the
-        gate lets the job's name there (`_channel`; a run's job read from the run when the job left the file); `owners`:
-        the owner's alone, said only where it lands in an owner room, never in a room with people (the log has it then)."""
-        target = self.alert_room(job, room)
+        """One line to the machine room (rooms.toml role = "machine"), else [jobs] ops_room, else run `run_id`'s own room (`room`
+        for a line of no run), only where the gate lets the run there by the stamp it was made with (`_channel`, made_of; a
+        line of no run has none); `owners`: the owner's alone, said only where it lands in an owner room, never in a room with
+        people (the log has it then). Where a run's alert goes is read from the run, never from `job` or its name."""
+        run = self.ledger.job_run_get(run_id) if run_id else None
+        target = self.alert_room(str(run["room"]) if run else room)
         if owners and str(self.room_confs.get(target, {}).get("privacy", "owner")) != "owner":
             log.warning("jobs: not said in %s, a room that is not the owner's: %s", target, line)
             return []
-        name = job.name if job else str((self.ledger.job_run_get(run_id) or {}).get("job") or "") if run_id else ""
-        if (got := self._channel(name, target, "alert"))[0]:
+        if (got := self._channel(made_of(run), target, "alert", str(run["job"]) if run else ""))[0]:
             return []
         if (ch := got[1]) is None:
             log.warning("jobs: no room to alert (%r); %s", target, line)
@@ -1557,7 +1605,7 @@ class Jobs:
             return False
         run = self.ledger.job_run_for_worker(str(row["id"]))
         run_id = int(run["id"]) if run else 0
-        job = self.jobs().get(name)
+        job = self.job_of(run) if run else None
         text = last_message(Path(row["staging"])) or str(end.get("result") or "")
         self.ledger.job_run_set(run_id, ended=float(end["finished"]), exit=str(end["exit"]), chars=len(text))
         note = oom_note(end)                             # a process of its lost to memory, said as its card says it
@@ -1575,7 +1623,7 @@ class Jobs:
             self.ledger.job_run_set(run_id, result="no_reply", delivery="silent (NO_REPLY)")
             self.ledger.worker_set(str(row["id"]), relay="skipped", relay_note="the job answered NO_REPLY")
             return True
-        if job is not None and job.deliver == "silent":
+        if run is not None and deliver_of(run) == "silent":
             self.ledger.job_run_set(run_id, result="done", delivery="silent (deliver = silent)")
             self.ledger.worker_set(str(row["id"]), relay="skipped", relay_note="deliver = silent")
             return True
@@ -1623,7 +1671,7 @@ class Jobs:
         cut, is told now, unless its reply was in the room already. A script run with no end past its unit's limit was
         cut mid-run (the limit, or any stop): it is closed and alerts as a failed run does."""
         for r in self.ledger.job_runs(unended=True):        # a script whose job has left the file: the default cap, nobody to tell
-            job = self.jobs().get(str(r["job"])) if r["kind"] == "script" else None
+            job = self.job_of(r) if r["kind"] == "script" else None
             limit = start_limit(job) if job else int(DEFAULT_CAP["script"] * 60) + 120
             if r["kind"] != "script" or (end := float(r["fired"]) + limit) > time.time():
                 continue
@@ -1639,7 +1687,7 @@ class Jobs:
                     self.ledger.job_run_set(int(r["id"]), **({"ended": time.time(), "exit": "done", "result": "note"} if r["kind"] == "note"
                                                              else {}), delivery="delivered", message_ids=",".join(posted))
                 else:
-                    self.tell(r, j.deliver if (j := self.jobs().get(str(r["job"]))) else "announce")
+                    self.tell(r)                                          # by the run's own stamp, room and delivery
                 continue
             if r["kind"] == "agent" and r["folder"] and str(r["delivery"]).startswith(UNHEARD):
                 await self.retry(r)
@@ -1649,18 +1697,18 @@ class Jobs:
                 output = (Path(r["folder"]) / "stdout").read_text(errors="replace").strip()
             except OSError:
                 continue
-            job = self.jobs().get(str(r["job"]))
-            if job is not None and job.deliver == "tell":       # a watch's run no daemon took: its result, as at its end
+            job, deliver = self.job_of(r), deliver_of(r)
+            if deliver == "tell":                               # a watch's run no daemon took: its result, as at its end
                 code = str(r["exit"] or "")
-                await self.result({"name": job.name, "run": r["id"], "output": output, "timed_out": code == "timed out",
+                await self.result({"name": r["job"], "run": r["id"], "output": output, "timed_out": code == "timed out",
                                    "exit": int(code.split()[-1]) if code.startswith("exited ") else code})
                 continue
-            if not output or (job is not None and job.deliver == "silent"):
+            if not output or deliver == "silent":
                 self.ledger.job_run_set(int(r["id"]), delivery="silent (late; no output or deliver = silent)")
                 continue
             text = f"(late: the daemon was not running when job {r['job']} ran at {when_text(r['fired'], job.tz if job else 'UTC')})\n{output[:OUTPUT_MAX]}"
-            if (late := await self.post(str(r["job"]), str(r["room"]), text, f"job-{r['id']}-late", "late output")) is None:
-                ids, why = await self.output_held(job, str(r["job"]), str(r["room"]), int(r["id"]))   # held from its room
+            if (late := await self.post(r, text, f"job-{r['id']}-late", "late output")) is None:
+                ids, why = await self.output_held(r)                                                  # held from its room
             else:
                 ids, why = late, "delivered late" if late else str(r["delivery"])
             self.ledger.job_run_set(int(r["id"]), delivery=why, message_ids=",".join(ids))
