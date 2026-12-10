@@ -7,6 +7,28 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-12-10
+
+### need-2026-12-09-165 (an owner room reads another room's work files, read only, to check a figure there)
+
+- A room asked to put a figure another room had counted on a document could not open that room's files: no read rule
+  reached another room's work folder, so its Read waited on a yes with nobody at the keyboard, and a room's `read`
+  setting cannot name a folder inside Yerk's state folder, where every room's work folder is. The figure went on the
+  other room's word.
+- Now each owner room's Read, Grep and Glob reach every other room's work folder whole, read only: the daemon writes one
+  rule a room into its settings at each process start, so a file written later is reached too. It is a rule, never an
+  added folder, so the room's shell writes none of it.
+- Another room's browser sign-ins stay unread: the profile of the web plug-in's form browser in each such room's work
+  folder is denied to the room's Read tool and its shell, beside the secrets' denies. A work folder that is a link out of
+  its room's folder gets no rule.
+- A sealed room keeps to its own folders, since another room's work carries that room's lines, and a room whose privacy
+  is not owner reads its own folders only, as before. The mechanics tell every room where another room's work files are
+  (`rooms/<name>/work/` beside its own) and to check a figure there before using it; `yerk explain room-files` has the rest.
+
+**Upgrading**: an owner room gets the rules at its next process start. budgets.toml's `mechanics` rises by 200 to 9,300
+and the session start's `total` with it to 143,489, for the new mechanics line, and `[code] lines` by 19 to 45,776; an
+install that keeps its own budgets.toml raises them the same.
+
 ## 2026-12-09
 
 ### need-2026-12-09-169 (a form the room filled goes on the person's own screen, so they pass its robot check and send it)
@@ -60,8 +82,9 @@ sharing, set `browserHandPort` and narrow the share in the tailnet's policy to i
 takes as `box:41000-41007` (a random port cannot be named there); a person who is on no tailnet is better served on a
 LAN address. A LAN `browserHandListen` carries the view, its key and the form's frames over that network in plain
 text, so anyone who can see its traffic can watch the form and use the view while it is open. budgets.toml: the other
-tool entries' line 5,960 to 6,180 and the session-start total 143,289 to 143,509 (`web_browser`'s entry, 220 more as a
-room sends it), each with its dated note; an install that keeps its own budgets.toml raises both.
+tool entries' line 5,960 to 6,180 and the session-start total 143,489 to 143,709 (`web_browser`'s entry, 220 more as a
+room sends it, on the total need-2026-12-09-165 left), each with its dated note; an install that keeps its own
+budgets.toml raises both.
 
 ### room-links-2026-12-09 (a link a room's shell puts in its work folder never takes what Yerk writes there elsewhere)
 
