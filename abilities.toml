@@ -612,12 +612,14 @@ how = [
   "The room's process then closes, at once or when its answer ends, since its browser reads browser.env at its own start alone: the room's next turn signs in with the login, which its logins list shows, made by no room.",
   "Never the owner's: a person's /login saves in their own person's room alone, never in an owner room, the channel a room watches or another room, and every other command stays the owner's; the owner's own /login saves the owner's login, as before.",
   "A room offered a password in a message asks the person to save it with /login instead, never for the password itself: the logins tool's words and its list say so.",
+  "Refused before anything is written, in words of its own: a user or a password holding ' a backtick and \" (or ' a backtick and a backslash) together, which no browser.env line carries, so the browser would type its name in place of it; and a person's /login in a room that answers more than one person, whose browser types the room's logins for any of them.",
+  "Best a password used nowhere else: the room's browser types a saved login on any site and into any field the room asks (site-accounts), and a person cannot take one back but by a new password on the site.",
 ]
 tier = "free"
 needs = "a person's room on Discord with its slash commands on, and its browser add-on started with the room's browser.env as its secrets file (site-accounts)"
 price = "none"
 free_path = "this is the free path"
-asked_as = ["give you my login", "can i give you my password", "take my login", "a login i already have", "save my own login",
+asked_as = ["use my existing login", "save the password i already use", "take my login", "a login i already have", "save my own login",
             "sign in with my own account"]
 
 # need-2026-11-29-140: a room asked to buy a ticket for the owner got the store's ticket box to its total, and the browser

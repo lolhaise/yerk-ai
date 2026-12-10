@@ -328,7 +328,9 @@ def save(private: Path, name: str, where: str, user: str, password: str, room: s
     line back names the login, its site and its user, never the password, nor its length. `room`, a person's room's name
     (need 166): its person's own word, from /login in that room, so the login is the room's own (own) and its browser.env
     is written again with it (browser), the two together or neither, as make's are, under the room's lock: when the file
-    cannot be written, a new login is taken back out and a replaced one put back as it was."""
+    cannot be written, a new login is taken back out and a replaced one put back as it was. A user or a password no dotenv
+    line carries (dotenv: ' ` and " in it, or ' ` and a backslash) is refused before anything is written, as browser would
+    leave it out and the room's browser would type its name, never its value, into the person's account."""
     name, host = name.strip().lower().removesuffix(".login"), site(where)
     if not NAME.fullmatch(name):
         return {"ok": False, "line": words.LOGIN_NAME}
@@ -336,6 +338,8 @@ def save(private: Path, name: str, where: str, user: str, password: str, room: s
         return {"ok": False, "line": words.LOGIN_SITE}
     if not user.strip() or not password or any(len(v) > MOST or "\n" in v or "\r" in v for v in (user, password)):
         return {"ok": False, "line": words.LOGIN_EMPTY}
+    if room and any(dotenv(v) is None for v in (user.strip(), password)):   # no browser.env line carries it (browser)
+        return {"ok": False, "line": words.LOGIN_OWN_QUOTES}
     login = {"site": host, "user": user.strip(), "password": password, "saved": date.today().isoformat()}
     with lock(private, room) if room else contextlib.nullcontext():
         try:

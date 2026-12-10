@@ -206,3 +206,23 @@ def test_the_room_hears_the_way_in_its_logins_tool_and_its_list_and_the_person_r
                                                     words.LOGIN_OWN_HALF.format(name="example")))]
     for text in answers:
         assert all(words.width(x) <= words.PHONE for x in text.splitlines()) and "—" not in text, text
+
+
+def test_a_value_its_browser_file_cannot_carry_and_a_room_of_several_people_are_refused_before_anything_is_written(y, tmp_path):
+    """A user or a password holding ' ` and " (or ' ` and a backslash) has no dotenv line that carries it (logins.dotenv), so
+    the room's browser could never type it: refused in its own words, nothing kept, browser.env as it was, never a "saved"
+    whose browser signs in with nothing. A room answering more than one person would have its browser type one person's
+    login for any of them: a person's /login there is refused too, nothing written."""
+    dc, rooms, _ = wire(y)
+    for over in ({"password": "Ab1'x`y\"z-placeholder"}, {"password": "Ab1'x`y\\z-placeholder"}, {"user": "me'`\"x"}):
+        assert slash(dc, **over) == [("message", f"{words.NOT_DONE} {words.LOGIN_OWN_QUOTES}", True)], over
+    assert not list(folder(tmp_path).glob("*.login")) and (folder(tmp_path) / logins.ENV).read_text() == ""
+    r = logins.save(y.private, "example", SITE, USER, "Ab1'x`y\"z-placeholder", room=ROOM)
+    assert r == {"ok": False, "line": words.LOGIN_OWN_QUOTES} and not list(folder(tmp_path).glob("*.login"))
+    y.room_confs[ROOM]["people"] = [PERSON, OTHER]
+    dc.answer(ROOM, frozenset({PERSON, OTHER}))
+    assert slash(dc) == [("message", f"{words.NOT_DONE} {words.LOGIN_OWN_SHARED}", True)]
+    assert slash(dc, who=OTHER) == [("message", f"{words.NOT_DONE} {words.LOGIN_OWN_SHARED}", True)]
+    assert not list(folder(tmp_path).glob("*.login"))
+    for text in (words.LOGIN_OWN_QUOTES, words.LOGIN_OWN_SHARED):
+        assert all(words.width(x) <= words.PHONE for x in f"{words.NOT_DONE} {text}".splitlines()) and "—" not in text, text

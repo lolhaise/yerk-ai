@@ -29,10 +29,15 @@ files into pieces changes.
   before.
 - The `logins` tool's own words and its list now tell a person's room that a login its person already has is theirs to
   save with `/login` there, never sent in a message; `yerk explain person-logins` has the rest.
+- Refused before anything is written, in words of its own: a user or a password holding `'`, a backtick and `"` (or
+  `'`, a backtick and a backslash) together, which no `browser.env` line carries, so the browser would type its name
+  into the account in place of the password; and a person's `/login` in a room that answers more than one person,
+  whose browser types the room's logins for any of them. Best a password used nowhere else: the room's browser types a
+  saved login on any site and into any field the room asks.
 
 **Upgrading**: nothing to set beyond need 160's: a person's room whose browser add-on reads its `browser.env` signs in
 with the saved login. budgets.toml's `yerk_tools` rises by 99 to 38,612 and the session start's `total` with it to
-143,588, for the `logins` tool's sentence, and `[code] lines` by 62 to 45,838; an install that keeps its own
+143,588, for the `logins` tool's sentence, and `[code] lines` by 74 to 45,850; an install that keeps its own
 budgets.toml raises them the same.
 
 ### need-2026-12-09-165 (an owner room reads another room's work files, read only, to check a figure there)

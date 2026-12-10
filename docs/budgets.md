@@ -1255,7 +1255,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-10, need-2026-12-09-166: a person saves a login they already have with /login in their own room, as that room's own login with its browser.env, the two or neither, and the room's process closes so its browser reads the file at its next turn, not folded to fit: logins.py 26 (save's room: its lock, the browser file's check and write, the put-back; the module's paragraph), daemon.py 13 (login_save's person), words.py 13 (the person's answers, the room's two lines naming /login), channels/discord.py 6 (a person's /login taken in their own room's own channel), room.py 3 (respec's why and its answer), mcp_server.py 1 (the logins tool's sentence). 45,838: 45,776 plus 62.
 
-- `lines = 45838`
+2026-12-10, need-2026-12-09-166's cold read: a person's /login refused, before anything is written, for a user or a password no browser.env line carries (its browser would type the name, never the value) and in a room that answers more than one person (its browser types the room's logins for any of them), not folded to fit: logins.py 4 (the check and save's docstring), daemon.py 4 (login_save's people count and its docstring), words.py 4 (the two answers). 45,850: 45,838 plus 12.
+
+- `lines = 45850`
 
 ## Uncapped
 

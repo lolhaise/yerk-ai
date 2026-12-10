@@ -1663,6 +1663,10 @@ LOGIN_OWN_ROOM = "not saved: this room keeps no\nlogins of its own; tell the own
 LOGIN_OWN_FOLDER = "not saved: this room's browser\nfile is a folder; tell the owner,\nwhose yerk doctor names it"
 LOGIN_OWN_UNWRITTEN = "not saved: this room's browser\nfile could not be written, so\nnothing was kept; try again"
 LOGIN_OWN_HALF = "saved, its browser file not:\nlogin {name} is kept, but the\nroom's browser cannot type it yet;\ntell the owner"
+LOGIN_OWN_QUOTES = ("not saved: this room's browser\ncannot type a user or password\nholding ' ` and \" (or ' ` and \\)\n"
+                    "all at once; nothing was kept")
+LOGIN_OWN_SHARED = ("not saved: this room answers more\nthan one person, and its browser\ntypes its logins for any of them;\n"
+                    "ask the owner for a room of your own")
 # the `logins` tool (need 151, logins.py): an owner's room's are the owner's, a person's room's its own (need 160); never a
 # password, nor its length
 LOGINS_NO_ROOM = "no room made this call, so no logins are its own to list or make"

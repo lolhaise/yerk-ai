@@ -352,12 +352,16 @@ class Yerkd:
         """/login (need 127): the owner's own login saved as NAME.login in the private folder's secrets, which no room
         reads; the log line names the login and its site, never the user's password. `person` (need 166): a person the room
         answers, in its own channel (DiscordChannel.on_interaction), saving one they already have as the room's own
-        (logins.save with the room), in a person's room only, never an owner's, whose logins are the owner's; its browser.env
+        (logins.save with the room), in a person's room only, never an owner's, whose logins are the owner's, nor one that
+        answers more than one person, whose browser would type it for any of them, unsaid; its browser.env
         made first where none is (browsers). Once saved the room's process closes, now or at its turn's end (Room.respec),
         since its browser reads that file at its own start alone: the login signs in from the room's next turn."""
         if person and (room not in self.rooms or self.owner(room) or not logins.apart(room)):
             log.warning("room %s: a person's /login refused: the room keeps no logins of its own", room)
             return {"ok": False, "line": words.LOGIN_OWN_ROOM}
+        if person and len(people(room, self.room_confs[room])) > 1:     # its browser types the room's logins for any of them
+            log.warning("room %s: a person's /login refused: the room answers more than one person", room)
+            return {"ok": False, "line": words.LOGIN_OWN_SHARED}
         if person and (said := await self.browsers([room])):
             await self.jobs.alert(None, said, 0)
         r = await asyncio.to_thread(logins.save, self.private, name, site, user, password, room if person else "")
