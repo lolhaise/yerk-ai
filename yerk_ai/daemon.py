@@ -59,9 +59,10 @@ YERK_TOOLS = ["mcp__yerk__send", "mcp__yerk__hold", "mcp__yerk__recall", "mcp__y
               "mcp__yerk__voice_note", "mcp__yerk__seen", "mcp__yerk__render", "mcp__yerk__watch", "mcp__yerk__need", texts.TOOL, deletes.TOOL, emails.TOOL,
               "mcp__yerk__github_state", "mcp__yerk__page", "mcp__yerk__texts", "mcp__yerk__transcripts",
               "mcp__yerk__attachments", "mcp__yerk__zoom", "mcp__yerk__texting", "mcp__yerk__show", "mcp__yerk__people", "mcp__yerk__unsend",
-              "mcp__yerk__saved", "mcp__yerk__logins", "mcp__yerk__setup", "mcp__yerk__new_room"]
+              "mcp__yerk__saved", "mcp__yerk__logins", "mcp__yerk__setup", "mcp__yerk__new_room", "mcp__yerk__usage"]
 SETUP_TOOL = "mcp__yerk__setup"      # the owner's rooms' alone: spec_for leaves it off every other room's allow
-OWNER_TOOLS = (SETUP_TOOL, "mcp__yerk__new_room")     # each the owner's rooms' alone, as setup is
+OWNER_TOOLS = (SETUP_TOOL, "mcp__yerk__new_room", "mcp__yerk__usage")     # each the owner's rooms' alone, as setup is
+USAGE_DAYS = 31        # the most days back one `usage` call sums, a month's
 WHO_MOST = 300         # characters: the new_room tool's sentence on who the person is, written into the new room's persona
 UNSEND_MOST = 20       # the messages one `unsend` call takes back, each read and then deleted or edited on its own
 SAVED_PARTS = {"card": paycards.PARTS, "login": logins.PARTS}   # what the `saved` tool's tap and /saved show of each kind, in order
@@ -446,6 +447,30 @@ class Yerkd:
         if op == "on" and self.setup_asks(name):
             return {"ok": False, "error": words.SETUP_TOOL_ASKS.format(name=name)}
         return await self.setup_switch(room, name, op == "on")
+
+    async def tool_usage(self, room: str, of: str = "", days: int = 7) -> dict[str, Any]:
+        """The `usage` tool: how much of the Claude accounts room `of` (default the caller) used over the last `days` days (1 to
+        USAGE_DAYS), its turns' and its workers' own tokens and dollars as the ledger recorded them (Ledger.use), its share of
+        every room's then and each account's weekly meter as last read (no new reading, usage.room_use). The owner's rooms
+        only (spec_for leaves it off every other room's allow too), since it shows every room and every account; figures
+        only, no message, brief or reply."""
+        if not self.owner(room):
+            log.warning("usage: room %s is not an owner room; its usage call was refused", room)
+            return {"ok": False, "error": words.USAGE_OWNER_ONLY}
+        if (name := (of or room).strip()) not in self.room_confs:
+            return {"ok": False, "error": words.USAGE_NO_ROOM.format(name=name, rooms=", ".join(sorted(self.room_confs)))}
+        try:
+            span = max(1, min(int(days or 7), USAGE_DAYS))
+        except (TypeError, ValueError):
+            span = 7
+        now = time.time()
+        rows = await asyncio.to_thread(self.ledger.use, now - span * 86400.0, now)
+        first = await asyncio.to_thread(self.ledger.use_from)
+        kept = usage.last(self.state)
+        weeks = {a.name: status.reading(self.meters.reading(a), None, kept.get(a.name), now) for a in self.accounts}
+        r = usage.room_use(rows, name, span, now - span * 86400.0, now, first, weeks, now)
+        log.info("usage: %s asked %s's %d day(s): %d turn(s), %d worker(s)", room, name, span, r["turns"], r["workers"])
+        return r
 
     async def tool_logins(self, room: str, op: str = "", name: str = "", site: str = "", user: str = "", length: int = logins.SIZE,
                           symbols: bool = True) -> dict[str, Any]:

@@ -1770,6 +1770,14 @@ asked_as = ["usage came back", "usage is back", "usage reset early", "usage was 
             "waiting for an account"]
 layer = 2
 
+[abilities.room-usage]
+state = "built"
+what = "Says how much of the Claude accounts one room used over a day, a week or up to a month, when an owner's room asks (what a room costs to run, how many more rooms the subscriptions carry): the `usage` tool sums that room's replies and workers as the ledger recorded each one, their tokens (input with cache writes, cache reads, output) and their dollars at API list prices, Claude Code's own estimate and never a bill, beside every room's over the same days and the room's share of them, each account's part with its weekly meter as last read, and from when the record runs where it began inside the window; a reply's row keeps its own figures from its result (its dollars the running total less the one before it, a resumed session's measured from its newest row), a worker's its whole run's when it settles; the owner's rooms only, the tool on no other room's allow, and the answer holds figures alone, never a message, a brief or a reply."
+tier = "free"
+needs = "nothing to set: the ledger records each reply's and each worker's use from the first reply after the upgrade, as Claude Code reports it"
+free_path = "this is the free path"
+asked_as = ["how much did that room use", "how much of the subs", "room usage", "usage of a room", "what a room costs", "tokens a room used"]
+
 [abilities.room-notes]
 state = "described"
 what = "Gives one room its own long reference file, a handbook for that part of life, loaded whole at session start and checked that it fits."
@@ -2726,5 +2734,5 @@ needs = ["later", "key:github"]
 what = "always on: memory, rooms, jobs, workers, the gates and the docs"
 group = "core"
 default = "on"
-abilities = ["abilities", "assistant-files", "attachments", "browser-folder", "capture", "claude-docs", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "new-room", "open-loops", "person-logins", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-files", "room-people", "room-settings", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
+abilities = ["abilities", "assistant-files", "attachments", "browser-folder", "capture", "claude-docs", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "new-room", "open-loops", "person-logins", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-files", "room-people", "room-settings", "room-usage", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
 needs = []

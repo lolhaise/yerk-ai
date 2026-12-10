@@ -36,12 +36,16 @@ from typing import Any, Callable
 
 COLUMNS = ("room", "account", "config_dir", "session_id", "started", "first_visible", "ended",
            "outcome", "failure", "action", "output_chars", "models", "fallback_model", "accepted", "inbound",
-           "source", "hop", "recap", "turn_key", "model", "out_of", "context", "note", "keep_alive")
+           "source", "hop", "recap", "turn_key", "model", "out_of", "context", "note", "keep_alive",
+           "tokens_in", "tokens_cached", "tokens_out", "usd", "spent")
 ADDED = {"turns": {"inbound": "TEXT", "source": "TEXT", "hop": "TEXT", "recap": "INTEGER",   # newer than run 1
                    "turn_key": "TEXT", "model": "TEXT", "out_of": "TEXT",   # the model asked for; the pinned one every account was out of
                    "context": "INTEGER",                    # the session's tokens at the turn's last call (the idle compaction's)
                    "note": "TEXT",                          # a copy's take or drop, said (Room._precompact); COMPACTED_IN_TURN
-                   "keep_alive": "INTEGER"},                # the keep_alive lines Claude Code sent while the turn was read (NULL: none)
+                   "keep_alive": "INTEGER",                 # the keep_alive lines Claude Code sent while the turn was read (NULL: none)
+                   # the turn's own use of its account, its result's (engine.used): input and cache writes, cache reads,
+                   # output; its dollars at API list prices (Claude Code's estimate, NULL: not known) and the session's running total
+                   "tokens_in": "INTEGER", "tokens_cached": "INTEGER", "tokens_out": "INTEGER", "usd": "REAL", "spent": "REAL"},
          "outbound": {"body": "TEXT"},                      # a card's text, each post and edit
          "workers": {"job": "TEXT"},                        # the scheduled job a worker runs for (jobs.py)
          "evidence": {"tool_use_id": "TEXT"},               # joins a call to its time (tool_times)
@@ -144,7 +148,7 @@ HEALTH = ("at", "account", "config_dir", "ok", "failure", "source", "login", "id
 
 WORKERS = ("room", "account", "unit", "model", "session_id", "brief", "staging", "report", "tasks", "cap", "card",
            "started", "finished", "exit", "exit_detail", "result", "stop_requested", "relay", "relay_note",
-           "relay_chars", "job", "queued", "waiting", "past")
+           "relay_chars", "job", "queued", "waiting", "past", "tokens_in", "tokens_cached", "tokens_out", "usd")
 JOB_RUNS = ("job", "kind", "room", "unit", "planned", "fired", "ended", "exit", "result", "delivery", "message_ids",
             "worker", "chars", "folder", "note", "told")
 ADDED["job_runs"] = {"told": "REAL"}     # when the run's room was asked its told turn (a note, a watch's finding: its wakes)
@@ -152,6 +156,8 @@ TEXTING = ("person", "handle", "inbound", "decision", "parts", "react", "reply_t
            "fire_at", "state", "reason", "approval_id", "card", "handed", "claimed", "account", "seconds", "tokens", "mode",
            "shown", "why")
 ADDED["workers"] = {**ADDED["workers"], "queued": "REAL", "waiting": "INTEGER"}   # in line for its account
+ADDED["workers"] = {**ADDED["workers"], "tokens_in": "INTEGER", "tokens_cached": "INTEGER", "tokens_out": "INTEGER",
+                    "usd": "REAL"}   # the run's use of its account, its last result's (workers.run_use)
 ADDED["workers"] = {**ADDED["workers"], "past": "TEXT"}   # past the machine's hold: "ask" given `now`, "now" started so, "most" held past hold_most
 ADDED["texting"] = {"shown": "TEXT", "why": "TEXT"}   # a held card as last shown (texting/holds.py); the writer's whole reason, never on a card
 ADDED["inbound"] = {**ADDED["inbound"], "digest": "TEXT"}   # a text's words, hashed: the sender's recheck (texting/)
@@ -462,6 +468,26 @@ class Ledger:
         """The session's tokens at its newest turn that said them (0: none), so the idle compaction knows them after a restart."""
         r = self._first("SELECT context FROM turns WHERE session_id = ? AND context IS NOT NULL ORDER BY id DESC LIMIT 1", (session_id,))
         return int(r["context"]) if r else 0
+
+    def last_spent(self, session_id: str) -> float | None:
+        """The session's running dollars at its newest turn that said them (engine.RoomProcess.spend's start on a resume)."""
+        r = self._first("SELECT spent FROM turns WHERE session_id = ? AND spent IS NOT NULL ORDER BY id DESC LIMIT 1", (session_id,))
+        return float(r["spent"]) if r else None
+
+    def use(self, since: float, until: float) -> list[dict[str, Any]]:
+        """Each room's use of each account from `since` to `until` (the `usage` tool): its turns started then and its workers
+        finished then, each counted where its tokens were recorded: {room, account, kind (turns, workers), n, tokens_in,
+        tokens_cached, tokens_out, usd (the known estimates' sum), priced (how many had one)}."""
+        sql = ("SELECT room, account, '{kind}' AS kind, count(*) AS n, sum(tokens_in) AS tokens_in, sum(tokens_cached) AS tokens_cached, "
+               "sum(tokens_out) AS tokens_out, sum(usd) AS usd, count(usd) AS priced FROM {kind} WHERE {at} >= ? AND {at} < ? "
+               "AND tokens_in IS NOT NULL GROUP BY room, account")
+        return [*self._select(sql.format(kind="turns", at="started"), (since, until)),
+                *self._select(sql.format(kind="workers", at="finished"), (since, until))]
+
+    def use_from(self) -> float | None:
+        """When the first turn with its tokens recorded started: a window before it holds no use."""
+        r = self._first("SELECT min(started) AS t FROM turns WHERE tokens_in IS NOT NULL", ())
+        return float(r["t"]) if r and r["t"] is not None else None
 
     def compactions(self, since: float) -> dict[str, int]:
         """Each room's compactions of its session ended since `since` (the room card's broom): a held or idle /compact and a

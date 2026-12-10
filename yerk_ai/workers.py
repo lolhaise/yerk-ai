@@ -1123,6 +1123,31 @@ def last_message(folder: Path) -> str:
     return ""
 
 
+def run_use(folder: Path) -> dict[str, Any]:
+    """A worker's use of its account, from the last result event in its stdout.jsonl: its run's tokens by model summed
+    (modelUsage, a run's whole: input with cache writes, cache reads, output) and its dollars at API list prices
+    (total_cost_usd, Claude Code's estimate); {} when it left no result, so the ledger holds no use it cannot show."""
+    try:
+        lines = (folder / "stdout.jsonl").read_text(errors="replace").splitlines()
+    except OSError:
+        return {}
+    for line in reversed(lines):
+        if '"result"' not in line:
+            continue
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(ev, dict) or ev.get("type") != "result":
+            continue
+        by = [m for m in (ev.get("modelUsage") or {}).values() if isinstance(m, dict)]
+        n = {k: sum(int(m.get(k) or 0) for m in by) for k in ("inputTokens", "cacheCreationInputTokens", "cacheReadInputTokens", "outputTokens")}
+        usd = ev.get("total_cost_usd")
+        return {"tokens_in": n["inputTokens"] + n["cacheCreationInputTokens"], "tokens_cached": n["cacheReadInputTokens"],
+                "tokens_out": n["outputTokens"], "usd": float(usd) if isinstance(usd, (int, float)) and not isinstance(usd, bool) else None}
+    return {}
+
+
 def took(seconds: float) -> str:
     s = max(0, int(seconds))
     return f"{s // 3600}h {s % 3600 // 60:02d}m" if s >= 3600 else f"{s // 60}m {s % 60:02d}s"
@@ -1704,7 +1729,8 @@ class Workers:
         end = ending(row, x, state, detail)
         if said := words.died("oom-kill") if for_memory(end) else oom_note(end):      # memory, in plain words, in the ledger too
             detail = end["detail"] = f"{detail}; {said}"
-        self.ledger.worker_set(wid, finished=round(end["finished"], 3), exit=state, exit_detail=detail, result=end["result"])
+        self.ledger.worker_set(wid, finished=round(end["finished"], 3), exit=state, exit_detail=detail, result=end["result"],
+                               **run_use(Path(row["staging"])))
         row["card"] = row.get("card") or fresh.get("card")
         row["job"] = row.get("job") or fresh.get("job")
         await self._show(row, end)

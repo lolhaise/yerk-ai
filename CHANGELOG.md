@@ -9,6 +9,23 @@ files into pieces changes.
 
 ## 2026-12-10
 
+### need-2026-12-09-167 (an owner's room sees how much of the Claude accounts one room used over a day or a week)
+- A room asked what one room costs to run could not say: no tool reported a room's use of the Claude accounts, and the
+  ledger and the meters that hold it are walled off from rooms. The status card's meters show each account's whole use,
+  never a room's part.
+- Now each turn's ledger row keeps its own use as Claude Code reports it at the turn's end: its tokens (input with cache
+  writes, cache reads, output) and its dollars at API list prices, Claude Code's own estimate and never a bill (its
+  running total less the one before it; a resumed session's first turn is measured from that session's newest row, and
+  a copy's first turn, or one after a crash, has none). A worker's row keeps its whole run's when it settles.
+- An owner's room's new `usage` tool sums them for one room over the last 1 to 31 days (default 7): its turns and
+  workers, their tokens and dollars, its share of every room's dollars over the same days, each account's part beside
+  its weekly meter as last read (no new reading), and from when the record runs when it began inside the window. A
+  person's room is refused in one line and the tool is on no other room's allow; the answer holds figures only.
+
+**Upgrading**: the ledger gains its columns at the next start, and turns from before it carry no use, so the first
+week's figures run from the upgrade on (the answer says from when). budgets.toml's `yerk_tools` rises by the tool's
+796 characters to 40,505 and the session-start total with it, to 145,701.
+
 ### need-2026-12-09-166 (a person saves a login they already have with /login in their own room, for that room's browser)
 - A login a person saved with /login is typed by the room's browser only while the room answers that person alone: when the owner has the room answer someone else too, or instead, that login's lines leave its browser.env (the people tool's line names it) and the room's process closes so its browser reads the file again; a start does the same for rooms.toml's people, and the person's login is typed again once the room answers them alone.
 - A start, and the people tool, never write a person's room's browser.env over whole: only the lines of a login a person saved there leave or come back (put back at the end), every other line, one you wrote there by hand too, kept as it was and in its order, and the file is not written at all when nothing changes. A make with the `logins` tool, and a person's `/login`, still write that file whole from the room's saved logins, so a line you wrote there by hand goes then.

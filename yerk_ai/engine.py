@@ -54,6 +54,18 @@ SIZE_WAIT = 15.0     # seconds RoomProcess.size waits for its answer (2.1.321 an
 KEEP_ALIVE = "keep_alive"
 
 
+def used(result: dict[str, Any] | None) -> dict[str, int | None]:
+    """A turn's own tokens from its result's `usage` (stream-json input: that turn's alone, its every step summed, the main
+    loop's; Claude Code's cost tracking page, 2026-12-10): input with cache writes, cache reads and output; None each where
+    the result said none, so a turn with no result is never counted as one that used nothing."""
+    u = (result or {}).get("usage")
+    if not isinstance(u, dict):
+        return {"tokens_in": None, "tokens_cached": None, "tokens_out": None}
+    n = {k: int(u.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")}
+    return {"tokens_in": n["input_tokens"] + n["cache_creation_input_tokens"], "tokens_cached": n["cache_read_input_tokens"],
+            "tokens_out": n["output_tokens"]}
+
+
 def claude_bin() -> str:
     return os.environ.get("YERK_CLAUDE", "claude")
 
@@ -275,6 +287,8 @@ class Turn:
     compacted: dict[str, Any] | None = None                   # a compaction's compact_metadata (pre_tokens, post_tokens)
     fast_note: str = ""                                       # "Fast mode disabled · Out of usage credits", once a turn while it lasts
     keep_alive: int = 0                                       # the keep_alive lines that came while it was read (never events)
+    usd: float | None = None                                  # its own dollars at API list prices (RoomProcess.spend)
+    spent: float | None = None                                # its result's running total, the session's so far
 
     def observe(self, t: float, ev: dict[str, Any]) -> None:
         kind = ev.get("type")
@@ -398,6 +412,7 @@ class RoomProcess:
         self.fast_state = self.fast_said = ""  # fast_mode_state from its newest result; what its own /fast on was answered
         self.fast_lost = False                 # its own /fast on ended with no result: a late one would answer the next line
         self.keep_alive = 0                    # the keep_alive lines _read dropped, this process's whole run
+        self.spent: float | None = 0.0         # the session's running dollars at this process's newest result (spend)
 
     def alive(self) -> bool:
         return self.proc is not None and self.proc.poll() is None
@@ -442,6 +457,8 @@ class RoomProcess:
             if not self.resume_arg:
                 raise RuntimeError(f"room {self.spec.room}: no bound session to copy")
             self.fork_of, self.session_id = self.resume_arg, str(uuid.uuid4())
+        # a resumed session's totals come back with it, so its first turn is measured from its newest row's; a copy's, unknown
+        self.spent = 0.0 if not self.resume_arg else None if fork or not self.ledger else self.ledger.last_spent(self.session_id)
         (self.state / "locks").mkdir(parents=True, exist_ok=True)
         self.room_dir.mkdir(parents=True, exist_ok=True)
         if self.spec.context_file and self.spec.context_file.is_file():
@@ -576,6 +593,7 @@ class RoomProcess:
         if turn.ended is None:
             turn.ended = time.time()
         turn.keep_alive = self.keep_alive - kept
+        turn.usd = self.spend(turn)
         if turn.result and turn.result.get("fast_mode_state") in ("on", "cooldown", "off"):   # what Claude Code reports
             self.fast_state = str(turn.result["fast_mode_state"])
         if turn.outcome == "ok" and not turn.text.strip():
@@ -591,6 +609,19 @@ class RoomProcess:
 
     def ask(self, text: str, timeout: float = 600.0) -> Turn:
         return self.read_turn(self.send(text), timeout)
+
+    def spend(self, turn: Turn) -> float | None:
+        """The turn's own dollars at API list prices: its result's total_cost_usd, in stream-json input the running total of
+        the process plus what a resume restored (Claude Code's cost tracking page, 2026-12-10: subagents and side calls in
+        it, an estimate from its own price table), less the one before it. None where the one before is not known (a copy's
+        first, a resume with no row of its session saying one) or the total fell (a crash's zeroed result, a resume that
+        restored less): the next turn is measured from this one's."""
+        total = (turn.result or {}).get("total_cost_usd")
+        if isinstance(total, bool) or not isinstance(total, (int, float)):
+            return None
+        was = self.spent
+        self.spent = turn.spent = float(total)
+        return round(turn.spent - was, 6) if was is not None and turn.spent >= was else None
 
     def size(self) -> int | None:
         """The session's tokens as its next call would send them, by Claude Code's get_context_usage control request (no
@@ -633,7 +664,7 @@ class RoomProcess:
             action=f.action if f else None, output_chars=len(turn.text), models=",".join(turn.models),
             fallback_model=turn.fallback_model, accepted=len(turn.accepted), model=self.spec.model,
             inbound=",".join(inbound) if inbound else None, source=f.source if f else None, context=turn.context or None,
-            keep_alive=turn.keep_alive or None, **extra)
+            keep_alive=turn.keep_alive or None, **used(turn.result), usd=turn.usd, spent=turn.spent, **extra)
 
     def stderr_tail(self, n: int = 2000) -> str:
         """The last `n` bytes of stderr this process wrote: an earlier process's line (a session missing on a resume days

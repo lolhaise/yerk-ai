@@ -109,7 +109,7 @@ STEP = {"bash": "running a command", "read": "reading {what}", "read_memory": "r
         "remember": "filing a note", "hold": "waiting for {what}", "settings": "switching to {what}", "transcribe": "transcribing {what}",
         "voice_note": "making a voice note", "seen": "filing a picture", "need": "filing what it needs", "watch": "watching a video on {what}",
         "transcripts": "listing the videos on {what}",
-        "github_state": "checking {what} on GitHub", "texts": "reading the owner's texts",
+        "github_state": "checking {what} on GitHub", "texts": "reading the owner's texts", "usage": "counting a room's use of the accounts",
         "zoom": "zooming in on {what}", "show": "putting {what} on your screen",
         "todowrite": "updating the plan", "task": "handing off {what}", "agent": "handing off {what}", "toolsearch": "loading a tool"}
 WORKER_STEP = {"start": "starting a worker", "list": "listing the workers", "stop": "stopping worker {id}",
@@ -1321,6 +1321,13 @@ SETUP_VIA = ("what you typed went through Discord to this install's bot and into
              "terminal asks it with nothing sent through Discord")
 SETUP_OWNER_ONLY = "setup answers in the owner's own rooms only"
 SETUP_OPS = "op is list, on or off; on and off take an entry of the list by its name"
+USAGE_OWNER_ONLY = "usage answers in the owner's own rooms only, since it shows every room and every account"
+USAGE_NO_ROOM = "no room is named {name}; the rooms: {rooms}"
+USAGE_NONE_YET = "no turn has its use recorded yet: the first is counted from the next reply on"
+USAGE_NOTE = ("tokens and dollars are each turn's and each worker's own as Claude Code reported them; the dollars are its "
+              "estimate at API list prices, not a bill. A subscription is limited by its 5-hour and weekly meters, which say "
+              "no room's part, so this room's share of every room's dollars over the same days, beside the meters, is the "
+              "nearest measure of its part of the subscriptions")
 SETUP_TOOL_ASKS = ("{name} asks for a key, and a key is never typed in a room: the owner turns it on with its button on /setup's "
                    "card, or with `yerk setup on {name}` in a terminal")
 

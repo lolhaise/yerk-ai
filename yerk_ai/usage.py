@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
+from . import words
 from .accounts import TOKEN_ENV, Account, Cooldowns, account_env
 from .config import write_private
 from .engine import claude_bin
@@ -233,3 +234,45 @@ def last(state: Path) -> dict[str, dict[str, Any]]:
         return {k: v for k, v in json.loads((state / FILE).read_text()).items() if isinstance(v, dict)}
     except (OSError, ValueError, AttributeError):
         return {}
+
+
+def room_use(rows: list[dict[str, Any]], room: str, days: float, since: float, until: float, first: float | None,
+             weeks: dict[str, dict[str, Any]], now: float | None = None) -> dict[str, Any]:
+    """The `usage` tool's answer from Ledger.use's rows: one room's turns and workers over the window, their tokens and
+    dollars (an estimate at API list prices; `unpriced` those without one), its share of every room's dollars then, each
+    account's part with its weekly meter (`weeks`, a reading per account, never a new one), and `counted_from` when the
+    window began before the first turn with its use recorded."""
+    now = time.time() if now is None else now
+    mine = [r for r in rows if r["room"] == room]
+
+    def usd(rs: list[dict[str, Any]]) -> float:
+        return sum(float(r["usd"] or 0) for r in rs)
+
+    def total(rs: list[dict[str, Any]]) -> dict[str, Any]:
+        n = {k: sum(int(r["n"] or 0) for r in rs if r["kind"] == k) for k in ("turns", "workers")}
+        return {**n, "tokens": {"input": sum(int(r["tokens_in"] or 0) for r in rs), "cache_reads": sum(int(r["tokens_cached"] or 0) for r in rs),
+                                "output": sum(int(r["tokens_out"] or 0) for r in rs)},
+                "usd": round(usd(rs), 4), "unpriced": sum(int(r["n"] or 0) - int(r["priced"] or 0) for r in rs)}
+
+    def pct(part: float, whole: float) -> float | None:
+        return round(100 * part / whole, 1) if whole > 0 else None
+    out: dict[str, Any] = {"ok": True, "room": room, "days": days, "since": words.clock(since, now), "until": words.clock(until, now),
+                           **total(mine)}
+    every = total(rows)
+    out["share"] = pct(usd(mine), usd(rows))
+    out["all_rooms"] = {k: every[k] for k in ("turns", "workers", "usd")}
+    accounts = sorted({str(r["account"] or "") for r in rows} | set(weeks))
+    out["accounts"] = []
+    for a in accounts:
+        theirs, here = [r for r in rows if str(r["account"] or "") == a], [r for r in mine if str(r["account"] or "") == a]
+        wk = dict((weeks.get(a) or {}).get("seven_day") or {})
+        out["accounts"].append({"name": a or "unknown", **{k: v for k, v in total(here).items() if k in ("turns", "workers", "usd")},
+                                "share": pct(usd(here), usd(theirs)),
+                                **({"week": {"pct": round(float(wk["pct"])), "resets": words.short_when(float(wk["resets"]), now)
+                                             if wk.get("resets") else None}} if wk.get("pct") is not None else {})})
+    if first is None:
+        out["counted_from"] = words.USAGE_NONE_YET
+    elif first > since:
+        out["counted_from"] = words.clock(first, now)
+    out["note"] = words.USAGE_NOTE
+    return out

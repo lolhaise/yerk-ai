@@ -374,7 +374,8 @@ def test_claude_codes_parts_as_the_rooms_send_them_fit_their_lines_and_what_is_l
     # 2026-12-10, need-2026-12-09-170's third fix: 144,567 to 144,586, that entry measured again (1,097)
     # 2026-12-10, need-2026-12-09-170 with main ee4fd4cb folded in: both of the above, 144,806
     # 2026-12-10, need-2026-12-09-166 with main 9f698e76 folded in: 143,709 plus the 99 and the 1,097, 144,905
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 144905
+    # 2026-12-10, need-2026-12-09-167: 144,905 to 145,701, Yerk AI's `usage` tool (796 as a room's JSON spaces its entry)
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 145701
 
 
 def room_sent(tmp_path, tools, file="# Yerk AI mechanics\n- an example line"):
@@ -913,10 +914,11 @@ def test_the_rulebook_line_keeps_about_1000_over_the_largest_room_text_and_what_
     (need-2026-12-09-166); then Yerk AI's tools (1,078, the `new_room` tool's entry), no other line lowered, to 144,567 on
     143,489 (need-2026-12-09-170);
     then Yerk AI's tools (19, that entry measured again on the third fix, 1,097), no other line lowered, to 144,586 on it
-    (need-2026-12-09-170); with both, main folded in, 144,806; with need-2026-12-09-166's 99 folded over it, 144,905."""
+    (need-2026-12-09-170); with both, main folded in, 144,806; with need-2026-12-09-166's 99 folded over it, 144,905;
+    then (need-2026-12-09-167) Yerk AI's `usage` tool (796 as a room's JSON spaces its entry), 145,701."""
     s = budgets()["session_start"]
     assert 900 <= s["appended"]["rulebook"] - LIVE_RULEBOOK <= 1400 and s["appended"]["rules"] == 16000
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 144905
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 145701
     private = tmp_path / "private"
     shutil.copytree(EXAMPLE_PRIVATE, private)
     (private / "rulebook.md").write_text("r" * (LIVE_RULEBOOK - 1) + "\n")
