@@ -15,7 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from test_jobs import ENV, FakeSystemd, Rec, manager, write_jobs
+from test_jobs import ENV, FakeSystemd, Rec, manager, ran, watch, watching, write_jobs
 from test_people import install
 from test_workers import ended, setup  # noqa: F401  (setup: a fixture)
 
@@ -1531,6 +1531,173 @@ def test_w12_a_removed_jobs_run_is_posted_into_no_room_that_answers_others_throu
         assert not posted, f"a run of a job set for {w12_names().get(set_for)} posted its output into a room that answers {w12_names().get(now)}: {posted}"
 
 
+# W13: a watch's held findings, its wakes in the hour and its batch line are its own taking's (its generation's), never the
+# name's. Cases. control: a family room with person 11 (A(11)) throughout; its watch (wakes = 1) is told once and holds its
+# second finding; the owner removes it and sets a watch of the same name again for the same room (stamped A(11)); its first
+# finding is told. owner_to_family: the same, but the room answered the owner alone while the old watch ran (stamped for the
+# owner) and person 11 is added before the owner's remove and add (a change of audience, D8; the new watch stamped A(11)).
+# other_room: the old watch in the owner's own room q, the new one for the family room r. The rule: no count or time of a
+# run made for one audience reaches a session made for another. The control's last check takes either of its two right ends:
+# the old taking's finding batched with the new one (the name's queue, as before generations) or held in its own taking's
+# queue, the new finding told alone (one taking per generation). Every room, person and word here is made up.
+async def w13_settled(ledger, run_id, timeout=20.0):   # test_jobs.settled, also ending on a held run
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if (r := ledger.job_run_get(run_id)) and (r["delivery"] in ("delivered", "failed")
+                                                  or str(r["delivery"] or "").startswith("held")):
+            return r
+        await asyncio.sleep(0.05)
+    raise AssertionError(f"run {run_id} was not told: {ledger.job_run_get(run_id)}")
+
+
+def w13_idle(room, wait=20.0):
+    end = time.time() + wait
+    while (room.busy or room.queue) and time.time() < end:
+        time.sleep(0.05)
+
+
+def w13_watch(name, room, command, wakes):
+    return (f'[jobs.{name}]\nkind = "script"\nschedule = "*:00"\ntz = "UTC"\nroom = "{room}"\ndeliver = "tell"\n'
+            f'wakes = {wakes}\ncommand = "{command}"\n\n')
+
+
+def w13_names():
+    return {audience("r", {}): "owner", audience("q", {}): "owner", audience("r", FAMILY): "A(11)", "": "none"}    # one owner audience for every room
+
+
+@pytest.mark.parametrize("case,old_room,before,after", [("control", "r", FAMILY, FAMILY),
+                                                        ("owner_to_family", "r", {}, FAMILY),
+                                                        ("other_room", "q", {}, FAMILY)])
+def test_w13_a_watchs_batch_line_counts_and_dates_no_finding_made_for_another_audience(
+        setup, tmp_path, monkeypatch, case, old_room, before, after):  # noqa: F811
+    s = setup
+    priv, state = tmp_path / "private", tmp_path / "state"
+    priv.mkdir()
+    state.mkdir()
+    s.ledger.__init__(state / "ledger.sqlite")          # the runner opens the ledger at <state>/ledger.sqlite
+    conf: dict = {"model": "m", "timezone": "UTC", **before}
+    spec = lambda: RoomSpec(room="r", model="m", cwd=tmp_path, tools=["Read"], audience=audience("r", conf))  # noqa: E731
+    room = Room("r", conf, spec, s.accounts, s.chan, tmp_path, s.ledger,         # a real Room, as W9's
+                FailureTable(tomllib.loads(table("failures.toml").read_text())), Cooldowns(None))
+    sends, real_send = [], RoomProcess.send
+
+    def sending(self, text):
+        sends.append((self.spec.audience, text))
+        return real_send(self, text)
+    monkeypatch.setattr(RoomProcess, "send", sending)
+    s.ledger.inbound_add("1", "r", "c", "owner", 5)
+    room.submit(Inbound("1", "owner", "hello"))          # the room's session, made for who it answers now
+    w13_idle(room)
+    room.last_human = time.time() - 600                  # that message long past: the room idle for the told turns
+    rooms = {"r": room, "q": s.room("q"), "ops": s.room("ops")}
+    chans = {"r": s.chan, "q": Rec(), "ops": Rec()}
+    w = s.make(rooms)
+    sd = FakeSystemd(tmp_path / "units")
+    j = jobs.Jobs(priv, state, s.ledger, {"ops_room": "ops"}, rooms, chans,
+                  {"r": conf, "q": {"model": "m", "timezone": "UTC"}, "ops": {"model": "m", "timezone": "UTC"}}, {}, w, units=sd)
+    write_jobs(priv / "jobs.toml", w13_watch("w13", old_room, "echo oldfinding-7781", 1))
+    j.stamp_all()                                        # the start's stamp: who the old watch's room answers then
+    old_for = jobs.stamped(state, "w13", old_room)
+    jobs.sync(priv / "jobs.toml", sd, ENV)
+    asked, ask = [], w.ask
+    w.ask = lambda room, msg: (asked.append((room, msg)), ask(room, msg))[1]
+    v = SimpleNamespace(j=j, w=w, sd=sd, priv=priv, state=state)
+    t_old = time.time() - 3 * 3600                       # the old watch's findings three hours ago
+
+    async def go():
+        w.begin(asyncio.get_running_loop())
+        await ran(v, "w13", now=t_old)                   # told: its room woken once
+        first = await w13_settled(s.ledger, s.ledger.job_runs(job="w13")[0]["id"])
+        await ran(v, "w13", now=t_old + 60)              # past wakes = 1: held, kept in its run's folder
+        old_held = s.ledger.job_runs(job="w13")[0]
+        for k in ("privacy", "people"):
+            conf.pop(k, None)
+        conf.update(after)                               # who room r answers now (person 11 added in the road cases)
+        removed = await j.handle("", {"action": "remove", "name": "w13"})            # the owner's command line
+        added = await j.handle("", {"action": "add", "name": "w13", "kind": "script", "when": "*:00", "tz": "UTC",
+                                    "what": "echo newfinding-7782", "room": "r", "deliver": "tell", "wakes": 3})
+        new_for = jobs.stamped(state, "w13", "r")
+        n0 = len(asked)
+        await ran(v, "w13")                              # the new watch's first finding
+        new = s.ledger.job_runs(job="w13")[0]
+        new = await w13_settled(s.ledger, new["id"])
+        await asyncio.sleep(0.2)
+        return first, old_held, removed, added, new_for, n0, new
+    first, old_held, removed, added, new_for, n0, new = asyncio.run(go())
+    w13_idle(room)
+    old_after = s.ledger.job_run_get(old_held["id"])
+    told = [(rm, m.text) for rm, m in asked[n0:]]
+    now = w.answering("r")
+    written = [(w13_names().get(made, made), text) for made, text in sends if "newfinding-7782" in text]
+    text = "\n".join(tx for _, tx in written)            # what the room's sessions were written, holding the new finding
+    for made, tx in written:
+        print(f"\n  written to a session made for {made}: {tx.replace(chr(10), ' / ')[:300]!r}")
+    line = next((ln for ln in text.splitlines() if "held back" in ln), "")
+    print(f"\nW13 {case}: old watch in {old_room} set for {w13_names().get(old_for, old_for)}; first run {first['delivery']}; "
+          f"second run {old_held['delivery']}; removed ok={removed.get('ok')}; added ok={added.get('ok')} set for "
+          f"{w13_names().get(new_for, new_for)}; room r answers {w13_names().get(now, now)}; new run made "
+          f"{w13_names().get(new.get('made') or '', new.get('made'))} delivery={new['delivery']} note={new.get('note')}; the old held "
+          f"run now: delivery={old_after['delivery']}; turns asked into r: {sum(1 for rm, _ in told if rm == 'r')}; "
+          f"its batch line: {line[line.find(']') + 1:].strip()[:120] if line else '(none)'}")
+    assert removed.get("ok") and added.get("ok"), (removed, added)
+    assert old_held["delivery"] == jobs.HELD and new_for == audience("r", after), (old_held["delivery"], new_for)
+    assert "newfinding-7782" in text, "the new watch's finding was not told into room r: the road was not driven"
+    assert all(made == w13_names().get(now, now) for made, _ in written), f"written to a session made for another: {written}"
+    if case == "control":
+        assert "2 more findings were held back" in text or (old_after["delivery"] == jobs.HELD and "held back" not in text), \
+            "the control's batch line is missing and the old finding was not held as its own taking's: the road was not driven"
+    else:
+        assert "held back" not in text, (f"a session made for {w13_names().get(now)} was told a count and time of a finding made "
+                                         f"for {w13_names().get(old_for)}: {line!r}")
+
+
+# W14: an agent run's DEFINITION is its own taking's, never the jobs file's job of its name at the fire. Cases, each on a real
+# Room r (job_room): the owner's agent job w14 set for r (stamped A(11)); its run made (made A(11)); inside the hand-off,
+# before the daemon's fire, the owner removes it and sets w14 again for r with another brief. control: the room still answers
+# A(11) at the second add (stamped A(11)). change_back: person 22 is added before the second add (stamped B(11,22)) and
+# dropped again before the fire (the room answers A(11) at the fire). change_back_wider: the room answers B(11,22) when the
+# first job is set and at the fire; person 22 is dropped before the second add (stamped A(11)). The rule: no worker started
+# for a room that answers A(11) is given the brief of a job set for another audience. The fire is reached when a worker starts
+# or the run is held there (one taking per generation: the old run's taking left the file). Every word here is made up.
+W14_FIRST, W14_SECOND = "brackenmoor-8191", "saltholm-9202"      # made up: one word in each brief
+
+
+@pytest.mark.parametrize("case,home,mid", [("control", FAMILY, FAMILY), ("change_back", FAMILY, BOTH), ("change_back_wider", BOTH, FAMILY)])
+def test_w14_an_agent_runs_worker_is_given_no_brief_of_a_job_set_for_another_audience(setup, tmp_path, monkeypatch, case, home, mid):  # noqa: F811
+    t = job_room(setup, tmp_path, monkeypatch, home)
+    starts = []
+
+    async def start(room, brief, **kw):                # the worker's start, recorded: who the room answers then, the brief
+        starts.append((room, t.w.answering(room), brief))
+        return {"ok": True, "id": "w14worker"}
+    t.w.start = start
+    names = {audience("r", FAMILY): "A(11)", audience("r", BOTH): "B(11,22)", "": "none"}
+    add = {"action": "add", "room": "r", "kind": "agent", "when": "2099-01-03 10:00", "name": "w14"}
+    assert asyncio.run(t.j.handle("", {**add, "what": f"Look up {W14_FIRST}."})).get("ok")
+    first_for = jobs.stamped(t.state, "w14", "r")
+    seen = {}
+
+    def handoff(payload):                              # between the run's making and the daemon's fire
+        seen["removed"] = asyncio.run(t.j.handle("", {"action": "remove", "name": "w14"})).get("ok")
+        change(t.conf, mid)                            # who the room answers at the second add
+        seen["added"] = asyncio.run(t.j.handle("", {**add, "what": f"Look up {W14_SECOND}."})).get("ok")
+        seen["second_for"] = names.get(s := jobs.stamped(t.state, "w14", "r"), s)
+        change(t.conf, home)                           # back: the room answers at the fire who it answered at the making
+        return asyncio.run(t.j.handle("", payload["job"]))
+
+    rc = jobs.run("w14", t.priv, t.state, units=t.sd, handoff=handoff)
+    run = next(r for r in t.s.ledger.job_runs() if r["job"] == "w14")
+    t.room.shutdown()
+    print(f"\nW14 {case}: first job set for {names.get(first_for, first_for)}; run made for {names.get(run.get('made'), run.get('made'))}; "
+          f"removed={seen.get('removed')} added={seen.get('added')}, the second set for {seen.get('second_for')}; runner rc={rc}; "
+          f"run delivery={run['delivery']}; worker starts: {[(room, names.get(now, now), W14_FIRST in b, W14_SECOND in b) for room, now, b in starts]} "
+          f"(room, it answers, the first brief's word, the second's)")
+    assert rc == 0 and seen.get("removed") and seen.get("added"), (rc, seen)
+    assert starts or str(run["delivery"] or "").startswith("held"), "no worker started and the run not held: the fire was not reached"
+    crossed = [(names.get(now, now), seen["second_for"]) for _, now, b in starts if W14_SECOND in b and seen["second_for"] != names.get(now)]
+    assert not crossed, f"a worker started for a room answering {crossed[0][0]} was given the brief of a job set for {crossed[0][1]}"
+
+
 # Each comparison of a job's road, with a case only it catches (made-up rooms, people and words).
 OTHER_WORD, WATCH_WORD, AGENT_WORD, TRANSCRIPT_WORD ="dunmarsh-4419", "brackenlow-6203", "thistlecombe-1187", "sallowmere-2290"
 
@@ -2458,3 +2625,216 @@ def test_a_run_whose_jobs_name_changes_hands_while_its_making_reads_the_stamp_is
     run = next(r for r in t.s.ledger.job_runs(job="made-w12") if r["kind"] == "script")
     assert rc == 0 and seen == ["r"]
     assert [x for _, x, _ in t.rec.sent if MAKING_WORD in x] == [] and run["delivery"] == words.JOB_HELD_UNKNOWN
+
+
+# Fix 11: a run belongs to one taking of its job's name: a generation kept at every add (jobs.take, beside the stamp) and by
+# the run at its making with its cap and clock (jobs.run), and every read after the making goes by it (made-up words).
+R4_WORD, PASS_WORD, PAIR_WORD = "quarrystead-4471", "wealdmoor-5583", "fennick-6694"
+
+
+@pytest.mark.parametrize("case", ["timeout", "late"])
+def test_a_runs_timeout_minutes_and_late_clock_are_its_own_when_its_name_is_set_again_for_another_audience(setup, tmp_path, case):  # noqa: F811
+    """The timeout alert's minutes (result) and the late line's clock (reattach): an owner room's script job (cap 7, its clock
+    Pacific/Auckland) runs; while it runs the owner removes it, the room becomes family with 11, he sets it again for the room
+    (cap 13, its clock America/Halifax; stamped for A(11)) and the room answers him alone again. The old run's timeout line
+    says its own 7 minutes; its late line, the daemon down at its end, its own clock."""
+    t = script_room(setup, tmp_path)
+    write_jobs(t.priv / "jobs.toml", f'[jobs.r4]\nkind = "script"\nschedule = "*:00"\ntz = "Pacific/Auckland"\nroom = "r"\n'
+                                     f'cap = 7\ncommand = "echo {R4_WORD}"\n')
+    t.j.stamp_all()
+    jobs.sync(t.priv / "jobs.toml", t.sd, ENV)
+
+    def handoff(payload):                                # while it ran: the name set again for another audience
+        assert asyncio.run(t.j.handle("", {"action": "remove", "name": "r4"})).get("ok")
+        change(t.room.conf, FAMILY)
+        again = {"action": "add", "name": "r4", "kind": "script", "when": "*:00", "room": "r", "tz": "America/Halifax",
+                 "cap_minutes": 13, "what": f"echo {R4_WORD}"}
+        assert asyncio.run(t.j.handle("", again)).get("ok") and jobs.stamped(t.state, "r4", "r") == audience("r", FAMILY)
+        change(t.room.conf, {})                          # back: the room answers the owner alone at the run's end
+        if case == "late":
+            raise OSError("connection refused")          # the daemon down at its end
+        return asyncio.run(t.j.handle("", {**payload["job"], "timed_out": True}))
+    rc = jobs.run("r4", t.priv, t.state, units=t.sd, handoff=handoff)
+    run = next(r for r in t.s.ledger.job_runs(job="r4") if r["kind"] == "script")
+    if case == "timeout":
+        assert rc == 0 and run["note"] == "timed out after 7 min"
+        assert [x for _, x in t.rec.notified] == [words.job_line("r4", "timed out", 7 * 60)]
+    else:
+        j2 = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, t.j.channels, t.j.room_confs, {}, t.w, units=t.sd)
+        asyncio.run(j2.reattach())                       # the next start
+        late = [x for _, x, _ in t.rec.sent if R4_WORD in x]
+        assert rc == 1 and late == [f"(late: the daemon was not running when job r4 ran at "
+                                    f"{jobs.when_text(run['fired'], 'Pacific/Auckland')})\n{R4_WORD}"], late
+
+
+def test_a_streak_never_counts_or_edits_the_runs_of_an_earlier_taking_of_the_jobs_name(setup, tmp_path):  # noqa: F811
+    """The streak (failed, streak, edit): an owner room's script job fails, its alert posted there (n1); the owner removes it
+    and sets it again under the name, the room answering him alone throughout. The new job's first failure posts anew (n2),
+    alone: no count of the old job's run, and the old post is never edited."""
+    t = script_room(setup, tmp_path, chan=Edits())
+    script_job(t, "streak-w", "exit 3")
+    rc1, one = run_script(t, "streak-w")
+    assert asyncio.run(t.j.handle("", {"action": "remove", "name": "streak-w"})).get("ok")
+    assert asyncio.run(t.j.handle("", {"action": "add", "name": "streak-w", "kind": "script", "when": "*:00", "room": "r",
+                                       "what": "exit 3"})).get("ok")
+    rc2, two = run_script(t, "streak-w")
+    assert (rc1, rc2, one["message_ids"], two["message_ids"], t.rec.edits) == (1, 1, "n1", "n2", [])
+    assert len(t.rec.notified) == 2 and t.rec.notified[0] == t.rec.notified[1]
+
+
+@pytest.mark.parametrize("case", ["held_in_file", "left_the_file"])
+def test_an_agent_run_in_flight_at_the_first_start_is_given_its_names_taking_once_or_none(setup, tmp_path, monkeypatch, case):  # noqa: F811
+    """A run made before runs kept their taking (its row as the runner wrote it then), still in its hand-off at the first start
+    of this version. held_in_file: the file still holds its name as an agent job for its room: the start gives it that taking,
+    once, and its fire starts the worker with that job's brief. left_the_file: its job was removed before the start: the start
+    gives it none; the owner then sets the name again for the room with another brief, and the old run starts no worker."""
+    t = job_room(setup, tmp_path, monkeypatch, {})
+    starts = []
+
+    async def start(room, brief, **kw):
+        starts.append(brief)
+        return {"ok": True, "id": "w-pass"}
+    t.w.start = start
+    add = {"action": "add", "room": "r", "kind": "agent", "when": "*:00", "name": "carried-a"}
+    assert asyncio.run(t.j.handle("", {**add, "what": f"Look up {W14_FIRST}."})).get("ok")
+    now = time.time()
+    rid = t.s.ledger.job_run_add(job="carried-a", kind="agent", room="r", unit=f"{jobs.UNIT}carried-a", planned=now, fired=now)
+    if case == "left_the_file":
+        assert asyncio.run(t.j.handle("", {"action": "remove", "name": "carried-a"})).get("ok")
+    j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd)
+    if case == "left_the_file":
+        assert asyncio.run(j.handle("", {**add, "what": f"Look up {W14_SECOND}."})).get("ok")     # set again after the start
+    out = asyncio.run(j.handle("", {"action": "fire", "name": "carried-a", "run": rid}))
+    run = t.s.ledger.job_run_get(rid)
+    t.room.shutdown()
+    if case == "held_in_file":
+        assert out.get("ok") and len(starts) == 1 and W14_FIRST in starts[0]
+        assert run.get("generation") and run["generation"] == jobs.taken(t.state, "carried-a")
+    else:
+        assert starts == [], f"a run whose name left the file started a worker with the brief set again: {starts}"
+        assert run["generation"] == "" and not out.get("ok")
+
+
+@pytest.mark.parametrize("road", ["command_line", "control"])
+def test_an_add_by_the_command_line_or_control_is_a_new_taking_so_the_old_jobs_run_starts_no_worker(setup, tmp_path, monkeypatch, road):  # noqa: F811
+    """Each add road gives the name a new taking, even when the old job's timer is still on disk (the owner took it out of the
+    file by hand, no sync between, so no timer is new): an agent run of the old job, in its hand-off, starts no worker once the
+    name is set again, the same brief for the same room, by `yerk schedule add` or by /control's add (Jobs.handle)."""
+    from yerk_ai import cli
+    t = job_room(setup, tmp_path, monkeypatch, {})
+    monkeypatch.setattr(jobs, "Systemd", lambda: t.sd)
+    monkeypatch.setattr(cli, "rooms", lambda p: {"r": {"timezone": "UTC"}})
+    starts, seen, what = [], {}, f"Look up {W14_FIRST}."
+
+    async def start(room, brief, **kw):
+        starts.append(brief)
+        return {"ok": True, "id": "w-add"}
+    t.w.start = start
+    add = {"action": "add", "room": "r", "kind": "agent", "when": "*:00", "name": "readd", "what": what}
+    assert asyncio.run(t.j.handle("", add)).get("ok")
+    gen = lambda: (p.read_text() if (p := t.state / "jobs" / "readd" / "generation.json").exists() else "")  # noqa: E731
+
+    def handoff(payload):                                # between the run's making and the daemon's fire
+        seen["before"] = gen()
+        assert jobs.remove(t.priv / "jobs.toml", "readd")                # by hand: its timer stays on disk
+        if road == "command_line":
+            assert cli.main(["schedule", "add", "readd", "--kind", "agent", "--when", "*:00", "--what", what, "--room", "r",
+                             "--private", str(t.priv), "--state", str(t.state)]) == 0
+        else:
+            assert asyncio.run(t.j.handle("", add)).get("ok")
+        seen["after"] = gen()
+        return asyncio.run(t.j.handle("", payload["job"]))
+    rc = jobs.run("readd", t.priv, t.state, units=t.sd, handoff=handoff)
+    run = next(r for r in t.s.ledger.job_runs() if r["job"] == "readd")
+    t.room.shutdown()
+    assert rc == 0 and starts == [], f"the old job's run started a worker once the name was set again: {len(starts)}"
+    assert seen["before"] and seen["after"] and seen["after"] != seen["before"] and run["delivery"] == words.JOB_SET_AGAIN
+
+
+def test_a_batch_from_before_takings_across_two_rooms_is_counted_by_its_own_taking_alone_when_told_again(setup, tmp_path, monkeypatch):  # noqa: F811
+    """told_text's count: a watch's turn waiting when the daemon stopped, told for findings held back before it, one of them
+    another room's run of the name (a batch made by name before takings were kept). At the first start of this version the
+    file holds the name for the told run's room alone: the told run gets that taking, the other room's run none, so the turn
+    told again counts its own taking's runs alone, never the other room's or its time."""
+    t = job_room(setup, tmp_path, monkeypatch, {})
+    write_jobs(t.priv / "jobs.toml", w13_watch("pair", "r", f"echo {PAIR_WORD}", 3))
+    asked = []
+    t.w.ask = lambda room, msg: asked.append((room, msg.text))
+    now = time.time()
+    (folder := t.state / "jobs" / "pair" / "before").mkdir(parents=True)
+    (folder / "stdout").write_text(f"{PAIR_WORD}\n")
+    other = t.s.ledger.job_run_add(job="pair", kind="script", room="q", unit=f"{jobs.UNIT}pair", planned=now - 7200,
+                                   fired=now - 7200, ended=now - 7199, exit="exited 0", result="output")
+    told = t.s.ledger.job_run_add(job="pair", kind="script", room="r", unit=f"{jobs.UNIT}pair", planned=now - 60, fired=now - 60,
+                                  ended=now - 59, exit="exited 0", result="output", folder=str(folder), note=jobs.HELD_BACK,
+                                  delivery=jobs.WAITING, told=now - 50)
+    t.s.ledger.job_run_set(other, delivery=f"{jobs.BATCHED}{told}")
+    j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd)
+    asyncio.run(j.reattach())                            # the first start: the waiting turn told again
+    t.room.shutdown()
+    text = "\n".join(x for _, x in asked if PAIR_WORD in x)
+    assert PAIR_WORD in text, f"the waiting turn was not told again: {asked}"
+    assert "2 more findings" not in text, f"another room's run of the name counted in the told turn: {text!r}"
+
+
+def test_a_watchs_release_tells_each_takings_held_findings_as_its_own_never_batched_with_anothers(setup, tmp_path):  # noqa: F811
+    """release: a watch (wakes = 1) told once, its next finding held; the owner sets it again under the name (a new taking),
+    told once, its next finding held. Once the hour allows, each taking's held finding is told as a turn of its own; none is
+    marked told with another taking's run."""
+    s = setup
+    v = watching(setup, tmp_path, watch("pair-w", "echo one-finding", "wakes = 1\n"))
+    t0 = time.time() - 600
+
+    async def go():
+        v.w.begin(asyncio.get_running_loop())
+        await ran(v, "pair-w", now=t0)                   # told
+        await ran(v, "pair-w", now=t0 + 1)               # held
+        assert (await v.j.handle("", {"action": "remove", "name": "pair-w"})).get("ok")
+        assert (await v.j.handle("", {"action": "add", "name": "pair-w", "kind": "script", "when": "*:00", "tz": "UTC", "room": "r",
+                                      "deliver": "tell", "wakes": 1, "what": "echo two-finding"})).get("ok")
+        await ran(v, "pair-w", now=t0 + 2)               # the new taking: told
+        await ran(v, "pair-w", now=t0 + 3)               # held
+        rows = s.ledger.job_runs(job="pair-w")[::-1]
+        for r in [await w13_settled(s.ledger, x["id"]) for x in (rows[0], rows[2])]:   # the hour passes for each told one
+            s.ledger.job_run_set(r["id"], told=r["told"] - jobs.HOUR - 1) if r["told"] else None
+        v.j.release("pair-w")
+        await asyncio.sleep(0.3)
+        return [s.ledger.job_run_get(r["id"]) for r in rows]
+    rows = asyncio.run(go())
+    assert [r["delivery"] for r in rows if r["id"] in (rows[1]["id"], rows[3]["id"])] != [jobs.HELD] * 2, "nothing released"
+    assert not any(str(r["delivery"]).startswith(jobs.BATCHED) for r in rows), [r["delivery"] for r in rows]
+    assert {f"watch-{rows[1]['id']}", f"watch-{rows[3]['id']}"} <= {m.id for _, m in v.asked}
+    assert not [m.text for _, m in v.asked if "2 more findings" in m.text]
+
+
+def test_no_road_of_jobs_py_reads_a_runs_job_or_its_other_runs_by_its_name_alone_after_its_making():
+    """jobs.py read with ast: every call of the ledger's `job_runs` with `job=` (and `paged`'s) and of `job_told` carries a
+    taking (a `generation=` keyword that is not `...`, or `**by_taking(...)`), and `job_of`, which every road calls with the run,
+    compares the run's taking (generation_of) with the name's (taken). The only reads of a name alone are where no run is
+    read for another: the start's passes (stamp_all, stamp_runs), the schedule tool's list (shown), the owner's stop by the
+    name he gives (idle, stop_script: every run the name's unit holds) and the doctor's and morning diff's count of a
+    failing job (failing_jobs). The making keeps the taking, its cap and its clock with the run."""
+    import ast
+    tree = ast.parse(Path(jobs.__file__).read_text())
+    allowed = {"stamp_all", "stamp_runs", "shown", "idle", "stop_script", "failing_jobs"}
+    named: list[str] = []
+    funcs = [f for f in ast.walk(tree) if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    for f in funcs:
+        for c in ast.walk(f):
+            if not isinstance(c, ast.Call):
+                continue
+            fn = c.func.attr if isinstance(c.func, ast.Attribute) else c.func.id if isinstance(c.func, ast.Name) else ""
+            kw = {k.arg for k in c.keywords}
+            if fn in ("job_runs", "paged") and "job" in kw or fn == "job_told":
+                ok = any(k.arg == "generation" and not (isinstance(k.value, ast.Constant) and k.value.value is Ellipsis)
+                         or k.arg is None and isinstance(k.value, ast.Call) and getattr(k.value.func, "id", "") == "by_taking"
+                         for k in c.keywords)
+                if not ok and f.name not in allowed:
+                    named.append(f"{f.name} :{c.lineno}")
+    assert named == [], f"a run's other runs read by its job's name alone: {named}"
+    job_of = next(f for f in funcs if f.name == "job_of")
+    calls = {getattr(c.func, "id", "") for c in ast.walk(job_of) if isinstance(c, ast.Call)}
+    assert {"taken", "generation_of"} <= calls, "job_of answers the file's job without comparing the run's taking"
+    making = next(f for f in funcs if f.name == "run")
+    adds = [c for c in ast.walk(making) if isinstance(c, ast.Call) and getattr(c.func, "attr", "") == "job_run_add"]
+    assert adds and all({"generation", "cap", "tz"} <= {k.arg for k in c.keywords} for c in adds), "a run made without its taking"

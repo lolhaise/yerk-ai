@@ -416,6 +416,9 @@ JOB_HELD = "held: its room answers others than it did when the job was set; kept
 JOB_HELD_UNKNOWN = "held: it was set before a job kept who its room answered, and its room is not the owner's alone; kept for the owner"
 JOB_HELD_LINE = ("job {name} did not run: room {room} answers others than it did when the job was set, so no worker was started "
                  "for it; set it again for the room as it is now")
+JOB_SET_AGAIN = "held: its job's name was set again since the run was made; kept for the owner, not started"
+JOB_SET_AGAIN_LINE = ("job {name} did not run in room {room}: the job was set again since this run was made, so no worker was "
+                      "started for the old one; the job as it is now runs at its own time")
 JOB_OUTPUT_HELD_LINE = ("job {name} ran, and its output was held for the owner, not posted: room {room} answers others than it did "
                         "when the job was set; it is in the run's folder; set the job again for the room as it is now")
 WATCH_HELD ="{n} more {findings} held back {since}; the newest is below. "
