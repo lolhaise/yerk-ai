@@ -28,6 +28,15 @@ files into pieces changes.
   login never becomes the voice of a room someone else reads.
 - A name a Discord channel has already is refused, since that channel would be kept as it is, with whoever it lets in
   and not the person. A refusal from Discord reaches the room in plain words, its code in the log only.
+- Two `new_room` calls at once (two in one reply, or two rooms asking) run one at a time, and a setup switch waits for
+  them too, so the second reads the first's block. Before, both said made and rooms.toml kept only the last one's block,
+  the first room's channel and layer left with no room behind them. rooms.toml is also read again just before the block
+  is written, so a change made while Discord answered (a terminal's `yerk setup on`) is kept, and its backup is the file
+  as it was just then.
+- A name Yerk writes a folder of at the private folder's top (`backups`, `memory`, `secrets`, `imports`, `attachments`,
+  `openclaw`, `rooms`, `evals`) is refused by the tool and by `yerk room add`, whether that folder is there yet or not.
+  A room named `backups` on an install with no backups folder yet held the copy of rooms.toml made before its own block,
+  every room's channel and people in it, in the layer its person reads.
 
 **Upgrading**: nothing to change. Yerk's bot needs Manage Channels on the server, as `yerk room add` does, and `[import]
 me` in yerkd.toml names you in a new room's persona (else "the owner").

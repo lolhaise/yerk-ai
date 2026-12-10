@@ -1623,7 +1623,8 @@ PEOPLE_OPS, PEOPLE_NOT_SAID, PEOPLE_NONE = "op is add or drop, or none for who i
 PERSON_BY = "[sent by {who}, one of the {n} people this room answers]"   # above each one's message, in a room with more than one
 # a new room for a person, made from an owner room (the new_room tool, daemon.tool_new_room), on the owner's own words
 NEW_ROOM_OWNER_ONLY = "not made: new_room answers in the owner's own rooms only"
-NEW_ROOM_NAME = "not made: {name} is no new name; a room's name is lowercase letters, digits and hyphens, not a room or a folder already"
+NEW_ROOM_NAME = ("not made: {name} is no new name; a room's name is lowercase letters, digits and hyphens, not a room or a folder "
+                 "already, nor one Yerk writes a folder of itself")
 NEW_ROOM_PERSON = "not made: person is the Discord user id of the one the room is for, the owner's own for a test the owner plays"
 NEW_ROOM_VOICE_WHERE = ("not made: {name} is a secret, hidden, or outside this room's own folders\n"
                         "a voice file is in this room's work folder, or in a folder its read or its shell's sandbox opens, outside Yerk's")

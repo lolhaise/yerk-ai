@@ -25,6 +25,9 @@ from .config import REPO, added, budgets, load_toml, people, private_dir, room_i
 MAX_FILE = 25_000_000                               # bytes: a larger attachment is named in its line, not saved
 HOOK = "yerk-test-sender"                           # the test webhook, named as `yerk setup-room` names it
 SINCE = datetime(2015, 1, 1, tzinfo=timezone.utc)   # before Discord: the whole history
+# the folders Yerk writes at the private folder's top, each a name no room takes, there yet or not: a room's layer is
+# <private>/NAME, so a room named backups would hold the copy of rooms.toml made before its own block and every later backup
+OWN_NAMES = frozenset({"attachments", "backups", "evals", "imports", "memory", "openclaw", "rooms", "secrets"})
 CHATS = {0: "text", 2: "voice", 5: "news", 13: "stage", 15: "forum", 16: "media", 10: "thread", 11: "thread", 12: "private thread"}
 HOLD = (0, 5, 15, 16)                               # the channels threads hang off
 ARCHIVED = (("get_public_archived_threads", False), ("get_private_archived_threads", False),
@@ -128,6 +131,9 @@ async def add(a: argparse.Namespace, say: Callable[[str], None] = print) -> int:
     room = t["room"].format(name=a.room)
     kind, _, old = a.source.partition(":")
     like = a.like or next((n for n in reversed(rs) if n != room and made_like(rs[n], bool(a.person))), "")
+    if a.room in OWN_NAMES:
+        print(f"{a.room}: Yerk writes a folder of that name in {priv} itself; a room takes another name", file=sys.stderr)
+        return 2
     if a.source and (kind != "discord" or not old.isdigit()) or not made_like(rs.get(like, {}), bool(a.person)):
         print("--from takes discord:<channel or thread id>" if a.source and (kind != "discord" or not old.isdigit()) else
               f"--like: {like or 'none'} is no {'person' if a.person else 'owner'} room on Discord to make {room} like",
@@ -153,12 +159,16 @@ async def add(a: argparse.Namespace, say: Callable[[str], None] = print) -> int:
         saved = context.attachments_dir(priv, room, block)       # the history's files: in its also, its recall and backfills reach them
         if listing := bool(old) and not have and not a.person and isinstance(block.get("also"), list) and str(saved) not in block["also"]:
             block["also"] = [*block["also"], str(saved)]         # a block with no also reads every root: never cut to this one
-        text, head = (priv / "rooms.toml").read_text(), f"\n# {room}: {f'moved in from {a.source}' if a.source else 'made new'} by `yerk room add`\n"
-        if not have:                                # the file it would write loads, with the room as built
-            got = rooms(priv, text + head + "\n".join(toml_lines(f"rooms.{room}", block)), own=True)
+        head = f"\n# {room}: {f'moved in from {a.source}' if a.source else 'made new'} by `yerk room add`\n"
+
+        def loads(text: str) -> str:                # the file it would write, which loads with the room as built
+            got = rooms(priv, whole := text + head + "\n".join(toml_lines(f"rooms.{room}", block)), own=True)
             if got.get(room) != block:
                 raise SystemExit(f"rooms.toml: {room} would not load as it was built")
             context.walls(priv, state, s.scope.roots, got)
+            return whole
+        if not have:
+            loads((priv / "rooms.toml").read_text())
         lay, was = context.layer_dir(priv, block), context.layer_dir(priv, rs[like])
         files = {str(block[k]): own(t, k, (was / str(rs[like][k])).read_text(), str(was), fill) for k in t.get("copy", [])}
         files |= {k.format(**fill): v.format(**fill) for k, v in t["files"].items()}
@@ -186,10 +196,11 @@ async def add(a: argparse.Namespace, say: Callable[[str], None] = print) -> int:
             f"rooms.toml: {'would append' if dry else 'appending'}, after a timestamped copy in backups/:{head}{body}")
         if listing:
             say(f"also: {'would list' if dry else 'listing'} {saved} in it, the folder the history's files go to")
-        if not have and not dry:
+        if not have and not dry:                    # read again after Discord's round trip: a block written meanwhile is kept
+            whole = loads(text := (priv / "rooms.toml").read_text())
             (priv / "backups").mkdir(mode=0o700, exist_ok=True)
             write_private(priv / "backups" / f"rooms.toml.pre-{a.room}-{datetime.now():%Y-%m-%d-%H%M%S}", text)
-            write_private(priv / "rooms.toml", text + head + body)
+            write_private(priv / "rooms.toml", whole)
         if old:                                     # a new room has no history to file
             log = memory.DailyLog(s.daily, s.tz, {room: (room_id(room, block), memory.room_class(block))})
             since = datetime.fromisoformat(a.since).replace(tzinfo=s.tz) if a.since else SINCE

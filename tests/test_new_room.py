@@ -231,3 +231,66 @@ def test_room_add_with_no_chat_to_move_in_makes_a_new_room_and_reads_no_history(
     assert "persona.md: OWNER, PERSON and RELATION in its last section are yours to fill in" in out
     assert run(priv, state, "x", "--from", "discord:not-an-id") == 2
 
+
+
+def test_two_calls_at_once_each_make_their_room_and_rooms_toml_keeps_both_blocks(made, monkeypatch):
+    """A model's two tool calls in one reply run on the daemon's loop together. move.add reads rooms.toml, awaits Discord's
+    channel and writes what it read with its block: unheld, both said made and the second's write dropped the first's block,
+    its layer and channel left with no room behind them. One at a time (rooms_lock), the second reads the first's block, and
+    setup's switch, asked meanwhile, waits too and reads both."""
+    y, home, fake, changes, voice = made
+    ids, seen = iter(range(70, 90)), []
+
+    async def create(guild, kind, **kw):
+        fake.calls.append(("create_channel", guild, kind, kw))
+        await asyncio.sleep(0.01)                                    # a REST call yields to the loop
+        return {"id": str(next(ids))}
+    fake.create_channel = create
+    monkeypatch.setattr(setup, "switch", lambda name, on, private, folder, **kw: seen.append(sorted(rooms(private))) or 0)
+
+    async def all_three():
+        return await asyncio.gather(y.tool_new_room("example-room", "alpha", str(NEWCOMER), str(voice), WHO, ASK),
+                                    y.tool_new_room("example-room", "beta", str(NEWCOMER + 1), str(voice), WHO, ASK),
+                                    y.setup_switch("example-room", "voice", True))
+    alpha, beta, switched = asyncio.run(all_three())
+    assert alpha["ok"] and beta["ok"] and switched == {"ok": True, "lines": []}
+    got = rooms(y.private)
+    assert (got["alpha-on-yerk"]["channel"], got["beta-on-yerk"]["channel"]) == ("discord:70", "discord:71")
+    assert {"alpha-on-yerk", "beta-on-yerk"} <= set(seen[0])
+    assert "\n[rooms.alpha-on-yerk]\n" in changes[1]["texts"]["rooms.toml"]          # the second's put-back keeps the first's
+
+
+def test_a_block_written_while_discord_answers_is_kept(made):
+    """rooms.toml is read again after the channel is made, just before the write, and the block is loaded and walled on it
+    again: a change another writer made in the meantime (a terminal's `yerk setup on`) is kept, and the backup is the file
+    as it was just before the new block."""
+    y, home, fake, changes, voice = made
+    toml, made_one = y.private / "rooms.toml", fake.create_channel
+    meanwhile = "\n# a line another writer put here while Discord answered\n"
+
+    async def create(guild, kind, **kw):
+        toml.write_text(toml.read_text() + meanwhile)
+        return await made_one(guild, kind, **kw)
+    fake.create_channel = create
+    assert tool(y, voice=str(voice))["ok"]
+    assert meanwhile in toml.read_text() and "tryout-on-yerk" in rooms(y.private)
+    assert [p.read_text().endswith(meanwhile) for p in (y.private / "backups").glob("rooms.toml.pre-tryout-*")] == [True]
+
+
+def test_a_name_yerk_writes_a_folder_of_is_refused_while_that_folder_is_not_there_yet(made):
+    """A new room's layer is <private>/NAME and move.add backs rooms.toml up into <private>/backups: the room named backups on
+    an install with no backups folder yet held the owner's whole rooms.toml in its own layer, and every later backup. Each
+    name Yerk writes a folder of there is refused, there or not, nothing made or sent."""
+    y, home, fake, changes, voice = made
+    kept = tree(y.private)
+    for name in sorted(move.OWN_NAMES - {p.name for p in y.private.iterdir()}):
+        assert tool(y, name=name, voice=str(voice)) == {"ok": False, "line": words.NEW_ROOM_NAME.format(name=name)}, name
+    assert "backups" in move.OWN_NAMES and not (y.private / "backups").exists()
+    assert fake.calls == [] and changes == [] and tree(y.private) == kept
+
+
+def test_room_add_refuses_a_name_yerk_writes_a_folder_of(layer, capsys):  # noqa: F811
+    priv, state, fake = layer
+    kept = tree(priv)
+    assert run(priv, state, "backups", "--person", "6") == 2 and "a room takes another name" in capsys.readouterr().err
+    assert fake.calls == [] and tree(priv) == kept and not (priv / "backups").exists()

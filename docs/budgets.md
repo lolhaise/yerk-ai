@@ -1259,7 +1259,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-10, need-2026-12-09-170: main 5ffe534f folded in (need-2026-12-09-165, at 45,776) beside the branch's own 117, not folded to fit: 45,893, the folded tree counted.
 
-- `lines = 45893`
+2026-12-10, need-2026-12-09-170's second fix: two new_room calls at once each kept their block, and a name Yerk writes a folder of in the private folder refused, not folded to fit: daemon.py 7 (rooms_lock, held by new_room from its name check to the restart's hand-off and by setup's switch; new_room's steps split from the owner checks; OWN_NAMES in the name check), move.py 11 (OWN_NAMES and its refusal; rooms.toml read again and loaded and walled again just before the write), words.py 1. 45,912: 45,893 plus 19.
+
+- `lines = 45912`
 
 ## Uncapped
 

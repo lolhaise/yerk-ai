@@ -171,6 +171,7 @@ class Yerkd:
         self.sends = 0
         self.pastes: dict[str, tuple[str, dict[str, tuple[str, str]]]] = {}   # room -> (today, its earlier days' blocks)
         self.paste_lock = threading.Lock()
+        self.rooms_lock = asyncio.Lock()     # rooms.toml's writers here, new_room and setup: each reads what the last one wrote
         # a worker's unit never sees the install's secret, any room's folder (each room's token, settings and override)
         # or the private layer's secrets/ (every provider key: money is the daemon's to spend, through its tools, their
         # gates and the ledger). The first two exist before the first unit, since a hidden path that is missing fails its
@@ -380,8 +381,9 @@ class Yerkd:
         or answered: the log line names the entry and the room only."""
         given = dict(values or {})
         lines: list[str] = []
-        code = await asyncio.to_thread(setup.switch, name, on, self.private, self.state, room=room,
-                                       ask=lambda a: given.pop(str(a["field"]), ""), say=lines.append, how=words.SETUP_SAYS["how_form"])
+        async with self.rooms_lock:
+            code = await asyncio.to_thread(setup.switch, name, on, self.private, self.state, room=room,
+                                           ask=lambda a: given.pop(str(a["field"]), ""), say=lines.append, how=words.SETUP_SAYS["how_form"])
         given.clear()
         log.info("setup: room %s turned %s %s: %s", room, name, "on" if on else "off", {0: "done", 2: "refused"}.get(code, "failed"))
         return {"ok": code == 0, "lines": lines}
@@ -1678,14 +1680,19 @@ class Yerkd:
         anything is written; no test webhook), then setup's quiet restart, which puts rooms.toml and the new layer back when
         yerkd gives no status on them. A name already a room or a layer, a person not a Discord user id, a voice voice_of
         refuses, a `who` not one sentence of three words or more, or a `like` that is no person room on Discord: refused, and
-        nothing made."""
+        nothing made. One call at a time, setup's switch waiting too (rooms_lock), so a second reads the first one's block."""
         if not self.owner(room) or room not in self.rooms:
             return {"ok": False, "line": words.NEW_ROOM_OWNER_ONLY}
         if self.owner_said(room, said) is None:
             return {"ok": False, "line": words.PEOPLE_NOT_SAID}
+        async with self.rooms_lock:          # from the name check to the restart's hand-off
+            return await self.new_room(room, name, person, voice, who, like)
+
+    async def new_room(self, room: str, name: str, person: str, voice: str, who: str, like: str) -> dict[str, Any]:
+        """tool_new_room's own steps, under rooms_lock; a name Yerk writes a folder of in the private folder is never taken."""
         n, pid, who = name.strip().lower().removesuffix("-on-yerk"), discord_id(person.strip().strip("<@!>")), " ".join(who.split())
         rs = rooms(self.private, own=True)
-        if not logins.NAME.fullmatch(n) or f"{n}-on-yerk" in rs or (self.private / n).exists():
+        if not logins.NAME.fullmatch(n) or f"{n}-on-yerk" in rs or n in move.OWN_NAMES or (self.private / n).exists():
             return {"ok": False, "line": words.NEW_ROOM_NAME.format(name=words.no_paths(name.strip())[:60])}
         if not pid:
             return {"ok": False, "line": words.NEW_ROOM_PERSON}
