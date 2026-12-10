@@ -23,7 +23,7 @@ import pytest
 
 from yerk_ai import backup, beat, deploy, gates, jobs, ledger, memory, morning, status, words, workers
 from yerk_ai.accounts import Cooldowns, load_accounts
-from yerk_ai.config import EXAMPLE_PRIVATE, REPO, budgets, private_dir
+from yerk_ai.config import EXAMPLE_PRIVATE, REPO, audience, budgets, private_dir
 from yerk_ai.daemon import Yerkd
 from yerk_ai.ledger import Ledger
 from yerk_ai.texting import intake
@@ -1191,7 +1191,7 @@ def test_a_job_failure_alerts_the_machine_room_before_the_ops_room(tmp_path):
     ch = SimpleNamespace(notify=lambda room, line: asyncio.sleep(0, [said.append(room) or "m1"]))
     confs = {"work": {}, "ops": {}, "machine": {"role": "machine"}}
     j = jobs.Jobs(tmp_path, tmp_path, Ledger(tmp_path / "l.sqlite"), {"ops_room": "ops"}, {}, {n: ch for n in confs},
-                  confs, {}, SimpleNamespace(hooks=[]))
+                  confs, {}, SimpleNamespace(hooks=[], answering=lambda room: audience(room, confs.get(room, {}))))   # who each answers
     asyncio.run(j.alert(None, "job x: failed", 0, "work"))
     del confs["machine"]
     asyncio.run(j.alert(None, "job x: failed", 0, "work"))
