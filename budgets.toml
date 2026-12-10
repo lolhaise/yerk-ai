@@ -736,7 +736,8 @@ typical = 1500
 # are the one 100, the recall part's last note below says why.
 # 2026-12-07, need-2026-12-07-159: 6,250 to 6,350, the recall part's 100 below.
 # 2026-12-08, need-2026-12-07-158: on need-2026-12-07-159's same 100, folded over it (the recall part's note below).
-cap = 6350
+# 2026-12-10, need-2026-12-09-166 folded over need-2026-12-09-169: 6,350 to 6,355, the recall part's 5 below.
+cap = 6355
 
 # The parts every message carries, one cap each: the clock line, the metadata line and, in an owner room, the place line.
 [per_message.parts]
@@ -809,7 +810,14 @@ output_cap = 10000
 # 2026-12-08, need-2026-12-07-158 folded over need-2026-12-07-159: with both names in (room-browser and form-checks)
 # the answer to "what can you do" on a fresh install is 2,621 as the recall part renders it, 79 under 2,700, so 159's
 # 100 holds both and the line stays 2,700, the cap above with it.
-recall = 2700
+# 2026-12-10, need-2026-12-09-166 folded over need-2026-12-09-169: 2,705. On a fresh install (no key, none of the
+# programs) the answer to "what can you do" sat at 2,679 on main 5ffe534f as the recall part renders it; this branch's
+# person-logins name (a person saves a login they already have with /login, for their own room's browser) took it to
+# 2,694 alone, and main's form-hand name (a form's robot check handed to the person's own screen, need-2026-12-09-169)
+# to 2,690 on main ee4fd4cb alone. Each side fit: the two met when main was folded in, 2,705 with both names in, 5 over
+# the line, and the census rides whole or not at all; so 5 more, exactly what the two names need, no other ability's
+# words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 5.
+recall = 2705
 # Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook
 # or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 rules = 1500
@@ -3018,4 +3026,8 @@ secs = 60
 # that person alone (its browser.env written again when its people change, at a start and by the people tool),
 # and a password a person picks is looked for in their room alone, never in the owner's memory or another room's
 # seen, not folded to fit: logins.py, daemon.py, doctor.py and words.py. 45,903: 45,850 plus 53.
-lines = 45903
+# 2026-12-10, need-2026-12-09-166's third fix: a start never writes a person's room's browser.env over whole, nor the
+# people tool: only the lines of the logins a person saved there leave or come back, every other line kept byte for
+# byte and in its order, the file not written when nothing changes, not folded to fit: logins.py 23 (again's lines,
+# the one whole write browser and again share), daemon.py 1 (the docstrings). 45,927: 45,903 plus 24.
+lines = 45927

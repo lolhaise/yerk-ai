@@ -353,9 +353,9 @@ class Yerkd:
         return next(iter(ids)) if len(ids := people(room, self.room_confs[room])) == 1 else None
 
     def relogin(self, room: str) -> str:
-        """A person's room's people changed: its browser.env written again for them (logins.again), and its process closed
-        when that changed it, now or at its turn's end, so its browser reads it again; the people tool's line on the logins a
-        person saved that it now holds back ("" for none)."""
+        """A person's room's people changed: its browser.env's lines of the logins a person saved there made right for them,
+        every other line as it was (logins.again), and its process closed when that changed it, now or at its turn's end, so
+        its browser reads it again; the people tool's line on the logins a person saved that it now holds back ("" for none)."""
         if self.owner(room) or not logins.apart(room):
             return ""
         try:
@@ -2334,15 +2334,16 @@ class Yerkd:
     async def browsers(self, names: list[str] | None = None) -> str:
         """Each person's room's browser.env made empty where none is (logins.ready), never written over one: at the start for
         every person's room before any room's process (its browser add-on reads the file at its own start and stops on one
-        missing), and at a person's room's logins call (`names`). The machine room's line for each folder found at that path,
-        once a room ("" for none: its browser takes no login from it, and make refuses); folders that cannot be made are
-        logged (need 160)."""
+        missing), its lines of the logins a person saved there alone made right for the people it answers now, every other
+        line as it was and the file untouched when none changes (logins.again), and at a person's room's logins call
+        (`names`). The machine room's line for each folder found at that path, once a room ("" for none: its browser takes
+        no login from it, and make refuses); folders that cannot be made are logged (need 160)."""
         folded = []
         for name in names if names is not None else [n for n in self.rooms if not self.owner(n) and logins.apart(n)]:
             try:
                 if not await asyncio.to_thread(logins.ready, self.private, name):
                     folded.append(name)
-                elif names is None:                      # at the start: for the people it answers now (rooms.toml's too)
+                elif names is None:                      # at the start: a person's logins for the people it answers now
                     await asyncio.to_thread(logins.again, self.private, name, self.alone(name))
             except OSError as e:
                 log.warning("logins: room %s: its browser.env was not made: %s", name, e)

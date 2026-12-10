@@ -61,6 +61,7 @@ KINDS = ("abcdefghijkmnpqrstuvwxyz", "ABCDEFGHJKLMNPQRSTUVWXYZ", "23456789", "!@
 ROOMS, ENV = "rooms", "browser.env"                 # under secrets/: a person's room's own logins; its browser's secrets file
 LOCKS: dict[Path, threading.Lock] = {}              # a person's room's folder: the one lock its makes take turns under (lock)
 LOCKED = threading.Lock()                           # over LOCKS, so two first makes in one room never get a lock each
+LINE = re.compile(rb"[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=")    # a browser.env line's name (again)
 
 
 def site(raw: str) -> str:
@@ -271,14 +272,44 @@ def typed(login: dict[str, Any], alone: int | None) -> bool:
 
 
 def again(private: Path, room: str, alone: int | None) -> tuple[bool, list[str]]:
-    """A person's room's browser.env written again for the people it answers now (typed), under its lock, where it is a
-    file: whether it changed, so its browser reads it again (Room.respec), and the logins it holds back, by name."""
+    """A person's room's browser.env made right for the people it answers now (typed), under its lock, where it is a file,
+    never written over whole: only the lines of the logins a person saved there (save's `by`), by their own names (env),
+    change, each taken out while the room must not type it and put back while it may (in its place, else at the end);
+    every other line, a hand-written one or a made login's, kept byte for byte and in its order, and the file not written
+    at all when nothing changes. Whether it changed, so its browser reads it again (Room.respec), and the logins it holds
+    back, by name."""
     with lock(private, room):
         if not (file := own(private, room) / ENV).is_file() or file.is_symlink():
             return False, []
-        before = file.read_bytes()
-        browser(private, room, alone)
-        return file.read_bytes() != before, [n for n, login in kept(private, room) if not typed(login, alone)]
+        theirs = [(n, login) for n, login in kept(private, room) if "by" in login]
+        names = {env(n, k).encode() for n, _ in theirs for k in PARTS[1:]}
+        want = {env(n, k).encode(): f"{env(n, k)}={dotenv(login[k])}".encode() for n, login in theirs
+                if typed(login, alone) and all(dotenv(login[x]) for x in PARTS[1:]) for k in PARTS[1:]}
+        before, out, put = file.read_bytes(), list[bytes](), set[bytes]()
+        for line in before.splitlines(keepends=True):
+            if (k := m.group(1) if (m := LINE.match(line)) else b"") not in names:
+                out.append(line)                         # a hand-written line or a made login's: as it was
+            elif k in want and k not in put:             # a person's login typed now: its line, in its place
+                out.append(line if line.rstrip(b"\r\n") == want[k] else want[k] + b"\n")
+                put.add(k)
+        rest = [want[k] + b"\n" for k in want if k not in put]
+        if rest and out and not out[-1].endswith((b"\n", b"\r")):
+            out[-1] += b"\n"                             # a last line with no end gets one before a login's line after it
+        if (after := b"".join(out + rest)) != before:
+            swap(file.parent, after)
+        return after != before, [n for n, login in theirs if not typed(login, alone)]
+
+
+def swap(folder: Path, data: bytes) -> None:
+    """The browser.env in `folder` written whole, 0600, under a temporary name of its own moved over the one there."""
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".browser.", suffix=".env.tmp")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.replace(tmp, folder / ENV)
+    except BaseException:
+        os.unlink(tmp)
+        raise
 
 
 def browser(private: Path, room: str, alone: int | None = None) -> int:
@@ -291,15 +322,7 @@ def browser(private: Path, room: str, alone: int | None = None) -> int:
     keys = PARTS[1:]
     lines = [f"{env(n, k)}={dotenv(login[k])}" for n, login in kept(private, room)
              if typed(login, alone) and all(dotenv(login[x]) for x in keys) for k in keys]
-    folder = folders(private, room)
-    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".browser.", suffix=".env.tmp")
-    try:
-        with os.fdopen(fd, "w") as f:
-            f.write("".join(x + "\n" for x in lines))
-        os.replace(tmp, folder / ENV)
-    except BaseException:
-        os.unlink(tmp)
-        raise
+    swap(folders(private, room), "".join(x + "\n" for x in lines).encode())
     return len(lines) // len(keys)
 
 

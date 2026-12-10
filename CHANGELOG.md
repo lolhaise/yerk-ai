@@ -10,7 +10,8 @@ files into pieces changes.
 ## 2026-12-10
 
 ### need-2026-12-09-166 (a person saves a login they already have with /login in their own room, for that room's browser)
-- A login a person saved with /login is typed by the room's browser only while the room answers that person alone: when the owner has the room answer someone else too, or instead, its browser.env is written again without it (the people tool's line names it) and the room's process closes so its browser reads the file again; a start does the same for rooms.toml's people, and the person's login is typed again once the room answers them alone.
+- A login a person saved with /login is typed by the room's browser only while the room answers that person alone: when the owner has the room answer someone else too, or instead, that login's lines leave its browser.env (the people tool's line names it) and the room's process closes so its browser reads the file again; a start does the same for rooms.toml's people, and the person's login is typed again once the room answers them alone.
+- A start, and the people tool, never write a person's room's browser.env over whole: only the lines of a login a person saved there leave or come back (put back at the end), every other line, one you wrote there by hand too, kept as it was and in its order, and the file is not written at all when nothing changes.
 - A password a person saved with /login is looked for by value in that person's room alone (its `seen` calls), never in an owner room's `seen` nor in the doctor's check and scrub of the owner's memory, since it may be any text.
 
 - A person who offered their room a login they already had, for a site whose sign-in takes a password alone, could not
@@ -38,9 +39,11 @@ files into pieces changes.
   saved login on any site and into any field the room asks.
 
 **Upgrading**: nothing to set beyond need 160's: a person's room whose browser add-on reads its `browser.env` signs in
-with the saved login. budgets.toml's `yerk_tools` rises by 99 to 38,612 and the session start's `total` with it to
-143,588, for the `logins` tool's sentence, and `[code] lines` by 74 to 45,850; an install that keeps its own
-budgets.toml raises them the same.
+with the saved login. budgets.toml's `yerk_tools` rises by 99 to 38,612 and the session start's `total` with it, to
+143,808 with need-2026-12-09-169's 220 in, for the `logins` tool's sentence; `[per_message.on_hit] recall` by 5 to
+2,705 and `[per_message] cap` by the same 5 to 6,355, as with need-2026-12-09-169's `form-hand` name and this one's
+`person-logins` in, the answer to "what can you do" on a fresh install goes 5 over 2,700; and `[code] lines` by 151 to
+45,927. An install that keeps its own budgets.toml raises them the same.
 
 ### need-2026-12-09-165 (an owner room reads another room's work files, read only, to check a figure there)
 
