@@ -869,8 +869,11 @@ def run(name: str, private: Path, state: Path, units: Systemd | None = None,
     folder = state / "jobs" / name / time.strftime("%Y%m%d-%H%M%S", time.localtime(fired))
     folder.mkdir(parents=True, exist_ok=True)
     planned = job.planned(fired)
+    made = stamped(state, name, job.room)               # who it is made for, read once, between two reads of the file: none
+    if load(private / FILE, now=0)[0].get(name) != job:  # when the name changed hands meanwhile (the file no longer holds it)
+        made = ""
     run_id = ledger.job_run_add(job=name, kind=job.kind, room=job.room, unit=job.unit, planned=planned, fired=fired, folder=str(folder),
-                                made=stamped(state, name, job.room), deliver=job.deliver)   # what it is made with: kept, never read again
+                                made=made, deliver=job.deliver)   # what it is made with: kept, never read again
     log.info("job %s: run %d fired %.1f s after its time", name, run_id, fired - planned)
     rc = 0
     if job.kind == "script":

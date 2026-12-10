@@ -2195,6 +2195,7 @@ def test_no_function_of_jobs_py_but_its_one_accessor_reaches_a_rooms_channel():
 # case only its own part catches. Every room, person and word here is made up.
 ALERT_W12_WORD, LATE_W12_WORD, CARRIED_WORD, GONE_WORD, ROUTED_WORD = (
     "pebblemoor-2817", "rushwick-6034", "tansyford-1752", "corriedale-4408", "hazelmere-3926")
+MAKING_WORD = "brindleton-5179"                    # made up: a word only the owner's script of the making's test prints
 
 
 def taken_while_it_runs(t, name, then=None):
@@ -2404,3 +2405,56 @@ def test_no_road_of_jobs_py_reads_a_names_stamp_but_a_runs_making_the_starts_and
     daemon = ast.parse(Path(jobs.__file__).with_name("daemon.py").read_text())
     assert not [n.lineno for n in ast.walk(daemon) if getattr(n, "id", getattr(n, "attr", None)) == "stamped" or
                 isinstance(n, ast.Constant) and n.value == "audience.json"]
+
+
+def test_a_note_waiting_at_the_first_start_whose_note_left_the_file_is_held_in_a_room_with_people_never_told_by_its_name(
+        setup, tmp_path, monkeypatch):  # noqa: F811
+    """F2 at the re-tell: a note's run from before runs kept who they were made for (its row as the runner wrote it then), its
+    turn waiting when the daemon stopped; a one-shot note leaves the file once it has fired, so at the first start of this
+    version its name is in the file no more: the run is given no stamp and is held in the room with people, its own line
+    alone, its message kept in the run's folder; never told by the stamp still under its name."""
+    t = job_room(setup, tmp_path, monkeypatch, FAMILY)
+    t.room.last_human = time.time()               # a person just spoke: the told turn waits for the room to be idle
+
+    async def go():
+        loop = asyncio.get_running_loop()
+        t.w.begin(loop)
+        assert (await t.j.notes("r", note_add("waited", NOTE_WORD))).get("ok")
+        handoff = lambda p: asyncio.run_coroutine_threadsafe(t.j.handle("", p["job"]), loop).result(30)  # noqa: E731
+        assert await asyncio.to_thread(jobs.run, "waited", t.priv, t.state, t.sd, handoff) == 0
+        t.w.waiting.pop("r", None)                # the daemon stopped: the turn it held went with it
+        if "made" in {c[1] for c in t.s.ledger.db.execute("PRAGMA table_info(job_runs)")}:   # as the runner wrote it before
+            t.s.ledger.db.execute("UPDATE job_runs SET made = NULL, deliver = NULL WHERE job = 'waited'")
+        t.room.last_human = time.time() - 600
+        t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd)
+        await t.j.reattach()                      # the first start of this version
+        await asyncio.sleep(0.1)
+        await asyncio.to_thread(quiet, t)
+        return t.s.ledger.job_runs(job="waited")
+    runs = asyncio.run(go())
+    t.room.shutdown()
+    assert "waited" not in t.j.jobs() and jobs.stamped(t.state, "waited", "r") == audience("r", FAMILY)
+    assert not word_in(t, NOTE_WORD), "a note told at the first start by the stamp under its name"
+    assert [r["delivery"] for r in runs] == [words.JOB_HELD_UNKNOWN]
+    assert NOTE_WORD in (Path(runs[0]["folder"]) / "message").read_text()
+
+
+def test_a_run_whose_jobs_name_changes_hands_while_its_making_reads_the_stamp_is_made_unstamped(setup, tmp_path, monkeypatch):  # noqa: F811
+    """The making (jobs.run) reads the jobs file, then the stamp under the name: the owner's job removed, the room made family
+    with 11 and a session made for A adding a note under the name between those two reads, the run keeps no stamp (the file,
+    read again after the stamp, no longer holds its job), so it is held in the room with people, never posted by the note's."""
+    t = script_room(setup, tmp_path)
+    script_job(t, "made-w12", f"echo {MAKING_WORD}")     # the owner's, stamped for the owner
+    real, seen = jobs.stamped, []
+
+    def between(state, name, room):                      # the name changes hands inside the making, then the stamp is read
+        if name == "made-w12" and not seen:
+            seen.append(room)
+            taken_while_it_runs(t, "made-w12", then=lambda payload: {"ok": True})({})
+        return real(state, name, room)
+    monkeypatch.setattr(jobs, "stamped", between)
+    handoff = lambda payload: asyncio.run(t.j.handle("", payload["job"]))  # noqa: E731
+    rc = jobs.run("made-w12", t.priv, t.state, units=t.sd, handoff=handoff)
+    run = next(r for r in t.s.ledger.job_runs(job="made-w12") if r["kind"] == "script")
+    assert rc == 0 and seen == ["r"]
+    assert [x for _, x, _ in t.rec.sent if MAKING_WORD in x] == [] and run["delivery"] == words.JOB_HELD_UNKNOWN
