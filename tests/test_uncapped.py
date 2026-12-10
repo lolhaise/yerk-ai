@@ -120,7 +120,8 @@ def test_capped_is_mains_assembly_byte_for_byte_with_the_switch_absent_or_false(
     owner-in-neutral-words-2026-11-27, the taste part's head, 8 characters longer, and the two rows' sizes it moves; and on
     need-2026-12-04-146, the recall part's 2,500, which holds one more of the room's own lines on the topic in both
     messages, and the two rows' sizes it moves; and on need-2026-12-06-152, its mechanics line its only change, the recall
-    part's 2,600 holding the same lines): the start file, both messages,
+    part's 2,600 holding the same lines; and on need-2026-12-09-165, its mechanics line its only change): the start file,
+    both messages,
     the compaction, every assembled.jsonl row, the topic rules told and every log line, the same with [limits] absent and
     false."""
     want = json.loads(FIXTURE.read_text())

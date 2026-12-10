@@ -55,7 +55,7 @@ def test_an_owner_rooms_read_and_grep_reach_the_fetched_docs_and_the_doctors_fin
                   state / "ledger.sqlite", state / "sessions.json", state / "trash" / "x.md", state / "cut-said.json"):
             assert not reaches(p.resolve(), y.docs_reads(name)), (name, p)
         assert not any(a.is_relative_to(root) or root.is_relative_to(a) for a in spec.add_dirs), name
-        assert perms["deny"] == y.never_read() and "blockReadsOutsideWorkingDirectories" not in perms, name
+        assert perms["deny"] == [*y.never_read(), *y.sign_ins(name)] and "blockReadsOutsideWorkingDirectories" not in perms, name
     box = y.spec_for("work-room").settings["sandbox"]                    # the shell room's sandbox: nothing of the docs
     assert box["enabled"] is True and str(root) not in json.dumps(box) and "doctor.json" not in json.dumps(box)
 

@@ -61,7 +61,7 @@ def test_an_owner_rooms_glob_and_read_reach_a_workers_own_folder_and_the_patch_i
                   state / "ledger.sqlite", state / "trash" / "x", root):
             assert not reads(p.resolve(), y.worker_reads(name)), (name, p)
         assert not any(a.is_relative_to(root) or root.is_relative_to(a) for a in spec.add_dirs), name
-        assert perms["deny"] == y.never_read() and "blockReadsOutsideWorkingDirectories" not in perms, name
+        assert perms["deny"] == [*y.never_read(), *y.sign_ins(name)] and "blockReadsOutsideWorkingDirectories" not in perms, name
     later = worker_folder(root, LATER)                                   # started after the room's process: no rebuild
     assert reads((later / "example-fix.patch").resolve(), y.spec_for("example-room").settings["permissions"]["allow"])
     assert str(root) not in str(y.spec_for("work-room").settings["sandbox"])     # the shell room's sandbox: nothing of the workers

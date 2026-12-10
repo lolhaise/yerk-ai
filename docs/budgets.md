@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 144367`
+- `total = 144567`
 
 ## [session_start.claude_code]
 
@@ -204,7 +204,7 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-08, setup-menu-2026-12-08: Yerk's own `setup` tool (the menu's list, an entry on or off, the owner's rooms alone), 630 as a room's JSON spaces its entry, the owner's ask: yerk_tools 37,883 to 38,513. No other line was lowered to pay for it, the total rose by the 630 (to 143,289).
 
-2026-12-09, need-2026-12-09-170: Yerk's own `new_room` tool (an owner room makes a person's room, its Discord channel and the room behind it, on the owner's own words), 1,078 as a room's JSON spaces its entry: yerk_tools 38,513 to 39,591. No other line was lowered to pay for it, the total rose by the 1,078 (to 144,367).
+2026-12-09, need-2026-12-09-170: Yerk's own `new_room` tool (an owner room makes a person's room, its Discord channel and the room behind it, on the owner's own words), 1,078 as a room's JSON spaces its entry: yerk_tools 38,513 to 39,591. No other line was lowered to pay for it, the total rose by the 1,078 (to 144,567 on main's 143,489).
 
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
@@ -274,7 +274,9 @@ Yerk AI's own parts, joined into the one file passed by --append-system-prompt-f
 
 2026-12-06, need-2026-12-06-152: the code line's clause (a plug-in's code is the checkout its rooms run, which `worker` report names as a branch's `repo`, open to an owner room's Read and Grep like Yerk's own, so a claim on how a plug-in does a thing is checked there; a room asked to check a plug-in worker's claim about the code its rooms run had its Grep of that checkout refused, the worker's own worktree the one copy open) took the mechanics file to 8,965, 9,089 with a checkout's path of 130 characters; so 9,100, a checkout's path of up to 141. No part was measured again to pay for it, so the total rose by the 100, to 139,139 on main's 139,039.
 
-- `mechanics = 9100`
+2026-12-10, need-2026-12-09-165: the line on another room's work files (`rooms/<name>/work/` beside the room's own, open to an owner room's Read and Grep, a sealed room's none, so a figure another room gave is checked in its files before it is used; a room asked to put such a figure on a document had its Read of the other room's file refused, and the figure went on that room's word) took the mechanics file to 9,171, 9,295 with a checkout's path of 130 characters; so 9,300, a checkout's path of up to 135. No part was measured again to pay for it, so the total rose by the 200, to 143,489 on main's 143,289.
+
+- `mechanics = 9300`
 - `persona = 11800`
 - `rulebook = 14000`
 - `room_voice = 5500`
@@ -1249,11 +1251,15 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-09: room-links raised it by 251, nothing the daemon writes for a room follows a link a shell of the room put in its work folder, not folded to fit: nolink.py 204 (each folder opened from the room's own folder part by part with O_NOFOLLOW, a file made O_EXCL or through a temp renamed through the fd; the web plug-in's nolink in Python), discord.py 12 and room.py -2 (the staging into a file object of the held inbox), page.py 12, pictures.py 12, daemon.py 9, memory.py 3, files.py 2, taste.py -1, cli.py 0. 45,757: 45,506 plus 251.
 
+2026-12-10, need-2026-12-09-165: an owner room's Read, Grep and Glob reach each other room's work folder, read only, that room's browser profile denied, so a figure another room gave is checked in its files, not folded to fit: daemon.py 19 (room_reads and sign_ins with their docstrings; spec_for's allow and deny on the lines they had). 45,776: 45,757 plus 19.
+
 2026-12-09, need-2026-12-09-170: an owner room makes a new room for a person, its Discord channel and the room behind it, on the owner's own words, by `yerk room add`'s own road, not folded to fit: daemon.py 65 (the new_room tool, its voice file read once through no link, the tool kept off a non-owner room's allow), move.py 10 (room add with no chat to move in, its steps said to a caller's say, no test webhook, the person template's who and owner, an overwrite already there for the person kept), mcp_server.py 12 (the tool), words.py 12 (every line it says), cli.py 1. 45,857: 45,757 plus 100.
 
 2026-12-10, need-2026-12-09-170's fix: a new room's voice is read from the calling room's own folders alone, not folded to fit: daemon.py 13 (voice_of's roots, may_send's with the folders the room's `read` and its shell sandbox open, a hidden name and a secret's shape refused; a refusal from Discord said in words), move.py 2 (a channel of that name already there refused for the tool), words.py 2. 45,874: 45,857 plus 17.
 
-- `lines = 45874`
+2026-12-10, need-2026-12-09-170: main 5ffe534f folded in (need-2026-12-09-165, at 45,776) beside the branch's own 117, not folded to fit: 45,893, the folded tree counted.
+
+- `lines = 45893`
 
 ## Uncapped
 

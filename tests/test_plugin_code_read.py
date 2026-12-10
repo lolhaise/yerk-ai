@@ -69,7 +69,7 @@ def test_an_owner_rooms_read_grep_and_glob_reach_each_plugins_checkout_that_its_
         assert not any(reads(p / f, [r for r in perms["allow"] if r != rule]) for f in FILES), name   # no rule before it did
         assert reads((wt / "server.mjs").resolve(), perms["allow"]), name         # the worker's own copy, open as before
         assert not any(d.is_relative_to(p) or p.is_relative_to(d) for d in spec.add_dirs), name
-        assert perms["deny"] == y.never_read() and "blockReadsOutsideWorkingDirectories" not in perms, name
+        assert perms["deny"] == [*y.never_read(), *y.sign_ins(name)] and "blockReadsOutsideWorkingDirectories" not in perms, name
     box = y.spec_for("work-room").settings["sandbox"]                             # the shell room's sandbox: nothing of it
     assert box["enabled"] is True and str(p) not in json.dumps(box)
 

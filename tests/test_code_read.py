@@ -37,7 +37,7 @@ def test_an_owner_rooms_read_and_grep_reach_the_checkout_that_runs_and_its_shell
         perms = spec.settings["permissions"]
         assert perms["allow"][1] == f"Read(/{repo}/**)" and all(reaches(repo / f, perms["allow"]) for f in FILES), name
         assert not any(d.is_relative_to(repo) or repo.is_relative_to(d) for d in spec.add_dirs), name
-        assert perms["deny"] == y.never_read() and "blockReadsOutsideWorkingDirectories" not in perms, name
+        assert perms["deny"] == [*y.never_read(), *y.sign_ins(name)] and "blockReadsOutsideWorkingDirectories" not in perms, name
     box = y.spec_for("work-room").settings["sandbox"]                   # the shell room's sandbox: nothing of the checkout
     assert box["enabled"] is True and str(repo) not in json.dumps(box)
 
