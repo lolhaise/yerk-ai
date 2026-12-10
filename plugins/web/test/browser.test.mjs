@@ -924,6 +924,19 @@ test("the tab closed while the hand is starting: the hand is refused naming the 
     assert.equal(await statusAt(linkIn(await on(two, { action: "hand" }, { tailnet: async () => "" }))), 503);
     await closeBrowser();
   }
+  // the tab's own close (its page's script, or the browser) while the hand starts: that close cannot wait, so it records
+  // why, and the start shuts its view and is refused
+  for (const step of ["ask", "listen"]) {
+    const work = room();
+    const b = await opened(work);
+    const made = [];
+    const asked = browse({ tab: b.tab, action: "hand" }, { work, settings: { browserHandMinutes: 15 }, deps: { ...b.deps, ...slowAt(step, made) } });
+    await pause(50);
+    await b.pages.find((p) => p.at === "https://jobs.example.org/apply").close();
+    assert.equal((await asked).refused, `web_browser hand: tab ${b.tab} was not handed: the tab closed before its view started`, step);
+    for (const h of made) assert.equal(await statusAt(h.link), 0, step);
+    await closeBrowser();
+  }
   // a tab closed while the guard still looks at it, before the hand is claimed: nothing is started for it
   const work = room();
   const b = await opened(work);
