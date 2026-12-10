@@ -441,6 +441,12 @@ def clock(epoch: float, now: float | None = None) -> str:
     return t.strftime("%H:%M") if t.date() == today.date() else t.strftime("%a %H:%M")
 
 
+def day_clock(epoch: float, now: float | None = None) -> str:
+    """A time as a person says it whichever week it is in: '13:05' today, 'Dec 3 13:05' any other day."""
+    t, today = datetime.fromtimestamp(epoch), datetime.fromtimestamp(time.time() if now is None else now)
+    return t.strftime("%H:%M") if t.date() == today.date() else f"{t:%b} {t.day} {t:%H:%M}"
+
+
 def rest(until: float | None) -> str:
     """An account's rest as /model says it: free, or resting until its end, written as the card writes a reset (short_when)."""
     return RESTING.format(until=short_when(until)) if until else FREE
@@ -1324,10 +1330,11 @@ SETUP_OPS = "op is list, on or off; on and off take an entry of the list by its 
 USAGE_OWNER_ONLY = "usage answers in the owner's own rooms only, since it shows every room and every account"
 USAGE_NO_ROOM = "no room is named {name}; the rooms: {rooms}"
 USAGE_NONE_YET = "no turn has its use recorded yet: the first is counted from the next reply on"
-USAGE_NOTE = ("tokens and dollars are each turn's and each worker's own as Claude Code reported them; the dollars are its "
-              "estimate at API list prices, not a bill. A subscription is limited by its 5-hour and weekly meters, which say "
-              "no room's part, so this room's share of every room's dollars over the same days, beside the meters, is the "
-              "nearest measure of its part of the subscriptions")
+USAGE_DAYS_OUT = "days is a whole number from 1 to {most}: 1 for a day, 7 for a week"
+USAGE_NOTE = ("turns, workers and tokens are each reply's and each worker's own as Claude Code reported them. An account's "
+              "`share` is this room's part of the use Yerk recorded on that account over the same days; its `part` is that "
+              "share of the account's weekly meter as last read, an estimate of this room's part of that week, high when the "
+              "account is also used outside Yerk, since the meter counts all of its use")
 SETUP_TOOL_ASKS = ("{name} asks for a key, and a key is never typed in a room: the owner turns it on with its button on /setup's "
                    "card, or with `yerk setup on {name}` in a terminal")
 

@@ -485,8 +485,10 @@ class Ledger:
                 *self._select(sql.format(kind="workers", at="finished"), (since, until))]
 
     def use_from(self) -> float | None:
-        """When the first turn with its tokens recorded started: a window before it holds no use."""
-        r = self._first("SELECT min(started) AS t FROM turns WHERE tokens_in IS NOT NULL", ())
+        """When the record of use begins: the earliest row with its tokens recorded, a turn's start or a worker's finish (the
+        times use counts each by); a window before it holds no use."""
+        r = self._first("SELECT min(t) AS t FROM (SELECT min(started) AS t FROM turns WHERE tokens_in IS NOT NULL "
+                        "UNION ALL SELECT min(finished) FROM workers WHERE tokens_in IS NOT NULL)", ())
         return float(r["t"]) if r and r["t"] is not None else None
 
     def compactions(self, since: float) -> dict[str, int]:

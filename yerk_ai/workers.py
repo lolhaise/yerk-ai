@@ -101,7 +101,7 @@ from .accounts import TOKEN_ENV, Account, Cooldowns, account_env, pick
 from .card import ROWS_SHOWN, short
 from .config import EFFORTS, PACKAGE, clamped_window, room_settings, uncapped, write_private
 from .context import layer_dir
-from .engine import claude_bin
+from .engine import CRASHED, claude_bin, count_of, total_of
 from .gates import GATE_FILES
 from .ledger import Ledger
 from .room import Inbound
@@ -123,6 +123,7 @@ ADDON = re.compile(r"^mcp__([A-Za-z0-9_-]+?)(?:__([A-Za-z0-9_-]+))?$")   # a roo
 # bracket, a quote or a backtick ends it, and the sentence's punctuation after it is not part of it (NAMED_END)
 NAMED, NAMED_END, WILD = re.compile(r"(?<![^\s(\[{<'\"`=])~?/[^\s'\"`()\[\]{}<>]*"), ".,;:!?", re.compile(r"[*?]")
 CREDENTIAL = re.compile(r"key|token|secret|pass|auth|cookie|credential", re.I)   # an env name or header that hands one over
+TAIL_MOST, TAIL_BLOCK = 8 << 20, 1 << 20       # bytes: the most of a stdout.jsonl read back for its last result event, a read's size
 PUMP_EVERY = 5.0                               # seconds between looks for an idle room with a relay waiting
 YOUNG = 120.0                                  # seconds after its start a worker missing from the unit list is not lost yet
 MEMORY_MAX = "4G"                              # a worker unit's memory ceiling (MemoryMax), no swap past it
@@ -1123,29 +1124,52 @@ def last_message(folder: Path) -> str:
     return ""
 
 
-def run_use(folder: Path) -> dict[str, Any]:
-    """A worker's use of its account, from the last result event in its stdout.jsonl: its run's tokens by model summed
-    (modelUsage, a run's whole: input with cache writes, cache reads, output) and its dollars at API list prices
-    (total_cost_usd, Claude Code's estimate); {} when it left no result, so the ledger holds no use it cannot show."""
+def last_result(path: Path, most: int = TAIL_MOST) -> dict[str, Any] | None:
+    """The last result event in a stdout.jsonl, read from the file's end by blocks and never past its last `most` bytes, so
+    a long run's file is never held whole; None when none is there, or the file cannot be read."""
     try:
-        lines = (folder / "stdout.jsonl").read_text(errors="replace").splitlines()
+        with open(path, "rb") as f:
+            start = end = f.seek(0, os.SEEK_END)
+            cut = b""                                    # a line's end that a block's start cut: the block before ends it
+            while start > 0 and end - start < most:
+                start -= (step := min(TAIL_BLOCK, start, most - (end - start)))
+                f.seek(start)
+                lines = (f.read(step) + cut).split(b"\n")
+                cut = lines.pop(0) if start > 0 else b""
+                for line in reversed(lines):
+                    if b'"result"' not in line:
+                        continue
+                    try:
+                        ev = json.loads(line)
+                    except (ValueError, RecursionError):
+                        continue
+                    if isinstance(ev, dict) and ev.get("type") == "result":
+                        return ev
     except OSError:
+        return None
+    return None
+
+
+def run_use(folder: Path) -> dict[str, Any]:
+    """A worker's use of its account, from the last result event in its stdout.jsonl (last_result): its run's tokens by model
+    summed (modelUsage, a run's whole: input with cache writes, cache reads, output) and its estimate (total_cost_usd, Claude
+    Code's; None where it is no finite number from 0). {} when it left no result, a crash's (its figures may be zeroed), or
+    one whose modelUsage is no table of tables or holds a count that is none (count_of): the ledger holds no use it cannot
+    show, and nothing in a file the worker's own shell writes makes this raise."""
+    ev = last_result(folder / "stdout.jsonl")
+    if ev is None or ev.get("subtype") == CRASHED:
         return {}
-    for line in reversed(lines):
-        if '"result"' not in line:
-            continue
-        try:
-            ev = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(ev, dict) or ev.get("type") != "result":
-            continue
-        by = [m for m in (ev.get("modelUsage") or {}).values() if isinstance(m, dict)]
-        n = {k: sum(int(m.get(k) or 0) for m in by) for k in ("inputTokens", "cacheCreationInputTokens", "cacheReadInputTokens", "outputTokens")}
-        usd = ev.get("total_cost_usd")
-        return {"tokens_in": n["inputTokens"] + n["cacheCreationInputTokens"], "tokens_cached": n["cacheReadInputTokens"],
-                "tokens_out": n["outputTokens"], "usd": float(usd) if isinstance(usd, (int, float)) and not isinstance(usd, bool) else None}
-    return {}
+    by = ev.get("modelUsage") or {}
+    if not isinstance(by, dict) or not all(isinstance(m, dict) for m in by.values()):
+        return {}
+    n = dict.fromkeys(("inputTokens", "cacheCreationInputTokens", "cacheReadInputTokens", "outputTokens"), 0)
+    for m in by.values():
+        for k in n:
+            if (c := count_of(m.get(k) or 0)) is None:
+                return {}
+            n[k] += c
+    return {"tokens_in": n["inputTokens"] + n["cacheCreationInputTokens"], "tokens_cached": n["cacheReadInputTokens"],
+            "tokens_out": n["outputTokens"], "usd": total_of(ev.get("total_cost_usd"))}
 
 
 def took(seconds: float) -> str:
@@ -1696,7 +1720,7 @@ class Workers:
     # completion
     async def complete(self, wid: str, lost: bool = False, failed: str = "") -> None:
         """Settle the worker once: the ledger row, the card, then the telling half (tell: the hooks, then the relay or the
-        skip) and the next in line. A relay a restart cuts is told again by retell, which never runs this."""
+        skip), the next in line and its use (keep_use). A relay a restart cuts is told again by retell, which never runs this."""
         row = self.live.pop(wid, None) or self.ledger.worker_get(wid)
         if row is None or (self.ledger.worker_get(wid) or {}).get("finished"):
             return
@@ -1729,8 +1753,7 @@ class Workers:
         end = ending(row, x, state, detail)
         if said := words.died("oom-kill") if for_memory(end) else oom_note(end):      # memory, in plain words, in the ledger too
             detail = end["detail"] = f"{detail}; {said}"
-        self.ledger.worker_set(wid, finished=round(end["finished"], 3), exit=state, exit_detail=detail, result=end["result"],
-                               **run_use(Path(row["staging"])))
+        self.ledger.worker_set(wid, finished=round(end["finished"], 3), exit=state, exit_detail=detail, result=end["result"])
         row["card"] = row.get("card") or fresh.get("card")
         row["job"] = row.get("job") or fresh.get("job")
         await self._show(row, end)
@@ -1739,6 +1762,16 @@ class Workers:
             await self.tell(row, end)
         finally:
             await self.next_in_line()                        # the account is free: the next in line starts
+            await self.keep_use(wid, Path(row["staging"]))   # its use last: off the loop, in a write of its own
+
+    async def keep_use(self, wid: str, folder: Path) -> None:
+        """A settled worker's use of its account on its row (run_use, read off the loop), in a write of its own after the
+        settle's: a figure the ledger cannot take, or any error, is one log line and leaves the use empty."""
+        try:
+            if use := await asyncio.to_thread(run_use, folder):
+                self.ledger.worker_set(wid, **use)
+        except Exception as e:
+            log.warning("worker %s: its use was not recorded (%s: %s)", wid, type(e).__name__, e)
 
     async def tell(self, row: dict[str, Any], end: dict[str, Any]) -> None:
         """The telling half of completion, run once at the settle and once more when a restart cut the relay (retell): the
@@ -1875,9 +1908,9 @@ class Workers:
                 await self._show(row)
                 log.info("worker %s: re-attached (unit %s still running)", row["id"], row["unit"])
                 if (d / EXIT).is_file():                 # it ended between the look and the watch
-                    await self.complete(row["id"])
+                    await self.settle_at_start(row["id"])
             else:
-                await self.complete(row["id"], lost=not (d / EXIT).is_file())
+                await self.settle_at_start(row["id"], lost=not (d / EXIT).is_file())
         for u in sorted((units or set()) - {r["unit"] for r in rows}):
             log.warning("workers: unit %s is not in the ledger; left alone", u)
         on = await self.held()                           # one held before the restart: its card the same, the PC's
@@ -1885,6 +1918,13 @@ class Workers:
             r.update(line=i, held=on and not self.passes(r))
             await self._show(r)
         await self.next_in_line()
+
+    async def settle_at_start(self, wid: str, lost: bool = False) -> None:
+        """complete() for a row a start found ended: one row's fault is one log line, and every row after it is still re-attached."""
+        try:
+            await self.complete(wid, lost=lost)
+        except Exception as e:
+            log.warning("worker %s: its settle at the start failed (%s: %s); the next row goes on", wid, type(e).__name__, e)
 
     async def retell(self, r: dict[str, Any]) -> None:
         """A relay a restart cut before its reply reached the room (its inbound row `r`, attempts under 2), asked again: the

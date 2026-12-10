@@ -8,7 +8,7 @@
 # The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and
 # Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 [session_start]
-total = 145701
+total = 145674
 
 # Load order, most stable first, so the cached start of the prompt survives.
 # The first parts are Claude Code's own (its default prompt, the built-in tools
@@ -578,10 +578,14 @@ total = 145701
 # week, from each turn's and each worker's own tokens and dollars in the ledger; the owner's rooms alone), 796 as a room's
 # JSON spaces its entry, measured the way the `setup` (630) and `new_room` (1,097) lines were: yerk_tools 39,709 to
 # 40,505. No other line was lowered to pay for it, the total rose by the 796 (to 145,701).
+# 2026-12-10, need-2026-12-09-167, its fix after the deeper check: the `usage` entry in new words (what a room reads of
+# it says each account's share of the use Yerk recorded there and its part of that account's week, no figure of the
+# estimate), 769 as a room's JSON spaces it, measured the same way on this tree (`setup` 630 and `new_room` 1,097 again):
+# yerk_tools 40,505 to 40,478, and the total with it, 145,701 to 145,674.
 [session_start.claude_code]
 claude_code_prompt = 10966
 builtin_tools = 12132
-yerk_tools = 40505
+yerk_tools = 40478
 deferred_tool_names = 6180
 mcp__hands__ = 14405
 mcp__web-ladder__web_image = 913
@@ -3103,4 +3107,10 @@ secs = 60
 # usage.py 43 (room_use, the tool's answer), engine.py 31 (used, spend and a resume's start from its session's newest
 # row), ledger.py 26 (the columns, last_spent, use and use_from), workers.py 26 (run_use, a settled worker's run),
 # daemon.py 25 (tool_usage), mcp_server.py 10 (the tool), words.py 7 (its lines). 46,400: 46,232 plus 168.
-lines = 46400
+# 2026-12-10, need-2026-12-09-167's fix after its deeper check, not folded to fit: workers.py 40 (last_result, a tail read
+# by blocks; run_use's one guarded reader; keep_use, the use in a write of its own off the loop; settle_at_start, a
+# start's re-attach past one row), engine.py 30 (count_of and total_of, a figure that is none never kept; a crash's
+# result keeps no use), words.py 7 (day_clock, the refusal of a days outside 1 to 31, the note in new words), ledger.py
+# 2 (use_from over turns and workers), daemon.py -1 (days not given reads 7, else refused), usage.py 0 (the answer with no
+# figure of the estimate: each account's share and part), mcp_server.py 0 (the description). 46,478: 46,400 plus 78.
+lines = 46478

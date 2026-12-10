@@ -535,6 +535,99 @@ def test_a_death_for_memory_says_memory_on_the_card_the_relay_and_the_ledger_and
         assert relay.startswith(f"[worker {wid} finished] died: it was killed, ") and "memory" not in relay
 
 
+def settled_with(s, wid, stdout):
+    """A worker whose unit ended clean with `stdout` as its stdout.jsonl, settled through Workers.complete: (what the settle
+    let out, its row, its settled cards, the rooms told)."""
+    unlisted(s, wid, 30, exit={"result": "success", "code": "exited", "status": "0", "ended": time.time()})
+    (s.tmp / "workers" / wid / "stdout.jsonl").write_text(stdout + "\n")
+    w, told = s.make({"r": Busy()}), []
+
+    async def go():
+        async def hook(row, end):
+            told.append(row["id"])
+            return True
+        w.hooks.append(hook)
+        try:
+            await w.complete(wid)
+        except Exception as e:
+            return f"{type(e).__name__}: {e}"
+        return None
+    raised = asyncio.run(go())
+    return raised, s.ledger.worker_get(wid), [k for k, *_ in s.chan.settled if k == f"worker:{wid}"], told
+
+
+def test_a_last_result_line_with_figures_that_are_none_never_stops_the_settle(setup):
+    """A worker's stdout.jsonl sits in its own folder, which its shell writes: a last result line whose figures are no counts
+    leaves its use empty, and its row, its card, its telling and the next in line go on."""
+    line = '{"type": "result", "subtype": "success", "result": "merge", "total_cost_usd": 0.5, "modelUsage": %s}'
+    for wid, by in (("list01", '[{"inputTokens": 1}]'), ("text01", '"many"'), ("word01", '{"m": {"inputTokens": "many"}}'),
+                    ("inf001", '{"m": {"inputTokens": Infinity}}'), ("big070", '{"m": {"inputTokens": %d}}' % 2**70),
+                    ("big030", '{"m": {"inputTokens": 1e30}}')):
+        raised, row, cards, told = settled_with(setup, wid, line % by)
+        assert raised is None and row["finished"] and row["exit"] == "done" and cards == [f"worker:{wid}"] and told == [wid], wid
+        assert (row["tokens_in"], row["tokens_cached"], row["tokens_out"], row["usd"]) == (None, None, None, None), wid
+
+
+def test_a_settled_worker_s_row_keeps_its_own_run_s_use(setup):
+    s = setup
+    for wid, inp in (("use001", 5), ("use002", 9)):                   # two folders side by side: each its own figures
+        unlisted(s, wid, 30, exit={"result": "success", "code": "exited", "status": "0", "ended": time.time()})
+        (s.tmp / "workers" / wid / "stdout.jsonl").write_text(json.dumps({"type": "system", "subtype": "init"}) + "\n" + json.dumps(
+            {"type": "result", "subtype": "success", "result": "merge", "total_cost_usd": inp / 4,
+             "modelUsage": {"model-a": {"inputTokens": inp, "cacheCreationInputTokens": 50, "cacheReadInputTokens": 500, "outputTokens": 7}}}) + "\n")
+    w = s.make({"r": Busy()})
+
+    async def go():
+        async def hook(row, end):
+            return True
+        w.hooks.append(hook)
+        await w.complete("use001")
+        await w.complete("use002")
+    asyncio.run(go())
+    rows = {wid: s.ledger.worker_get(wid) for wid in ("use001", "use002")}
+    assert [(r["exit"], r["tokens_in"], r["tokens_cached"], r["tokens_out"], r["usd"]) for r in rows.values()] == [
+        ("done", 55, 500, 7, 1.25), ("done", 59, 500, 7, 2.25)]
+
+
+def test_the_settle_s_own_row_is_written_before_and_apart_from_its_use(setup, monkeypatch):
+    """Whatever the use's write meets (a figure past SQLite's integers, a reader that fails), the row's end is already
+    written: finished, its exit, its card and its telling; the use is left empty."""
+    for wid, use in (("over01", lambda folder: {"tokens_in": 2**70, "tokens_cached": 0, "tokens_out": 0, "usd": 0.5}),
+                     ("fail01", lambda folder: {}["no such figure"])):
+        monkeypatch.setattr(workers, "run_use", use)
+        raised, row, cards, told = settled_with(setup, wid, '{"type": "result", "subtype": "success", "result": "merge"}')
+        assert raised is None and row["finished"] and row["exit"] == "done" and cards and told == [wid], wid
+        assert (row["tokens_in"], row["usd"]) == (None, None), wid
+    threads = []
+    monkeypatch.setattr(workers, "run_use", lambda folder: threads.append(threading.current_thread()) or {})
+    settled_with(setup, "loop01", '{"type": "result", "subtype": "success", "result": "merge"}')
+    assert threads and threads[0] is not threading.main_thread()              # read off the daemon's loop
+
+
+def test_a_start_re_attaches_every_running_row_after_one_whose_settle_fails(setup, monkeypatch):
+    """Two rows the ledger has running when the daemon starts: the first ended (a bad last result line, or a settle that
+    fails for any reason), the second's unit still runs. The second gets its watch and card back either way."""
+    s = setup
+    for bad, good, fail in (("bad010", "run011", False), ("bad020", "run021", True)):
+        unlisted(s, bad, 60, exit={"result": "success", "code": "exited", "status": "0", "ended": time.time()})
+        (s.tmp / "workers" / bad / "stdout.jsonl").write_text('{"type": "result", "result": "merge", "modelUsage": [1]}\n')
+        unlisted(s, good, 30)                                     # no exit file: its unit still runs
+        s.units.running = lambda good=good: {f"yerk-worker-{good}"}
+        w = s.make({"r": Busy()})
+        if fail:
+            real = w.complete
+
+            async def complete(wid, lost=False, failed="", bad=bad):
+                if wid == bad:
+                    raise RuntimeError("a settle that fails")
+                await real(wid, lost, failed)
+            monkeypatch.setattr(w, "complete", complete)
+        asyncio.run(w.reattach())
+        assert good in w.live, (bad, good)
+        assert bool(s.ledger.worker_get(bad)["finished"]) is not fail, bad
+        s.ledger.worker_set(good, finished=time.time(), exit="done")
+
+
 def test_a_worker_that_lost_a_process_to_memory_and_ended_any_other_way_says_so_in_one_line_and_none_without(setup):
     one, two = W.OOM_LOST[0], W.OOM_LOST[1].format(n=2)
     for wid, exit, head, line in (

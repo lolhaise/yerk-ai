@@ -448,21 +448,20 @@ class Yerkd:
             return {"ok": False, "error": words.SETUP_TOOL_ASKS.format(name=name)}
         return await self.setup_switch(room, name, op == "on")
 
-    async def tool_usage(self, room: str, of: str = "", days: int = 7) -> dict[str, Any]:
-        """The `usage` tool: how much of the Claude accounts room `of` (default the caller) used over the last `days` days (1 to
-        USAGE_DAYS), its turns' and its workers' own tokens and dollars as the ledger recorded them (Ledger.use), its share of
-        every room's then and each account's weekly meter as last read (no new reading, usage.room_use). The owner's rooms
-        only (spec_for leaves it off every other room's allow too), since it shows every room and every account; figures
-        only, no message, brief or reply."""
+    async def tool_usage(self, room: str, of: str = "", days: int | None = 7) -> dict[str, Any]:
+        """The `usage` tool: how much of the Claude accounts room `of` (default the caller) used over the last `days` days (7
+        when not given; 1 to USAGE_DAYS, else refused in one line), its turns' and its workers' own tokens as the ledger
+        recorded them (Ledger.use), and on each account its share of the use recorded there and its part of that account's
+        weekly meter as last read (no new reading, usage.room_use). The owner's rooms only (spec_for leaves it off every
+        other room's allow too), since it shows every room and every account; figures only, no message, brief or reply."""
         if not self.owner(room):
             log.warning("usage: room %s is not an owner room; its usage call was refused", room)
             return {"ok": False, "error": words.USAGE_OWNER_ONLY}
         if (name := (of or room).strip()) not in self.room_confs:
             return {"ok": False, "error": words.USAGE_NO_ROOM.format(name=name, rooms=", ".join(sorted(self.room_confs)))}
-        try:
-            span = max(1, min(int(days or 7), USAGE_DAYS))
-        except (TypeError, ValueError):
-            span = 7
+        span = 7 if days is None else days
+        if isinstance(span, bool) or not isinstance(span, int) or not 1 <= span <= USAGE_DAYS:
+            return {"ok": False, "error": words.USAGE_DAYS_OUT.format(most=USAGE_DAYS)}
         now = time.time()
         rows = await asyncio.to_thread(self.ledger.use, now - span * 86400.0, now)
         first = await asyncio.to_thread(self.ledger.use_from)

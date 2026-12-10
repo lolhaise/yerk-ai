@@ -18,6 +18,7 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 import os
 import queue
 import secrets
@@ -54,16 +55,42 @@ SIZE_WAIT = 15.0     # seconds RoomProcess.size waits for its answer (2.1.321 an
 KEEP_ALIVE = "keep_alive"
 
 
+CRASHED = "error_during_execution"   # a crash's result subtype: its usage, total and modelUsage may be zeroed, so no known use
+COUNT_MOST = 2**53                  # the largest token count a result's figure is taken at (SQLite's integers end at 2**63)
+
+
+def count_of(v: Any) -> int | None:
+    """A token count as a result says one: an int that is no bool, or a finite float with no fraction, from 0 to COUNT_MOST;
+    None for anything else, so a figure that is none never stops a turn's row or a worker's settle."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or isinstance(v, float) and not (math.isfinite(v) and v.is_integer()):
+        return None
+    return int(v) if 0 <= v <= COUNT_MOST else None
+
+
+def total_of(v: Any) -> float | None:
+    """A running total_cost_usd as a result says one: a finite number from 0 that is no bool; None for anything else."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    with contextlib.suppress(OverflowError):
+        if math.isfinite(x := float(v)) and x >= 0:
+            return x
+    return None
+
+
 def used(result: dict[str, Any] | None) -> dict[str, int | None]:
     """A turn's own tokens from its result's `usage` (stream-json input: that turn's alone, its every step summed, the main
     loop's; Claude Code's cost tracking page, 2026-12-10): input with cache writes, cache reads and output; None each where
-    the result said none, so a turn with no result is never counted as one that used nothing."""
+    the result said none, a crash's (CRASHED) or a count that is none (count_of), so a turn with no result is never counted
+    as one that used nothing."""
     u = (result or {}).get("usage")
-    if not isinstance(u, dict):
-        return {"tokens_in": None, "tokens_cached": None, "tokens_out": None}
-    n = {k: int(u.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")}
-    return {"tokens_in": n["input_tokens"] + n["cache_creation_input_tokens"], "tokens_cached": n["cache_read_input_tokens"],
-            "tokens_out": n["output_tokens"]}
+    none: dict[str, int | None] = {"tokens_in": None, "tokens_cached": None, "tokens_out": None}
+    if not isinstance(u, dict) or (result or {}).get("subtype") == CRASHED:
+        return none
+    got = [count_of(u.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")]
+    if None in got:
+        return none
+    inp, write, read, out = (int(x or 0) for x in got)
+    return {"tokens_in": inp + write, "tokens_cached": read, "tokens_out": out}
 
 
 def claude_bin() -> str:
@@ -613,12 +640,15 @@ class RoomProcess:
     def spend(self, turn: Turn) -> float | None:
         """The turn's own dollars at API list prices: its result's total_cost_usd, in stream-json input the running total of the process plus what a
         resume restored (Claude Code's cost tracking page, 2026-12-10: subagents and side calls in it, an estimate from its own price table), less the
-        one before it. None where that is not known (a copy's first, a resume with no row of its session saying one) or the total fell, the rest of the
-        process measured from it. A crash's fallen total is no row's running total (a crashed process saves none): a resume goes on from the row before."""
-        total = (turn.result or {}).get("total_cost_usd")
-        if isinstance(total, bool) or not isinstance(total, (int, float)):
+        one before it. None where that is not known (a copy's first, a resume with no row of its session saying one, a total that is no finite number from
+        0, a crash's result) or the total fell, the rest of the process measured from it. A crash's total is no row's running total (a crashed process
+        saves none, and its figures may be zeroed): a resume goes on from the row before."""
+        if (total := total_of((turn.result or {}).get("total_cost_usd"))) is None:
+            return None                                                  # no total: a bool, a negative, NaN or infinite one
+        was, self.spent = self.spent, total
+        if (turn.result or {}).get("subtype") == CRASHED:                # a crash's figures may be zeroed: no known use, no row's total
+            turn.spent = None
             return None
-        was, self.spent = self.spent, float(total)
         fell = was is not None and self.spent < was                      # a crash's zeroed total, a resume that restored less
         turn.spent = None if fell and not (self.spent and turn.outcome == "ok") else self.spent   # a smaller restore's is a running total
         return None if was is None or fell else round(self.spent - was, 6)
