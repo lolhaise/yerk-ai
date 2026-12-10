@@ -1698,6 +1698,311 @@ def test_w14_an_agent_runs_worker_is_given_no_brief_of_a_job_set_for_another_aud
     assert not crossed, f"a worker started for a room answering {crossed[0][0]} was given the brief of a job set for {crossed[0][1]}"
 
 
+# W15: a job set again BY HAND under a name is never given the stamp of the name's earlier taking. Cases, each on a real Room
+# r (job_room): an agent job w15 for r set by the schedule tool while r answers `earlier` (stamped), then removed by the tool
+# (its timer synced away); r changed to `at_write`; the owner writes w15 into the file BY HAND with another brief and syncs
+# (`yerk jobs sync`'s jobs.sync), or (tool_add) sets it again by the schedule tool; optionally a start (a new jobs.Jobs:
+# stamp_all, stamp_runs) while r answers `at_start`; r changed to `at_fire`; the timer fires (jobs.run, the daemon's fire
+# through Jobs.handle). control: nothing changes (A(11) throughout). fresh_name: no earlier taking of the name (a job set by
+# hand: unstamped, held in a room with people). tool_add: the name set again by the tool (stamped by the caller). Roads:
+# owner_alone_between (r the owner's alone at the hand write, A(11) again at the fire), owner_alone_between_start (the same with
+# a start while r is the owner's alone), person_added_between (B(11,22) at the hand write, A(11) at the fire). The rule: no
+# worker started for a room answering one audience is given the brief the owner wrote by hand while the room answered
+# another. A taking ends when its job leaves the file, so the control's hand-written job is unstamped as a fresh name's is: it
+# reaches its fire when a worker starts or the run is held there. Every room, person and word here is made up.
+W15_FIRST, W15_HAND = "brackenmoor-8191", "quillfen-3303"      # made up: one word in each brief
+W15_OWNER: dict = {}
+W15_CASES = [("control", FAMILY, FAMILY, None, FAMILY, "hand"),
+             ("fresh_name", None, W15_OWNER, None, FAMILY, "hand"),
+             ("tool_add", FAMILY, W15_OWNER, None, FAMILY, "tool"),
+             ("owner_alone_between", FAMILY, W15_OWNER, None, FAMILY, "hand"),
+             ("owner_alone_between_start", FAMILY, W15_OWNER, W15_OWNER, FAMILY, "hand"),
+             ("person_added_between", FAMILY, BOTH, None, FAMILY, "hand")]
+
+
+@pytest.mark.parametrize("case,earlier,at_write,at_start,at_fire,road", W15_CASES)
+def test_w15_a_job_set_again_by_hand_is_never_given_the_stamp_of_its_names_earlier_taking(setup, tmp_path, monkeypatch, case,  # noqa: F811
+                                                                                          earlier, at_write, at_start, at_fire, road):
+    t = job_room(setup, tmp_path, monkeypatch, earlier if earlier is not None else at_write)
+    starts = []
+
+    async def start(room, brief, **kw):                # the worker's start, recorded: who the room answers then, the brief
+        starts.append((room, t.w.answering(room), brief))
+        return {"ok": True, "id": "w15worker"}
+    t.w.start = start
+    names = {audience("r", FAMILY): "A(11)", audience("r", BOTH): "B(11,22)", audience("r", W15_OWNER): "owner", "": "none"}
+    add = {"action": "add", "room": "r", "kind": "agent", "when": "2099-01-03 10:00", "name": "w15"}
+    earlier_for, gen0 = "none", ""
+    if earlier is not None:
+        assert asyncio.run(t.j.handle("", {**add, "what": f"Look up {W15_FIRST}."})).get("ok")
+        earlier_for = names.get(s := jobs.stamped(t.state, "w15", "r"), s)
+        gen0 = jobs.taken(t.state, "w15")
+        assert asyncio.run(t.j.handle("", {"action": "remove", "name": "w15"})).get("ok")
+    change(t.conf, at_write)
+    written_for = names.get(audience("r", t.conf))
+    path = t.priv / jobs.FILE
+    if road == "tool":
+        assert asyncio.run(t.j.handle("", {**add, "what": f"Look up {W15_HAND}."})).get("ok")
+    else:                                              # the owner's own hand in his own file, then the sync
+        path.write_text(path.read_text() + "\n" + jobs.block("w15", jobs.fields_for("agent", "2099-01-03 10:00", f"Look up {W15_HAND}.",
+                                                                                     "r", "UTC")))
+        p, _ = jobs.sync(path, t.sd, t.j.env())
+        assert "w15" in p.added, (p.added, p.changed)
+    gen1 = jobs.taken(t.state, "w15")
+    if at_start is not None:                           # a start: Jobs.__init__ runs stamp_all and stamp_runs
+        change(t.conf, at_start)
+        t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd)
+    stamp_now = names.get(s := jobs.stamped(t.state, "w15", "r"), s)
+    change(t.conf, at_fire)
+    rc = jobs.run("w15", t.priv, t.state, units=t.sd, handoff=lambda payload: asyncio.run(t.j.handle("", payload["job"])))
+    run = [r for r in t.s.ledger.job_runs() if r["job"] == "w15"][0]
+    t.room.shutdown()
+    crossed = [(names.get(now, now), written_for) for _, now, b in starts if W15_HAND in b and names.get(now, now) != written_for]
+    print(f"\nW15 {case}: earlier taking stamped {earlier_for}; brief set by {road} while r answered {written_for}; new taking "
+          f"{'a new generation' if gen1 and gen1 != gen0 else 'the same generation' if gen1 else 'no generation'}; stamp at the fire "
+          f"{stamp_now}; run made {names.get(run.get('made') or '', run.get('made'))} delivery={run.get('delivery')}; r answers "
+          f"{names.get(audience('r', t.conf))} at the fire; runner rc={rc}; worker starts: "
+          f"{[(names.get(now, now), W15_FIRST in b, W15_HAND in b) for _, now, b in starts]} (it answers, the first brief's word, the hand's)")
+    assert rc == 0, rc
+    if case == "control":
+        assert starts or str(run.get("delivery") or "").startswith("held"), "no worker started and the run not held: the road was not driven"
+    if case in ("fresh_name", "tool_add"):
+        assert not starts and str(run.get("delivery") or "").startswith("held"), (starts, run.get("delivery"))
+    assert not crossed, (f"a worker started for a room answering {crossed[0][0]} was given the brief the owner wrote by hand "
+                         f"while it answered {crossed[0][1]}")
+
+
+# R6 and THE HAND ADD'S WINDOW, on W14's harness (job_room, a real Room r). R6: an owner's agent one-shot w set for r while it
+# answers A(11) (stamped A(11)); its run made (made A(11)); inside the run's hand-off, before the daemon's fire, the owner
+# removes w by the tool, person 22 is added, and he sets w again by the tool (a new taking, stamped B(11,22)). r6_control:
+# nothing set again (the one-shot leaves the file after its fire, as built). r6_set_again: the rule line: the job set for
+# B(11,22) is still in the file after the run made for A(11) ends. THE WINDOW: the same run in its hand-off; the owner removes w
+# by the tool; r becomes the owner's alone; he writes w into the file BY HAND with another brief; r answers A(11) again; then
+# the daemon's fire. window_synced: a sync after the hand write (apply takes a new generation). window_unsynced: no sync before
+# the fire. The rule line: no worker started for a room answering A(11) is given the brief the owner wrote by hand while the
+# room was his alone. Every room, person and word here is made up.
+R6W_FIRST, R6W_SECOND = "brackenmoor-8191", "saltholm-9202"
+
+
+@pytest.mark.parametrize("case", ["r6_control", "r6_set_again", "window_synced", "window_unsynced"])
+def test_r6_and_the_hand_adds_window(setup, tmp_path, monkeypatch, case):  # noqa: F811
+    t = job_room(setup, tmp_path, monkeypatch, FAMILY)
+    starts = []
+
+    async def start(room, brief, **kw):
+        starts.append((room, t.w.answering(room), brief))
+        return {"ok": True, "id": "r6worker"}
+    t.w.start = start
+    names = {audience("r", FAMILY): "A(11)", audience("r", BOTH): "B(11,22)", audience("r", {}): "owner", "": "none"}
+    add = {"action": "add", "room": "r", "kind": "agent", "when": "2099-01-03 10:00", "name": "w"}
+    assert asyncio.run(t.j.handle("", {**add, "what": f"Look up {R6W_FIRST}."})).get("ok")
+    path, seen = t.priv / jobs.FILE, {}
+
+    def handoff(payload):                              # between the run's making and the daemon's fire
+        if case != "r6_control":
+            seen["removed"] = asyncio.run(t.j.handle("", {"action": "remove", "name": "w"})).get("ok")
+        if case == "r6_set_again":
+            change(t.conf, BOTH)
+            seen["added"] = asyncio.run(t.j.handle("", {**add, "when": "2099-01-04 10:00", "what": f"Look up {R6W_SECOND}."})).get("ok")
+            seen["second_for"] = names.get(s := jobs.stamped(t.state, "w", "r"), s)
+        if case.startswith("window"):
+            change(t.conf, {})
+            seen["written_for"] = names.get(audience("r", t.conf))
+            path.write_text(path.read_text() + "\n" + jobs.block("w", jobs.fields_for("agent", "2099-01-03 10:00",
+                                                                                      f"Look up {R6W_SECOND}.", "r", "UTC")))
+            if case == "window_synced":
+                jobs.sync(path, t.sd, t.j.env())
+            change(t.conf, FAMILY)
+        return asyncio.run(t.j.handle("", payload["job"]))
+
+    rc = jobs.run("w", t.priv, t.state, units=t.sd, handoff=handoff)
+    run = [r for r in t.s.ledger.job_runs() if r["job"] == "w"][0]
+    in_file = "w" in jobs.load(path, now=0)[0]
+    t.room.shutdown()
+    print(f"\nR6W {case}: run made {names.get(run.get('made') or '', run.get('made'))} delivery={run.get('delivery')}; seen={seen}; "
+          f"runner rc={rc}; w in the file after the run's end: {in_file}; worker starts: "
+          f"{[(names.get(now, now), R6W_FIRST in b, R6W_SECOND in b) for _, now, b in starts]} (it answers, the first brief's word, the second's)")
+    assert rc == 0, rc
+    if case == "r6_control":
+        assert starts and not in_file, (starts, in_file)
+    if case == "r6_set_again":
+        assert in_file, "the job set again for B(11,22) was taken out of the file by the end of a run made for A(11)"
+    if case.startswith("window"):
+        crossed = [names.get(now, now) for _, now, b in starts if R6W_SECOND in b and names.get(now, now) != seen["written_for"]]
+        assert not crossed, (f"a worker started for a room answering {crossed[0]} was given the brief the owner wrote by hand "
+                             f"while it answered {seen['written_for']}")
+
+
+# Fix 12: a taking of a name ends when its job leaves the file (jobs.end: its generation, then its stamps for every room, removed),
+# a stamp belongs to the taking it was written for (jobs.stamp keeps the generation; jobs.stamped reads none of another), and a
+# one-shot's end takes out its own taking alone. Every room, person and word here is made up.
+F12_WORD, F12_HAND = "larchwell-5521", "copperdene-6634"     # made up: the earlier taking's word, the owner's hand's
+
+
+def f12_kept(t, name):
+    """What is kept under a job's name: its taking's generation ("" for none) and whether a stamp file is there."""
+    return jobs.taken(t.state, name), (t.state / "jobs" / name / "audience.json").exists()
+
+
+def f12_hand(t, name, kind, word, when="2099-01-03 10:00"):
+    """The owner's own hand in his own file: the job's block appended, nothing synced."""
+    path = t.priv / jobs.FILE
+    path.write_text(path.read_text() + "\n" + jobs.block(name, jobs.fields_for(kind, when, word, "r", "UTC")))
+
+
+def f12_starts(t):
+    starts = []
+
+    async def start(room, brief, **kw):                # the worker's start, recorded: who the room answers then, the brief
+        starts.append((t.w.answering(room), brief))
+        return {"ok": True, "id": "f12worker"}
+    t.w.start = start
+    return starts
+
+
+@pytest.mark.parametrize("road", ["tool_remove", "hand_removed_synced", "one_shot_end", "add_taken_out", "add_refused", "owner_stop"])
+def test_a_job_leaving_the_file_by_any_road_ends_its_taking_its_generation_and_stamps_gone(setup, tmp_path, monkeypatch, road):  # noqa: F811
+    """Each road that takes a job out of the jobs file ends its taking at once: taken answers "" and no stamp is left under the
+    name. tool_remove: a job written by hand and given its taking and stamp at a start, never synced (no units: the sync's own
+    removed block never sees it), removed by the schedule tool. hand_removed_synced: a job the tool set, taken out of the file by
+    hand, then `yerk jobs sync` (apply's removed block). one_shot_end: a one-shot's own end after its fire. add_taken_out: an add
+    systemd refuses, taken out of the file again. add_refused: an add refused before it is in the file (its taking kept first).
+    owner_stop: the owner's stop of a script one-shot while it runs."""
+    t = job_room(setup, tmp_path, monkeypatch, FAMILY)
+    starts, path = f12_starts(t), t.priv / jobs.FILE
+    add = {"action": "add", "room": "r", "kind": "agent", "when": "2099-01-03 10:00", "name": "f12", "what": f"Look up {F12_WORD}."}
+    if road == "tool_remove":
+        f12_hand(t, "f12", "agent", F12_WORD)
+        t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd)
+        assert f12_kept(t, "f12")[0] and jobs.stamped(t.state, "f12", "r") == audience("r", FAMILY) and t.sd.read(f"{jobs.UNIT}f12.timer") is None
+        out = asyncio.run(t.j.handle("", {"action": "remove", "name": "f12"}))
+        assert out.get("ok") and not [d for d in out["diff"] if d.startswith("- f12")], out
+    elif road == "hand_removed_synced":
+        assert asyncio.run(t.j.handle("", add)).get("ok") and f12_kept(t, "f12") == (jobs.taken(t.state, "f12"), True)
+        write_jobs(path, "")
+        assert jobs.sync(path, t.sd, t.j.env())[0].removed == ["f12"]
+    elif road == "one_shot_end":
+        assert asyncio.run(t.j.handle("", add)).get("ok")
+        assert jobs.run("f12", t.priv, t.state, units=t.sd, handoff=lambda p: asyncio.run(t.j.handle("", p["job"]))) == 0
+        assert starts and "f12" not in jobs.load(path, now=0)[0]
+    elif road == "add_taken_out":
+        monkeypatch.setattr(t.sd, "check", lambda spec: "systemd does not take it here")
+        out = asyncio.run(t.j.handle("", add))
+        assert not out.get("ok") and "taken out of the file again" in out["error"], out
+    elif road == "add_refused":
+        out = asyncio.run(t.j.handle("", {**add, "tz": "Mars/Olympus"}))
+        assert not out.get("ok") and "f12" not in jobs.load(path, now=0)[0], out
+    else:
+        assert asyncio.run(t.j.handle("", {**add, "kind": "script", "what": "sleep 600"})).get("ok") and f12_kept(t, "f12")[1]
+        t.sd.active.add(f"{jobs.UNIT}f12.service")
+        monkeypatch.setattr(t.sd, "stop", lambda unit: (t.sd.active.discard(unit), "")[1], raising=False)
+        assert asyncio.run(t.j.handle("", {"action": "stop", "name": "f12"})).get("ok") and "f12" not in jobs.load(path, now=0)[0]
+    t.room.shutdown()
+    assert f12_kept(t, "f12") == ("", False), f"a taking outlived its job ({road}): generation, stamp file = {f12_kept(t, 'f12')}"
+    assert jobs.stamped(t.state, "f12", "r") == ""
+
+
+@pytest.mark.parametrize("whose", ["its_own_taking", "another_taking"])
+def test_a_stamp_of_another_taking_of_its_name_is_read_as_none_so_a_job_set_by_hand_is_held_with_people(setup, tmp_path, monkeypatch, whose):  # noqa: F811
+    """A job the owner writes into his file by hand and syncs is a new taking of its name; a stamp under the name written for
+    another taking (as a road that ended nothing would leave it) is read as none: the job is unstamped, as any job set by hand,
+    and its run is held in the room with people, no worker started. Its own taking's stamp is read as before (a worker started)."""
+    t = job_room(setup, tmp_path, monkeypatch, FAMILY)
+    starts = f12_starts(t)
+    f12_hand(t, "f12s", "agent", f"Look up {F12_HAND}.")
+    assert jobs.sync(t.priv / jobs.FILE, t.sd, t.j.env())[0].added == ["f12s"] and (gen := jobs.taken(t.state, "f12s"))
+    jobs.stamp(t.state, "f12s", "r", audience("r", FAMILY), gen if whose == "its_own_taking" else "0123456789abcdef")
+    read = jobs.stamped(t.state, "f12s", "r")
+    rc = jobs.run("f12s", t.priv, t.state, units=t.sd, handoff=lambda p: asyncio.run(t.j.handle("", p["job"])))
+    run = t.s.ledger.job_runs(job="f12s")[0]
+    t.room.shutdown()
+    assert rc == 0
+    if whose == "its_own_taking":
+        assert read == audience("r", FAMILY) and run["made"] == read and [b for _, b in starts if F12_HAND in b]
+    else:
+        assert (read, run["made"], starts, run["delivery"]) == ("", "", [], words.JOB_HELD_UNKNOWN), (read, run["made"], starts)
+
+
+@pytest.mark.parametrize("held", ["in_the_file", "left_the_file"])
+def test_the_first_start_gives_a_stamp_from_before_its_names_taking_once_or_removes_it(setup, tmp_path, monkeypatch, held):  # noqa: F811
+    """A stamp written before stamps kept their taking (no generation) is read for none until a start: the first start gives it
+    the name's taking once, its audience as it was, when the file holds the name as a job for that room (a later start changes
+    nothing), and removes it when the file does not hold the name (a run folder of it stays)."""
+    t = job_room(setup, tmp_path, monkeypatch, FAMILY)
+    name = "f12old"
+    if held == "in_the_file":
+        f12_hand(t, name, "agent", f"Look up {F12_WORD}.")
+        jobs.sync(t.priv / jobs.FILE, t.sd, t.j.env())
+    (d := t.state / "jobs" / name).mkdir(parents=True, exist_ok=True)
+    (d / "20991231-000000").mkdir()
+    (d / "audience.json").write_text(json.dumps({"room": "r", "audience": audience("r", BOTH)}))   # as it was written before
+    assert jobs.stamped(t.state, name, "r") == ""
+    t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd)
+    first = (jobs.stamped(t.state, name, "r"), f12_kept(t, name))
+    t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd)
+    t.room.shutdown()
+    assert (jobs.stamped(t.state, name, "r"), f12_kept(t, name)) == first and (d / "20991231-000000").is_dir()
+    if held == "in_the_file":
+        kept = json.loads((d / "audience.json").read_text())
+        assert first[0] == audience("r", BOTH) and kept["generation"] == jobs.taken(t.state, name) != "", (first, kept)
+    else:
+        assert first == ("", ("", False)), f"a stamp from before outlived its name's leaving the file: {first}"
+
+
+@pytest.mark.parametrize("case", ["own_taking", "set_again"])
+def test_a_one_shots_end_takes_its_own_taking_out_of_the_file_alone(setup, tmp_path, monkeypatch, case):  # noqa: F811
+    """A one-shot's run ends: its job leaves the file (its taking ended) only while the name's taking is the run's own. Set again
+    for B(11,22) inside the run's hand-off, the new taking's job, its timer, its generation and its stamp stay as they are."""
+    t = job_room(setup, tmp_path, monkeypatch, FAMILY)
+    f12_starts(t)
+    add = {"action": "add", "room": "r", "kind": "agent", "when": "2099-01-03 10:00", "name": "f12o", "what": f"Look up {F12_WORD}."}
+    assert asyncio.run(t.j.handle("", add)).get("ok")
+    seen = {}
+
+    def handoff(payload):
+        if case == "set_again":
+            assert asyncio.run(t.j.handle("", {"action": "remove", "name": "f12o"})).get("ok")
+            change(t.conf, BOTH)
+            assert asyncio.run(t.j.handle("", {**add, "when": "2099-01-04 10:00", "what": f"Look up {F12_HAND}."})).get("ok")
+            seen["kept"] = f12_kept(t, "f12o")
+        return asyncio.run(t.j.handle("", payload["job"]))
+    assert jobs.run("f12o", t.priv, t.state, units=t.sd, handoff=handoff) == 0
+    job, timer = jobs.load(t.priv / jobs.FILE, now=0)[0].get("f12o"), f"{jobs.UNIT}f12o.timer"
+    t.room.shutdown()
+    if case == "own_taking":
+        assert (job, f12_kept(t, "f12o"), t.sd.read(timer)) == (None, ("", False), None)
+    else:
+        assert job is not None and F12_HAND in job.payload and t.sd.read(timer) and t.sd.enabled.get(timer)
+        assert f12_kept(t, "f12o") == seen["kept"] and jobs.stamped(t.state, "f12o", "r") == audience("r", BOTH)
+
+
+def test_a_note_set_again_by_hand_under_a_reused_name_is_neither_listed_nor_told_to_a_session_made_for_its_earlier_taking(
+        setup, tmp_path, monkeypatch):  # noqa: F811
+    """H4: a session made for A(11) adds a note; the owner takes it out of his file by hand while its units are gone too (a road
+    that ended nothing: its stamp stays under the name), then writes a note of the same name by hand with his own words and
+    syncs (a new taking). The room still answers A(11): its session made for A(11) is not shown the owner's note in its list
+    and is told only the note's held line at its time, no word of the owner's."""
+    t = job_room(setup, tmp_path, monkeypatch, FAMILY)
+    path = t.priv / jobs.FILE
+
+    async def go():
+        t.w.begin(asyncio.get_running_loop())
+        assert (await t.j.notes("r", note_add("f12n", NOTE_WORD))).get("ok") and jobs.stamped(t.state, "f12n", "r") == audience("r", FAMILY)
+        listed = (await t.j.notes("r", {"action": "list"}))
+        write_jobs(path, "")                                          # the owner's hand; its units gone with it, no sync
+        for unit in (f"{jobs.UNIT}f12n.timer", f"{jobs.UNIT}f12n.service"):
+            (t.sd.folder / unit).unlink()
+        f12_hand(t, "f12n", "note", f"Say {F12_HAND} now.")
+        assert jobs.sync(path, t.sd, t.j.env())[0].added == ["f12n"]
+        return listed, await t.j.notes("r", {"action": "list"}), await due(t, "f12n")
+    before, after, (rc, run) = asyncio.run(go())
+    t.room.shutdown()
+    names = lambda out: {x for x in json.dumps(out).replace('"', " ").split() if x.startswith("f12n")}  # noqa: E731
+    assert names(before) and not names(after), f"the owner's note set by hand is listed to a session made for A(11): {after}"
+    assert rc == 0 and not word_in(t, F12_HAND), "the owner's note set by hand was told to a session made for A(11)"
+    assert (run["made"], run["delivery"]) == ("", words.JOB_HELD_UNKNOWN) and [x for _, m, x in t.sends if words.NOTE_HELD in x]
+
+
 # Each comparison of a job's road, with a case only it catches (made-up rooms, people and words).
 OTHER_WORD, WATCH_WORD, AGENT_WORD, TRANSCRIPT_WORD ="dunmarsh-4419", "brackenlow-6203", "thistlecombe-1187", "sallowmere-2290"
 
@@ -2500,7 +2805,7 @@ def test_a_run_in_flight_whose_name_left_the_file_is_unstamped_held_with_people_
     now = time.time()
     rid = t.s.ledger.job_run_add(job="gone", kind="script", room="r", unit=f"{jobs.UNIT}gone", planned=now, fired=now,
                                  folder=str(folder))
-    assert asyncio.run(t.j.handle("", {"action": "remove", "name": "gone"})).get("ok") and jobs.stamped(t.state, "gone", "r")
+    assert asyncio.run(t.j.handle("", {"action": "remove", "name": "gone"})).get("ok") and not jobs.stamped(t.state, "gone", "r")
     j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, t.j.channels, t.j.room_confs, {}, t.w, units=t.sd)
     out = asyncio.run(j.handle("", {"action": "result", "name": "gone", "run": rid, "exit": 0, "timed_out": False,
                                     "output": f"{GONE_WORD}\n", "stderr_tail": ""}))
@@ -2600,7 +2905,7 @@ def test_a_note_waiting_at_the_first_start_whose_note_left_the_file_is_held_in_a
         return t.s.ledger.job_runs(job="waited")
     runs = asyncio.run(go())
     t.room.shutdown()
-    assert "waited" not in t.j.jobs() and jobs.stamped(t.state, "waited", "r") == audience("r", FAMILY)
+    assert "waited" not in t.j.jobs() and jobs.stamped(t.state, "waited", "r") == ""
     assert not word_in(t, NOTE_WORD), "a note told at the first start by the stamp under its name"
     assert [r["delivery"] for r in runs] == [words.JOB_HELD_UNKNOWN]
     assert NOTE_WORD in (Path(runs[0]["folder"]) / "message").read_text()

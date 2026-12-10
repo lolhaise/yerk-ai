@@ -642,17 +642,20 @@ def plan(path: Path, units: Systemd, env: Env, now: float | None = None) -> Plan
     return p
 
 
-def apply(p: Plan, units: Systemd, env: Env) -> None:
+def apply(p: Plan, units: Systemd, env: Env, taken_now: Collection[str] = ()) -> None:
     """Write the changed units, reload once, start the new timers and restart the changed ones,
-    disable and remove the dropped ones."""
+    disable and remove the dropped ones. `taken_now`: the names whose new taking the caller kept just now (schedule_add, its
+    stamp written for it): not taken again."""
     for name in p.removed:
         why = units.disable_now(f"{UNIT}{name}.timer")
         if why:
             log.warning("job %s: %s", name, why)
         units.remove(f"{UNIT}{name}.timer")
         units.remove(f"{UNIT}{name}.service")
+        if env.state.is_dir():                   # its job left the file (or can run no more as it is): its taking ends
+            end(env.state, name)
     for name in p.added:                         # a job new to its units (set by hand, or added): a new taking, before its timer
-        if env.state.is_dir():
+        if env.state.is_dir() and name not in taken_now:
             try:
                 take(env.state, name)
             except OSError as e:
@@ -687,9 +690,10 @@ def readback(jobs: dict[str, Job], units: Systemd, now: float | None = None) -> 
     return out
 
 
-def sync(path: Path, units: Systemd, env: Env, now: float | None = None) -> tuple[Plan, dict[str, dict[str, Any]]]:
+def sync(path: Path, units: Systemd, env: Env, now: float | None = None,
+         taken_now: Collection[str] = ()) -> tuple[Plan, dict[str, dict[str, Any]]]:
     p = plan(path, units, env, now)
-    apply(p, units, env)
+    apply(p, units, env, taken_now)
     return p, readback(p.jobs, units, now)
 
 
@@ -802,21 +806,32 @@ def told_id(run: dict[str, Any]) -> str:
     return f"{'note' if run['kind'] == 'note' else 'watch'}-{run['id']}"
 
 
-def stamp(state: Path, name: str, room: str, made: str) -> None:
+def stamp(state: Path, name: str, room: str, made: str | None, gen: str = "") -> None:
     """Who job `name` was set for in `room` (config.audience), kept by the code when it is added (schedule_add) or, set
     before this was kept, once at a start (Jobs.stamp_all): in the job's own folder of the state folder (0600), never in the
-    jobs file (the owner's) and never from a request. Its tell and its fire compare it with who the room answers then."""
+    jobs file (the owner's) and never from a request. Its tell and its fire compare it with who the room answers then. It
+    holds the taking it was written for (`gen`, take), and is read for no other (stamped). `made` None: the name's stamp
+    removed, for every room (its taking ended: end)."""
+    if made is None:
+        (state / "jobs" / name / MADE).unlink(missing_ok=True)
+        return
     (d := state / "jobs" / name).mkdir(parents=True, exist_ok=True)
-    write_private(d / MADE, json.dumps({"room": room, "audience": made}))
+    write_private(d / MADE, json.dumps({"room": room, "audience": made, "generation": gen}))
 
 
-def stamped(state: Path, name: str, room: str) -> str:
-    """The audience job `name` was set for in `room`; "" when none is kept for that room (set before this, or by hand)."""
+def stamped(state: Path, name: str, room: str, gen: str | None = None) -> str:
+    """The audience job `name` was set for in `room` in the name's taking now (taken); "" when none is kept for that room (set
+    by hand, or in a taking that ended) or the stamp's taking is another. `gen`: the stamp of that taking instead ("": one
+    written before stamps kept their taking, read by the first start's pass alone, Jobs.stamp_all)."""
     try:
         d = json.loads((state / "jobs" / name / MADE).read_text())
     except (OSError, ValueError):
         return ""
-    return str(d.get("audience") or "") if isinstance(d, dict) and d.get("room") == room else ""
+    if not isinstance(d, dict) or d.get("room") != room:
+        return ""
+    if not (want := taken(state, name) if gen is None else gen) and gen is None:       # no taking now: no stamp is its
+        return ""
+    return str(d.get("audience") or "") if str(d.get("generation") or "") == want else ""
 
 
 def take(state: Path, name: str) -> str:
@@ -830,12 +845,26 @@ def take(state: Path, name: str) -> str:
 
 
 def taken(state: Path, name: str) -> str:
-    """The generation of the taking of job `name` the jobs file holds now; "" when none is kept."""
+    """The generation of the taking of job `name` the jobs file holds now; "" when none is kept (or its taking ended)."""
     try:
         d = json.loads((state / "jobs" / name / TAKEN).read_text())
     except (OSError, ValueError):
         return ""
     return str(d.get("generation") or "") if isinstance(d, dict) else ""
+
+
+def end(state: Path, name: str) -> bool:
+    """The taking of job `name` ended, its job out of the jobs file (schedule_remove, apply's removed units, a one-shot's own
+    end in run, the owner's stop of a one-shot, an add taken out again): its generation, then its stamps for every room,
+    removed, so taken and stamped answer "" until a new taking writes its own, and a run of it finds no job of its taking.
+    False (logged) when they could not be removed: a stamp left is read for no later taking (stamped)."""
+    try:
+        (state / "jobs" / name / TAKEN).unlink(missing_ok=True)
+        stamp(state, name, "", None)
+        return True
+    except OSError as e:
+        log.warning("job %s: its taking could not be ended: %s", name, e)
+        return False
 
 
 def generation_of(run: dict[str, Any] | None) -> str | None:
@@ -954,9 +983,12 @@ def run(name: str, private: Path, state: Path, units: Systemd | None = None,
         print(f"job {name}: {why}", file=sys.stderr)
         rc = rc or 1
     kept = job.kind != "agent" or bool(out.get("ok")) or keep(folder, job)     # not taken: its definition kept first (0600)
-    if job.when == "at" and kept:
+    if job.when == "at" and kept and not (gen and taken(state, name) == gen):     # the name is another taking's now, or none's
+        log.info("job %s: one-shot fired; its name is not this run's taking now, so the jobs file is left as it is", name)
+    elif job.when == "at" and kept:
         try:
-            remove(private / FILE, name)
+            if remove(private / FILE, name):   # this run's own taking alone: out of the file, and the taking ends with it
+                end(state, name)
             p, _ = sync(private / FILE, units, env_for(private, state))
             log.info("job %s: one-shot fired, removed from the file (%s)", name, "; ".join(diff_lines(p)))
         except (OSError, subprocess.SubprocessError, JobError) as e:
@@ -1007,29 +1039,34 @@ def schedule_add(path: Path, units: Systemd, env: Env, name: str, kind: str, whe
     if not tz:
         return {"ok": False, "error": f"give `tz` (an IANA name such as Europe/Paris): room {room!r} has no timezone "
                                       "configured, and nothing is put on UTC by accident"}
+    gen = ""
     try:
         fields = fields_for(kind, when, what, room, tz, deliver, cap, account, model, effort, addons, wakes)
         if env.state.is_dir() and _span(path.read_text() if path.is_file() else "", name) is None:
             try:                                # a new taking, kept before the job is in the file: no read finds it without
-                take(env.state, name)
+                gen = take(env.state, name)
             except OSError as e:
                 return {"ok": False, "error": f"the job's taking could not be kept ({e}); nothing was added"}
         job = add(path, name, fields)
         try:
             if made:                            # every caller's code gives one (Jobs.add, yerk schedule); none: unstamped
-                stamp(env.state, name, room, made)
+                stamp(env.state, name, room, made, gen)     # of this taking: the sync keeps it (taken_now), never takes anew
         except OSError as e:                    # no job runs without who it was set for: out of the file again
-            remove(path, name)
+            if remove(path, name) and gen:
+                end(env.state, name)
             return {"ok": False, "error": f"who the job is set for could not be kept ({e}); it was taken out of the file again"}
-        p, back = sync(path, units, env)
+        p, back = sync(path, units, env, taken_now=(name,) if gen else ())
     except JobError as e:
+        if gen and _span(path.read_text() if path.is_file() else "", name) is None:   # refused before it was in the file: its taking ends
+            end(env.state, name)
         return {"ok": False, "error": str(e)}
     except (OSError, subprocess.SubprocessError) as e:
         return {"ok": False, "error": f"the sync failed: {e}"}
     r = back.get(name, {})
     if name in p.errors or name in p.failed or not r.get("scheduled"):
         why = p.errors.get(name) or p.failed.get(name) or "systemd shows no timer for it"
-        remove(path, name)
+        if remove(path, name) and gen:
+            end(env.state, name)
         return {"ok": False, "error": f"not scheduled: {why}; the job was taken out of the file again"}
     now = time.time()
     return {"ok": True, "name": name, "unit": r["unit"], "schedule": job.describe(), "room": room, "tz": job.tz,
@@ -1039,7 +1076,8 @@ def schedule_add(path: Path, units: Systemd, env: Env, name: str, kind: str, whe
 
 def schedule_remove(path: Path, units: Systemd, env: Env, name: str) -> dict[str, Any]:
     try:
-        had = remove(path, name)
+        if (had := remove(path, name)) and env.state.is_dir():     # its job out of the file: its taking ends at once
+            end(env.state, name)
         p, _ = sync(path, units, env)
     except (OSError, subprocess.SubprocessError) as e:
         return {"ok": False, "error": f"the sync failed: {e}"}
@@ -1130,7 +1168,8 @@ def stop_script(path: Path, units: Systemd, env: Env, ledger: Ledger, job: Job, 
     for r in closed:
         ledger.job_run_set(int(r["id"]), ended=now, exit="stopped", result="stopped", delivery="none", note=f"stopped from {who}")
     if job.when == "at":
-        remove(path, job.name)
+        if remove(path, job.name) and env.state.is_dir():          # out of the file: its taking ends with it
+            end(env.state, job.name)
         sync(path, units, env)
     run = (closed or found or [{"id": 0, "fired": now}])[0]      # none on file yet: stopped as the runner started
     return {"ok": True, "name": job.name, "run": int(run["id"]), "closed": [int(r["id"]) for r in closed], "line": words.JOB_STOP.format(
@@ -1208,18 +1247,27 @@ class Jobs:
 
     def stamp_all(self) -> None:
         """At a start: each job of the file with none kept for its room (set before stamps were kept, or written in by hand) is
-        stamped once with who its room answers now, never read from the conf again: a later change holds it as any."""
-        for name, job in self.jobs().items():
-            if job.room in self.room_confs and not stamped(self.state, name, job.room):
-                try:
-                    stamp(self.state, name, job.room, self.workers.answering(job.room))
-                except OSError as e:
-                    log.warning("job %s: who its room answers could not be kept: %s", name, e)
+        stamped once with who its room answers now, never read from the conf again: a later change holds it as any. A stamp
+        from before stamps kept their taking is given the name's taking once while the file holds the name as a job for its
+        room (its audience as it was); the stamp of a name the file does not hold is removed."""
+        jobs = self.jobs()
+        for name, job in jobs.items():
             if not taken(self.state, name):             # a job in the file with no taking kept (before generations): one, once
                 try:
                     take(self.state, name)
                 except OSError as e:
                     log.warning("job %s: its taking could not be kept: %s", name, e)
+            try:
+                if (had := stamped(self.state, name, job.room, "")) and (gen := taken(self.state, name)):   # from before: its taking
+                    stamp(self.state, name, job.room, had, gen)
+                elif job.room in self.room_confs and not stamped(self.state, name, job.room):
+                    stamp(self.state, name, job.room, self.workers.answering(job.room), taken(self.state, name))
+            except OSError as e:
+                log.warning("job %s: who its room answers could not be kept: %s", name, e)
+        with suppress(OSError):
+            for d in (self.state / "jobs").iterdir():
+                if d.name not in jobs and d.is_dir():
+                    stamp(self.state, d.name, "", None)     # its name left the file: no stamp outlives it
 
     def stamp_runs(self) -> None:
         """At a start, after stamp_all: each run from before runs kept what they were made with, still in flight (no end, or not
@@ -1377,8 +1425,8 @@ class Jobs:
             return self.tell(run)
         name, room = str(run["job"]), str(run["room"])
         if (job := job or self.job_of(run)) is None:
-            if not (gen := generation_of(run)) or taken(self.state, name) in ("", gen):     # its taking left the file, or none
-                return {"ok": False, "error": f"no job {name!r}"}
+            if not (gen := generation_of(run)) or (now := taken(self.state, name)) == gen or not now and name not in self.jobs():
+                return {"ok": False, "error": f"no job {name!r}"}         # its taking left the file (or none), not set again
             self.ledger.job_run_set(run_id, ended=time.time(), exit="not run", result="did not start", delivery=words.JOB_SET_AGAIN)
             await self.alert(None, words.JOB_SET_AGAIN_LINE.format(name=name, room=room), run_id, owners=True)
             log.info("job %s: run %d held, its name was taken again since it was made", name, run_id)
