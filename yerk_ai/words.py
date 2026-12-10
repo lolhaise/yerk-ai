@@ -1625,6 +1625,38 @@ PEOPLE_THE_OWNER = "not changed: that message is the owner's, and the owner is a
 PEOPLE_NO_ONE, PEOPLE_IN_TOML = "not changed: no one added here is {given}; added: {who}", "not changed: {who} is in rooms.toml, which only the owner edits"
 PEOPLE_OPS, PEOPLE_NOT_SAID, PEOPLE_NONE = "op is add or drop, or none for who is answered here", TEXTING_NOT_SAID, "none"
 PERSON_BY = "[sent by {who}, one of the {n} people this room answers]"   # above each one's message, in a room with more than one
+# a new room for a person, made from an owner room (the new_room tool, daemon.tool_new_room), on the owner's own words
+NEW_ROOM_OWNER_ONLY = "not made: new_room answers in the owner's own rooms only"
+NEW_ROOM_NAME = ("not made: {name} is no new name; a room's name is lowercase letters, digits and hyphens, not a room or a folder "
+                 "already, nor one Yerk writes a folder of itself")
+NEW_ROOM_PERSON = "not made: person is the Discord user id of the one the room is for, the owner's own for a test the owner plays"
+NEW_ROOM_VOICE_WHERE = ("not made: {name} is a secret, hidden, or outside the folders this room writes\n"
+                        "a voice file is in this room's work folder, or in a folder its shell's sandbox lets it write, outside Yerk's")
+NEW_ROOM_VOICE_LINK = "not made: {name} is reached through a link; a voice is read from this room's own folders with no link on the way"
+NEW_ROOM_VOICE_BACK = "not made: the path to {name} steps back with `..`; name the voice by its own folders, with no step back"
+NEW_ROOM_VOICE_FILE, NEW_ROOM_NOT_MADE = "not made: {name} is no file of text there", "not made: {why}"
+NEW_ROOM_VOICE_SIZE = "not made: {name} is longer than a room's voice takes, {most:,} characters"
+NEW_ROOM_WHO = "not made: who is one sentence on who the person is to the owner, three words or more and {most} characters at most"
+NEW_ROOM_LIKE = "not made: {like} is no person room on Discord to make it like\nthe person rooms: {rooms}"
+NEW_ROOM_MADE = ("made: #{room}, its person let in; it starts sealed, from a new persona and rulebook and its voice, with {like}'s wall "
+                 "and plug-ins; channel {channel}")
+NEW_ROOM_BY_HAND = "restart yerkd: the new room answers from its start"
+NEW_ROOM_CHANNEL_THERE = "a channel #{room} is there already, with whoever it lets in; the new room takes a name no channel has"
+NEW_ROOM_DISCORD_NO = "not made: Discord would not let Yerk's bot make the channel; it needs Manage Channels on the server"
+NEW_ROOM_LIKE_UNREAD = "not made: Yerk's bot cannot read {like}'s channel on Discord, whose overwrites the new one starts from"
+NEW_ROOM_DISCORD_DOWN = "not made: Discord did not answer, so nothing was made; run it again in a while"
+NEW_ROOM_LIKE_OWN = ("{key} of {like} names that room or a folder of its own inside a longer value, which a room for someone new never "
+                     "takes; make it like another person room, or change that value first")
+NEW_ROOM_UNDONE = "not made: {why}\nthe channel it made is deleted and what it wrote is in the trash, so the name is free again"
+NEW_ROOM_STRANDED = ("not made: {why}\nits channel #{room}, the person let in, could not be deleted: delete it on Discord, and the "
+                     "name is free again")
+NEW_ROOM_STAYS = ("not made: {why}\n{channel}; {room}'s block in rooms.toml could not be taken back, the file having changed meanwhile, "
+                  "so the name stays taken until the owner removes that block from it")
+NEW_ROOM_GONE = "the channel it made is deleted and what it wrote in its folder is in the trash"
+NEW_ROOM_KEPT = "its channel #{room}, the person let in, could not be deleted: delete it on Discord"
+# what a fault failed at (move.add's a.step), the tool's `why`: the fault's own words go to the log alone (STYLE rule 4)
+NEW_ROOM_FAILED = {"discord": "a call to Discord failed", "rooms": "rooms.toml could not be read or written",
+                   "folder": "the room's folder could not be written", "measure": "the new room could not be measured"}
 NOT_LISTED, NOT_A_LEVEL = "not on the list: {model}\nthe list: {models}", "not a thinking level: {effort}\nthe levels: {levels}"
 BACK_ON = "{model} not found; back on {usual}"       # a switched-to model no account could run
 # bare /model under the room's line, and its suggestions as the owner types (Yerkd.model_menu, model_picks)

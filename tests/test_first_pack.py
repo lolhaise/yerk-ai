@@ -514,8 +514,12 @@ def test_the_morning_stamp_holds_the_pack_under_its_own_key_and_the_start_size_l
     # 2026-12-10, need-2026-12-09-165: 143,289 to 143,489, the mechanics line's 200 for another room's work files
     # 2026-12-09, need-2026-12-09-169: 143,489 to 143,709, web_browser's `hand` and `take` (220)
     # 2026-12-10, need-2026-12-09-166: 143,709 to 143,808, the `logins` tool's sentence on a person's own /login (99)
-    assert b["session_start"]["total"] == 143808 and context.PACK not in b["session_start"]["appended"]
-    assert b[context.FIRST] == {context.PACK: 6000, "due": 2400} and b["per_message"]["cap"] == 6355   # need-2026-12-04-146, need-2026-12-06-152 (need-2026-12-05-151 on the same 100) and need-2026-12-07-159 (need-2026-12-07-158 on the same 100): the recall line's 100 each; need-2026-12-09-166 folded over need-2026-12-09-169: its 5
+    # 2026-12-10, need-2026-12-09-170: 143,489 to 144,567, Yerk AI's `new_room` tool (1,078)
+    # 2026-12-10, need-2026-12-09-170's third fix: 144,567 to 144,586, that entry measured again (1,097)
+    # 2026-12-10, need-2026-12-09-170 with main ee4fd4cb folded in: both of the above, 144,806
+    # 2026-12-10, need-2026-12-09-166 with main 9f698e76 folded in: 143,709 plus the 99 and the 1,097, 144,905
+    assert b["session_start"]["total"] == 144905 and context.PACK not in b["session_start"]["appended"]
+    assert b[context.FIRST] == {context.PACK: 6000, "due": 2400} and b["per_message"]["cap"] == 6365   # need-2026-12-04-146, need-2026-12-06-152 (need-2026-12-05-151 on the same 100) and need-2026-12-07-159 (need-2026-12-07-158 on the same 100): the recall line's 100 each; need-2026-12-09-166 folded over need-2026-12-09-169: its 5; and over need-2026-12-09-170: its 10
 
 
 def test_the_start_size_counts_every_part_of_a_start_and_leaves_out_the_first_messages_key_alone():

@@ -34,7 +34,7 @@ act on a running yerkd's room (close, compact, new: its next message starts a fr
 
 - `ACTION`: one of close, compact, new, freshen, add, page
 - `ROOM`: the room; add: NAME, for a room NAME-on-yerk
-- `--from SOURCE`: add: discord:<channel or thread id>, the chat that moves in
+- `--from SOURCE`: add: discord:<channel or thread id>, the chat that moves in (none: a new room, a channel of its own and no history)
 - `--person PERSON`: add: a person room, for this Discord user id, behind the wall
 - `--voice VOICE`: add: the voice file copied in (default: a one-line placeholder)
 - `--since SINCE`: add: the history from this day on, YYYY-MM-DD (default: all of it)

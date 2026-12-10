@@ -245,7 +245,7 @@ def test_a_person_room_gets_a_layer_of_its_own_behind_the_wall(layer, capsys):
     assert b["layer"] == str(lay) and not {"read", "also", "sandbox"} & set(b) and b["pinned_memory"] == "pinned.md"
     context.walls(priv, state, memory.settings(priv, state, {"root": "memory"}).scope.roots, rs)   # the daemon's guard
     assert lay.stat().st_mode & 0o777 == 0o700 and (lay / "rooms").stat().st_mode & 0o777 == 0o700
-    persona, about = (lay / "persona.md").read_text(), PERSON["about"].format(layer=lay).strip()
+    persona, about = (lay / "persona.md").read_text(), PERSON["about"].format(layer=lay, who=PERSON["who"], owner=PERSON["owner"]).strip()
     assert persona == f"# Persona, the family copy\n\n# Voice\nWarm, short.\n\n{about}\n" and "nephew" not in persona
     assert "\n# About the owner\n\nOWNER is the owner of this install and PERSON's RELATION. " in persona
     assert f"This room reads its own folder, {lay}, with Read, Grep and Glob;" in persona        # the folder line, in its words
@@ -302,6 +302,20 @@ def test_a_channel_the_bot_cannot_read_is_said_in_one_line_and_nothing_is_made(l
     assert fake.sent() == [] and tree(priv) == before and fake.calls == [("logs", str(OLD), None)] * 2   # read first, then nothing
 
 
+def test_a_new_room_whose_like_channel_the_bot_cannot_read_says_the_terminal_s_403_line(layer):
+    """`yerk room add NAME --person ID` with no chat to move in, the like room's channel unreadable to the bot: the terminal's
+    own 403 line, never the new_room tool's (the judge's M20 on need 170's fix 3)."""
+    priv, state, fake = layer
+    before = tree(priv)
+
+    async def refused(cid):
+        raise discord.Forbidden(type("R", (), {"status": 403, "reason": "Forbidden"})(), "Missing Access")
+    fake.get_channel = refused
+    with pytest.raises(SystemExit, match=r"Discord said no \(403\)"):
+        run(priv, state, "fresh", "--person", "6")
+    assert fake.sent() == [] and tree(priv) == before
+
+
 def test_since_keeps_the_days_from_then(layer, capsys):
     priv, state, fake = layer
     fake.msgs[:] = [message(i, OWNER, f"day {i}", at=datetime(2026, 1, 1 + i, 12, tzinfo=timezone.utc)) for i in range(5)]
@@ -322,7 +336,8 @@ def test_the_templates_name_no_one_and_leave_the_person_to_the_owner():
     from test_abilities import life                 # a name and a role, a #room, an @handle, a figure, an address, a date
     texts = {p.name: p.read_text() for p in (REPO / "examples" / "rooms").glob("*.toml")}
     assert sorted(texts) == ["owner.toml", "person.toml"] and [h for t in texts.values() for h in life(t)] == []
-    assert all(w in PERSON["about"] for w in ("OWNER", "PERSON", "RELATION")) and "{layer}" in PERSON["about"]
+    assert all(w in PERSON["who"] for w in ("OWNER", "PERSON", "RELATION")) and PERSON["owner"] == "OWNER"
+    assert all(f in PERSON["about"] for f in ("{who}", "{owner}", "{layer}"))
 
 
 def test_a_block_is_written_the_way_it_loads():
