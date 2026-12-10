@@ -93,8 +93,9 @@ def test_thirty_preloaded_tools_with_slim_schemas(tmp_path):
     assert set(tools) == {"send", "unsend", "hold", "recall", "read_memory", "remember", "worker", "schedule", "settings", "transcribe",
                           "voice_note", "seen", "render", "watch", "transcripts", "need", "text", "email", "delete",
                           "github_state", "page", "texts", "texting", "attachments", "zoom", "show", "people", "saved",
-                          "logins", "setup"}
+                          "logins", "setup", "new_room"}
     assert list(tools["setup"].inputSchema["properties"]) == ["op", "name"]
+    assert list(tools["new_room"].inputSchema["properties"]) == ["name", "person", "voice", "who", "said", "like"]
     assert list(tools["transcripts"].inputSchema["properties"]) == ["url", "links", "owner_yes", "most", "path"]
     assert list(tools["logins"].inputSchema["properties"]) == ["op", "name", "site", "user", "length", "symbols"]
     assert list(tools["unsend"].inputSchema["properties"]) == ["messages", "text"]

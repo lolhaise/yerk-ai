@@ -552,6 +552,18 @@ def test_a_room_asked_for_a_worker_a_script_starts_that_ends_silently_hears_the_
     assert not abilities.asked("the worker finished and the report is saved", y.memory, TAB)
 
 
+def test_a_room_asked_for_a_new_channel_to_try_a_room_in_hears_the_new_room_way(tmp_path):
+    """need-2026-12-09-170: asked for a new channel to try a person's room out in, an owner room found its Discord tool only
+    reads and posts and `yerk room add` writes rooms.toml, which no room writes. Asked that way, a room gets the new-room
+    entry: its `new_room` tool, on the owner's own words, makes the channel and the room behind it."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    found = abilities.asked("could you set up a new channel so the intake room can be tried the way a buyer would?", y.memory, TAB)
+    assert "new-room" in [e["key"] for e in found]
+    text = next(e["text"] for e in found if e["key"] == "new-room")
+    assert "the room's `new_room` tool makes a private Discord channel NAME-on-yerk with the person let in" in text
+    assert hooks.render_recall([e for e in found if e["key"] == "new-room"], [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+
+
 def test_a_room_asked_whether_its_alike_job_cards_are_one_worker_hears_the_job_cards_way(tmp_path):
     """need-2026-11-16-100: asked whether six alike quiet cards were the same worker doing the same thing, a room read each
     id out of the ledger's workers table, since the cards named no job and hid each report's line. Asked that way, a room

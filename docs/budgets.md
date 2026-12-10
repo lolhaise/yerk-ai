@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 143289`
+- `total = 144367`
 
 ## [session_start.claude_code]
 
@@ -204,9 +204,11 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-08, setup-menu-2026-12-08: Yerk's own `setup` tool (the menu's list, an entry on or off, the owner's rooms alone), 630 as a room's JSON spaces its entry, the owner's ask: yerk_tools 37,883 to 38,513. No other line was lowered to pay for it, the total rose by the 630 (to 143,289).
 
+2026-12-09, need-2026-12-09-170: Yerk's own `new_room` tool (an owner room makes a person's room, its Discord channel and the room behind it, on the owner's own words), 1,078 as a room's JSON spaces its entry: yerk_tools 38,513 to 39,591. No other line was lowered to pay for it, the total rose by the 1,078 (to 144,367).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 38513`
+- `yerk_tools = 39591`
 - `deferred_tool_names = 5960`
 - `mcp__hands__ = 14405`
 - `mcp__web-ladder__web_image = 913`
@@ -1247,7 +1249,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-09: room-links raised it by 251, nothing the daemon writes for a room follows a link a shell of the room put in its work folder, not folded to fit: nolink.py 204 (each folder opened from the room's own folder part by part with O_NOFOLLOW, a file made O_EXCL or through a temp renamed through the fd; the web plug-in's nolink in Python), discord.py 12 and room.py -2 (the staging into a file object of the held inbox), page.py 12, pictures.py 12, daemon.py 9, memory.py 3, files.py 2, taste.py -1, cli.py 0. 45,757: 45,506 plus 251.
 
-- `lines = 45757`
+2026-12-09, need-2026-12-09-170: an owner room makes a new room for a person, its Discord channel and the room behind it, on the owner's own words, by `yerk room add`'s own road, not folded to fit: daemon.py 65 (the new_room tool, its voice file read once through no link, the tool kept off a non-owner room's allow), move.py 10 (room add with no chat to move in, its steps said to a caller's say, no test webhook, the person template's who and owner, an overwrite already there for the person kept), mcp_server.py 12 (the tool), words.py 12 (every line it says), cli.py 1. 45,857: 45,757 plus 100.
+
+- `lines = 45857`
 
 ## Uncapped
 

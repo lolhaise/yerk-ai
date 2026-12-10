@@ -38,7 +38,7 @@ The program itself: the Python package behind the `yerk`, `yerkd` and `yerk-inde
 - `memindex.py`: yerk-index, the memory search program: a keyword index of the memory folder, and a meaning index with a key.
 - `memory.py`: Reads and writes the memory folder: the day log, exact reads of its files, recall of earlier notes.
 - `mentions.py`: When a message names one of your people, places or things, puts the matching fact-file lines before the model.
-- `move.py`: `yerk room add`: turns a Discord chat into a room, history included; `yerk import` copies history only.
+- `move.py`: `yerk room add`: turns a Discord chat into a room, history included, or makes a new one (the road an owner room's `new_room` tool takes); `yerk import` copies history only.
 - `sources.py`: `yerk import imessage` and `yerk import gmail`: copy your texts and mail into the private folder as files.
 - `taste.py`: Your ratings of a room's replies, kept as rows and shown to your own rooms beside what the room had said.
 
@@ -53,7 +53,7 @@ The program itself: the Python package behind the `yerk`, `yerkd` and `yerk-inde
 - `inbox.py`: Keeps a copy of your recent texts from your Mac, so a room can answer about them while the Mac sleeps.
 - `logins.py`: Saves a site login you hand over with /login as a secret file, and one a room makes for a new account with the logins tool, so no room ever sees the password.
 - `paycards.py`: Saves a card you approve for buying with /card as a secret file, so no room ever sees its number.
-- `mcp_server.py`: Yerk AI's own MCP server: the 30 tools every room gets beyond Claude Code's own (setup the owner rooms' alone), on this machine only.
+- `mcp_server.py`: Yerk AI's own MCP server: the 31 tools every room gets beyond Claude Code's own (setup and new_room the owner rooms' alone), on this machine only.
 - `pictures.py`: Makes pictures sent to a room findable later (their words and what they show) and zooms in on part of one.
 - `render.py`: The render tool: turns a document in a room's folders into a PDF beside it and counts its pages.
 - `texts.py`: Sends one text (iMessage, else SMS) in your name from your Mac, once you have approved it.

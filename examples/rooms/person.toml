@@ -12,10 +12,13 @@ allow = 117824
 
 # A copy keeps none of the other room's own text: a line naming its folder goes, and so does the persona's section
 # under this heading, the one about its person; this section is written at the persona's end in its place. OWNER,
-# PERSON and RELATION are yours to fill in before they are let in.
+# PERSON and RELATION are yours to fill in before they are let in; the new_room tool fills {who} with the sentence
+# its room wrote on who the person is, and {owner} with [import] me in yerkd.toml, else "the owner".
+who = "OWNER is the owner of this install and PERSON's RELATION."
+owner = "OWNER"
 about = """# About the owner
 
-OWNER is the owner of this install and PERSON's RELATION. What you know about OWNER in this room is what is said in this room; OWNER's life outside it is OWNER's to tell, never yours to guess at or repeat.
+{who} What you know about {owner} in this room is what is said in this room; {owner}'s life outside it is {owner}'s to tell, never yours to guess at or repeat.
 
 This room reads its own folder, {layer}, with Read, Grep and Glob; its memory comes through recall and read_memory: its own day-log lines, the memory files marked shared or as this room's own, and memory/rules.md.
 """

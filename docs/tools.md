@@ -1,6 +1,6 @@
 # Tools
 
-The 30 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
+The 31 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
 
 Written by `yerk docs own` from yerk_ai/mcp_server.py (build) and workers.WORKER_TOOLS; change those and run it again, never this page.
 
@@ -272,6 +272,24 @@ owner's own rooms only. Say its lines.
 
 - `op`: string, default "list"
 - `name`: string, default ""
+
+## new_room
+
+```text
+A new room for a person, when the owner asks (a test room, a customer's): a private Discord channel NAME-on-yerk
+(`name`: lowercase letters, digits, hyphens) with `person` let in (a Discord user id; the owner's own for a test the
+owner plays), made `like` a person room (default the last one), its wall and persona reused; `voice`, a file of its
+instructions in your work folder or the owner's folders outside Yerk's; `who`, one sentence on who the person is to
+the owner. It answers after Yerk's quiet restart. `said`: the owner's own words in this turn asking it, three or
+more. Say its `line`.
+```
+
+- `name`: string, required
+- `person`: string, required
+- `voice`: string, required
+- `who`: string, required
+- `said`: string, required
+- `like`: string, default ""
 
 ## transcribe
 

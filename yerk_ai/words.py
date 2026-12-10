@@ -1621,6 +1621,18 @@ PEOPLE_THE_OWNER = "not changed: that message is the owner's, and the owner is a
 PEOPLE_NO_ONE, PEOPLE_IN_TOML = "not changed: no one added here is {given}; added: {who}", "not changed: {who} is in rooms.toml, which only the owner edits"
 PEOPLE_OPS, PEOPLE_NOT_SAID, PEOPLE_NONE = "op is add or drop, or none for who is answered here", TEXTING_NOT_SAID, "none"
 PERSON_BY = "[sent by {who}, one of the {n} people this room answers]"   # above each one's message, in a room with more than one
+# a new room for a person, made from an owner room (the new_room tool, daemon.tool_new_room), on the owner's own words
+NEW_ROOM_OWNER_ONLY = "not made: new_room answers in the owner's own rooms only"
+NEW_ROOM_NAME = "not made: {name} is no new name; a room's name is lowercase letters, digits and hyphens, not a room or a folder already"
+NEW_ROOM_PERSON = "not made: person is the Discord user id of the one the room is for, the owner's own for a test the owner plays"
+NEW_ROOM_VOICE_WHERE = ("not made: {name} is a secret or in Yerk's own folders\n"
+                        "a voice file is in this room's work folder, or in the owner's own folders outside Yerk's")
+NEW_ROOM_VOICE_FILE, NEW_ROOM_NOT_MADE = "not made: {name} is no file of text there", "not made: {why}"
+NEW_ROOM_VOICE_SIZE = "not made: {name} is longer than a room's voice takes, {most:,} characters"
+NEW_ROOM_WHO = "not made: who is one sentence on who the person is to the owner, three words or more and {most} characters at most"
+NEW_ROOM_LIKE = "not made: {like} is no person room on Discord to make it like\nthe person rooms: {rooms}"
+NEW_ROOM_MADE = "made: #{room}, like {like}, its person let in; channel {channel}"
+NEW_ROOM_BY_HAND = "restart yerkd: the new room answers from its start"
 NOT_LISTED, NOT_A_LEVEL = "not on the list: {model}\nthe list: {models}", "not a thinking level: {effort}\nthe levels: {levels}"
 BACK_ON = "{model} not found; back on {usual}"       # a switched-to model no account could run
 # bare /model under the room's line, and its suggestions as the owner types (Yerkd.model_menu, model_picks)
