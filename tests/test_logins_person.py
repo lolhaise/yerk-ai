@@ -92,7 +92,8 @@ def test_the_wall_a_person_saves_their_own_login_in_their_room_and_its_browser_s
     assert [(x["name"], x["site"], x["made"]) for x in listed["logins"]] == [("example", SITE, "")]
     assert listed["line"] == words.LOGINS_LISTED_OWN.format(n=1, names=f"example ({SITE}: EXAMPLE_USER, EXAMPLE_PASSWORD)")
     assert PASSWORD not in json.dumps(listed) and USER not in json.dumps(listed)
-    assert asyncio.run(y.tool_logins(OWNERS))["logins"] == [] and logins.passwords(y.private) == (PASSWORD,)   # seen and the doctor
+    assert asyncio.run(y.tool_logins(OWNERS))["logins"] == [] and logins.passwords(y.private) == ()     # the owner's seen and doctor
+    assert logins.passwords(y.private, ROOM) == (PASSWORD,)                                         # its own room's seen
 
 
 def test_the_same_name_again_is_the_persons_new_password_and_a_running_turn_keeps_its_process_until_its_end(y, tmp_path):
@@ -111,7 +112,7 @@ def test_the_same_name_again_is_the_persons_new_password_and_a_running_turn_keep
     assert said == [("message", f"{words.DONE} {line}", True)]
     assert json.loads((folder(tmp_path) / "example.login").read_text())["password"] == NEW
     assert (folder(tmp_path) / logins.ENV).read_text() == f"EXAMPLE_USER='{USER}'\nEXAMPLE_PASSWORD='{NEW}'\n"
-    assert logins.passwords(y.private) == (NEW,)
+    assert logins.passwords(y.private, ROOM) == (NEW,)
 
 
 def test_only_a_person_the_room_answers_in_its_own_channel_saves_one_and_every_other_command_stays_the_owners(y, tmp_path):
@@ -165,9 +166,9 @@ def test_a_browser_file_that_cannot_take_it_leaves_the_rooms_logins_as_they_were
     assert slash(dc)[0][1].startswith(words.DONE)
     real, refusals = logins.browser, []
 
-    def standin(private, room):
+    def standin(private, room, alone=None):
         if not refusals:
-            return real(private, room)
+            return real(private, room, alone)
         if refusals.pop(0) == "locked":
             folder(tmp_path).chmod(0o500)                # the folder takes no removal now
         raise OSError(28, "no space left on the device")
@@ -226,3 +227,47 @@ def test_a_value_its_browser_file_cannot_carry_and_a_room_of_several_people_are_
     assert not list(folder(tmp_path).glob("*.login"))
     for text in (words.LOGIN_OWN_QUOTES, words.LOGIN_OWN_SHARED):
         assert all(words.width(x) <= words.PHONE for x in f"{words.NOT_DONE} {text}".splitlines()) and "—" not in text, text
+
+
+def test_a_persons_own_login_is_typed_only_while_the_room_answers_them_alone(y, tmp_path):
+    """A person's login stayed in browser.env when the owner later had the room answer someone else too, or instead, so its
+    browser typed that person's own password for them, unsaid. Now browser.env holds it back from then on (the people
+    tool's line names it, a make leaves it out, a start with rooms.toml's people does too) and types it again once the
+    room answers that person alone; a login the room made stays typed for whoever it answers."""
+    wire(y)
+    env = tmp_path / "private" / "secrets" / "rooms" / ROOM / logins.ENV
+    assert asyncio.run(y.login_save(ROOM, "example", SITE, USER, PASSWORD, person=True))["ok"]
+    assert asyncio.run(y.tool_logins(ROOM, "make", "made", "jobs.example.com", "member", 16, True))["ok"]
+    assert PASSWORD in env.read_text() and "MADE_PASSWORD" in env.read_text()
+    for now in ([PERSON, OTHER], [OTHER]):                   # a second person added, then another in the person's place
+        y.room_confs[ROOM]["people"] = now
+        line = y.relogin(ROOM)
+        assert PASSWORD not in env.read_text() and "EXAMPLE_" not in env.read_text() and "MADE_PASSWORD" in env.read_text()
+        assert line == words.PEOPLE_LOGINS_HELD.format(names="example") and PASSWORD not in line
+        assert asyncio.run(y.tool_logins(ROOM, "make", f"made-{len(now)}", "jobs.example.com", "member", 16, True))["ok"]
+        assert PASSWORD not in env.read_text()
+    y.room_confs[ROOM]["people"] = [PERSON]                  # that person alone again: typed again, nothing held
+    assert y.relogin(ROOM) == "" and PASSWORD in env.read_text()
+    y.room_confs[ROOM]["people"] = [PERSON, OTHER]           # rooms.toml lists a second one at a start, before any process
+    assert asyncio.run(y.browsers()) == "" and PASSWORD not in env.read_text() and "MADE_PASSWORD" in env.read_text()
+    assert not asyncio.run(y.login_save(ROOM, "example", SITE, USER, NEW, person=True))["ok"]     # and no save meanwhile
+    assert json.loads((env.parent / "example.login").read_text())["by"] == PERSON
+
+
+def test_a_password_a_person_picks_is_looked_for_in_their_room_alone_never_in_the_owners(y, tmp_path):
+    """A person's own password may be any text of theirs, an address's start or a date: it joined the values every room's
+    `seen` refuses and the doctor marks red in the owner's memory (and its scrub rewrites). Now it is looked for in that
+    person's room alone; the owner's own and a drawn one are looked for everywhere, as before."""
+    from yerk_ai import doctor
+    wire(y)
+    assert asyncio.run(y.login_save(ROOM, "common", SITE, USER, "https://www", person=True))["ok"]
+    assert asyncio.run(y.tool_logins(ROOM, "make", "made", "jobs.example.com", "member", 16, True))["ok"]
+    drawn = json.loads((tmp_path / "private" / "secrets" / "rooms" / ROOM / "made.login").read_text())["password"]
+    line = {"text": "the page is at https://www.example.org/a", "shows": "a page"}
+    assert doctor.first_secret(line, doctor.kept(y.private)) is None
+    assert doctor.first_secret(line, doctor.kept(y.private, OWNERS)) is None
+    assert doctor.first_secret(line, doctor.kept(y.private, ROOM)) == ("text", 1, "saved password")
+    assert drawn in doctor.kept(y.private) and drawn in doctor.kept(y.private, ROOM)
+    day = tmp_path / "day.md"
+    day.write_text("- 2026-12-10 09:00 owner: read https://www.example.org/a later\n")
+    assert doctor.scan(day, None, doctor.kept(y.private)) == []

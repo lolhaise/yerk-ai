@@ -127,13 +127,17 @@ def rooms(private: Path) -> list[str]:
     return sorted(p.name for p in top.iterdir() if p.is_dir() and not p.is_symlink()) if top.is_dir() else []
 
 
-def passwords(private: Path) -> tuple[str, ...]:
+def passwords(private: Path, room: str = "") -> tuple[str, ...]:
     """The saved logins' passwords that can be looked for by value (the `seen` tool's refusal, the doctor's secrets check):
+    the owner's, each drawn one (make) and, with `room`, the ones that room's person saved with /login (save's `by`), a
+    value of their own choosing that may be any text, so never looked for in another room's words nor the owner's memory;
     one of LOOKED characters or more with a digit or a symbol in it, or of LONG or more of any kind, since a short or plain
     word would be found in ordinary text; its end spaces off, as text holds what shows. The longest first, so one inside
     another is swapped after it. Never logged, never in an answer."""
     out = set[str]()
-    for _, login in (x for room in ("", *rooms(private)) for x in kept(private, room)):     # the owner's and each person's
+    for r, (_, login) in ((r, x) for r in ("", *rooms(private)) for x in kept(private, r)):     # the owner's and each person's
+        if "by" in login and r != room:                # a person's own pick (save's by): looked for in their room alone
+            continue
         pw = login["password"].strip()
         if len(pw) >= LONG or len(pw) >= LOOKED and any(not c.isalpha() and not c.isspace() for c in pw):   # a digit or a symbol
             out.add(pw)
@@ -186,7 +190,7 @@ def drawn(size: int = SIZE, symbols: bool = True) -> str:
             return s
 
 
-def write(private: Path, name: str, login: dict[str, str], new: bool, room: str = "") -> None:
+def write(private: Path, name: str, login: dict[str, Any], new: bool, room: str = "") -> None:
     """The file whole or not at all: written beside it at 0600 in a 0700 folder, under a temporary name of this call's own
     that no other writer can name (mkstemp: O_CREAT, O_EXCL and O_NOFOLLOW), so two writers of one name never swap files,
     then moved over the one there (save's), or linked in where none is (make's: FileExistsError when a file, a link or a
@@ -259,14 +263,34 @@ def lock(private: Path, room: str) -> threading.Lock:
         return LOCKS.setdefault(own(private, room), threading.Lock())
 
 
-def browser(private: Path, room: str) -> int:
+def typed(login: dict[str, Any], alone: int | None) -> bool:
+    """A login a person's room's browser types for the people it answers now: one it made (make), or one a person saved with
+    /login (save's `by`) while the room answers that person alone (`alone`), never once it answers anyone else too or instead,
+    whom its browser would type that person's own password for, unsaid."""
+    return "by" not in login or alone is not None and login["by"] == alone
+
+
+def again(private: Path, room: str, alone: int | None) -> tuple[bool, list[str]]:
+    """A person's room's browser.env written again for the people it answers now (typed), under its lock, where it is a
+    file: whether it changed, so its browser reads it again (Room.respec), and the logins it holds back, by name."""
+    with lock(private, room):
+        if not (file := own(private, room) / ENV).is_file() or file.is_symlink():
+            return False, []
+        before = file.read_bytes()
+        browser(private, room, alone)
+        return file.read_bytes() != before, [n for n, login in kept(private, room) if not typed(login, alone)]
+
+
+def browser(private: Path, room: str, alone: int | None = None) -> int:
     """A person's room's browser.env beside its logins (own), written whole as write writes a login (0600, under a temporary
     name of its own, moved over the one there): each of the room's logins as NAME_USER and NAME_PASSWORD (env), so a browser
     add-on that reads its secrets from it types a login's part by that name and its replies name the secret, never the value.
-    How many logins it holds; one with a value no line can carry (dotenv) is left out whole. Its caller holds the room's
+    How many logins it holds; one with a value no line can carry (dotenv) is left out whole, and so is a person's own one
+    while the room answers anyone but that person alone (`alone`, typed). Its caller holds the room's
     lock (lock), so the logins it reads are every one of the room's when it writes, never a make's left out."""
     keys = PARTS[1:]
-    lines = [f"{env(n, k)}={dotenv(login[k])}" for n, login in kept(private, room) if all(dotenv(login[x]) for x in keys) for k in keys]
+    lines = [f"{env(n, k)}={dotenv(login[k])}" for n, login in kept(private, room)
+             if typed(login, alone) and all(dotenv(login[x]) for x in keys) for k in keys]
     folder = folders(private, room)
     fd, tmp = tempfile.mkstemp(dir=folder, prefix=".browser.", suffix=".env.tmp")
     try:
@@ -280,7 +304,7 @@ def browser(private: Path, room: str) -> int:
 
 
 def make(private: Path, name: str, where: str, user: str, room: str, size: int = SIZE, symbols: bool = True,
-         mine: str = "") -> dict[str, Any]:
+         mine: str = "", alone: int | None = None) -> dict[str, Any]:
     """The `logins` tool's make: a new login for a site account a room opens for the owner, its password drawn here and
     written as save writes one, with the room that made it, so the browser types it by name and no one sees it. A new name
     only, never over a login saved or made before: the owner's own is replaced by /login alone. The line back names the
@@ -310,7 +334,7 @@ def make(private: Path, name: str, where: str, user: str, room: str, size: int =
             return {"ok": False, "line": words.LOGIN_TAKEN.format(name=name) if taken else words.LOGIN_UNWRITTEN}
         try:
             if mine:
-                browser(private, mine)
+                browser(private, mine, alone)
         except OSError:                                  # all or nothing: the login just written is taken back out
             try:
                 os.unlink(path(private, name, mine))
@@ -323,14 +347,15 @@ def make(private: Path, name: str, where: str, user: str, room: str, size: int =
     return {"ok": True, "name": name, "site": host, "user": login["user"], "line": said}
 
 
-def save(private: Path, name: str, where: str, user: str, password: str, room: str = "") -> dict[str, Any]:
+def save(private: Path, name: str, where: str, user: str, password: str, room: str = "", by: int | None = None) -> dict[str, Any]:
     """Write the login, the owner's own word, so replacing one of the same name is theirs to do (a changed password). The
     line back names the login, its site and its user, never the password, nor its length. `room`, a person's room's name
     (need 166): its person's own word, from /login in that room, so the login is the room's own (own) and its browser.env
     is written again with it (browser), the two together or neither, as make's are, under the room's lock: when the file
     cannot be written, a new login is taken back out and a replaced one put back as it was. A user or a password no dotenv
     line carries (dotenv: ' ` and " in it, or ' ` and a backslash) is refused before anything is written, as browser would
-    leave it out and the room's browser would type its name, never its value, into the person's account."""
+    leave it out and the room's browser would type its name, never its value, into the person's account. `by`, the one person
+    the room answers: kept in the login, so its browser types it only while the room answers them alone (typed)."""
     name, host = name.strip().lower().removesuffix(".login"), site(where)
     if not NAME.fullmatch(name):
         return {"ok": False, "line": words.LOGIN_NAME}
@@ -340,7 +365,7 @@ def save(private: Path, name: str, where: str, user: str, password: str, room: s
         return {"ok": False, "line": words.LOGIN_EMPTY}
     if room and any(dotenv(v) is None for v in (user.strip(), password)):   # no browser.env line carries it (browser)
         return {"ok": False, "line": words.LOGIN_OWN_QUOTES}
-    login = {"site": host, "user": user.strip(), "password": password, "saved": date.today().isoformat()}
+    login = {"site": host, "user": user.strip(), "password": password, "saved": date.today().isoformat(), **({"by": by} if room else {})}
     with lock(private, room) if room else contextlib.nullcontext():
         try:
             if room and not ready(private, room):        # a folder where its browser.env goes: no login written beside it
@@ -353,7 +378,7 @@ def save(private: Path, name: str, where: str, user: str, password: str, room: s
             return {"ok": False, "line": words.LOGIN_UNWRITTEN}
         try:
             if room:
-                browser(private, room)
+                browser(private, room, by)
         except OSError:                                  # all or nothing: the login is put back as it was
             try:
                 if old:

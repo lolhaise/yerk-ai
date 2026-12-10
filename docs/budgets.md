@@ -1259,7 +1259,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-10, need-2026-12-09-166's cold read: a person's /login refused, before anything is written, for a user or a password no browser.env line carries (its browser would type the name, never the value) and in a room that answers more than one person (its browser types the room's logins for any of them), not folded to fit: logins.py 4 (the check and save's docstring), daemon.py 4 (login_save's people count and its docstring), words.py 4 (the two answers). 45,850: 45,838 plus 12.
 
-- `lines = 45850`
+2026-12-10, need-2026-12-09-166's second cold read: a person's own login is typed only while the room answers that person alone (its browser.env written again when its people change, at a start and by the people tool), and a password a person picks is looked for in their room alone, never in the owner's memory or another room's seen, not folded to fit: logins.py, daemon.py, doctor.py and words.py. 45,903: 45,850 plus 53.
+
+- `lines = 45903`
 
 ## Uncapped
 

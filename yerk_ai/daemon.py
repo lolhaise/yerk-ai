@@ -348,6 +348,25 @@ class Yerkd:
         [session]'s; 0 leaves it to the model. Clamped to 100,000 to 1,000,000: Claude Code drops a value outside, silently."""
         return clamped_window(self.room_confs[name].get("compact_window", self.budgets.get("session", {}).get("compact_window", 0)))
 
+    def alone(self, room: str) -> int | None:
+        """The one person a room answers besides the owner, None for none or several: whose own /login its browser types."""
+        return next(iter(ids)) if len(ids := people(room, self.room_confs[room])) == 1 else None
+
+    def relogin(self, room: str) -> str:
+        """A person's room's people changed: its browser.env written again for them (logins.again), and its process closed
+        when that changed it, now or at its turn's end, so its browser reads it again; the people tool's line on the logins a
+        person saved that it now holds back ("" for none)."""
+        if self.owner(room) or not logins.apart(room):
+            return ""
+        try:
+            changed, held = logins.again(self.private, room, self.alone(room))
+        except OSError as e:
+            log.warning("logins: room %s: its browser.env was not written again: %s", room, e)
+            return words.PEOPLE_LOGINS_UNWRITTEN
+        if changed and room in self.rooms:
+            self.rooms[room].respec("its people changed, and its browser.env with them")
+        return words.PEOPLE_LOGINS_HELD.format(names=", ".join(held)) if held else ""
+
     async def login_save(self, room: str, name: str, site: str, user: str, password: str, person: bool = False) -> dict[str, Any]:
         """/login (need 127): the owner's own login saved as NAME.login in the private folder's secrets, which no room
         reads; the log line names the login and its site, never the user's password. `person` (need 166): a person the room
@@ -364,7 +383,8 @@ class Yerkd:
             return {"ok": False, "line": words.LOGIN_OWN_SHARED}
         if person and (said := await self.browsers([room])):
             await self.jobs.alert(None, said, 0)
-        r = await asyncio.to_thread(logins.save, self.private, name, site, user, password, room if person else "")
+        r = await asyncio.to_thread(logins.save, self.private, name, site, user, password, room if person else "",
+                                    self.alone(room) if person else None)
         log.info("room %s: /login%s %s %s", room, " by a person" if person else "", "saved" if r["ok"] else "refused",
                  f"{r['name']} for {r['site']}" if r["ok"] else "")
         if person and r["ok"]:
@@ -436,7 +456,7 @@ class Yerkd:
             await self.jobs.alert(None, said, 0)
         if op != "make":
             return await asyncio.to_thread(logins.listed, self.private, site, mine)
-        r = await asyncio.to_thread(logins.make, self.private, name, site, user, room, length, symbols, mine)
+        r = await asyncio.to_thread(logins.make, self.private, name, site, user, room, length, symbols, mine, self.alone(room))
         log.info("logins: %s, make %s", room, f"{r['name']} for {r['site']}" if r["ok"] else "refused")
         return r
 
@@ -1204,7 +1224,8 @@ class Yerkd:
             return {"ok": False, "error": words.SEEN_NOT_HERE.format(name=p.name)}
         if not shows.strip():
             return {"ok": False, "error": words.SEEN_NO_SHOWS}
-        if hit := await asyncio.to_thread(lambda: doctor.first_secret({"text": text, "shows": shows}, doctor.kept(self.private))):
+        if hit := await asyncio.to_thread(lambda: doctor.first_secret({"text": text, "shows": shows},
+                                                                         doctor.kept(self.private, "" if self.owner(room) else room))):
             log.info("seen: %s, %s refused, line %d of %s (%s)", room, p.name, hit[1], hit[0], hit[2])
             return {"ok": False, "error": words.SEEN_SECRET.format(n=hit[1], part=hit[0], kind=hit[2])}
         out = await asyncio.to_thread(pictures.file, room, p, text, shows, self.memory.tz, (self.state / "rooms" / room).resolve())
@@ -1599,7 +1620,7 @@ class Yerkd:
                 return {"ok": False, "line": words.PEOPLE_NO_ONE.format(given=given, who=", ".join(map(who, kept)) or words.PEOPLE_NONE)}
             self.joined(room, [p for p in kept if p is not hit])
             log.info("people: room %s answers %s no more, on the owner's m:%s", room, hit["id"], m.id)
-            return {"ok": True, "line": words.PEOPLE_DROPPED.format(who=who(hit))}
+            return {"ok": True, "line": words.PEOPLE_DROPPED.format(who=who(hit)) + await asyncio.to_thread(self.relogin, room)}
         at = watch.message(given) or ((None, int(given)) if re.fullmatch(r"\d{1,20}", given) else None)
         if at is None:
             return {"ok": False, "line": words.PEOPLE_NOT_MESSAGE.format(given=words.no_paths(given)[:120])}
@@ -1616,7 +1637,7 @@ class Yerkd:
             return {"ok": True, "line": words.PEOPLE_ALREADY.format(who=who(p))}
         self.joined(room, [*kept, p])
         log.info("people: room %s answers %s too, on the owner's m:%s", room, uid, m.id)
-        return {"ok": True, "line": words.PEOPLE_ADDED.format(who=who(p))}
+        return {"ok": True, "line": words.PEOPLE_ADDED.format(who=who(p)) + await asyncio.to_thread(self.relogin, room)}
 
     def unpeopled(self, room: str) -> str:
         """Why `room` can answer no one but the owner, as the start refuses rooms.toml's `people` (config.people, context.walls),
@@ -2321,6 +2342,8 @@ class Yerkd:
             try:
                 if not await asyncio.to_thread(logins.ready, self.private, name):
                     folded.append(name)
+                elif names is None:                      # at the start: for the people it answers now (rooms.toml's too)
+                    await asyncio.to_thread(logins.again, self.private, name, self.alone(name))
             except OSError as e:
                 log.warning("logins: room %s: its browser.env was not made: %s", name, e)
         if not (new := [n for n in folded if n not in self.folders_said]):

@@ -1606,6 +1606,10 @@ CARRIED, RECAPPED = "the same session goes on", "a new session starts, with a re
 OWNER_ONLY = "not changed: this room keeps the model, thinking level and account it has, and answers on them"   # see WORKERS_OWNER_ONLY
 # who a room answers besides the owner (the people tool): the owner's own ask, kept in the daemon's override over rooms.toml
 PEOPLE_ADDED, PEOPLE_ALREADY = "added: {who}, answered here from their next message on", "not changed: {who} is answered here already"
+# a person's room's people changed (Yerkd.relogin): the logins a person saved with /login there its browser types no more
+PEOPLE_LOGINS_HELD = ("; its browser types {names} no more, a login a person saved there with /login, typed again only while "
+                      "the room answers that person alone")
+PEOPLE_LOGINS_UNWRITTEN = "; its browser file was not written again, so restart yerkd before its next message"
 PEOPLE_DROPPED, PEOPLE_NOW = "dropped: {who}, not answered here from their next message on", "answered here: the owner{also}"
 PEOPLE_ONE, PEOPLE_LISTED = ", {who} (added {day})", ", {n} more in rooms.toml"
 PEOPLE_OWNER_ROOM = ("not added: this room reads the owner's whole memory, so it answers the owner alone\n"

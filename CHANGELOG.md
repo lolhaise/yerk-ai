@@ -10,6 +10,8 @@ files into pieces changes.
 ## 2026-12-10
 
 ### need-2026-12-09-166 (a person saves a login they already have with /login in their own room, for that room's browser)
+- A login a person saved with /login is typed by the room's browser only while the room answers that person alone: when the owner has the room answer someone else too, or instead, its browser.env is written again without it (the people tool's line names it) and the room's process closes so its browser reads the file again; a start does the same for rooms.toml's people, and the person's login is typed again once the room answers them alone.
+- A password a person saved with /login is looked for by value in that person's room alone (its `seen` calls), never in an owner room's `seen` nor in the doctor's check and scrub of the owner's memory, since it may be any text.
 
 - A person who offered their room a login they already had, for a site whose sign-in takes a password alone, could not
   hand it over: the `logins` tool makes new logins with passwords the daemon draws, the web plug-in's form browser types
