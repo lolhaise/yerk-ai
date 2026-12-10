@@ -2003,6 +2003,30 @@ def test_a_note_set_again_by_hand_under_a_reused_name_is_neither_listed_nor_told
     assert (run["made"], run["delivery"]) == ("", words.JOB_HELD_UNKNOWN) and [x for _, m, x in t.sends if words.NOTE_HELD in x]
 
 
+@pytest.mark.parametrize("conf", [{}, FAMILY], ids=["owner_room", "family_room"])
+def test_a_run_in_flight_at_the_first_start_whose_name_holds_another_kind_for_its_room_is_given_no_stamp(setup, tmp_path, conf):  # noqa: F811
+    """A script's run made before runs kept who they were made for (its row as the runner wrote it then), still going at the
+    first start of this version, its name now held in the file by a NOTE for the same room (stamped at that start): the
+    start gives the run no stamp and no taking, never the note's, so its output posts only where its room answers the owner
+    alone. (Fix 10's B63 cut also drops this kind check; its own case, a name that left the file, keeps no stamp to read.)"""
+    t = script_room(setup, tmp_path, conf=conf)
+    write_jobs(t.priv / "jobs.toml", jobs.block("kinded", jobs.fields_for("note", "2099-01-03 10:00", "Say hello.", "r", "UTC")))
+    (folder := t.state / "jobs" / "kinded" / "before").mkdir(parents=True)
+    now = time.time()
+    rid = t.s.ledger.job_run_add(job="kinded", kind="script", room="r", unit=f"{jobs.UNIT}kinded", planned=now, fired=now,
+                                 folder=str(folder))
+    j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, t.j.channels, t.j.room_confs, {}, t.w, units=t.sd)
+    assert jobs.stamped(t.state, "kinded", "r") == audience("r", conf)          # the note's, given at this start
+    given = t.s.ledger.job_run_get(rid)
+    out = asyncio.run(j.handle("", {"action": "result", "name": "kinded", "run": rid, "exit": 0, "timed_out": False,
+                                    "output": f"{GONE_WORD}\n", "stderr_tail": ""}))
+    run, posted = t.s.ledger.job_run_get(rid), [x for _, x, _ in t.rec.sent if GONE_WORD in x]
+    assert out["ok"] and (given["made"], given["generation"]) == ("", ""), (given["made"], given["generation"])
+    if conf:
+        assert (posted, run["delivery"]) == ([], words.JOB_HELD_UNKNOWN)
+    else:
+        assert posted and run["delivery"] == "delivered"
+
 # Each comparison of a job's road, with a case only it catches (made-up rooms, people and words).
 OTHER_WORD, WATCH_WORD, AGENT_WORD, TRANSCRIPT_WORD ="dunmarsh-4419", "brackenlow-6203", "thistlecombe-1187", "sallowmere-2290"
 
