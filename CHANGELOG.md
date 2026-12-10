@@ -17,6 +17,10 @@ files into pieces changes.
   writes, cache reads, output) and its dollars at API list prices, Claude Code's own estimate and never a bill (its
   running total less the one before it; a resumed session's first turn is measured from that session's newest row, and
   a copy's first turn, or one after a crash, has none). A worker's row keeps its whole run's when it settles.
+- A crash's zeroed total is never kept as its row's running total: a crashed process saves no totals, so the next
+  resume restores those of the session's last normal exit, and measured from the zeroed total its first turn would
+  count the session's whole earlier spend again. It is measured from the row before the crash instead: that first
+  turn has none, or at most its own.
 - An owner's room's new `usage` tool sums them for one room over the last 1 to 31 days (default 7): its turns and
   workers, their tokens and dollars, its share of every room's dollars over the same days, each account's part beside
   its weekly meter as last read (no new reading), and from when the record runs when it began inside the window. A

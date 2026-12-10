@@ -611,17 +611,17 @@ class RoomProcess:
         return self.read_turn(self.send(text), timeout)
 
     def spend(self, turn: Turn) -> float | None:
-        """The turn's own dollars at API list prices: its result's total_cost_usd, in stream-json input the running total of
-        the process plus what a resume restored (Claude Code's cost tracking page, 2026-12-10: subagents and side calls in
-        it, an estimate from its own price table), less the one before it. None where the one before is not known (a copy's
-        first, a resume with no row of its session saying one) or the total fell (a crash's zeroed result, a resume that
-        restored less): the next turn is measured from this one's."""
+        """The turn's own dollars at API list prices: its result's total_cost_usd, in stream-json input the running total of the process plus what a
+        resume restored (Claude Code's cost tracking page, 2026-12-10: subagents and side calls in it, an estimate from its own price table), less the
+        one before it. None where that is not known (a copy's first, a resume with no row of its session saying one) or the total fell, the rest of the
+        process measured from it. A crash's fallen total is no row's running total (a crashed process saves none): a resume goes on from the row before."""
         total = (turn.result or {}).get("total_cost_usd")
         if isinstance(total, bool) or not isinstance(total, (int, float)):
             return None
-        was = self.spent
-        self.spent = turn.spent = float(total)
-        return round(turn.spent - was, 6) if was is not None and turn.spent >= was else None
+        was, self.spent = self.spent, float(total)
+        fell = was is not None and self.spent < was                      # a crash's zeroed total, a resume that restored less
+        turn.spent = None if fell and not (self.spent and turn.outcome == "ok") else self.spent   # a smaller restore's is a running total
+        return None if was is None or fell else round(self.spent - was, 6)
 
     def size(self) -> int | None:
         """The session's tokens as its next call would send them, by Claude Code's get_context_usage control request (no

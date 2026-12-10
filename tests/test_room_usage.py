@@ -63,7 +63,7 @@ def test_a_turn_keeps_its_own_tokens_and_dollars_measured_from_the_one_before_it
     assert rp.spend(turn(result(0.1))) == 0.1
 
 
-def test_a_resumed_session_is_measured_from_its_newest_row_and_a_copy_s_first_turn_is_not_known(tmp_path):
+def test_a_turn_s_row_keeps_its_use_and_running_total_and_the_session_s_newest_is_read_back(tmp_path):
     led = Ledger(tmp_path / "ledger.sqlite")
     rp = process(tmp_path, led)
     rp.session_id = "sid-1"
@@ -94,6 +94,40 @@ def test_start_measures_a_fresh_session_from_nothing_a_resumed_one_from_its_newe
     with make() as rp:
         rp.start(fork=True)                                   # a copy restores the source's saved totals, whenever saved
         assert rp.spent is None and rp.spend(turn(result(9.0))) is None and rp.spend(turn(result(9.5))) == 0.5
+
+
+def test_a_crash_s_zeroed_total_is_never_where_the_next_resume_is_measured_from(tmp_path, monkeypatch):
+    """A crash's result may carry a zeroed total_cost_usd, and a crashed process saves no totals, so the next resume restores
+    the ones saved at the session's last normal exit. Its row keeps no running total: the resume is measured from the row
+    before it, its first turn not known or at most its own, never the session's whole earlier spend again."""
+    monkeypatch.setenv("YERK_CLAUDE", str(FAKE))
+    monkeypatch.setenv("FAKE_CLAUDE_RECORD", str(tmp_path / "argv.jsonl"))
+    led = Ledger(tmp_path / "ledger.sqlite")
+
+    def make() -> RoomProcess:
+        return RoomProcess(RoomSpec(room="example-room", model="m", cwd=tmp_path, tools=["Read"]), Account("one", tmp_path / "cfg"),
+                           tmp_path, ledger=led)
+
+    def run(rp: RoomProcess, ev: dict[str, Any]) -> None:
+        t = turn(ev)
+        t.usd = rp.spend(t)
+        rp.record(t)
+    with make() as rp:                                        # two turns, then a normal close: Claude Code saves 2.0
+        sid = rp.start()
+        run(rp, result(1.0))
+        run(rp, result(2.0))
+    with make() as rp:                                        # resumed at 2.0: a turn to 2.5, then a crash's zeroed result
+        rp.start()
+        run(rp, result(2.5))
+        run(rp, {**result(0.0), "subtype": "error_during_execution"})
+        assert rp.spent == 0.0                                # the rest of this process is measured from it
+    assert led.last_spent(sid) == 2.5
+    with make() as rp:                                        # resumed again: 2.0 restored, the first turn's own 0.25 on it
+        rp.start()
+        run(rp, result(2.25))
+        run(rp, result(2.5))
+    rows = [(r["usd"], r["spent"]) for r in reversed(led.rows(9))]
+    assert rows == [(1.0, 1.0), (1.0, 2.0), (0.5, 2.5), (None, None), (None, 2.25), (0.25, 2.5)]
 
 
 def test_the_ledger_sums_a_rooms_turns_and_workers_by_account_over_a_window(tmp_path):
