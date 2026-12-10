@@ -10,6 +10,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { browse, card, challenge, closeBrowser, formCheck, launch, LOOPBACK, MOST_TABS, money, openable, password, pick, present, scan, sends, uploadable } from "../lib/browser.mjs";
 import { callTool, TOOLS } from "../lib/tools.mjs";
+import { startHand } from "../lib/hand.mjs";
 import { judgeHost, REFUSAL, startWall } from "../lib/wall.mjs";
 import { resolveSettings } from "../lib/fetch/util.js";
 
@@ -800,5 +801,265 @@ test("a robot check drawn only after the send's click is named on that click, th
   assert.ok(Date.now() - t0 < 500);
   assert.equal(resolveSettings({}).browserCheckWaitMs, 5000);
   assert.equal(resolveSettings({ browserCheckWaitMs: 99999 }).browserCheckWaitMs, 30000);
+  await closeBrowser();
+});
+
+// need 169, the hand owned from the moment it is asked for: before, the slot was set only once the tailnet ask and the
+// listen came back, and every end acted on it alone, so two hands at once made two views, and a take, a tab's close or
+// the browser's close met a hand still starting and missed it. Here the start is made slow at one of its two steps, the
+// tailnet ask or the listen itself, and every view the listen made is kept in `made`.
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const linkIn = (out) => /\n(http:\/\/127\.0\.0\.1:\d+\/hand#key=[A-Za-z0-9_-]{43})\n/.exec(typeof out === "string" ? out : "")?.[1];
+const slowAt = (step, made = []) => ({
+  tailnet: step === "ask" ? () => pause(150).then(() => "") : async () => "",
+  startHand: async (page, o) => {
+    const hand = await startHand(page, o);
+    made.push(hand);
+    if (step === "listen") await pause(150);
+    return hand;
+  },
+});
+// What a link answers now: its frame's status (503 live, since the stand-in tab draws no frame; 410 ended), 0 when nothing
+// answers at its port.
+async function statusAt(link) {
+  const u = new URL(link);
+  try {
+    return (await fetch(`${u.origin}/hand/frame`, { headers: { "x-yerk-hand": u.hash.slice(5) } })).status;
+  } catch {
+    return 0;
+  }
+}
+async function noneLive(links, when) {
+  for (const l of links) assert.ok([0, 410].includes(await statusAt(l)), `${when}: ${l} answers ${await statusAt(l)}`);
+}
+const doneOn = async (link) => {
+  const u = new URL(link);
+  return (await fetch(`${u.origin}/hand/done`, { method: "POST", headers: { "x-yerk-hand": u.hash.slice(5), "content-type": "application/json" }, body: "{}" })).status;
+};
+const BACK = (tab) => `tab ${tab} is back: the person's view of it ended. Read it to see whether the form went, never taken as sent before that`;
+const WAITS = (tab) => new RegExp(`^tab ${tab} is on the person's screen: its fill, click and upload wait`);
+
+test("two hands of one tab at once start one view, both answers its link; after take and after the browser's close no link answers live", async () => {
+  for (const step of ["ask", "listen"]) {
+    const b = await opened(room());
+    const made = [];
+    const call = (args) => browse({ tab: b.tab, ...args }, { work: room(), settings: { browserHandMinutes: 15 }, deps: { ...b.deps, ...slowAt(step, made) } });
+    const answers = await Promise.all([call({ action: "hand" }), call({ action: "hand" })]);
+    const links = answers.map(linkIn);
+    assert.ok(links[0], JSON.stringify(answers[0]));
+    assert.equal(links[1], links[0], step);
+    assert.equal(made.length, 1, step);
+    assert.equal(await statusAt(links[0]), 503);
+    assert.equal(await call({ action: "take" }), BACK(b.tab));
+    await noneLive([...links, ...made.map((h) => h.link)], `${step}, after take`);
+    await closeBrowser();
+    await noneLive([...links, ...made.map((h) => h.link)], `${step}, after the browser closed`);
+  }
+});
+
+test("two hands of two tabs at once: one is handed, the other refused one tab at a time; after the browser's close no link answers live", async () => {
+  for (const step of ["ask", "listen"]) {
+    const work = room();
+    const b = await opened(work);
+    const two = /in tab (\d+)/.exec(await browse({ action: "open", url: "https://jobs.example.org/two" }, { work, settings: {}, deps: b.deps }))[1];
+    const made = [];
+    const answers = await Promise.all([b.tab, two].map((tab) => browse({ tab, action: "hand" }, { work, settings: { browserHandMinutes: 15 }, deps: { ...b.deps, ...slowAt(step, made) } })));
+    const given = answers.map(linkIn).filter(Boolean);
+    assert.equal(given.length, 1, JSON.stringify(answers));
+    const out = answers.findIndex((a) => linkIn(a));
+    assert.equal(answers[1 - out].refused, `tab ${[b.tab, two][out]} is on the person's screen; one tab at a time, so take it back first`);
+    assert.equal(made.length, 1, step);
+    await closeBrowser();
+    await noneLive([...given, ...made.map((h) => h.link)], `${step}, after the browser closed`);
+  }
+});
+
+test("a take while the hand is starting: take answers that the tab is back, the hand is refused naming the take, no view it made answers, and the room's fill goes on", async () => {
+  for (const step of ["ask", "listen"]) {
+    const b = await opened(room());
+    const made = [];
+    const call = (args) => browse({ tab: b.tab, ...args }, { work: room(), settings: { browserHandMinutes: 15 }, deps: { ...b.deps, ...slowAt(step, made) } });
+    const asked = call({ action: "hand" });
+    await pause(50);
+    assert.equal(await call({ action: "take" }), BACK(b.tab));
+    // a start an end met is shut at once, no ended minute: nobody was given its link
+    for (const h of made) assert.equal(await statusAt(h.link), 0, step);
+    const out = await asked;
+    assert.equal(out.refused, `web_browser hand: tab ${b.tab} was not handed: the room took it back before its view started`, step);
+    assert.match(await call({ action: "fill", label: "Full name", value: "Sam Placeholder" }), /^filled in tab/);
+    assert.match((await call({ action: "take" })).refused, new RegExp(`^tab ${b.tab} is not on the person's screen$`));
+    await closeBrowser();
+  }
+});
+
+test("the browser closed while the hand is starting: the hand is refused naming the close, no view it made answers once the close returns, and the next browser's tab is handed", async () => {
+  for (const step of ["ask", "listen"]) {
+    const work = room();
+    const b = await opened(work);
+    const made = [];
+    const asked = browse({ tab: b.tab, action: "hand" }, { work, settings: { browserHandMinutes: 15 }, deps: { ...b.deps, ...slowAt(step, made) } });
+    await pause(50);
+    await closeBrowser("closed for the test");
+    for (const h of made) assert.equal(await statusAt(h.link), 0, step);
+    assert.equal((await asked).refused, `web_browser hand: tab ${b.tab} was not handed: the room's browser closed before its view started`, step);
+    const next = /in tab (\d+)/.exec(await browse({ action: "open", url: "https://jobs.example.org/again" }, { work, settings: {}, deps: b.deps }))[1];
+    const handed = await browse({ tab: next, action: "hand" }, { work, settings: { browserHandMinutes: 15 }, deps: { ...b.deps, tailnet: async () => "" } });
+    assert.equal(await statusAt(linkIn(handed)), 503, JSON.stringify(handed));
+    await closeBrowser();
+  }
+});
+
+test("the tab closed while the hand is starting: the hand is refused naming the close, no view it made answers, and another tab is handed next", async () => {
+  for (const step of ["ask", "listen"]) {
+    const work = room();
+    const b = await opened(work);
+    const two = /in tab (\d+)/.exec(await browse({ action: "open", url: "https://jobs.example.org/two" }, { work, settings: {}, deps: b.deps }))[1];
+    const made = [];
+    const on = (tab, args, deps) => browse({ tab, ...args }, { work, settings: { browserHandMinutes: 15 }, deps: { ...b.deps, ...deps } });
+    const asked = on(b.tab, { action: "hand" }, slowAt(step, made));
+    await pause(50);
+    assert.equal(await on(b.tab, { action: "close" }), `tab ${b.tab} closed`);
+    for (const h of made) assert.equal(await statusAt(h.link), 0, step);
+    assert.equal((await asked).refused, `web_browser hand: tab ${b.tab} was not handed: the room closed the tab before its view started`, step);
+    assert.equal(await statusAt(linkIn(await on(two, { action: "hand" }, { tailnet: async () => "" }))), 503);
+    await closeBrowser();
+  }
+  // a tab closed while the guard still looks at it, before the hand is claimed: nothing is started for it
+  const work = room();
+  const b = await opened(work);
+  const made = [];
+  const asked = browse({ tab: b.tab, action: "hand" }, { work, settings: {}, deps: { ...b.deps, ...slowAt("none", made), lookup: () => pause(100).then(PUBLIC) } });
+  await pause(30);
+  assert.equal(await browse({ tab: b.tab, action: "close" }, { work, settings: {}, deps: b.deps }), `tab ${b.tab} closed`);
+  assert.equal((await asked).refused, `web_browser hand: tab ${b.tab} closed before it was handed`);
+  assert.equal(made.length, 0);
+  await closeBrowser();
+});
+
+test("two hands of one tab at once, then Done on every link the room was given: the room's fill on that tab waits until the last of them has ended", async () => {
+  const b = await opened(room());
+  const call = (args) => browse({ tab: b.tab, ...args }, { work: room(), settings: { browserHandMinutes: 15 }, deps: { ...b.deps, ...slowAt("ask") } });
+  const links = [...new Set((await Promise.all([call({ action: "hand" }), call({ action: "hand" })])).map(linkIn).filter(Boolean))];
+  assert.ok(links.length);
+  for (const l of links) {
+    assert.match((await call({ action: "fill", label: "Full name", value: "Sam Placeholder" })).refused ?? "", WAITS(b.tab), "a view the room was given is still live");
+    assert.equal(await doneOn(l), 204);
+  }
+  assert.match(await call({ action: "fill", label: "Full name", value: "Sam Placeholder" }), /^filled in tab/);
+  await closeBrowser();
+});
+
+test("a start that fails frees the slot, so another tab is handed next; the tab's own close still ends a live hand, and an old view's end leaves a later hand of the tab out", async () => {
+  const work = room();
+  const b = await opened(work);
+  const two = /in tab (\d+)/.exec(await browse({ action: "open", url: "https://jobs.example.org/two" }, { work, settings: {}, deps: b.deps }))[1];
+  const on = (tab, args, deps = {}) => browse({ tab, ...args }, { work, settings: { browserHandMinutes: 15 }, deps: { ...b.deps, tailnet: async () => "", ...deps } });
+  assert.equal((await on(b.tab, { action: "hand" }, { startHand: async () => { throw new Error("listen EACCES: permission denied"); } })).refused, "web_browser hand: the view did not start: listen EACCES: permission denied");
+  const link = linkIn(await on(two, { action: "hand" }));
+  assert.equal(await statusAt(link), 503);
+  // the tab's own close event (its page's script, or the browser) during a live hand
+  await b.pages.find((p) => p.at === "https://jobs.example.org/two").close();
+  assert.equal(await statusAt(link), 410);
+  assert.match(await on(b.tab, { action: "read" }), new RegExp(`\ntab ${two} is back from the person's screen: the tab closed$`));
+  // a view that is not the slot's ending (one handed before, ending again) changes nothing: the tab handed since stays out
+  const ends = [];
+  const stand = async (page, o) => {
+    ends.push(o.onEnd);
+    return { host: "127.0.0.1", port: 8790, until: Date.now() + 60000, link: "http://127.0.0.1:8790/hand#key=k", end: (why) => o.onEnd(why), ended: () => "", close: async () => {} };
+  };
+  assert.match(await on(b.tab, { action: "hand" }, { startHand: stand }), /\nhttp:\/\/127\.0\.0\.1:8790\/hand#key=k\n/);
+  assert.equal(await on(b.tab, { action: "take" }), BACK(b.tab));
+  assert.match(await on(b.tab, { action: "hand" }, { startHand: stand }), /\nhttp:\/\/127\.0\.0\.1:8790\/hand#key=k\n/);
+  ends[0]("the person pressed Done");
+  assert.match((await on(b.tab, { action: "fill", label: "Full name", value: "Sam Placeholder" })).refused ?? "", WAITS(b.tab));
+  assert.equal(await on(b.tab, { action: "take" }), BACK(b.tab));
+  await closeBrowser();
+});
+
+// need 169, a set port a range the install's rooms share: before, browserHandPort was one port for the whole install, so a
+// second room's hand met EADDRINUSE while the first room's view, live or in its ended minute, held it. A plain server the
+// test opens stands in for another room's view: from this process both are a listen that fails with EADDRINUSE.
+async function holdRun(n) {
+  for (;;) {
+    const first = await new Promise((resolve) => {
+      const s = net.createServer().listen(0, "127.0.0.1", () => {
+        const p = s.address().port;
+        s.close(() => resolve(p));
+      });
+    });
+    if (first + n - 1 > 65535) continue;
+    const held = [];
+    for (let p = first; p < first + n; p++) {
+      const s = net.createServer();
+      if (!(await new Promise((resolve) => s.once("error", () => resolve(false)).listen(p, "127.0.0.1", () => resolve(true))))) break;
+      s.unref();
+      held.push(s);
+    }
+    if (held.length === n) return { first, held };
+    for (const s of held) await new Promise((r) => s.close(r));
+  }
+}
+const free = (s) => new Promise((r) => (s.listening ? s.close(() => r()) : r()));
+
+test("with browserHandPort set, a port another room or another program holds is skipped: the hand lands on the next port of its range, and its link says so", async () => {
+  const b = await opened(room());
+  const { first, held } = await holdRun(2);
+  try {
+    await free(held[1]);
+    const out = await browse({ tab: b.tab, action: "hand" }, { work: room(), settings: { browserHandPort: first, browserHandPortCount: 2, browserHandMinutes: 15 }, deps: { ...b.deps, tailnet: async () => "" } });
+    const link = linkIn(out);
+    assert.equal(new URL(link ?? "http://x/").port, String(first + 1), JSON.stringify(out));
+    assert.equal(await statusAt(link), 503);
+  } finally {
+    for (const s of held) await free(s);
+    await closeBrowser();
+  }
+});
+
+test("every port of the range in use: the hand is refused naming the range and what holds it, no server of its own left listening, and the slot free", async () => {
+  const b = await opened(room());
+  const { first, held } = await holdRun(2);
+  const settings = { browserHandPort: first, browserHandPortCount: 2, browserHandMinutes: 15 };
+  const deps = { ...b.deps, tailnet: async () => "" };
+  try {
+    // every listen the hand tries, written down: its server is the one it tries each port with
+    const tried = [];
+    const listen = http.Server.prototype.listen;
+    http.Server.prototype.listen = function (...a) {
+      tried.push([this, a[0]]);
+      return listen.apply(this, a);
+    };
+    let out;
+    try {
+      out = await browse({ tab: b.tab, action: "hand" }, { work: room(), settings, deps });
+    } finally {
+      http.Server.prototype.listen = listen;
+    }
+    assert.equal(out.refused, `web_browser hand: the view did not start: every port it may use (${first} to ${first + 1}) is in use, by another room's view or another program: try again in a few minutes`);
+    assert.deepEqual(tried.map(([, port]) => port), [first, first + 1]);
+    assert.deepEqual(tried.filter(([server]) => server.listening), []);
+    await free(held[1]);
+    assert.equal(new URL(linkIn(await browse({ tab: b.tab, action: "hand" }, { work: room(), settings, deps })) ?? "http://x/").port, String(first + 1));
+  } finally {
+    for (const s of held) await free(s);
+    await closeBrowser();
+  }
+});
+
+test("browserHandPortCount: 1 to 64 ports from browserHandPort, 8 unless set, a value not taken falls to 8; the range is cut at 65535, and unused with no port set", async () => {
+  assert.equal(resolveSettings({}).browserHandPortCount, 8);
+  for (const n of [1, 64]) assert.equal(resolveSettings({ browserHandPort: 41000, browserHandPortCount: n }).browserHandPortCount, n);
+  for (const bad of [0, 65, "4", 2.5, -3, null]) assert.equal(resolveSettings({ browserHandPort: 41000, browserHandPortCount: bad }).browserHandPortCount, 8, String(bad));
+  const b = await opened(room());
+  const seen = [];
+  const stand = async (page, o) => {
+    seen.push([o.port, o.last]);
+    return { host: "127.0.0.1", port: o.port || 8790, until: Date.now() + 60000, link: "http://127.0.0.1:8790/hand#key=k", end: (why) => o.onEnd(why), ended: () => "", close: async () => {} };
+  };
+  for (const set of [{ browserHandPort: 41000, browserHandPortCount: 3 }, { browserHandPort: 65530, browserHandPortCount: 64 }, { browserHandPort: 65535, browserHandPortCount: 2 }, { browserHandPortCount: 4 }, {}]) {
+    assert.match(await browse({ tab: b.tab, action: "hand" }, { work: room(), settings: resolveSettings(set), deps: { ...b.deps, tailnet: async () => "", startHand: stand } }), /\nhttp:\/\/127\.0\.0\.1:8790\/hand#key=k\n/);
+    await browse({ tab: b.tab, action: "take" }, { work: room(), settings: {}, deps: b.deps });
+  }
+  assert.deepEqual(seen, [[41000, 41002], [65530, 65535], [65535, 65535], [0, 0], [0, 0]]);
   await closeBrowser();
 });

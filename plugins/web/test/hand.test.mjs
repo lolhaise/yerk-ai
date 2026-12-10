@@ -275,3 +275,33 @@ test("an ended view's port is the next hand's at once, and its old link still re
     await first.close();
   }
 });
+
+// A set port is a range: a port in use is skipped, but any other listen error ends the start at once. 198.51.100.4 is a
+// documentation address no machine has, so its listen fails with EADDRNOTAVAIL at the range's first port.
+test("a listen error other than a port in use ends the start at once, at the range's first port, no other port tried", async () => {
+  await assert.rejects(startHand(fakeTab(), { host: "198.51.100.4", port: 41000, last: 41003 }), (err) => {
+    assert.deepEqual([err.code, err.port], ["EADDRNOTAVAIL", 41000]);
+    return true;
+  });
+});
+
+// Before, a keyed body past 4 KB had its request destroyed, which fires neither end nor error: its read never settled.
+test("a keyed body over 4 KB is answered 413 and its connection closed; the view then takes the next input as before", async () => {
+  const tab = fakeTab();
+  const hand = await startHand(tab, {});
+  try {
+    const key = keyOf(hand);
+    const big = JSON.stringify({ text: "x".repeat(5120) });
+    const t0 = Date.now();
+    const answer = await raw(hand.port, `POST /hand/input HTTP/1.1\r\nHost: 127.0.0.1:${hand.port}\r\nx-yerk-hand: ${key}\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(big)}\r\n\r\n${big}`);
+    assert.equal(statusOf(answer), `HTTP/1.1 413 ${http.STATUS_CODES[413]}`);
+    assert.ok(answer.includes("\r\nan input is 4 KB at most\r\n"), answer);
+    assert.match(answer, /\r\nconnection: close\r\n/i);
+    assert.ok(Date.now() - t0 < 2000, `its connection stayed open ${Date.now() - t0} ms`);
+    assert.equal((await ask(hand, "POST", "/hand/input", { key, body: { key: "Enter" } })).status, 204);
+    assert.deepEqual(tab.did, [["press", "Enter"]]);
+    assert.equal(hand.ended(), "");
+  } finally {
+    await hand.close();
+  }
+});

@@ -13,9 +13,11 @@
 // at a point inside its last frame, text typed into what has focus, a few named keys and a scroll; never an address, a
 // script or another tab, and the wall stays on every connection the tab makes.
 // The process serves the room's every web tool, so nothing a caller sends, with a key or none, ends it: a request the
-// view cannot read is refused alone, and a fault met answering one ends that one request (viewServer). An ended view
-// answers "ended" for a minute, and a hand asked for its port (browserHandPort) takes the port at once and says "ended"
-// to its old key itself.
+// view cannot read is refused alone, a body past 4 KB is answered 413 and its connection closed, and a fault met
+// answering one ends that one request (viewServer). An ended view answers "ended" for a minute. With browserHandPort set
+// the view takes the first port of its range it can have (browserHandPortCount ports from it, which the install's rooms
+// share, each room's web tools a process of their own): a port this process's own ended view is on is taken at once and
+// its old keys told "ended" by the new view; a port another room's view or another program holds is skipped.
 import { execFile } from "node:child_process";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import http from "node:http";
@@ -27,10 +29,11 @@ export const MOST_BAD_KEYS = 50;
 const BODY_CAP = 4096;
 const FRAME_MS = 10000;
 const GONE_MS = 60000; // an ended view keeps answering "ended" this long, so the person reads why rather than a dead link
-// The ended views still answering "ended", by the address and port they are on: { close, past }, `past` each key that
-// ended there with its why and until when it is answered. A hand asked for one of those ports closes that server and
-// answers those keys "ended" itself, each until its own time, so a fixed port is the next hand's the moment a view
-// ends, and a key that ended there never counts as a wrong one.
+// This process's ended views still answering "ended", by the address and port they are on: { close, past }, `past` each
+// key that ended there with its why and until when it is answered. A hand whose range reaches one of those ports closes
+// that server and answers those keys "ended" itself, each until its own time, so a port is this room's next hand's the
+// moment its view ends, and a key that ended there never counts as a wrong one. Another process's views are not here:
+// their ports are in use, and skipped.
 const lingering = new Map();
 
 const quad = (ip) => ip.split(".").map(Number);
@@ -124,13 +127,17 @@ export function viewServer(serve) {
   return server;
 }
 
+// A keyed call's body, settled on every way its request ends: its JSON; null when it is no JSON or the request went away
+// before its end; OVER once it passed BODY_CAP (the rest is let through unread, and the call answered 413).
+const OVER = Symbol("over the cap");
 function bodyOf(req) {
   return new Promise((resolve) => {
     const parts = [];
     let n = 0;
     req.on("data", (b) => {
+      if (n > BODY_CAP) return;
       n += b.length;
-      if (n > BODY_CAP) req.destroy();
+      if (n > BODY_CAP) resolve(OVER);
       else parts.push(b);
     });
     req.on("end", () => {
@@ -141,6 +148,7 @@ function bodyOf(req) {
       }
     });
     req.on("error", () => resolve(null));
+    req.on("close", () => resolve(null));
   });
 }
 
@@ -160,15 +168,15 @@ export function judgeInput(b, size) {
   return Number.isInteger(b.scroll) && Math.abs(b.scroll) <= 2000 ? "" : "a scroll is a whole number of pixels, 2000 at most either way";
 }
 
-// One hand of `page`: the server on `host` (loopback when ""), on `port` (any free one when 0; an ended view still on it
-// is closed first, its keys answered here). `onEnd(why)` runs once, when it ends. Returns { link, host, port, minutes,
-// until, end(why), ended(), close() }.
-export async function startHand(page, { host = "", port = 0, minutes = 15, onEnd = () => {}, key = randomBytes(32).toString("base64url"), now = Date.now } = {}) {
+// One hand of `page`: the server on `host` (loopback when ""), on the first port from `port` to `last` it can have (any
+// free one when `port` is 0). In order: a port this process's own ended view is still on is taken over (that view closed,
+// its keys answered here); one in use by anything else (another room's view, another program) is skipped; any other
+// listen error ends the start at once; every port in use is refused in words. `onEnd(why)` runs once, when it ends.
+// Returns { link, host, port, minutes, until, end(why), ended(), close() }.
+export async function startHand(page, { host = "", port = 0, last = port, minutes = 15, onEnd = () => {}, key = randomBytes(32).toString("base64url"), now = Date.now } = {}) {
   const at = host || "127.0.0.1";
   const want = Buffer.from(key);
-  const before = port ? lingering.get(`${at}:${port}`) : undefined;
-  if (before) await before.close();
-  const past = (before?.past ?? []).filter((p) => p.until > now());
+  const past = [];
   let ended = "";
   let bad = 0;
   let size = [0, 0];
@@ -216,6 +224,7 @@ export async function startHand(page, { host = "", port = 0, minutes = 15, onEnd
     }
     if (req.method !== "POST") return reply(res, 405, "not this way");
     const b = await bodyOf(req);
+    if (b === OVER) return reply(res, 413, `an input is ${BODY_CAP / 1024} KB at most`, undefined, { connection: "close" });
     if (pathname === "/hand/done") {
       end("the person pressed Done");
       return reply(res, 204);
@@ -253,10 +262,24 @@ export async function startHand(page, { host = "", port = 0, minutes = 15, onEnd
     server.closeIdleConnections?.();
     onEnd(why);
   }
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(port, at, resolve);
-  });
+  for (let p = port; ; p++) {
+    const before = p ? lingering.get(`${at}:${p}`) : undefined;
+    if (before) await before.close();
+    try {
+      await new Promise((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(p, at, () => {
+          server.off("error", reject);
+          resolve();
+        });
+      });
+      past.push(...(before?.past ?? []).filter((x) => x.until > now()));
+      break;
+    } catch (err) {
+      if (err?.code !== "EADDRINUSE" || !p) throw err;
+      if (p >= last) throw new Error(`every port it may use (${port === last ? port : `${port} to ${last}`}) is in use, by another room's view or another program: try again in a few minutes`);
+    }
+  }
   server.unref?.();
   bound = server.address().port;
   const hand = {

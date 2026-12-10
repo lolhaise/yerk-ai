@@ -327,7 +327,7 @@ function keep(page) {
   page.on?.("close", () => {
     state.tabs.delete(id);
     state.checks.delete(id);
-    if (state.hand?.id === id) state.hand.hand.end("the tab closed");
+    if (state.hand?.id === id) endSlot(state.hand, "the tab closed");
   });
   return id;
 }
@@ -352,15 +352,14 @@ function forget() {
   state.blank = [];
 }
 
+// Returns once a hand starting meanwhile has settled, so no link it gave answers live after it.
 export async function closeBrowser(why = "") {
   clearTimeout(state.idleTimer);
   state.idleTimer = null;
-  const out = state.hand;
-  state.hand = null;
-  out?.hand.end("the room's browser closed");
   const ctx = state.context;
   const wall = state.wall;
   forget();
+  const ending = endSlot(state.hand, "the room's browser closed");
   state.closed = why;
   state.notes = [];
   // A launch waits for this close, so the profile is free again before the next browser takes it.
@@ -371,6 +370,7 @@ export async function closeBrowser(why = "") {
   state.closing = closing;
   await closing;
   if (state.closing === closing) state.closing = null;
+  await ending;
 }
 
 // No call for browserIdleCloseMs (its own, never the fetch ladder's two minutes): the browser closes, its profile kept.
@@ -417,20 +417,63 @@ async function show(id, page, head, maxChars = READ_CHARS, named = "") {
   return [`${typeof head === "function" ? head(check) : head}${more}`, ...note, record([named, `address: ${page.url()}`, `title: ${title}`, "", text].filter((x, i) => i || x).join("\n"), true)].join("\n");
 }
 
-// The hand (hand.mjs): one tab at a time on the person's own screen. `TAKEN` is the room's own take, which its answer says.
+// The hand (hand.mjs): one tab at a time on the person's own screen, held in one slot a process, state.hand, claimed in
+// the same tick as the check that it is free and owned by that one object from then on: { id, why, hand, cut, starting }.
+// `starting` settles once the start is done with ("" when its view is live, else the hand's refusal), `cut` is why an end
+// met it before then, `hand` its live view, `why` a browserHandListen not taken. Every end acts on the slot whatever its phase (endSlot), and the slot is freed
+// only by its own view's end or its own start, so this process has at most one live view, the slot's. `TAKEN` and
+// `CLOSED` are the room's own ends, which its answer says.
 const TAKEN = "the room took it back";
-function handEnded(id, why, settings) {
-  if (state.hand?.id !== id) return;
+const CLOSED = "the room closed the tab";
+function handEnded(slot, why, settings) {
+  if (state.hand !== slot) return;
   state.hand = null;
-  if (why !== TAKEN) {
-    const after = state.tabs.has(id) ? "; read it to see whether the form went, never taken as sent before that" : "";
-    state.notes.push({ text: `tab ${id} is back from the person's screen: ${why}${after}` });
+  if (why !== TAKEN && why !== CLOSED) {
+    const after = state.tabs.has(slot.id) ? "; read it to see whether the form went, never taken as sent before that" : "";
+    state.notes.push({ text: `tab ${slot.id} is back from the person's screen: ${why}${after}` });
   }
   idleLater(settings);
 }
 
-function handed(id) {
-  const { hand, why } = state.hand;
+// The slot claimed for tab `id`, its view starting on the range browserHandPort and browserHandPortCount name (cut at
+// 65535; any free port when no port is set). A start an end met is shut the moment its listen returns, with no ended
+// minute (nobody was given its link), and refused in words; a start that fails frees the slot.
+function claim(id, page, settings, deps) {
+  const slot = { id, why: "", hand: null, cut: "" };
+  state.hand = slot;
+  slot.starting = (async () => {
+    let hand = null;
+    let no = "";
+    try {
+      const { host, why } = await handHost(settings?.browserHandListen, deps.tailnet);
+      slot.why = why;
+      const port = Number(settings?.browserHandPort) || 0;
+      const last = port && Math.min(65535, port + (Number(settings?.browserHandPortCount) || 8) - 1);
+      if (!slot.cut) hand = await (deps.startHand || startHand)(page, { host, port, last, minutes: Number(settings?.browserHandMinutes) || 15, onEnd: (w) => handEnded(slot, w, settings) });
+    } catch (err) {
+      no = `web_browser hand: the view did not start: ${failed(err)}`;
+    }
+    if (slot.cut) {
+      await hand?.close();
+      no = `web_browser hand: tab ${id} was not handed: ${slot.cut} before its view started`;
+    } else slot.hand = hand;
+    if (!slot.hand && state.hand === slot) state.hand = null;
+    return no;
+  })();
+  return slot;
+}
+
+// Ends the hand in `slot` whatever its phase: a live view ends now and its link says why; a start in flight is told why.
+// Resolves once the slot's start has settled.
+async function endSlot(slot, why) {
+  if (!slot) return;
+  if (slot.hand) slot.hand.end(why);
+  else slot.cut ||= why;
+  await slot.starting;
+}
+
+function handed(id, slot) {
+  const { hand, why } = slot;
   const left = Math.max(1, Math.round((hand.until - Date.now()) / 60000));
   const where = hand.host === "127.0.0.1"
     ? `on this machine alone (${why || "it has no tailnet address: tailscale is not up, or web.json's browserHandListen keeps it there"})`
@@ -538,22 +581,20 @@ const ACT = {
   },
   async hand(id, page, args, { settings, deps, worker }) {
     if (worker) return { refused: "a tab is never handed from a worker: a worker has no person to hand it to" };
-    if (state.hand && state.hand.id !== id) return { refused: `tab ${state.hand.id} is on the person's screen; one tab at a time, so take it back first` };
-    if (!state.hand) {
-      const { host, why } = await handHost(settings?.browserHandListen, deps.tailnet);
-      try {
-        const port = Number(settings?.browserHandPort) || 0;
-        const hand = await (deps.startHand || startHand)(page, { host, port, minutes: Number(settings?.browserHandMinutes) || 15, onEnd: (w) => handEnded(id, w, settings) });
-        state.hand = { id, hand, why };
-      } catch (err) {
-        return { refused: `web_browser hand: the view did not start: ${failed(err)}` };
-      }
-    }
-    return { answer: async () => handed(id) };
+    const held = state.hand;
+    if (held && held.id !== id) return { refused: `tab ${held.id} is on the person's screen; one tab at a time, so take it back first` };
+    // the tab closed, or the browser, while the guard looked at it: nothing is started for it
+    if (!held && state.tabs.get(id) !== page) return { refused: `web_browser hand: tab ${id} closed before it was handed` };
+    // the slot claimed in this tick; a second hand of the same tab waits for that same start
+    const slot = held ?? claim(id, page, settings, deps);
+    const no = await slot.starting;
+    if (no) return { refused: no };
+    return { answer: async () => handed(id, slot) };
   },
   async take(id) {
-    if (state.hand?.id !== id) return { refused: `tab ${id} is not on the person's screen${state.hand ? `; tab ${state.hand.id} is` : ""}` };
-    state.hand.hand.end(TAKEN);
+    const slot = state.hand;
+    if (slot?.id !== id) return { refused: `tab ${id} is not on the person's screen${slot ? `; tab ${slot.id} is` : ""}` };
+    await endSlot(slot, TAKEN);
     return { answer: async () => `tab ${id} is back: the person's view of it ended. Read it to see whether the form went, never taken as sent before that` };
   },
   async click(id, page, args, { worker, settings }, c, controls) {
@@ -608,12 +649,11 @@ async function dispatch(a, args, o) {
     return { refused: `there is no tab ${id || "named"} in this room's browser${state.tabs.size ? `; its tabs: ${[...state.tabs.keys()].join(", ")}` : `${why}; open one first`}` };
   }
   if (a === "close") {
-    const out = state.hand?.id === id ? state.hand : null;
-    state.hand = out ? null : state.hand;
-    out?.hand.end("the room closed the tab");
+    const ending = state.hand?.id === id ? endSlot(state.hand, CLOSED) : null;
     await page.close().catch(() => {});
     state.tabs.delete(id);
     state.checks.delete(id);
+    await ending;
     return `tab ${id} closed`;
   }
   const before = await guard(id, page, o.deps);
