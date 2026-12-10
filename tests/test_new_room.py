@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shutil
 import threading
 import time
 from types import SimpleNamespace
@@ -382,16 +383,20 @@ def test_the_new_channel_lets_in_the_owner_the_bot_and_the_person_and_no_one_els
 
 
 def test_a_value_of_the_like_room_holding_its_own_folder_stops_the_tool_and_its_name_alone_is_renamed(made):
-    """D4: her-room's plug-in passes its own layer inside a longer value: not made, the key named and never its value,
-    nothing made or sent. A plug-in passing `--room her-room` and YERK_ROOM is renamed, and the room is made."""
+    """D4: her-room's plug-in passes its own layer inside a longer value (a layer whose path names no room, so the folder
+    alone stops it), or its name inside one: not made, the key named and never its value, nothing made or sent. A plug-in
+    passing `--room her-room` and YERK_ROOM is renamed, and the room is made."""
     y, home, fake, changes, voice = made
-    toml, kept = y.private / "rooms.toml", tree(y.private)
-    base = toml.read_text()
-    toml.write_text(base + f'\n[rooms.her-room.mcp.browse]\ntype = "stdio"\nargs = ["server.mjs", "--profile", "{like_layer(y).resolve()}/browser"]\n')
-    kept = tree(y.private)
-    got = tool(y, voice=str(voice))
-    assert got == {"ok": False, "line": words.NEW_ROOM_NOT_MADE.format(why=words.NEW_ROOM_LIKE_OWN.format(key="mcp.browse.args", like="her-room"))}
-    assert "browser" not in got["line"] and fake.calls == [] and changes == [] and tree(y.private) == kept
+    toml, shelf = y.private / "rooms.toml", y.private / "layers" / "shelf"
+    shutil.copytree(like_layer(y), shelf)
+    base = toml.read_text().replace('layer = "layers/her-room"', 'layer = "layers/shelf"', 1)
+    plug = '\n[rooms.her-room.mcp.browse]\ntype = "stdio"\nargs = ["server.mjs", "--profile", "{}"]\n'
+    for value in (f"{shelf.resolve()}/browser", "/srv/her-room/cache"):
+        toml.write_text(base + plug.format(value))
+        kept = tree(y.private)
+        got = tool(y, voice=str(voice))
+        assert got == {"ok": False, "line": words.NEW_ROOM_NOT_MADE.format(why=words.NEW_ROOM_LIKE_OWN.format(key="mcp.browse.args", like="her-room"))}
+        assert value not in got["line"] and fake.calls == [] and changes == [] and tree(y.private) == kept, value
     toml.write_text(base + '\n[rooms.her-room.mcp.browse]\ntype = "stdio"\nargs = ["server.mjs", "--room", "her-room"]\n'
                     'env = { YERK_ROOM = "her-room" }\n')
     assert tool(y, voice=str(voice))["ok"]
