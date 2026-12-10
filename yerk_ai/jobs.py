@@ -1127,6 +1127,7 @@ class Jobs:
         self.told: set[int] = set()                     # runs this process asked a told turn for: in hand (reattach)
         self.releases: dict[str, asyncio.TimerHandle] = {}   # a watch whose findings the bound holds: its release
         self.added: dict[str, list[float]] = {}         # a room that is not the owner's: when it added its recent notes
+        self.added_for: dict[str, str] = {}             # ...made for whom: the window counts no other audience's adds
         workers.hooks.append(self.worker_done)
         self.stamp_all()
 
@@ -1180,15 +1181,20 @@ class Jobs:
         another job (decision 44): the list is the room's notes alone and the sync's diff is left out. A missing kind
         is a note; the room keeps [jobs] room_notes at most and adds room_note_burst per room_note_minutes (CONF). Its own
         notes are those set for the audience its calling session and the room answer now (shown): no other is listed,
-        named, counted or removed here."""
+        named, counted or removed here, and an add by another job's name is told the name is taken, never whose it is;
+        the add-rate window counts the adds of sessions made for the calling session's audience alone."""
         action, name = str(req.get("action", "")), str(req.get("name", "")).strip().lower()
-        kind, last, mine = str(req.get("kind") or "note"), self.added.get(room, []), self.shown(room)
+        session = self.workers.calling(room)          # read once at the call: the list, the remove, the cap, the window
+        kind, mine = str(req.get("kind") or "note"), self.shown(room, session)
+        last = self.added.get(room, []) if self.added_for.get(room, session) == session else []
         if action == "list":
             return await asyncio.to_thread(schedule_list, self.path, self.units, mine)
         if action == "remove" and name not in mine:
             return {"ok": False, "error": f"no note {name!r} in this room; its notes: {', '.join(sorted(mine)) or 'none'}"}
         if (add := action == "add" and kind == "note" and str(req.get("room") or room) == room):
             most, every = int(self.conf.get("room_notes", ROOM_NOTES)), float(self.conf.get("room_note_minutes", ROOM_NOTE_MINUTES))
+            if name not in mine and name in self.jobs():    # another's job by that name: said taken, never as a job
+                return {"ok": False, "line": words.NOTE_NAME_TAKEN}
             if len(mine) >= most:
                 return {"ok": False, "line": words.NOTES_FULL.format(most=most)}
             burst, now = max(1, int(self.conf.get("room_note_burst", ROOM_NOTE_BURST))), time.time()
@@ -1196,7 +1202,7 @@ class Jobs:
                 what = "one note" if burst == 1 else f"{burst} notes"
                 wait = recent[len(recent) - burst] + every * 60 - now
                 return {"ok": False, "line": words.NOTES_WAIT.format(what=what, every=f"{every:g}", wait=words.span(wait))}
-            self.added[room] = recent + [now]           # taken while the add runs, so two at once cannot both take the last place
+            self.added[room], self.added_for[room] = recent + [now], session    # taken while the add runs, so two at once cannot both take the last place
         if action == "remove" or add:
             out = await self.handle(room, {**req, "name": name, "kind": kind})
             if add and not out.get("ok"):
@@ -1205,12 +1211,12 @@ class Jobs:
         log.warning("jobs: room %s is not an owner room; its %s call was refused (its own notes only)", room, action)
         return {"ok": False, "line": words.JOBS_OWNER_ONLY}
 
-    def shown(self, room: str) -> set[str]:
+    def shown(self, room: str, session: str) -> set[str]:
         """The notes `room`'s tool lists, names, counts and removes: each one's stamp (stamped) answering BOTH the session that
-        calls it (Workers.calling, read once at the call) AND who the room answers now (Workers.answering), the stricter, as
+        calls it (`session`: Workers.calling, read once by `notes`) AND who the room answers now (Workers.answering), the stricter, as
         Workers.withheld reads a report for that tool. One with no stamp counts as the owner's (engine.answers), so no room
         that answers others is shown one. The rest stay in the jobs file with their stamps, the owner's to see."""
-        session, now = self.workers.calling(room), self.workers.answering(room)
+        now = self.workers.answering(room)
         return {n for n, j in self.jobs().items() if (j.kind, j.room) == ("note", room)
                 and answers(had := stamped(self.state, n, room), session) and answers(had, now)}
 

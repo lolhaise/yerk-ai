@@ -190,6 +190,7 @@ WORKERS_OWNER_ONLY = "workers do not run from this room; do the work here, with 
 JOBS_OWNER_ONLY = "not scheduled: only this room's notes\nscripts and workers do not run from this room"   # they run as the owner
 NOTES_FULL = "not scheduled: this room keeps {most} notes at most\nthe next once one is removed or has fired"   # [jobs] caps
 NOTES_WAIT = "not scheduled: {what} per {every} min here\nthe next in {wait}"
+NOTE_NAME_TAKEN = "not scheduled: that name is taken\npick another name for this note"   # a job outside the room's own notes
 NOTE_LONG = "not scheduled: a note is at most {most:,} characters\nthis one is {n:,}"
 RULES_OWNER_ONLY = "not filed as a rule, since a rule reaches every room; remember it without a job and it is this room's own note"
 # every remember result's last line (2026-10-21: "Filed." and a canned rule line went out as whole replies)

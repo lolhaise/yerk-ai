@@ -1761,7 +1761,8 @@ def test_an_owner_rooms_list_and_yerk_schedule_list_show_every_job_whoever_each_
 
 
 @pytest.mark.parametrize("phase", ["listing", "running"])
-@pytest.mark.parametrize("case", ["owner_unchanged", "family_unchanged", "owner_to_family", "session_made_for_others"])
+@pytest.mark.parametrize("case", ["owner_unchanged", "family_unchanged", "owner_to_family", "session_made_for_others",
+                                  "people_changed_inside_its_turn"])
 def test_a_second_transcripts_call_is_told_the_runs_name_and_count_only_by_who_started_it(tmp_path, monkeypatch, phase, case):
     import threading
 
@@ -1796,6 +1797,9 @@ def test_a_second_transcripts_call_is_told_the_runs_name_and_count_only_by_who_s
             change(conf, FAMILY)                  # the room switched while the run is going
         if case == "session_made_for_others":     # the room answers A still; the session calling now was made for B
             monkeypatch.setattr(y.workers, "calling", lambda room: audience(room, BOTH))
+        if case == "people_changed_inside_its_turn":   # 22 added; the session calling now is the one made for A, still live
+            change(conf, BOTH)
+            monkeypatch.setattr(y.workers, "calling", lambda room: audience(room, FAMILY))
         second = await y.tool_transcripts("example-room", url, [], False, 3)
         release.set()
         out = await first
@@ -1810,3 +1814,45 @@ def test_a_second_transcripts_call_is_told_the_runs_name_and_count_only_by_who_s
     else:
         assert BUSY_WORD not in second["error"] and not re.search(r"\d", second["error"]), second   # no name, no count
         assert second == {"ok": False, "error": words.TRANSCRIPTS_BUSY_HELD}
+
+
+def test_an_add_by_a_name_taken_outside_the_rooms_own_notes_is_said_taken_and_names_nothing(setup, tmp_path, monkeypatch):  # noqa: F811
+    """A held note's name, or a note's the owner set for another room, given to an add: refused as a taken name, the job not
+    named and left as it was; the room's own note's name is said as before."""
+    t = job_room(setup, tmp_path, monkeypatch, FAMILY)
+    t.j.room_confs["o"] = {"timezone": "UTC"}
+    held, own, others = f"held-{HELD_WORD}", f"own-{OWN_WORD}", "another-rooms-note"
+
+    async def go():
+        t.w.begin(asyncio.get_running_loop())
+        assert (await t.j.notes("r", note_add(held, HELD_WORD))).get("ok")       # set by the session made for A
+        assert (await t.j.handle("o", {**note_add(others, OTHER_WORD), "room": "o"})).get("ok")    # the owner's, for room o
+        change(t.conf, BOTH)
+        await asyncio.to_thread(answered, t, "2")                                # a session made for B
+        assert (await t.j.notes("r", note_add(own, OWN_WORD))).get("ok")
+        return [await t.j.notes("r", note_add(n, "Say something else.")) for n in (held, others, own)]
+    taken, theirs, again = asyncio.run(go())
+    t.room.shutdown()
+    assert HELD_WORD not in json.dumps(taken), taken
+    assert taken == theirs == {"ok": False, "line": words.NOTE_NAME_TAKEN}
+    assert not again["ok"] and own in again["error"]      # its own note's name: said as its own, as before
+    kept = jobs.load(t.priv / "jobs.toml")[0]
+    assert HELD_WORD in kept[held].payload and OTHER_WORD in kept[others].payload
+    assert jobs.stamped(t.state, held, "r") == audience("r", FAMILY)
+
+
+def test_the_add_rate_counts_the_adds_of_sessions_made_for_who_calls_now_alone(setup, tmp_path, monkeypatch):  # noqa: F811
+    t = job_room(setup, tmp_path, monkeypatch, FAMILY)
+    t.j.conf.update(room_note_burst=2)
+
+    async def go():
+        t.w.begin(asyncio.get_running_loop())
+        a = [await t.j.notes("r", note_add(f"a-{i}", HELD_WORD)) for i in range(3)]    # the session made for A: two, then wait
+        change(t.conf, BOTH)
+        await asyncio.to_thread(answered, t, "2")                                     # a session made for B
+        return a, [await t.j.notes("r", note_add(f"b-{i}", OWN_WORD)) for i in range(3)]
+    a, b = asyncio.run(go())
+    t.room.shutdown()
+    assert [x.get("ok") for x in a] == [True, True, False] and a[2]["line"].startswith("not scheduled: 2 notes per 5 min here\n")
+    assert [x.get("ok") for x in b] == [True, True, False], b
+    assert b[2]["line"].startswith("not scheduled: 2 notes per 5 min here\n")
