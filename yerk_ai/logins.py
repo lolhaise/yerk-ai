@@ -27,7 +27,13 @@ a request's details), and types it wherever the room asks, checking no site as h
 a login only into its own site's password fields and read such a page by its text. Its browser reads browser.env when it
 starts, never after: so the file is there, empty, before it starts (ready, at the daemon's start and at a room's logins
 call), a make is the login and its browser.env together or neither, under one lock a room (lock), and a login made in a
-session types from that browser's next start."""
+session types from that browser's next start.
+
+Need 166: a person offered their room a login they already had, for a site whose sign-in takes a password alone, and the
+room had no way to take it: make draws a new password, and one sent in a message stays in the chat. So the person saves it
+as the owner saves theirs, with /login in their own room, an interaction no room's session sees (save, with `room`): the
+room's own login, written with its browser.env as a make's is, the same name again their own new password. The daemon then
+closes the room's process, at once or at its turn's end, so its browser reads the file at the room's next turn."""
 from __future__ import annotations
 
 import contextlib
@@ -150,9 +156,9 @@ def on(host: str, login_site: str) -> bool:
 
 def listed(private: Path, where: str = "", room: str = "") -> dict[str, Any]:
     """The `logins` tool with no op: each saved login of the room's (own) by name and site, the day it was saved and the room
-    that made it ("" for the owner's own /login), never its user, shown to the owner alone (parts), nor its password nor its
-    length; with `where`, a page's address or host, only those the browser types on that page. A person's room's line names
-    each login's two names in its browser.env, which its own browser types."""
+    that made it ("" for one saved with /login, the owner's or a person's in their room), never its user, shown to the owner
+    alone (parts), nor its password nor its length; with `where`, a page's address or host, only those the browser types on
+    that page. A person's room's line names each login's two names in its browser.env, which its own browser types."""
     host = site(where) if where.strip() else ""
     if where.strip() and not host:
         return {"ok": False, "line": words.LOGIN_SITE}
@@ -317,9 +323,12 @@ def make(private: Path, name: str, where: str, user: str, room: str, size: int =
     return {"ok": True, "name": name, "site": host, "user": login["user"], "line": said}
 
 
-def save(private: Path, name: str, where: str, user: str, password: str) -> dict[str, Any]:
+def save(private: Path, name: str, where: str, user: str, password: str, room: str = "") -> dict[str, Any]:
     """Write the login, the owner's own word, so replacing one of the same name is theirs to do (a changed password). The
-    line back names the login, its site and its user, never the password, nor its length."""
+    line back names the login, its site and its user, never the password, nor its length. `room`, a person's room's name
+    (need 166): its person's own word, from /login in that room, so the login is the room's own (own) and its browser.env
+    is written again with it (browser), the two together or neither, as make's are, under the room's lock: when the file
+    cannot be written, a new login is taken back out and a replaced one put back as it was."""
     name, host = name.strip().lower().removesuffix(".login"), site(where)
     if not NAME.fullmatch(name):
         return {"ok": False, "line": words.LOGIN_NAME}
@@ -327,12 +336,29 @@ def save(private: Path, name: str, where: str, user: str, password: str) -> dict
         return {"ok": False, "line": words.LOGIN_SITE}
     if not user.strip() or not password or any(len(v) > MOST or "\n" in v or "\r" in v for v in (user, password)):
         return {"ok": False, "line": words.LOGIN_EMPTY}
-    try:
-        if (file := path(private, name)).is_symlink() or (file.exists() and not file.is_file()):
-            return {"ok": False, "line": words.LOGIN_LINK.format(name=name)}
-        again = file.exists()
-        write(private, name, {"site": host, "user": user.strip(), "password": password, "saved": date.today().isoformat()}, new=False)
-    except OSError:                                      # the folder refused the file: one line, never its path
-        return {"ok": False, "line": words.LOGIN_UNWRITTEN}
+    login = {"site": host, "user": user.strip(), "password": password, "saved": date.today().isoformat()}
+    with lock(private, room) if room else contextlib.nullcontext():
+        try:
+            if room and not ready(private, room):        # a folder where its browser.env goes: no login written beside it
+                return {"ok": False, "line": words.LOGIN_OWN_FOLDER}
+            if (file := path(private, name, room)).is_symlink() or (file.exists() and not file.is_file()):
+                return {"ok": False, "line": words.LOGIN_LINK.format(name=name)}
+            old = read(file) if (again := file.exists()) and room else None     # what a failed browser.env puts back
+            write(private, name, login, new=False, room=room)
+        except OSError:                                  # the folder refused the file: one line, never its path
+            return {"ok": False, "line": words.LOGIN_UNWRITTEN}
+        try:
+            if room:
+                browser(private, room)
+        except OSError:                                  # all or nothing: the login is put back as it was
+            try:
+                if old:
+                    write(private, name, old, new=False, room=room)
+                else:
+                    os.unlink(file)
+            except OSError:                              # kept, and said so: its browser file is what is missing
+                return {"ok": False, "name": name, "line": words.LOGIN_OWN_HALF.format(name=name)}
+            return {"ok": False, "line": words.LOGIN_OWN_UNWRITTEN}
+    said = ((words.LOGIN_REPLACED_OWN if again else words.LOGIN_SAVED_OWN) if room else words.LOGIN_REPLACED if again else words.LOGIN_SAVED)
     return {"ok": True, "again": again, "site": host, "user": user.strip(), "name": name,
-            "line": (words.LOGIN_REPLACED if again else words.LOGIN_SAVED).format(name=name, site=host, user=user.strip())}
+            "line": said.format(name=name, site=host, user=user.strip())}

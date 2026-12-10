@@ -348,11 +348,24 @@ class Yerkd:
         [session]'s; 0 leaves it to the model. Clamped to 100,000 to 1,000,000: Claude Code drops a value outside, silently."""
         return clamped_window(self.room_confs[name].get("compact_window", self.budgets.get("session", {}).get("compact_window", 0)))
 
-    async def login_save(self, room: str, name: str, site: str, user: str, password: str) -> dict[str, Any]:
+    async def login_save(self, room: str, name: str, site: str, user: str, password: str, person: bool = False) -> dict[str, Any]:
         """/login (need 127): the owner's own login saved as NAME.login in the private folder's secrets, which no room
-        reads; the log line names the login and its site, never the user's password."""
-        r = await asyncio.to_thread(logins.save, self.private, name, site, user, password)
-        log.info("room %s: /login %s %s", room, "saved" if r["ok"] else "refused", f"{r['name']} for {r['site']}" if r["ok"] else "")
+        reads; the log line names the login and its site, never the user's password. `person` (need 166): a person the room
+        answers, in its own channel (DiscordChannel.on_interaction), saving one they already have as the room's own
+        (logins.save with the room), in a person's room only, never an owner's, whose logins are the owner's; its browser.env
+        made first where none is (browsers). Once saved the room's process closes, now or at its turn's end (Room.respec),
+        since its browser reads that file at its own start alone: the login signs in from the room's next turn."""
+        if person and (room not in self.rooms or self.owner(room) or not logins.apart(room)):
+            log.warning("room %s: a person's /login refused: the room keeps no logins of its own", room)
+            return {"ok": False, "line": words.LOGIN_OWN_ROOM}
+        if person and (said := await self.browsers([room])):
+            await self.jobs.alert(None, said, 0)
+        r = await asyncio.to_thread(logins.save, self.private, name, site, user, password, room if person else "")
+        log.info("room %s: /login%s %s %s", room, " by a person" if person else "", "saved" if r["ok"] else "refused",
+                 f"{r['name']} for {r['site']}" if r["ok"] else "")
+        if person and r["ok"]:
+            later = await asyncio.to_thread(self.rooms[room].respec, "a person saved a login with /login")
+            r["line"] += "\n" + (words.LOGIN_OWN_AFTER if later else words.LOGIN_OWN_NEXT)
         return r
 
     def setup_card(self) -> tuple[list[str], list[tuple[str, list[tuple[str, str, str]]]]]:

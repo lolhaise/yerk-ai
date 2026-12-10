@@ -1628,7 +1628,8 @@ MENU_ACCOUNTS, MENU_ACCOUNT, MENU_MODELS = "accounts, in the order tried for {mo
 FREE, RESTING, PINNED_MARK, PICK_ON = "free", "resting until {until}", ", pinned", "{model} on account {name}, {state}"
 PICK_DEFAULT = "default: clears the model and the account"
 USUAL = "the default"                                # a room whose rooms.toml names no model
-# slash commands on the rooms' own bot (Discord): the owner's only, every answer seen by the owner alone
+# slash commands on the rooms' own bot (Discord): the owner's only, /login a person's too in their own room (need 166);
+# every answer seen by its sender alone
 COMMANDS = {"model": "this room's model or account, from the next reply", "effort": "this room's thinking level, from the next reply",
             "new": "a new session in this room; memory stays", "stop": "end the running turn now",
             "status": "what runs now", "fast": "fast mode for this room, on or off, from the next reply",
@@ -1652,6 +1653,16 @@ LOGIN_SITE = "not saved: the site is the address you\nsign in on, such as exampl
 LOGIN_EMPTY = "not saved: the user and the password\neach take one line"
 LOGIN_LINK = "not saved: {name} in the secrets folder\nis no plain file"
 LOGIN_UNWRITTEN = "not saved: the secrets folder would not\ntake the file; the login is as it was"
+# /login in a person's room (need 166): that person's own, saved as the room's own login, a reply only they see; never
+# the password, nor its length; then when the room's browser has it, its process closed now or at its answer's end
+LOGIN_SAVED_OWN = "login {name} saved, for {site}\nuser {user}\nkept in this room's secrets, unseen\ntell the room it is saved as {name}"
+LOGIN_REPLACED_OWN = "login {name} replaced, {site}\nuser {user}\nits new password is in this room's\nsecrets; tell the room it is {name}"
+LOGIN_OWN_NEXT = "the room's browser signs in with it\nfrom your next message"
+LOGIN_OWN_AFTER = "the room's browser signs in with it\nonce its answer now is done"
+LOGIN_OWN_ROOM = "not saved: this room keeps no\nlogins of its own; tell the owner"
+LOGIN_OWN_FOLDER = "not saved: this room's browser\nfile is a folder; tell the owner,\nwhose yerk doctor names it"
+LOGIN_OWN_UNWRITTEN = "not saved: this room's browser\nfile could not be written, so\nnothing was kept; try again"
+LOGIN_OWN_HALF = "saved, its browser file not:\nlogin {name} is kept, but the\nroom's browser cannot type it yet;\ntell the owner"
 # the `logins` tool (need 151, logins.py): an owner's room's are the owner's, a person's room's its own (need 160); never a
 # password, nor its length
 LOGINS_NO_ROOM = "no room made this call, so no logins are its own to list or make"
@@ -1674,9 +1685,11 @@ LOGINS_LISTED_OWN = ("{n} of this room's own, each with the two names this room'
                      "browser types the value in its place, wherever you ask, so type it only into its own site's password "
                      "fields. The browser blanks a password's exact text in what it says back, not a page's own copies: on a "
                      "page with one typed, read its text, never a screenshot, a script's result or a request's details.")
-LOGINS_NONE_OWN = "this room has no login of its own: make one for a new account"
+LOGINS_NONE_OWN = ("this room has no login of its own: make one for a new account; one its person has already, they save "
+                   "themselves with /login in this room, which no room sees: ask them to, never for a password in a message")
 LOGINS_NONE_THERE_OWN = ("no login of this room's is for {site}: make one for a new account there; for an account the person "
-                         "has, the site's own reset sets a new password you make")
+                         "has, they save its login themselves with /login in this room, which no room sees (ask them to, "
+                         "never for a password in a message), or the site's own reset sets a new password you make")
 # its browser reads browser.env at its own start, and starts with the room's process (engine: one claude -p a room), which
 # starts again after the idle close, a new model, effort or account, a move to a new session, or yerkd's restart
 LOGIN_MADE_OWN = ("login {name} made for {site}, user {user}, kept in this room's own secrets: its password is new, and no "

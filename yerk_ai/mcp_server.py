@@ -354,7 +354,8 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         saves a new login for an account you are opening: `name` (lowercase letters, digits, hyphens), `site` (the sign-up
         page's address), `user` (the email or name the site signs in with); its password is drawn by the daemon, `length`
         characters (16 unless the site's rule says other) with both cases, a digit and a symbol unless `symbols` is false.
-        A saved name is never made again. Then the browser's type with that login types each part unseen. Say its `line`."""
+        A saved name is never made again. Then the browser's type with that login types each part unseen. A login a person
+        already has is theirs to save with /login in their own room, never in a message. Say its `line`."""
         return json.dumps(await daemon.tool_logins(caller_room(ctx), op, name, site, user, length, symbols))
 
     @mcp.tool()

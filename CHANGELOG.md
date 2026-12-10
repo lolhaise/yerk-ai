@@ -9,6 +9,32 @@ files into pieces changes.
 
 ## 2026-12-10
 
+### need-2026-12-09-166 (a person saves a login they already have with /login in their own room, for that room's browser)
+
+- A person who offered their room a login they already had, for a site whose sign-in takes a password alone, could not
+  hand it over: the `logins` tool makes new logins with passwords the daemon draws, the web plug-in's form browser types
+  no password, `/login` answered the owner alone, and a password sent in a message stays in the chat. The room said no
+  and worked around the sign-in.
+- Now a person a room answers types `/login` in that room's own channel, as you do: the name, the site, their user and
+  their password. A slash command reaches the daemon alone, never a room's session, and the answer only they see names
+  the login, its site and their user, never the password.
+- It is kept as the room's own login, `secrets/rooms/ROOM/NAME.login` in the private folder, and written to the room's
+  `browser.env` with it (`NAME_USER`, `NAME_PASSWORD`), the two or neither: a `browser.env` that is a folder refuses it,
+  and one that cannot be written puts a replaced login back as it was and takes a new one out. The same name again is
+  the person's new password.
+- The room's browser reads `browser.env` only when it starts, so the room's process closes then, at once or when its
+  answer ends, and its next turn signs in with the login. The room lists it with `logins`, made by no room.
+- A person's `/login` saves in their own person's room alone: never in an owner room, the channel a room watches or
+  another room, and every other slash command stays yours. Your own `/login` saves your login wherever you type it, as
+  before.
+- The `logins` tool's own words and its list now tell a person's room that a login its person already has is theirs to
+  save with `/login` there, never sent in a message; `yerk explain person-logins` has the rest.
+
+**Upgrading**: nothing to set beyond need 160's: a person's room whose browser add-on reads its `browser.env` signs in
+with the saved login. budgets.toml's `yerk_tools` rises by 99 to 38,612 and the session start's `total` with it to
+143,588, for the `logins` tool's sentence, and `[code] lines` by 62 to 45,838; an install that keeps its own
+budgets.toml raises them the same.
+
 ### need-2026-12-09-165 (an owner room reads another room's work files, read only, to check a figure there)
 
 - A room asked to put a figure another room had counted on a document could not open that room's files: no read rule

@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 143489`
+- `total = 143588`
 
 ## [session_start.claude_code]
 
@@ -204,9 +204,11 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-08, setup-menu-2026-12-08: Yerk's own `setup` tool (the menu's list, an entry on or off, the owner's rooms alone), 630 as a room's JSON spaces its entry, the owner's ask: yerk_tools 37,883 to 38,513. No other line was lowered to pay for it, the total rose by the 630 (to 143,289).
 
+2026-12-10, need-2026-12-09-166: the `logins` tool's sentence that a login a person already has is theirs to save with /login in their own room, never in a message (a person's room, offered such a login, had no way to take it and read the tool as making new ones alone): its entry 99 characters more as Claude Code counts them, measured the way the lines above were (the entry's name, description and input schema as compact JSON) on main and on this tree, 1,170 to 1,269 in this environment, all 30 at 36,815 to 36,914; so 38,513 to 38,612. No other line was lowered to pay for it, the total rose by the 99 (to 143,588 on main's 143,489).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 38513`
+- `yerk_tools = 38612`
 - `deferred_tool_names = 5960`
 - `mcp__hands__ = 14405`
 - `mcp__web-ladder__web_image = 913`
@@ -1251,7 +1253,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-10, need-2026-12-09-165: an owner room's Read, Grep and Glob reach each other room's work folder, read only, that room's browser profile denied, so a figure another room gave is checked in its files, not folded to fit: daemon.py 19 (room_reads and sign_ins with their docstrings; spec_for's allow and deny on the lines they had). 45,776: 45,757 plus 19.
 
-- `lines = 45776`
+2026-12-10, need-2026-12-09-166: a person saves a login they already have with /login in their own room, as that room's own login with its browser.env, the two or neither, and the room's process closes so its browser reads the file at its next turn, not folded to fit: logins.py 26 (save's room: its lock, the browser file's check and write, the put-back; the module's paragraph), daemon.py 13 (login_save's person), words.py 13 (the person's answers, the room's two lines naming /login), channels/discord.py 6 (a person's /login taken in their own room's own channel), room.py 3 (respec's why and its answer), mcp_server.py 1 (the logins tool's sentence). 45,838: 45,776 plus 62.
+
+- `lines = 45838`
 
 ## Uncapped
 
