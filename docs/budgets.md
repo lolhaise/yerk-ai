@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 144567`
+- `total = 144586`
 
 ## [session_start.claude_code]
 
@@ -206,9 +206,11 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-09, need-2026-12-09-170: Yerk's own `new_room` tool (an owner room makes a person's room, its Discord channel and the room behind it, on the owner's own words), 1,078 as a room's JSON spaces its entry: yerk_tools 38,513 to 39,591. No other line was lowered to pay for it, the total rose by the 1,078 (to 144,567 on main's 143,489).
 
+2026-12-10, need-2026-12-09-170's third fix: the `new_room` entry measured again as a room's JSON spaces it, 1,097 (its description says the room is sealed with a new persona and rulebook, its voice from a folder the room writes): yerk_tools 39,591 to 39,610. No other line was lowered to pay for it, the total rose by the 19 (to 144,586).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 39591`
+- `yerk_tools = 39610`
 - `deferred_tool_names = 5960`
 - `mcp__hands__ = 14405`
 - `mcp__web-ladder__web_image = 913`
@@ -1261,7 +1263,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-10, need-2026-12-09-170's second fix: two new_room calls at once each kept their block, and a name Yerk writes a folder of in the private folder refused, not folded to fit: daemon.py 7 (rooms_lock, held by new_room from its name check to the restart's hand-off and by setup's switch; new_room's steps split from the owner checks; OWN_NAMES in the name check), move.py 11 (OWN_NAMES and its refusal; rooms.toml read again and loaded and walled again just before the write), words.py 1. 45,912: 45,893 plus 19.
 
-- `lines = 45912`
+2026-12-10, need-2026-12-09-170's third fix: a room the new_room tool makes starts from nothing written for another audience, not folded to fit: move.py 90 (the template's persona and rulebook in place of a copy on the tool's road; the like room's own name or folders inside a value it gives stop it; the channel's overwrites built, @everyone's, the bot's, the owner's and the person's alone; a failure past the channel deletes it and puts back what was written; Discord's faults told apart; the files' work off the daemon's loop), daemon.py 16 (the voice from the folders the room writes, read part by part with no link on the way; each Discord fault its own line, the undone line), words.py 9, mcp_server.py 0. 46,027: 45,912 plus 115.
+
+- `lines = 46027`
 
 ## Uncapped
 

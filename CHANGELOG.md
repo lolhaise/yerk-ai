@@ -15,19 +15,31 @@ files into pieces changes.
   makes a private Discord channel NAME-on-yerk with the person let in by their Discord user id (your own, for a test you
   play), and the room behind it, made like a person room you have, so its wall is reused. No room could before: its
   Discord tool only reads and posts, and `yerk room add` writes rooms.toml, which no room writes.
-- It takes the road `yerk room add` takes: the channel, a layer of the room's own with that room's persona and rulebook
-  less its own text, the voice the room wrote, the block loaded and through the people guard before anything is
-  written, and rooms.toml backed up first. The persona's section on its person is filled with the room's one sentence on
-  who the person is and your name from `[import] me`.
+- It takes the road `yerk room add` takes: the channel, a layer of the room's own, the voice the room wrote, the block
+  loaded and through the people guard before anything is written, and rooms.toml backed up first. Its persona and
+  rulebook are new, written for any install from the person template (examples/rooms/person.toml, `[new]`), never a
+  copy of another person's room: the room it is made like gives its wall alone (model, effort, time zone, web tools,
+  plug-ins renamed). The persona's section on its person is filled with the room's one sentence on who the person is
+  and your name from `[import] me`. A plug-in value of that room that names it or holds one of its own folders inside a
+  longer value stops the tool, the key named, so the new room is never served from the other person's folder.
+- Every person room is made sealed, by the tool and by `yerk room add`: it reads its own lines, its own memory files
+  and its own rulebook, never the install's shared rules or shared files, which are written for your own rooms.
+- The new channel lets in @everyone's overwrite, Yerk's bot, you and the person, and no one else of the channel it is
+  made like; the person's overwrite is the template's, never a deny found there.
+- When anything fails after the channel is made and before the restart, the channel is deleted, rooms.toml is put back
+  and the layer goes to the trash, so no person waits in a channel nothing answers and the name is free again.
 - Only on your own words of that turn, only in your own rooms, and the tool is on no other room's allow. Then the quiet
   restart `yerk setup on` uses, which puts rooms.toml and the new layer back if yerkd will not start on them.
 - `yerk room add NAME` with no `--from` makes a new room the same way, with no history to move in.
-- The voice is read from the asking room's own folders alone, as a file the room sends is: its work folder, or a folder
-  its `read` or its shell's sandbox opens to it, never one holding or inside Yerk's own folders. A hidden file or folder
-  there (`.ssh`, `.env`), a secret, or a text with a key, token or password line in it is refused, so another tool's
-  login never becomes the voice of a room someone else reads.
+- The voice is read from a folder the asking room writes itself: its work folder, or a folder its shell's sandbox lets
+  it write, never one holding or inside Yerk's own folders, and never its layer or a `read` folder, which it only reads.
+  It is read part by part with no link anywhere on the way. A hidden file or folder there (`.ssh`, `.env`), a secret,
+  or a text with a key, token or password line in it is refused, so another tool's login never becomes the voice of a
+  room someone else reads.
 - A name a Discord channel has already is refused, since that channel would be kept as it is, with whoever it lets in
-  and not the person. A refusal from Discord reaches the room in plain words, its code in the log only.
+  and not the person. Discord's faults reach the room in plain words by what failed (the channel of the room it is made
+  like unreadable to the bot, the channel refused, Discord not answering), the code in the log only. Its work on files
+  runs off the daemon's loop, so other rooms do not wait on it.
 - Two `new_room` calls at once (two in one reply, or two rooms asking) run one at a time, and a setup switch waits for
   them too, so the second reads the first's block. Before, both said made and rooms.toml kept only the last one's block,
   the first room's channel and layer left with no room behind them. rooms.toml is also read again just before the block
@@ -39,7 +51,9 @@ files into pieces changes.
   every room's channel and people in it, in the layer its person reads.
 
 **Upgrading**: nothing to change. Yerk's bot needs Manage Channels on the server, as `yerk room add` does, and `[import]
-me` in yerkd.toml names you in a new room's persona (else "the owner").
+me` in yerkd.toml names you in a new room's persona (else "the owner"). A person room is now made sealed; rooms already
+in rooms.toml are untouched. To unseal one by hand, set `sealed = false` in its block and deploy, and it reads the shared
+rules and shared files again. budgets.toml's `yerk_tools` rises by 19 to 39,610 and the session start's total to 144,586.
 
 ### need-2026-12-09-165 (an owner room reads another room's work files, read only, to check a figure there)
 

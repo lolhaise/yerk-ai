@@ -10,22 +10,26 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import threading
+import time
 from types import SimpleNamespace
 
+import aiohttp
 import pytest
-from test_discord import OWNER, ROOM_CH
+from test_discord import BOT, OWNER, ROOM_CH
 from test_move import layer, run  # noqa: F401  (`yerk room add` against a fake Discord)
 from test_people import LISTED, install, start
 
 import yerk_ai.move as move
-from yerk_ai import mcp_server, setup, words
-from yerk_ai.config import rooms
+from yerk_ai import context, mcp_server, memory, setup, words
+from yerk_ai.config import REPO, load_toml, rooms
 from yerk_ai.daemon import WHO_MOST
 from yerk_ai.room import Inbound
 
 GUILD, NEWCOMER, MADE = 100, 41, "77"
 ASK = "please make a room where the new voice can be tried"
-WHO = "Robin is the owner of this install and talks here to try the room out."
+WHO = "The owner of this install talks here to try the room out."
+ME = "Placeholder"                                                   # [import] me: no one's first name
 OWS = [{"id": str(OWNER), "type": 1, "allow": "536988752", "deny": "0"}, {"id": str(GUILD), "type": 0, "allow": "0", "deny": "1024"},
        {"id": str(LISTED), "type": 1, "allow": "117824", "deny": "0"}]
 LET_IN = {"id": str(NEWCOMER), "type": 1, "allow": "117824", "deny": "0"}
@@ -49,6 +53,13 @@ class Discord:
         self.calls.append(("create_channel", guild, kind, kw))
         return {"id": MADE}
 
+    async def get_roles(self, guild):
+        self.calls.append(("roles", guild))
+        return [{"id": "60", "managed": True, "tags": {"bot_id": str(BOT)}}, {"id": "61", "managed": False}]
+
+    async def delete_channel(self, cid):
+        self.calls.append(("delete_channel", cid))
+
     async def logs_from(self, cid, limit, before=None):
         self.calls.append(("logs", cid))
         return []
@@ -70,13 +81,15 @@ def made(tmp_path, monkeypatch):
     (priv / "secrets").mkdir(exist_ok=True)
     (priv / "secrets" / "discord.token").write_text("fake-token\n")
     (priv / "yerkd.toml").write_text(f'[discord]\ntoken_file = "secrets/discord.token"\nguild = {GUILD}\nowner = {OWNER}\n\n'
-                                     '[import]\nme = "Robin"\n')
+                                     f'[import]\nme = "{ME}"\n')
     y, dc, ch, her, taken = start(tmp_path)
     home = y.add_room("example-room", dc)
     y.room_confs["example-room"]["sandbox"] = {"enabled": True, "filesystem": {"allowWrite": [str(tmp_path / "desk")]}}   # its own folder
     fake = Discord()
 
     class Client:
+        user = SimpleNamespace(id=BOT)                              # set by discord.py's login, the bot's own user
+
         def __init__(self, **kw):
             self.http = fake
 
@@ -116,7 +129,7 @@ def test_the_owner_s_ask_makes_a_person_s_room_with_its_channel_its_layer_and_it
     assert b["channel"] == f"discord:{MADE}" and b["people"] == [NEWCOMER] and b["privacy"] == "family" and b["layer"] == str(lay)
     assert b["tools"] == ["Read", "Grep", "Glob"] and (lay / "rooms" / "tryout.md").read_text() == voice.read_text()
     persona = (lay / "persona.md").read_text()
-    assert WHO in persona and "Robin's life outside it is Robin's to tell" in persona
+    assert WHO in persona and f"{ME}'s life outside it is {ME}'s to tell" in persona
     assert not {"OWNER", "PERSON", "RELATION"} & set(persona.split("# About the owner", 1)[1].replace(".", " ").replace("'", " ").split())
     assert [c for c in fake.calls if c[0] == "create_channel"] == [
         ("create_channel", GUILD, 0, {"name": "tryout-on-yerk", "permission_overwrites": OWS[:2] + [LET_IN]})]
@@ -141,7 +154,7 @@ def test_each_wall_refuses_with_its_line_and_nothing_is_made_or_sent(made, tmp_p
              (dict(name="memory"), words.NEW_ROOM_NAME.format(name="memory")),          # a folder of the private layer already
              (dict(person="someone"), words.NEW_ROOM_PERSON),
              (dict(voice=str(y.private / "persona.md")), words.NEW_ROOM_VOICE_WHERE.format(name="persona.md")),
-             (dict(voice=str(link)), words.NEW_ROOM_VOICE_WHERE.format(name="discord.token")),
+             (dict(voice=str(link)), words.NEW_ROOM_VOICE_LINK.format(name="link.md")),            # never followed (D6b)
              (dict(voice=str(y.state / "ledger.sqlite")), words.NEW_ROOM_VOICE_WHERE.format(name="ledger.sqlite")),
              (dict(voice=str(fifo)), words.NEW_ROOM_VOICE_FILE.format(name="pipe.md")),
              (dict(voice=str(tmp_path / "desk" / "none.md")), words.NEW_ROOM_VOICE_FILE.format(name="none.md")),
@@ -192,7 +205,8 @@ def test_a_voice_in_the_room_s_own_work_folder_is_taken(made):
 def test_a_voice_is_read_from_the_room_s_own_folders_alone_never_a_hidden_name_a_secret_s_shape_or_a_folder_holding_yerk_s(made, tmp_path):
     """may_send's rule, not whatever the daemon can read: a key in a home dot folder outside the room's folders, a hidden name
     inside one, a text of a secret's shape, and a sandbox folder that holds Yerk's own (it opens nothing) are each refused,
-    nothing made or sent; a folder the room's `read` opens is its own."""
+    nothing made or sent; a folder the room's `read` opens it reads and never writes, so no voice comes from it (fix 3, D6a),
+    and the sandbox's own allowWrite folder is taken again."""
     y, home, fake, changes, voice = made
     kept, desk = tree(y.private), tmp_path / "desk"
     (key := tmp_path / "home" / ".ssh" / "id_ed25519").parent.mkdir(parents=True)
@@ -206,6 +220,8 @@ def test_a_voice_is_read_from_the_room_s_own_folders_alone_never_a_hidden_name_a
     assert tool(y, voice=str(voice)) == {"ok": False, "line": words.NEW_ROOM_VOICE_WHERE.format(name="voice.md")}
     assert fake.calls == [] and changes == [] and tree(y.private) == kept
     y.read_dirs["example-room"] = [desk.resolve()]
+    assert tool(y, voice=str(voice)) == {"ok": False, "line": words.NEW_ROOM_VOICE_WHERE.format(name="voice.md")}
+    y.room_confs["example-room"]["sandbox"]["filesystem"]["allowWrite"] = [str(desk)]
     assert tool(y, voice=str(voice))["ok"] and (y.private / "tryout" / "rooms" / "tryout.md").read_text() == voice.read_text()
 
 
@@ -294,3 +310,205 @@ def test_room_add_refuses_a_name_yerk_writes_a_folder_of(layer, capsys):  # noqa
     kept = tree(priv)
     assert run(priv, state, "backups", "--person", "6") == 2 and "a room takes another name" in capsys.readouterr().err
     assert fake.calls == [] and tree(priv) == kept and not (priv / "backups").exists()
+
+
+# fix 3 (the lane's decisions D1 to D6): a room the tool makes starts from nothing written for another audience
+
+PERSON_T = load_toml(REPO / "examples" / "rooms" / "person.toml")
+THIRD, ROLE, BOT_ROLE = 42, 62, 60                                   # a member, a role, the bot's managed role (get_roles)
+
+
+def like_layer(y):
+    return y.private / "layers" / "her-room"
+
+
+def test_the_tool_s_room_is_written_from_the_template_never_from_the_files_of_the_room_it_is_made_like(made):
+    """D1: her-room's persona and rulebook, a marker line in every section (its About section, a line naming its folder):
+    none of it reaches the new room, whose persona and rulebook are the template's [new] text filled in, each under 1,500
+    characters; with her-room's two files gone the tool still makes a room; the made line says what the room starts from."""
+    y, home, fake, changes, voice = made
+    lay = like_layer(y)
+    (lay / "persona.md").write_text(f"# Persona\nMARK-ONE the voice of the other room\n\n# About the owner\nMARK-TWO its person\n\n"
+                                    f"# Voice\nMARK-THREE warm\nits folder: {lay.resolve()}\n")
+    (lay / "rulebook.md").write_text("# Rulebook\nMARK-FOUR a rule of its own\n\n# More\nMARK-FIVE another\n")
+    got = tool(y, voice=str(voice))
+    assert got["ok"] and "starts sealed, from a new persona and rulebook and its voice, with her-room's wall and plug-ins" in got["line"]
+    new = (y.private / "tryout").resolve()
+    assert not [p for p in new.rglob("*") if p.is_file() and "MARK-" in p.read_text()]
+    fill = {"name": "tryout", "layer": str(new), "who": WHO, "owner": ME, "channel": MADE}
+    persona, rulebook = (new / "persona.md").read_text(), (new / "rulebook.md").read_text()
+    assert persona == PERSON_T["new"]["persona"].format(**fill) + "\n" + PERSON_T["about"].format(**fill)
+    assert rulebook == PERSON_T["new"]["rulebook"].format(**fill) and len(persona) < 1500 and len(rulebook) < 1500
+    for f in ("persona.md", "rulebook.md"):
+        (lay / f).unlink()
+    assert tool(y, name="second", person=str(NEWCOMER + 1), voice=str(voice), like="her-room")["ok"] and "second-on-yerk" in rooms(y.private)
+
+
+def test_every_person_room_is_made_sealed_and_reads_no_rule_of_the_install(made, tmp_path):
+    """D2: the made block is sealed and loads; its reader is sealed; with a rules file in the tree, context's rules part is
+    empty for the made room and not for an owner room."""
+    y, home, fake, changes, voice = made
+    (rules := y.memory.root / memory.RULES).write_text("- a job: done this way, in every room.\n")
+    assert tool(y, voice=str(voice))["ok"]
+    b = rooms(y.private)["tryout-on-yerk"]
+    assert b["sealed"] is True and memory.reader_of("tryout-on-yerk", b).sealed
+    assert context.rules_text(b, rules) == ("", "") and context.rules_text(rooms(y.private)["example-room"], rules)[0]
+
+
+def test_room_add_makes_a_person_room_sealed_too(layer):  # noqa: F811
+    priv, state, fake = layer
+    assert run(priv, state, "fresh", "--person", "6") == 0 and rooms(priv)["fresh-on-yerk"]["sealed"] is True
+
+
+def test_the_new_channel_lets_in_the_owner_the_bot_and_the_person_and_no_one_else(made):
+    """D3: the like channel lets in a third member and a role, and denies the person: the new channel holds @everyone's
+    overwrite, the bot's (its member and its managed role's) and the owner's as found, and the person's allow, nothing else.
+    The owner as the person: one overwrite for that id, both allows, its deny less what the template allows."""
+    y, home, fake, changes, voice = made
+    found = [{"id": str(GUILD), "type": 0, "allow": "0", "deny": "1024"}, {"id": str(OWNER), "type": 1, "allow": "1024", "deny": "2048"},
+             {"id": str(BOT), "type": 1, "allow": "536988736", "deny": "0"}, {"id": str(BOT_ROLE), "type": 0, "allow": "1024", "deny": "0"},
+             {"id": str(THIRD), "type": 1, "allow": "117824", "deny": "0"}, {"id": str(ROLE), "type": 0, "allow": "1024", "deny": "0"},
+             {"id": str(NEWCOMER), "type": 1, "allow": "0", "deny": "1024"}, {"id": str(LISTED), "type": 1, "allow": "117824", "deny": "0"}]
+
+    async def get_channel(cid):
+        return {"id": cid, "permission_overwrites": [dict(o) for o in found]}
+    fake.get_channel = get_channel
+    assert tool(y, voice=str(voice))["ok"]
+    assert [c[3]["permission_overwrites"] for c in fake.calls if c[0] == "create_channel"] == [found[:4] + [LET_IN]]
+    fake.calls.clear()
+    assert tool(y, name="mine", person=str(OWNER), voice=str(voice))["ok"]
+    owner = {"id": str(OWNER), "type": 1, "allow": str(1024 | 117824), "deny": str(2048 & ~117824)}
+    assert [c[3]["permission_overwrites"] for c in fake.calls if c[0] == "create_channel"] == [[found[0], owner, *found[2:4]]]
+
+
+def test_a_value_of_the_like_room_holding_its_own_folder_stops_the_tool_and_its_name_alone_is_renamed(made):
+    """D4: her-room's plug-in passes its own layer inside a longer value: not made, the key named and never its value,
+    nothing made or sent. A plug-in passing `--room her-room` and YERK_ROOM is renamed, and the room is made."""
+    y, home, fake, changes, voice = made
+    toml, kept = y.private / "rooms.toml", tree(y.private)
+    base = toml.read_text()
+    toml.write_text(base + f'\n[rooms.her-room.mcp.browse]\ntype = "stdio"\nargs = ["server.mjs", "--profile", "{like_layer(y).resolve()}/browser"]\n')
+    kept = tree(y.private)
+    got = tool(y, voice=str(voice))
+    assert got == {"ok": False, "line": words.NEW_ROOM_NOT_MADE.format(why=words.NEW_ROOM_LIKE_OWN.format(key="mcp.browse.args", like="her-room"))}
+    assert "browser" not in got["line"] and fake.calls == [] and changes == [] and tree(y.private) == kept
+    toml.write_text(base + '\n[rooms.her-room.mcp.browse]\ntype = "stdio"\nargs = ["server.mjs", "--room", "her-room"]\n'
+                    'env = { YERK_ROOM = "her-room" }\n')
+    assert tool(y, voice=str(voice))["ok"]
+    web = rooms(y.private)["tryout-on-yerk"]["mcp"]["browse"]
+    assert web["args"] == ["server.mjs", "--room", "tryout-on-yerk"] and web["env"] == {"YERK_ROOM": "tryout-on-yerk"}
+
+
+def test_a_failure_after_the_channel_is_made_deletes_it_puts_back_what_was_written_and_frees_the_name(made, monkeypatch):
+    """D5: rooms.toml's write fails after create_channel: the channel this call made is deleted by its id, rooms.toml is as
+    it was, the layer it wrote is in the trash, and the line says nothing was made; a second call with the name makes it."""
+    y, home, fake, changes, voice = made
+    toml, real = y.private / "rooms.toml", move.write_private
+    before = toml.read_text()
+
+    def failing(path, text, mode=0o600):
+        if path == y.private / "rooms.toml":
+            raise OSError(28, "No space left on device")
+        return real(path, text, mode)
+    monkeypatch.setattr(move, "write_private", failing)
+    got = tool(y, voice=str(voice))
+    assert got == {"ok": False, "line": words.NEW_ROOM_UNDONE.format(why="[Errno 28] No space left on device")}
+    assert ("delete_channel", MADE) in fake.calls and toml.read_text() == before and not (y.private / "tryout").exists()
+    assert [p.name for p in (y.state / "trash").rglob("tryout")] == ["tryout"] and changes == []
+    monkeypatch.setattr(move, "write_private", real)
+    fake.calls.clear()
+    assert tool(y, voice=str(voice))["ok"] and "tryout-on-yerk" in rooms(y.private) and not [c for c in fake.calls if c[0] == "delete_channel"]
+
+
+def test_a_channel_this_call_did_not_make_is_never_deleted(made):
+    """D5: a channel of that name already there is refused and never deleted, and a failure before the channel is made
+    deletes nothing."""
+    y, home, fake, changes, voice = made
+    before = fake.get_all_guild_channels
+
+    async def with_one(guild):
+        return [*(await before(guild)), {"id": "55", "name": "tryout-on-yerk", "type": 0}]
+    fake.get_all_guild_channels = with_one
+    assert not tool(y, voice=str(voice))["ok"]
+    fake.get_all_guild_channels = before
+
+    async def roles(guild):
+        raise OSError("a placeholder fault before the channel")
+    fake.get_roles = roles
+    assert not tool(y, voice=str(voice))["ok"]
+    assert not [c for c in fake.calls if c[0] in ("delete_channel", "create_channel")] and "tryout-on-yerk" not in rooms(y.private)
+
+
+def test_a_voice_comes_from_a_folder_the_room_writes_never_one_it_only_reads(made, tmp_path):
+    """D6a: a voice in a `read` folder of the room is refused; one in its sandbox's allowWrite folder is taken."""
+    y, home, fake, changes, voice = made
+    (shelf := tmp_path / "shelf").mkdir()
+    (there := shelf / "voice.md").write_text("# how this room talks\n")
+    y.read_dirs["example-room"] = [shelf.resolve()]
+    assert tool(y, voice=str(there)) == {"ok": False, "line": words.NEW_ROOM_VOICE_WHERE.format(name="voice.md")}
+    assert fake.calls == [] and tool(y, voice=str(voice))["ok"]
+
+
+def test_a_voice_reached_through_a_link_on_the_way_is_refused_even_inside_the_work_folder(made):
+    """D6b: work/via is a link to work/real; the voice named through it is refused, never read through the link."""
+    y, home, fake, changes, voice = made
+    work = y.state / "rooms" / "example-room" / "work"
+    (real := work / "real" / "voice.md").parent.mkdir(parents=True)
+    real.write_text("# how this room talks\n")
+    (work / "via").symlink_to(work / "real")
+    assert tool(y, voice="via/voice.md") == {"ok": False, "line": words.NEW_ROOM_VOICE_LINK.format(name="voice.md")}
+    assert fake.calls == [] and tool(y, voice="real/voice.md")["ok"]
+
+
+def test_each_discord_fault_reaches_the_room_in_its_own_words(made):
+    """D6c: the like room's channel unreadable (403, 404), the channel refused (403), Discord not answering (a 5xx, a
+    connection fault, a timeout): each its own line, no status code in it, nothing made."""
+    y, home, fake, changes, voice = made
+    read, make = fake.get_channel, fake.create_channel
+    resp = lambda n: SimpleNamespace(status=n, reason="Placeholder")     # noqa: E731
+    cases = [("get_channel", move.discord.Forbidden(resp(403), "a placeholder refusal"), words.NEW_ROOM_LIKE_UNREAD.format(like="her-room")),
+             ("get_channel", move.discord.NotFound(resp(404), "a placeholder refusal"), words.NEW_ROOM_LIKE_UNREAD.format(like="her-room")),
+             ("create_channel", move.discord.Forbidden(resp(403), "a placeholder refusal"), words.NEW_ROOM_DISCORD_NO),
+             ("create_channel", move.discord.DiscordServerError(resp(503), "a placeholder fault"), words.NEW_ROOM_DISCORD_DOWN),
+             ("create_channel", aiohttp.ClientConnectionError("a placeholder fault"), words.NEW_ROOM_DISCORD_DOWN),
+             ("get_channel", asyncio.TimeoutError(), words.NEW_ROOM_DISCORD_DOWN)]
+    for call, e, line in cases:
+        async def fault(*a, _e=e, **kw):
+            raise _e
+        fake.get_channel, fake.create_channel = read, make
+        setattr(fake, call, fault)
+        got = tool(y, voice=str(voice))
+        assert got == {"ok": False, "line": line} and not any(c.isdigit() for c in got["line"]), (call, e)
+    assert len({line for _, _, line in cases}) == 3 and "tryout-on-yerk" not in rooms(y.private) and changes == []
+
+
+def test_the_tool_s_measure_runs_off_the_daemon_s_loop(made, monkeypatch):
+    """D6d: while the tool's road measures the new room's start (a stand-in that blocks 0.3 s), a coroutine on the
+    daemon's loop goes on ticking."""
+    y, home, fake, changes, voice = made
+    ticks, seen = [0], []
+
+    def slow(*a, **kw):
+        at = ticks[0]
+        time.sleep(0.3)
+        seen.append((ticks[0] - at, threading.current_thread() is threading.main_thread()))
+        return [], []
+    monkeypatch.setattr(move, "measure", slow)
+
+    async def both():
+        job = asyncio.ensure_future(y.tool_new_room("example-room", "tryout", str(NEWCOMER), str(voice), WHO, ASK))
+        while not job.done():
+            ticks[0] += 1
+            await asyncio.sleep(0.01)
+        return job.result()
+    assert asyncio.run(both())["ok"]
+    assert seen[0][0] >= 10 and not seen[0][1]
+
+
+def test_the_tool_s_public_words_name_a_person_and_a_test_room_alone():
+    """D6e: the tool's description, its docs/tools.md section and its abilities entry's asks name a person and a test room,
+    never the trade word the first cut carried (built from pieces here)."""
+    text = (REPO / "yerk_ai" / "mcp_server.py").read_text().split("async def new_room(", 1)[1].split('"""', 2)[1]
+    doc = (REPO / "docs" / "tools.md").read_text().split("## new_room", 1)[1].split("\n## ", 1)[0]
+    asked = load_toml(REPO / "abilities.toml")["abilities"]["new-room"]["asked_as"]
+    assert ("cust" + "omer") not in text + doc + " ".join(asked) and "a test room" in asked

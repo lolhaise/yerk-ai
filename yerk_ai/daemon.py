@@ -11,6 +11,7 @@ import argparse
 import asyncio
 import contextlib
 import difflib
+import errno
 import fcntl
 import hashlib
 import json
@@ -1644,28 +1645,40 @@ class Yerkd:
 
     def voice_of(self, room: str, path: str) -> tuple[str, str]:
         """A new room's voice (tool_new_room): (the text of the file at `path`, read once through no link, ""), or ("", why not):
-        outside the calling room's own folders, may_send's rule for a file that leaves a room, never whatever the daemon can
-        read (its work folder; its layer and the folders its `read` and its shell sandbox's allowWrite open, each only when it
-        neither holds nor sits in a Yerk folder or an account's: an owner room's layer may be the whole private folder, and the
-        owner's memory and other rooms' files never reach a room another person reads), a hidden name below that folder (a
-        tool's login: .ssh, .env), a secret (secrets_at) or a text of a secret's shape (doctor.first_secret), not a file of
-        text, or past the room_voice budget. A relative path is from the work folder, as the room's own shell has it."""
+        outside the folders the calling room writes itself, its work folder and its shell sandbox's allowWrite folders (each
+        of those only when it neither holds nor sits in a Yerk folder or an account's: the owner's memory and other rooms'
+        files never reach a room another person reads; its layer and its `read` folders it reads and never writes, so no
+        voice comes from them), a hidden name below that folder (a tool's login: .ssh, .env), a secret (secrets_at) or a text
+        of a secret's shape (doctor.first_secret), not a file of text, or past the room_voice budget. The path is taken as
+        given, never resolved, and read part by part from its folder with no link anywhere on the way (nolink.pinned): a
+        link is refused even when it points inside the room's own folders. A relative path is from the work folder, as the
+        room's own shell has it."""
         conf, work, (folders, files) = self.room_confs[room], (self.state / "rooms" / room / "work").resolve(), self.secrets_at()
         yerk = [self.private.resolve(), self.state.resolve(), *(a.config_dir.expanduser().resolve() for a in self.accounts)]
         box = s if isinstance(s := conf.get("sandbox"), dict) else {}     # a shell room's sandbox table, as Claude Code takes it
         fs = got if isinstance(got := box.get("filesystem"), dict) else {}
         wrote = [(work / Path(w[1:] if w.startswith("//") else w).expanduser()).resolve() for w in fs.get("allowWrite") or [] if isinstance(w, str)]
-        roots = [work, *(r for r in (context.layer_dir(self.private, conf), *self.read_dirs.get(room, []), *wrote)
-                         if not any(y.is_relative_to(r) or r.is_relative_to(y) for y in yerk))]
-        p = (work / Path(path).expanduser()).resolve()
+        roots = [work, *(r for r in wrote if not any(y.is_relative_to(r) or r.is_relative_to(y) for y in yerk))]
+        p = Path(os.path.normpath(work / Path(path).expanduser()))
         under = next((r for r in roots if p.is_relative_to(r)), None)
         if under is None or p in files or any(p.is_relative_to(d) for d in folders) or any(x.startswith(".") for x in p.relative_to(under).parts):
             return "", words.NEW_ROOM_VOICE_WHERE.format(name=p.name)
-        most = int(self.budgets["session_start"]["appended"]["room_voice"])
-        try:                                      # no link followed, a pipe never waited on
-            with open(os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), encoding="utf-8") as f:
+        most, parts = int(self.budgets["session_start"]["appended"]["room_voice"]), p.relative_to(under).parts
+        try:                                      # no link followed on the way or at the name, a pipe never waited on
+            at = nolink.pinned(under, *parts[:-1], make=False)
+            try:
+                fd = os.open(nolink.plain(parts[-1] if parts else ""), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=at)
+            finally:
+                os.close(at)
+            with open(fd, encoding="utf-8") as f:
                 text = f.read(most + 1) if stat.S_ISREG(os.fstat(f.fileno()).st_mode) else ""
-        except (OSError, UnicodeDecodeError):
+        except nolink.Linked:
+            return "", words.NEW_ROOM_VOICE_LINK.format(name=p.name)
+        except OSError as e:
+            if e.errno == errno.ELOOP:
+                return "", words.NEW_ROOM_VOICE_LINK.format(name=p.name)
+            text = ""
+        except UnicodeDecodeError:
             text = ""
         if not text.strip():
             return "", words.NEW_ROOM_VOICE_FILE.format(name=p.name)
@@ -1709,14 +1722,17 @@ class Yerkd:
                                dry_run=False, private=str(self.private), state=str(self.state), hook=False, who=who,
                                owner=self.owner_names[0] if self.owner_names else "the owner")
         try:
-            code, no = await move.add(a, said_lines.append), False
+            code, no = await move.add(a, said_lines.append), ""
         except (SystemExit, Exception) as e:      # move.add's refusal in its own words, or a fault (Discord's): never the daemon's
             code, said_lines = 2, [*said_lines, str(e) or type(e).__name__]
-            no = not isinstance(e, SystemExit) and type(e).__module__.startswith("discord") or str(e).startswith("Discord said no")
+            no = (words.NEW_ROOM_LIKE_UNREAD.format(like=like) if isinstance(e, move.Unread) else words.NEW_ROOM_DISCORD_DOWN
+                  if move.down(e) else words.NEW_ROOM_DISCORD_NO if not isinstance(e, SystemExit) and type(e).__module__.startswith(
+                      "discord") or str(e).startswith("Discord said no") else "")
         log.info("new_room: room %s made %s-on-yerk like %s for %s: exit %s; %s", room, n, like, pid, code, " | ".join(said_lines)[-600:])
-        if (made := rooms(self.private, own=True).get(f"{n}-on-yerk")) is None:   # Discord's own refusal in the log alone (STYLE 4)
-            return {"ok": False, "line": words.NEW_ROOM_DISCORD_NO if no else
-                    words.NEW_ROOM_NOT_MADE.format(why=words.no_paths(said_lines[-1] if said_lines else str(code))[:300])}
+        why, undone = words.no_paths(said_lines[-1] if said_lines else str(code))[:300], getattr(a, "undone", "")
+        if undone or (made := rooms(self.private, own=True).get(f"{n}-on-yerk")) is None:   # Discord's own words in the log alone (STYLE 4)
+            return {"ok": False, "line": words.NEW_ROOM_UNDONE.format(why=why) if undone == "deleted" else words.NEW_ROOM_STRANDED.format(
+                why=why, room=f"{n}-on-yerk") if undone else no or words.NEW_ROOM_NOT_MADE.format(why=why)}
         change = {"name": f"{n}-on-yerk", "op": "added", "texts": before, "journal": None, "written": [n], "moved": []}
         later = await asyncio.to_thread(setup.restarting, self.private, self.state, change, words.NEW_ROOM_BY_HAND)
         return {"ok": True, "line": words.NEW_ROOM_MADE.format(room=f"{n}-on-yerk", like=like, channel=str(made["channel"]).partition(":")[2])
