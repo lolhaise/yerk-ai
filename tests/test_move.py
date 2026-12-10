@@ -302,6 +302,20 @@ def test_a_channel_the_bot_cannot_read_is_said_in_one_line_and_nothing_is_made(l
     assert fake.sent() == [] and tree(priv) == before and fake.calls == [("logs", str(OLD), None)] * 2   # read first, then nothing
 
 
+def test_a_new_room_whose_like_channel_the_bot_cannot_read_says_the_terminal_s_403_line(layer):
+    """`yerk room add NAME --person ID` with no chat to move in, the like room's channel unreadable to the bot: the terminal's
+    own 403 line, never the new_room tool's (the judge's M20 on need 170's fix 3)."""
+    priv, state, fake = layer
+    before = tree(priv)
+
+    async def refused(cid):
+        raise discord.Forbidden(type("R", (), {"status": 403, "reason": "Forbidden"})(), "Missing Access")
+    fake.get_channel = refused
+    with pytest.raises(SystemExit, match=r"Discord said no \(403\)"):
+        run(priv, state, "fresh", "--person", "6")
+    assert fake.sent() == [] and tree(priv) == before
+
+
 def test_since_keeps_the_days_from_then(layer, capsys):
     priv, state, fake = layer
     fake.msgs[:] = [message(i, OWNER, f"day {i}", at=datetime(2026, 1, 1 + i, 12, tzinfo=timezone.utc)) for i in range(5)]

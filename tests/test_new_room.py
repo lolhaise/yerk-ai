@@ -2,17 +2,19 @@
 chat to move in. The case behind it (need 170): an owner room was asked for a fresh channel in which to try a person's room
 out; its Discord tool only reads and posts, and `yerk room add`, Yerk's one way to make a room, writes rooms.toml, which no
 room writes, so a person had to run it. Now the owner's own words of the turn make it by that same road: the channel with
-the person let in, the layer copied from the person room it is made like with the voice the room wrote, the block, then
-setup's quiet restart, which puts rooms.toml and the layer back when yerkd will not start on them. Every value here is a
-placeholder (decision 22)."""
+the person let in, the layer written from the person template with the voice the room wrote, never copied from the room it
+is made like, the block, then setup's quiet restart, which puts rooms.toml and the layer back when yerkd will not start on
+them. Every value here is a placeholder (decision 22)."""
 from __future__ import annotations
 
+import argparse
 import asyncio
 import json
 import os
 import shutil
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import aiohttp
@@ -22,7 +24,7 @@ from test_move import layer, run  # noqa: F401  (`yerk room add` against a fake 
 from test_people import LISTED, install, start
 
 import yerk_ai.move as move
-from yerk_ai import context, mcp_server, memory, setup, words
+from yerk_ai import context, mcp_server, memory, nolink, setup, words
 from yerk_ai.config import REPO, load_toml, rooms
 from yerk_ai.daemon import WHO_MOST
 from yerk_ai.room import Inbound
@@ -34,6 +36,8 @@ ME = "Placeholder"                                                   # [import] 
 OWS = [{"id": str(OWNER), "type": 1, "allow": "536988752", "deny": "0"}, {"id": str(GUILD), "type": 0, "allow": "0", "deny": "1024"},
        {"id": str(LISTED), "type": 1, "allow": "117824", "deny": "0"}]
 LET_IN = {"id": str(NEWCOMER), "type": 1, "allow": "117824", "deny": "0"}
+# the bot's own member overwrite (fix 4, K1): view 1024, read history 65536, send 2048, embed 16384, attach 32768, react 64
+BOTS = {"id": str(BOT), "type": 1, "allow": str(1024 | 65536 | 2048 | 16384 | 32768 | 64), "deny": "0"}
 
 
 class Discord:
@@ -133,7 +137,7 @@ def test_the_owner_s_ask_makes_a_person_s_room_with_its_channel_its_layer_and_it
     assert WHO in persona and f"{ME}'s life outside it is {ME}'s to tell" in persona
     assert not {"OWNER", "PERSON", "RELATION"} & set(persona.split("# About the owner", 1)[1].replace(".", " ").replace("'", " ").split())
     assert [c for c in fake.calls if c[0] == "create_channel"] == [
-        ("create_channel", GUILD, 0, {"name": "tryout-on-yerk", "permission_overwrites": OWS[:2] + [LET_IN]})]
+        ("create_channel", GUILD, 0, {"name": "tryout-on-yerk", "permission_overwrites": OWS[:2] + [BOTS, LET_IN]})]
     assert not [c for c in fake.calls if c[0] in ("logs", "webhooks", "create_webhook")]
     assert changes == [{"name": "tryout-on-yerk", "op": "added", "texts": before, "journal": None, "written": ["tryout"], "moved": []}]
     assert tool(y, voice=str(voice))["line"] == words.NEW_ROOM_NAME.format(name="tryout")      # made once
@@ -193,7 +197,7 @@ def test_a_name_a_channel_has_already_is_refused_and_a_refusal_from_discord_reac
 def test_a_room_for_a_test_the_owner_plays_lets_no_one_else_in_and_keeps_the_owner_s_own_overwrite(made):
     y, home, fake, changes, voice = made
     assert tool(y, person=f"<@{OWNER}>", voice=str(voice))["ok"] and rooms(y.private)["tryout-on-yerk"]["people"] == [OWNER]
-    assert [c[3]["permission_overwrites"] for c in fake.calls if c[0] == "create_channel"] == [OWS[:2]]
+    assert [c[3]["permission_overwrites"] for c in fake.calls if c[0] == "create_channel"] == [OWS[:2] + [BOTS]]
 
 
 def test_a_voice_in_the_room_s_own_work_folder_is_taken(made):
@@ -417,7 +421,7 @@ def test_a_failure_after_the_channel_is_made_deletes_it_puts_back_what_was_writt
         return real(path, text, mode)
     monkeypatch.setattr(move, "write_private", failing)
     got = tool(y, voice=str(voice))
-    assert got == {"ok": False, "line": words.NEW_ROOM_UNDONE.format(why="[Errno 28] No space left on device")}
+    assert got == {"ok": False, "line": words.NEW_ROOM_UNDONE.format(why=words.NEW_ROOM_FAILED["rooms"])}     # the fault's words: the log's
     assert ("delete_channel", MADE) in fake.calls and toml.read_text() == before and not (y.private / "tryout").exists()
     assert [p.name for p in (y.state / "trash").rglob("tryout")] == ["tryout"] and changes == []
     monkeypatch.setattr(move, "write_private", real)
@@ -517,3 +521,292 @@ def test_the_tool_s_public_words_name_a_person_and_a_test_room_alone():
     doc = (REPO / "docs" / "tools.md").read_text().split("## new_room", 1)[1].split("\n## ", 1)[0]
     asked = load_toml(REPO / "abilities.toml")["abilities"]["new-room"]["asked_as"]
     assert ("cust" + "omer") not in text + doc + " ".join(asked) and "a test room" in asked
+
+
+# fix 4 (the lane's K1 to K5): the judge's six findings on 07794a69, each a test red there, and its eleven missing tests
+
+def resp(n):
+    return SimpleNamespace(status=n, reason="Placeholder")
+
+
+def failing_rooms_write(y, monkeypatch):
+    """rooms.toml's write fails as a full disk does, its path in the fault as the system gives it; every other write lands."""
+    real = move.write_private
+
+    def failing(path, text, mode=0o600):
+        if path == y.private / "rooms.toml":
+            raise OSError(28, "No space left on device", str(path))
+        return real(path, text, mode)
+    monkeypatch.setattr(move, "write_private", failing)
+
+
+def sent(fake):
+    return [c[3]["permission_overwrites"] for c in fake.calls if c[0] == "create_channel"]
+
+
+def test_the_made_channel_lets_the_bot_in_by_its_own_member_overwrite_whatever_the_like_channel_holds(made):
+    """Finding A (K1): a like channel that lets the bot in by a plain role it holds, with no overwrite for its id, and the
+    suite's own, an administrator bot's with nothing for it: each made channel holds the bot's own member overwrite, the
+    bits the daemon uses in a room's channel with deny 0, and the plain role stays out. An allow found for the bot's id is
+    joined to those bits and its deny dropped."""
+    y, home, fake, changes, voice = made
+    found = [{"id": str(GUILD), "type": 0, "allow": "0", "deny": "1024"}, {"id": "63", "type": 0, "allow": "3072", "deny": "0"}]
+
+    async def get_channel(cid):
+        return {"id": cid, "permission_overwrites": [dict(o) for o in found]}
+
+    async def roles(guild):
+        return [{"id": "60", "managed": True, "tags": {"bot_id": str(BOT)}}, {"id": "63", "managed": False, "name": "helpers"}]
+    read, fake.get_channel, fake.get_roles = fake.get_channel, get_channel, roles
+    assert tool(y, voice=str(voice))["ok"] and sent(fake) == [[found[0], BOTS, LET_IN]]
+    found.append({"id": str(BOT), "type": 1, "allow": str(1 << 29), "deny": "2048"})
+    fake.calls.clear()
+    assert tool(y, name="second", person=str(NEWCOMER + 1), voice=str(voice), like="her-room")["ok"]
+    assert sent(fake) == [[found[0], BOTS | {"allow": str(int(BOTS["allow"]) | 1 << 29)}, LET_IN | {"id": str(NEWCOMER + 1)}]]
+    fake.calls.clear()
+    fake.get_channel = read
+    assert tool(y, name="third", person=str(NEWCOMER + 2), voice=str(voice), like="her-room")["ok"]
+    assert sent(fake) == [OWS[:2] + [BOTS, LET_IN | {"id": str(NEWCOMER + 2)}]]
+
+
+def test_an_undo_cuts_its_own_block_by_its_text_and_never_says_the_name_is_free_when_it_cannot(made, monkeypatch):
+    """Finding B (K2): rooms.toml rewritten after this call's write (a line put at its top), then a fault in the measure: the
+    block goes by its own text, every other line kept, and the name is free again. The block's own text changed meanwhile,
+    or there twice: nothing is cut, the channel is still deleted and the layer trashed, and the line says the block could
+    not be taken back and the name stays taken, never that it is free."""
+    y, home, fake, changes, voice = made
+    toml, top, left = y.private / "rooms.toml", "# a line another writer put at the top\n", []
+    before = toml.read_text()
+
+    def rewrite(how):
+        def failing(*a, **kw):
+            left.append(how(toml.read_text()))
+            toml.write_text(left[-1])
+            raise OSError(5, "a placeholder fault in the measure")
+        monkeypatch.setattr(move, "measure", failing)
+    rewrite(lambda t: top + t)
+    assert tool(y, voice=str(voice)) == {"ok": False, "line": words.NEW_ROOM_UNDONE.format(why=words.NEW_ROOM_FAILED["measure"])}
+    assert toml.read_text() == top + before and ("delete_channel", MADE) in fake.calls and not (y.private / "tryout").exists()
+    for name, how in (("noted", lambda t: t.replace("made new by", "made new, then noted, by")), ("twice", lambda t: t + t[len(before):])):
+        toml.write_text(before)
+        fake.calls.clear()
+        rewrite(how)
+        got = tool(y, name=name, voice=str(voice))       # a name of its own: its layer's trash folder is named by the second
+        stays = words.NEW_ROOM_STAYS.format(why=words.NEW_ROOM_FAILED["measure"], channel=words.NEW_ROOM_GONE, room=f"{name}-on-yerk")
+        assert got == {"ok": False, "line": stays} and "free again" not in got["line"] and toml.read_text() == left[-1] != before
+        assert ("delete_channel", MADE) in fake.calls and not (y.private / name).exists() and changes == []
+
+
+def test_a_swap_of_the_voice_s_folder_or_one_above_it_for_a_link_after_the_check_is_never_read_through(made, tmp_path, monkeypatch):
+    """Finding C (K3): the stand-in swaps a folder for a link inside pinned's first call, after voice_of resolved its roots
+    and before the open: a root itself (nested allowWrite folders, so it is a root of its own) for a link to the private
+    folder, and a folder above a root for a link to a folder outside every root. Each is refused as a link and nothing is
+    sent: the open walks from the root of the disk with no link anywhere on the way."""
+    y, home, fake, changes, voice = made
+    desk, real = tmp_path / "desk", nolink.pinned
+    for folder in (desk / "inner", desk / "mid" / "inner", tmp_path / "outside" / "inner"):
+        folder.mkdir(parents=True)
+        (folder / "persona.md").write_text("# OUTSIDE every root\n" if "outside" in folder.parts else "# the room's own file of that name\n")
+    for roots, swap, to in (([desk / "inner", desk], desk / "inner", y.private), ([desk / "mid" / "inner"], desk / "mid", tmp_path / "outside")):
+        y.room_confs["example-room"]["sandbox"]["filesystem"]["allowWrite"] = [str(r) for r in roots]
+        done: list[Path] = []
+
+        def swapped(root, *parts, _swap=swap, _to=to, _done=done, **kw):
+            if not _done:
+                _done.append(_swap.rename(_swap.with_name(_swap.name + "-was")))
+                _swap.symlink_to(_to)
+            return real(root, *parts, **kw)
+        monkeypatch.setattr(nolink, "pinned", swapped)
+        assert tool(y, voice=str(roots[0] / "persona.md")) == {"ok": False, "line": words.NEW_ROOM_VOICE_LINK.format(name="persona.md")}, swap
+        assert done and fake.calls == [] and not (y.private / "tryout").exists()
+
+
+def test_a_voice_named_through_the_link_its_allowwrite_folder_is_named_by_is_taken(made, tmp_path):
+    """Finding D (K3): the sandbox's allowWrite folder sits under a link, the owner's own setting: a voice named as the
+    allowWrite names it is taken, and by its resolved path too; a link below that folder is still refused."""
+    y, home, fake, changes, voice = made
+    (real := tmp_path / "realparent" / "desk2").mkdir(parents=True)
+    (tmp_path / "linkparent").symlink_to(tmp_path / "realparent")
+    (real / "v.md").write_text("# a voice in an allowWrite folder whose parent is a link\n")
+    y.room_confs["example-room"]["sandbox"]["filesystem"]["allowWrite"] = [str(tmp_path / "linkparent" / "desk2")]
+    assert tool(y, voice=f"{tmp_path}/linkparent/desk2/v.md")["ok"]
+    assert (y.private / "tryout" / "rooms" / "tryout.md").read_text() == (real / "v.md").read_text()
+    assert tool(y, name="second", person=str(NEWCOMER + 1), voice=str(real / "v.md"), like="her-room")["ok"]
+    (real / "via").symlink_to(real)
+    assert tool(y, name="third", person=str(NEWCOMER + 2), voice=f"{tmp_path}/linkparent/desk2/via/v.md", like="her-room") == {
+        "ok": False, "line": words.NEW_ROOM_VOICE_LINK.format(name="v.md")}
+
+
+def test_a_voice_path_that_steps_back_with_dot_dot_is_refused_in_its_own_words(made, tmp_path):
+    """Finding E (K3): a `..` anywhere in the path as written is refused before any normalising: one stepping back out of a
+    link (read lexically it named another file than the room's shell reads there), one coming back into its own folder,
+    and relative ones from the work folder; nothing made or sent."""
+    y, home, fake, changes, voice = made
+    (inner := tmp_path / "outside" / "inner").mkdir(parents=True)
+    (tmp_path / "outside" / "voice.md").write_text("# OUTSIDE\n")
+    (tmp_path / "desk" / "sub").symlink_to(inner)
+    (work := y.state / "rooms" / "example-room" / "work").mkdir(parents=True, exist_ok=True)
+    (work / "draft.md").write_text("# a draft of how the new room talks\n")
+    for path in (f"{tmp_path}/desk/sub/../voice.md", f"{tmp_path}/desk/../desk/voice.md", "../work/draft.md", "x/../draft.md"):
+        assert tool(y, voice=path) == {"ok": False, "line": words.NEW_ROOM_VOICE_BACK.format(name=Path(path).name)}, path
+    assert fake.calls == [] and changes == [] and "tryout-on-yerk" not in rooms(y.private)
+
+
+def test_no_line_of_a_failed_call_carries_the_fault_s_own_words(made, monkeypatch):
+    """Finding G (K4, STYLE rule 4): rooms.toml's write failing (the undone line), the same with Discord refusing the delete
+    (the stranded line), and a fault before the channel (the not-made line): each says what failed in words of words.py,
+    no Errno, no exception's class name and no path; the fault's own words go to the log alone."""
+    y, home, fake, changes, voice = made
+    failing_rooms_write(y, monkeypatch)
+    undone, deleted = tool(y, voice=str(voice))["line"], fake.delete_channel
+
+    async def refused(cid):
+        raise move.discord.Forbidden(resp(403), "a placeholder refusal")
+    fake.delete_channel = refused
+    stranded = tool(y, voice=str(voice))["line"]
+
+    async def roles(guild):
+        raise PermissionError(13, "Permission denied", str(y.private / "secrets"))
+    fake.delete_channel, fake.get_roles = deleted, roles
+    not_made = tool(y, name="second", person=str(NEWCOMER + 1), voice=str(voice))["line"]
+    assert (undone, stranded, not_made) == (words.NEW_ROOM_UNDONE.format(why=words.NEW_ROOM_FAILED["rooms"]), words.NEW_ROOM_STRANDED.format(
+        why=words.NEW_ROOM_FAILED["rooms"], room="tryout-on-yerk"), words.NEW_ROOM_NOT_MADE.format(why=words.NEW_ROOM_FAILED["discord"]))
+    for line in (undone, stranded, not_made):
+        assert not [w for w in ("Errno", "OSError", "PermissionError", "Forbidden", "No space", "denied", "/") if w in line], line
+
+
+def test_the_bot_s_role_is_its_managed_role_by_its_tag_alone(made):
+    """The judge's M02, M03: a plain role of the bot's own name and another bot's managed role, each allowed on the like
+    channel, are left out; the bot's own managed role (its tags.bot_id) is kept, with the bot's member overwrite."""
+    y, home, fake, changes, voice = made
+    move.discord.Client.user = SimpleNamespace(id=BOT, name="placeholder-bot")
+
+    async def roles(guild):
+        return [{"id": "60", "name": "placeholder-bot", "managed": True, "tags": {"bot_id": str(BOT)}},
+                {"id": "63", "name": "placeholder-bot", "managed": False},
+                {"id": "64", "name": "another-bot", "managed": True, "tags": {"bot_id": "999"}}]
+    found = [{"id": str(GUILD), "type": 0, "allow": "0", "deny": "1024"}, {"id": "60", "type": 0, "allow": "1024", "deny": "0"},
+             {"id": "63", "type": 0, "allow": "1024", "deny": "0"}, {"id": "64", "type": 0, "allow": "1024", "deny": "0"}]
+
+    async def get_channel(cid):
+        return {"id": cid, "permission_overwrites": [dict(o) for o in found]}
+    fake.get_roles, fake.get_channel = roles, get_channel
+    assert tool(y, voice=str(voice))["ok"] and sent(fake) == [found[:2] + [BOTS, LET_IN]]
+
+
+def test_the_like_room_s_name_inside_a_longer_word_does_not_stop_the_tool(made):
+    """The judge's M05, the whole-word rule: her-room inside her-roomy and other-her-room names another thing, so it is made."""
+    y, home, fake, changes, voice = made
+    toml = y.private / "rooms.toml"
+    toml.write_text(toml.read_text() + '\n[rooms.her-room.mcp.browse]\ntype = "stdio"\n'
+                    'args = ["server.mjs", "--theme", "her-roomy", "--from", "other-her-room"]\n')
+    assert tool(y, voice=str(voice))["ok"]
+
+
+def test_a_failure_in_the_measure_after_the_write_takes_back_its_own_block_alone(made, monkeypatch):
+    """The judge's M10: rooms.toml is written, then the measure fails; another writer appended a line meanwhile. The block
+    this call wrote goes, the other writer's line stays, the channel is deleted and the layer is in the trash."""
+    y, home, fake, changes, voice = made
+    toml = y.private / "rooms.toml"
+    before, other = toml.read_text(), "\n# another writer's line, appended while the call measured\n"
+
+    def failing(*a, **kw):
+        assert "[rooms.tryout-on-yerk]" in toml.read_text()
+        toml.write_text(toml.read_text() + other)
+        raise OSError(5, "a placeholder fault in the measure")
+    monkeypatch.setattr(move, "measure", failing)
+    got = tool(y, voice=str(voice))
+    assert got["line"].startswith("not made: ") and got["line"].endswith(words.NEW_ROOM_UNDONE.split("\n", 1)[1]), got
+    assert toml.read_text() == before + other and ("delete_channel", MADE) in fake.calls
+    assert not (y.private / "tryout").exists() and changes == [] and "tryout-on-yerk" not in rooms(y.private)
+
+
+def test_a_delete_discord_refuses_is_said_and_never_claimed_done(made, monkeypatch):
+    """The judge's M11: the write fails after the channel is made and Discord refuses the delete: the stranded line, naming
+    the channel."""
+    y, home, fake, changes, voice = made
+    failing_rooms_write(y, monkeypatch)
+
+    async def refused(cid):
+        raise move.discord.Forbidden(resp(403), "a placeholder refusal")
+    fake.delete_channel = refused
+    assert tool(y, voice=str(voice)) == {"ok": False, "line": words.NEW_ROOM_STRANDED.format(why=words.NEW_ROOM_FAILED["rooms"], room="tryout-on-yerk")}
+
+
+def test_discord_not_answering_on_the_like_channel_s_read_or_with_a_500_is_down(made):
+    """The judge's M12, M14: a 503 reading the like room's channel and a 500 making the channel or reading it are Discord not
+    answering."""
+    y, home, fake, changes, voice = made
+    read, make = fake.get_channel, fake.create_channel
+    for call, e in (("get_channel", move.discord.DiscordServerError(resp(503), "a placeholder fault")),
+                    ("create_channel", move.discord.DiscordServerError(resp(500), "a placeholder fault")),
+                    ("get_channel", move.discord.HTTPException(resp(500), "a placeholder fault"))):
+        async def fault(*a, _e=e, **kw):
+            raise _e
+        fake.get_channel, fake.create_channel = read, make
+        setattr(fake, call, fault)
+        assert tool(y, voice=str(voice)) == {"ok": False, "line": words.NEW_ROOM_DISCORD_DOWN}, (call, e)
+
+
+def test_the_tool_s_loads_and_writes_run_off_the_daemon_s_loop(made, monkeypatch):
+    """The judge's M15, M16, M17: the first load with its walls, the layer's writes, rooms.toml's backup and write each run
+    off the loop."""
+    y, home, fake, changes, voice = made
+    seen, real_w, real_walls = [], move.write_private, move.context.walls
+
+    def w(p, *a, **k):
+        seen.append(("write", Path(p).name, threading.current_thread() is threading.main_thread()))
+        return real_w(p, *a, **k)
+
+    def walls(*a, **k):
+        seen.append(("walls", "", threading.current_thread() is threading.main_thread()))
+        return real_walls(*a, **k)
+    monkeypatch.setattr(move, "write_private", w)
+    monkeypatch.setattr(move.context, "walls", walls)
+    assert tool(y, voice=str(voice))["ok"]
+    assert {s[1] for s in seen} >= {"persona.md", "rooms.toml", ""} and not [s for s in seen if s[2]], seen
+
+
+def test_a_value_holding_the_like_room_s_work_folder_as_it_resolves_stops_the_tool(made, tmp_path):
+    """The judge's M19: her-room's work folder is a link to a folder whose path names no room; a plug-in passing that folder
+    stops it, nothing sent."""
+    y, home, fake, changes, voice = made
+    (cache := tmp_path / "cachedir").mkdir()
+    (work := y.state / "rooms" / "her-room" / "work").parent.mkdir(parents=True, exist_ok=True)
+    work.symlink_to(cache)
+    toml = y.private / "rooms.toml"
+    toml.write_text(toml.read_text() + f'\n[rooms.her-room.mcp.browse]\ntype = "stdio"\nargs = ["server.mjs", "--cache", "{cache.resolve()}/x"]\n')
+    assert tool(y, voice=str(voice)) == {"ok": False, "line": words.NEW_ROOM_NOT_MADE.format(
+        why=words.NEW_ROOM_LIKE_OWN.format(key="mcp.browse.args", like="her-room"))}
+    assert fake.calls == []
+
+
+def test_a_voice_in_a_missing_folder_makes_no_folder(made, tmp_path):
+    """The judge's M23: a voice named in a folder that is not there is no file, and no folder is made for it."""
+    y, home, fake, changes, voice = made
+    got = tool(y, voice=str(tmp_path / "desk" / "nosuch" / "deeper" / "voice.md"))
+    assert got == {"ok": False, "line": words.NEW_ROOM_VOICE_FILE.format(name="voice.md")} and not (tmp_path / "desk" / "nosuch").exists()
+
+
+def test_an_allowwrite_folder_inside_yerk_s_own_is_no_voice_root(made):
+    """The judge's M26: a sandbox allowWrite folder inside the state folder (another room's work folder) is no root of the
+    voice."""
+    y, home, fake, changes, voice = made
+    (other := y.state / "rooms" / "her-room" / "work").mkdir(parents=True, exist_ok=True)
+    (v := other / "voice.md").write_text("# another room's draft of how a room talks\n")
+    y.room_confs["example-room"]["sandbox"]["filesystem"]["allowWrite"] = [str(other)]
+    assert tool(y, voice=str(v)) == {"ok": False, "line": words.NEW_ROOM_VOICE_WHERE.format(name="voice.md")} and fake.calls == []
+
+
+def test_a_layer_there_before_the_call_is_never_moved_to_the_trash(made, monkeypatch):
+    """The judge's M09: move.add on the tool's road over a layer folder there before, the write failing past the channel: the
+    channel is deleted and the folder stays where it was (the daemon's name check refuses such a name first)."""
+    y, home, fake, changes, voice = made
+    (lay := y.private / "tryout").mkdir()
+    (lay / "keep.md").write_text("# there before the call\n")
+    failing_rooms_write(y, monkeypatch)
+    a = argparse.Namespace(room="tryout", source="", person=NEWCOMER, voice="", voice_text="# a voice\n", since=None, like="her-room",
+                           fresh=True, dry_run=False, private=str(y.private), state=str(y.state), hook=False, who=WHO, owner="the owner")
+    with pytest.raises(OSError):
+        asyncio.run(move.add(a, lambda s: None))
+    assert getattr(a, "undone", "") == "deleted" and (lay / "keep.md").is_file()

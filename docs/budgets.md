@@ -1265,7 +1265,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-10, need-2026-12-09-170's third fix: a room the new_room tool makes starts from nothing written for another audience, not folded to fit: move.py 90 (the template's persona and rulebook in place of a copy on the tool's road; the like room's own name or folders inside a value it gives stop it; the channel's overwrites built, @everyone's, the bot's, the owner's and the person's alone; a failure past the channel deletes it and puts back what was written; Discord's faults told apart; the files' work off the daemon's loop), daemon.py 16 (the voice from the folders the room writes, read part by part with no link on the way; each Discord fault its own line, the undone line), words.py 9, mcp_server.py 0. 46,027: 45,912 plus 115.
 
-- `lines = 46027`
+2026-12-10, need-2026-12-09-170's fourth fix: the bot always let into the channel the tool makes, an undo that never says more than it did, the voice read from the root of the disk with no link and no `..`, not folded to fit: move.py 19 (BOT_ALLOW and the bot's own member overwrite in let_in; the block cut by its own text; what a fault failed at), daemon.py 11 (each voice root resolved once and matched as written or resolved, the open from the root of the disk, a `..` refused; the room's line by what failed, and a block that could not be taken back), words.py 8. 46,065: 46,027 plus 38.
+
+- `lines = 46065`
 
 ## Uncapped
 

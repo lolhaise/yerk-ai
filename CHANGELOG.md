@@ -27,13 +27,18 @@ files into pieces changes.
 - The new channel lets in @everyone's overwrite, Yerk's bot, you and the person, and no one else of the channel it is
   made like; the person's overwrite is the template's, never a deny found there.
 - When anything fails after the channel is made and before the restart, the channel is deleted, rooms.toml is put back
-  and the layer goes to the trash, so no person waits in a channel nothing answers and the name is free again.
+  and the layer goes to the trash, so no person waits in a channel nothing answers and the name is free again. rooms.toml
+  loses the block this call wrote alone, found by its own text, so a line written there meanwhile is kept wherever it
+  stands; when that block itself changed meanwhile, nothing of rooms.toml is cut and the answer says the name stays taken
+  until you remove the block. The answer says what failed (the room's folder, rooms.toml, its measure, Discord), the
+  fault's own words in the log only.
 - Only on your own words of that turn, only in your own rooms, and the tool is on no other room's allow. Then the quiet
   restart `yerk setup on` uses, which puts rooms.toml and the new layer back if yerkd will not start on them.
 - `yerk room add NAME` with no `--from` makes a new room the same way, with no history to move in.
 - The voice is read from a folder the asking room writes itself: its work folder, or a folder its shell's sandbox lets
   it write, never one holding or inside Yerk's own folders, and never its layer or a `read` folder, which it only reads.
-  It is read part by part with no link anywhere on the way. A hidden file or folder there (`.ssh`, `.env`), a secret,
+  It is read part by part with no link anywhere on the way, and a path with `..` in it is refused, since read as written
+  it can name another file than the room's shell reads there. A hidden file or folder there (`.ssh`, `.env`), a secret,
   or a text with a key, token or password line in it is refused, so another tool's login never becomes the voice of a
   room someone else reads.
 - A name a Discord channel has already is refused, since that channel would be kept as it is, with whoever it lets in
