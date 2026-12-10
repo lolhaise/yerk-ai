@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 143289`
+- `total = 143489`
 
 ## [session_start.claude_code]
 
@@ -272,7 +272,9 @@ Yerk AI's own parts, joined into the one file passed by --append-system-prompt-f
 
 2026-12-06, need-2026-12-06-152: the code line's clause (a plug-in's code is the checkout its rooms run, which `worker` report names as a branch's `repo`, open to an owner room's Read and Grep like Yerk's own, so a claim on how a plug-in does a thing is checked there; a room asked to check a plug-in worker's claim about the code its rooms run had its Grep of that checkout refused, the worker's own worktree the one copy open) took the mechanics file to 8,965, 9,089 with a checkout's path of 130 characters; so 9,100, a checkout's path of up to 141. No part was measured again to pay for it, so the total rose by the 100, to 139,139 on main's 139,039.
 
-- `mechanics = 9100`
+2026-12-10, need-2026-12-09-165: the line on another room's work files (`rooms/<name>/work/` beside the room's own, open to an owner room's Read and Grep, a sealed room's none, so a figure another room gave is checked in its files before it is used; a room asked to put such a figure on a document had its Read of the other room's file refused, and the figure went on that room's word) took the mechanics file to 9,171, 9,295 with a checkout's path of 130 characters; so 9,300, a checkout's path of up to 135. No part was measured again to pay for it, so the total rose by the 200, to 143,489 on main's 143,289.
+
+- `mechanics = 9300`
 - `persona = 11800`
 - `rulebook = 14000`
 - `room_voice = 5500`
@@ -1247,7 +1249,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-09: room-links raised it by 251, nothing the daemon writes for a room follows a link a shell of the room put in its work folder, not folded to fit: nolink.py 204 (each folder opened from the room's own folder part by part with O_NOFOLLOW, a file made O_EXCL or through a temp renamed through the fd; the web plug-in's nolink in Python), discord.py 12 and room.py -2 (the staging into a file object of the held inbox), page.py 12, pictures.py 12, daemon.py 9, memory.py 3, files.py 2, taste.py -1, cli.py 0. 45,757: 45,506 plus 251.
 
-- `lines = 45757`
+2026-12-10, need-2026-12-09-165: an owner room's Read, Grep and Glob reach each other room's work folder, read only, that room's browser profile denied, so a figure another room gave is checked in its files, not folded to fit: daemon.py 19 (room_reads and sign_ins with their docstrings; spec_for's allow and deny on the lines they had). 45,776: 45,757 plus 19.
+
+- `lines = 45776`
 
 ## Uncapped
 
