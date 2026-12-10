@@ -1178,10 +1178,11 @@ class Jobs:
         its text when due), so the room adds, lists and removes its own notes; any other kind runs as the owner, so
         it, and a job for another room, get the line that says what the room can do instead. No answer names
         another job (decision 44): the list is the room's notes alone and the sync's diff is left out. A missing kind
-        is a note; the room keeps [jobs] room_notes at most and adds room_note_burst per room_note_minutes (CONF)."""
+        is a note; the room keeps [jobs] room_notes at most and adds room_note_burst per room_note_minutes (CONF). Its own
+        notes are those set for the audience its calling session and the room answer now (shown): no other is listed,
+        named, counted or removed here."""
         action, name = str(req.get("action", "")), str(req.get("name", "")).strip().lower()
-        kind, last = str(req.get("kind") or "note"), self.added.get(room, [])
-        mine = {n for n, j in self.jobs().items() if (j.kind, j.room) == ("note", room)}
+        kind, last, mine = str(req.get("kind") or "note"), self.added.get(room, []), self.shown(room)
         if action == "list":
             return await asyncio.to_thread(schedule_list, self.path, self.units, mine)
         if action == "remove" and name not in mine:
@@ -1203,6 +1204,15 @@ class Jobs:
             return {k: v for k, v in out.items() if k != "diff"}
         log.warning("jobs: room %s is not an owner room; its %s call was refused (its own notes only)", room, action)
         return {"ok": False, "line": words.JOBS_OWNER_ONLY}
+
+    def shown(self, room: str) -> set[str]:
+        """The notes `room`'s tool lists, names, counts and removes: each one's stamp (stamped) answering BOTH the session that
+        calls it (Workers.calling, read once at the call) AND who the room answers now (Workers.answering), the stricter, as
+        Workers.withheld reads a report for that tool. One with no stamp counts as the owner's (engine.answers), so no room
+        that answers others is shown one. The rest stay in the jobs file with their stamps, the owner's to see."""
+        session, now = self.workers.calling(room), self.workers.answering(room)
+        return {n for n, j in self.jobs().items() if (j.kind, j.room) == ("note", room)
+                and answers(had := stamped(self.state, n, room), session) and answers(had, now)}
 
     def add(self, caller: str, req: dict[str, Any], made: str = "") -> dict[str, Any]:
         room = self.room_of(caller, req)

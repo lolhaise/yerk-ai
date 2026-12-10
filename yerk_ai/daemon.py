@@ -196,7 +196,7 @@ class Yerkd:
         self.worded: set[str] = set()                            # inbound ids whose approval word was used
         self.released: set[tuple[str, str]] = set()              # (room, call) a gate released for a tool the daemon runs (text, email, delete): once
         self.later: set[asyncio.Task[Any]] = set()               # a gate's notice, posted beside the hook's answer
-        self.transcribing: dict[str, tuple[str, int]] = {}       # a room's transcripts run now: its profile's name, its videos
+        self.transcribing: dict[str, tuple[str, int, str]] = {}  # a room's transcripts run now: its profile's name, its videos, who started it
         self.stopping = threading.Event()        # set at a stop: a transcripts run pulls and hears no more (transcripts.run)
         self.held_files: dict[str, Path] = {}                    # room -> a held call's exact text too long to show
         self.timing: list[tuple[str, dict[str, Any]]] = []       # hook and tool timings, written in batches
@@ -1018,7 +1018,8 @@ class Yerkd:
         listed to a signed-in reader only, is said with the way past it: the room's browser add-on's reels action when it
         has one (watch.browses), which saves the profile's reel links for `path`, else `links`. The owner's saved accounts
         (signin.accounts) list and read in an owner's room alone, as logins are its alone: a person's room reads logged out.
-        Its turn goes only to a session made for who the calling session was made for (Workers.calling, read here, once)."""
+        Its turn goes only to a session made for who the calling session was made for (Workers.calling, read here, once), and a
+        call while it runs is told its name and count only so (TRANSCRIPTS_BUSY_HELD otherwise, the room still busy)."""
         if room not in self.rooms:
             return {"ok": False, "error": words.WATCH_NO_ROOM.format(room=room)}
         made = self.workers.calling(room)
@@ -1029,7 +1030,10 @@ class Yerkd:
             return {"ok": False, "error": words.TRANSCRIPTS_NOT_HERE.format(name=p.name)}
         if p and not p.is_file():
             return {"ok": False, "error": words.TRANSCRIPTS_NO_FILE.format(name=p.name)}
-        if (busy := self.transcribing.get(room)) is not None:
+        if (busy := self.transcribing.get(room)) is not None:      # one run a room; its name and count only to who started it
+            had = busy[2] if len(busy) > 2 else ""                 # none kept: the owner's, as an unstamped session is read
+            if not (answers(had, made) and answers(had, self.workers.answering(room))):
+                return {"ok": False, "error": words.TRANSCRIPTS_BUSY_HELD}
             return {"ok": False, "error": (words.TRANSCRIPTS_LISTING if busy[1] < 0 else words.TRANSCRIPTS_RUNNING).format(name=busy[0], n=busy[1])}
         most = max(1, min(transcripts.MOST, int(most) or transcripts.MOST))
         if p:
@@ -1046,7 +1050,7 @@ class Yerkd:
         elif not watch.is_link(url):
             return {"ok": False, "error": words.WATCH_NOT_LINK.format(given=words.no_paths(url.strip())[:120])}
         else:
-            self.transcribing[room] = (url.strip()[:200], -1)    # claimed before the listing's await (-1: listing): a second call is refused
+            self.transcribing[room] = (url.strip()[:200], -1, made)    # claimed before the listing's await (-1: listing): a second call is refused
             try:
                 got = await asyncio.to_thread(transcripts.listing, url.strip(), most, signin.accounts(self.private) if self.owner(room) else {})
             finally:
@@ -1068,7 +1072,7 @@ class Yerkd:
         engine = f"{name}/{transcribe.PASSES[name][1]}" if name else words.TRANSCRIPTS_NO_ENGINE    # its host too, as its spend rows say
         if usd > transcribe.GATE_USD and not (owner_yes or uncapped(self.budgets)):
             return {"ok": False, "error": words.TRANSCRIPTS_OVER_GATE.format(n=len(todo), minutes=minutes, usd=usd, engine=engine)}
-        self.transcribing[room] = (got["name"], len(todo))
+        self.transcribing[room] = (got["name"], len(todo), made)
         line = float("inf") if owner_yes or uncapped(self.budgets) else transcribe.GATE_USD     # the run books no more than it was let
         said = words.TRANSCRIPTS_FILE.format(n=len(got["videos"]), name=p.name) if p else words.TRANSCRIPTS_LINKS.format(n=len(got["videos"]))
         task = asyncio.get_running_loop().create_task(self.transcripts_run(room, url.strip() or said, got, folder, line, made))

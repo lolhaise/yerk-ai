@@ -607,6 +607,7 @@ TRANSCRIPTS_NO_FILE = "there is no file {name} in this room's folders"
 TRANSCRIPTS_FILE_NO_LINKS = "{name} holds no video's web address on a line of its own, so nothing was listed"
 TRANSCRIPTS_RUNNING = "this room's transcripts of {name} are still running, {n} videos; the room is told when they end"
 TRANSCRIPTS_LISTING = "this room is listing {name} for its transcripts now; call again once that run has ended"
+TRANSCRIPTS_BUSY_HELD = "a transcripts run is going in this room, told only to who started it; call again once it has ended"
 TRANSCRIPTS_OVER_GATE = ("not started: {n} videos, up to {minutes} min of sound, could cost up to US${usd:.2f} on {engine}, past the US$1 "
                          "a call spends only with the owner's yes; say so, then call again with `owner_yes` true")
 TRANSCRIPTS_STARTED = ("started: {n} videos of {name} ({before} done before), up to about US${usd:.2f} on {engine}{paced}{signed}, the files in "

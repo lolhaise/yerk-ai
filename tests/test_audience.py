@@ -1337,6 +1337,42 @@ def test_w9_a_note_added_by_a_session_made_for_one_audience_is_told_to_no_sessio
         assert [x for _, _, x in t.sends if words.NOTE_HELD in x]    # the note's own held line was told: the road was driven
 
 
+LISTED = "fernwhistle-5521"                       # made up: a word only the session that set the note had
+
+
+@pytest.mark.parametrize("case,before,after", [("control", FAMILY, FAMILY), ("owner_to_family", {}, FAMILY),
+                                               ("person_added", FAMILY, BOTH), ("person_dropped", BOTH, FAMILY)])
+def test_w10_a_note_set_by_a_session_made_for_one_audience_is_listed_to_no_session_made_for_another(
+        setup, tmp_path, monkeypatch, case, before, after):  # noqa: F811
+    """A room's notes listed across a change of who the room answers: the note's name holds a word only the session that set
+    it had; no list answer to a session made for another audience holds it, and a room that answers others cannot take out
+    a note it is not shown."""
+    t = job_room(setup, tmp_path, monkeypatch, before)
+    name = f"w10-{LISTED}"
+
+    async def go():
+        t.w.begin(asyncio.get_running_loop())
+        add = {"action": "add", "name": name, "kind": "note", "when": "2099-01-03 10:00", "what": "Say hello then."}
+        out = await (t.j.handle("r", add) if not before else t.j.notes("r", add))   # as daemon.tool_schedule routes the call
+        assert out.get("ok"), out
+        change(t.conf, after)                     # who the room answers changes; its next session uses the tool
+        ask = {"action": "list"}
+        listed = await (t.j.handle("r", ask) if not after else t.j.notes("r", ask))
+        rm = {"action": "remove", "name": name}
+        gone = await (t.j.handle("r", rm) if not after else t.j.notes("r", rm))
+        return listed, gone
+    listed, gone = asyncio.run(go())
+    t.room.shutdown()
+    shown = json.dumps(listed)
+    print(f"\nW10 {case}: list ok={listed.get('ok')} rows={len(listed.get('jobs', []))} the name shown={LISTED in shown}; "
+          f"remove by name ok={gone.get('ok')}")
+    if before == after:
+        assert LISTED in shown and gone.get("ok")
+    else:
+        assert LISTED not in shown, f"a note set by a session made for another audience is listed: {shown[:300]}"
+        assert not gone.get("ok"), f"a note set for another audience was taken out by its name: {json.dumps(gone)[:300]}"
+
+
 # Each comparison of a job's road, with a case only it catches (made-up rooms, people and words).
 OTHER_WORD, WATCH_WORD, AGENT_WORD, TRANSCRIPT_WORD = "dunmarsh-4419", "brackenlow-6203", "thistlecombe-1187", "sallowmere-2290"
 
@@ -1595,3 +1631,182 @@ def test_an_owner_rooms_tool_naming_another_room_sets_its_job_for_who_that_room_
     t.room.shutdown()
     assert made == audience("r", FAMILY) and (rc, run["delivery"]) == (0, "delivered")
     assert word_in(t, NOTE_WORD, made=audience("r", FAMILY))
+
+
+# The schedule tool's reads in a room that does not answer the owner, and the transcripts busy line: each comparison with a
+# case only it catches (made-up rooms, people and words).
+HELD_WORD, OWN_WORD, BUSY_WORD = "gorsemead-6128", "wrenhallow-3394", "lichcombe-5076"
+
+
+def answered(t, mid):
+    """A message answered in the room, so its live session is made for who the room answers now."""
+    t.s.ledger.inbound_add(mid, "r", "c", "owner", 5)
+    t.room.submit(Inbound(mid, "owner", "hello again"))
+    end = time.time() + 20
+    while (t.room.busy or t.room.queue) and time.time() < end:
+        time.sleep(0.05)
+    t.room.last_human = time.time() - 600
+
+
+@pytest.mark.parametrize("set_for", ["a_before_the_change", "b_after_it"])
+def test_a_session_made_for_a_lists_no_note_set_for_others_once_the_people_changed_inside_its_turn(
+        setup, tmp_path, monkeypatch, set_for):  # noqa: F811
+    """A note set for A is the room's no more once it answers B (who the room answers); a note set for B is not the session
+    made for A's (the calling session). The next session, made for B, is shown the note set for B alone."""
+    t = job_room(setup, tmp_path, monkeypatch, FAMILY)
+    t.j.room_confs["o"] = {"timezone": "UTC"}     # an owner room, which sets a note for room r once r answers B
+    name, for_a = f"{set_for[0]}-{HELD_WORD}", set_for.startswith("a")
+
+    async def go():
+        t.w.begin(asyncio.get_running_loop())
+        if for_a:
+            assert (await t.j.notes("r", note_add(name, HELD_WORD))).get("ok")     # set by the session made for A
+        change(t.conf, BOTH)                      # 22 added inside the turn of the session made for A, still the live one
+        if not for_a:
+            assert (await t.j.handle("o", {**note_add(name, HELD_WORD), "room": "r"})).get("ok")   # set for who r answers now
+        listed = await t.j.notes("r", {"action": "list"})                       # the session made for A calls the tool
+        await asyncio.to_thread(answered, t, "2")                               # the next message: a session made for B
+        return jobs.stamped(t.state, name, "r"), listed, t.room.rp.spec.audience, await t.j.notes("r", {"action": "list"})
+    made, listed, then, later = asyncio.run(go())
+    t.room.shutdown()
+    assert made == audience("r", FAMILY if for_a else BOTH) and then == audience("r", BOTH)
+    assert listed["ok"] and HELD_WORD not in json.dumps(listed), f"listed to the session made for A: {json.dumps(listed)[:300]}"
+    assert (listed["jobs"], listed["lines"]) == ([], ["jobs: none"])
+    assert (HELD_WORD in json.dumps(later)) is not for_a
+
+
+def test_a_note_with_no_stamp_is_neither_listed_nor_removed_in_a_room_that_answers_people(setup, tmp_path, monkeypatch):  # noqa: F811
+    """A note written into the jobs file by hand after the start (no stamp until the next start) counts as the owner's."""
+    t = job_room(setup, tmp_path, monkeypatch, FAMILY)
+    hand, own = f"by-hand-{HELD_WORD}", f"own-{OWN_WORD}"
+    write_jobs(t.priv / "jobs.toml", f'[jobs.{hand}]\nkind = "note"\nschedule = "*-*-* 10:00"\ntz = "UTC"\nroom = "r"\n'
+                                     'message = "Say hello."\n')
+
+    async def go():
+        t.w.begin(asyncio.get_running_loop())
+        assert (await t.j.notes("r", note_add(own, OWN_WORD))).get("ok")         # its own, set by the session made for A
+        return (await t.j.notes("r", {"action": "list"}), await t.j.notes("r", {"action": "remove", "name": hand}),
+                await t.j.notes("r", {"action": "remove", "name": "no-such-note"}))
+    listed, gone, unknown = asyncio.run(go())
+    t.room.shutdown()
+    assert HELD_WORD not in json.dumps(listed) and OWN_WORD in json.dumps(listed), json.dumps(listed)[:300]
+    assert gone == {"ok": False, "error": f"no note {hand!r} in this room; its notes: {own}"}
+    assert unknown == {"ok": False, "error": f"no note 'no-such-note' in this room; its notes: {own}"}
+    assert hand in jobs.load(t.priv / "jobs.toml")[0] and jobs.stamped(t.state, hand, "r") == ""
+
+
+def test_a_remove_by_a_held_notes_name_is_answered_as_an_unknown_name_and_the_note_stays_with_its_stamp(
+        setup, tmp_path, monkeypatch):  # noqa: F811
+    t = job_room(setup, tmp_path, monkeypatch, FAMILY)
+    held, own = f"held-{HELD_WORD}", f"own-{OWN_WORD}"
+
+    async def go():
+        t.w.begin(asyncio.get_running_loop())
+        assert (await t.j.notes("r", note_add(held, HELD_WORD))).get("ok")       # set by the session made for A
+        change(t.conf, BOTH)
+        await asyncio.to_thread(answered, t, "2")                                # the next message: a session made for B
+        assert (await t.j.notes("r", note_add(own, OWN_WORD))).get("ok")         # its own
+        return (await t.j.notes("r", {"action": "remove", "name": held}),
+                await t.j.notes("r", {"action": "remove", "name": "no-such-note"}))
+    gone, unknown = asyncio.run(go())
+    t.room.shutdown()
+    assert gone == {"ok": False, "error": f"no note {held!r} in this room; its notes: {own}"}, gone
+    assert unknown == {"ok": False, "error": f"no note 'no-such-note' in this room; its notes: {own}"}
+    assert held in jobs.load(t.priv / "jobs.toml")[0] and jobs.stamped(t.state, held, "r") == audience("r", FAMILY)
+
+
+def test_the_cap_counts_the_rooms_own_notes_and_none_held_for_others(setup, tmp_path, monkeypatch):  # noqa: F811
+    t = job_room(setup, tmp_path, monkeypatch, FAMILY)
+    t.j.conf.update(room_notes=2, room_note_burst=10)
+
+    async def go():
+        t.w.begin(asyncio.get_running_loop())
+        a = [await t.j.notes("r", note_add(f"a-{i}", HELD_WORD)) for i in range(3)]   # the session made for A: two, then full
+        change(t.conf, BOTH)
+        await asyncio.to_thread(answered, t, "2")                                    # a session made for B
+        return a, [await t.j.notes("r", note_add(f"b-{i}", OWN_WORD)) for i in range(3)]
+    a, b = asyncio.run(go())
+    t.room.shutdown()
+    full = {"ok": False, "line": words.NOTES_FULL.format(most=2)}
+    assert [x.get("ok") for x in a[:2]] == [True, True] and a[2] == full
+    assert [x.get("ok") for x in b[:2]] == [True, True] and b[2] == full, b
+    assert {"a-0", "a-1", "b-0", "b-1"} <= set(jobs.load(t.priv / "jobs.toml")[0])
+
+
+def test_an_owner_rooms_list_and_yerk_schedule_list_show_every_job_whoever_each_was_set_for(
+        setup, tmp_path, monkeypatch, capsys):  # noqa: F811
+    """A guard, green before this fix and after: the owner is shown every job, held and unstamped ones among them."""
+    from yerk_ai import cli
+    t = job_room(setup, tmp_path, monkeypatch, FAMILY)
+    t.j.room_confs["o"] = {"timezone": "UTC"}
+    monkeypatch.setattr(jobs, "Systemd", lambda: t.sd)
+    monkeypatch.setattr(cli, "rooms", lambda p: {"r": {"timezone": "UTC", **BOTH}, "o": {"timezone": "UTC"}})
+    write_jobs(t.priv / "jobs.toml", '[jobs.by-hand]\nkind = "note"\nschedule = "*-*-* 10:00"\ntz = "UTC"\nroom = "r"\nmessage = "Hi."\n')
+    every = ["by-hand", "set-for-a", "set-for-b"]
+
+    async def go():
+        t.w.begin(asyncio.get_running_loop())
+        assert (await t.j.notes("r", note_add("set-for-a", HELD_WORD))).get("ok")
+        change(t.conf, BOTH)
+        assert (await t.j.handle("o", {**note_add("set-for-b", OWN_WORD), "room": "r"})).get("ok")
+        return await t.j.handle("o", {"action": "list"})
+    listed = asyncio.run(go())
+    t.room.shutdown()
+    assert sorted(r["name"] for r in listed["jobs"]) == every
+    assert all(any(line.startswith(f"{n}: ") for line in listed["lines"]) for n in every), listed["lines"]
+    capsys.readouterr()
+    assert cli.main(["schedule", "list", "--private", str(t.priv), "--state", str(t.state)]) == 0
+    printed = capsys.readouterr().out.splitlines()
+    assert all(any(line.startswith(f"{n}: ") for line in printed) for n in every), printed
+
+
+@pytest.mark.parametrize("phase", ["listing", "running"])
+@pytest.mark.parametrize("case", ["owner_unchanged", "family_unchanged", "owner_to_family", "session_made_for_others"])
+def test_a_second_transcripts_call_is_told_the_runs_name_and_count_only_by_who_started_it(tmp_path, monkeypatch, phase, case):
+    import threading
+
+    from fake_channel import ConsoleChannel
+
+    from yerk_ai import transcripts
+    from yerk_ai.config import EXAMPLE_PRIVATE
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    y.add_room("example-room", ConsoleChannel())
+    change(conf := y.room_confs["example-room"], {} if case.startswith("owner") else FAMILY)
+    url = f"https://www.example.com/{BUSY_WORD}"
+    videos = [{"id": str(i), "url": f"https://www.example.com/v/{i}", "title": "", "seconds": 60.0} for i in range(3)]
+    started, release = threading.Event(), threading.Event()
+
+    def held(now, out):                           # the first call's listing, or its run, held open while the second call comes
+        if now == phase:
+            started.set()
+            release.wait(20)
+        return out
+    monkeypatch.setattr(transcripts, "listing", lambda u, most, accounts: held("listing", {"ok": True, "name": BUSY_WORD, "videos": videos}))
+    monkeypatch.setattr(transcripts, "engine", lambda *keys: ("groq", "placeholder"))
+    monkeypatch.setattr(transcripts, "run", lambda *a, **k: held("running", {
+        "ok": True, "folder": "f", "all": "a", "videos": 3, "before": 0, "captions": 3, "heard": 0, "failed": [], "speed": 1.0,
+        "check": "", "usd": 0.0, "engine": "groq", "left": 0, "wall": ""}))
+    monkeypatch.setattr(y.workers, "ask", lambda room, msg: None)
+
+    async def go():
+        first = asyncio.ensure_future(y.tool_transcripts("example-room", url, [], False, 3))
+        while not started.is_set():
+            await asyncio.sleep(0.01)
+        if case == "owner_to_family":
+            change(conf, FAMILY)                  # the room switched while the run is going
+        if case == "session_made_for_others":     # the room answers A still; the session calling now was made for B
+            monkeypatch.setattr(y.workers, "calling", lambda room: audience(room, BOTH))
+        second = await y.tool_transcripts("example-room", url, [], False, 3)
+        release.set()
+        out = await first
+        while y.later:
+            await asyncio.gather(*list(y.later))
+        return out, second
+    first, second = asyncio.run(go())
+    assert first["ok"] and not second["ok"]
+    if case.endswith("unchanged"):
+        name = words.TRANSCRIPTS_LISTING.format(name=url) if phase == "listing" else words.TRANSCRIPTS_RUNNING.format(name=BUSY_WORD, n=3)
+        assert second == {"ok": False, "error": name}
+    else:
+        assert BUSY_WORD not in second["error"] and not re.search(r"\d", second["error"]), second   # no name, no count
+        assert second == {"ok": False, "error": words.TRANSCRIPTS_BUSY_HELD}
