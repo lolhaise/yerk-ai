@@ -1309,7 +1309,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-10, people-audience-2026-12-09: main 9f698e76 folded in (need-2026-12-09-169 and need-2026-12-09-170, at 46,065) beside the branch's own 564, not folded to fit: 46,629, the folded tree counted.
 
-- `lines = 46629`
+2026-12-10, people-audience-2026-12-09: raised by 48, not folded to fit: a taking of a job's name ends when its job leaves the file (its generation and stamp removed by every road that takes it out), a stamp keeps the taking it was written for and is read for no other, the first start's pass over a stamp from before, and a one-shot's end takes out its own taking alone (jobs.py 48). 46,677: 46,629 plus 48.
+
+- `lines = 46677`
 
 ## Uncapped
 

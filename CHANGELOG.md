@@ -143,6 +143,12 @@ install that keeps its own budgets.toml raises them the same.
   name, by any road, is a new setting, and a run of the old one never takes the new one's text, its held findings,
   its wakes in the hour, its failure count, its time limit or its clock. An agent run whose job was set again before
   it started starts no worker and is kept for the owner; the new job runs at its own time.
+- A job that leaves the jobs file, by any road (the schedule tool, a sync after an edit by hand, a one-shot's own end,
+  a stop, an add taken out again), takes who it was set for with it: a job written back by hand under the same name
+  is set for nobody, as any job set by hand, so it is held in a room with people until a start says who its room
+  answers. A one-shot's end takes out only its own setting; one set again under its name while it ran stays and runs
+  at its own time. Who a job was set for, kept before this version, is kept at the first start while the job is in
+  the file, and dropped when it is not.
 - A worker started from a room with people now runs its add-ons named after that room, so the web plug-in keeps its
   files and its form browser's profile in the room's own work folder (read-only to the worker), never in the worker's
   folder, which its shell can write.
