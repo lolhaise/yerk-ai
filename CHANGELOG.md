@@ -26,7 +26,36 @@ files into pieces changes.
 - A people room's worker waiting in line is told its place among its own room's waiting workers, never a count of the
   other rooms'.
 
-**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 42 to 46,934.
+**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 42 to 47,079.
+
+### need-2026-12-11-179 (an owner room asks the other assistant for a step only it can do, and gets its answer back)
+
+- A room asked to finish a step only the other assistant could do (the one signed-in page was on that assistant's
+  browser alone) had no way to ask it: `send` posts to Yerk's own rooms, the hands plug-in's Discord tool reads only,
+  and the room's own replies go to its own channel, so only the owner could pass the ask on.
+- Now an owner room's `ask` tool posts the ask in the channel the room watches (rooms.toml `watch`), under a mention of
+  the assistant there: the one `[watch] assistants` lists, else the newest of them to speak there. That mention is all
+  the post lets ping, so an assistant that takes a bot's message only when it is mentioned takes it. The room's turn
+  ends at the call.
+- The assistant's first answer after the ask to sit still 6 s comes back to the room as a turn of its own, the ask
+  above it as a record, never an order; with none within 10 minutes (counted again from its progress card's newest edit
+  while one is up, three times that at most), a line says so.
+- One ask at a time. The owner talking to that assistant there meanwhile joins the same turn under its sent-to line. An
+  ask open when yerkd restarts is read back with the rest of that channel, and an answer already there comes in at once.
+- Refused in words: a room whose privacy is not owner (the other assistant acts as the owner), one that watches no
+  channel, no `[watch] assistants`, a blank or too long ask, a room off Discord. The ask's words meet the rules a
+  `send`'s do. The turn card's step reads "asking the other assistant".
+- Not held by a default gate, as SECURITY.md and the GUIDE now say: the switch is the other assistant's own,
+  whether it takes a bot's message, and with it on every owner room that watches its channel asks it unheld. To hold
+  each ask for the owner's word as well, add `[gates.external.ask-out]` with `tool = "^mcp__yerk__ask$"` to yerkd.toml.
+- A Discord fault on the way (the channel's fetch, the read for whom to mention, the post) is refused in words, and of
+  two asks made at once one posts and the other is refused as one waiting is. `yerk map` says an owner room's watched
+  channel is written to only by its own `ask`.
+- The hands plug-in's Discord tool, asked to post, names `ask` beside `send` (hands' branch need-2026-12-11-179).
+- **Upgrading:** budgets.toml: `yerk_tools` 41,304 to 42,033 and `total` to 147,229 for the tool's entry; the recall
+  part 2,766 to 2,781 and the per-message `cap` to 6,431 for the new name in "what can you do"; `[code] lines` to
+  47,037. The assistant in the watched channel must take a bot's message that mentions it: an OpenClaw one ignores
+  bots by default, so set `channels.discord.allowBots` to true or "mentions" in its own config.
 
 ### need-2026-12-10-171 (a file of gigabytes a signed-in page's Download button makes, saved in the room's work folder)
 
