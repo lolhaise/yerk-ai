@@ -3171,5 +3171,6 @@ secs = 60
 # so the hold that waits for the owner's message there waits for it too, ASK_WAIT at least, and a restart reads it back;
 # the assistant to mention; the asked line; the hold's turn of its own and its unanswered line), daemon.py 27 (tool_ask and
 # its refusals, the owner rooms' alone), words.py 17 (its lines and its card step), mcp_server.py 11 (the tool). 47,026:
-# 46,892 plus 134.
-lines = 47026
+# 46,892 plus 134. Its first fix raised it by 11 more: a Discord fault before the post refused in words and the one-ask
+# slot taken before the first await (channels/discord.py 10), `yerk map`'s watched line by the room's privacy (cli.py 1).
+lines = 47037

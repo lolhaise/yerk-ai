@@ -49,8 +49,9 @@ def cmd_map(a: argparse.Namespace) -> int:
           f"this room's; " + ("each rides whole in the session start's `rules` part, a message only one filed since the session started"
                               if whole else "each rides in a message's `rules` part when the message names its topic, never at session start"))
     print(f"  on its last {seen} messages: " + (", ".join(f"{j} ({k})" for j, k in sorted(jobs.items(), key=lambda kv: -kv[1])) or "none rode"))
-    if rs[a.room].get("watch"):
-        print(f"\nWatches {rs[a.room]['watch']}: read as its own channel, never written to; it answers in {rs[a.room].get('channel')}.")
+    if rs[a.room].get("watch"):       # an owner room's own `ask` posts there (need 179); a room with anyone else in it never does
+        wrote = "written to only by its own `ask`" if str(rs[a.room].get("privacy", "owner")) == "owner" else "never written to"
+        print(f"\nWatches {rs[a.room]['watch']}: read as its own channel, {wrote}; it answers in {rs[a.room].get('channel')}.")
     bad = context.violations(start, msg, b, sent, src, age)
     for v in bad:
         print(("uncapped, past its line: " if whole else "OVER BUDGET: ") + v)

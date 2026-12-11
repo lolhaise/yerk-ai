@@ -299,6 +299,7 @@ class DiscordChannel:
         self.settling: dict[str, asyncio.TimerHandle] = {}   # message id -> an assistant's message waiting to settle
         self.kept: dict[str, asyncio.Future[list[dict[str, Any]]]] = {}   # an assistant's message id -> its files saved (_keep)
         self.held: dict[str, Hold] = {}           # room name -> what its watched channel's messages wait on
+        self.asking: set[str] = set()             # rooms whose ask (`ask`) is on its way there, not yet in its hold
         self.state = state
         self.daemon = daemon                      # the slash commands' methods (daemon.Yerkd), or None: off
         self.capture = capture                    # the day's log (memory.DailyLog.capture), or None
@@ -1404,39 +1405,48 @@ class DiscordChannel:
         row is the room's own message there (its sender HARNESS), so it opens the room's hold on that channel as the
         owner's message there does and a restart reads it back as recover reads any open row there: the assistant's first
         answer after it to settle comes back as a turn of its own (_release), else the line that it had not come within
-        ASK_WAIT. One ask at a time. Returns who was asked, the channel and the post's id; a miss is watch.Failed in words."""
+        ASK_WAIT. One ask at a time, its slot (asking) taken before the first await after the check, so a second call made
+        at once is refused too. Returns who was asked, the channel and the post's id; a miss is watch.Failed in words, a
+        Discord fault on the way too (the channel's fetch, the read for whom to mention, the post)."""
         r, cid = next((x for x in self.rooms.values() if x.name == room), None), self._watched(room)
         if r is None or cid is None:
             raise watch.Failed(words.ASK_NO_WATCH)
         if not self.assistants:
             raise watch.Failed(words.ASK_NO_ASSISTANT)
-        ch = self.client.get_channel(cid) or await self.client.fetch_channel(cid)
-        who, where = self._there(r, ch)
-        if (h := self.held.get(room)) is not None and any(s == HARNESS for _, s, _, _ in h.msgs.values()):
-            raise watch.Failed(words.ASK_WAITING.format(channel=where, who=who))
-        if (bot := await self._whom(ch)) is None:
-            raise watch.Failed(words.ASK_WHOM.format(channel=where))
-        own = self.client.get_channel(self.names[room])
-        body = words.ASK_POST.format(mention=f"<@{bot}>", text=text.strip(), channel=getattr(own, "name", None) or self.names[room])
-        if len(body) > MAX:
-            raise watch.Failed(words.ASK_TOO_LONG.format(n=len(text.strip()), most=MAX - len(body) + len(text.strip())))
-        key = f"a{uuid.uuid4().hex[:12]}"
-        for tries in (1, 2):
+        where: Any = cid
+        try:
+            ch = self.client.get_channel(cid) or await self.client.fetch_channel(cid)
+            who, where = self._there(r, ch)
+            if room in self.asking or (h := self.held.get(room)) is not None and any(s == HARNESS for _, s, _, _ in h.msgs.values()):
+                raise watch.Failed(words.ASK_WAITING.format(channel=where, who=who))
+            self.asking.add(room)
             try:
-                m = await ch.send(body, nonce=nonce_for(key), allowed_mentions=discord.AllowedMentions(
-                    everyone=False, roles=False, replied_user=False, users=[discord.Object(id=bot)]))
-                break
-            except discord.HTTPException as e:
-                raise watch.Failed(words.ASK_NOT_POSTED.format(channel=where, why=str(e.text or e.status)[:120])) from None
-            except LOST as e:
-                if tries == 2:
-                    log.warning("room %s: its ask in %s not posted: %s", room, cid, fault(e))
-                    raise watch.Failed(words.ASK_NOT_POSTED.format(channel=where, why=words.ASK_DOWN)) from None
-        mid = str(m.id)
-        self.ledger.outbound(room=room, channel=str(cid), kind="ask", message_id=mid, chars=len(body), body=body)
-        self.ledger.inbound_add(mid, room, str(cid), HARNESS, len(text), created=stamp(m))
-        self._file(room, mid, "yerk", body, when=getattr(m, "created_at", None))
-        self._hold(r, m, HARNESS)
+                if (bot := await self._whom(ch)) is None:
+                    raise watch.Failed(words.ASK_WHOM.format(channel=where))
+                own = self.client.get_channel(self.names[room])
+                body = words.ASK_POST.format(mention=f"<@{bot}>", text=text.strip(), channel=getattr(own, "name", None) or self.names[room])
+                if len(body) > MAX:
+                    raise watch.Failed(words.ASK_TOO_LONG.format(n=len(text.strip()), most=MAX - len(body) + len(text.strip())))
+                key = f"a{uuid.uuid4().hex[:12]}"
+                for tries in (1, 2):
+                    try:
+                        m = await ch.send(body, nonce=nonce_for(key), allowed_mentions=discord.AllowedMentions(
+                            everyone=False, roles=False, replied_user=False, users=[discord.Object(id=bot)]))
+                        break
+                    except LOST:
+                        if tries == 2:
+                            raise
+                mid = str(m.id)
+                self.ledger.outbound(room=room, channel=str(cid), kind="ask", message_id=mid, chars=len(body), body=body)
+                self.ledger.inbound_add(mid, room, str(cid), HARNESS, len(text), created=stamp(m))
+                self._file(room, mid, "yerk", body, when=getattr(m, "created_at", None))
+                self._hold(r, m, HARNESS)
+            finally:
+                self.asking.discard(room)
+        except (discord.HTTPException, *LOST) as e:
+            log.warning("room %s: its ask in %s not posted: %s", room, cid, fault(e))
+            why = str(e.text or e.status)[:120] if isinstance(e, discord.HTTPException) else words.ASK_DOWN
+            raise watch.Failed(words.ASK_NOT_POSTED.format(channel=where, why=why)) from None
         return {"asked": who, "channel": str(where), "message": mid, "waits": words.span(self.held[room].wait)}
 
     def _watched(self, room: str) -> int | None:

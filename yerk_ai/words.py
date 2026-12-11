@@ -1869,7 +1869,7 @@ SAVED_UNKEPT = "the offer could not be kept in the state folder ({why})"
 # the parts shown (channels/discord.py revealed, a tap's answer or /saved's): name and kind, a line per part in spoiler marks, then this
 REVEAL_GONE, REVEAL_KEPT = "this message is deleted in {n} seconds", "this message stays until you delete it"
 NO_OWNER = "set [discord] owner in yerkd.toml"       # every command, while yerkd.toml names no owner
-WATCHED = "{room} answers in <#{own}>, not here"     # a channel a room watches: read, never written to
+WATCHED = "{room} answers in <#{own}>, not here"     # a channel a room watches: read, never answered in (`ask` alone posts there)
 NEW_NEXT = "new session from the next message\nmemory stays"
 STOPPED = "stopped with /stop"                       # the stopped turn's card
 STOP_DONE, NOTHING_TO_STOP = "stopped the running turn", "nothing is running here"

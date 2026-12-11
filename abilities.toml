@@ -2703,6 +2703,7 @@ how = [
   "The same wait as the owner's message there: the ask is ledgered as the room's own message in that channel, so the owner talking to that assistant meanwhile joins its turn under its sent-to line, and an ask open when yerkd restarts is read back, an answer already there coming in at once.",
   "One ask at a time, the second refused in words; the ask's words meet the rules a send's do.",
   "Owner rooms only, the tool on no other room's allow: that assistant acts as the owner, so a room with anyone else in it never asks it.",
+  "Held by no default gate: the switch is that assistant's own, whether it takes a bot's message; [gates.external.ask-out] with tool = \"^mcp__yerk__ask$\" in yerkd.toml holds each ask for the owner's word as well. A Discord fault on the way is refused in words.",
 ]
 tier = "free"
 needs = "an owner room on Discord with a `watch` channel where another assistant answers, its Discord user id in yerkd.toml [watch] assistants, and that assistant taking a bot's message that mentions it (an OpenClaw one: channels.discord.allowBots true or \"mentions\")"

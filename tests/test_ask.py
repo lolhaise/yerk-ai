@@ -6,11 +6,12 @@ The adapter's half runs on test_watch's fakes; the daemon's half on the example 
 import asyncio
 import shutil
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
 import yerk_ai.channels.discord as dmod
-from yerk_ai import card, daemon, watch, words
+from yerk_ai import card, daemon, gates, watch, words
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
 
@@ -21,6 +22,7 @@ from yerk_ai.channels.discord import DiscordChannel
 from yerk_ai.ledger import Ledger
 from yerk_ai.memory import DailyLog
 
+ROOT = Path(__file__).resolve().parent.parent
 ASKED = "Please open the shared folder on your screen and send back the name of the newest file in it."
 POST = f"<@{HELPER}> {ASKED}\n-# asked from #studio: your answer here goes back to it"
 
@@ -209,3 +211,84 @@ def test_the_ask_tool_is_the_owner_rooms_alone_and_says_each_wall_in_words(tmp_p
     assert ask("Is the shared printer on?") == {"ok": False, "error": words.ASK_OWNER_ONLY}
     assert "mcp__yerk__ask" not in y.spec_for("example-room").settings["permissions"]["allow"]
     assert card.step("mcp__yerk__ask", {"text": "Is the shared printer on?"}) == words.STEP["ask"]
+
+
+class Refused:
+    """Discord's answer to a refused call, as discord.HTTPException reads it."""
+    def __init__(self, status=403, reason="Forbidden"):
+        self.status, self.reason = status, reason
+
+
+def test_a_discord_fault_on_the_way_is_refused_in_words_and_gives_the_slot_back(tmp_path):
+    """The channel's fetch refused, the read for whom to mention cut off and the post refused each reach the room as
+    ASK_NOT_POSTED in words, never Discord's own exception, with nothing posted or held; the next ask posts."""
+    dc, room, own, watched = asking(tmp_path)
+    del dc.client.chans[WATCHED]                    # not in the cache: fetched, and the fetch refused
+
+    async def fetch_channel(cid):
+        raise dmod.discord.Forbidden(Refused(), {"message": "Missing Access", "code": 50001})
+
+    async def cut(limit=100, **kw):
+        raise OSError("connection reset")
+        yield
+
+    async def refused(content=None, file=None, nonce=None, allowed_mentions=None):
+        raise dmod.discord.Forbidden(Refused(), {"message": "Missing Permissions", "code": 50013})
+    dc.client.fetch_channel, sent = fetch_channel, watched.send
+
+    async def run():
+        dc.loop = asyncio.get_running_loop()
+        got = []
+        for step in ("fetch", "history", "post"):
+            if step == "history":
+                dc.client.chans[WATCHED], dc.assistants, watched.history = watched, frozenset({HELPER, 6666}), cut
+            if step == "post":
+                dc.assistants, watched.send = frozenset({HELPER}), refused
+            with pytest.raises(watch.Failed) as e:
+                await dc.ask(ROOM, "Is the shared printer on?")
+            got.append(str(e.value))
+            assert ROOM not in dc.held and dc.asking == set()
+        watched.send = sent
+        r = await dc.ask(ROOM, "Is the shared printer on?")
+        dc.held[ROOM].timer.cancel()
+        return got, r
+    got, r = asyncio.run(run())
+    assert got == [words.ASK_NOT_POSTED.format(channel=WATCHED, why="Missing Access"),
+                   words.ASK_NOT_POSTED.format(channel="lounge", why=words.ASK_DOWN),
+                   words.ASK_NOT_POSTED.format(channel="lounge", why="Missing Permissions")]
+    assert r["message"] == "1001" and len(watched.sent) == 1
+
+
+def test_two_asks_made_at_once_post_one_and_refuse_the_other_in_words(tmp_path):
+    """A turn's calls made together: the first takes the room's slot before its post's await, so the second is refused as
+    one waiting is, and only one post goes there."""
+    dc, room, own, watched = asking(tmp_path)
+    sent = watched.send
+
+    async def slow(content=None, file=None, nonce=None, allowed_mentions=None):
+        await asyncio.sleep(0.01)                    # a real post waits on the network
+        return await sent(content, file, nonce, allowed_mentions)
+    watched.send = slow
+
+    async def run():
+        dc.loop = asyncio.get_running_loop()
+        got = await asyncio.gather(dc.ask(ROOM, "Is the shared printer on?"), dc.ask(ROOM, "And the scanner?"), return_exceptions=True)
+        dc.held[ROOM].timer.cancel()
+        return got
+    first, second = asyncio.run(run())
+    assert first["message"] == "1001" and isinstance(second, watch.Failed)
+    assert str(second) == words.ASK_WAITING.format(channel="lounge", who="Helper") and len(watched.sent) == 1 and dc.asking == set()
+
+
+def test_no_default_gate_holds_an_ask_and_the_rule_the_docs_name_holds_it(tmp_path):
+    """The owner's rooms ask unheld (the switch is the other assistant's own, whether it takes a bot's message), where a
+    send to another room is held by default; SECURITY.md and the GUIDE say so and name the rule that holds each ask too."""
+    call, built_in = ("mcp__yerk__ask", {"text": "Is the shared printer on?"}), gates.settings({"trash": "true"})
+    assert gates.external_hit(*call, "example-room", built_in) is None
+    assert gates.external_hit("mcp__yerk__send", {"room": "another-room", "text": "hi"}, "example-room", built_in)[0] == "send-elsewhere"
+    held = gates.settings({"trash": "true", "external": {"ask-out": {"tool": "^mcp__yerk__ask$", "what": "an ask to the other assistant"}}})
+    assert gates.external_hit(*call, "example-room", held) == ("ask-out", "an ask to the other assistant",
+                                                              "mcp__yerk__ask {'text': 'Is the shared printer on?'}")
+    for doc in ("SECURITY.md", "docs/GUIDE.md"):
+        text = (ROOT / doc).read_text()
+        assert "`[gates.external.ask-out]` with `tool = \"^mcp__yerk__ask$\"`" in text and "allowBots" in text, doc

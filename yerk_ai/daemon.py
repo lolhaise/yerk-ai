@@ -3132,7 +3132,7 @@ class Yerkd:
                             reveal=max(float(d.get("reveal_seconds", 300)), 0.0))
         for name, conf in self.room_confs.items():
             kind, _, cid = str(conf.get("channel", "")).partition(":")
-            wk, _, wid = str(conf.get("watch", "")).partition(":")     # read as the room's own, never written to
+            wk, _, wid = str(conf.get("watch", "")).partition(":")     # read as the room's own, written to by an owner room's `ask` alone
             if kind == "discord" and cid.isdigit():
                 dc.add_room(int(cid), self.add_room(name, dc), int(wid) if wk == "discord" and wid.isdigit() else None, people(name, conf))
         if not dc.rooms:
