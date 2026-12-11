@@ -15,6 +15,7 @@ from yerk_ai import card, daemon, gates, watch, words
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
 
+import test_paste
 from fake_channel import ConsoleChannel
 from test_discord import BOT, Msg
 from test_watch import HELPER, OWN, OWNER, ROOM, WATCHED, Bot, Past, Spy, Watching, lines
@@ -292,3 +293,29 @@ def test_no_default_gate_holds_an_ask_and_the_rule_the_docs_name_holds_it(tmp_pa
     for doc in ("SECURITY.md", "docs/GUIDE.md"):
         text = (ROOT / doc).read_text()
         assert "`[gates.external.ask-out]` with `tool = \"^mcp__yerk__ask$\"`" in text and "allowBots" in text, doc
+
+
+def test_an_asks_words_meet_the_rules_a_sends_do_so_an_old_block_is_turned_back_once(tmp_path):
+    """An ask posts the room's own words in another channel, so it is no way around the rules a send's words meet
+    (turned_back): a block the room posted two days ago is turned back once, its shadow row written and nothing asked, as
+    `send` and an `unsend` edit turn it back; the room's next call goes."""
+    shutil.copytree(EXAMPLE_PRIVATE, private := tmp_path / "private")
+    (state := tmp_path / "state").mkdir()
+    y = Yerkd(private, state)
+    y.add_room("example-room", ConsoleChannel())
+    y.room_confs["example-room"] = {**y.room_confs["example-room"], "watch": f"discord:{WATCHED}"}
+
+    class Asks(ConsoleChannel):
+        def __init__(self):
+            super().__init__()
+            self.asked = []
+
+        async def ask(self, room, text):
+            self.asked.append((room, text))
+            return {"asked": "Helper", "channel": "lounge", "message": "1001", "waits": "10 min"}
+    y.channels["example-room"] = ch = Asks()
+    day = test_paste.posted(y, "example-room", test_paste.PLAN, 2)
+    assert asyncio.run(y.tool_ask("example-room", test_paste.AGAIN)) == {"ok": False, "error": words.PASTE.format(when=f"{day} at 19:22")}
+    assert ch.asked == [] and y.ledger._select("SELECT rule, room FROM shadow", ()) == [{"rule": "paste", "room": "example-room"}]
+    assert asyncio.run(y.tool_ask("example-room", test_paste.AGAIN))["ok"] is True
+    assert ch.asked == [("example-room", test_paste.AGAIN.strip())]
