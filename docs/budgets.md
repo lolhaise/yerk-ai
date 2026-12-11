@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 144905`
+- `total = 145674`
 
 ## [session_start.claude_code]
 
@@ -216,9 +216,13 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-10, need-2026-12-09-166: main 9f698e76 folded in (need-2026-12-09-170's `new_room` entry, 1,097 as a room's JSON spaces it, the name as Claude Code hands it, measured again on main and on the merged tree) beside this branch's 99 on the `logins` entry (1,232 to 1,331 measured the same way on ee4fd4cb and on the merged tree): each side's measured change on the line both moved from 38,513, so 39,709, and the total the sum of the merged parts, 144,905 on 143,709.
 
+2026-12-10, need-2026-12-09-167: Yerk's own `usage` tool (how much of the Claude accounts one room used over a day or a week, from each turn's and each worker's own tokens and dollars in the ledger; the owner's rooms alone), 796 as a room's JSON spaces its entry, measured the way the `setup` (630) and `new_room` (1,097) lines were: yerk_tools 39,709 to 40,505. No other line was lowered to pay for it, the total rose by the 796 (to 145,701).
+
+2026-12-10, need-2026-12-09-167, its fix after the deeper check: the `usage` entry in new words (what a room reads of it says each account's share of the use Yerk recorded there and its part of that account's week, no figure of the estimate), 769 as a room's JSON spaces it, measured the same way on this tree (`setup` 630 and `new_room` 1,097 again): yerk_tools 40,505 to 40,478, and the total with it, 145,701 to 145,674.
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 39709`
+- `yerk_tools = 40478`
 - `deferred_tool_names = 6180`
 - `mcp__hands__ = 14405`
 - `mcp__web-ladder__web_image = 913`
@@ -334,7 +338,7 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-10, need-2026-12-09-166 folded over need-2026-12-09-170: 6,355 to 6,365, the recall part's 10 below.
 
-- `cap = 6365`
+- `cap = 6377`
 
 ## [per_message.parts]
 
@@ -383,7 +387,9 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-10, need-2026-12-09-166 folded over need-2026-12-09-170: 2,715. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,700 on main 9f698e76 alone as the recall part renders it, with its new-room name (an owner room makes a person's room and its channel), and 2,705 on this branch alone, with its person-logins name; each fit its own line. With both names in, on the merged tree, it needs 2,715, 10 over 2,705, and the census rides whole or not at all; so 10 more, exactly what the two names need, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 10.
 
-- `recall = 2715`
+2026-12-10, need-2026-12-09-167: 2,727. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,715 on main 6a9fadcb as the recall part renders it, and 2,727 with this branch's room-usage name (an owner's room sees how much of the Claude accounts one room used over a day or a week); the census rides whole or not at all, so 12 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 12.
+
+- `recall = 2727`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 
@@ -1339,7 +1345,13 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-10, people-audience-2026-12-09's fix 13: a taking holds what its job was taken for (its fingerprint), and a job is judged by what it holds at a sync and at a start; a taking ends only when its job leaves the file, not folded to fit: jobs.py 32 (fingerprint and held, take's job, apply's judgment and its removed block, stamp_all's pass). 46,876: 46,844 plus 32, the tree counted.
 
-- `lines = 46876`
+2026-12-10, need-2026-12-09-167: how much of the Claude accounts one room used over a day or a week, each turn's and each worker's own tokens and dollars in the ledger and the owner rooms' `usage` tool summing them, not folded to fit: usage.py 43 (room_use, the tool's answer), engine.py 31 (used, spend and a resume's start from its session's newest row), ledger.py 26 (the columns, last_spent, use and use_from), workers.py 26 (run_use, a settled worker's run), daemon.py 25 (tool_usage), mcp_server.py 10 (the tool), words.py 7 (its lines). 46,400: 46,232 plus 168.
+
+2026-12-10, need-2026-12-09-167's fix after its deeper check, not folded to fit: workers.py 40 (last_result, a tail read by blocks; run_use's one guarded reader; keep_use, the use in a write of its own off the loop; settle_at_start, a start's re-attach past one row), engine.py 30 (count_of and total_of, a figure that is none never kept; a crash's result keeps no use), words.py 7 (day_clock, the refusal of a days outside 1 to 31, the note in new words), ledger.py 2 (use_from over turns and workers), daemon.py -1 (days not given reads 7, else refused), usage.py 0 (the answer with no figure of the estimate: each account's share and part), mcp_server.py 0 (the description). 46,478: 46,400 plus 78.
+
+2026-12-10, people-audience-2026-12-09: main a5c2b54c folded in (need-2026-12-09-167, at 46,478) beside the branch's own 644 (46,876 less 6a9fadcb's 46,232), not folded to fit: 47,122, the folded tree counted.
+
+- `lines = 47122`
 
 ## Uncapped
 

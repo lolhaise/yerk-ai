@@ -1,6 +1,6 @@
 # Tools
 
-The 31 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
+The 32 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
 
 Written by `yerk docs own` from yerk_ai/mcp_server.py (build) and workers.WORKER_TOOLS; change those and run it again, never this page.
 
@@ -291,6 +291,19 @@ asking it, three or more. Say its `line`.
 - `who`: string, required
 - `said`: string, required
 - `like`: string, default ""
+
+## usage
+
+```text
+How much of the Claude accounts one room used over the last `days` days (1 for a day, 7 for a week, at most 31):
+`room` a room's name, default this one. From Yerk's own record of each reply and worker: its turns, workers and
+tokens, and on each account its `share` of the use Yerk recorded there over the same days, that account's weekly
+meter as last read and its `part` of that week, an estimate, and `counted_from` when the record began inside the
+window. The owner's own rooms only. Say its figures with its `note`.
+```
+
+- `room`: string, default ""
+- `days`: integer, default 7
 
 ## transcribe
 
