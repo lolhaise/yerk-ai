@@ -1327,7 +1327,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-11, need-2026-12-10-172: Python data science in every room's shell, a room's sandbox reaching no package index, not folded to fit: science.py 88 (the pins' environment built with uv outside every sandbox, whole or not at all, again only when the pins or the interpreter change, that python as it says it is, the file python3 reaches and its version; uv on the PATH or where its installer puts it; the PATH and the wall's read), daemon.py 19 (the PATH in a shell room's spec, the wall's re-opened read, the build after the connect, its machine-room line and a trusted room's process closed between turns once it is first built), config.py 2 ([science] build in words), engine.py 1 (a spec's env over the account's), words.py 1 (its line). 46,892: 46,781 plus 111.
 
-- `lines = 46892`
+2026-12-11, worker-folder-reads-2026-12-11: the daemon's reads of a worker's own folder through one reader that follows no link, a people worker's memory token taken back only where its start wrote it, its add-ons started only in its own work folder as a plain folder, and a people room's waiting worker told its place among its own room's, not folded to fit: workers.py 42 (own_file, its four caps and the readers through it, exit_of and exited, linked's judging before its read, the report's worktrees, 24; keep_token, 4; pump_addon's work folder opened without a link and its server's working folder from that descriptor, 6; Workers.place on the card and in the start's answer, 8). 46,934: 46,892 plus 42.
+
+- `lines = 46934`
 
 ## Uncapped
 
