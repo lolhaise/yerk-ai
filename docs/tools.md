@@ -1,6 +1,6 @@
 # Tools
 
-The 33 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
+The 34 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
 
 Written by `yerk docs own` from yerk_ai/mcp_server.py (build) and workers.WORKER_TOOLS; change those and run it again, never this page.
 
@@ -274,6 +274,18 @@ room's own; with none, its line says the one filter your person sets, once, to f
 
 - `minutes`: integer, default 15
 - `wait`: integer, default 0
+
+## ask
+
+```text
+Asks the other assistant in the channel this room watches for a step only it can do, when the work you were asked
+needs one (a page signed in only on its browser, a mailbox or a screen only it reaches): `text` the whole ask as it
+should read there, with what it should send back. It is posted there under a mention of that assistant and your turn
+ends: its answer comes back here as a turn of its own, or a line that none came within the wait (10 min, longer while
+it shows it is at work). One ask at a time; the owner's own rooms only.
+```
+
+- `text`: string, required
 
 ## setup
 

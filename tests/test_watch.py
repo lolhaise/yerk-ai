@@ -927,7 +927,7 @@ def test_a_watch_on_a_rooms_own_channel_or_another_rooms_watch_is_refused(tmp_pa
 @state_read_only
 def test_map_and_status_say_which_channel_a_room_watches(tmp_path, capsys):
     assert cli.main(["map", ROOM, "--private", str(layer(tmp_path))]) == 0
-    assert (f"Watches discord:{WATCHED}: read as its own channel, never written to; it answers in discord:{OWN}."
+    assert (f"Watches discord:{WATCHED}: read as its own channel, written to only by its own `ask`; it answers in discord:{OWN}."
             in capsys.readouterr().out)
     r = busy_room()
     r.conf = {"watch": f"discord:{WATCHED}"}

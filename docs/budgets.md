@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 146500`
+- `total = 147229`
 
 ## [session_start.claude_code]
 
@@ -222,9 +222,11 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-11, need-2026-12-10-175: Yerk's own `codes` tool (the codes and links a site mails a room's person, forwarded by the person's own filter to the room's own address on a mailbox kept for the codes, so no room is handed anyone's inbox; every room's), 826 as a room's JSON spaces its entry, measured the way the `usage` (769), `setup` (630) and `new_room` (1,097) lines were, each of those read again at its own figure on this tree: yerk_tools 40,478 to 41,304. No other line was lowered to pay for it, the total rose by the 826 (to 146,500).
 
+2026-12-11, need-2026-12-11-179: Yerk's own `ask` tool (an owner room asks the other assistant in the channel it watches for a step only that assistant can do, one post there under a mention of it, and its answer comes back as a turn of its own), 729 as a room's JSON spaces its entry, measured the way the `codes` (826), `usage` (769), `setup` (630) and `new_room` (1,097) lines were, each of those read again at its own figure on this tree: yerk_tools 41,304 to 42,033. No other line was lowered to pay for it, the total rose by the 729 (to 147,229).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 41304`
+- `yerk_tools = 42033`
 - `deferred_tool_names = 6180`
 - `mcp__hands__ = 14405`
 - `mcp__web-ladder__web_image = 913`
@@ -348,7 +350,9 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-11, need-2026-12-10-172: 6,402 to 6,416, the recall part's 14 below.
 
-- `cap = 6416`
+2026-12-11, need-2026-12-11-179: 6,416 to 6,431, the recall part's 15 below.
+
+- `cap = 6431`
 
 ## [per_message.parts]
 
@@ -405,7 +409,9 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-11, need-2026-12-10-172: 2,766. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,752 on main c8d00b2e as the recall part renders it, and 2,766 with this branch's data-science name (numpy, pandas, SciPy, scikit-learn and matplotlib in every room's shell); the census rides whole or not at all, so 14 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 14.
 
-- `recall = 2766`
+2026-12-11, need-2026-12-11-179: 2,781. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,766 on main bd0a39a6 as the recall part renders it, and 2,781 with this branch's assistant-ask name (an owner room asks the other assistant where it watches for a step only that assistant can do, its answer back as a turn); the census rides whole or not at all, so 15 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 15.
+
+- `recall = 2781`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 
@@ -1327,7 +1333,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-11, need-2026-12-10-172: Python data science in every room's shell, a room's sandbox reaching no package index, not folded to fit: science.py 88 (the pins' environment built with uv outside every sandbox, whole or not at all, again only when the pins or the interpreter change, that python as it says it is, the file python3 reaches and its version; uv on the PATH or where its installer puts it; the PATH and the wall's read), daemon.py 19 (the PATH in a shell room's spec, the wall's re-opened read, the build after the connect, its machine-room line and a trusted room's process closed between turns once it is first built), config.py 2 ([science] build in words), engine.py 1 (a spec's env over the account's), words.py 1 (its line). 46,892: 46,781 plus 111.
 
-- `lines = 46892`
+2026-12-11, need-2026-12-11-179: an owner room asks the other assistant in the channel it watches for a step only that assistant can do and gets its answer back as a turn, where it had no way to post there, not folded to fit: channels/discord.py 79 (ask, one post under a mention of that assistant alone, ledgered as the room's own message there so the hold that waits for the owner's message there waits for it too, ASK_WAIT at least, and a restart reads it back; the assistant to mention; the asked line; the hold's turn of its own and its unanswered line), daemon.py 27 (tool_ask and its refusals, the owner rooms' alone), words.py 17 (its lines and its card step), mcp_server.py 11 (the tool). 47,026: 46,892 plus 134. Its first fix raised it by 11 more: a Discord fault before the post refused in words and the one-ask slot taken before the first await (channels/discord.py 10), `yerk map`'s watched line by the room's privacy (cli.py 1).
+
+- `lines = 47037`
 
 ## Uncapped
 
