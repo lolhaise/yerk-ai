@@ -1325,9 +1325,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-11, need-2026-12-10-175's fix after its cold read, main 9bad0385 folded in beside it (need-2026-12-10-174 added no Python line), not folded to fit: mailcodes.py 3 (googlemail.com read as gmail.com, so the owner's own Gmail in that spelling is refused too; a link past its 800 characters cut there and saying so), words.py 3 (that word, and the codes step on a room's turn card). 46,781: 46,775 plus 6.
 
-2026-12-11, need-2026-12-10-172: Python data science in every room's shell, a room's sandbox reaching no package index, not folded to fit: science.py 76 (the pins' environment built with uv outside every sandbox, whole or not at all, again only when the pins or the interpreter change; uv on the PATH or where its installer puts it; the PATH and the wall's read), daemon.py 19 (the PATH in a shell room's spec, the wall's re-opened read, the build after the connect, its machine-room line and a trusted room's process closed between turns once it is first built), config.py 2 ([science] build in words), engine.py 1 (a spec's env over the account's), words.py 1 (its line). 46,880: 46,781 plus 99.
+2026-12-11, need-2026-12-10-172: Python data science in every room's shell, a room's sandbox reaching no package index, not folded to fit: science.py 88 (the pins' environment built with uv outside every sandbox, whole or not at all, again only when the pins or the interpreter change, that python as it says it is, the file python3 reaches and its version; uv on the PATH or where its installer puts it; the PATH and the wall's read), daemon.py 19 (the PATH in a shell room's spec, the wall's re-opened read, the build after the connect, its machine-room line and a trusted room's process closed between turns once it is first built), config.py 2 ([science] build in words), engine.py 1 (a spec's env over the account's), words.py 1 (its line). 46,892: 46,781 plus 111.
 
-- `lines = 46880`
+- `lines = 46892`
 
 ## Uncapped
 

@@ -3,6 +3,7 @@ refused and its python3 had none of numpy, pandas, SciPy or scikit-learn. yerkd 
 versions with uv, outside every sandbox, moves it into place whole, and puts its bin first on each shell room's PATH; a
 trusted room's wall re-opens it read only once it is there. No test here reaches the network: uv is a stand-in."""
 import asyncio
+import os
 import subprocess
 from pathlib import Path
 
@@ -21,8 +22,11 @@ def stand_in(tmp_path: Path, monkeypatch, fail: str = "") -> list[list[str]]:
     uv.chmod(0o755)
     monkeypatch.setattr(science, "UV", str(uv))
     runs: list[list[str]] = []
+    real = subprocess.run
 
     def run(argv, **kw):
+        if argv[1:] == ["-I", "-c", science.SAY]:
+            return real(argv, **kw)                                    # the python3 saying what it is (science.said)
         runs.append(list(argv))
         if argv[1] == "venv":
             (Path(argv[-1]) / "bin").mkdir(parents=True)
@@ -48,10 +52,10 @@ def test_a_build_makes_the_environment_over_the_rooms_python3_and_moves_it_into_
     assert science.build(state) == (True, "")
     venv, pip = runs
     assert venv[1:3] == ["venv", "--quiet"] and "--system-site-packages" in venv and "--relocatable" in venv
-    assert venv[venv.index("--python") + 1] == science.shutil.which("python3") and venv[-1] == str(state / "science.new")
+    assert venv[venv.index("--python") + 1] == os.path.realpath(str(science.shutil.which("python3"))) and venv[-1] == str(state / "science.new")
     assert pip[1:3] == ["pip", "install"] and pip[pip.index("--link-mode") + 1] == "copy" and pip[-2:] == ["-r", str(science.PINS)]
     assert pip[pip.index("--python") + 1] == str(state / "science.new" / "bin" / "python")
-    assert sorted(p.name for p in state.iterdir()) == ["science"] and science.ready(state, str(science.shutil.which("python3")))
+    assert sorted(p.name for p in state.iterdir()) == ["science"] and science.ready(state, science.said("python3", subprocess.run))
     assert science.reads(state) == [(state / "science").resolve()]
 
 
@@ -176,3 +180,24 @@ def test_build_false_in_yerkd_toml_starts_no_build(tmp_path, monkeypatch):
     (private / "yerkd.toml").write_text(plain)
     asyncio.run(Yerkd(private, state).science_start())
     assert started == ["science"]
+
+
+def test_a_python3_link_moved_to_another_interpreter_builds_it_again(tmp_path, monkeypatch):
+    """A distro's python3 is a link, python3 -> python3.14: an upgrade moves it to python3.15 at the same path, whose python
+    never reads the environment's lib/python3.14, so the stamp keys the file the link reaches and the version it says."""
+    runs = stand_in(tmp_path, monkeypatch)
+    py = tmp_path / "py"
+    py.mkdir()
+    for v in ("3.14.4", "3.15.0"):
+        (py / f"python{v[:4]}").write_text(f"#!/bin/sh\necho {py / f'python{v[:4]}'}\necho {v}\n")
+        (py / f"python{v[:4]}").chmod(0o755)
+    (py / "python3").symlink_to("python3.14")
+    monkeypatch.setenv("PATH", f"{py}:/usr/bin:/bin")
+    state = tmp_path / "state"
+    state.mkdir()
+    assert science.build(state) == (True, "") and len(runs) == 2
+    assert science.build(state) == (True, "") and len(runs) == 2                   # the same python3: nothing run
+    (py / "python3").unlink()
+    (py / "python3").symlink_to("python3.15")
+    assert science.build(state) == (True, "") and len(runs) == 4                   # the link moved: built again
+    assert runs[2][runs[2].index("--python") + 1] == str(py / "python3.15")       # over the file, not the link that moves
