@@ -270,6 +270,7 @@ RULE_SAME = ("not filed yet: each line in `older` is live and speaks about the s
 RULE_SETTLED = "rule \"{job}\" ({cite}) and {old}: {verdict}, {why}"      # the room's day log, a verdict a line, for a person to audit
 RULE_TELL = "a new rule outdates {old}\n\"{line}\"\nrule \"{job}\": {cite}, from {room}\nwhoever keeps {file} fixes it there"
 TOPICS_MOVED = "{n} rule{s} moved to rules-topics.md\nfrom rules-overflow.md, once\neach loads when its topic comes up"
+SCIENCE_NOT_BUILT = "rooms' Python libraries not built"      # science.py: the reason, uv's own last line, under it
 PART_CUT = "{part}: {n} line{s} dropped\nto fit its {cap:,} in {room}"     # at session start: whole lines of its own, no framing
 FILED = re.compile(r"^\W*(?:filed|saved|from now on,? every room)\b", re.I)   # a final reporting a filing (stub)
 STUB = ("Only your final message reaches the room, and yours, \"{head}\", reports the filing, not the answer: the answer "

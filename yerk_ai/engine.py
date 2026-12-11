@@ -128,6 +128,7 @@ class RoomSpec:
     token: str = ""                                          # this process's credential for /hook and /mcp (bound with the session)
     fast: bool = False                                       # the room's own /fast on; reaches Claude Code only by fast_reaches
     sizes: dict[str, int] | None = None                      # each appended part's characters in context_file (kept_start keeps them)
+    env: dict[str, str] = field(default_factory=dict)        # over the account's environment: a shell room's PATH (science.py)
 
 
 def fast_reaches(spec: RoomSpec) -> bool:
@@ -505,7 +506,7 @@ class RoomProcess:
             self._note({"argv": self.argv(), "account": self.account.name, "session_id": self.session_id})
         err = open(self.stderr_path, "ab")
         self.stderr_from = err.seek(0, os.SEEK_END)   # the file keeps every process's lines; a turn is read by its own
-        self.proc = subprocess.Popen(self.argv(), cwd=self.spec.cwd, env={**account_env(self.account), "CLAUDE_CODE_MCP_ALLOWLIST_ENV": "1"},
+        self.proc = subprocess.Popen(self.argv(), cwd=self.spec.cwd, env={**account_env(self.account), **self.spec.env, "CLAUDE_CODE_MCP_ALLOWLIST_ENV": "1"},
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err)   # a stdio server: a baseline env, not ours
         err.close()
         threading.Thread(target=self._read, name=f"read-{self.spec.room}", daemon=True).start()
