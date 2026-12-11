@@ -22,6 +22,32 @@ files into pieces changes.
   file go (a reload, another page) is said and its part removed (hands' branch need-2026-12-10-171).
 - **Upgrading:** nothing to do. The plug-in's tool entries do not change, so budgets.toml keeps its lines.
 
+### need-2026-12-09-167 (an owner's room sees how much of the Claude accounts one room used over a day or a week)
+- A room asked how much of the accounts one room uses could not say: no tool reported a room's use of the Claude
+  accounts, and the ledger and the meters that hold it are walled off from rooms. The status card's meters show each
+  account's whole use, never a room's part.
+- Now each turn's ledger row keeps its own use as Claude Code reports it at the turn's end: its tokens (input with cache
+  writes, cache reads, output) and Claude Code's own estimate of it, kept in the ledger as a weight and never shown (its
+  running total less the one before it; a resumed session's first turn is measured from that session's newest row, and
+  a copy's first turn, or one after a crash, has none). A worker's row keeps its whole run's when it settles.
+- A crash's result, whose figures may be zeroed, keeps no use for a turn or a worker, and its total is never its row's
+  running total: a crashed process saves no totals, so the next resume restores those of the session's last normal
+  exit and is measured from the row before the crash. A total that is no finite number from 0, or a token count that is
+  none, is no figure either: never written, never summed.
+- A worker's settle never stops on its use: its row is written first, then its card, the telling and the next in line,
+  and its use is read from the end of its stdout.jsonl (the last 8 MiB at most, off the daemon's loop) and written on its
+  own. A last line the worker's own shell wrote leaves its use empty, and a start's re-attach goes on past any one row.
+- An owner's room's new `usage` tool sums them for one room over the last 1 to 31 days (7 when not given; another number
+  is refused in one line): its turns, workers and tokens, every room's turns and workers, and on each account its share
+  of the use Yerk recorded there over the same days, that account's weekly meter as last read (no new reading) and its
+  part of that week (the share of the meter: an estimate, high when the account is also used outside Yerk), and from
+  when the record runs when it began inside the window, a date for any day but today. A person's room is refused in one
+  line and the tool is on no other room's allow; the answer holds figures only.
+
+**Upgrading**: the ledger gains its columns at the next start, and turns from before it carry no use, so the first
+week's figures run from the upgrade on (the answer says from when). budgets.toml's `yerk_tools` rises by the tool's
+769 characters to 40,478 and the session-start total with it, to 145,674.
+
 ### need-2026-12-09-166 (a person saves a login they already have with /login in their own room, for that room's browser)
 - A login a person saved with /login is typed by the room's browser only while the room answers that person alone: when the owner has the room answer someone else too, or instead, that login's lines leave its browser.env (the people tool's line names it) and the room's process closes so its browser reads the file again; a start does the same for rooms.toml's people, and the person's login is typed again once the room answers them alone.
 - A start, and the people tool, never write a person's room's browser.env over whole: only the lines of a login a person saved there leave or come back (put back at the end), every other line, one you wrote there by hand too, kept as it was and in its order, and the file is not written at all when nothing changes. A make with the `logins` tool, and a person's `/login`, still write that file whole from the room's saved logins, so a line you wrote there by hand goes then.

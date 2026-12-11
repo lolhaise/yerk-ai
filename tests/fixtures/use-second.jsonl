@@ -1,0 +1,2 @@
+{"type": "assistant", "session_id": "{sid}", "message": {"model": "model-a", "role": "assistant", "content": [{"type": "text", "text": "a second answer"}]}}
+{"type": "result", "subtype": "success", "is_error": false, "result": "a second answer", "session_id": "{sid}", "total_cost_usd": 0.25, "usage": {"input_tokens": 100, "cache_creation_input_tokens": 1000, "cache_read_input_tokens": 20000, "output_tokens": 300}, "modelUsage": {"model-a": {"inputTokens": 100, "cacheCreationInputTokens": 1000, "cacheReadInputTokens": 20000, "outputTokens": 300}}}
