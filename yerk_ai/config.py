@@ -285,6 +285,11 @@ YERKD_WORDS = {
                       "address, which `yerk doctor` names each day)",
               "smtp_host": "the mail server the `email` tool sends through (default smtp.gmail.com)", "smtp_port": "that server's port (default 465)",
               "host": "the mail server `yerk import gmail` and `yerk mail-watch` read from (default imap.gmail.com)"},
+    "codes": {"user": "a Gmail address kept for the codes sites mail a room's person alone, never your own: each room's own address "
+                      "is it with a tag after a plus, its person's filter forwards only the sites' mail there, and the `codes` tool "
+                      "reads it (none: no room reads codes)",
+              "password_file": "a file holding its app password, never printed",
+              "host": "the mail server the `codes` tool reads from (default imap.gmail.com)"},
     "imessage": {"host": "the ssh host of the owner's Mac, the `text` tool's way to it (none, with socket: `ssh` and "
                          "`imessage_socket` in a mac.json beside an owner room's add-on's server, the hands plug-in's, else no room texts)",
                  "socket": "the Mac's bridge socket there, serving imsg's JSON-RPC", "socat": "socat on the Mac (default /opt/homebrew/bin/socat)",

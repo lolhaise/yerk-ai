@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 145674`
+- `total = 146500`
 
 ## [session_start.claude_code]
 
@@ -220,9 +220,11 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-10, need-2026-12-09-167, its fix after the deeper check: the `usage` entry in new words (what a room reads of it says each account's share of the use Yerk recorded there and its part of that account's week, no figure of the estimate), 769 as a room's JSON spaces it, measured the same way on this tree (`setup` 630 and `new_room` 1,097 again): yerk_tools 40,505 to 40,478, and the total with it, 145,701 to 145,674.
 
+2026-12-11, need-2026-12-10-175: Yerk's own `codes` tool (the codes and links a site mails a room's person, forwarded by the person's own filter to the room's own address on a mailbox kept for the codes, so no room is handed anyone's inbox; every room's), 826 as a room's JSON spaces its entry, measured the way the `usage` (769), `setup` (630) and `new_room` (1,097) lines were, each of those read again at its own figure on this tree: yerk_tools 40,478 to 41,304. No other line was lowered to pay for it, the total rose by the 826 (to 146,500).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 40478`
+- `yerk_tools = 41304`
 - `deferred_tool_names = 6180`
 - `mcp__hands__ = 14405`
 - `mcp__web-ladder__web_image = 913`
@@ -338,7 +340,13 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-10, need-2026-12-09-166 folded over need-2026-12-09-170: 6,355 to 6,365, the recall part's 10 below.
 
-- `cap = 6377`
+2026-12-10, need-2026-12-09-167: 6,365 to 6,377, the recall part's 12 below.
+
+2026-12-10, need-2026-12-10-174: 6,377 to 6,390, the recall part's 13 below.
+
+2026-12-11, need-2026-12-10-175 folded over need-2026-12-10-174: 6,390 to 6,402, the recall part's 12 below.
+
+- `cap = 6402`
 
 ## [per_message.parts]
 
@@ -389,7 +397,11 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-10, need-2026-12-09-167: 2,727. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,715 on main 6a9fadcb as the recall part renders it, and 2,727 with this branch's room-usage name (an owner's room sees how much of the Claude accounts one room used over a day or a week); the census rides whole or not at all, so 12 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 12.
 
-- `recall = 2727`
+2026-12-10, need-2026-12-10-174: 2,740. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,727 on main a5c2b54c as the recall part renders it, and 2,740 with this branch's room-chrome name (a room's own browser as a real Chrome on the owner's PC, a profile of the room's own); the census rides whole or not at all, so 13 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 13.
+
+2026-12-11, need-2026-12-10-175 folded over need-2026-12-10-174: 2,752. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,740 on main 9bad0385 as the recall part renders it, and 2,752 with this branch's mail-codes name (a room gets the codes a site mails its person, forwarded by their own filter, never their inbox); the census rides whole or not at all, so 12 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 12.
+
+- `recall = 2752`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 
@@ -1305,7 +1317,11 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-10, need-2026-12-09-167's fix after its deeper check, not folded to fit: workers.py 40 (last_result, a tail read by blocks; run_use's one guarded reader; keep_use, the use in a write of its own off the loop; settle_at_start, a start's re-attach past one row), engine.py 30 (count_of and total_of, a figure that is none never kept; a crash's result keeps no use), words.py 7 (day_clock, the refusal of a days outside 1 to 31, the note in new words), ledger.py 2 (use_from over turns and workers), daemon.py -1 (days not given reads 7, else refused), usage.py 0 (the answer with no figure of the estimate: each account's share and part), mcp_server.py 0 (the description). 46,478: 46,400 plus 78.
 
-- `lines = 46478`
+2026-12-11, need-2026-12-10-175: a room gets the codes and links a site mails its person, forwarded by the person's own filter to the room's own address on a mailbox kept for the codes, never anyone's inbox, not folded to fit: mailcodes.py 229 (the address and its key, one mailbox in any spelling, the read-only look that reads past one header only the mail delivered to that address, its text and links, the answer and its waits), daemon.py 26 (tool_codes and its refusals, the owner's own Gmail among them in a person's room), words.py 25 (its lines), mcp_server.py 12 (the tool), config.py 5 ([codes] in words). 46,775: 46,478 plus 297.
+
+2026-12-11, need-2026-12-10-175's fix after its cold read, main 9bad0385 folded in beside it (need-2026-12-10-174 added no Python line), not folded to fit: mailcodes.py 3 (googlemail.com read as gmail.com, so the owner's own Gmail in that spelling is refused too; a link past its 800 characters cut there and saying so), words.py 3 (that word, and the codes step on a room's turn card). 46,781: 46,775 plus 6.
+
+- `lines = 46781`
 
 ## Uncapped
 

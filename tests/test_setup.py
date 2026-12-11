@@ -418,17 +418,20 @@ def test_list_says_each_entry_state_first_browser_off_then_on_research_naming_it
     monkeypatch.setattr(setup.shutil, "which", found("claude", "node", "bwrap"))
     assert setup.listing(priv, state) == 0
     out = lines(capsys)
-    assert len(out) == 12 and out[-1] == ("yerk setup on NAME or off NAME turns one on or off; /setup in Discord shows the same, "
+    assert len(out) == 13 and out[-1] == ("yerk setup on NAME or off NAME turns one on or off; /setup in Discord shows the same, "
                                           "a button each")
     assert out[0] == f"{words.NOTHING} browser: off. Pages, search and pictures from the web, and a browser that opens, reads and fills pages"
     assert out[1] == (f"{words.NOTHING} research: off, needs browser on; on asks an Exa key. Research with its sources, and a page "
                       "watched until it says yes")
     assert out[3] == (f"{words.DONE} desktop-browser: no switch: set up by hand in the private folder. Your own Chrome, signed in, "
                       "for logins, site accounts and buying")
-    assert out[10] == (f"{words.WORKING} self-upgrades: no switch: a later build turns it on. Builds its own upgrades from what you "
+    assert out[11] == (f"{words.WORKING} self-upgrades: no switch: a later build turns it on. Builds its own upgrades from what you "
                        "ask for, each merged after a check")
+    assert out[6] == (f"{words.NOTHING} mail-codes: off; on asks a Gmail address made for the codes alone and an app password for "
+                      "it, made in that Google account. The codes sites mail a room's person, read from a mailbox of their own, "
+                      "never their inbox")
     assert [x.split(":")[0].split(" ")[1] for x in out[:-1]] == ["browser", "research", "live-page", "desktop-browser", "email", "mail-watch",
-                                                                 "texting", "openai", "voice-notes", "documents", "self-upgrades"]
+                                                                 "mail-codes", "texting", "openai", "voice-notes", "documents", "self-upgrades"]
     packages(bare)
     assert setup.on(priv, state, run=stand_in()) == 0
     capsys.readouterr()
@@ -701,6 +704,9 @@ def test_a_dry_run_of_on_and_off_says_every_step_and_writes_and_runs_nothing(lay
                        ("email", ["would read your Gmail address (one line of stdin), never an argument",
                                   "would read an app password for it, made in your Google account (one line of stdin), never an argument",
                                   "would write secrets/gmail.password, 0600", "would write [gmail] in yerkd.toml"]),
+                       ("mail-codes", ["would read a Gmail address made for the codes alone (one line of stdin), never an argument",
+                                       "would read an app password for it, made in that Google account (one line of stdin), never an argument",
+                                       "would write secrets/codes.password, 0600", "would write [codes] in yerkd.toml"]),
                        ("mail-watch", ["would write [jobs.mail-watch] in jobs.toml, for example-room in UTC",
                                        "would sync the jobs' timers (yerk jobs sync)"])):
         monkeypatch.setattr(setup, "LOCALTIME", tmp_path / "no-such-link")
@@ -709,7 +715,7 @@ def test_a_dry_run_of_on_and_off_says_every_step_and_writes_and_runs_nothing(lay
         assert setup.switch(name, True, priv, state, dry=True, sync=sync) == 0
         assert lines(capsys) == [f"{words.PLAIN} {x}" for x in want] + [f"{words.PLAIN} dry run: nothing written, nothing run"]
         assert files() == was and len(quiet.started) == started and synced == []
-        typed(monkeypatch, *([KEY] if name == "research" else [ADDRESS, PASSWORD] if name == "email" else []))
+        typed(monkeypatch, *([KEY] if name == "research" else [ADDRESS, PASSWORD] if name in ("email", "mail-codes") else []))
         assert setup.switch(name, True, priv, state, sync=sync) == 0
         capsys.readouterr()
         was, n = files(), len(synced)
@@ -717,7 +723,7 @@ def test_a_dry_run_of_on_and_off_says_every_step_and_writes_and_runs_nothing(lay
         said = lines(capsys)
         assert said[-1] == f"{words.PLAIN} dry run: nothing written, nothing run" and all(x.startswith(f"{words.PLAIN} would ") for x in said[:-1])
         assert files() == was and len(synced) == n and len(quiet.started) == 1
-    assert [c["name"] for c in setup.waits(state)["changes"]] == ["research", "email"]    # email's on joined research's wait
+    assert [c["name"] for c in setup.waits(state)["changes"]] == ["research", "email", "mail-codes"]    # each on joined research's wait
 
 
 def snapshot(priv: Path) -> dict[str, bytes]:

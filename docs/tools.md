@@ -1,6 +1,6 @@
 # Tools
 
-The 32 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
+The 33 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
 
 Written by `yerk docs own` from yerk_ai/mcp_server.py (build) and workers.WORKER_TOOLS; change those and run it again, never this page.
 
@@ -261,6 +261,19 @@ already has is theirs to save with /login in their own room, never in a message.
 - `user`: string, default ""
 - `length`: integer, default 16
 - `symbols`: boolean, default true
+
+## codes
+
+```text
+The codes and links a site mails your person (a job application's security code, a sign-up's email check), when a
+site says it sent one: the mail their own filter forwards to this room's own address, never their inbox. `minutes`
+how far back (15 unless asked, up to 1440); `wait` seconds to keep looking while none has come (0 to 120): after a
+send that mails a code, wait 90. Each mail's sender, subject, text and links, newest first, and `address`, the
+room's own; with none, its line says the one filter your person sets, once, to forward only the sites' mail there.
+```
+
+- `minutes`: integer, default 15
+- `wait`: integer, default 0
 
 ## setup
 

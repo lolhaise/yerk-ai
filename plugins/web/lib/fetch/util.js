@@ -68,6 +68,14 @@ export const DEFAULTS = Object.freeze({
   browserHandPort: 0, // web_browser hand: the first port the view may use (1024 to 65535), so a tailnet share can name its range; 0: any free port
   browserHandPortCount: 8, // web_browser hand: how many ports from browserHandPort the view may use (1 to 64, cut at 65535): the install's rooms share them, one view a port
   browserCheckWaitMs: 5000, // web_browser: how long a click on a form's send waits for a robot check drawn after it
+  browserEngine: "", // web_browser: "" the headless Chromium above; "chrome" a real Chrome on the owner's PC, a profile a room (chrome.mjs)
+  browserChromePath: "", // web_browser chrome: the PC's chrome.exe as the box runs it (/mnt/c/...); no machine's path by default
+  browserChromeProfiles: "", // web_browser chrome: the PC's folder for the rooms' profiles as the box sees it (/mnt/<drive>/...), one folder a room
+  browserChromeHost: "127.0.0.1", // web_browser chrome: where the box reaches the PC's debug ports (mirrored networking: loopback)
+  browserChromeBridge: "", // web_browser chrome: the PC's powershell.exe as the box runs it, to reach those ports through WSL's interop (NAT networking)
+  browserChromePort: 9300, // web_browser chrome: the first debug port a room's Chrome may take (1024 to 65535)
+  browserChromePortCount: 16, // web_browser chrome: how many ports from browserChromePort the rooms' Chromes share, one a room (1 to 64)
+  browserChromeStartMs: 20000, // web_browser chrome: how long a room's Chrome may take to open its debug port
   localQueueWaitMs: 15000,
   localNetworkIdleMs: 6000, // the ceiling of F2's readable-stop wait (2026-10-21; measured: op.gg's content lands up to 5.1 s after domcontentloaded)
   localChallengeWaitMs: 15000,
@@ -212,6 +220,14 @@ export function resolveSettings(config, overrides = {}) {
     browserHandPort: Number.isInteger(m.browserHandPort) && m.browserHandPort >= 1024 && m.browserHandPort <= 65535 ? m.browserHandPort : DEFAULTS.browserHandPort,
     browserHandPortCount: Number.isInteger(m.browserHandPortCount) && m.browserHandPortCount >= 1 && m.browserHandPortCount <= 64 ? m.browserHandPortCount : DEFAULTS.browserHandPortCount,
     browserCheckWaitMs: intIn(m.browserCheckWaitMs, 0, 30000, DEFAULTS.browserCheckWaitMs),
+    browserEngine: m.browserEngine === "chrome" ? "chrome" : "",
+    browserChromePath: pathOf(m.browserChromePath),
+    browserChromeProfiles: pathOf(m.browserChromeProfiles),
+    browserChromeBridge: pathOf(m.browserChromeBridge),
+    browserChromeHost: typeof m.browserChromeHost === "string" && /^[\w.:-]+$/.test(m.browserChromeHost.trim()) ? m.browserChromeHost.trim() : DEFAULTS.browserChromeHost,
+    browserChromePort: Number.isInteger(m.browserChromePort) && m.browserChromePort >= 1024 && m.browserChromePort <= 65535 ? m.browserChromePort : DEFAULTS.browserChromePort,
+    browserChromePortCount: Number.isInteger(m.browserChromePortCount) && m.browserChromePortCount >= 1 && m.browserChromePortCount <= 64 ? m.browserChromePortCount : DEFAULTS.browserChromePortCount,
+    browserChromeStartMs: intIn(m.browserChromeStartMs, 2000, 120000, DEFAULTS.browserChromeStartMs),
     localQueueWaitMs: intIn(m.localQueueWaitMs, 0, 120000, DEFAULTS.localQueueWaitMs),
     localNetworkIdleMs: intIn(m.localNetworkIdleMs, 500, 60000, DEFAULTS.localNetworkIdleMs),
     localChallengeWaitMs: intIn(m.localChallengeWaitMs, 0, 120000, DEFAULTS.localChallengeWaitMs),
