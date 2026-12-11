@@ -1426,9 +1426,13 @@ class Workers:
         return next((room for token, room in list(self.tokens.values()) if value and token and hmac.compare_digest(token, value)), None)
 
     def keep_token(self, row: dict[str, Any]) -> None:
-        """A people room's worker's memory token back from its folder, where its start kept it (0600), at a re-attach."""
-        if self.launcher._spec(d := Path(row["staging"])).get("people") and (d / MEMORY_TOKEN).is_file():
-            self.tokens[str(row["id"])] = ((d / MEMORY_TOKEN).read_text().strip(), str(row["room"]))
+        """A people room's worker's memory token back from its folder, where its start kept it (0600), at a re-attach: only for
+        one its worker.json (the daemon's, written before its unit starts and read-only in every unit) says was given Yerk
+        tools, the one case where the start wrote the token before the launch and the unit binds it read-only, and read
+        through own_file. Any other people worker holds no token after a re-attach, whatever its folder holds."""
+        spec = self.launcher._spec(d := Path(row["staging"]))
+        if spec.get("people") and spec.get("yerk_tools") and (token := (own_file(d, MEMORY_TOKEN, most=256) or b"").decode(errors="replace").strip()):
+            self.tokens[str(row["id"])] = (token, str(row["room"]))
 
     def _spawn(self, coro: Any) -> None:
         t = asyncio.ensure_future(coro)

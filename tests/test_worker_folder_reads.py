@@ -205,3 +205,68 @@ def test_t2_a_people_rooms_own_workers_report_lists_no_worktree_a_link_in_its_fo
     assert got["worktrees"] == ([str(d / "wt")] if case == "control" else []), (
         "the room's own `worker report` listed a link in its worker's folder as a worktree, so it tells whether a folder of the "
         f"owner's holds a .git file: {got['worktrees']}")
+
+
+# T3: W19, memory.token taken back at a re-attach
+CANARY_T = "owner-only-canary-8841"
+PLANTED = "planted-token-0001"
+
+
+@pytest.mark.parametrize("case", ["control", "linked", "planted", "fifo"])
+def test_w19_a_people_workers_memory_token_is_never_read_through_a_link_or_taken_from_a_file_its_shell_wrote(tmp_path, monkeypatch, case):
+    """A people room's own worker with no Yerk tools has no memory.token and no read-only bind for one; its shell writes
+    memory.token in its own folder, then the daemon restarts (its table of tokens empty) and re-attaches it (keep_token, the
+    line reattach runs for each row). [linked]: a link to a made-up file in the owner's private folder. [planted]: a file of
+    its own. [fifo]: a FIFO. [control]: a worker given Yerk tools: its token written at the start and bound read-only, read
+    back the same."""
+    CANARY = CANARY_T
+    p = people(tmp_path, monkeypatch)
+    if case == "control":
+        p.y.workers.conf.yerk_tools = ["recall", "read_memory"]
+    secret = p.private / "owner-notes.md"
+    secret.write_text(f"{CANARY}\n")
+    out, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "Sort the recipes."}))
+    assert out.get("ok") and out.get("id"), f"the road was not driven: the room's own worker did not start ({out})"
+    wid = str(out["id"])
+    row = p.y.ledger.worker_get(wid) or {}
+    d = Path(row["staging"])
+    spec = json.loads((d / "worker.json").read_text())
+    assert spec.get("people") is True, "the road was not driven: not the room's own people worker"
+    token = d / workers.MEMORY_TOKEN
+    props = p.units.sandbox(d, p.units.calls[-1]["env"])[1::2] if p.units.calls else []
+    bound = f"ReadOnlyPaths={token}" in props
+    started = p.y.workers.tokens.get(wid, ("", ""))[0]
+    if case == "control":
+        assert token.is_file() and bound and started, "the road was not driven: a worker given Yerk tools has no token at its start"
+    else:
+        assert not os.path.lexists(token) and not bound and not started, ("the road was not driven: a people worker with no "
+                                                                           "Yerk tools has a memory.token, or its unit binds one")
+        if case == "linked":
+            os.symlink(secret, token)                    # what `ln -sf <that file> memory.token` in its own folder makes
+        elif case == "planted":
+            token.write_text(PLANTED + "\n")
+        else:
+            os.mkfifo(token)
+    p.y.workers.tokens.clear()                           # the daemon restarts: its table of tokens is empty again
+    t = threading.Thread(target=p.y.workers.keep_token, args=(row,), daemon=True)   # reattach's line for each row
+    t.start()
+    t.join(20)
+    hung = t.is_alive()
+    if hung:                                             # a held read let go by a writer, so the run never hangs
+        fd = os.open(token, os.O_WRONLY | os.O_NONBLOCK)
+        os.close(fd)
+        t.join(5)
+    kept = {k: list(v) for k, v in p.y.workers.tokens.items()}
+    print(f"\nW19 {case}: Yerk tools {p.y.workers.conf.yerk_tools or 'none'}; memory.token at the start "
+          f"{'yes' if started else 'no'}, bound read-only in the unit {'yes' if bound else 'no'}; after the re-attach the "
+          f"daemon's token for it: {('[canary of the owner file]' if CANARY in json.dumps(kept) else kept.get(wid, ['', ''])[0][:24] or 'none')!s}; "
+          f"token_room({PLANTED!r}) = {p.y.workers.token_room(PLANTED)!r}; held {hung}")
+    assert not hung, "the daemon's re-attach was held by a file in a people worker's own folder"
+    if case == "control":
+        assert kept.get(wid, ["", ""])[0] == started, "a worker given Yerk tools did not get its own token back at the re-attach"
+        return
+    assert CANARY not in json.dumps(kept), ("the daemon, re-attaching a people room's worker, read a file in the owner's "
+                                            "private folder through a link the worker's shell made in its own folder (memory.token)")
+    assert p.y.workers.token_room(PLANTED) is None and wid not in kept, (
+        "a people room's worker given no Yerk tools was given a memory token, read from a file its own shell wrote, which opens "
+        "/control's recall and read_memory for its room")
