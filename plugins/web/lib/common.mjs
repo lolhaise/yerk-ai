@@ -57,7 +57,10 @@ export const workOf = (at) => at.work || (at.room ? path.join(at.state, "rooms",
 
 // The root a room's folders are opened from without following a link (nolink.mjs): the state folder when the work folder
 // lies inside it (by its path, or by the state folder's real path), so every part from there down (rooms, the room,
-// work, web) is opened that way; else the work folder itself, so every part below it is.
+// work, web) is opened that way; else the work folder itself, so every part below it is. A Yerk worker's process
+// (`worker`) whose work folder lies outside the state folder (its own, under a workers root set elsewhere) roots at the
+// folder above it instead: the worker's shell writes the folder holding its work folder and can put a link where the work
+// folder was, so the work folder itself is opened that way too, never by its path.
 export function rootOf(at) {
   const work = path.resolve(workOf(at));
   const holds = (root) => Boolean(root) && work.startsWith(root + path.sep);
@@ -67,7 +70,7 @@ export function rootOf(at) {
   try {
     real = state && fs.realpathSync(state);
   } catch {}
-  return holds(real) ? real : work;
+  return holds(real) ? real : at.worker ? path.dirname(work) : work;
 }
 
 // ---- keys and settings, read on every call --------------------------------------------------------

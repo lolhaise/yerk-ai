@@ -995,13 +995,19 @@ def serve_addons(folder: Path) -> int:
 
 def pump_addon(sock: socket.socket, table: dict[str, Any]) -> None:
     """One add-on's socket, a connection at a time: its server started from its table (its command, args and env over the
-    unit's), its stdout to the connection and the connection to its stdin; the server ended with the connection."""
+    unit's), its stdout to the connection and the connection to its stdin; the server ended with the connection. It runs in
+    the cwd its rooms.toml table names, as the owner set it, or else in the worker's own work folder (YERK_WORK_DIR), which
+    the worker's shell can swap: that folder opened at each connection as own_file opens a file's folders (nolink.pinned:
+    the worker's folder by its path, `work` below it O_NOFOLLOW|O_DIRECTORY) and the server's working folder set from that
+    descriptor (its /proc name), never from the path again; a link, a FIFO, a file or nothing at `work` starts no server."""
     argv, env = [str(table.get("command") or ""), *(str(a) for a in table.get("args") or [])], {**os.environ, **{str(k): str(v) for k, v in dict(table.get("env") or {}).items()}}
+    work = "" if table.get("cwd") else str(dict(table.get("env") or {}).get("YERK_WORK_DIR") or "")
     while True:
         conn, _ = sock.accept()
         try:
-            proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env,       # in its own work folder
-                                    cwd=str(table.get("cwd") or dict(table.get("env") or {}).get("YERK_WORK_DIR") or "") or None)
+            with nolink.Folder(Path(work).parent, Path(work).name, make=False) if work else contextlib.nullcontext() as at:
+                proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env,   # in its own work folder
+                                        cwd=str(at.proc()) if at else str(table.get("cwd") or "") or None)
         except OSError as e:
             print(f"add-on {argv[0]!r} did not start: {e}", file=sys.stderr, flush=True)
             conn.close()
@@ -1469,9 +1475,13 @@ class Workers:
         return "" if mine == self.answering(str(row["room"])) and mine == (session or mine) else words.HELD_CHANGED if made else words.HELD_UNKNOWN
 
     def keep_token(self, row: dict[str, Any]) -> None:
-        """A people room's worker's memory token back from its folder, where its start kept it (0600), at a re-attach."""
-        if self.launcher._spec(d := Path(row["staging"])).get("people") and (d / MEMORY_TOKEN).is_file():
-            self.tokens[str(row["id"])] = ((d / MEMORY_TOKEN).read_text().strip(), str(row["room"]))
+        """A people room's worker's memory token back from its folder, where its start kept it (0600), at a re-attach: only for
+        one its worker.json (the daemon's, written before its unit starts and read-only in every unit) says was given Yerk
+        tools, the one case where the start wrote the token before the launch and the unit binds it read-only, and read
+        through own_file. Any other people worker holds no token after a re-attach, whatever its folder holds."""
+        spec = self.launcher._spec(d := Path(row["staging"]))
+        if spec.get("people") and spec.get("yerk_tools") and (token := (own_file(d, MEMORY_TOKEN, most=256) or b"").decode(errors="replace").strip()):
+            self.tokens[str(row["id"])] = (token, str(row["room"]))
 
     def _spawn(self, coro: Any) -> None:
         t = asyncio.ensure_future(coro)
