@@ -346,7 +346,9 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-11, need-2026-12-10-175 folded over need-2026-12-10-174: 6,390 to 6,402, the recall part's 12 below.
 
-- `cap = 6402`
+2026-12-11, need-2026-12-10-172: 6,402 to 6,416, the recall part's 14 below.
+
+- `cap = 6416`
 
 ## [per_message.parts]
 
@@ -401,7 +403,9 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-11, need-2026-12-10-175 folded over need-2026-12-10-174: 2,752. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,740 on main 9bad0385 as the recall part renders it, and 2,752 with this branch's mail-codes name (a room gets the codes a site mails its person, forwarded by their own filter, never their inbox); the census rides whole or not at all, so 12 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 12.
 
-- `recall = 2752`
+2026-12-11, need-2026-12-10-172: 2,766. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,752 on main c8d00b2e as the recall part renders it, and 2,766 with this branch's data-science name (numpy, pandas, SciPy, scikit-learn and matplotlib in every room's shell); the census rides whole or not at all, so 14 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 14.
+
+- `recall = 2766`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 
@@ -1321,7 +1325,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-11, need-2026-12-10-175's fix after its cold read, main 9bad0385 folded in beside it (need-2026-12-10-174 added no Python line), not folded to fit: mailcodes.py 3 (googlemail.com read as gmail.com, so the owner's own Gmail in that spelling is refused too; a link past its 800 characters cut there and saying so), words.py 3 (that word, and the codes step on a room's turn card). 46,781: 46,775 plus 6.
 
-- `lines = 46781`
+2026-12-11, need-2026-12-10-172: Python data science in every room's shell, a room's sandbox reaching no package index, not folded to fit: science.py 76 (the pins' environment built with uv outside every sandbox, whole or not at all, again only when the pins or the interpreter change; uv on the PATH or where its installer puts it; the PATH and the wall's read), daemon.py 19 (the PATH in a shell room's spec, the wall's re-opened read, the build after the connect, its machine-room line and a trusted room's process closed between turns once it is first built), config.py 2 ([science] build in words), engine.py 1 (a spec's env over the account's), words.py 1 (its line). 46,880: 46,781 plus 99.
+
+- `lines = 46880`
 
 ## Uncapped
 

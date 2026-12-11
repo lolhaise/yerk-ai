@@ -9,6 +9,25 @@ files into pieces changes.
 
 ## 2026-12-11
 
+### need-2026-12-10-172 (Python data science in every room's shell: numpy, pandas, SciPy, scikit-learn, matplotlib)
+- A room asked to hand over an analysis it had tried found a python3 with none of numpy, pandas, SciPy or
+  scikit-learn, and a pip install in its shell was refused, since a room's sandbox reaches no package index: it could
+  only send code it had never run.
+- Now yerkd builds one environment for the whole install after its start, outside every sandbox, with uv at the versions
+  `yerk_ai/science.txt` pins (numpy, pandas, SciPy, scikit-learn, matplotlib and what they need): a venv under the state
+  folder (`science/`) over the python3 the rooms find, keeping that python's own libraries, its packages copies and not
+  links into uv's cache. It is built in a folder of its own and moved into place whole, so a room never imports a
+  half-built one, and built again only when the pins or the interpreter change.
+- Every room with a shell gets its bin first on the PATH, so `python3` there imports them; a trusted room's wall, which
+  hides the state folder, re-opens it read only once it is there. A failed build keeps the one before and says uv's own last line in the
+  machine room. `yerk explain data-science` has the rest.
+
+**Upgrading**: the first start after this builds it: about 100 MB of wheels from PyPI, 340 MB on the disk, with uv and
+python3 on yerkd's PATH. `[science] build = false` in yerkd.toml keeps it from being built. A shell room's process that
+started before it was there finds it at its next command; a trusted room's process closes between turns once it is
+first built, so its wall opens it at the room's next message. budgets.toml's `[code]` ceiling rises by 99 to 46,880, and the recall part by data-science's 14 to 2,766 and the
+per-message cap with it, to 6,416.
+
 ### need-2026-12-10-175 (a room gets the codes a site mails its person, without that person's inbox)
 - A person's room filling applications met sites that mail its person a security code before they take the form, and it
   had no way to read any mail of the person's: it asked the person to read each code back, or the form stopped there,

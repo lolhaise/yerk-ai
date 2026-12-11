@@ -33,7 +33,7 @@ from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from . import (beat, context, curate, deletes, deploy, docs, doctor, due, emails, evidence, gates, github, hooks, inbox, jobs, location, logins, mailcodes,
-               mcp_server, memory, mentions, move, needs, nolink, paycards, pictures, pipeline, render, shape, signin, status, taste, texts, transcribe, transcripts, usage, voice_note,
+               mcp_server, memory, mentions, move, needs, nolink, paycards, pictures, pipeline, render, science, shape, signin, status, taste, texts, transcribe, transcripts, usage, voice_note,
                watch, workers)
 from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
 from .channels import page
@@ -265,10 +265,11 @@ class Yerkd:
         extra = ["--effort", now["effort"][0]] if now["effort"][0] else []
         if flag(conf.get("thinking_panel")) and self.owner(name):
             extra += ["--thinking-display", "summarized"]      # the panel's text; off: the stream says nothing
+        env = {"PATH": science.path_for(self.state, os.environ.get("PATH", ""))} if SHELLS & set(conf.get("tools") or []) else {}
         return RoomSpec(room=name, model=now["model"][0], cwd=work, tools=list(conf.get("tools", [])), settings=settings,
                         context_file=ctx, mcp_config=mcp_server.room_config(f"{self.url}/mcp", name, rdir / "mcp.json", token, conf.get("mcp")),
                         extra_args=extra, token=token, add_dirs=dirs, fast=fast_on(self.state, name),   # engine.fast_reaches decides
-                        sizes={p.name: p.size for p in parts})
+                        sizes={p.name: p.size for p in parts}, env=env)     # its shell's python3 the data-science one (science.py)
 
     def cut_said(self, name: str, parts: list[context.Part]) -> None:
         """Each part a session start sent with lines of its own dropped to fit its key (whole lines, never a blank, a `[from`
@@ -305,6 +306,23 @@ class Yerkd:
             asyncio.run_coroutine_threadsafe(post(machine), loop)
         else:
             asyncio.run(post(machine))
+
+    async def science_start(self) -> None:
+        """The rooms' data-science Python (science.py) built in a thread of its own unless [science] build = false, after the
+        connect, so a failure is said in the machine room; a shell finds it at its next command, a trusted wall as science_build says."""
+        if flag(dict(self.conf.get("science") or {}).get("build"), True):
+            threading.Thread(target=self.science_build, name="science", daemon=True).start()
+
+    def science_build(self) -> None:
+        """Built where none was, each trusted room's process closes now or at its turn's end (Room.respec): its wall re-opens
+        the environment only once it is there, so the room's next message runs on a wall that does."""
+        was, (ok, why) = science.reads(self.state), science.build(self.state)
+        if not ok:
+            log.warning("science: the rooms' Python libraries were not built: %s", why or "no uv or no python3 on the PATH")
+        if why:
+            self.to_machine(f"{words.NOT_DONE} {words.SCIENCE_NOT_BUILT}\n{words.no_paths(why)}")
+        for n, r in (x for x in list(self.rooms.items()) if ok and not was and trusted(self.room_confs[x[0]])):
+            r.respec("the rooms' data-science Python was built")
 
     def walled(self, name: str) -> list[Path]:
         """What a trusted room's shell never reads or writes, at each process start: the owner's home around the room's own
@@ -347,7 +365,7 @@ class Yerkd:
         browser = [str((self.state / "rooms" / name / "work").resolve() / "browser" / p) for p in ("profile", "KEEP")] if self.people(name) else []
         fs["denyRead"] = list(dict.fromkeys([*fs.get("denyRead", []), *walled]))
         fs["denyWrite"] = list(dict.fromkeys([*fs.get("denyWrite", []), *walled, outbox, *browser]))
-        fs["allowRead"] = [str(p) for p in site_packages()]
+        fs["allowRead"] = [str(p) for p in [*site_packages(), *science.reads(self.state)]]   # the rooms' data-science Python too
         return {**own, **WALL, "autoAllowBashIfSandboxed": own.get("autoAllowBashIfSandboxed", True), "filesystem": fs}
 
     def window(self, name: str) -> int:
@@ -3110,6 +3128,7 @@ class Yerkd:
         dc.after_recover.append(self.workers.reattach)   # their cards are edited, so after the connect
         dc.after_recover.append(self.jobs.reattach)      # a script run that ended with no daemon up: delivered late
         dc.after_recover.append(self.pipeline.tick)      # the needs pipeline at start: a deploy proven meanwhile is live
+        dc.after_recover.append(self.science_start)      # the rooms' data-science Python, built when its pins changed
         self.write_status("discord")
         self.link = dc
         poll = float(dict(self.conf.get("imessage") or {}).get("poll_seconds", inbox.POLL))
