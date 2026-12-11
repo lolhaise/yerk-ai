@@ -2050,6 +2050,106 @@ def test_w17_a_job_edited_by_hand_in_place_is_never_run_with_the_stamp_written_b
                          f"while it answered {crossed[0][1]}")
 
 
+# W17b (fix 14): a job EDITED BY HAND IN PLACE that NO SYNC AND NO START MEETS before its fire is judged at its making (jobs.run)
+# and at its fire (Jobs.job_of), and a note so edited is listed by its taking's content (Jobs.shown). Each case on a real Room r
+# (job_room) answering A(11): a job set by the tool for r (stamped A(11) for its taking); the owner's hand in his own file, in
+# place, while r answers the owner alone; r answering A(11) again; the timer fires (jobs.run, the daemon's fire through
+# Jobs.handle). An agent job: control (no edit), brief (its brief rewritten), brief_after_making (rewritten after its run was
+# made, before the daemon fires it), retimed (its time alone rewritten). A note set by r's own tool: its message rewritten,
+# then r's session lists its notes and the note comes due. The rule: the owner's words written by hand reach no worker and no
+# session of a room answering people under the stamp written before the edit; a job edited in place is a new taking,
+# unstamped (held where its room answers people), as a job set by hand is; a job only re-timed keeps its taking and stamp.
+# Every room, person and word here is made up.
+W17B_FIRST, W17B_HAND = "larchwick-5126", "tansyford-9047"     # made up: one word in what the tool set, one in the hand's
+
+
+def w17b_edit(t, old, new):
+    """The owner's own hand in his own jobs file, in place, while r answers him alone: no sync and no start after it."""
+    path, at = t.priv / jobs.FILE, dict(t.conf)
+    change(t.conf, W17_OWNER)
+    text = path.read_text()
+    assert text.count(old) == 1, f"the road was not driven: {old!r} is not in the file once"
+    path.write_text(text.replace(old, new))
+    change(t.conf, at)
+
+
+@pytest.mark.parametrize("case", ["control", "brief", "brief_after_making", "retimed"])
+def test_w17b_an_agent_job_edited_by_hand_in_place_with_no_sync_and_no_start_is_never_run_under_its_earlier_stamp(
+        setup, tmp_path, monkeypatch, case):  # noqa: F811
+    t = job_room(setup, tmp_path, monkeypatch, FAMILY)
+    starts = []
+
+    async def start(room, brief, **kw):                # the worker's start, recorded: who the room answers then, the brief
+        starts.append((room, t.w.answering(room), brief))
+        return {"ok": True, "id": "w17bworker"}
+    t.w.start = start
+    A = audience("r", FAMILY)
+    names = {A: "A(11)", audience("r", W17_OWNER): "owner", "": "none"}
+    add = {"action": "add", "room": "r", "kind": "agent", "when": "2099-01-03 10:00", "name": "w17b", "what": f"Look up {W17B_FIRST}."}
+    assert asyncio.run(t.j.handle("", add)).get("ok")
+    gen0 = jobs.taken(t.state, "w17b")
+    assert gen0 and jobs.stamped(t.state, "w17b", "r") == A, "the road was not driven: the job was not stamped A(11) for its taking"
+    if case == "brief":
+        w17b_edit(t, W17B_FIRST, W17B_HAND)
+    elif case == "retimed":
+        w17b_edit(t, "2099-01-03 10:00", "2099-01-04 10:00")
+
+    def handoff(payload):                              # the daemon's side of the fire; the edit after the making lands here
+        if case == "brief_after_making":
+            w17b_edit(t, W17B_FIRST, W17B_HAND)
+        return asyncio.run(t.j.handle("", payload["job"]))
+    rc = jobs.run("w17b", t.priv, t.state, units=t.sd, handoff=handoff)
+    run = [r for r in t.s.ledger.job_runs() if r["job"] == "w17b"][0]
+    t.room.shutdown()
+    hand = [names.get(now, now) for _, now, b in starts if W17B_HAND in b]
+    print(f"\nW17b {case}: stamped A(11) for its taking; run made {names.get(run.get('made') or '', run.get('made'))} "
+          f"{'of the earlier taking' if run.get('generation') == gen0 else 'of a new taking' if run.get('generation') else 'of none'}; "
+          f"delivery={run.get('delivery')}; rc={rc}; worker starts: "
+          f"{[(names.get(now, now), W17B_FIRST in b, W17B_HAND in b) for _, now, b in starts]} (it answers, the first brief's word, the hand's)")
+    assert not hand, (f"a worker started for a room answering {hand[0]} was given the brief the owner rewrote by hand in place, "
+                      f"with no sync and no start between, under the stamp written before the edit")
+    if case == "brief":
+        assert run.get("made") == "" and run.get("generation") not in ("", gen0), \
+            "a job whose brief was rewritten in place was made under its earlier taking's stamp, not a new unstamped taking"
+        assert str(run.get("delivery") or "").startswith("held"), "a job edited in place, unstamped, was not held in a room with people"
+    if case in ("control", "retimed"):
+        assert rc == 0 and run.get("made") == A and run.get("generation") == gen0, \
+            f"a job {'only re-timed in place' if case == 'retimed' else 'left as set'} was not made under its own taking and stamp"
+        assert [(now, W17B_FIRST in b) for _, now, b in starts] == [(A, True)], "the road was not driven: no worker started for A(11)"
+
+
+@pytest.mark.parametrize("case", ["listing", "tell"])
+def test_w17b_a_notes_message_edited_by_hand_in_place_with_no_sync_and_no_start_is_listed_and_told_under_no_earlier_stamp(
+        setup, tmp_path, monkeypatch, case):  # noqa: F811
+    t = job_room(setup, tmp_path, monkeypatch, FAMILY)
+    name = "w17b-note"
+
+    async def go():
+        t.w.begin(asyncio.get_running_loop())
+        add = {"action": "add", "name": name, "kind": "note", "when": "2099-01-03 10:00", "what": f"Tell them {W17B_FIRST}."}
+        assert (await t.j.notes("r", add)).get("ok")   # r's own tool: the note set by its session made for A(11)
+        before = await t.j.notes("r", {"action": "list"})
+        w17b_edit(t, W17B_FIRST, W17B_HAND)
+        after = await t.j.notes("r", {"action": "list"})
+        return before, after, await due(t, name)
+    before, after, (rc, run) = asyncio.run(go())
+    t.room.shutdown()
+    names = {audience("r", FAMILY): "A(11)", "": "none"}
+    hand = word_in(t, W17B_HAND)
+    print(f"\nW17b note: listed before the edit {name in json.dumps(before)}, after it {name in json.dumps(after)}; run made "
+          f"{names.get(run.get('made') or '', run.get('made'))}, delivery={run.get('delivery')}, rc={rc}; texts holding the hand's "
+          f"word {len(hand)}, the note's held line told {bool([x for _, _, x in t.sends if words.NOTE_HELD in x])}")
+    assert name in json.dumps(before), "the road was not driven: the note was not listed to the session that set it"
+    if case == "listing":
+        assert name not in json.dumps(after), ("a note whose message the owner rewrote by hand in place was listed to a session "
+                                               "made for A(11) under the stamp written before the edit")
+        return
+    assert not hand, f"a note's message the owner rewrote by hand in place was told to a session made for A(11): {hand}"
+    assert rc == 0 and run.get("made") == "" and str(run.get("delivery") or "").startswith("held"), \
+        "a note edited in place was made under its earlier taking's stamp, not a new unstamped taking held in a room with people"
+    assert [x for _, _, x in t.sends if words.NOTE_HELD in x], "the road was not driven: the note's own held line was not told"
+
+
 # F4, THE ROLL FORWARD (the tenth re-judge's walk (c), as a repository test): this version's schedule tool sets two notes for r
 # while it answers A(11) (a taking and a stamp A(11) each); the install rolls back to a version that keeps no takings and no
 # stamps, under which r comes to answer B(11,22) and the owner sets `fwd` again in his file (taken out and added again, as that
@@ -2891,9 +2991,9 @@ def test_a_streak_edit_of_an_alert_post_in_a_room_that_answers_others_now_leaves
 @pytest.mark.parametrize("case", ["control", "owner_to_family"])
 def test_an_ok_again_edit_of_an_alert_post_in_a_room_that_answers_others_now_leaves_it_untouched(setup, tmp_path, case):  # noqa: F811
     t = script_room(setup, tmp_path, chan=Edits())
-    script_job(t, "comes-back", "exit 3")
+    script_job(t, "comes-back", "test -e ../mended")    # fails until what it checks is mended (beside its run folders)
     rc1, _ = run_script(t, "comes-back")                 # alerted while the room answers the owner
-    script_job(t, "comes-back", "true", stamp=False)     # mended by hand; its stamp kept
+    (t.state / "jobs" / "comes-back" / "mended").touch()     # mended by hand outside the job; its content, taking and stamp kept
     if case == "owner_to_family":
         change(t.room.conf, FAMILY)
     rc2, two = run_script(t, "comes-back")               # a good run: the alert post said ok again, or left

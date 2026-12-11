@@ -844,8 +844,9 @@ def take(state: Path, name: str, job: Job, gen: str = "") -> str:
     of the state folder (0600), never in the jobs file (the owner's), with the fingerprint of the job it is taken for (`job`, as
     the file holds it: held). Written by every road that puts a job in the file: schedule_add before the job is in it, apply as
     a job set by hand gets its timer or one's content changed, at a start for a job with none or with other content (Jobs.stamp_all),
-    and by a run's making for a name with none kept. A run keeps the one it was made of (generation_of). `gen`: that taking kept,
-    its fingerprint given (the first start's pass over a taking from before takings held one)."""
+    and by a run's making for a name with none kept or whose taking holds other content (an edit in place no sync or start met).
+    A run keeps the one it was made of (generation_of). `gen`: that taking kept, its fingerprint given (the first start's pass
+    over a taking from before takings held one)."""
     (d := state / "jobs" / name).mkdir(parents=True, exist_ok=True)
     write_private(d / TAKEN, json.dumps({"generation": (made := gen or secrets.token_hex(8)), "job": fingerprint(job)}))
     return made
@@ -962,7 +963,9 @@ def run(name: str, private: Path, state: Path, units: Systemd | None = None,
     folder = state / "jobs" / name / time.strftime("%Y%m%d-%H%M%S", time.localtime(fired))
     folder.mkdir(parents=True, exist_ok=True)
     planned = job.planned(fired)
-    made = stamped(state, name, job.room)               # who it is made for and the taking it is of, read once, between two
+    if anew := held(state, name) not in ("", fingerprint(job)):    # edited in place since its taking, no sync and no start
+        end(state, name)                                # between: judged here as apply judges it, a new taking (unstamped) below
+    made = "" if anew else stamped(state, name, job.room)   # who it is made for and the taking it is of, read once, between two
     try:                                                # reads of the file: none of either when the name changed hands
         gen = taken(state, name) or take(state, name, job)   # meanwhile (the file no longer holds it); a name with none kept: one now
     except OSError as e:
@@ -1318,10 +1321,11 @@ class Jobs:
     def job_of(self, run: dict[str, Any]) -> Job | None:
         """The jobs file's job by the run's name while it is still a job of the run's kind for the run's room: its schedule, cap,
         wakes and clock (how often and how long). Where and how the run's words go is read from the run alone (its room,
-        made_of, deliver_of); None when the name left the file or is another kind's or room's now."""
+        made_of, deliver_of); None when the name left the file or is another kind's or room's now, or when its taking holds other
+        content than the file's job (edited in place since it was taken: no run is handed new content under an earlier taking)."""
         job = self.jobs().get(name := str(run["job"]))        # the file first, then its taking: a new taking is kept before
-        if job is None or (job.kind, job.room) != (run["kind"], run["room"]):              # its job is in the file
-            return None
+        if job is None or (job.kind, job.room) != (run["kind"], run["room"]) or held(self.state, name) not in ("", fingerprint(job)):
+            return None                                 # its job is in the file; its taking holds other content: edited in place
         return job if (gen := generation_of(run)) is None or gen and taken(self.state, name) == gen else None
 
     def made_now(self, caller: str, req: dict[str, Any]) -> str:
@@ -1392,9 +1396,10 @@ class Jobs:
         """The notes `room`'s tool lists, names, counts and removes: each one's stamp (stamped) answering BOTH the session that
         calls it (`session`: Workers.calling, read once by `notes`) AND who the room answers now (Workers.answering), the stricter, as
         Workers.withheld reads a report for that tool. One with no stamp counts as the owner's (engine.answers), so no room
-        that answers others is shown one. The rest stay in the jobs file with their stamps, the owner's to see."""
+        that answers others is shown one, nor one whose taking holds other content than the note (its message edited in place,
+        with no sync and no start since). The rest stay in the jobs file with their stamps, the owner's to see."""
         now = self.workers.answering(room)
-        return {n for n, j in self.jobs().items() if (j.kind, j.room) == ("note", room)
+        return {n for n, j in self.jobs().items() if (j.kind, j.room) == ("note", room) and held(self.state, n) in ("", fingerprint(j))
                 and answers(had := stamped(self.state, n, room), session) and answers(had, now)}
 
     def add(self, caller: str, req: dict[str, Any], made: str = "") -> dict[str, Any]:
