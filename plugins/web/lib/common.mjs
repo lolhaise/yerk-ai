@@ -46,7 +46,9 @@ export function where(argv = process.argv.slice(2), env = process.env, cwd = pro
   const folder = String(env.YERK_WORK_DIR || "");
   const worker = /^[0-9a-f]{1,12}$/.test(String(env.YERK_WORKER || "")) && path.isAbsolute(folder) ? String(env.YERK_WORKER) : null;
   const web = path.join(state, "web");
-  return { private: priv ? path.resolve(priv) : "", state, web, own: worker && !writable(state) ? path.join(path.resolve(folder), "web") : web, worker, room: room || null, work, limit: Number.isInteger(limit) && limit >= 1000 ? limit : null };
+  // people: an add-on of a Yerk worker from a room with people (its add-ons unit sets YERK_PEOPLE_WORKER after the table's own env)
+  const people = env.YERK_PEOPLE_WORKER === "1" ? { people: true } : {};
+  return { private: priv ? path.resolve(priv) : "", state, web, own: worker && !writable(state) ? path.join(path.resolve(folder), "web") : web, worker, room: room || null, work, limit: Number.isInteger(limit) && limit >= 1000 ? limit : null, ...people };
 }
 
 // The room's work folder, as where() names it; an `at` made by hand (the tests) gives the folder its room implies.

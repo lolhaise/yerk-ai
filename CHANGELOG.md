@@ -335,6 +335,10 @@ install that keeps its own budgets.toml raises them the same.
 - A job's worker's brief counts its run among the runs of its own setting of the job in its room alone: the first run of a
   job set again for a room whose people changed is run 1, never a count of the runs made for whom the room answered
   before, and a run kept from before settings were kept names no run number.
+- The web plug-in's form browser never runs on a people room's worker's own folder, which its shell can write: yerkd
+  serves that worker's add-ons with a key that says so, set after the table's own, and web_browser refuses in words,
+  before it makes anything, wherever that key is set and no room is named. Such an add-on is named its room already
+  (above); an owner room's worker and a room's own session are as before.
 
 **Upgrading**: an owner room's session goes on as before. A family or shared room's session from before this version
 starts fresh once, at its first message after the upgrade, since whether it was switched cannot be told. If yerkd

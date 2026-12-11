@@ -163,6 +163,8 @@ OWN_CONFIG = ".claude-home"     # a hidden worker's Claude config folder, in its
 # a people room's worker (Yerkd.people): its cap at most; its uv cache, memory token, add-on tables and their sockets in its folder
 PEOPLE_CAP, OWN_UV, MEMORY_TOKEN, ADDONS, SOCKETS, ADDONS_UNIT = 45.0, ".uv-cache", "memory.token", "addons.json", "addons", "-addons"
 ADDONS_WAIT = 10.0              # seconds its add-ons unit has to open its sockets before its worker's unit starts (Systemd.serve)
+PEOPLE_ADDON = "YERK_PEOPLE_WORKER"   # 1 in the env of each add-on its add-ons unit serves (a people room's worker's alone): web_browser
+                                    # then starts only with a room named, never on the worker's own folder
 UNIT_GIT = ".git-unit"          # a hidden worker's worktree's .git from its end on (needs.tidy): out here it names another's record
 
 
@@ -969,9 +971,11 @@ def claude_env(spec: dict[str, Any], account: Account) -> dict[str, str]:
 
 def serve_addons(folder: Path) -> int:
     """A people room's worker's add-ons unit (Systemd.serve), outside its unit as a room's own servers run outside the room's
-    sandbox: the tables in its folder's addons.json read once at the start, then one socket each in its folder's addons/, 0600,
-    each server started from its table on a connection with its stdin and stdout pumped to it, one connection at a time."""
-    servers = {str(k): dict(v) for k, v in dict(json.loads((folder / ADDONS).read_text()).get("servers") or {}).items()}
+    sandbox: the tables in its folder's addons.json read once at the start, each env given PEOPLE_ADDON after its own (no table
+    clears it), then one socket each in its folder's addons/, 0600, each server started from its table on a connection with its
+    stdin and stdout pumped to it, one connection at a time. The unit is started for a people room's worker alone (start)."""
+    servers = {str(k): {**dict(v), "env": {**dict(dict(v).get("env") or {}), PEOPLE_ADDON: "1"}}
+               for k, v in dict(json.loads((folder / ADDONS).read_text()).get("servers") or {}).items()}
     (folder / SOCKETS).mkdir(mode=0o700, exist_ok=True)
     os.chdir(folder / SOCKETS)                          # each socket by its own name: a long folder still binds
     threads, old = [], os.umask(0o177)                  # each socket 0600 from its bind; its server's files as the unit's own

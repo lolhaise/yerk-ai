@@ -7,6 +7,7 @@ import contextlib
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import threading
@@ -954,3 +955,66 @@ def test_w19b_a_job_run_that_keeps_no_taking_is_told_no_run_number(tmp_path, mon
     brief = (Path(row["staging"]) / "BRIEF.md").read_text()
     print(f"\nW19b no_taking: the worker's first line: {brief.splitlines()[0]!r}")
     assert "(run" not in brief, f"a run that keeps no taking was told a run number: {brief.splitlines()[0]!r}"
+
+
+# H2 (R1): a people room's worker's add-ons are told so, by a key the daemon sets in each table its add-ons unit serves
+PEOPLE_KEY = "YERK_PEOPLE_WORKER"       # the web plug-in reads it by this name (plugins/web/lib/common.mjs where())
+
+
+def served_env(folder, name, timeout=20.0):
+    """The add-ons unit's own step (`python -m yerk_ai.workers addons FOLDER`, what Systemd.serve runs for a people room's
+    worker) serving `folder`'s add-ons, one connection to add-on `name`: what its server wrote back, the unit then stopped."""
+    env = {k: v for k, v in os.environ.items() if k != PEOPLE_KEY}
+    proc = subprocess.Popen([sys.executable, "-m", "yerk_ai.workers", "addons", str(folder)], env=env, stderr=subprocess.PIPE)
+    try:
+        sock, end = folder / workers.SOCKETS / f"{name}.sock", time.time() + timeout
+        while not sock.exists() and time.time() < end and proc.poll() is None:
+            time.sleep(0.05)
+        assert sock.exists(), f"the road was not driven: the add-ons unit made no socket ({proc.poll()}, {proc.stderr.read1() if proc.poll() is not None else ''})"
+        fd = os.open(folder / workers.SOCKETS, os.O_RDONLY | os.O_DIRECTORY)    # a short name for a long folder
+        try:
+            with socket.socket(socket.AF_UNIX) as cli:
+                cli.settimeout(timeout)
+                cli.connect(f"/proc/self/fd/{fd}/{name}.sock")
+                cli.shutdown(socket.SHUT_WR)
+                got = b""
+                while chunk := cli.recv(4096):
+                    got += chunk
+        finally:
+            os.close(fd)
+        return got.decode(errors="replace")
+    finally:
+        proc.kill()
+        proc.wait()
+
+
+@pytest.mark.parametrize("case", ["plain", "named", "cleared", "owner"])
+def test_h2_a_people_workers_add_ons_are_served_with_the_people_key_and_an_owner_workers_are_not(tmp_path, monkeypatch, case):
+    """The daemon's own start writes a people room's worker's add-on tables (addons.json, before either unit starts, a file
+    the worker's unit binds read-only) and its add-ons unit serves them: each add-on (a probe that writes back the key, its
+    YERK_ROOM and its args) is started with the people key set to 1, after the table's own env, so no table and nothing the
+    worker's shell writes sets or clears it. [plain]: a table that names no room; [named]: a table naming its own room by
+    --room, which keeps its room; [cleared]: a table whose own env sets the key empty. [owner]: an owner room's worker's
+    add-on tables (its mcp.json, served inside its own unit) carry no key. Made-up rooms and tables."""
+    p = people(tmp_path, monkeypatch)
+    probe = {"type": "stdio", "command": "/bin/sh", "env": {"PROBE_MODE": "plain"},
+             "args": ["-c", f'printf "%s|%s|%s" "${{{PEOPLE_KEY}-unset}}" "${{YERK_ROOM-unset}}" "$*"', "probe"]}
+    if case == "named":
+        probe["args"] = [*probe["args"], "--room", "family-room"]
+    if case == "cleared":
+        probe["env"] = {**probe["env"], PEOPLE_KEY: ""}
+    if case == "owner":
+        out, folder, got = started_addons(p, "work-room", probe)
+        assert out.get("ok") and not (folder / workers.ADDONS).exists(), f"the road was not driven: {out}"
+        assert all(PEOPLE_KEY not in dict(x.get("env") or {}) for x in got.values()), f"an owner room's worker's add-on carries the key: {got}"
+        return
+    out, folder, got = started_addons(p, "family-room", probe)
+    assert out.get("ok") and (folder / workers.ADDONS).is_file(), f"the road was not driven: {out}"
+    props = p.units.sandbox(folder, p.units.calls[-1]["env"])[1::2]
+    assert f"ReadOnlyPaths={folder / workers.ADDONS}" in props, "a people worker's add-on tables are not read-only in its unit"
+    said = served_env(folder, "web")                       # started_addons names the room's add-on `web`
+    print(f"\nH2 {case}: the add-on served for the family room's worker says {said!r}")
+    key, room, args = (said.split("|", 2) + ["", ""])[:3]
+    assert key == "1", f"a people room's worker's add-on was served with the people key {key!r}, not 1"
+    assert room == "family-room" and args == ("--room family-room" if case == "named" else ""), (
+        f"a people room's worker's add-on table did not keep its room: YERK_ROOM {room!r}, args {args!r}")

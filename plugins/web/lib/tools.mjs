@@ -580,7 +580,11 @@ export async function webImage(args, { signal, deps = {}, at = AT, now = Date.no
 // launch, naming the command that installs one; a launch that fails with the engine there says why (browser.mjs open).
 export const NO_BROWSER = "the room's browser is not installed on this machine: the owner installs it with `yerk setup on browser`";
 export const NO_CHROME = "the room's Chrome is not set up: web.json's browserChromePath names no Chrome there, or browserChromeProfiles no folder for the rooms' profiles";
+// A worker from a room with people (at.people) opens its form browser only with its room named, so the profile is the room's,
+// which the daemon holds; with none named it is refused before anything is made: no folder, no profile, no wall, no launch.
+export const NO_ROOM_BROWSER = "web_browser does not start in this worker: a worker from a room with people opens the room's browser only with its room named, and this add-on names none (the owner names it with --room in the room's add-on table)";
 export async function webBrowser(args, { deps = {}, at = AT } = {}) {
+  if (at.people && !at.room) return refuse(NO_ROOM_BROWSER);
   const bad = badArgs("web_browser", args, ["action", "url", "tab", "label", "nth", "value", "path", "confirmed", "heard", "max_chars"]);
   if (bad) return refuse(bad);
   const { conf } = readSettings(at);
