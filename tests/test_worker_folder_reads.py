@@ -16,7 +16,7 @@ import pytest
 from test_jobs import Rec
 from test_people_workers import BROWSER, go, people
 
-from yerk_ai import gates, workers
+from yerk_ai import gates, nolink, workers
 from yerk_ai import words as W
 
 
@@ -333,7 +333,8 @@ def test_w19c_a_people_workers_add_on_never_runs_in_a_folder_its_shell_named_thr
         said = capsys.readouterr().err
         print(f"\nW19c not_a_folder: a FIFO at work gave {first!r}, a file gave {second!r}; stderr {said.strip()[:160]!r}")
         assert first == b"" and second == b"", "an add-on's server was started with `work` not a folder"
-        assert said.count("did not start") == 2, f"no line on stderr for an add-on that did not start: {said!r}"
+        line = f"add-on '/bin/sh' did not start: {nolink.Linked()}"    # its whole line, each time: refused as a link would be
+        assert said.splitlines() == [line, line], f"not the line on stderr for an add-on that did not start: {said!r}"
         return
     if case == "control":
         (work / "notes.txt").write_text("the worker's own notes\n")
