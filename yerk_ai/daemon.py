@@ -190,7 +190,7 @@ class Yerkd:
                                        private=private,                       # a worker's start waits while the PC is held
                                        window=lambda room: self.window(room) if room in self.room_confs else 0)   # a worker's, unless [workers] says
         self.jobs = jobs.Jobs(private, state, self.ledger, dict(self.conf.get("jobs", {})), self.rooms, self.channels,
-                              self.room_confs, self.conf, self.workers)
+                              self.room_confs, self.conf, self.workers, people=self.people)   # a room with people: its walls
         self.workers.say = lambda line: self.jobs.alert(None, line, 0)  # a refused worker hold, to the machine room once
         self.workers.hooks.append(self.pictures_done)            # a pictures backfill batch: its line, then the next batch
         self.workers.hooks.append(self.need_built)               # a need's builder, cold read or fix: its state and its line

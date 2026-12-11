@@ -13,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
+from test_jobs import FakeSystemd, Rec
 from test_trusted_room import TOOLS, layout
 from test_workers import ROOT, Busy, Record
 
@@ -500,3 +501,132 @@ def test_the_start_refuses_a_room_with_people_whose_add_on_table_names_another_r
                       ('["server.mjs"]', '{ YERK_ROOM = "{room}" }'), ('["server.mjs", "--room"]', "{}")):
         assert load(args, env)["fam-room"]["mcp"]["web"]["args"] == json.loads(args), (args, env)
     assert load(owner_args='["server.mjs", "--room", "elsewhere-room"]')["owner-room"]["mcp"]["web"]["args"][-1] == "elsewhere-room"
+
+
+# W1 to W6: an agent job the owner sets for a room with people starts that room's own people worker when its timer fires (its
+# walls, its layer, its model, its cap and its worker_addons, one at a time), or none, never a worker in the owner's mode: the
+# daemon's own Jobs (Yerkd makes it with its own test of a room with people), the owner's add as `yerk schedule add` makes it
+# (stamped with who the room answers then) on fake timers, and the timer's step (jobs.run) making each run and handing it over.
+ADDON_ROOM = f'shell = "trusted"\ntools = {TOOLS}\nallow = ["mcp__browser"]\nworker_addons = []\n{NET}[rooms.family-room.mcp.browser]\n' \
+             'type = "stdio"\ncommand = "/opt/example/browser/run"\n'
+
+
+def machine(p):
+    """The owner's room as the machine room, where a job's alert goes; each room's channel a recorder."""
+    p.y.room_confs["work-room"]["role"] = "machine"
+    p.y.channels["work-room"], p.y.channels["family-room"] = Rec(), Rec()
+    return p.y.channels["work-room"], p.y.channels["family-room"]
+
+
+def job_fire(p, tmp_path, name, j=None, **add):
+    """The owner's agent job `name` (set once, `add` its fields) fired by its timer through `j` (the daemon's own Jobs unless
+    given): the run's row after."""
+    j = j or p.y.jobs
+    if not isinstance(j.units, FakeSystemd):
+        j.units = FakeSystemd(tmp_path / "units")
+    if name not in j.jobs():
+        req = {"action": "add", "room": "family-room", "kind": "agent", "when": "*:00", "name": name, "what": "Sort the recipes.", **add}
+        assert go(j.handle("", req))[0].get("ok"), req
+    rc = jobs.run(name, p.private, p.state, units=j.units, handoff=lambda payload: asyncio.run(j.handle("", payload["job"])))
+    return rc, max((r for r in p.y.ledger.job_runs() if r["job"] == name), key=lambda r: int(r["id"]))
+
+
+def test_w1_an_agent_job_fired_in_a_room_with_people_starts_that_rooms_own_walled_worker(tmp_path, monkeypatch):
+    p = people(tmp_path, monkeypatch)
+    rc, run = job_fire(p, tmp_path, "recipes")
+    row = p.y.ledger.worker_get(str(run["worker"] or "")) or {}
+    assert rc == 0 and row.get("job") == "recipes" and row.get("room") == "family-room", (run, row)
+    folder, env = Path(row["staging"]), p.units.calls[-1]["env"]
+    spec, layer = json.loads((folder / "worker.json").read_text()), (p.private / "mom").resolve()
+    assert spec.get("people") is True and spec.get("layer") == str(layer), "a job's worker in a room with people was started in the owner's mode"
+    assert p.units.hides(spec) and p.units.home == "needs" and not p.units.hides({"room": "family-room"})   # people alone hides it here
+    props = p.units.sandbox(folder, env)[1::2]
+    binds = [x for x in props if x.startswith(("BindPaths=", "BindReadOnlyPaths="))]
+    work = p.state / "rooms" / "family-room" / "work"
+    assert f"TemporaryFileSystem={p.home}:ro" in props and binds[binds.index(f"BindPaths=-{work}") + 1] == f"BindReadOnlyPaths=-{work / 'browser'}"
+    assert [x for x in binds if Path(x.split("=", 1)[1].lstrip("-")).is_relative_to(p.private.resolve())] == [   # its login, its layer:
+        f"BindReadOnlyPaths=-{env['YERK_TOKEN_FILE']}", f"BindReadOnlyPaths={layer}"]                            # no other private file
+    assert spec["tools"] == [t for t in p.y.room_confs["family-room"]["tools"] if t in workers.TOOLS] and env["YERK_TOKEN_FILE"]
+
+
+def test_w2_a_job_worker_in_a_room_with_people_runs_on_the_jobs_account_within_people_cap_on_the_rooms_own_model(tmp_path, monkeypatch):
+    p = people(tmp_path, monkeypatch)
+    own = workers.room_settings(p.y.room_confs["family-room"], p.state, "family-room", p.y.models)["model"][0]
+    other = next(a for a, m in p.y.models.items() if m != own)
+    rc, run = job_fire(p, tmp_path, "long-job", account="a1", cap_minutes=90, model=other)
+    spec = json.loads((Path(p.y.ledger.worker_get(str(run["worker"]))["staging"]) / "worker.json").read_text())
+    assert (spec["account"], spec["cap"], p.units.calls[-1]["cap"], spec["model"]) == ("a1", 45 * 60, 45 * 60, own)
+    assert spec["people"] is True and p.y.models[other] != own
+
+
+def test_w3_a_second_fire_while_a_worker_of_its_room_runs_starts_none_and_the_machine_room_is_told_once(tmp_path, monkeypatch):
+    p = people(tmp_path, monkeypatch)
+    ops, fam = machine(p)
+    name = "recipes-" + "x" * 52                                   # the widest name a job takes
+    rc, first = job_fire(p, tmp_path, name)
+    rc2, second = job_fire(p, tmp_path, name)
+    assert first["worker"], "the first fire started no worker: the road was not driven"
+    assert not second["worker"] and len(p.units.calls) == 1, "a second fire started a worker while one of its room's ran"
+    assert assert_held(second, words.JOB_ROOM_BUSY) and rc2 == 0 and words.JOB_ROOM_BUSY == "held: a worker of its room is running"
+    line = words.JOB_ROOM_BUSY_LINE.format(name=name, room="family-room", id=first["worker"])
+    assert ops.notified == [("work-room", line)] and len(line) <= jobs.ALERT_MAX and fam.notified == fam.sent == []
+    assert line == (f"job {name} did not run: room family-room has people and its worker {first['worker']} is running or waiting "
+                    "already, one at a time, so none was started; its next run tries again")
+    go(p.y.workers.complete(first["worker"]))                       # its end: the next fire tries again
+    rc3, third = job_fire(p, tmp_path, name)
+    assert third["worker"] and len(p.units.calls) == 2, third
+    go(p.y.workers.complete(third["worker"]))
+    mine, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "x"}))   # the room's own worker counts as one
+    rc4, fourth = job_fire(p, tmp_path, name)
+    assert mine["ok"] and assert_held(fourth, words.JOB_ROOM_BUSY) and len(p.units.calls) == 3
+    assert ops.notified[-1] == ("work-room", words.JOB_ROOM_BUSY_LINE.format(name=name, room="family-room", id=mine["id"]))
+
+
+def assert_held(run, delivery):
+    assert not run["worker"] and (run["exit"], run["result"], run["delivery"]) == ("not run", "did not start", delivery), run
+    return True
+
+
+def test_w4_a_job_naming_an_add_on_its_rooms_workers_lack_starts_nothing_and_the_machine_room_is_told_why(tmp_path, monkeypatch):
+    p = people(tmp_path, monkeypatch, mom=ADDON_ROOM)
+    ops, fam = machine(p)
+    rc, run = job_fire(p, tmp_path, "shop", addons=["browser"])
+    why = words.WORKER_HERE_ADDON.format(addons="none", name="browser")
+    assert not run["worker"] and p.units.calls == [] and p.units.served == [], run
+    assert (rc, run["exit"], run["result"], run["delivery"], run["note"]) == (1, "not run", "did not start", f"undelivered: {why}", why)
+    assert ops.notified == [("work-room", words.JOB_WALLED_REFUSED_LINE.format(name="shop", room="family-room", why=why))]
+    assert ops.notified[0][1] == ("job shop did not run: the worker of room family-room, a room with people, could not start: this room "
+                                  "gives its workers only these add-ons: none; browser is not one of them") and fam.notified == []
+
+
+def test_w5_an_owner_rooms_agent_job_starts_its_worker_as_it_was(tmp_path, monkeypatch):
+    p = people(tmp_path, monkeypatch)
+    rc, run = job_fire(p, tmp_path, "notes", room="work-room", cap_minutes=90)
+    row = p.y.ledger.worker_get(str(run["worker"]))
+    folder, env = Path(row["staging"]), p.units.calls[-1]["env"]
+    spec = json.loads((folder / "worker.json").read_text())
+    assert "people" not in spec and "layer" not in spec and not p.units.hides(spec) and spec["tools"] == workers.TOOLS
+    assert spec["cap"] == 90 * 60 and p.units.calls[-1]["cap"] == 90 * 60 and row["room"] == "work-room"
+    props = p.units.sandbox(folder, env)[1::2]
+    assert f"ReadOnlyPaths={p.state}" in props and f"TemporaryFileSystem={p.home}:ro" not in props
+    assert env["CLAUDE_CONFIG_DIR"] != str(folder / workers.OWN_CONFIG) and "UV_CACHE_DIR" not in env and rc == 0
+
+
+@pytest.mark.parametrize("case", ["untrusted", "layer", "no_test"])
+def test_w6_a_room_with_people_and_no_walls_of_its_own_or_a_jobs_with_no_people_test_starts_no_worker(tmp_path, monkeypatch, case):
+    p = people(tmp_path, monkeypatch, **({"mom": 'tools = ["Read", "Grep", "Glob"]\n'} if case == "untrusted" else {}))
+    ops, fam = machine(p)
+    j = None
+    if case == "layer":
+        p.y.room_confs["family-room"]["layer"] = "."                   # its layer the private folder itself: not its own
+    if case == "no_test":                                                # a Jobs made with no test of a room with people
+        j = jobs.Jobs(p.private, p.state, p.y.ledger, {}, p.y.rooms, p.y.channels, p.y.room_confs, {}, p.y.workers)
+        assert p.y.people("family-room"), "the road was not driven: the room has walls of its own"
+    assert p.y.people("family-room") is (case == "no_test")
+    rc, run = job_fire(p, tmp_path, "sorting", j)
+    assert not run["worker"] and p.units.calls == [], "a job's worker started in a room with people and no walls of its own"
+    assert assert_held(run, words.JOB_NO_WALLS) and p.units.calls == [] and words.JOB_NO_WALLS == "held: its room has people and no walls of its own"
+    line = words.JOB_NO_WALLS_LINE.format(name="sorting", room="family-room")
+    assert ops.notified == [("work-room", line)] and fam.notified == fam.sent == []
+    assert line == ("job sorting did not run: room family-room has people and no walls of its own for a worker (a trusted shell and a "
+                    "layer of its own), so none was started")

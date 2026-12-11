@@ -1280,7 +1280,8 @@ def job_room(s, tmp_path, monkeypatch, before):
     sd = FakeSystemd(tmp_path / "units")
     write_jobs(priv / "jobs.toml", "")
     t = SimpleNamespace(s=s, priv=priv, state=state, conf=conf, room=room, sends=sends, w=w, sd=sd)
-    t.j = jobs.Jobs(priv, state, s.ledger, {}, {"r": room}, {"r": s.chan}, {"r": conf}, {}, w, units=sd)
+    t.j = jobs.Jobs(priv, state, s.ledger, {}, {"r": room}, {"r": s.chan}, {"r": conf}, {}, w, units=sd,
+                    people=lambda r: True)              # the daemon's test (Yerkd.people): r's walls are its tests' own start's
     return t
 
 

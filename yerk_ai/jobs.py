@@ -1250,10 +1250,11 @@ class Jobs:
 
     def __init__(self, private: Path, state: Path, ledger: Ledger, conf: dict[str, Any], rooms: dict[str, Any],
                  channels: dict[str, Any], room_confs: dict[str, dict[str, Any]], daemon_conf: dict[str, Any],
-                 workers: Workers, units: Systemd | None = None):
+                 workers: Workers, units: Systemd | None = None, people: Callable[[str], bool] | None = None):
         self.private, self.state, self.ledger, self.conf = private, state, ledger, conf
         self.rooms, self.channels, self.room_confs, self.daemon_conf = rooms, channels, room_confs, daemon_conf
         self.workers, self.units = workers, units or Systemd()
+        self.people = people or (lambda room: False)    # the daemon's own test (Yerkd.people); none given, no room passes it
         self.path = private / FILE
         self.ops_room = str(conf.get("ops_room", ""))
         self.started = time.time()                      # a note fired before this is the last process's (reattach)
@@ -1455,7 +1456,9 @@ class Jobs:
     async def fire(self, name: str, run_id: int, job: Job | None = None) -> dict[str, Any]:
         """A run the runner made, fired: a note's told from the run's own record (tell); an agent job's worker started in the run's
         room only while the room answers the stamp the run was made with (made_of), its definition the job's while the name still
-        holds a job of the run's kind for that room (job_of; retry gives the one kept in the run's folder)."""
+        holds a job of the run's kind for that room (job_of; retry gives the one kept in the run's folder). In a room whose privacy
+        is not the owner's, the worker is that room's own people worker (Workers.start's walls), one at a time, and none where the
+        daemon's test (people) says the room has no walls of its own."""
         if (run := self.ledger.job_run_get(run_id)) is None:
             return {"ok": False, "error": f"no run {run_id}"}
         if run["kind"] == "note":
@@ -1476,14 +1479,25 @@ class Jobs:
             await self.alert(job, words.JOB_HELD_LINE.format(name=name, room=room), run_id, owners=True)
             log.info("job %s: run %d held, its room answers others than it was set for", name, run_id)
             return {"ok": True, "run": run_id, "held": True}
+        walled = not (room in self.room_confs and str(self.room_confs[room].get("privacy", "owner")) == "owner")   # Yerkd.owner's rule
+        own = walled and self.people(room)                     # a room with people and walls of its own: its own people worker
+        busy = next((r["id"] for r in self.ledger.workers(running=True) if r["room"] == room), "") if own else ""
+        if walled and (not own or busy):                       # no walls of its own, or a worker of its room running: none
+            held, line = (words.JOB_ROOM_BUSY, words.JOB_ROOM_BUSY_LINE) if busy else (words.JOB_NO_WALLS, words.JOB_NO_WALLS_LINE)
+            self.ledger.job_run_set(run_id, ended=time.time(), exit="not run", result="did not start", delivery=held)
+            await self.alert(job, line.format(name=name, room=room, id=busy), run_id, owners=True)
+            log.info("job %s: run %d %s", name, run_id, held)
+            return {"ok": True, "run": run_id, "held": True}
         out = await self.workers.start(room, brief_for(job, run_id, float(run["fired"])), account=job.account,
                                        cap_minutes=job.cap, job=name, effort=job.effort, addons=list(job.addons),
-                                       model=self.workers.models.get(job.model.lower(), job.model))   # an alias, by the list
+                                       model=self.workers.models.get(job.model.lower(), job.model),   # an alias, by the list
+                                       people=walled)            # its room's own walls, model, cap and worker_addons
         if not out.get("ok"):
-            self.ledger.job_run_set(run_id, ended=time.time(), exit="not run", result="did not start",
-                                    delivery="alert", note=str(out.get("error", "")))
-            await self.alert(job, words.job_line(name, "did not start"), run_id)
-            return out
+            why = str(out.get("error", "") or out.get("line", ""))   # a people start's refusal of an add-on is a line (picked)
+            self.ledger.job_run_set(run_id, ended=time.time(), exit="not run", result="did not start", delivery="alert", note=why)
+            await self.alert(job, words.JOB_WALLED_REFUSED_LINE.format(name=name, room=room, why=why) if walled else
+                             words.job_line(name, "did not start"), run_id, owners=walled)
+            return {**out, "error": why} if walled else out   # the runner's row reads why
         self.ledger.job_run_set(run_id, worker=out["id"])
         return {"ok": True, "worker": out["id"], "run": run_id}
 

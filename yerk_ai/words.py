@@ -416,6 +416,14 @@ JOB_HELD = "held: its room answers others than it did when the job was set; kept
 JOB_HELD_UNKNOWN = "held: it was set before a job kept who its room answered, and its room is not the owner's alone; kept for the owner"
 JOB_HELD_LINE = ("job {name} did not run: room {room} answers others than it did when the job was set, so no worker was started "
                  "for it; set it again for the room as it is now")
+# an agent job of a room with people (Jobs.fire): its worker is the room's own walled one, one at a time, or none
+JOB_NO_WALLS = "held: its room has people and no walls of its own"
+JOB_NO_WALLS_LINE = ("job {name} did not run: room {room} has people and no walls of its own for a worker (a trusted shell and a "
+                     "layer of its own), so none was started")
+JOB_ROOM_BUSY = "held: a worker of its room is running"
+JOB_ROOM_BUSY_LINE = ("job {name} did not run: room {room} has people and its worker {id} is running or waiting already, one at a "
+                      "time, so none was started; its next run tries again")
+JOB_WALLED_REFUSED_LINE = "job {name} did not run: the worker of room {room}, a room with people, could not start: {why}"
 JOB_SET_AGAIN = "held: its job's name was set again since the run was made; kept for the owner, not started"
 JOB_SET_AGAIN_LINE = ("job {name} did not run in room {room}: the job was set again since this run was made, so no worker was "
                       "started for the old one; the job as it is now runs at its own time")
