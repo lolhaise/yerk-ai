@@ -51,7 +51,7 @@ for p in (str(ROOT), str(HERE)):                 # the package from this tree, a
         sys.path.insert(0, p)
 
 import yerk_ai.channels.discord as dmod          # noqa: E402
-from yerk_ai import daemon, doctor, jobs, paycards, pipeline, setup, usage, words, workers   # noqa: E402
+from yerk_ai import daemon, doctor, jobs, paycards, pipeline, science, setup, usage, words, workers   # noqa: E402
 from yerk_ai.channels import page                # noqa: E402
 from yerk_ai.config import EXAMPLE_PRIVATE       # noqa: E402
 from yerk_ai.daemon import Yerkd                 # noqa: E402
@@ -288,6 +288,7 @@ class Run:
             self.undo.append((obj, name, getattr(obj, name)))
             setattr(obj, name, value)
         put(dmod.discord, "Client", lambda **kw: self.gateway)
+        put(science, "UV", str(self.root / "no-uv"))           # the rooms' Python is never fetched from the network here
         put(workers, "Systemd", self.units.keep)           # the stand-in keeps the daemon's state folder and hidden paths
         put(doctor, "systemctl", lambda *a, **k: subprocess.CompletedProcess(a, 0, "enabled\n" * (len(a) - 1), ""))
         put(page, "tailnet", lambda: "")

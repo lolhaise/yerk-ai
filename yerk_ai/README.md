@@ -57,6 +57,8 @@ The program itself: the Python package behind the `yerk`, `yerkd` and `yerk-inde
 - `mailcodes.py`: The codes tool: the codes and links a site mails a room's person, forwarded by their own filter to the room's own address on a mailbox kept for the codes, so no room reads anyone's inbox.
 - `pictures.py`: Makes pictures sent to a room findable later (their words and what they show) and zooms in on part of one.
 - `render.py`: The render tool: turns a document in a room's folders into a PDF beside it and counts its pages.
+- `science.py`: The rooms' data-science Python: one environment yerkd builds with uv at the versions `science.txt` pins, first on every shell room's PATH.
+- `science.txt`: Those pins: numpy, pandas, SciPy, scikit-learn, matplotlib and what they need, one version each.
 - `texts.py`: Sends one text (iMessage, else SMS) in your name from your Mac, once you have approved it.
 - `transcribe.py`: The transcribe tool: turns a voice note or recording into text with a time per segment, saved beside it.
 - `transcripts.py`: The transcripts tool: every video on a profile as text in one run, one file a video and one of them all.

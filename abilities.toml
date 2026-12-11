@@ -2671,6 +2671,26 @@ free_path = "this is the free path"
 asked_as = ["delete a file in the work folder", "delete a file of your own", "remove a stale file", "the trash never returns",
             "trash hangs", "get a deleted file back"]
 
+# need-2026-12-10-172: a room whose answer was Python analysis code found a python3 with none of numpy, pandas, SciPy or
+# scikit-learn, and its sandbox refused a pip install (no package index on its network), so it sent code it never ran.
+[abilities.data-science]
+state = "built"
+what = "Python data science in every room's shell: `python3` there imports numpy, pandas, SciPy, scikit-learn and matplotlib, so a room runs and tests the analysis it hands over (a model fitted and scored on made-up data, say) instead of sending code it never ran. yerkd builds the one environment, at the versions science.txt pins, with uv after its start, outside every sandbox, since a room's shell reaches no package index."
+how = [
+  "One environment for the install: a venv under the state folder (science/) over the python3 the rooms find, its own libraries kept (--system-site-packages), the pins installed as copies, never links into uv's cache, which a trusted room's wall hides.",
+  "Built whole or not at all: into a folder of its own, moved into place only when both steps passed, so a room never imports a half-built one; a failed build keeps the one before and is said in the machine room with uv's own last line.",
+  "Built again only when it changes: its stamp names the pins' hash and the interpreter, so a deploy that changes science.txt, or a new python3, builds it at the next start; one that changes neither runs nothing.",
+  "Every shell room: its process's PATH starts with the environment's bin, so `python3` and `python` there are it; a trusted room's wall, which hides the state folder, re-opens it read only once it is there (a missing path would stop the sandbox's start), and a first build closes each trusted room's process between turns, so its next message has it.",
+  "No package index from a room, as before: a library outside the pins is a need to file, built once for every room.",
+]
+tier = "free"
+needs = "uv and python3 on the daemon's PATH, and the network for yerkd's build (about 100 MB of wheels from PyPI, 340 MB on the disk); [science] build = false in yerkd.toml turns it off"
+programs = ["uv", "python3"]
+price = "none"
+free_path = "this is the free path"
+asked_as = ["numpy", "pandas", "scikit-learn", "sklearn", "scipy", "matplotlib", "python data science", "run data science code",
+            "pip install numpy", "install pandas"]
+
 # [menu.*]: what a person turns on and off, each built ability in one entry (core: always on); yerk setup reads it
 
 [menu.browser]
@@ -2786,5 +2806,5 @@ needs = ["later", "key:github"]
 what = "always on: memory, rooms, jobs, workers, the gates and the docs"
 group = "core"
 default = "on"
-abilities = ["abilities", "assistant-files", "attachments", "browser-folder", "capture", "claude-docs", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "new-room", "open-loops", "person-logins", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-files", "room-people", "room-settings", "room-usage", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
+abilities = ["abilities", "assistant-files", "attachments", "browser-folder", "capture", "claude-docs", "data-science", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "new-room", "open-loops", "person-logins", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-files", "room-people", "room-settings", "room-usage", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
 needs = []
