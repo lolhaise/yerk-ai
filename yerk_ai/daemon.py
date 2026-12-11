@@ -249,7 +249,7 @@ class Yerkd:
         token = secrets.token_hex(16)                      # this process's credential, bound with its session
         header = write_private(rdir / "hook-header", f"{mcp_server.HEADER}: {token}\n")    # curl reads it: never in an argv
         code = [*self.code_reads(), *self.plugin_reads(), *self.worker_reads(name), *self.docs_reads(name), *self.room_reads(name)] if self.owner(name) else []   # the checkouts that run, each worker's folder, Yerk's docs, the other rooms' work
-        ours = [t for t in YERK_TOOLS if t not in OWNER_TOOLS or self.owner(name)]      # setup, new_room: the owner's rooms alone
+        ours = [t for t in YERK_TOOLS if t not in OWNER_TOOLS or self.owner(name)]      # OWNER_TOOLS: the owner's rooms' alone
         settings: dict[str, Any] = {"permissions": {"allow": [f"Read(/{layer}/**)", *code, *ours, *conf.get("allow", [])],
                                                     "deny": [*self.never_read(), *self.sign_ins(name)]}, "hooks": hooks.settings_for(f"{self.url}/hook", header)}
         shell = conf.get("sandbox", dict(SANDBOX) if SHELLS & set(conf.get("tools") or []) else None)   # Claude Code's own

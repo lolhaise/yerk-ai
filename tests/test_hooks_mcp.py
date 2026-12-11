@@ -15,8 +15,8 @@ import pytest
 from starlette.testclient import TestClient
 
 from yerk_ai import context, hooks, mcp_server, words
-from yerk_ai.config import EXAMPLE_PRIVATE, budgets, rooms
-from yerk_ai.daemon import YERK_TOOLS, Yerkd
+from yerk_ai.config import EXAMPLE_PRIVATE, REPO, budgets, rooms
+from yerk_ai.daemon import OWNER_TOOLS, YERK_TOOLS, Yerkd
 from fake_channel import ConsoleChannel
 from yerk_ai.engine import SessionTable
 
@@ -169,6 +169,15 @@ def test_thirty_four_preloaded_tools_with_slim_schemas(tmp_path):
                                             {"web-ladder": web, "yerk": {"type": "stdio", "command": "x"}}).read_text())
     assert cfg["mcpServers"]["web-ladder"] == {**web, "env": {"YERK_TOOL_TIMEOUT": "180000"}}   # its own limit, told it (need 49)
     assert cfg["mcpServers"]["yerk"]["type"] == "http"   # yerk is never replaced
+
+
+def test_the_package_readme_counts_the_servers_tools_and_names_the_owner_rooms_ones():
+    """yerk_ai/README.md's line on mcp_server.py says how many tools the server hands a room and which of them are the owner's
+    rooms' alone. Each new tool moved it by hand (usage, codes) until one did not (ask), so it is read against YERK_TOOLS and
+    OWNER_TOOLS, the lists spec_for gives a room."""
+    line = next(x for x in (REPO / "yerk_ai" / "README.md").read_text().splitlines() if x.startswith("- `mcp_server.py`: "))
+    *some, last = [t.removeprefix("mcp__yerk__") for t in OWNER_TOOLS]
+    assert f"the {len(YERK_TOOLS)} tools every room gets" in line and f"({', '.join(some)} and {last} the owner rooms' alone)" in line, line
 
 
 def test_send_and_hold(tmp_path, capsys):
