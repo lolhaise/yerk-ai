@@ -47,7 +47,7 @@ def served() -> set[str]:
 
 def test_every_built_ability_sits_in_exactly_one_menu_entry_and_no_described_one_in_any():
     d = doc()
-    assert len(d["menu"]) == 12 and "core" in d["menu"]
+    assert len(d["menu"]) == 13 and "core" in d["menu"]
     assert misplaced(d) == []
     assert sum(len(e["abilities"]) for e in d["menu"].values()) == sum(a.get("state", "built") == "built" for a in d["abilities"].values())
     # a stand-in file: one built ability in no entry, one in two: both named

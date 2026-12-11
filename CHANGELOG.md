@@ -7,7 +7,59 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-12-11
+
+### need-2026-12-10-175 (a room gets the codes a site mails its person, without that person's inbox)
+- A person's room filling applications met sites that mail its person a security code before they take the form, and it
+  had no way to read any mail of the person's: it asked the person to read each code back, or the form stopped there,
+  and the only other way was the person handing over their whole inbox.
+- Now each room has an address of its own on a mailbox kept for the codes alone, `[codes]` in yerkd.toml (a Gmail address
+  made for this and its app password, which the new mail-codes entry of `/setup` asks for): its user with a tag after a
+  plus. The person sets one filter in their own mail, once, that forwards only the sites' mail there (Gmail confirms a
+  forwarding address first by mailing it, and that mail comes to the room the same way), and nothing else of their
+  inbox reaches the box.
+- The new `codes` tool, in every room, reads that mailbox read only (EXAMINE and BODY.PEEK, INBOX and spam) for the mail
+  whose first Delivered-To is the room's own address: the newest five of the last 15 minutes (up to a day), each its
+  sender, subject, text (its plain part, else its HTML part stripped) and links (one past 800 characters cut there and
+  saying so, since a cut link opens nothing), as a record. With `wait` (up to 120 seconds) it looks again every 10
+  seconds while none has come, so a room that just sent a form gets the code as it lands.
+- The tag is an HMAC over the room's name, its channel and the one person it answers, keyed by `secrets/codes.key`, made
+  once: no one guesses another room's address, a room whose person changed gets a new one (so the forwards of the person
+  it answered before reach no room), and a room that answers more than one person has none. Mail to the bare address,
+  to another room's, or one whose lower Delivered-To a sender wrote is never read past that header.
+- `[gmail]`, your own mailbox, is never read for it, so no read for a person's room opens your mail and no person learns
+  your address: a `[codes]` that names your own Gmail, in any spelling of it, is refused in every room whose privacy is
+  not owner. A refused login or a mailbox not reached is one line, never the password.
+
+**Upgrading**: nothing changes until you turn on mail-codes in `/setup` (or write `[codes] user` and `password_file` in
+yerkd.toml) and restart yerkd; then a room's `codes` call gives its address, and its person sets the filter.
+budgets.toml's `yerk_tools` rises by the tool's 826 characters to 41,304 and the session-start total with it, to
+146,500; the recall part by mail-codes's 12 to 2,752 and the per-message cap with it, to 6,402 (each counted with
+need-2026-12-10-174's room-chrome name in the census beside it).
+
 ## 2026-12-10
+
+### need-2026-12-10-174 (a room's own browser as a real Chrome on the owner's PC, a profile of the room's own)
+- A room with people that fills forms on its person's own accounts had a headless Chromium alone, which some sites
+  refuse, and the one real Chrome on the owner's PC was the owner's browser plug-in's, which serves owner rooms only.
+- Now the web plug-in's `web_browser` takes `browserEngine: "chrome"` in web.json's `fetch` section: it starts the
+  PC's own Google Chrome (`browserChromePath`, the PC's `chrome.exe` as the box runs it) on one profile folder a room
+  under `browserChromeProfiles` (the PC's folder as the box sees it), with a real window, never headless and never
+  flagged as automated, and drives it over its debug port. The profile and its sign-ins are kept when the room's
+  browser closes, which quits that Chrome.
+- Each room's Chrome takes the first port of `browserChromePort`'s range (9300, `browserChromePortCount` 16) that no
+  Chrome answers, its own last one first, and the connection goes to the browser its own profile's `DevToolsActivePort`
+  names, so it is never the owner's profile or another room's. The box reaches that port on the PC's loopback at
+  `browserChromeHost` (127.0.0.1, under WSL's mirrored networking), or, with `browserChromeBridge` naming the PC's
+  `powershell.exe`, through a PowerShell a connection started over WSL's interop and piped to it (NAT networking): no
+  relay, no firewall rule and no port on any network.
+- Every connection goes through the room's wall, as the headless one's does; its downloads are denied; a Chrome of the
+  room's left by a process that ended is closed before a start, and one a live process of the room holds refuses it.
+  Every other wall stands, and a robot check is still handed to the person.
+
+**Upgrading**: nothing to do for the headless browser, which stays the default. For a real Chrome, set `browserEngine`,
+`browserChromePath` and `browserChromeProfiles` in web.json's `fetch` section, and under WSL's NAT networking
+`browserChromeBridge` too (mirrored networking needs none).
 
 ### need-2026-12-09-167 (an owner's room sees how much of the Claude accounts one room used over a day or a week)
 - A room asked how much of the accounts one room uses could not say: no tool reported a room's use of the Claude
