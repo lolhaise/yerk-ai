@@ -1269,6 +1269,13 @@ def quiet(t, wait=20.0):
         time.sleep(0.05)
 
 
+def people_of(confs):
+    """The daemon's own people test (Yerkd.people), as each restart here builds Jobs the way the daemon does: over the room
+    confs that Jobs reads, a room that is not the owner's has people and the walls its tests' starts give it (job_room's
+    test); an owner room, or a name that is no room, has none."""
+    return lambda room: room in confs and str(confs[room].get("privacy", "owner")) != "owner"
+
+
 def job_room(s, tmp_path, monkeypatch, before):
     """A real Room `r` on the stand-in answering `before`, its first message answered in a session made for it, every
     RoomProcess.send recorded with the audience its session was made for, and a real jobs.Jobs on the same ledger (fake units)."""
@@ -1445,7 +1452,7 @@ def test_w11_a_script_run_no_daemon_took_is_posted_late_into_no_room_that_answer
     assert jobs.run("w11", priv, state, units=sd, handoff=down) == 1    # it ran while no daemon was up
     if case == "owner_to_family":
         room.conf.update(FAMILY)                         # the next start reads the room as family with person 11
-    j2 = jobs.Jobs(priv, state, s.ledger, {}, {"r": room}, {"r": rec}, {"r": room.conf}, {}, w, units=sd)   # that start
+    j2 = jobs.Jobs(priv, state, s.ledger, {}, {"r": room}, {"r": rec}, {"r": room.conf}, {}, w, units=sd, people=people_of({"r": room.conf}))   # that start
     asyncio.run(j2.reattach())
     run, = s.ledger.job_runs()
     now = w.answering("r")
@@ -1611,7 +1618,8 @@ def test_w13_a_watchs_batch_line_counts_and_dates_no_finding_made_for_another_au
     w = s.make(rooms)
     sd = FakeSystemd(tmp_path / "units")
     j = jobs.Jobs(priv, state, s.ledger, {"ops_room": "ops"}, rooms, chans,
-                  {"r": conf, "q": {"model": "m", "timezone": "UTC"}, "ops": {"model": "m", "timezone": "UTC"}}, {}, w, units=sd)
+                  confs := {"r": conf, "q": {"model": "m", "timezone": "UTC"}, "ops": {"model": "m", "timezone": "UTC"}}, {}, w, units=sd,
+                  people=people_of(confs))
     write_jobs(priv / "jobs.toml", w13_watch("w13", old_room, "echo oldfinding-7781", 1))
     j.stamp_all()                                        # the start's stamp: who the old watch's room answers then
     old_for = jobs.stamped(state, "w13", old_room)
@@ -1768,7 +1776,7 @@ def test_w15_a_job_set_again_by_hand_is_never_given_the_stamp_of_its_names_earli
     gen1 = jobs.taken(t.state, "w15")
     if at_start is not None:                           # a start: Jobs.__init__ runs stamp_all and stamp_runs
         change(t.conf, at_start)
-        t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd)
+        t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd, people=people_of({"r": t.conf}))
     stamp_now = names.get(s := jobs.stamped(t.state, "w15", "r"), s)
     change(t.conf, at_fire)
     rc = jobs.run("w15", t.priv, t.state, units=t.sd, handoff=lambda payload: asyncio.run(t.j.handle("", payload["job"])))
@@ -1902,7 +1910,7 @@ def test_w16_a_job_new_to_its_units_while_it_never_left_the_file_runs_for_no_aud
     gen1 = jobs.taken(t.state, "w16")
     before_start = names.get(s := jobs.stamped(t.state, "w16", "r"), s)
     if start:                                          # a start: Jobs.__init__ runs stamp_all and stamp_runs
-        t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd)
+        t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd, people=people_of({"r": t.conf}))
     stamp_now = names.get(s := jobs.stamped(t.state, "w16", "r"), s)
     rc = jobs.run("w16", t.priv, t.state, units=t.sd, handoff=lambda payload: asyncio.run(t.j.handle("", payload["job"])))
     run = [r for r in t.s.ledger.job_runs() if r["job"] == "w16"][0]
@@ -1975,7 +1983,7 @@ def test_w16e_a_job_in_error_brought_back_runs_for_no_audience_but_the_one_it_wa
     p, _ = jobs.sync(path, t.sd, t.j.env())
     where = "added" if "w16e" in p.added else "unchanged" if "w16e" in p.unchanged else "changed" if "w16e" in p.changed else "?"
     gen1 = jobs.taken(t.state, "w16e")
-    t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd)
+    t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd, people=people_of({"r": t.conf}))
     stamp_now = names.get(s := jobs.stamped(t.state, "w16e", "r"), s)
     rc = jobs.run("w16e", t.priv, t.state, units=t.sd, handoff=lambda payload: asyncio.run(t.j.handle("", payload["job"])))
     run = [r for r in t.s.ledger.job_runs() if r["job"] == "w16e"][0]
@@ -2048,7 +2056,7 @@ def test_w17_a_job_edited_by_hand_in_place_is_never_run_with_the_stamp_written_b
     gen1 = jobs.taken(t.state, "w17")
     if at_start is not None:                           # a start: Jobs.__init__ runs stamp_all and stamp_runs
         change(t.conf, at_start)
-        t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd)
+        t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd, people=people_of({"r": t.conf}))
     stamp_now = names.get(s := jobs.stamped(t.state, "w17", "r"), s)
     change(t.conf, at_fire)
     rc = jobs.run("w17", t.priv, t.state, units=t.sd, handoff=lambda payload: asyncio.run(t.j.handle("", payload["job"])))
@@ -2201,11 +2209,11 @@ def test_the_roll_forward_takes_anew_a_job_set_again_with_other_content_while_ro
     jobs.add(path, "fwd", jobs.fields_for("note", "*-*-* 10:00:00", f"Remember {again}.", "r", "UTC"))
     w = SimpleNamespace(hooks=[], answering=lambda room: B, models={})
     led = Ledger(state / "ledger.sqlite")
-    jobs.Jobs(priv, state, led, {}, {}, {}, {"r": {}}, {}, w, units=sd)      # the roll forward: this version's first start
+    jobs.Jobs(priv, state, led, {}, {}, {}, {"r": {}}, {}, w, units=sd, people=people_of({"r": {}}))      # the roll forward: this version's first start
     first = fwd_files(state)
     gen1 = {n: jobs.taken(state, n) for n in ("fwd", "kept")}
     stamps = {n: names.get(s := jobs.stamped(state, n, "r"), s) for n in ("fwd", "kept")}
-    jobs.Jobs(priv, state, led, {}, {}, {}, {"r": {}}, {}, w, units=sd)      # a second start
+    jobs.Jobs(priv, state, led, {}, {}, {}, {"r": {}}, {}, w, units=sd, people=people_of({"r": {}}))      # a second start
     second = fwd_files(state)
     for n in ("fwd", "kept"):
         assert jobs.run(n, priv, state, units=sd, handoff=lambda payload: {"ok": True}) == 0
@@ -2264,7 +2272,7 @@ def test_a_job_leaving_the_file_by_any_road_ends_its_taking_its_generation_and_s
     add = {"action": "add", "room": "r", "kind": "agent", "when": "2099-01-03 10:00", "name": "f12", "what": f"Look up {F12_WORD}."}
     if road == "tool_remove":
         f12_hand(t, "f12", "agent", F12_WORD)
-        t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd)
+        t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd, people=people_of({"r": t.conf}))
         assert f12_kept(t, "f12")[0] and jobs.stamped(t.state, "f12", "r") == audience("r", FAMILY) and t.sd.read(f"{jobs.UNIT}f12.timer") is None
         out = asyncio.run(t.j.handle("", {"action": "remove", "name": "f12"}))
         assert out.get("ok") and not [d for d in out["diff"] if d.startswith("- f12")], out
@@ -2328,9 +2336,9 @@ def test_the_first_start_gives_a_stamp_from_before_its_names_taking_once_or_remo
     (d / "20991231-000000").mkdir()
     (d / "audience.json").write_text(json.dumps({"room": "r", "audience": audience("r", BOTH)}))   # as it was written before
     assert jobs.stamped(t.state, name, "r") == ""
-    t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd)
+    t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd, people=people_of({"r": t.conf}))
     first = (jobs.stamped(t.state, name, "r"), f12_kept(t, name))
-    t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd)
+    t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd, people=people_of({"r": t.conf}))
     t.room.shutdown()
     assert (jobs.stamped(t.state, name, "r"), f12_kept(t, name)) == first and (d / "20991231-000000").is_dir()
     if held == "in_the_file":
@@ -2406,7 +2414,7 @@ def test_a_run_in_flight_at_the_first_start_whose_name_holds_another_kind_for_it
     now = time.time()
     rid = t.s.ledger.job_run_add(job="kinded", kind="script", room="r", unit=f"{jobs.UNIT}kinded", planned=now, fired=now,
                                  folder=str(folder))
-    j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, t.j.channels, t.j.room_confs, {}, t.w, units=t.sd)
+    j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, t.j.channels, t.j.room_confs, {}, t.w, units=t.sd, people=people_of(t.j.room_confs))
     assert jobs.stamped(t.state, "kinded", "r") == audience("r", conf)          # the note's, given at this start
     given = t.s.ledger.job_run_get(rid)
     out = asyncio.run(j.handle("", {"action": "result", "name": "kinded", "run": rid, "exit": 0, "timed_out": False,
@@ -2617,7 +2625,7 @@ def test_a_note_from_before_the_stamp_is_stamped_once_at_the_first_start_told_af
     assert not jobs.stamped(t.state, "daily", "r")       # from before the stamp: none kept
 
     def start():
-        return jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd)
+        return jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd, people=people_of({"r": t.conf}))
 
     async def go():
         t.w.begin(asyncio.get_running_loop())
@@ -2652,7 +2660,7 @@ def test_a_note_waiting_when_the_daemon_stopped_is_told_at_the_next_start_only_w
         t.w.waiting.pop("r", None)                # the daemon stopped: the turn it held went with it
         change(t.conf, BOTH)                      # 22 added (rooms.toml, read at the restart)
         t.room.last_human = time.time() - 600
-        t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd)
+        t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd, people=people_of({"r": t.conf}))
         await t.j.reattach()                      # the next start
         await asyncio.sleep(0.1)
         await asyncio.to_thread(quiet, t)
@@ -2969,7 +2977,7 @@ def test_a_late_script_output_is_held_the_same_nothing_posted_and_the_owner_told
         raise OSError("connection refused")
     assert jobs.run("late-out", t.priv, t.state, units=t.sd, handoff=down) == 1    # it ran while no daemon was up
     change(t.room.conf, FAMILY)                          # the next start reads the room as family with person 11
-    j2 = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, t.j.channels, t.j.room_confs, {}, t.w, units=t.sd)
+    j2 = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, t.j.channels, t.j.room_confs, {}, t.w, units=t.sd, people=people_of(t.j.room_confs))
     asyncio.run(j2.reattach())
     run, = t.s.ledger.job_runs(job="late-out")
     assert (t.rec.sent, t.rec.notified) == ([], []) and run["delivery"] == words.JOB_HELD
@@ -3118,7 +3126,7 @@ def test_a_late_post_after_a_restart_is_held_when_a_note_took_the_runs_name_whil
     def down(payload):
         raise OSError("connection refused")
     assert jobs.run("late-w12", t.priv, t.state, units=t.sd, handoff=taken_while_it_runs(t, "late-w12", down)) == 1
-    j2 = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, t.j.channels, t.j.room_confs, {}, t.w, units=t.sd)
+    j2 = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, t.j.channels, t.j.room_confs, {}, t.w, units=t.sd, people=people_of(t.j.room_confs))
     asyncio.run(j2.reattach())                           # the next start
     run = next(r for r in t.s.ledger.job_runs(job="late-w12") if r["kind"] == "script")
     assert [x for _, x, _ in t.rec.sent if LATE_W12_WORD in x] == [] and t.rec.notified == []
@@ -3145,7 +3153,7 @@ def test_a_notes_retell_after_a_restart_goes_by_its_own_stamp_when_a_later_note_
         await asyncio.to_thread(quiet, t)
         assert (await t.j.notes("r", note_add("retold", OTHER_WORD))).get("ok")
         t.room.last_human = time.time() - 600
-        t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd)
+        t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd, people=people_of({"r": t.conf}))
         await t.j.reattach()                      # the next start
         await asyncio.sleep(0.1)
         await asyncio.to_thread(quiet, t)
@@ -3191,7 +3199,7 @@ def test_a_run_in_flight_at_the_first_start_is_stamped_once_from_its_name_and_ne
     now = time.time()
     rid = t.s.ledger.job_run_add(job="carried", kind="script", room="r", unit=f"{jobs.UNIT}carried", planned=now, fired=now,
                                  folder=str(folder))      # as the runner wrote a run before: nothing of who it was made for
-    start = lambda: jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, t.j.channels, t.j.room_confs, {}, t.w, units=t.sd)  # noqa: E731
+    start = lambda: jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, t.j.channels, t.j.room_confs, {}, t.w, units=t.sd, people=people_of(t.j.room_confs))  # noqa: E731
     j = start()                                          # the first start of this version, the run still going
     if case == "readded_for_b":
         change(t.room.conf, BOTH)
@@ -3221,7 +3229,7 @@ def test_a_run_in_flight_whose_name_left_the_file_is_unstamped_held_with_people_
     rid = t.s.ledger.job_run_add(job="gone", kind="script", room="r", unit=f"{jobs.UNIT}gone", planned=now, fired=now,
                                  folder=str(folder))
     assert asyncio.run(t.j.handle("", {"action": "remove", "name": "gone"})).get("ok") and not jobs.stamped(t.state, "gone", "r")
-    j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, t.j.channels, t.j.room_confs, {}, t.w, units=t.sd)
+    j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, t.j.channels, t.j.room_confs, {}, t.w, units=t.sd, people=people_of(t.j.room_confs))
     out = asyncio.run(j.handle("", {"action": "result", "name": "gone", "run": rid, "exit": 0, "timed_out": False,
                                     "output": f"{GONE_WORD}\n", "stderr_tail": ""}))
     run, posted = t.s.ledger.job_run_get(rid), [x for _, x, _ in t.rec.sent if GONE_WORD in x]
@@ -3313,7 +3321,7 @@ def test_a_note_waiting_at_the_first_start_whose_note_left_the_file_is_held_in_a
         if "made" in {c[1] for c in t.s.ledger.db.execute("PRAGMA table_info(job_runs)")}:   # as the runner wrote it before
             t.s.ledger.db.execute("UPDATE job_runs SET made = NULL, deliver = NULL WHERE job = 'waited'")
         t.room.last_human = time.time() - 600
-        t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd)
+        t.j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd, people=people_of({"r": t.conf}))
         await t.j.reattach()                      # the first start of this version
         await asyncio.sleep(0.1)
         await asyncio.to_thread(quiet, t)
@@ -3380,7 +3388,7 @@ def test_a_runs_timeout_minutes_and_late_clock_are_its_own_when_its_name_is_set_
         assert rc == 0 and run["note"] == "timed out after 7 min"
         assert [x for _, x in t.rec.notified] == [words.job_line("r4", "timed out", 7 * 60)]
     else:
-        j2 = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, t.j.channels, t.j.room_confs, {}, t.w, units=t.sd)
+        j2 = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, t.j.channels, t.j.room_confs, {}, t.w, units=t.sd, people=people_of(t.j.room_confs))
         asyncio.run(j2.reattach())                       # the next start
         late = [x for _, x, _ in t.rec.sent if R4_WORD in x]
         assert rc == 1 and late == [f"(late: the daemon was not running when job r4 ran at "
@@ -3421,7 +3429,7 @@ def test_an_agent_run_in_flight_at_the_first_start_is_given_its_names_taking_onc
     rid = t.s.ledger.job_run_add(job="carried-a", kind="agent", room="r", unit=f"{jobs.UNIT}carried-a", planned=now, fired=now)
     if case == "left_the_file":
         assert asyncio.run(t.j.handle("", {"action": "remove", "name": "carried-a"})).get("ok")
-    j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd)
+    j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd, people=people_of({"r": t.conf}))
     if case == "left_the_file":
         assert asyncio.run(j.handle("", {**add, "what": f"Look up {W14_SECOND}."})).get("ok")     # set again after the start
     out = asyncio.run(j.handle("", {"action": "fire", "name": "carried-a", "run": rid}))
@@ -3489,7 +3497,7 @@ def test_a_batch_from_before_takings_across_two_rooms_is_counted_by_its_own_taki
                                   ended=now - 59, exit="exited 0", result="output", folder=str(folder), note=jobs.HELD_BACK,
                                   delivery=jobs.WAITING, told=now - 50)
     t.s.ledger.job_run_set(other, delivery=f"{jobs.BATCHED}{told}")
-    j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd)
+    j = jobs.Jobs(t.priv, t.state, t.s.ledger, {}, {"r": t.room}, {"r": t.s.chan}, {"r": t.conf}, {}, t.w, units=t.sd, people=people_of({"r": t.conf}))
     asyncio.run(j.reattach())                            # the first start: the waiting turn told again
     t.room.shutdown()
     text = "\n".join(x for _, x in asked if PAIR_WORD in x)
@@ -3575,7 +3583,7 @@ def f13_install(tmp_path, answers=None, rooms=("r",)):
                         led=Ledger(state / "ledger.sqlite"), answers=answers or {})
     t.env = jobs.env_for(priv, state)
     w = SimpleNamespace(hooks=[], answering=lambda room: t.answers.get(room, ""), models={})
-    t.start = lambda: jobs.Jobs(priv, state, t.led, {}, {}, {}, {r: {} for r in rooms}, {}, w, units=t.sd)
+    t.start = lambda: jobs.Jobs(priv, state, t.led, {}, {}, {}, {r: {} for r in rooms}, {}, w, units=t.sd, people=people_of({r: {} for r in rooms}))
     return t
 
 
