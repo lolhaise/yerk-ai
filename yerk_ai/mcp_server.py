@@ -2,12 +2,13 @@
 # official Python SDK) and the send tool's shape are adapted from Hermes Agent v0.22.2,
 # mcp_serve.py (create_mcp_server, messages_send), https://github.com/NousResearch/hermes-agent
 # Copyright (c) 2025 Nous Research. MIT License. See NOTICE.
-"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: thirty-two tools (send,
+"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: thirty-three tools (send,
 unsend, hold, recall, read_memory, remember, worker, schedule, settings, transcribe, voice_note, seen, render, watch, transcripts, need, text, email, delete, github_state,
-page, texts, texting, attachments, zoom, show, people, saved, logins, setup, new_room, usage; setup, new_room and usage the owner's rooms' alone,
+page, texts, texting, attachments, zoom, show, people, saved, logins, setup, new_room, usage, codes; setup, new_room and usage the owner's rooms' alone,
 new_room because no room writes rooms.toml or acts as the bot, usage because it shows every room and every account and no room reads the ledger). Transcribe, voice_note, watch, transcripts, text, email, github_state, attachments, unsend
 and saved are here and not plug-ins because the daemon has the network (github_state the token, unsend and saved the bot) and a room's shell has none, saved
-also because only the daemon reads the secrets and no room may, logins because no room writes the secrets folder, seen because no owner
+also because only the daemon reads the secrets and no room may, codes for both (the mailbox's login is a secret), logins because no room
+writes the secrets folder, seen because no owner
 room has a Write tool, render because LibreOffice needs a writable /tmp a room's sandbox does not give (and LaTeX a sandbox of its own, a shell or
 none), delete because that sandbox mounts all but the room's folders read-only, zoom because ffmpeg in a room's shell waits on an approval no
 one gives mid-turn, and show because that shell reaches no screen. A worker gets none of it: with [workers] yerk_tools its own stdio server
@@ -42,6 +43,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 
 from . import words
+from .mailcodes import MINUTES as CODE_MINUTES
 from .memory import READ_LINES, RECALL_K
 from .shape import PINS
 
@@ -109,6 +111,7 @@ class Daemon(Protocol):
     async def tool_setup(self, room: str, op: str = "list", name: str = "") -> dict[str, Any]: ...
     async def tool_new_room(self, room: str, name: str, person: str, voice: str, who: str, said: str, like: str = "") -> dict[str, Any]: ...
     async def tool_usage(self, room: str, of: str = "", days: int = 7) -> dict[str, Any]: ...
+    async def tool_codes(self, room: str, minutes: int = CODE_MINUTES, wait: int = 0) -> dict[str, Any]: ...
 
 
 def caller_room(ctx: Context) -> str:
@@ -360,6 +363,15 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         A saved name is never made again. Then the browser's type with that login types each part unseen. A login a person
         already has is theirs to save with /login in their own room, never in a message. Say its `line`."""
         return json.dumps(await daemon.tool_logins(caller_room(ctx), op, name, site, user, length, symbols))
+
+    @mcp.tool()
+    async def codes(minutes: int = CODE_MINUTES, wait: int = 0, *, ctx: Context) -> str:
+        """The codes and links a site mails your person (a job application's security code, a sign-up's email check), when a
+        site says it sent one: the mail their own filter forwards to this room's own address, never their inbox. `minutes`
+        how far back (15 unless asked, up to 1440); `wait` seconds to keep looking while none has come (0 to 120): after a
+        send that mails a code, wait 90. Each mail's sender, subject, text and links, newest first, and `address`, the
+        room's own; with none, its line says the one filter your person sets, once, to forward only the sites' mail there."""
+        return json.dumps(await daemon.tool_codes(caller_room(ctx), minutes, wait))
 
     @mcp.tool()
     async def setup(op: str = "list", name: str = "", *, ctx: Context) -> str:

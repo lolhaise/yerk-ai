@@ -307,6 +307,24 @@ price = "none"
 free_path = "this is the free path"
 asked_as = ["watch my email", "tell me when an email", "email alert", "mail alert", "tell me when they reply", "when they answer my email"]
 
+# need-2026-12-10-175: a person's room filling job applications met sites that mail its person a security code before they
+# take the form, and it had no way to read any mail of the person's; the person would have had to hand over their inbox.
+[abilities.mail-codes]
+state = "built"
+what = "The codes and links a site mails a room's person (a job application's security code, a sign-up's email check), read by that room without the person's inbox: the person sets one filter in their own mail, once, that forwards only the sites' mail to an address of the room's own on a mailbox kept for the codes alone, and the room's `codes` tool reads the mail delivered to that address, its sender, subject, text and links, waiting up to two minutes for a code still on its way."
+how = [
+  "The mailbox: [codes] user and password_file in yerkd.toml, a Gmail address made for this with its app password (the mail-codes entry of /setup asks both), never [gmail], the owner's own, so no read for a person's room opens the owner's mail and no person learns the owner's address: a [codes] that names the owner's own Gmail, in any spelling of it, is refused in every room whose privacy is not owner.",
+  "The address: the mailbox's user with a twelve-character tag after a plus, an HMAC over the room's name, its channel and the one person it answers, keyed by secrets/codes.key, made once from the system's randomness: no one guesses another room's address, and a room whose person changed, or one made again under an old name, gets a new one, so the forwards of the person it answered before reach no room. A room that answers more than one person has none.",
+  "The read: one connection a look, INBOX and the spam box opened read only (EXAMINE), each new mail's arrival and its Delivered-To alone fetched with BODY.PEEK, and only a mail whose first Delivered-To, the one the mailbox's own server writes on top, is the room's address read further: its sender, its subject, its text (its plain part, else its HTML part stripped) and its links. Nothing is marked, moved or deleted, and every other room's mail is never read past that header.",
+  "The answer: the newest five mails of the last 15 minutes (up to a day), looked for again every 10 seconds for `wait` seconds (up to 120) while none has come, each a record; with none, the filter the person sets and that Gmail mails a confirmation to the address first, which the room reads the same way. A refused login or a mailbox not reached is one line.",
+]
+tier = "free"
+needs = "a Gmail address of its own with 2-Step Verification on and an app password for it ([codes] user and password_file in yerkd.toml, the mail-codes entry of /setup), and one filter each person sets in their own mail that forwards the sites' mail to their room's address"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["emailed code", "emailed me a code", "email verification code", "security code email", "verification email",
+            "code in my email", "code they emailed", "codes job sites email", "read the code from my email", "forward my codes"]
+
 [abilities.outreach]
 state = "described"
 what = "Keeps outreach email threads labelled and says when someone replies, without touching drafts."
@@ -2711,6 +2729,17 @@ room = "{room}"
 cap = 5
 deliver = "tell"
 command = "yerk mail-watch --room {room}"
+
+[menu.mail-codes]
+what = "the codes sites mail a room's person, read from a mailbox of their own, never their inbox"
+group = "mail"
+default = "off"
+abilities = ["mail-codes"]
+needs = ["login:codes"]
+ask = [{ field = "address", what = "a Gmail address made for the codes alone", secret = false }, { field = "password", what = "an app password for it, made in that Google account", secret = true, file = "secrets/codes.password" }]
+[menu.mail-codes.yerkd.codes]
+user = "{address}"
+password_file = "secrets/codes.password"
 
 [menu.texting]
 what = "texts and iMessages sent and read through your Mac"

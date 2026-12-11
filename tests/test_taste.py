@@ -93,8 +93,8 @@ def test_the_part_fits_its_budget_in_claude_codes_characters_by_cutting_each_rep
 
 def test_the_per_message_cap_rose_by_the_taste_part():
     pm = budgets()["per_message"]
-    assert pm["on_hit"]["taste"] == 1500 and pm["cap"] == 5500 + pm["parts"]["place"] + 740   # and by the place part (location.py)
-    assert pm["on_hit"]["recall"] == 2740                       # and the recall line's 100 seven times (need-2026-11-09-74, need-2026-11-19-124, need-2026-11-21-135, tab-hold-2026-11-27, need-2026-12-04-146, need-2026-12-06-152 (need-2026-12-05-151 on the same 100) and need-2026-12-07-159 (need-2026-12-07-158 on the same 100)) and its 5 once (need-2026-12-09-166 folded over need-2026-12-09-169) and its 10 once (need-2026-12-09-166 folded over need-2026-12-09-170) and its 12 once (need-2026-12-09-167) and its 13 once (need-2026-12-10-174): the census of names
+    assert pm["on_hit"]["taste"] == 1500 and pm["cap"] == 5500 + pm["parts"]["place"] + 752   # and by the place part (location.py)
+    assert pm["on_hit"]["recall"] == 2752                       # and the recall line's 100 seven times (need-2026-11-09-74, need-2026-11-19-124, need-2026-11-21-135, tab-hold-2026-11-27, need-2026-12-04-146, need-2026-12-06-152 (need-2026-12-05-151 on the same 100) and need-2026-12-07-159 (need-2026-12-07-158 on the same 100)) and its 5 once (need-2026-12-09-166 folded over need-2026-12-09-169) and its 10 once (need-2026-12-09-166 folded over need-2026-12-09-170) and its 12 twice (need-2026-12-09-167, need-2026-12-10-175 folded over need-2026-12-10-174) and its 13 once (need-2026-12-10-174): the census of names
     assert sum(pm["parts"].values()) + sum(pm["on_hit"].values()) == pm["cap"]
 
 
