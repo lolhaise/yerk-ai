@@ -338,7 +338,9 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-10, need-2026-12-09-166 folded over need-2026-12-09-170: 6,355 to 6,365, the recall part's 10 below.
 
-- `cap = 6377`
+2026-12-10, need-2026-12-10-174: 6,377 to 6,390, the recall part's 13 below.
+
+- `cap = 6390`
 
 ## [per_message.parts]
 
@@ -389,7 +391,9 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-10, need-2026-12-09-167: 2,727. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,715 on main 6a9fadcb as the recall part renders it, and 2,727 with this branch's room-usage name (an owner's room sees how much of the Claude accounts one room used over a day or a week); the census rides whole or not at all, so 12 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 12.
 
-- `recall = 2727`
+2026-12-10, need-2026-12-10-174: 2,740. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,727 on main a5c2b54c as the recall part renders it, and 2,740 with this branch's room-chrome name (a room's own browser as a real Chrome on the owner's PC, a profile of the room's own); the census rides whole or not at all, so 13 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 13.
+
+- `recall = 2740`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 

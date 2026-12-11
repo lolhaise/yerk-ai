@@ -23,6 +23,7 @@ import dns from "node:dns/promises";
 import fs from "node:fs";
 import path from "node:path";
 import { isPrivateHost } from "./fetch/util.js";
+import { launchChrome } from "./chrome.mjs";
 import { handHost, startHand, tailnet } from "./hand.mjs";
 import { LINKED, mkdirs, openFile, writeNew } from "./nolink.mjs";
 import { truncateSanitized, wrapWebContent } from "./untrusted.mjs";
@@ -237,8 +238,10 @@ const state = { context: null, wall: null, launching: null, closing: null, tabs:
 
 // The engine on the wall: playwright-core's own proxy option, or CloakBrowser's (a proxy without credentials it hands to
 // Playwright as the same option). Loopback named, service workers blocked, WebRTC kept off any road around the proxy.
-export async function launch(settings, profile, wall) {
+// browserEngine "chrome": a real Chrome on the owner's PC, a profile of the room's own there, on the same wall (chrome.mjs).
+export async function launch(settings, profile, wall, opts = {}) {
   if (!wall?.server) throw new Error("the room's browser never starts without its wall");
+  if (settings.browserEngine === "chrome") return launchChrome(settings, wall, opts);
   const proxy = { server: wall.server, bypass: LOOPBACK };
   const args = ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"];
   if (settings.localBrowserEngine === "cloak") {
@@ -273,7 +276,7 @@ async function proveWall(ctx, wall) {
 // Both made from `root` part by part without following a link (nolink.mjs), before any launch: a link on the way throws
 // ELINKED and nothing starts. Chromium then takes the profile by its path for its whole run, which no check can hold: a
 // room with people's shell sees it and KEEP read-only, `browser` pinned (the daemon's wall); its workers all of `browser`.
-async function contextOf(work, settings, deps, root = work) {
+async function contextOf(work, settings, deps, root = work, room = "") {
   if (state.context) return state.context;
   await state.closing;
   const home = path.join(work, "browser");
@@ -288,7 +291,7 @@ async function contextOf(work, settings, deps, root = work) {
     const wall = await startWall(deps.judge ? { judge: deps.judge } : {});
     let ctx;
     try {
-      ctx = await (deps.launch || launch)(settings, profile, wall);
+      ctx = await (deps.launch || launch)(settings, profile, wall, { room, deps: deps.chrome });
     } catch (err) {
       await wall.close();
       throw err;
@@ -516,14 +519,14 @@ async function readBack(el, c) {
 
 const failed = (err) => String(err?.message || err).split("\n")[0].slice(0, 160);
 
-async function open(args, { work, root, settings, deps }) {
+async function open(args, { work, root, settings, deps, room }) {
   const url = String(args.url ?? "").trim();
   const why = await openable(url, deps.lookup);
   if (why) return { refused: `web_browser did not open ${url}: ${why}.` };
   if (state.tabs.size >= MOST_TABS) return { refused: `this room has ${MOST_TABS} tabs open; close one first` };
   let ctx;
   try {
-    ctx = await contextOf(work, settings, deps, root);
+    ctx = await contextOf(work, settings, deps, root, room);
   } catch (err) {
     if (err?.code === "ELINKED") return { refused: `web_browser did not start the room's browser: ${err.message}.` };
     const msg = failed(err);
@@ -633,13 +636,13 @@ const ACT = {
 
 // One call: { action, url, tab, label, nth, value, path, confirmed, heard, max_chars }. Returns the answer's text, or
 // { refused }. `worker`: this process runs in a Yerk worker.
-export async function browse(args, { work, root = work, settings, deps = {}, worker = false }) {
+export async function browse(args, { work, root = work, settings, deps = {}, worker = false, room = "" }) {
   const a = args.action;
   if (!ACTIONS.includes(a)) return { refused: `action is one of ${ACTIONS.join(", ")}` };
   clearTimeout(state.idleTimer);
   state.active++;
   try {
-    const out = await dispatch(a, args, { work, root, settings, deps, worker });
+    const out = await dispatch(a, args, { work, root, settings, deps, worker, room });
     const notes = state.notes.splice(0).filter((n) => !n.page?.isClosed?.()).map((n) => n.text);
     if (!notes.length) return out;
     return typeof out === "string" ? [out, ...notes].join("\n") : { refused: [out.refused, ...notes].join("\n") };

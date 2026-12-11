@@ -2270,6 +2270,26 @@ free_path = "this is the free path"
 asked_as = ["apply to jobs for me", "fill in this application", "fill out the form for me", "submit the form for me",
             "sign me up on the site", "a browser of my own", "upload my resume to the site"]
 
+# need-2026-12-10-174: a room with people filling forms on its person's own accounts had a headless Chromium alone, and
+# the one real Chrome on the owner's PC was the owner's browser plug-in's, which serves owner rooms only.
+[abilities.room-chrome]
+state = "built"
+what = "The room's own browser as a real Google Chrome on the owner's PC, with a profile of the room's own there: with browserEngine \"chrome\" in web.json's fetch section, the web plug-in's web_browser starts the PC's own Chrome on one folder a room under browserChromeProfiles and drives it over its debug port, so a site sees the browser a person uses and nothing is paid for; never the owner's own profile, the owner's browser plug-in's or another room's."
+how = [
+  "One Chrome a room, started on the first open: its profile folder named by the room under browserChromeProfiles (the PC's folder as the box sees it, /mnt/<drive>/...), its window a real one on the PC's screen, never headless and never flagged as automated; the room's browser closing quits it, the profile and its sign-ins kept for the next start.",
+  "Its own port: the first of browserChromePort's range (9300, browserChromePortCount 16 ports) that no Chrome answers, the room's own last one first, and the connection goes to the browser its own profile's DevToolsActivePort names, its port and its own id, which no other room's Chrome answers.",
+  "Reached on the PC's own loopback: at browserChromeHost where the box shares it (WSL's mirrored networking), or, with browserChromeBridge naming the PC's powershell.exe, each connection through a PowerShell started over WSL's interop and piped to that port (NAT networking), so no relay, no firewall rule and no port on any network is needed.",
+  "Every connection it makes goes through the room's wall, the same proxy in the plug-in's process the headless one uses, loopback named, so a private address stays refused; its downloads are denied, so a page saves nothing on the PC's own disk.",
+  "The room's own Chrome left running by a process that ended is closed before a start, so each start is on the live wall; one a live process of the room holds is that process's, and the start is refused.",
+  "Every other wall of the room's browser stands: a send waits for confirmed and heard, a password, a card and a payment are refused, a robot check is named and handed to the person (form-hand); a real Chrome does not pass a check for them.",
+]
+tier = "free"
+needs = "room-browser, Google Chrome installed on the owner's PC, and browserEngine, browserChromePath and browserChromeProfiles in web.json's fetch section, with browserChromeBridge naming the PC's powershell.exe where the box runs WSL's NAT networking"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["a real chrome profile for each room", "a chrome profile for each person", "a real chrome instead of a headless browser",
+            "the room's browser as real chrome", "sites block the headless browser"]
+
 # need-2026-12-09-169: a room with people filling job applications on its person's word met a reCAPTCHA picture challenge
 # at every send on one job board's forms, and its own browser had no hold to give: the owner's hold puts a tab on the
 # owner's screen, and the person was on a device of their own, so each filled form was redone there by hand.
@@ -2636,7 +2656,7 @@ asked_as = ["delete a file in the work folder", "delete a file of your own", "re
 what = "pages, search and pictures from the web, and a browser that opens, reads and fills pages"
 group = "reach"
 default = "on"
-abilities = ["web", "web-documents", "room-browser", "form-hand", "bookings-guest", "commons-answers", "oebb-trains", "worker-web"]
+abilities = ["web", "web-documents", "room-browser", "room-chrome", "form-hand", "bookings-guest", "commons-answers", "oebb-trains", "worker-web"]
 needs = ["node", "chromium"]
 server = "web"
 allow = ["web_fetch", "web_search", "web_image", "web_browser"]

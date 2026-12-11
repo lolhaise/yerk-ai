@@ -760,7 +760,8 @@ typical = 1500
 # 2026-12-08, need-2026-12-07-158: on need-2026-12-07-159's same 100, folded over it (the recall part's note below).
 # 2026-12-10, need-2026-12-09-166 folded over need-2026-12-09-169: 6,350 to 6,355, the recall part's 5 below.
 # 2026-12-10, need-2026-12-09-166 folded over need-2026-12-09-170: 6,355 to 6,365, the recall part's 10 below.
-cap = 6377
+# 2026-12-10, need-2026-12-10-174: 6,377 to 6,390, the recall part's 13 below.
+cap = 6390
 
 # The parts every message carries, one cap each: the clock line, the metadata line and, in an owner room, the place line.
 [per_message.parts]
@@ -851,7 +852,12 @@ output_cap = 10000
 # room sees how much of the Claude accounts one room used over a day or a week); the census rides whole or not at all, so
 # 12 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000
 # stands; the cap above rose by the same 12.
-recall = 2727
+# 2026-12-10, need-2026-12-10-174: 2,740. On a fresh install (no key, none of the programs) the answer to "what can you
+# do" needs 2,727 on main a5c2b54c as the recall part renders it, and 2,740 with this branch's room-chrome name (a room's
+# own browser as a real Chrome on the owner's PC, a profile of the room's own); the census rides whole or not at all, so
+# 13 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000
+# stands; the cap above rose by the same 13.
+recall = 2740
 # Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook
 # or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 rules = 1500

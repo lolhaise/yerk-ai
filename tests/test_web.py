@@ -112,6 +112,32 @@ def test_yerk_explain_oebb_trains_answers_from_the_abilities_file_and_a_room_s_t
     assert "const trip = oebbJourney(url);" in tools and "An ÖBB ticket shop link (" in tools
     assert "(`yerk explain oebb-trains`)" in (REPO / "docs" / "GUIDE.md").read_text()
 
+def test_yerk_explain_room_chrome_answers_from_the_abilities_file_and_web_browser_drives_a_real_chrome_a_room(tmp_path, capsys):
+    """Need 174: a room with people filling forms on its person's own accounts had a headless Chromium alone, and the one
+    real Chrome on the owner's PC was the owner's browser plug-in's, which serves owner rooms only. web_browser now takes
+    browserEngine "chrome": the PC's own Chrome on a profile folder of the room's own, on its own debug port, behind the
+    room's wall (plugins/web/test/chrome.test.mjs has each room's folder and port, the wall, the bridge and the
+    refusals), an ability of its own, free."""
+    assert cli.main(["explain", "room-chrome", "--private", str(EXAMPLE_PRIVATE), "--state", str(tmp_path)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    tab = abilities.manifest()
+    ab = tab["room-chrome"]
+    assert lines[:2] == [f"{words.DONE} room-chrome: {words.ability('on')[1]}", ab["what"]]
+    assert all(w in ab["what"] for w in ("real Google Chrome", "profile of the room's own", "web_browser", "browserChromeProfiles"))
+    assert ab["tier"] == "free" and ab["price"] == "none" and "key" not in ab and "room-browser" in ab["needs"]
+    menu = tomllib.loads((REPO / "abilities.toml").read_text())["menu"]["browser"]["abilities"]
+    assert menu.index("room-chrome") == menu.index("room-browser") + 1
+    found = abilities.asked("could this room run a real chrome instead of a headless browser for its forms?", None, tab)
+    assert "room-chrome" in [e["key"] for e in found]
+    lib = REPO / "plugins" / "web" / "lib"
+    assert 'if (settings.browserEngine === "chrome") return launchChrome(settings, wall, opts);' in (lib / "browser.mjs").read_text()
+    chrome = (lib / "chrome.mjs").read_text()
+    assert "--proxy-bypass-list=<-loopback>" in chrome and "connectOverCDP" in chrome and "DevToolsActivePort" in chrome
+    assert '"--enable-automation"' not in chrome and '"--headless' not in chrome
+    tools = (lib / "tools.mjs").read_text()
+    assert "room: at.room" in tools and "chromePresent(settings)" in tools
+    assert "(`yerk explain room-chrome`)" in (REPO / "docs" / "GUIDE.md").read_text()
+
 def test_yerk_explain_web_documents_answers_from_the_abilities_file_and_web_fetch_keeps_a_document_s_bytes(tmp_path, capsys):
     """Need 87 (2026-11-11): a room asked what a province's form asks for met web_fetch's binary wall on the form's own Word
     file and on two PDF copies of it, "these tools read no other binary file", and answered off a forms list page and
