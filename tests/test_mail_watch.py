@@ -614,7 +614,7 @@ def test_the_guide_says_a_mail_watch_needs_no_script_and_settings_list_the_serve
             "and never a word its sender wrote, and tells of each mail once; `--show` prints what matches now by hand and keeps "
             "nothing.\n") in (REPO / "docs" / "GUIDE.md").read_text()
     assert ("- `smtp_port`: that server's port (default 465)\n- `host`: the mail server `yerk import gmail` and `yerk mail-watch` read "
-            "from (default imap.gmail.com)\n\n### [imessage]\n") in (REPO / "docs" / "settings.md").read_text()
+            "from (default imap.gmail.com)\n\n### [codes]\n") in (REPO / "docs" / "settings.md").read_text()      # [codes] next (need 175)
 
 
 # Added at the judging (2026-12-04): what a line-for-a-line break of the watch still passed, each pinned here

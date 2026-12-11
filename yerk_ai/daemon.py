@@ -32,8 +32,8 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
-from . import (beat, context, curate, deletes, deploy, docs, doctor, due, emails, evidence, gates, github, hooks, inbox, jobs, location, logins, mcp_server,
-               memory, mentions, move, needs, nolink, paycards, pictures, pipeline, render, shape, signin, status, taste, texts, transcribe, transcripts, usage, voice_note,
+from . import (beat, context, curate, deletes, deploy, docs, doctor, due, emails, evidence, gates, github, hooks, inbox, jobs, location, logins, mailcodes,
+               mcp_server, memory, mentions, move, needs, nolink, paycards, pictures, pipeline, render, shape, signin, status, taste, texts, transcribe, transcripts, usage, voice_note,
                watch, workers)
 from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
 from .channels import page
@@ -59,7 +59,7 @@ YERK_TOOLS = ["mcp__yerk__send", "mcp__yerk__hold", "mcp__yerk__recall", "mcp__y
               "mcp__yerk__voice_note", "mcp__yerk__seen", "mcp__yerk__render", "mcp__yerk__watch", "mcp__yerk__need", texts.TOOL, deletes.TOOL, emails.TOOL,
               "mcp__yerk__github_state", "mcp__yerk__page", "mcp__yerk__texts", "mcp__yerk__transcripts",
               "mcp__yerk__attachments", "mcp__yerk__zoom", "mcp__yerk__texting", "mcp__yerk__show", "mcp__yerk__people", "mcp__yerk__unsend",
-              "mcp__yerk__saved", "mcp__yerk__logins", "mcp__yerk__setup", "mcp__yerk__new_room", "mcp__yerk__usage"]
+              "mcp__yerk__saved", "mcp__yerk__logins", "mcp__yerk__setup", "mcp__yerk__new_room", "mcp__yerk__usage", "mcp__yerk__codes"]
 SETUP_TOOL = "mcp__yerk__setup"      # the owner's rooms' alone: spec_for leaves it off every other room's allow
 OWNER_TOOLS = (SETUP_TOOL, "mcp__yerk__new_room", "mcp__yerk__usage")     # each the owner's rooms' alone, as setup is
 USAGE_DAYS = 31        # the most days back one `usage` call sums, a month's
@@ -493,6 +493,32 @@ class Yerkd:
         r = await asyncio.to_thread(logins.make, self.private, name, site, user, room, length, symbols, mine,
                                     functools.partial(self.alone, room))
         log.info("logins: %s, make %s", room, f"{r['name']} for {r['site']}" if r["ok"] else "refused")
+        return r
+
+    async def tool_codes(self, room: str, minutes: int = mailcodes.MINUTES, wait: int = 0) -> dict[str, Any]:
+        """The `codes` tool (need 175): the mail a site sent the room's person, forwarded by their own filter to the room's own
+        address on the [codes] mailbox (mailcodes.answer), never [gmail], the owner's, refused to a room whose privacy is not
+        owner even when [codes] names it. The address is drawn from the room's name, its channel and the one person it answers,
+        so a room that answers more than one has none. The log line counts the mail, never a word of it."""
+        if room not in self.rooms:
+            return {"ok": False, "line": words.CODES_NO_ROOM}
+        if len(ids := people(room, self.room_confs[room])) > 1:
+            return {"ok": False, "line": words.CODES_SHARED}
+        if isinstance(minutes, bool) or not isinstance(minutes, int) or not 1 <= minutes <= mailcodes.MOST_MINUTES:
+            return {"ok": False, "line": words.CODES_MINUTES.format(most=mailcodes.MOST_MINUTES)}
+        if isinstance(wait, bool) or not isinstance(wait, int) or not 0 <= wait <= mailcodes.LONGEST:
+            return {"ok": False, "line": words.CODES_WAIT.format(most=mailcodes.LONGEST)}
+        if not emails.ADDRESS.fullmatch(user := str(dict(self.conf.get("codes") or {}).get("user") or "").strip()):
+            return {"ok": False, "line": words.CODES_NO_BOX}
+        if not self.owner(room) and mailcodes.same(user, str(dict(self.conf.get("gmail") or {}).get("user") or "")):
+            return {"ok": False, "line": words.CODES_OWN_BOX}          # the owner's own mailbox: never read for a person's room
+        try:
+            k = await asyncio.to_thread(mailcodes.key, self.private)
+        except OSError:
+            return {"ok": False, "line": words.CODES_NO_KEY}
+        mine = mailcodes.address(user, mailcodes.tag(k, room, str(self.room_confs[room].get("channel") or ""), next(iter(ids), None)))
+        r = await mailcodes.answer(dict(self.conf["codes"]), self.private, mine, minutes, wait)
+        log.info("codes: %s, %s mail(s) of the last %d min", room, len(r["mail"]) if r["ok"] else "no", minutes)
         return r
 
     async def card_save(self, room: str, name: str, number: str, expiry: str, cvc: str, holder: str = "", postal: str = "") -> dict[str, Any]:
