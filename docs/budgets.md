@@ -1351,7 +1351,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-10, people-audience-2026-12-09: main a5c2b54c folded in (need-2026-12-09-167, at 46,478) beside the branch's own 644 (46,876 less 6a9fadcb's 46,232), not folded to fit: 47,122, the folded tree counted.
 
-- `lines = 47122`
+2026-12-10, people-audience-2026-12-09's fix 14: a job edited in place is judged at its making too (a taking that holds other content ends and the run is made of a new one, unstamped), the fire is handed no job and a note is not listed while its taking holds other content, not folded to fit: jobs.py 5 (the making's judgment, job_of's and shown's, the docstrings). 47,127: 47,122 plus 5, the tree counted.
+
+- `lines = 47127`
 
 ## Uncapped
 

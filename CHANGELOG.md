@@ -220,6 +220,11 @@ install that keeps its own budgets.toml raises them the same.
   whose unit files go while it stays in the jobs file (removed by hand, a state folder brought back onto another box, a
   line that does not load for a while, a one-shot past its time) keeps who it was set for, and runs for them alone
   when it loads again holding the same.
+- A job edited by hand in place is judged when it comes due as well, with no `yerk jobs sync` and no restart between: its
+  run is made as a new setting (held in a room with people, posted in an owner room), a run made just before the edit
+  starts no worker with the new words, and a room's own list of its notes leaves out a note whose message was changed
+  so until a sync or a start; a job given only a new time keeps its own. A failing script mended by changing its command
+  is a new setting too, so its first good run does not edit the earlier setting's alert to say it is ok again.
 - A worker started from a room with people now runs its add-ons named after that room, so the web plug-in keeps its
   files and its form browser's profile in the room's own work folder (read-only to the worker), never in the worker's
   folder, which its shell can write.
