@@ -863,3 +863,28 @@ def test_w18f_a_people_rooms_waiting_worker_counts_its_own_rooms_workers_ahead_o
     assert mine["line"] == 1 and W.IN_LINE.format(nth=W.nth(1), name=mine["account"]) in card, (
         f"a worker of a room with people was told its place in line counting {ahead} worker(s) of the owner's rooms: {mine['line']}")
     assert owners["line"] == ahead + 2 and W.IN_LINE.format(nth=W.nth(3), name=mine["account"]) not in card
+
+
+@pytest.mark.parametrize("case", ["control", "linked"])
+def test_w18g_a_people_workers_report_lists_no_worktree_a_link_in_its_folder_names(tmp_path, monkeypatch, case):
+    """The room's own `worker report` lists the worktrees in its worker's folder: a link there named as one (`wt`, what `ln -s
+    <a folder> wt` makes) to a made-up folder of the owner's that holds a .git file is listed as none, so whether such a
+    folder of the owner's holds one never reaches the room; [control]: a folder of its own with its .git file is listed."""
+    p = people(tmp_path, monkeypatch)
+    out, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "Sort the recipes."}))
+    assert out.get("ok") and out.get("id"), f"the road was not driven: the room's own worker did not start ({out})"
+    d = Path((p.y.ledger.worker_get(str(out["id"])) or {})["staging"])
+    theirs = p.private / "owner-tree"
+    theirs.mkdir()
+    (theirs / ".git").write_text(f"gitdir: {p.private / 'repo' / '.git' / 'worktrees' / 'owner-tree'}\n")
+    if case == "control":
+        (d / "wt").mkdir()
+        (d / "wt" / ".git").write_text((theirs / ".git").read_text())
+    else:
+        os.symlink(theirs, d / "wt")
+    got, = go(p.y.tool_worker("family-room", {"action": "report", "id": str(out["id"])}))
+    print(f"\nW18g {case}: the room's `worker report` lists {got.get('worktrees')}")
+    assert got.get("ok"), got
+    assert got["worktrees"] == ([str(d / "wt")] if case == "control" else []), (
+        "the room's own `worker report` listed a link in its worker's folder as a worktree, so it tells whether a folder of the "
+        f"owner's holds a .git file: {got['worktrees']}")

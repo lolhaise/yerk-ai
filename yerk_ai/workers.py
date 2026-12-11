@@ -2165,12 +2165,12 @@ def branch(tree: Path, now: float | None = None) -> dict[str, Any]:
 
 
 def report(ledger: Ledger, wid: str, limit: int = 6000) -> dict[str, Any]:
-    """A worker's report: its path, first line and text (at most `limit` characters), its worktrees and each one's branch
-    as git has it (branch)."""
+    """A worker's report: its path, first line and text (at most `limit` characters), its worktrees (each a folder of its
+    own holding a .git file, read through own_file: a link there names none) and each one's branch as git has it (branch)."""
     if (row := ledger.worker_get(wid)) is None:
         return {"ok": False, "error": f"no worker {wid!r}"}
     text = (own_file((at := Path(row["report"])).parent, at.name, most=4 * limit + 4) or b"").decode(errors="replace")
-    trees = worktrees(Path(row["staging"])) if row["staging"] else []
+    trees = [t for t in worktrees(Path(row["staging"])) if own_file(Path(row["staging"]), Path(t).name, ".git", most=0) is not None] if row["staging"] else []
     return {"ok": True, "id": wid, "state": row["exit"] or "running", "report": row["report"], "job": row.get("job") or "",
             "first_line": first_line(Path(row["report"])), "text": text[:limit], "trimmed": len(text) > limit,
             "unit": row["unit"], "exit_detail": row["exit_detail"], "staging": row["staging"], "account": row["account"],
