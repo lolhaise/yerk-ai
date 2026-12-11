@@ -76,6 +76,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hmac
+import io
 import json
 import logging
 import os
@@ -85,6 +86,7 @@ import secrets
 import shutil
 import site
 import socket
+import stat
 import struct
 import subprocess
 import sys
@@ -96,7 +98,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Sequence
 
-from . import hold, words
+from . import hold, nolink, words
 from .accounts import TOKEN_ENV, Account, Cooldowns, account_env, pick
 from .card import ROWS_SHOWN, short
 from .config import EFFORTS, PACKAGE, clamped_window, room_settings, uncapped, write_private
@@ -124,6 +126,9 @@ ADDON = re.compile(r"^mcp__([A-Za-z0-9_-]+?)(?:__([A-Za-z0-9_-]+))?$")   # a roo
 NAMED, NAMED_END, WILD = re.compile(r"(?<![^\s(\[{<'\"`=])~?/[^\s'\"`()\[\]{}<>]*"), ".,;:!?", re.compile(r"[*?]")
 CREDENTIAL = re.compile(r"key|token|secret|pass|auth|cookie|credential", re.I)   # an env name or header that hands one over
 TAIL_MOST, TAIL_BLOCK = 8 << 20, 1 << 20       # bytes: the most of a stdout.jsonl read back for its last result event, a read's size
+# bytes the daemon reads of a file in a worker's own folder (own_file), each caller's: TASKS.md for the card's rows, the head of
+# REPORT.md for its first line, exit.json, a worktree's .git pointer; the report's text reads 4 bytes a character it shows
+ROWS_MOST, LINE_MOST, EXIT_MOST, POINTER_MOST = 256 << 10, 64 << 10, 64 << 10, 8 << 10
 PUMP_EVERY = 5.0                               # seconds between looks for an idle room with a relay waiting
 YOUNG = 120.0                                  # seconds after its start a worker missing from the unit list is not lost yet
 MEMORY_MAX = "4G"                              # a worker unit's memory ceiling (MemoryMax), no swap past it
@@ -1090,64 +1095,91 @@ class Watch:
 
 
 # the card
-def tasks_of(path: Path) -> list[tuple[bool, str]]:
-    """TASKS.md's checklist lines: (ticked, text)."""
+def own_file(folder: Path, *parts: str, most: int, tail: bool = False) -> bytes | None:
+    """A file of a worker's own folder as the daemon reads it, as the owner and outside the worker's unit, whose shell writes
+    that folder (its unit binds it read and write, Systemd.back; its sandbox writes its working folder): `folder` opened by
+    its path (its parent is the daemon's, which no unit of a worker writes), each part below it at the fd of the one above
+    with O_NOFOLLOW (nolink.pinned), the file's own name O_NOFOLLOW|O_NONBLOCK and taken only when its fstat says a regular
+    file, then at most `most` bytes read from that descriptor (its last `most` with `tail`). None, no file, for a link at
+    any part (to anything), a FIFO, a device, a socket or a folder there, nothing there or any error: each caller reads that
+    as no report, no rows, no message or no exit record. One open and its descriptor, never a look and then an open."""
+    *up, name = parts
     try:
-        lines = path.read_text(errors="replace").splitlines()
+        at = nolink.pinned(folder, *up, make=False)
     except OSError:
-        return []
+        return None
+    try:
+        fd = os.open(nolink.plain(name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=at)
+    except OSError:
+        return None
+    finally:
+        os.close(at)
+    try:
+        if not stat.S_ISREG((st := os.fstat(fd)).st_mode):
+            return None
+        if tail and st.st_size > most:
+            os.lseek(fd, st.st_size - most, os.SEEK_SET)
+        got: list[bytes] = []
+        while (left := most - sum(map(len, got))) > 0 and (b := os.read(fd, min(left, TAIL_BLOCK))):
+            got.append(b)
+        return b"".join(got)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
+def tasks_of(path: Path) -> list[tuple[bool, str]]:
+    """TASKS.md's checklist lines: (ticked, text), read through own_file (none at a link, a FIFO or no file)."""
+    lines = (own_file(path.parent, path.name, most=ROWS_MOST) or b"").decode(errors="replace").splitlines()
     return [(m.group(1) != " ", m.group(2)) for x in lines if (m := TICK.match(x))]
 
 
 def first_line(path: Path) -> str:
-    """The report's first non-empty line, heading marks dropped; "" when there is no report."""
-    with contextlib.suppress(OSError), open(path, errors="replace") as f:
-        for x in f:
-            if x.strip():
-                return short(x.strip().lstrip("#").strip(), 200)
+    """The report's first non-empty line, heading marks dropped; "" when there is no report (own_file: none at a link)."""
+    for x in io.TextIOWrapper(io.BytesIO(own_file(path.parent, path.name, most=LINE_MOST) or b""), errors="replace"):
+        if x.strip():
+            return short(x.strip().lstrip("#").strip(), 200)
     return ""
 
 
 def last_message(folder: Path) -> str:
-    """A worker's last message: the `result` of the last result event in its stdout.jsonl."""
-    try:
-        lines = (folder / "stdout.jsonl").read_text(errors="replace").splitlines()
-    except OSError:
-        return ""
-    for line in reversed(lines):
-        try:
-            ev = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(ev, dict) and ev.get("type") == "result":
-            return str(ev.get("result") or "").strip()
-    return ""
+    """A worker's last message: the `result` of the last result event in its stdout.jsonl (last_result's)."""
+    return str((last_result(folder / "stdout.jsonl") or {}).get("result") or "").strip()
 
 
 def last_result(path: Path, most: int = TAIL_MOST) -> dict[str, Any] | None:
-    """The last result event in a stdout.jsonl, read from the file's end by blocks and never past its last `most` bytes, so
-    a long run's file is never held whole; None when none is there, or the file cannot be read."""
-    try:
-        with open(path, "rb") as f:
-            start = end = f.seek(0, os.SEEK_END)
-            cut = b""                                    # a line's end that a block's start cut: the block before ends it
-            while start > 0 and end - start < most:
-                start -= (step := min(TAIL_BLOCK, start, most - (end - start)))
-                f.seek(start)
-                lines = (f.read(step) + cut).split(b"\n")
-                cut = lines.pop(0) if start > 0 else b""
-                for line in reversed(lines):
-                    if b'"result"' not in line:
-                        continue
-                    try:
-                        ev = json.loads(line)
-                    except (ValueError, RecursionError):
-                        continue
-                    if isinstance(ev, dict) and ev.get("type") == "result":
-                        return ev
-    except OSError:
+    """The last result event in a stdout.jsonl, read through own_file from the file's end and never past its last `most`
+    bytes, so a long run's file is never read whole; None when none is there, or the file cannot be read (a link, a FIFO)."""
+    if (data := own_file(path.parent, path.name, most=most + 1, tail=True)) is None:
         return None
+    lines = data[-most:].split(b"\n") if most > 0 else []
+    if len(data) > most:                                 # the window starts inside the file: its first piece may be a cut line
+        lines = lines[1:]
+    for line in reversed(lines):
+        if b'"result"' not in line:
+            continue
+        try:
+            ev = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(ev, dict) and ev.get("type") == "result":
+            return ev
     return None
+
+
+def exit_of(folder: Path) -> dict[str, Any]:
+    """The exit record its unit's ExecStopPost wrote (post), read through own_file: {} for none, a link, a FIFO or no table."""
+    try:
+        x = json.loads(own_file(folder, EXIT, most=EXIT_MOST) or b"{}")
+    except (ValueError, RecursionError):
+        return {}
+    return x if isinstance(x, dict) else {}
+
+
+def exited(folder: Path) -> bool:
+    """An exit record is there: a regular file at exit.json, never one a link names (own_file)."""
+    return own_file(folder, EXIT, most=0) is not None
 
 
 def run_use(folder: Path) -> dict[str, Any]:
@@ -1300,15 +1332,14 @@ def relay_text(row: dict[str, Any], end: dict[str, Any], cap: int, tail: str = "
     ran = float(end["finished"]) - float(row["started"])
     head = (f"[worker {row['id']} finished] {state}, {words.of_cap(ran, float(row['cap']))}"
             + (f"; {note}" if (note := oom_note(end)) else "") + "\n" + (f"first line: \"{end['result']}\"\n" if end.get("result") else ""))
-    try:
-        body = Path(row["report"]).read_text(errors="replace").strip()
-    except OSError:
-        body = "(no report file)"
+    raw = own_file((at := Path(row["report"])).parent, at.name, most=(most := 4 * cap + 4 if cap else TAIL_MOST))
+    body = "(no report file)" if raw is None else raw.decode(errors="replace").strip()
     saved = relay_line(row)
     whole = ("the report, all of it:\n", words.RELAY_ASK.format(under=words.under(cap), saved=saved, where="it is all here, so "
                                                                 "there is no file to open"))
     part = ("the report begins:\n", words.RELAY_ASK.format(under=words.under(cap), saved=saved, where="the rest is in the report"))
-    label, ask = whole if not cap or len(head) + len(whole[0]) + len(body) + 1 + len(whole[1]) + len(tail) <= cap else part
+    fits = (raw is None or len(raw) < most) and (not cap or len(head) + len(whole[0]) + len(body) + 1 + len(whole[1]) + len(tail) <= cap)
+    label, ask = whole if fits else part                 # a read that filled `most` may have left more of it in the file
     room = cap - len(head) - len(label) - 1 - len(ask) - len(tail)
     if cap and len(body) > room:
         body = body[:max(room - 4, 0)]
@@ -1320,7 +1351,7 @@ def relay_line(row: dict[str, Any]) -> str:
     """The line a relay reply always carries: the report is saved, and the command that opens it, or,
     when the worker left no report file, that there is none. The relay asks for it and names it as the
     line its reply must carry (room.fit adds it when the reply lacks it)."""
-    saved = words.REPORT_SAVED if Path(str(row["report"])).is_file() else words.NO_REPORT
+    saved = words.REPORT_SAVED if own_file((at := Path(str(row["report"]))).parent, at.name, most=0) is not None else words.NO_REPORT
     return words.SUB + saved.format(id=row["id"])
 
 
@@ -1332,7 +1363,7 @@ def ending(row: dict[str, Any], x: dict[str, Any], state: str, detail: str, fini
     report = Path(row["report"])
     end: dict[str, Any] = {"exit": state, "detail": detail, "finished": float(x.get("ended") or finished or time.time()),
            "result": (first_line(report) or ("no report file" if state == "done" else "")) if result is None else result,
-           "has_report": report.is_file(), "result_code": x.get("result") or "", "status": str(x.get("status") or ""),
+           "has_report": own_file(report.parent, report.name, most=0) is not None, "result_code": x.get("result") or "", "status": str(x.get("status") or ""),
            "oom_kill": x["oom_kill"] if isinstance(x.get("oom_kill"), int) else 0}
     # its last message read as jobs.py's worker_done reads it: exactly NO_REPLY settles the card quiet (card_text), no relay
     end["quiet"] = state == "done" and (last_message(Path(row["staging"])) or end["result"]).strip() == words.NO_REPLY
@@ -1731,10 +1762,7 @@ class Workers:
             with contextlib.suppress(OSError, subprocess.SubprocessError):
                 await asyncio.to_thread(self.launcher.stop, str(unit))
         fresh = self.ledger.worker_get(wid) or row
-        try:
-            x = json.loads((Path(row["staging"]) / EXIT).read_text())
-        except (OSError, ValueError):
-            x = {}
+        x = exit_of(Path(row["staging"]))
         if failed:
             state, detail = "did not start", short(failed, 200)
         elif fresh.get("stop_requested"):
@@ -1901,16 +1929,16 @@ class Workers:
                     self.watch.add(d)
                 log.info("worker %s: back in line for account %s", row["id"], row["account"])
                 continue
-            if not (d / EXIT).is_file() and (units is None or row["unit"] in units or not await self._gone(row)):
+            if not exited(d) and (units is None or row["unit"] in units or not await self._gone(row)):
                 self.live[row["id"]] = row
                 if self.watch:
                     self.watch.add(d)
                 await self._show(row)
                 log.info("worker %s: re-attached (unit %s still running)", row["id"], row["unit"])
-                if (d / EXIT).is_file():                 # it ended between the look and the watch
+                if exited(d):                            # it ended between the look and the watch
                     await self.settle_at_start(row["id"])
             else:
-                await self.settle_at_start(row["id"], lost=not (d / EXIT).is_file())
+                await self.settle_at_start(row["id"], lost=not exited(d))
         for u in sorted((units or set()) - {r["unit"] for r in rows}):
             log.warning("workers: unit %s is not in the ledger; left alone", u)
         on = await self.held()                           # one held before the restart: its card the same, the PC's
@@ -1936,10 +1964,7 @@ class Workers:
         if row is None or not Path(row["staging"]).is_dir():
             self.lost(mid, wid, "its worker's row is gone" if row is None else "its worker's folder is gone")
             return
-        try:
-            x = json.loads((Path(row["staging"]) / EXIT).read_text())
-        except (OSError, ValueError):
-            x = {}
+        x = exit_of(Path(row["staging"]))
         end = ending(row, x, str(row["exit"]), str(row["exit_detail"] or ""), float(row["finished"]), str(row["result"] or ""))
         end["again"] = n
         await self.tell(row, end)
@@ -1975,7 +2000,7 @@ class Workers:
             d = Path(row["staging"])
             if row.get("waiting"):
                 continue
-            if (d / EXIT).is_file():
+            if exited(d):
                 await self.complete(wid)
             elif row["unit"] not in units and await self._gone(row):
                 await self.complete(wid, lost=True)
@@ -1989,7 +2014,7 @@ class Workers:
             listed = row["unit"] in await asyncio.to_thread(self.launcher.running)
         except (OSError, subprocess.SubprocessError):
             listed = True                                # unreadable is not empty: nobody is declared lost on it
-        if (Path(row["staging"]) / EXIT).is_file():
+        if exited(Path(row["staging"])):
             return False                                 # it ended meanwhile: its exit file completes it
         if listed or time.time() - float(row.get("started") or 0) < YOUNG:
             log.info("worker %s: the unit list was stale, re-attached", row["id"])
@@ -2017,7 +2042,7 @@ def pointer(tree: Path) -> Path | None:
     """Where a worktree's .git file points, read as git reads it: one path, absolute, or relative to the worktree (git's
     `worktree add --relative-paths`); None for anything else."""
     try:
-        m = re.fullmatch(r"gitdir: (\S(?:[^\n]*\S)?)\n?", (tree / ".git").read_text())
+        m = re.fullmatch(r"gitdir: (\S(?:[^\n]*\S)?)\n?", (own_file(tree.parent, tree.name, ".git", most=POINTER_MOST) or b"").decode())
         return (Path(m[1]) if m[1].startswith("/") else Path(os.path.normpath(tree.resolve() / m[1]))) if m else None
     except (OSError, ValueError, RuntimeError):
         return None
@@ -2038,10 +2063,12 @@ def linked(tree: Path) -> bool:
     if tree.is_symlink() or (admin := pointer(tree)) is None:      # a link to another's worktree is that one's, never this worker's
         return False
     try:
-        real, back = admin.resolve(), (admin / "gitdir").read_text().strip()
-        return (real == admin and real.parts.count(".git") == 1 and real.parts[-3:-1] == (".git", "worktrees")
-                and not any(real.is_relative_to(d.resolve()) for d in (tree.parent.parent, uv_cache()))
-                and (Path(back) if back.startswith("/") else Path(os.path.normpath(admin / back))) == tree.resolve() / ".git"
+        real = admin.resolve()                           # where it says, judged before any file there is read (no worker's folder)
+        if not (real == admin and real.parts.count(".git") == 1 and real.parts[-3:-1] == (".git", "worktrees")
+                and not any(real.is_relative_to(d.resolve()) for d in (tree.parent.parent, uv_cache()))):
+            return False
+        back = (admin / "gitdir").read_text().strip()
+        return ((Path(back) if back.startswith("/") else Path(os.path.normpath(admin / back))) == tree.resolve() / ".git"
                 and (admin / "commondir").read_text().strip() == "../..")
     except (OSError, ValueError, RuntimeError):
         return False
@@ -2082,15 +2109,12 @@ def branch(tree: Path, now: float | None = None) -> dict[str, Any]:
 
 
 def report(ledger: Ledger, wid: str, limit: int = 6000) -> dict[str, Any]:
-    """A worker's report: its path, first line and text (at most `limit` characters), its worktrees and each one's branch
-    as git has it (branch)."""
+    """A worker's report: its path, first line and text (at most `limit` characters), its worktrees (each a folder of its
+    own holding a .git file, read through own_file: a link there names none) and each one's branch as git has it (branch)."""
     if (row := ledger.worker_get(wid)) is None:
         return {"ok": False, "error": f"no worker {wid!r}"}
-    try:
-        text = Path(row["report"]).read_text(errors="replace")
-    except OSError:
-        text = ""
-    trees = worktrees(Path(row["staging"])) if row["staging"] else []
+    text = (own_file((at := Path(row["report"])).parent, at.name, most=4 * limit + 4) or b"").decode(errors="replace")
+    trees = [t for t in worktrees(Path(row["staging"])) if own_file(Path(row["staging"]), Path(t).name, ".git", most=0) is not None] if row["staging"] else []
     return {"ok": True, "id": wid, "state": row["exit"] or "running", "report": row["report"], "job": row.get("job") or "",
             "first_line": first_line(Path(row["report"])), "text": text[:limit], "trimmed": len(text) > limit,
             "unit": row["unit"], "exit_detail": row["exit_detail"], "staging": row["staging"], "account": row["account"],
