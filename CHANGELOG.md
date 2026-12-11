@@ -9,6 +9,28 @@ files into pieces changes.
 
 ## 2026-12-10
 
+### need-2026-12-10-174 (a room's own browser as a real Chrome on the owner's PC, a profile of the room's own)
+- A room with people that fills forms on its person's own accounts had a headless Chromium alone, which some sites
+  refuse, and the one real Chrome on the owner's PC was the owner's browser plug-in's, which serves owner rooms only.
+- Now the web plug-in's `web_browser` takes `browserEngine: "chrome"` in web.json's `fetch` section: it starts the
+  PC's own Google Chrome (`browserChromePath`, the PC's `chrome.exe` as the box runs it) on one profile folder a room
+  under `browserChromeProfiles` (the PC's folder as the box sees it), with a real window, never headless and never
+  flagged as automated, and drives it over its debug port. The profile and its sign-ins are kept when the room's
+  browser closes, which quits that Chrome.
+- Each room's Chrome takes the first port of `browserChromePort`'s range (9300, `browserChromePortCount` 16) that no
+  Chrome answers, its own last one first, and the connection goes to the browser its own profile's `DevToolsActivePort`
+  names, so it is never the owner's profile or another room's. The box reaches that port on the PC's loopback at
+  `browserChromeHost` (127.0.0.1, under WSL's mirrored networking), or, with `browserChromeBridge` naming the PC's
+  `powershell.exe`, through a PowerShell a connection started over WSL's interop and piped to it (NAT networking): no
+  relay, no firewall rule and no port on any network.
+- Every connection goes through the room's wall, as the headless one's does; its downloads are denied; a Chrome of the
+  room's left by a process that ended is closed before a start, and one a live process of the room holds refuses it.
+  Every other wall stands, and a robot check is still handed to the person.
+
+**Upgrading**: nothing to do for the headless browser, which stays the default. For a real Chrome, set `browserEngine`,
+`browserChromePath` and `browserChromeProfiles` in web.json's `fetch` section, and under WSL's NAT networking
+`browserChromeBridge` too (mirrored networking needs none).
+
 ### need-2026-12-09-167 (an owner's room sees how much of the Claude accounts one room used over a day or a week)
 - A room asked how much of the accounts one room uses could not say: no tool reported a room's use of the Claude
   accounts, and the ledger and the meters that hold it are walled off from rooms. The status card's meters show each
