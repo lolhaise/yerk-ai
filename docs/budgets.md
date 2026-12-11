@@ -1319,7 +1319,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-11, need-2026-12-10-175: a room gets the codes and links a site mails its person, forwarded by the person's own filter to the room's own address on a mailbox kept for the codes, never anyone's inbox, not folded to fit: mailcodes.py 229 (the address and its key, one mailbox in any spelling, the read-only look that reads past one header only the mail delivered to that address, its text and links, the answer and its waits), daemon.py 26 (tool_codes and its refusals, the owner's own Gmail among them in a person's room), words.py 25 (its lines), mcp_server.py 12 (the tool), config.py 5 ([codes] in words). 46,775: 46,478 plus 297.
 
-- `lines = 46775`
+2026-12-11, need-2026-12-10-175's fix after its cold read, main 9bad0385 folded in beside it (need-2026-12-10-174 added no Python line), not folded to fit: mailcodes.py 3 (googlemail.com read as gmail.com, so the owner's own Gmail in that spelling is refused too; a link past its 800 characters cut there and saying so), words.py 3 (that word, and the codes step on a room's turn card). 46,781: 46,775 plus 6.
+
+- `lines = 46781`
 
 ## Uncapped
 

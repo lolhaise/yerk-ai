@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 import pytest
 from test_slash import FAKE, Chan
 
-from yerk_ai import mailcodes, mcp_server, words
+from yerk_ai import card, mailcodes, mcp_server, words
 from yerk_ai.accounts import Account
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
@@ -180,7 +180,7 @@ def test_with_no_codes_mailbox_nothing_is_read_and_the_owners_gmail_is_never_the
     y.conf["codes"] = {"user": BOX, "password_file": "missing.password"}
     assert asyncio.run(y.tool_codes(ROOM)) == {"ok": False, "line": words.CODES_NO_BOX} and Server.log == []
     y.conf["gmail"]["user"] = at(["the.owner", "gmail.com"])
-    for spelled in (at(["theowner", "gmail.com"]), at(["The.Owner+codes", "gmail.com"])):
+    for spelled in (at(["theowner", "gmail.com"]), at(["The.Owner", "googlemail.com"]), at(["The.Owner+codes", "gmail.com"])):
         y.conf["codes"] = {"user": spelled, "password_file": "codes.password"}
         assert asyncio.run(y.tool_codes(ROOM)) == {"ok": False, "line": words.CODES_OWN_BOX} and Server.log == []
     assert asyncio.run(y.tool_codes(OWNERS))["ok"] and [e[1] for e in Server.log if e[0] == "login"] == [at(["The.Owner+codes", "gmail.com"])]
@@ -229,3 +229,17 @@ def test_every_room_is_handed_the_codes_tool_a_persons_room_too(y):
         assert "mcp__yerk__codes" in y.spec_for(room).settings["permissions"]["allow"]
     tools = {t.name: t for t in asyncio.run(mcp_server.build(y, y.port, y.hook).list_tools())}
     assert list(tools["codes"].inputSchema["properties"]) == ["minutes", "wait"]
+    assert card.step("mcp__yerk__codes", {"minutes": 15, "wait": 90}) == words.STEP["codes"] == "checking the mail for a code"
+
+
+def test_a_link_past_its_cap_says_it_was_cut_and_one_at_the_cap_comes_back_whole():
+    """A click-tracking link can run past the characters a link is kept to; cut there it opens nothing, so it says so and
+    names its length, never coming back looking whole. A link of exactly the cap comes back as it is, with no such word."""
+    whole = "https://jobs.example.org/v?t=" + "a" * (mailcodes.URL - 29)
+    long = "https://jobs.example.org/v?t=" + "b" * mailcodes.URL
+    links = mailcodes.Links()
+    links.feed(f'<p>Confirm it is you</p><a href="{whole}">Verify</a> <a href="{long}"><b>Verify</b> here</a>')
+    assert len(whole) == mailcodes.URL and links.found == [
+        {"words": "Verify", "url": whole},
+        {"words": "Verify here", "url": long[:mailcodes.URL], "cut": words.CODES_CUT.format(most=mailcodes.URL, n=len(long))}]
+    assert f"{mailcodes.URL} of its {len(long)} characters" in links.found[1]["cut"]

@@ -49,6 +49,7 @@ IMAP, NOW = imaplib.IMAP4_SSL, time.time     # the way in to the mailbox and the
 WAIT, EVERY, LONGEST = 30.0, 10.0, 120    # seconds a step waits on the server; between looks while none has come; the most a call waits
 MINUTES, MOST_MINUTES = 15, 1440          # how far back a call reads unless it asks; the most it may ask (a day)
 SHOWN, TEXT, LINKS, BODY = 5, 3000, 12, 200_000   # mails an answer gives, newest first; characters of a mail's text; its links; bytes read
+URL = 800                                         # characters of a link; one longer is cut there and says so, since a cut one opens nothing
 KEY, TAG, BATCH = "codes.key", 12, 200    # under secrets/: what every room's tag is drawn from; a tag's characters; UIDs a FETCH
 HEAD = "(INTERNALDATE BODY.PEEK[HEADER.FIELDS (DELIVERED-TO)])"          # every mail's, to know whose it is
 MORE = f"(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT CONTENT-TYPE CONTENT-TRANSFER-ENCODING)] BODY.PEEK[TEXT]<0.{BODY}>)"   # the room's own
@@ -88,9 +89,11 @@ def address(user: str, t: str) -> str:
 
 
 def plain(a: str) -> str:
-    """An address as one mailbox: lower case, a Gmail address's dots out of its user, and the user's tag after a plus kept."""
+    """An address as one mailbox: lower case, googlemail.com read as gmail.com (one mailbox, two spellings), a Gmail
+    address's dots out of its user, and the user's tag after a plus kept."""
     local, _, domain = a.strip().lower().rpartition("@")
-    return f"{local.replace('.', '') if domain in ('gmail.com', 'googlemail.com') else local}@{domain}"
+    domain = "gmail.com" if domain == "googlemail.com" else domain
+    return f"{local.replace('.', '') if domain == 'gmail.com' else local}@{domain}"
 
 
 def same(a: str, b: str) -> bool:
@@ -119,7 +122,7 @@ class Links(HTMLParser):
 
     def handle_starttag(self, name: str, attrs: list[tuple[str, str | None]]) -> None:
         if name == "a" and re.match(r"https?://", href := (dict(attrs).get("href") or "").strip(), re.I):
-            self.at = {"words": "", "url": href[:800]}
+            self.at = {"words": "", "url": href[:URL]} | ({"cut": words.CODES_CUT.format(most=URL, n=len(href))} if len(href) > URL else {})
 
     def handle_data(self, data: str) -> None:
         if self.at is not None:
@@ -127,7 +130,7 @@ class Links(HTMLParser):
 
     def handle_endtag(self, name: str) -> None:
         if name == "a" and self.at is not None:
-            self.found.append({"words": " ".join(sources.ZW.sub("", self.at["words"]).split())[:120], "url": self.at["url"]})
+            self.found.append(self.at | {"words": " ".join(sources.ZW.sub("", self.at["words"]).split())[:120]})
             self.at = None
 
 

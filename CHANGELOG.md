@@ -20,8 +20,9 @@ files into pieces changes.
   inbox reaches the box.
 - The new `codes` tool, in every room, reads that mailbox read only (EXAMINE and BODY.PEEK, INBOX and spam) for the mail
   whose first Delivered-To is the room's own address: the newest five of the last 15 minutes (up to a day), each its
-  sender, subject, text (its plain part, else its HTML part stripped) and links, as a record. With `wait` (up to 120
-  seconds) it looks again every 10 seconds while none has come, so a room that just sent a form gets the code as it lands.
+  sender, subject, text (its plain part, else its HTML part stripped) and links (one past 800 characters cut there and
+  saying so, since a cut link opens nothing), as a record. With `wait` (up to 120 seconds) it looks again every 10
+  seconds while none has come, so a room that just sent a form gets the code as it lands.
 - The tag is an HMAC over the room's name, its channel and the one person it answers, keyed by `secrets/codes.key`, made
   once: no one guesses another room's address, a room whose person changed gets a new one (so the forwards of the person
   it answered before reach no room), and a room that answers more than one person has none. Mail to the bare address,
