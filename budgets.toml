@@ -3192,4 +3192,8 @@ secs = 60
 # other content ends and the run is made of a new one, unstamped), the fire is handed no job and a note is not listed while
 # its taking holds other content, not folded to fit: jobs.py 5 (the making's judgment, job_of's and shown's, the
 # docstrings). 47,127: 47,122 plus 5, the tree counted.
-lines = 47127
+# 2026-12-11, people-audience-2026-12-09's fix 15: an agent job's worker in a room with people is that room's own walled
+# worker (Workers.start's people path), one at a time, or none where the room has no walls of its own, not folded to
+# fit: jobs.py 14 (the daemon's people test given to Jobs; fire's three cases, its hold and its refusal), words.py 8 (two
+# holds and three lines), daemon.py 0 (the test passed). 47,149: 47,127 plus 22, the tree counted.
+lines = 47149

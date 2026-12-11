@@ -225,6 +225,11 @@ install that keeps its own budgets.toml raises them the same.
   starts no worker with the new words, and a room's own list of its notes leaves out a note whose message was changed
   so until a sync or a start; a job given only a new time keeps its own. A failing script mended by changing its command
   is a new setting too, so its first good run does not edit the earlier setting's alert to say it is ok again.
+- An agent job set for a room with people now starts that room's own walled worker, as the room's own `worker` tool
+  does: its home hidden, its layer and its room's work folder alone, the room's model, tools and worker add-ons (one
+  the job names outside them refuses the start), 45 minutes at most, on the job's account. One at a time: while a
+  worker of that room is running or waiting, the run starts none. A room with people whose shell is not trusted or
+  whose layer is not its own starts none for a job. A run held so reads held, and the owner is told in the machine room.
 - A worker started from a room with people now runs its add-ons named after that room, so the web plug-in keeps its
   files and its form browser's profile in the room's own work folder (read-only to the worker), never in the worker's
   folder, which its shell can write.
