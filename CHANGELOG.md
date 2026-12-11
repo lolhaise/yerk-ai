@@ -9,6 +9,26 @@ files into pieces changes.
 
 ## 2026-12-11
 
+### need-2026-12-10-171 (a file of gigabytes a signed-in page's Download button makes, saved in the room's work folder)
+
+- The hands plug-in's browser `download` takes a file of up to 4 GB, where it refused one over 100 MB with nothing
+  saved. The page keeps the file as it caught it and hands takes it a slice at a time, each slice written to the file
+  as it comes, so neither the page nor hands holds the whole file at once; a fetched file whose answer says it is over
+  the cap is refused before its body is read.
+- One call spends about 75 seconds on the file, its last slice up to 20 seconds more. A file not whole by then is kept
+  part way, under a temporary name in the room's work folder, and the reply says how much is saved and to call
+  `download` again with that tab and no label, which goes on from there and clicks nothing. A file the page is still
+  fetching is asked after the same way.
+- A call whose time ran out before its first slice kept an empty part, and the next call on the tab alone could not
+  open it again (it made a new part over it, which failed): the part was removed and the page's file let go, so the
+  room had to click again. A kept part is now opened again by its record, an empty one too.
+- A part goes with its tab: closing the tab, the tab gone from the browser's list, or its entry in hands' tab book
+  cleared after a day, removes the part, which was left in the room's work folder with nothing pointing to it. A call
+  that cannot keep its part because the tab's entry is gone removes it and says so.
+- Said and nothing written: a disk that could not hold the file with 512 MB left after it. A page that let a part-way
+  file go (a reload, another page) is said and its part removed (hands' branch need-2026-12-10-171).
+- **Upgrading:** nothing to do. The plug-in's tool entries do not change, so budgets.toml keeps its lines.
+
 ### need-2026-12-10-172 (Python data science in every room's shell: numpy, pandas, SciPy, scikit-learn, matplotlib)
 - A room asked to hand over an analysis it had tried found a python3 with none of numpy, pandas, SciPy or
   scikit-learn, and a pip install in its shell was refused, since a room's sandbox reaches no package index: it could
