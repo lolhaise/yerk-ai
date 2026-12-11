@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from yerk_ai import abilities, doctor, usage
+from yerk_ai import abilities, doctor, science, usage
 from yerk_ai.channels import page
 
 
@@ -59,6 +59,11 @@ def no_windows(monkeypatch, tmp_path):
 @pytest.fixture(autouse=True)
 def no_bwrap(monkeypatch, tmp_path):
     monkeypatch.setattr(usage, "BWRAP", str(tmp_path / "no-bwrap"))
+
+
+@pytest.fixture(autouse=True)
+def no_uv(monkeypatch, tmp_path):
+    monkeypatch.setattr(science, "UV", str(tmp_path / "no-uv"))     # no test builds the rooms' Python from the network
 
 
 @pytest.fixture(scope="session")

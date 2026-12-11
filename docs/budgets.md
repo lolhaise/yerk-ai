@@ -346,7 +346,9 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-11, need-2026-12-10-175 folded over need-2026-12-10-174: 6,390 to 6,402, the recall part's 12 below.
 
-- `cap = 6402`
+2026-12-11, need-2026-12-10-172: 6,402 to 6,416, the recall part's 14 below.
+
+- `cap = 6416`
 
 ## [per_message.parts]
 
@@ -401,7 +403,9 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-11, need-2026-12-10-175 folded over need-2026-12-10-174: 2,752. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,740 on main 9bad0385 as the recall part renders it, and 2,752 with this branch's mail-codes name (a room gets the codes a site mails its person, forwarded by their own filter, never their inbox); the census rides whole or not at all, so 12 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 12.
 
-- `recall = 2752`
+2026-12-11, need-2026-12-10-172: 2,766. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,752 on main c8d00b2e as the recall part renders it, and 2,766 with this branch's data-science name (numpy, pandas, SciPy, scikit-learn and matplotlib in every room's shell); the census rides whole or not at all, so 14 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 14.
+
+- `recall = 2766`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 
@@ -1375,7 +1379,11 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-11, people-audience-2026-12-09's fix 16: the daemon reads a worker's own folder (its report, its rows, its last message and use, its exit record, a worktree's pointer) through one reader that follows no link and takes a regular file alone, at most what each caller needs; a job's worker's run number counts its own job's runs in its room alone, and a people room's worker's place in line its own room's, not folded to fit: workers.py 32 (own_file, exit_of, exited and place; each read routed), ledger.py 7 (job_run_nth), jobs.py 2 (the brief's number). 47,493: 47,452 plus 41, the tree counted.
 
-- `lines = 47493`
+2026-12-11, need-2026-12-10-172: Python data science in every room's shell, a room's sandbox reaching no package index, not folded to fit: science.py 88 (the pins' environment built with uv outside every sandbox, whole or not at all, again only when the pins or the interpreter change, that python as it says it is, the file python3 reaches and its version; uv on the PATH or where its installer puts it; the PATH and the wall's read), daemon.py 19 (the PATH in a shell room's spec, the wall's re-opened read, the build after the connect, its machine-room line and a trusted room's process closed between turns once it is first built), config.py 2 ([science] build in words), engine.py 1 (a spec's env over the account's), words.py 1 (its line). 46,892: 46,781 plus 111.
+
+2026-12-11, people-audience-2026-12-09: main bd0a39a6 folded in (need-2026-12-10-172 and need-2026-12-10-171, at 46,892) beside the branch's own 712 (47,493 less c8d00b2e's 46,781), not folded to fit: daemon.py 1 (the room's spec given its audience and its env, each on a line of its own). 47,605, the folded tree counted.
+
+- `lines = 47605`
 
 ## Uncapped
 

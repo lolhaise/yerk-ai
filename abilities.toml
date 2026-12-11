@@ -515,22 +515,25 @@ asked_as = ["attach a photo to the form", "upload a photo to the site", "add pho
 
 # need-2026-12-08-161: a signed-in page handed out a file through a Download button with no link (a script button), and no
 # room could save it: a click landed, and whatever the browser saved stayed on the browser's own computer.
+# need-2026-12-10-171: a signed-in page's file of well over a gigabyte met the download's 100 MB cap, and nothing was saved.
 [abilities.page-downloads]
 state = "described"
-what = "Saves the file a control on a signed-in page makes, such as a Download button with no link behind it, in the room's work folder through the browser ability's browser, so the room opens it with Read or unpacks it in its shell."
+what = "Saves the file a control on a signed-in page makes, such as a Download button with no link behind it, up to 4 GB, in the room's work folder through the browser ability's browser, so the room opens it with Read or unpacks it in its shell."
 how = [
   "One browser action, download, on one of the room's tabs: the control by its label, and its nth where several share it, judged and clicked as a click by label is, under every guard a click has.",
   "Caught in the page for that call only: the file the page's own script makes from the click (a blob, a data address, an anchor it clicks, a window it opens, or an address it sends the tab to) is held before the browser saves it on its own computer, and a route change inside the page is let through.",
   "Read in the signed-in page: the blob itself, or the address fetched by the page with its own session, so no cookie or token leaves the browser and no address comes back, only its host; the page is asked each second, since a hidden tab's timers are slowed.",
   "Saved in the room's own work folder, a folder for the site and the time, under the name the page gave it made safe: walked a part at a time, never through a link the room's shell left there, written under a new temporary name and renamed into place.",
-  "Misses in words, nothing saved: no file in 30 seconds (read the tab, since a dialog or a choice may come first), a control that leads to a page (the tab stays where it was), a file another site keeps from the page, the site's refusal, and a file over 100 MB.",
+  "A file of gigabytes: the page keeps it as its blob and hands takes it a slice at a time, each written to a part file as it comes; one call spends about 75 seconds on it (its last slice up to 20 more), and a file not whole by then is kept part way, the reply saying how much and to call download with that tab and no label, which goes on from there, nothing clicked, from an empty part too; closing that tab removes its part.",
+  "Misses in words, nothing saved: no file in 30 seconds (read the tab, since a dialog or a choice may come first), a control that leads to a page (the tab stays where it was), a file another site keeps from the page, the site's refusal, a file over 4 GB, one the work folder's disk cannot hold with 512 MB left after it, and a page that let a file part way go (its part removed).",
 ]
 tier = "free"
 needs = "the browser ability with a download action in its plug-in, its browser signed in to the site"
 price = "none"
 free_path = "this is the free path"
 why_not = "It rides on the browser ability, which is not in this repo; an install whose browser plug-in carries the download action has it there, and a room that meets a Download button with no link downloads with it, never reading the browser computer's own Downloads folder."
-asked_as = ["download button has no link", "save what the download button gives", "the file behind the download button", "download the file from the signed-in page"]
+asked_as = ["download button has no link", "save what the download button gives", "the file behind the download button", "download the file from the signed-in page",
+            "too big to download", "download takes 100 mb at most", "a file of gigabytes", "large file from the download button"]
 
 # need-2026-10-28-28: a room asked for a picture of the page it was filling in had only the desktop's screenshot, which
 # shoots the owner's screen, and the browser it drives showed no window there to shoot.
@@ -2668,6 +2671,26 @@ free_path = "this is the free path"
 asked_as = ["delete a file in the work folder", "delete a file of your own", "remove a stale file", "the trash never returns",
             "trash hangs", "get a deleted file back"]
 
+# need-2026-12-10-172: a room whose answer was Python analysis code found a python3 with none of numpy, pandas, SciPy or
+# scikit-learn, and its sandbox refused a pip install (no package index on its network), so it sent code it never ran.
+[abilities.data-science]
+state = "built"
+what = "Python data science in every room's shell: `python3` there imports numpy, pandas, SciPy, scikit-learn and matplotlib, so a room runs and tests the analysis it hands over (a model fitted and scored on made-up data, say) instead of sending code it never ran. yerkd builds the one environment, at the versions science.txt pins, with uv after its start, outside every sandbox, since a room's shell reaches no package index."
+how = [
+  "One environment for the install: a venv under the state folder (science/) over the python3 the rooms find, its own libraries kept (--system-site-packages), the pins installed as copies, never links into uv's cache, which a trusted room's wall hides.",
+  "Built whole or not at all: into a folder of its own, moved into place only when both steps passed, so a room never imports a half-built one; a failed build keeps the one before and is said in the machine room with uv's own last line.",
+  "Built again only when it changes: its stamp names the pins' hash and the interpreter, so a deploy that changes science.txt, or a new python3, builds it at the next start; one that changes neither runs nothing.",
+  "Every shell room: its process's PATH starts with the environment's bin, so `python3` and `python` there are it; a trusted room's wall, which hides the state folder, re-opens it read only once it is there (a missing path would stop the sandbox's start), and a first build closes each trusted room's process between turns, so its next message has it.",
+  "No package index from a room, as before: a library outside the pins is a need to file, built once for every room.",
+]
+tier = "free"
+needs = "uv and python3 on the daemon's PATH, and the network for yerkd's build (about 100 MB of wheels from PyPI, 340 MB on the disk); [science] build = false in yerkd.toml turns it off"
+programs = ["uv", "python3"]
+price = "none"
+free_path = "this is the free path"
+asked_as = ["numpy", "pandas", "scikit-learn", "sklearn", "scipy", "matplotlib", "python data science", "run data science code",
+            "pip install numpy", "install pandas"]
+
 # [menu.*]: what a person turns on and off, each built ability in one entry (core: always on); yerk setup reads it
 
 [menu.browser]
@@ -2783,5 +2806,5 @@ needs = ["later", "key:github"]
 what = "always on: memory, rooms, jobs, workers, the gates and the docs"
 group = "core"
 default = "on"
-abilities = ["abilities", "assistant-files", "attachments", "browser-folder", "capture", "claude-docs", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "new-room", "open-loops", "person-logins", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-files", "room-people", "room-settings", "room-usage", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
+abilities = ["abilities", "assistant-files", "attachments", "browser-folder", "capture", "claude-docs", "data-science", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "new-room", "open-loops", "person-logins", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-files", "room-people", "room-settings", "room-usage", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
 needs = []

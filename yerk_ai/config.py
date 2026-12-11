@@ -291,6 +291,8 @@ YERKD_WORDS = {
                       "reads it (none: no room reads codes)",
               "password_file": "a file holding its app password, never printed",
               "host": "the mail server the `codes` tool reads from (default imap.gmail.com)"},
+    "science": {"build": "false keeps yerkd from building the rooms' data-science Python (numpy, pandas, SciPy, scikit-learn, "
+                         "matplotlib) after its start (default true)"},
     "imessage": {"host": "the ssh host of the owner's Mac, the `text` tool's way to it (none, with socket: `ssh` and "
                          "`imessage_socket` in a mac.json beside an owner room's add-on's server, the hands plug-in's, else no room texts)",
                  "socket": "the Mac's bridge socket there, serving imsg's JSON-RPC", "socat": "socat on the Mac (default /opt/homebrew/bin/socat)",
