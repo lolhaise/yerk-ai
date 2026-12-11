@@ -989,13 +989,19 @@ def serve_addons(folder: Path) -> int:
 
 def pump_addon(sock: socket.socket, table: dict[str, Any]) -> None:
     """One add-on's socket, a connection at a time: its server started from its table (its command, args and env over the
-    unit's), its stdout to the connection and the connection to its stdin; the server ended with the connection."""
+    unit's), its stdout to the connection and the connection to its stdin; the server ended with the connection. It runs in
+    the cwd its rooms.toml table names, as the owner set it, or else in the worker's own work folder (YERK_WORK_DIR), which
+    the worker's shell can swap: that folder opened at each connection as own_file opens a file's folders (nolink.pinned:
+    the worker's folder by its path, `work` below it O_NOFOLLOW|O_DIRECTORY) and the server's working folder set from that
+    descriptor (its /proc name), never from the path again; a link, a FIFO, a file or nothing at `work` starts no server."""
     argv, env = [str(table.get("command") or ""), *(str(a) for a in table.get("args") or [])], {**os.environ, **{str(k): str(v) for k, v in dict(table.get("env") or {}).items()}}
+    work = "" if table.get("cwd") else str(dict(table.get("env") or {}).get("YERK_WORK_DIR") or "")
     while True:
         conn, _ = sock.accept()
         try:
-            proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env,       # in its own work folder
-                                    cwd=str(table.get("cwd") or dict(table.get("env") or {}).get("YERK_WORK_DIR") or "") or None)
+            with nolink.Folder(Path(work).parent, Path(work).name, make=False) if work else contextlib.nullcontext() as at:
+                proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env,   # in its own work folder
+                                        cwd=str(at.proc()) if at else str(table.get("cwd") or "") or None)
         except OSError as e:
             print(f"add-on {argv[0]!r} did not start: {e}", file=sys.stderr, flush=True)
             conn.close()

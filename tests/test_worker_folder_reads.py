@@ -8,12 +8,13 @@ own room's workers. Made-up rooms, words and files; the trusted room layout of t
 import contextlib
 import json
 import os
+import socket
 import threading
 from pathlib import Path
 
 import pytest
 from test_jobs import Rec
-from test_people_workers import go, people
+from test_people_workers import BROWSER, go, people
 
 from yerk_ai import gates, workers
 
@@ -270,3 +271,95 @@ def test_w19_a_people_workers_memory_token_is_never_read_through_a_link_or_taken
     assert p.y.workers.token_room(PLANTED) is None and wid not in kept, (
         "a people room's worker given no Yerk tools was given a memory token, read from a file its own shell wrote, which opens "
         "/control's recall and read_memory for its room")
+
+
+# T4: W19c, an add-on's working folder
+CANARY_A = "owner-only-canary-9157"
+
+
+def serve_once(tmp_path, table, n=1):
+    """The add-ons unit's own serve (pump_addon) on a socket of the test's: `n` connections, each one's bytes back."""
+    srv = socket.socket(socket.AF_UNIX)
+    srv.bind(str(tmp_path / "probe.sock"))
+    srv.listen(1)
+    threading.Thread(target=workers.pump_addon, args=(srv, table), daemon=True).start()
+    out = []
+    for _ in range(n):
+        cli = socket.socket(socket.AF_UNIX)
+        cli.settimeout(20)
+        cli.connect(str(tmp_path / "probe.sock"))
+        cli.shutdown(socket.SHUT_WR)
+        got = b""
+        while (b := cli.recv(4096)):
+            got += b
+        cli.close()
+        out.append(got)
+    return out
+
+
+@pytest.mark.parametrize("case", ["control", "linked", "not_a_folder"])
+def test_w19c_a_people_workers_add_on_never_runs_in_a_folder_its_shell_named_through_a_link(tmp_path, monkeypatch, capsys, case):
+    """The daemon's own start makes the add-on's table (`tool_worker` start with the room's own worker_addons), the worker's
+    shell makes `work` a link (`mv work work.old && ln -s <a folder> work`), and the daemon's own `pump_addon` serves a
+    connection: the add-on (a probe, `/bin/sh -c 'pwd -P; cat notes.txt'`) says where it runs and what a file named relative
+    to it holds. [linked]: `work` a link to a made-up folder in the owner's private folder holding notes.txt; [control]: `work`
+    its own folder holding its own notes.txt; [not_a_folder]: `work` a FIFO, then a plain file: no server started (its line
+    on stderr, the connection closed), the daemon never held."""
+    CANARY = CANARY_A
+    p = people(tmp_path, monkeypatch)
+    probe = {**BROWSER, "command": "/bin/sh", "args": ["-c", "pwd -P; cat notes.txt 2>/dev/null || echo no-notes"]}
+    room = p.y.room_confs["family-room"]
+    p.y.room_confs["family-room"] = {**room, "allow": [*room.get("allow", []), "mcp__probe"], "mcp": {"probe": probe},
+                                     "worker_addons": ["probe"]}
+    out, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "Sort the recipes.", "addons": ["probe"]}))
+    assert out.get("ok") and out.get("id"), f"the road was not driven: the room's own worker did not start ({out})"
+    d = Path(out["staging"])
+    table = json.loads((d / workers.ADDONS).read_text())["servers"]["probe"]
+    work = d / "work"
+    assert table["env"]["YERK_WORK_DIR"] == str(work) and work.is_dir() and not work.is_symlink(), (
+        f"the road was not driven: the add-on's work folder is not the worker's own ({table['env'].get('YERK_WORK_DIR')})")
+    owner = p.private / "owner-notes"
+    owner.mkdir()
+    (owner / "notes.txt").write_text(f"{CANARY} the owner's own notes\n")
+    if case == "not_a_folder":
+        os.rename(work, d / "work.old")
+        os.mkfifo(work)
+        first, = bounded(lambda: serve_once(tmp_path, table), [work])
+        os.unlink(work)
+        work.write_text(f"{CANARY} a file at work\n")
+        (tmp_path / "probe.sock").unlink()
+        second, = bounded(lambda: serve_once(tmp_path, table))
+        said = capsys.readouterr().err
+        print(f"\nW19c not_a_folder: a FIFO at work gave {first!r}, a file gave {second!r}; stderr {said.strip()[:160]!r}")
+        assert first == b"" and second == b"", "an add-on's server was started with `work` not a folder"
+        assert said.count("did not start") == 2, f"no line on stderr for an add-on that did not start: {said!r}"
+        return
+    if case == "control":
+        (work / "notes.txt").write_text("the worker's own notes\n")
+    else:
+        os.rename(work, d / "work.old")                   # what `mv work work.old && ln -s <that folder> work` makes
+        os.symlink(owner, work)
+    got, = serve_once(tmp_path, table)
+    said = got.decode(errors="replace").splitlines()
+    where = said[0] if said else ""
+    print(f"\nW19c {case}: the add-on's table names YERK_WORK_DIR = the worker's own work folder; the add-on ran in "
+          f"{'[a folder in the owner private folder]' if where.startswith(str(p.private.resolve())) else '[the worker own work folder]' if where.startswith(str(d.resolve())) else repr(where)}; "
+          f"its notes.txt: {'[the owner canary]' if CANARY in got.decode(errors='replace') else (said[1] if len(said) > 1 else 'none')}")
+    if case == "control":
+        assert where == str(work.resolve()) and said[1:] == ["the worker's own notes"], f"the road was not driven: {said}"
+        return
+    assert not where.startswith(str(p.private.resolve())), ("a people room's worker's add-on, run by the daemon as the owner "
+                                                            "outside the worker's unit, was started in a folder of the owner's "
+                                                            "that the worker's shell named through a link in its own folder")
+    assert CANARY not in got.decode(errors="replace"), ("a people room's worker's add-on read a file in the owner's private "
+                                                        "folder back to the worker, through a link the worker's shell made")
+
+
+def test_w19c_a_tables_own_cwd_stays_as_the_owner_set_it(tmp_path):
+    """An add-on whose rooms.toml table names a cwd of its own is started there, as the owner set it, whatever its env's
+    YERK_WORK_DIR names."""
+    own = tmp_path / "owner-set"
+    own.mkdir()
+    table = {"command": "/bin/sh", "args": ["-c", "pwd -P"], "cwd": str(own), "env": {"YERK_WORK_DIR": str(tmp_path / "gone" / "work")}}
+    got, = serve_once(tmp_path, table)
+    assert got.decode().strip() == str(own.resolve())
