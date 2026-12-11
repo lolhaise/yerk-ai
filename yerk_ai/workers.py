@@ -1456,7 +1456,7 @@ class Workers:
     async def _show(self, row: dict[str, Any], end: dict[str, Any] | None = None) -> None:
         if (ch := self.channels.get(row["room"])) is None:
             return
-        text = card_text(row, tasks_of(Path(row["tasks"])), end, accounts=len(self.accounts),
+        text = card_text({**row, "line": self.place(row)}, tasks_of(Path(row["tasks"])), end, accounts=len(self.accounts),
                          privacy=str(self.room_confs.get(row["room"], {}).get("privacy", "owner")))
         key = f"worker:{row['id']}"
         try:
@@ -1662,7 +1662,7 @@ class Workers:
             await self._show(row)
             log.info("worker %s: waiting for %s (%s in line for account %s)", wid, "room on the PC" if held else "its account",
                      words.nth(row["line"]), acct.name)
-            return {**out, "waiting": words.WAITING_PC if held else words.WAITING_ACCOUNT, "line": row["line"], "card": row["card"]}
+            return {**out, "waiting": words.WAITING_PC if held else words.WAITING_ACCOUNT, "line": self.place(row), "card": row["card"]}
         await self._show(row)
         if (why := await self._launch(row)):
             return {"ok": False, "id": wid, "error": f"the unit did not start: {why}"}
@@ -1670,6 +1670,14 @@ class Workers:
 
     def busy(self, account: str) -> int:
         return sum(1 for r in self.live.values() if r["account"] == account and not r.get("waiting"))
+
+    def place(self, row: dict[str, Any]) -> int:
+        """Its place in its account's line as its card and its start tell it: a people room's worker (its spec says `people`)
+        counts its own room's workers in that line alone, never another room's; an owner room's, the whole line (`line`)."""
+        if not row.get("waiting") or not self.launcher._spec(Path(row["staging"])).get("people"):
+            return int(row.get("line") or 1)
+        mine = [str(r["id"]) for r in self.in_line(str(row["account"])) if r["room"] == row["room"]]
+        return mine.index(str(row["id"])) + 1 if str(row["id"]) in mine else 1
 
     def in_line(self, account: str) -> list[dict[str, Any]]:
         return sorted((r for r in self.live.values() if r["account"] == account and r.get("waiting")),

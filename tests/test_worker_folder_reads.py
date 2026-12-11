@@ -17,6 +17,7 @@ from test_jobs import Rec
 from test_people_workers import BROWSER, go, people
 
 from yerk_ai import gates, workers
+from yerk_ai import words as W
 
 
 def bounded(call, fifos=(), seconds=20.0):
@@ -363,3 +364,32 @@ def test_w19c_a_tables_own_cwd_stays_as_the_owner_set_it(tmp_path):
     table = {"command": "/bin/sh", "args": ["-c", "pwd -P"], "cwd": str(own), "env": {"YERK_WORK_DIR": str(tmp_path / "gone" / "work")}}
     got, = serve_once(tmp_path, table)
     assert got.decode().strip() == str(own.resolve())
+
+
+# T5: W18f, a waiting worker's place in line
+def test_w18f_a_people_rooms_waiting_worker_counts_its_own_rooms_workers_ahead_of_it_alone(tmp_path, monkeypatch):
+    """With the PC held every start waits in its account's line: two of the owner room's workers wait on each account, then
+    the room with people starts its own. Its start and its card say its place among its own room's workers in that line
+    (first), never a count of the owner's rooms' workers ahead of it; a third of the owner room's counts the whole line."""
+    p = people(tmp_path, monkeypatch)
+    p.y.room_confs["work-room"]["role"] = "machine"
+    p.y.channels["work-room"], p.y.channels["family-room"] = Rec(), Rec()
+    fam = p.y.channels["family-room"]
+    w = p.y.workers
+
+    async def held():
+        return True
+    w.held = held
+    for a in p.y.accounts:
+        for _ in range(2):
+            assert go(p.y.tool_worker("work-room", {"action": "start", "brief": "x", "account": a.name}))[0].get("waiting")
+    mine, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "Sort the recipes."}))
+    ahead = len(w.in_line(mine["account"])) - 1
+    card = [t for k, t, _ in fam.cards if k == f"worker:{mine['id']}"][-1]
+    owners, = go(p.y.tool_worker("work-room", {"action": "start", "brief": "x", "account": mine["account"]}))
+    print(f"\nW18f: the family worker waits on {mine['account']} behind {ahead} of the owner room's; its start says line "
+          f"{mine.get('line')}; its card: {[x for x in card.splitlines() if 'in line' in x]}; the owner's next says line {owners.get('line')}")
+    assert mine.get("waiting") and ahead == 2, f"the road was not driven: {mine}, {ahead} ahead"
+    assert mine["line"] == 1 and W.IN_LINE.format(nth=W.nth(1), name=mine["account"]) in card, (
+        f"a worker of a room with people was told its place in line counting {ahead} worker(s) of the owner's rooms: {mine['line']}")
+    assert owners["line"] == ahead + 2 and W.IN_LINE.format(nth=W.nth(3), name=mine["account"]) not in card
