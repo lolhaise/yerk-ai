@@ -9,6 +9,25 @@ files into pieces changes.
 
 ## 2026-12-11
 
+### worker-folder-reads-2026-12-11 (what a worker of a room with people leaves in its own folder is never read through a link, and its add-ons never run in a folder its shell named)
+
+- The daemon reads a worker's own folder after its run (its report, its checklist, its last message, how it ended, a
+  worktree's pointer) through one reader that opens each part without following a link and takes a regular file only, at
+  most what it needs: a link or a FIFO a worker's shell put there reads as no file, never as the file it names, and never
+  holds the daemon.
+- A worker's report lists a worktree only when its .git is a regular file in a folder of the worker's own.
+- A people room's worker gets its memory token back at a daemon restart only when it was started with Yerk tools, the one
+  case where its start wrote the token; any other holds no token, whatever its folder holds.
+- A people room's worker's add-ons start in its own work folder only as a plain folder, opened without following a link and
+  the server put in it from that open folder; a link, a file or nothing there starts no server. A table's own `cwd` is
+  as the owner set it.
+- The web plug-in opens a worker's own work folder that lies outside the state folder without following a link at the
+  work folder itself.
+- A people room's worker waiting in line is told its place among its own room's waiting workers, never a count of the
+  other rooms'.
+
+**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 42 to 47,079.
+
 ### need-2026-12-11-179 (an owner room asks the other assistant for a step only it can do, and gets its answer back)
 
 - A room asked to finish a step only the other assistant could do (the one signed-in page was on that assistant's

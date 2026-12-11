@@ -1335,7 +1335,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-11, need-2026-12-11-179: an owner room asks the other assistant in the channel it watches for a step only that assistant can do and gets its answer back as a turn, where it had no way to post there, not folded to fit: channels/discord.py 79 (ask, one post under a mention of that assistant alone, ledgered as the room's own message there so the hold that waits for the owner's message there waits for it too, ASK_WAIT at least, and a restart reads it back; the assistant to mention; the asked line; the hold's turn of its own and its unanswered line), daemon.py 27 (tool_ask and its refusals, the owner rooms' alone), words.py 17 (its lines and its card step), mcp_server.py 11 (the tool). 47,026: 46,892 plus 134. Its first fix raised it by 11 more: a Discord fault before the post refused in words and the one-ask slot taken before the first await (channels/discord.py 10), `yerk map`'s watched line by the room's privacy (cli.py 1).
 
-- `lines = 47037`
+2026-12-11, worker-folder-reads-2026-12-11: the daemon's reads of a worker's own folder through one reader that follows no link, a people worker's memory token taken back only where its start wrote it, its add-ons started only in its own work folder as a plain folder, and a people room's waiting worker told its place among its own room's, not folded to fit: workers.py 42 (own_file, its four caps and the readers through it, exit_of and exited, linked's judging before its read, the report's worktrees, 24; keep_token, 4; pump_addon's work folder opened without a link and its server's working folder from that descriptor, 6; Workers.place on the card and in the start's answer, 8). 47,079: 47,037 plus 42.
+
+- `lines = 47079`
 
 ## Uncapped
 
