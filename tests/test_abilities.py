@@ -276,8 +276,9 @@ def test_a_room_whose_download_is_gigabytes_hears_it_is_saved_over_calls(tmp_pat
             assert want in text, want
         assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
     how = " ".join(TAB["page-downloads"]["how"])
-    for want in ("a slice at a time, each written to a part file as it comes", "75 seconds at most",
-                 "call download with that tab and no label, which goes on from there, nothing clicked", "a file over 4 GB",
+    for want in ("a slice at a time, each written to a part file as it comes", "about 75 seconds on it (its last slice up to 20 more)",
+                 "call download with that tab and no label, which goes on from there, nothing clicked, from an empty part too",
+                 "closing that tab removes its part", "a file over 4 GB",
                  "512 MB left after it", "a page that let a file part way go (its part removed)"):
         assert want in how, want
     assert "over 100 MB" not in how
