@@ -36,6 +36,22 @@ CANARY = "quillfeather-7731"                      # the earlier session's own wo
 FAMILY = {"privacy": "family", "people": [11]}
 
 
+@pytest.fixture(autouse=True)
+def rooms_shut(monkeypatch):
+    """Every Room a test here makes is shut at its end, after its last check: a room left running keeps its stand-in process,
+    its pipes and its session lock open in the suite's own process to the end of the whole run, and past 500 open descriptors
+    conftest's `descriptors` collects garbage after every test that follows."""
+    made, real = [], Room.__init__
+
+    def init(self, *a, **kw):
+        real(self, *a, **kw)
+        made.append(self)
+    monkeypatch.setattr(Room, "__init__", init)
+    yield
+    for room in made:
+        room.shutdown()
+
+
 @pytest.fixture
 def make(tmp_path, monkeypatch):
     """A room's process on the stand-in, its spec answering `aud`."""
