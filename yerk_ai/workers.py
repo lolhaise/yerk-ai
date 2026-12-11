@@ -1708,7 +1708,7 @@ class Workers:
     def place(self, row: dict[str, Any]) -> int:
         """Its place in its account's line as its card and its start tell it: a people room's worker (its spec says `people`)
         counts its own room's workers in that line alone, never another room's; an owner room's, the whole line (`line`)."""
-        if not self.launcher._spec(Path(row["staging"])).get("people"):
+        if not row.get("waiting") or not self.launcher._spec(Path(row["staging"])).get("people"):
             return int(row.get("line") or 1)
         mine = [str(r["id"]) for r in self.in_line(str(row["account"])) if r["room"] == row["room"]]
         return mine.index(str(row["id"])) + 1 if str(row["id"]) in mine else 1
