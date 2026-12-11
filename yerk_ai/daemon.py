@@ -59,9 +59,10 @@ YERK_TOOLS = ["mcp__yerk__send", "mcp__yerk__hold", "mcp__yerk__recall", "mcp__y
               "mcp__yerk__voice_note", "mcp__yerk__seen", "mcp__yerk__render", "mcp__yerk__watch", "mcp__yerk__need", texts.TOOL, deletes.TOOL, emails.TOOL,
               "mcp__yerk__github_state", "mcp__yerk__page", "mcp__yerk__texts", "mcp__yerk__transcripts",
               "mcp__yerk__attachments", "mcp__yerk__zoom", "mcp__yerk__texting", "mcp__yerk__show", "mcp__yerk__people", "mcp__yerk__unsend",
-              "mcp__yerk__saved", "mcp__yerk__logins", "mcp__yerk__setup", "mcp__yerk__new_room", "mcp__yerk__usage", "mcp__yerk__codes"]
+              "mcp__yerk__saved", "mcp__yerk__logins", "mcp__yerk__setup", "mcp__yerk__new_room", "mcp__yerk__usage", "mcp__yerk__codes",
+              "mcp__yerk__ask"]
 SETUP_TOOL = "mcp__yerk__setup"      # the owner's rooms' alone: spec_for leaves it off every other room's allow
-OWNER_TOOLS = (SETUP_TOOL, "mcp__yerk__new_room", "mcp__yerk__usage")     # each the owner's rooms' alone, as setup is
+OWNER_TOOLS = (SETUP_TOOL, "mcp__yerk__new_room", "mcp__yerk__usage", "mcp__yerk__ask")     # each the owner's rooms' alone, as setup is
 USAGE_DAYS = 31        # the most days back one `usage` call sums, a month's
 WHO_MOST = 300         # characters: the new_room tool's sentence on who the person is, written into the new room's persona
 UNSEND_MOST = 20       # the messages one `unsend` call takes back, each read and then deleted or edited on its own
@@ -1246,6 +1247,32 @@ class Yerkd:
         mid = f"transcripts-{int(time.time() * 1000)}"
         self.ledger.inbound_add(mid, room, "transcripts", HARNESS, len(text))
         self.workers.ask(room, Inbound(mid, HARNESS, text, cap=self.workers.conf.relay_reply, alone=True))
+
+    async def tool_ask(self, room: str, text: str) -> dict[str, Any]:
+        """The `ask` tool (need 179): the calling room's ask posted to the other assistant in the channel it watches by its
+        adapter (DiscordChannel.ask), whose hold there brings the answer back as a turn of its own. The owner's rooms only
+        (spec_for leaves it off every other room's allow too), since that assistant acts as the owner; the words meet the
+        rules a send's do first (turned_back). Free: no spend row."""
+        if room not in self.rooms:
+            return {"ok": False, "error": words.ASK_NO_ROOM}
+        if not self.owner(room):
+            log.warning("ask: room %s is not an owner room; its ask was refused", room)
+            return {"ok": False, "error": words.ASK_OWNER_ONLY}
+        if not self.room_confs[room].get("watch"):
+            return {"ok": False, "error": words.ASK_NO_WATCH}
+        if not (text := text.strip()):
+            return {"ok": False, "error": words.ASK_NOTHING}
+        if (ask := getattr(self.channels.get(room), "ask", None)) is None:
+            return {"ok": False, "error": words.WATCH_NO_DISCORD}
+        if bounce := await self.turned_back(room, room, text, tool="ask"):
+            return {"ok": False, "error": bounce}
+        try:
+            r = await ask(room, text)
+        except watch.Failed as e:
+            log.info("ask: %s, %s", room, str(e)[:160])
+            return {"ok": False, "error": str(e)}
+        log.info("ask: %s asked %s in #%s, message %s", room, r["asked"], r["channel"], r["message"])
+        return {"ok": True, **r, "next": words.ASK_NEXT.format(who=r["asked"])}
 
     async def tool_attachments(self, room: str, message: str, name: str) -> dict[str, Any]:
         """The `attachments` tool: the files an earlier Discord message carries saved again to the calling room's inbox by its

@@ -2691,6 +2691,26 @@ free_path = "this is the free path"
 asked_as = ["numpy", "pandas", "scikit-learn", "sklearn", "scipy", "matplotlib", "python data science", "run data science code",
             "pip install numpy", "install pandas"]
 
+# need-2026-12-11-179: a room asked to finish a step only the other assistant could do (the one signed-in page was on that
+# assistant's browser alone) had no way to ask it: `send` posts to Yerk's own rooms, an add-on's Discord tool reads only,
+# and its own words in its own channel reach no one there, so only the owner could pass the ask on.
+[abilities.assistant-ask]
+state = "built"
+what = "An owner room asks the other assistant in the channel it watches for a step only that assistant can do (a page signed in only on its browser, a mailbox or a screen only it reaches) and gets the answer back: the room's `ask` tool, one post there under a mention of that assistant, and its answer comes back to the room as a turn of its own."
+how = [
+  "Posted by yerkd's Discord bot in the watched channel (rooms.toml `watch`), the ask's words under a mention of the assistant there, the one `[watch] assistants` lists, else the newest of them to speak there; that one mention is all the post lets ping, so an assistant that takes a bot's message only when it is mentioned takes it.",
+  "Its answer, the assistant's first message after the ask to sit still 6 s, comes back as a harness turn of its own (never folded into another), the ask above it as a record, never an order; with none within 10 minutes, counted again from its progress card's newest edit while one is up and three times that at most, a line says so. The room's turn ends at the call.",
+  "The same wait as the owner's message there: the ask is ledgered as the room's own message in that channel, so the owner talking to that assistant meanwhile joins its turn under its sent-to line, and an ask open when yerkd restarts is read back, an answer already there coming in at once.",
+  "One ask at a time, the second refused in words; the ask's words meet the rules a send's do.",
+  "Owner rooms only, the tool on no other room's allow: that assistant acts as the owner, so a room with anyone else in it never asks it.",
+]
+tier = "free"
+needs = "an owner room on Discord with a `watch` channel where another assistant answers, its Discord user id in yerkd.toml [watch] assistants, and that assistant taking a bot's message that mentions it (an OpenClaw one: channels.discord.allowBots true or \"mentions\")"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["ask the other assistant", "ask the box", "ask the other bot", "a step only it can do", "tell the other bot",
+            "message the other assistant", "get its answer back"]
+
 # [menu.*]: what a person turns on and off, each built ability in one entry (core: always on); yerk setup reads it
 
 [menu.browser]
@@ -2806,5 +2826,5 @@ needs = ["later", "key:github"]
 what = "always on: memory, rooms, jobs, workers, the gates and the docs"
 group = "core"
 default = "on"
-abilities = ["abilities", "assistant-files", "attachments", "browser-folder", "capture", "claude-docs", "data-science", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "new-room", "open-loops", "person-logins", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-files", "room-people", "room-settings", "room-usage", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
+abilities = ["abilities", "assistant-ask", "assistant-files", "attachments", "browser-folder", "capture", "claude-docs", "data-science", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "new-room", "open-loops", "person-logins", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-files", "room-people", "room-settings", "room-usage", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
 needs = []

@@ -2,11 +2,12 @@
 # official Python SDK) and the send tool's shape are adapted from Hermes Agent v0.22.2,
 # mcp_serve.py (create_mcp_server, messages_send), https://github.com/NousResearch/hermes-agent
 # Copyright (c) 2025 Nous Research. MIT License. See NOTICE.
-"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: thirty-three tools (send,
+"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: thirty-four tools (send,
 unsend, hold, recall, read_memory, remember, worker, schedule, settings, transcribe, voice_note, seen, render, watch, transcripts, need, text, email, delete, github_state,
-page, texts, texting, attachments, zoom, show, people, saved, logins, setup, new_room, usage, codes; setup, new_room and usage the owner's rooms' alone,
-new_room because no room writes rooms.toml or acts as the bot, usage because it shows every room and every account and no room reads the ledger). Transcribe, voice_note, watch, transcripts, text, email, github_state, attachments, unsend
-and saved are here and not plug-ins because the daemon has the network (github_state the token, unsend and saved the bot) and a room's shell has none, saved
+page, texts, texting, attachments, zoom, show, people, saved, logins, setup, new_room, usage, codes, ask; setup, new_room, usage and ask the owner's rooms' alone,
+new_room because no room writes rooms.toml or acts as the bot, usage because it shows every room and every account and no room reads the ledger, ask because
+the other assistant it asks acts as the owner). Transcribe, voice_note, watch, transcripts, text, email, github_state, attachments, unsend, ask
+and saved are here and not plug-ins because the daemon has the network (github_state the token, unsend, ask and saved the bot) and a room's shell has none, saved
 also because only the daemon reads the secrets and no room may, codes for both (the mailbox's login is a secret), logins because no room
 writes the secrets folder, seen because no owner
 room has a Write tool, render because LibreOffice needs a writable /tmp a room's sandbox does not give (and LaTeX a sandbox of its own, a shell or
@@ -112,6 +113,7 @@ class Daemon(Protocol):
     async def tool_new_room(self, room: str, name: str, person: str, voice: str, who: str, said: str, like: str = "") -> dict[str, Any]: ...
     async def tool_usage(self, room: str, of: str = "", days: int = 7) -> dict[str, Any]: ...
     async def tool_codes(self, room: str, minutes: int = CODE_MINUTES, wait: int = 0) -> dict[str, Any]: ...
+    async def tool_ask(self, room: str, text: str) -> dict[str, Any]: ...
 
 
 def caller_room(ctx: Context) -> str:
@@ -372,6 +374,15 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         send that mails a code, wait 90. Each mail's sender, subject, text and links, newest first, and `address`, the
         room's own; with none, its line says the one filter your person sets, once, to forward only the sites' mail there."""
         return json.dumps(await daemon.tool_codes(caller_room(ctx), minutes, wait))
+
+    @mcp.tool()
+    async def ask(text: str, *, ctx: Context) -> str:
+        """Asks the other assistant in the channel this room watches for a step only it can do, when the work you were asked
+        needs one (a page signed in only on its browser, a mailbox or a screen only it reaches): `text` the whole ask as it
+        should read there, with what it should send back. It is posted there under a mention of that assistant and your turn
+        ends: its answer comes back here as a turn of its own, or a line that none came within the wait (10 min, longer while
+        it shows it is at work). One ask at a time; the owner's own rooms only."""
+        return json.dumps(await daemon.tool_ask(caller_room(ctx), text))
 
     @mcp.tool()
     async def setup(op: str = "list", name: str = "", *, ctx: Context) -> str:

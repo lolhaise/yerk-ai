@@ -520,8 +520,9 @@ def test_the_morning_stamp_holds_the_pack_under_its_own_key_and_the_start_size_l
     # 2026-12-10, need-2026-12-09-166 with main 9f698e76 folded in: 143,709 plus the 99 and the 1,097, 144,905
     # 2026-12-10, need-2026-12-09-167: 144,905 to 145,701, Yerk AI's `usage` tool (796 as a room's JSON spaces its entry)
     # 2026-12-11, need-2026-12-10-175: 145,674 to 146,500, Yerk AI's `codes` tool (826 as a room's JSON spaces its entry)
-    assert b["session_start"]["total"] == 146500 and context.PACK not in b["session_start"]["appended"]
-    assert b[context.FIRST] == {context.PACK: 6000, "due": 2400} and b["per_message"]["cap"] == 6416   # need-2026-12-04-146, need-2026-12-06-152 (need-2026-12-05-151 on the same 100) and need-2026-12-07-159 (need-2026-12-07-158 on the same 100): the recall line's 100 each; need-2026-12-09-166 folded over need-2026-12-09-169: its 5; and over need-2026-12-09-170: its 10; need-2026-12-09-167: its 12; need-2026-12-10-174: its 13; need-2026-12-10-175 folded over it: its 12; need-2026-12-10-172: its 14
+    # 2026-12-11, need-2026-12-11-179: 146,500 to 147,229, Yerk AI's `ask` tool (729 as a room's JSON spaces its entry)
+    assert b["session_start"]["total"] == 147229 and context.PACK not in b["session_start"]["appended"]
+    assert b[context.FIRST] == {context.PACK: 6000, "due": 2400} and b["per_message"]["cap"] == 6431   # need-2026-12-04-146, need-2026-12-06-152 (need-2026-12-05-151 on the same 100) and need-2026-12-07-159 (need-2026-12-07-158 on the same 100): the recall line's 100 each; need-2026-12-09-166 folded over need-2026-12-09-169: its 5; and over need-2026-12-09-170: its 10; need-2026-12-09-167: its 12; need-2026-12-10-174: its 13; need-2026-12-10-175 folded over it: its 12; need-2026-12-10-172: its 14; need-2026-12-11-179: its 15
 
 
 def test_the_start_size_counts_every_part_of_a_start_and_leaves_out_the_first_messages_key_alone():

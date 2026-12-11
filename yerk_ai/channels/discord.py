@@ -1,11 +1,12 @@
 """Yerk AI in Discord, through the discord.py library: one connection that reads only the channels rooms.toml names and posts their cards and replies.
 
 - Every other channel is ignored before anything is read: no reply, no reaction, no history.
-- A room's `watch` channel is read as its own and never written to: what it sends, its card, its typing
-  signal and its reactions go to its own channel only; a slash command there gets one ephemeral line. A message
-  taken there waits (Hold) for the answer of the assistant there (`watch_assistant`), counted again from its progress
-  card's newest edit while that card is up (CARD_PATIENCE waits at most), then reaches the room in one turn with it,
-  under a line saying it was sent to that assistant. Another assistant's message there (`[watch] assistants` in
+- A room's `watch` channel is read as its own and written to only by an owner room's own `ask` (ask): what it sends,
+  its card, its typing signal and its reactions go to its own channel only; a slash command there gets one ephemeral line.
+  A message taken there waits (Hold) for the answer of the assistant there (`watch_assistant`), counted again from its
+  progress card's newest edit while that card is up (CARD_PATIENCE waits at most), then reaches the room in one turn with
+  it, under a line saying it was sent to that assistant; the room's ask, one post there under a mention of that assistant,
+  waits the same way, ASK_WAIT at least, and its answer comes back as a turn of its own. Another assistant's message there (`[watch] assistants` in
   yerkd.toml) is filed under its own role once it has settled (SETTLE), its progress card never, and never answered;
   its files, there or in the room's own channel, are saved to the room's inbox as a person's are (_keep).
 - One read past those channels: the message whose link `watch` or `attachments` is handed, in an owner's room anywhere
@@ -77,7 +78,7 @@ from ..ledger import OPEN, Ledger
 from ..lifted.loopguard import LoopGuard
 from ..lifted.split import split_message
 from ..memory import ASSISTANT
-from ..room import Inbound, Room
+from ..room import HARNESS, Inbound, Room
 
 log = logging.getLogger("yerk.discord")
 T = TypeVar("T")
@@ -107,6 +108,9 @@ CARD_GONE = 30.0      # seconds a held message still waits once that card is del
 CARD_ROWS = tuple(e.replace("\ufe0f", "") for e in words.OPENCLAW_ROWS.split())   # U+FE0F dropped: Discord may not keep it
 CARD_STEPS = re.compile(re.escape(words.SUB + words.STEP_N.format(n="")) + r"\d+")   # Yerk AI's own card in a room with people
 ANSWER_MAX = 2500     # characters of the answer the room reads, its whitespace folded
+ASK_WAIT = 600.0      # the least seconds a room's own ask (`ask`) waits for the answer there, a step's while; its card's patience too
+ASK_LOOK = 50         # messages read back for the assistant `ask` mentions, when [watch] assistants lists more than one
+ASK_MENTION = re.compile(r"^<@!?\d+>\s*")   # the mention an ask's post opens with (words.ASK_POST)
 SAID = (discord.MessageType.default, discord.MessageType.reply)   # what a person types; the rest are Discord's lines
 LOST = (aiohttp.ClientError, OSError, asyncio.TimeoutError)        # a post that died on the connection, taken or not
 CUT = (aiohttp.ClientError, asyncio.TimeoutError)                  # a file's download cut off or timed out: once more (stage)
@@ -592,6 +596,8 @@ class DiscordChannel:
         answer must come after, and the wait starts again from it: now when live, once history is read when not."""
         h = self.held.setdefault(room.name, Hold(room))
         h.msgs[str(m.id)] = (m, sender, extra, attempt)
+        if sender == HARNESS:                     # the room's own ask (ask): a step the assistant does may take it a while
+            h.wait = max(h.wait, ASK_WAIT)
         if int(m.id) > h.bar:
             h.bar, h.at, h.gone = int(m.id), stamp(m), None
             for mid in [x for x in h.judging if int(x) < h.bar]:   # said before this message: not the answer to it
@@ -660,20 +666,25 @@ class DiscordChannel:
 
     async def _release(self, h: Hold, ahead: asyncio.Future[None] | None, mine: asyncio.Future[None]) -> None:
         """The group as one turn, in its place in the order chain: the sent-to line once, each message as said
-        renders it, then the answer line. The turn's id is its first message's; the rest follow that row (`then`)."""
+        renders it, the room's own ask as its asked line, then the answer line. The turn's id is its first message's; the
+        rest follow that row (`then`). An ask alone is a harness turn of its own (Inbound.alone), never folded into another."""
         room = h.room
         try:
             await self._typing_begin(room.name, await self._channel(room.name))
             group = sorted(h.msgs.values(), key=lambda x: int(x[0].id))
-            staged = [await self.stage(room, m) for m, *_ in group]
+            staged = [[] if s == HARNESS else await self.stage(room, m) for m, s, *_ in group]
             kept = await got if h.answer is not None and (got := self._keep(h.answer)) is not None else []   # the answer's files
             if ahead is not None:
                 await asyncio.shield(ahead)
-            (first, _, extra, _), ids = group[0], [str(m.id) for m, *_ in group]
+            first, ids = group[0][0], [str(m.id) for m, *_ in group]
             await self._meet(room, first.channel)            # a watch_audit room's readers, by name, before its line is written
-            text = "\n".join([self.inbound_text(room, first, staged[0]) + extra,
-                              *(self.said(room.name, m, f) + x for (m, _, x, _), f in zip(group[1:], staged[1:])),
-                              self._answer_line(h, first.channel, kept)])
+            lines: list[str] = []
+            there = False
+            for (m, s, x, _), f in zip(group, staged):       # the sent-to line on the first of the owner's or a person's
+                lines.append((self._asked_line(room, m) if s == HARNESS else self.said(room.name, m, f) if there
+                              else self.inbound_text(room, m, f)) + x)
+                there = there or s != HARNESS
+            text = "\n".join([*lines, self._answer_line(h, first.channel, kept)])
             note = f"one turn with {', '.join(ids)}" if len(ids) > 1 else ""
 
             def then(state: str, reply: list[str], chars: int) -> None:   # the room's thread, as the turn ends: the rest as its first
@@ -685,8 +696,9 @@ class DiscordChannel:
             for mid in ids if note else []:
                 self.ledger.inbound_set(mid, note=note)
             senders = {s for _, s, _, _ in group}               # mixed: the least trusted, so no one's words ride as the owner's
-            room.submit(Inbound(ids[0], next(s for s in ("person", "test-webhook", "owner") if s in senders), text,
-                                attempt=max(a for *_, a in group), files=[f for fs in staged for f in fs], then=then if note else None))
+            room.submit(Inbound(ids[0], next(s for s in ("person", "test-webhook", "owner", HARNESS) if s in senders), text,
+                                attempt=max(a for *_, a in group), files=[f for fs in staged for f in fs], then=then if note else None,
+                                alone=senders == {HARNESS}))
         except Exception:
             log.exception("room %s: a held message from the watched channel did not reach it", room.name)
         finally:
@@ -699,7 +711,9 @@ class DiscordChannel:
         with a line per file it attached (`kept`, _keep: where it was saved and its text beside it, or why it could not be
         fetched); else that it had not answered within the wait."""
         who, where = self._there(h.room, ch)
-        if (a := h.answer) is None:
+        if (a := h.answer) is None and max(h.msgs.values(), key=lambda x: int(x[0].id))[1] == HARNESS:   # the newest, its ask
+            return words.ASK_UNANSWERED.format(who=who, channel=where, wait=words.span(h.wait))
+        if a is None:
             return words.WATCH_UNANSWERED.format(who=who, channel=where, wait=f"{h.wait:g}")
         said = " ".join(str(getattr(a, "clean_content", None) or a.content or "").split()) or "(no text)"
         at = datetime.fromtimestamp(stamp(a), ZoneInfo(str(getattr(h.room, "conf", {}).get("timezone") or "UTC")))
@@ -1382,6 +1396,71 @@ class DiscordChannel:
                              chars=len(text), body=text or None)
         self._file(room, str(mid), "yerk", text or words.UNSENT, edited=True)
         return str(mid)
+
+    async def ask(self, room: str, text: str) -> dict[str, str]:
+        """The `ask` tool's post (Yerkd.tool_ask): `text` in the channel `room` watches, under a mention of the assistant
+        there (_whom), that one mention let through and nothing else pinged, so an assistant that takes a bot's message only
+        when it is mentioned takes it. One post a call, sent once more under its nonce when the connection drops it; its
+        row is the room's own message there (its sender HARNESS), so it opens the room's hold on that channel as the
+        owner's message there does and a restart reads it back as recover reads any open row there: the assistant's first
+        answer after it to settle comes back as a turn of its own (_release), else the line that it had not come within
+        ASK_WAIT. One ask at a time. Returns who was asked, the channel and the post's id; a miss is watch.Failed in words."""
+        r, cid = next((x for x in self.rooms.values() if x.name == room), None), self._watched(room)
+        if r is None or cid is None:
+            raise watch.Failed(words.ASK_NO_WATCH)
+        if not self.assistants:
+            raise watch.Failed(words.ASK_NO_ASSISTANT)
+        ch = self.client.get_channel(cid) or await self.client.fetch_channel(cid)
+        who, where = self._there(r, ch)
+        if (h := self.held.get(room)) is not None and any(s == HARNESS for _, s, _, _ in h.msgs.values()):
+            raise watch.Failed(words.ASK_WAITING.format(channel=where, who=who))
+        if (bot := await self._whom(ch)) is None:
+            raise watch.Failed(words.ASK_WHOM.format(channel=where))
+        own = self.client.get_channel(self.names[room])
+        body = words.ASK_POST.format(mention=f"<@{bot}>", text=text.strip(), channel=getattr(own, "name", None) or self.names[room])
+        if len(body) > MAX:
+            raise watch.Failed(words.ASK_TOO_LONG.format(n=len(text.strip()), most=MAX - len(body) + len(text.strip())))
+        key = f"a{uuid.uuid4().hex[:12]}"
+        for tries in (1, 2):
+            try:
+                m = await ch.send(body, nonce=nonce_for(key), allowed_mentions=discord.AllowedMentions(
+                    everyone=False, roles=False, replied_user=False, users=[discord.Object(id=bot)]))
+                break
+            except discord.HTTPException as e:
+                raise watch.Failed(words.ASK_NOT_POSTED.format(channel=where, why=str(e.text or e.status)[:120])) from None
+            except LOST as e:
+                if tries == 2:
+                    log.warning("room %s: its ask in %s not posted: %s", room, cid, fault(e))
+                    raise watch.Failed(words.ASK_NOT_POSTED.format(channel=where, why=words.ASK_DOWN)) from None
+        mid = str(m.id)
+        self.ledger.outbound(room=room, channel=str(cid), kind="ask", message_id=mid, chars=len(body), body=body)
+        self.ledger.inbound_add(mid, room, str(cid), HARNESS, len(text), created=stamp(m))
+        self._file(room, mid, "yerk", body, when=getattr(m, "created_at", None))
+        self._hold(r, m, HARNESS)
+        return {"asked": who, "channel": str(where), "message": mid, "waits": words.span(self.held[room].wait)}
+
+    def _watched(self, room: str) -> int | None:
+        """The channel `room` watches (add_room's `watch`), None when it watches none."""
+        return next((c for c, r in self.rooms.items() if r.name == room and c != self.names.get(room)), None)
+
+    async def _whom(self, ch: Any) -> int | None:
+        """The assistant an ask in the watched channel `ch` mentions: the one `[watch] assistants` lists, else the newest of
+        them to speak in its last ASK_LOOK messages; None when none of several has."""
+        if len(self.assistants) == 1:
+            return next(iter(self.assistants))
+        async for m in ch.history(limit=ASK_LOOK):
+            if m.author.id in self.assistants:
+                return int(m.author.id)
+        return None
+
+    def _asked_line(self, room: Room, m: Any) -> str:
+        """The room's own ask in a held group, as its answer's turn reads it: whom it asked, where, at its own time in the
+        room's zone, and its words, the mention and the footer of words.ASK_POST off, whitespace folded, cut at ANSWER_MAX."""
+        who, where = self._there(room, m.channel)
+        said = " ".join(ASK_MENTION.sub("", str(m.content or "").rsplit("\n" + words.SUB, 1)[0], count=1).split())
+        at = datetime.fromtimestamp(stamp(m), ZoneInfo(str(getattr(room, "conf", {}).get("timezone") or "UTC")))
+        return words.ASKED_THERE.format(who=who, channel=where, at=at.strftime("%H:%M"),
+                                        text=said if len(said) <= ANSWER_MAX else said[:ANSWER_MAX - 3] + "...")
 
     async def offer(self, room: str, kind: str, name: str, part: str, parts: list[str]) -> None:
         """A saved card's or login's offer to the owner (Yerkd.tool_saved): one post in `room`'s own channel naming it by kind,
