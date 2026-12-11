@@ -3249,4 +3249,7 @@ secs = 60
 # 2026-12-11, people-audience-2026-12-09: main bd0a39a6 folded in (need-2026-12-10-172 and need-2026-12-10-171, at
 # 46,892) beside the branch's own 712 (47,493 less c8d00b2e's 46,781), not folded to fit: daemon.py 1 (the room's spec
 # given its audience and its env, each on a line of its own). 47,605, the folded tree counted.
-lines = 47605
+# 2026-12-11, people-audience-2026-12-09's fix 17b: a job's worker's run number counts its own taking's runs in its room
+# alone and a run that keeps no taking is told none, not folded to fit: ledger.py 1 (job_run_nth). 47,606: 47,605 plus
+# 1, the tree counted.
+lines = 47606

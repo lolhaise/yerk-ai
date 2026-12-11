@@ -332,6 +332,9 @@ install that keeps its own budgets.toml raises them the same.
   without following a link and only as a plain file, so a link or a pipe its shell put there reads as no file and never
   hands a room another file; a job's worker's brief counts its own job's runs in its room alone, and a waiting worker
   from a room with people counts only its own room's workers ahead of it in line.
+- A job's worker's brief counts its run among the runs of its own setting of the job in its room alone: the first run of a
+  job set again for a room whose people changed is run 1, never a count of the runs made for whom the room answered
+  before, and a run kept from before settings were kept names no run number.
 
 **Upgrading**: an owner room's session goes on as before. A family or shared room's session from before this version
 starts fresh once, at its first message after the upgrade, since whether it was switched cannot be told. If yerkd

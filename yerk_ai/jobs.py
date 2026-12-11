@@ -1033,10 +1033,10 @@ def keep(folder: Path, job: Job) -> bool:
         return False
 
 
-def brief_for(job: Job, nth: int, fired: float) -> str:
-    """The brief of a job's worker; `nth`, its run among its own job's runs in its own room (Ledger.job_run_nth), never the
-    ledger's id, which counts every room's runs."""
-    return (f"You are the scheduled job {job.name} (run {nth}), fired {when_text(fired, job.tz)}, for the room "
+def brief_for(job: Job, nth: int | None, fired: float) -> str:
+    """The brief of a job's worker; `nth`, its run among its own taking's runs in its own room (Ledger.job_run_nth), never the
+    ledger's id, which counts every room's runs; None (a run that keeps no taking): no number."""
+    return (f"You are the scheduled job {job.name}{f' (run {nth})' if nth else ''}, fired {when_text(fired, job.tz)}, for the room "
             f"{job.room}.\n"
             "- Your last message is what the room hears, told by the room's own session in its voice: write it for "
             f"the room. If there is nothing worth saying, make your last message exactly {NO_REPLY} and nothing else.\n"

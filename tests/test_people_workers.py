@@ -888,3 +888,69 @@ def test_w18g_a_people_workers_report_lists_no_worktree_a_link_in_its_folder_nam
     assert got["worktrees"] == ([str(d / "wt")] if case == "control" else []), (
         "the room's own `worker report` listed a link in its worker's folder as a worktree, so it tells whether a folder of the "
         f"owner's holds a .git file: {got['worktrees']}")
+
+
+# W19b: a job's worker is told its run number among its own taking's runs alone (a job set again for another audience, D8)
+@pytest.mark.parametrize("case", ["control", "person_added", "owner_before"])
+def test_w19b_a_people_job_workers_run_number_counts_no_run_made_for_another_audience(tmp_path, monkeypatch, case):
+    """The brief's `(run N)` (Ledger.job_run_nth) counts the job's runs in its own room OF THE RUN'S OWN TAKING (job_runs.generation)
+    alone. The build's D8: any change of a room's people is a change of audience; a job set for one audience is held for another
+    and set again (a new taking of its name). [control]: four runs of one taking, one audience (run 4 is its own).
+    [person_added]: three runs while the family room answers its people, a person added, the job set again for the room as it
+    answers now, its first run. [owner_before]: three runs while the room answers the owner alone (privacy "owner", no people:
+    its workers the owner's), then the room given its people (privacy "family", its person), the job set again, its first run:
+    a people worker's brief. The re-judge's copy, every assert unchanged. Made-up rooms, people and words."""
+    p = people(tmp_path, monkeypatch)
+    conf = p.y.room_confs["family-room"]
+    was = (conf.get("privacy"), list(conf.get("people") or []))
+    if case == "owner_before":
+        conf["privacy"], conf["people"] = "owner", []   # the room answers the owner alone: its workers are the owner's
+    for _ in range(3):
+        rc, run = job_fire(p, tmp_path, "recipes")
+        assert rc == 0 and run["worker"], f"the road was not driven: a run before started no worker ({run})"
+        p.y.ledger.worker_set(str(run["worker"]), finished=time.time(), exit="done")   # it ended: the next may start (D3)
+    before = p.y.workers.answering("family-room")
+    if case in ("person_added", "owner_before"):
+        if case == "person_added":
+            conf["people"] = [*conf["people"], 32]      # a person added: another audience (D8)
+        else:
+            conf["privacy"], conf["people"] = was       # the room given its people back: another audience (D8)
+        assert p.y.workers.answering("family-room") != before, "the road was not driven: the room's audience did not change"
+        out, = go(p.y.jobs.handle("", {"action": "remove", "name": "recipes"}))
+        assert out.get("ok"), f"the road was not driven: the job was not removed ({out})"
+    now = p.y.workers.answering("family-room")
+    rc, run = job_fire(p, tmp_path, "recipes")         # set again (job_fire adds it when the file lacks it), then fired
+    row = p.y.ledger.worker_get(str(run["worker"] or "")) or {}
+    assert rc == 0 and row.get("room") == "family-room", f"the road was not driven: no worker of the family room started ({run})"
+    brief = (Path(row["staging"]) / "BRIEF.md").read_text()
+    said = [int(n) for n in re.findall(r"\(run (\d+)\)", brief)]
+    runs = [r for r in p.y.ledger.job_runs(limit=1000) if r["job"] == "recipes" and r["room"] == "family-room"]
+    mine = [r for r in runs if r["generation"] == run["generation"]]
+    print(f"\nW19b {case}: the room answered {before} and answers {now}; the worker's brief says run {said}; the job's runs in "
+          f"the room {len(runs)}, of this run's taking {len(mine)}; takings {len({r['generation'] for r in runs})}; its first "
+          f"line: {brief.splitlines()[0][:110]!r}")
+    assert said, "the road was not driven: the brief names no run"
+    assert all(n <= len(mine) for n in said), (f"a worker started for a room answering {now} was given run number {said}, which "
+                                               f"counts {len(runs) - len(mine)} run(s) of the job made for {before}, before the "
+                                               f"room's people changed")
+
+
+def test_w19b_a_job_run_that_keeps_no_taking_is_told_no_run_number(tmp_path, monkeypatch):
+    """[no_taking]: a run that keeps no taking (job_runs.generation NULL: a run jobs.run made before takings were kept, made here
+    through the ledger as one was) fired in the family room after three runs of the job's taking: its worker's brief names no
+    run at all, never `(run 0)` and never a count of another taking's runs. Made-up rooms and words."""
+    p = people(tmp_path, monkeypatch)
+    for _ in range(3):
+        rc, run = job_fire(p, tmp_path, "recipes")
+        assert rc == 0 and run["worker"], f"the road was not driven: a run before started no worker ({run})"
+        p.y.ledger.worker_set(str(run["worker"]), finished=time.time(), exit="done")   # it ended: the next may start (D3)
+    (folder := tmp_path / "old-run").mkdir()
+    old = p.y.ledger.job_run_add(job="recipes", kind="agent", room="family-room", unit=run["unit"], planned=time.time(),
+                                 fired=time.time(), folder=str(folder), made=run["made"], deliver=run["deliver"])
+    assert p.y.ledger.job_run_get(old)["generation"] is None, "the road was not driven: the run keeps a taking"
+    out = go(p.y.jobs.fire("recipes", old))[0]
+    row = p.y.ledger.worker_get(str(out.get("worker") or "")) or {}
+    assert row.get("room") == "family-room", f"the road was not driven: no worker of the family room started ({out})"
+    brief = (Path(row["staging"]) / "BRIEF.md").read_text()
+    print(f"\nW19b no_taking: the worker's first line: {brief.splitlines()[0]!r}")
+    assert "(run" not in brief, f"a run that keeps no taking was told a run number: {brief.splitlines()[0]!r}"
