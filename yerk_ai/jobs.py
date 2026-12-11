@@ -1033,8 +1033,10 @@ def keep(folder: Path, job: Job) -> bool:
         return False
 
 
-def brief_for(job: Job, run_id: int, fired: float) -> str:
-    return (f"You are the scheduled job {job.name} (run {run_id}), fired {when_text(fired, job.tz)}, for the room "
+def brief_for(job: Job, nth: int, fired: float) -> str:
+    """The brief of a job's worker; `nth`, its run among its own job's runs in its own room (Ledger.job_run_nth), never the
+    ledger's id, which counts every room's runs."""
+    return (f"You are the scheduled job {job.name} (run {nth}), fired {when_text(fired, job.tz)}, for the room "
             f"{job.room}.\n"
             "- Your last message is what the room hears, told by the room's own session in its voice: write it for "
             f"the room. If there is nothing worth saying, make your last message exactly {NO_REPLY} and nothing else.\n"
@@ -1488,7 +1490,7 @@ class Jobs:
             await self.alert(job, line.format(name=name, room=room, id=busy), run_id, owners=True)
             log.info("job %s: run %d %s", name, run_id, held)
             return {"ok": True, "run": run_id, "held": True}
-        out = await self.workers.start(room, brief_for(job, run_id, float(run["fired"])), account=job.account,
+        out = await self.workers.start(room, brief_for(job, self.ledger.job_run_nth(run_id), float(run["fired"])), account=job.account,
                                        cap_minutes=job.cap, job=name, effort=job.effort, addons=list(job.addons),
                                        model=self.workers.models.get(job.model.lower(), job.model),   # an alias, by the list
                                        people=walled)            # its room's own walls, model, cap and worker_addons

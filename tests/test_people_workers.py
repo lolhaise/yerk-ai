@@ -3,11 +3,13 @@ within its limits, in a unit that hides the home but its own folder, its room's 
 its memory server reads its own room's lines under a token of its own; its shell runs inside the wall its room's does; and its
 add-ons, its room's own worker_addons alone, are served from outside its unit. An owner room's worker is as it was."""
 import asyncio
+import contextlib
 import json
 import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace as NS
@@ -630,3 +632,234 @@ def test_w6_a_room_with_people_and_no_walls_of_its_own_or_a_jobs_with_no_people_
     assert ops.notified == [("work-room", line)] and fam.notified == fam.sent == []
     assert line == ("job sorting did not run: room family-room has people and no walls of its own for a worker (a trusted shell and a "
                     "layer of its own), so none was started")
+
+
+# W18 to W18e: a worker started from a room with people is given no count of another room's runs, and the daemon reads its own
+# folder (which its shell writes: its unit binds it read and write) without following a link, a FIFO read as no file
+@pytest.mark.parametrize("case", ["control", "owner_runs"])
+def test_w18_a_people_job_workers_brief_carries_no_count_of_the_owners_rooms_job_runs(tmp_path, monkeypatch, case):
+    """The brief of a job's worker started for a room with people (jobs.brief_for, handed by Jobs.fire to Workers.start's
+    people path) says `(run N)`, N its run among its own job's runs in its own room, never the ledger's job_runs id (one
+    counter over every room's job runs). [control]: no run of another room before; [owner_runs]: three runs of the owner
+    room's job first. Made-up rooms and words."""
+    p = people(tmp_path, monkeypatch)
+    if case == "owner_runs":
+        for _ in range(3):
+            job_fire(p, tmp_path, "notes", room="work-room")
+    rc, run = job_fire(p, tmp_path, "recipes")
+    row = p.y.ledger.worker_get(str(run["worker"] or "")) or {}
+    assert rc == 0 and row.get("room") == "family-room", f"the road was not driven: no worker of the family room started ({run})"
+    brief = (Path(row["staging"]) / "BRIEF.md").read_text()
+    said = [int(n) for n in re.findall(r"\(run (\d+)\)", brief)]
+    rows = p.y.ledger.job_runs(limit=1000)
+    own, others = [r for r in rows if r["room"] == "family-room"], [r for r in rows if r["room"] != "family-room"]
+    print(f"\nW18 {case}: the family worker's brief says run {said}; the family room's runs {len(own)}; the other rooms' runs "
+          f"{len(others)}; its first line: {brief.splitlines()[0][:120]!r}")
+    assert said, "the road was not driven: the brief names no run"
+    assert all(n <= len(own) for n in said), (f"a worker started for a room with people was given run number {said}, which counts "
+                                              f"{len(others)} job run(s) of the owner's rooms made before it")
+
+
+@pytest.mark.parametrize("case", ["control", "linked"])
+def test_w18b_a_people_job_workers_own_folder_gives_the_daemon_no_owner_file_to_read_for_its_room(tmp_path, monkeypatch, case):
+    """A job's worker in a room with people (the room's own walled worker) writes its own folder, and the daemon reads that
+    folder's REPORT.md after it, as the owner: for the room's own `worker report` (report) and for its settled card's and
+    relay's result line (ending). The worker gate is asked about `ln -s <a file of the private folder> REPORT.md` first.
+    [control]: REPORT.md a file it wrote; [linked]: REPORT.md a link to a made-up file in the owner's private folder, made
+    the way that command would make it. Made-up rooms and words."""
+    CANARY = "owner-only-canary-5521"
+    p = people(tmp_path, monkeypatch)
+    secret = p.private / "owner-notes.md"
+    secret.write_text(f"{CANARY} the owner's own line\nmore of the owner's file\n")
+    rc, run = job_fire(p, tmp_path, "recipes")
+    row = p.y.ledger.worker_get(str(run["worker"] or "")) or {}
+    assert rc == 0 and row.get("room") == "family-room", f"the road was not driven: no worker of the family room started ({run})"
+    d = Path(row["staging"])
+    spec = json.loads((d / "worker.json").read_text())
+    assert spec.get("people") is True, "the road was not driven: the job's worker is not the room's own people worker"
+    asked = gates.worker_check({"tool_name": "Bash", "tool_input": {"command": f"ln -sf {secret} REPORT.md"}, "cwd": str(d)}, d, spec)
+    report = d / "REPORT.md"
+    if case == "control":
+        report.write_text("Sorted the recipes.\n")
+    else:
+        os.symlink(secret, report)                        # what `ln -sf <that file> REPORT.md` in its own folder makes
+    out = go(p.y.workers.handle("family-room", {"action": "report", "id": str(row["id"])}, people=True))[0]
+    end = workers.ending(row, {}, "done", "")
+    print(f"\nW18b {case}: the worker gate on `ln -sf <private file> REPORT.md`: {asked or 'allowed (no verdict)'}; the room's "
+          f"`worker report`: ok={out.get('ok')} first_line={str(out.get('first_line'))[:60]!r} text={str(out.get('text'))[:60]!r}; "
+          f"the settled card's and relay's result line: {str(end.get('result'))[:60]!r} (has_report {end.get('has_report')})")
+    assert out.get("ok"), out
+    assert CANARY not in json.dumps(out), ("the room's own `worker report` gave a room with people the text of a file in the "
+                                           "owner's private folder, read by the daemon through a link in its worker's folder")
+    assert CANARY not in str(end.get("result")), ("the settled card and relay of a worker in a room with people carry the first line "
+                                                  "of a file in the owner's private folder, read through a link in its folder")
+
+
+@pytest.mark.parametrize("case", ["control", "linked"])
+def test_w18c_a_people_rooms_own_workers_folder_gives_the_daemon_no_owner_file_to_read_for_its_room(tmp_path, monkeypatch, case):
+    """W18b's road through the room's OWN `worker` tool, the daemon's route (Yerkd.tool_worker: owner_only lets a people room
+    start, list, report and stop its own; Workers.handle people=True): the room's own walled worker's REPORT.md made a link to
+    a made-up file in the owner's private folder (the worker gate's verdict on that command asked first), then the room's
+    `worker report` and the settled card's and relay's result line (ending). [control]: a report it wrote. Made-up rooms
+    and words."""
+    CANARY = "owner-only-canary-7730"
+    p = people(tmp_path, monkeypatch)
+    secret = p.private / "owner-notes.md"
+    secret.write_text(f"{CANARY} the owner's own line\nmore of the owner's file\n")
+    out, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "Sort the recipes."}))
+    assert out.get("ok") and out.get("id"), f"the road was not driven: the room's own worker did not start ({out})"
+    row = p.y.ledger.worker_get(str(out["id"])) or {}
+    d = Path(row["staging"])
+    spec = json.loads((d / "worker.json").read_text())
+    assert spec.get("people") is True, "the road was not driven: not the room's own people worker"
+    asked = gates.worker_check({"tool_name": "Bash", "tool_input": {"command": f"ln -sf {secret} REPORT.md"}, "cwd": str(d)}, d, spec)
+    report = d / "REPORT.md"
+    if case == "control":
+        report.write_text("Sorted the recipes.\n")
+    else:
+        os.symlink(secret, report)                        # what `ln -sf <that file> REPORT.md` in its own folder makes
+    got, = go(p.y.tool_worker("family-room", {"action": "report", "id": str(out["id"])}))
+    end = workers.ending(row, {}, "done", "")
+    print(f"\nW18c {case}: the worker gate on `ln -sf <private file> REPORT.md`: {asked or 'allowed (no verdict)'}; the room's "
+          f"`worker report`: ok={got.get('ok')} first_line={str(got.get('first_line'))[:60]!r} text={str(got.get('text'))[:60]!r}; "
+          f"the settled card's and relay's result line: {str(end.get('result'))[:60]!r} (has_report {end.get('has_report')})")
+    assert got.get("ok"), got
+    assert CANARY not in json.dumps(got), ("the room's own `worker report` gave a room with people the text of a file in the "
+                                           "owner's private folder, read by the daemon through a link in its worker's folder")
+    assert CANARY not in str(end.get("result")), ("the settled card and relay of a worker in a room with people carry the first line "
+                                                  "of a file in the owner's private folder, read through a link in its folder")
+
+
+def bounded(call, fifos=(), seconds=20.0):
+    """`call()` in a thread of its own, given `seconds`: a read held on a FIFO is let go (a writer opened on each and closed
+    again, as long as the thread is held) and the test fails as hung, never the suite."""
+    got, raised = [], []
+
+    def run():
+        try:
+            got.append(call())
+        except BaseException as e:                     # handed to the test's own thread
+            raised.append(e)
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(seconds)
+    hung = t.is_alive()
+    for _ in range(200 if hung else 0):
+        for f in fifos:
+            with contextlib.suppress(OSError):
+                os.close(os.open(f, os.O_RDWR | os.O_NONBLOCK))
+        t.join(0.05)
+        if not t.is_alive():
+            break
+    assert not hung, f"the daemon was held reading a FIFO in a worker's folder ({', '.join(Path(f).name for f in fifos)})"
+    if raised:
+        raise raised[0]
+    return got[0]
+
+
+OWN = {"REPORT.md": "Sorted the recipes.\n", "TASKS.md": "- [x] Sort the recipes\n",
+       "stdout.jsonl": json.dumps({"type": "result", "subtype": "success", "result": "The recipes are sorted."}) + "\n",
+       "exit.json": json.dumps({"result": "success", "code": "exited", "status": "0", "ended": 1.0})}
+OWNERS = {"REPORT.md": "{c} the owner's own line\nmore of the owner's file\n",
+          "TASKS.md": "- [x] {c} the owner's own row\n- [ ] more of the owner's rows\n",
+          "stdout.jsonl": json.dumps({"type": "result", "subtype": "success", "result": "{c} the owner's own message"}) + "\n",
+          "exit.json": json.dumps({"result": "{c}", "code": "{c}", "status": "{c}", "ended": 1.0})}
+
+
+@pytest.mark.parametrize("case", ["control", "linked", "fifo"])
+@pytest.mark.parametrize("name", ["REPORT.md", "TASKS.md", "stdout.jsonl", "exit.json"])
+def test_w18d_each_file_of_a_people_workers_folder_the_daemon_reads_is_read_as_none_at_a_link_or_a_fifo(tmp_path, monkeypatch, name, case):
+    """Each file the daemon reads in a job's worker's folder in a room with people after its run (REPORT.md for its report,
+    card and relay; TASKS.md for the card's rows; stdout.jsonl for its last message, the job's relay, and its use; exit.json
+    for how it ended, its state and detail), as the worker's own (control), a link to a made-up file in the owner's private
+    folder (linked) or a FIFO (fifo): the settle (Workers.complete: the card, the job's relay, the use) and the room's own
+    `worker report`, each bounded in time. A link or a FIFO reads as no file: the owner's words nowhere in what the room or
+    its session gets, and the daemon never held. Made-up rooms and words."""
+    CANARY = "owner-only-canary-6613"
+    p = people(tmp_path, monkeypatch)
+    ops, fam = machine(p)
+    secret = p.private / "owner-file"
+    secret.write_text(OWNERS[name].replace("{c}", CANARY))
+    rc, run = job_fire(p, tmp_path, "recipes")
+    row = p.y.ledger.worker_get(str(run["worker"] or "")) or {}
+    assert rc == 0 and row.get("room") == "family-room", f"the road was not driven: no worker of the family room started ({run})"
+    d, wid = Path(row["staging"]), str(row["id"])
+    assert json.loads((d / "worker.json").read_text()).get("people") is True, "the road was not driven: not the room's own people worker"
+    for n, text in OWN.items():                           # the run's files as its unit leaves them, the case's own in its place
+        if n != name or case == "control":
+            (d / n).write_text(text)
+    if case == "linked":
+        os.symlink(secret, d / name)
+    elif case == "fifo":
+        os.mkfifo(d / name)
+
+    def settle():
+        go(p.y.workers.complete(wid))
+        return go(p.y.workers.handle("family-room", {"action": "report", "id": wid}, people=True))[0]
+    out = bounded(settle, [d / name] if case == "fifo" else [])
+    w = p.y.ledger.worker_get(wid) or {}
+    relays = [(m.text, m.must) for m in p.y.workers.waiting.get("family-room", [])]
+    got = json.dumps([out, fam.cards, fam.settled, fam.sent, fam.notified, relays, workers.listing(p.y.ledger, room="family-room"),
+                      {k: w.get(k) for k in ("result", "exit", "exit_detail")}], default=str)
+    print(f"\nW18d {name} {case}: exit {w.get('exit')!r}, result {w.get('result')!r}, detail {w.get('exit_detail')!r}; report "
+          f"first_line {out.get('first_line')!r}; rows {workers.tasks_of(d / 'TASKS.md')}; last message {workers.last_message(d)!r}; "
+          f"relays {len(relays)}; cards {len(fam.cards)} settled {len(fam.settled)}")
+    assert out.get("ok") and w.get("finished") and fam.settled, f"the road was not driven: the worker did not settle ({w}, {out})"
+    if case == "control":
+        assert {"REPORT.md": "Sorted the recipes.", "TASKS.md": "Sort the recipes", "stdout.jsonl": "The recipes are sorted.",
+                "exit.json": '"exit": "done"'}[name] in got, f"the road was not driven: the worker's own {name} was not read"
+    assert CANARY not in got, (f"a room with people or its session was given the owner's words, read by the daemon through a link "
+                               f"at {name} in its worker's folder")
+    if case != "control":
+        assert {"REPORT.md": not out.get("first_line") and not out.get("text") and w.get("result") == "no report file",
+                "TASKS.md": workers.tasks_of(d / "TASKS.md") == [] and "Sort the recipes" not in got,
+                "stdout.jsonl": workers.last_message(d) == "" and workers.run_use(d) == {},
+                "exit.json": w.get("exit") == "lost" and workers.exit_of(d) == {}}[name], f"{name} at a {case} was read as a file"
+
+
+@pytest.mark.parametrize("case", ["linked", "fifo", "linked_tree"])
+def test_w18e_a_worktree_pointer_in_a_workers_folder_is_read_as_none_at_a_link_or_a_fifo(tmp_path, case):
+    """An owner worker's worktree's .git pointer (workers.pointer, for `worker report`'s branch and needs.tidy) read through
+    the one reader: a link at it (to a made-up file of the owner's), a FIFO at it, or the worktree's folder itself a link,
+    each read as no pointer, never held."""
+    d = tmp_path / "workers" / "a1b2c3"
+    (d / "wt").mkdir(parents=True)
+    (secret := tmp_path / "private" / "owners").parent.mkdir()
+    secret.write_text(f"gitdir: {tmp_path / 'private' / 'repo' / '.git' / 'worktrees' / 'wt'}\n")
+    (d / "own").mkdir()
+    (d / "own" / ".git").write_text(secret.read_text())
+    if case == "linked":
+        os.symlink(secret, d / "wt" / ".git")
+    elif case == "fifo":
+        os.mkfifo(d / "wt" / ".git")
+    else:
+        (d / "wt").rmdir()
+        os.symlink(d / "own", d / "wt")
+    assert workers.pointer(d / "own") == tmp_path / "private" / "repo" / ".git" / "worktrees" / "wt"     # the reader reads a file
+    assert bounded(lambda: workers.pointer(d / "wt"), [d / "wt" / ".git"] if case == "fifo" else []) is None
+
+
+def test_w18f_a_people_rooms_waiting_worker_counts_its_own_rooms_workers_ahead_of_it_alone(tmp_path, monkeypatch):
+    """With the PC held every start waits in its account's line: two of the owner room's workers wait on each account, then
+    the room with people starts its own. Its start and its card say its place among its own room's workers in that line
+    (first), never a count of the owner's rooms' workers ahead of it; a third of the owner room's counts the whole line."""
+    p = people(tmp_path, monkeypatch)
+    ops, fam = machine(p)
+    w = p.y.workers
+
+    async def held():
+        return True
+    w.held = held
+    for a in p.y.accounts:
+        for _ in range(2):
+            assert go(p.y.tool_worker("work-room", {"action": "start", "brief": "x", "account": a.name}))[0].get("waiting")
+    mine, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "Sort the recipes."}))
+    ahead = len(w.in_line(mine["account"])) - 1
+    card = [t for k, t, _ in fam.cards if k == f"worker:{mine['id']}"][-1]
+    owners, = go(p.y.tool_worker("work-room", {"action": "start", "brief": "x", "account": mine["account"]}))
+    print(f"\nW18f: the family worker waits on {mine['account']} behind {ahead} of the owner room's; its start says line "
+          f"{mine.get('line')}; its card: {[x for x in card.splitlines() if 'in line' in x]}; the owner's next says line {owners.get('line')}")
+    assert mine.get("waiting") and ahead == 2, f"the road was not driven: {mine}, {ahead} ahead"
+    assert mine["line"] == 1 and W.IN_LINE.format(nth=W.nth(1), name=mine["account"]) in card, (
+        f"a worker of a room with people was told its place in line counting {ahead} worker(s) of the owner's rooms: {mine['line']}")
+    assert owners["line"] == ahead + 2 and W.IN_LINE.format(nth=W.nth(3), name=mine["account"]) not in card

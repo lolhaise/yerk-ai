@@ -287,6 +287,10 @@ install that keeps its own budgets.toml raises them the same.
   folder, which its shell can write.
 - yerkd's start refuses a room with people whose add-on table names another room, by an arg after `--room` or a
   `YERK_ROOM` in its env, naming the room and the server. Write `"{room}"` there, or the room's own name.
+- What a worker leaves in its own folder (its report, its checklist, its last message, how it ended) is read by yerkd
+  without following a link and only as a plain file, so a link or a pipe its shell put there reads as no file and never
+  hands a room another file; a job's worker's brief counts its own job's runs in its room alone, and a waiting worker
+  from a room with people counts only its own room's workers ahead of it in line.
 
 **Upgrading**: an owner room's session goes on as before. A family or shared room's session from before this version
 starts fresh once, at its first message after the upgrade, since whether it was switched cannot be told. If yerkd

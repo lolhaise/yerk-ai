@@ -1373,7 +1373,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-11, people-audience-2026-12-09: main c8d00b2e folded in (need-2026-12-10-174 and need-2026-12-10-175, at 46,781) beside the branch's own 671 (47,149 less a5c2b54c's 46,478), not folded to fit: 47,452, the folded tree counted.
 
-- `lines = 47452`
+2026-12-11, people-audience-2026-12-09's fix 16: the daemon reads a worker's own folder (its report, its rows, its last message and use, its exit record, a worktree's pointer) through one reader that follows no link and takes a regular file alone, at most what each caller needs; a job's worker's run number counts its own job's runs in its room alone, and a people room's worker's place in line its own room's, not folded to fit: workers.py 32 (own_file, exit_of, exited and place; each read routed), ledger.py 7 (job_run_nth), jobs.py 2 (the brief's number). 47,493: 47,452 plus 41, the tree counted.
+
+- `lines = 47493`
 
 ## Uncapped
 

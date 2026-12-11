@@ -693,6 +693,13 @@ class Ledger:
     def job_run_get(self, run_id: int) -> dict[str, Any] | None:
         return self._first("SELECT * FROM job_runs WHERE id = ?", (run_id,))
 
+    def job_run_nth(self, run_id: int) -> int:
+        """Which run of its own job in its own room run `run_id` is, 1 for the first: counted among that job's runs in that room
+        alone, never a count of any other room's runs (the ledger's id is one counter over every room's)."""
+        row = self._first("SELECT COUNT(*) AS n FROM job_runs AS r JOIN job_runs AS me ON me.id = ? "
+                          "WHERE r.job IS me.job AND r.room IS me.room AND r.id <= me.id", (run_id,))
+        return int((row or {}).get("n") or 0)
+
     def job_run_for_worker(self, worker_id: str) -> dict[str, Any] | None:
         return self._first("SELECT * FROM job_runs WHERE worker = ? ORDER BY id DESC LIMIT 1", (worker_id,))
 
