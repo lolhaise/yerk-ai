@@ -1345,3 +1345,28 @@ def test_w20f_a_room_with_people_never_starts_its_process_on_a_browser_folder_th
     assert browser.read_text() == "not a folder\n" and not (p.state / "rooms" / ROOM / "context.md").exists()
     p.y.spec_for("work-room")
     assert (p.state / "rooms" / "work-room" / "work").is_dir() and not (p.state / "rooms" / "work-room" / "work" / "browser").exists()
+
+
+@pytest.mark.parametrize("road", ["tool", "job"])
+def test_w20g_a_people_start_whose_rooms_browser_folder_cannot_be_made_refuses_in_words(tmp_path, monkeypatch, road):
+    """The fourteenth re-judge's catcher of its B114: Workers.start's `except OSError` is what turns a room_browser that cannot
+    make the room's browser folder into G2's refusal in words. Here the room's `work` is a plain file, so room_browser itself
+    raises (Path.mkdir on a file raises FileExistsError, exist_ok or not). RULE: a people start refuses in G2's words, naming no
+    path, by the room's own `worker` tool and by its job's fire, before anything is made; the file left as it is."""
+    p = people(tmp_path, monkeypatch)
+    ops, fam = machine(p)
+    work = p.state / "rooms" / ROOM / "work"
+    work.parent.mkdir(parents=True)
+    work.write_text("not a folder\n")                    # G1 cannot make the room's work folder, so nothing under it
+    line = words.WORKER_HERE_BROWSER
+    if road == "tool":
+        out, = go(p.y.tool_worker(ROOM, {"action": "start", "brief": "Sort the recipes."}))
+        print(f"\nW20g {road}: {out}")
+        assert out == {"ok": False, "line": line}, out
+    else:
+        rc, run = job_fire(p, tmp_path, "recipes")
+        print(f"\nW20g {road}: rc {rc}, exit {run['exit']}, result {run['result']}, note {run['note']}")
+        assert (rc, run["exit"], run["result"], run["note"]) == (1, "not run", "did not start", line), dict(run)
+    rows, made = p.y.ledger.workers(), sorted(p.y.workers.conf.root.iterdir()) if p.y.workers.conf.root.exists() else []
+    assert rows == [] and made == [] and p.units.calls == [], "a refused start made a worker, its folder or a unit"
+    assert work.read_text() == "not a folder\n"
