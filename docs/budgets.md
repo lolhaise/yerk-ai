@@ -1425,7 +1425,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, owner-config-2026-12-12 fix 2: main 8d20a2c7 folded in (job-week-line, at 47,960) beside the branch's own, not folded to fit: 48,492, the folded tree counted: 48,330 plus main's 162 (jobs.py 102, workers.py 50, words.py 7, cli.py 2, ledger.py 1), no line both sides wrote alike.
 
-- `lines = 48492`
+2026-12-12, owner-config-2026-12-12, the lane's fix by hand after fix 2: a make whose answer never came back as Discord's own no (an answer in the 400s) is left and says the webhook may be there, not folded to fit: daemon.py 4, words.py 2. 48,498: 48,492 plus 6.
+
+- `lines = 48498`
 
 ## Uncapped
 

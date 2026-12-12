@@ -28,9 +28,9 @@ files into pieces changes.
 - A config call's line on the room's progress card names only the kind of change, never anything passed to it.
 - A room with people never gets the tool; a call from any room but the owner's is refused with nothing written.
 - A call that leaves what it cannot take back (a webhook Discord will not take back or answered without its address, a
-  yerkd.toml that cannot be put back, a file of its own or a restart's waiting record that cannot be removed again) is
-  never told as refused: its row reads left and its answer names what stays and the one way to remove it; only a done or
-  made call answers ok.
+  make whose answer never came back, a yerkd.toml that cannot be put back, a file of its own or a restart's waiting
+  record that cannot be removed again) is never told as refused: its row reads left and its answer names what stays
+  and the one way to remove it; only a done or made call answers ok.
 - A cancelled call still ends in its row: it runs on to its end, holding its lock until its last write ends, and Yerk's
   own stop lets a call in flight end before the channel closes (five seconds; past them its row says what it reached).
 

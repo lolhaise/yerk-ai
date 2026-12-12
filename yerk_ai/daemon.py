@@ -2197,8 +2197,12 @@ class Yerkd:
         try:
             hook = await self.link.client.http.create_webhook(int(cid), name=name)
         except Exception as e:               # its text never said
-            no = words.CONFIG_NO_WEBHOOKS.format(room=to) if getattr(e, "status", 0) == 403 else words.CONFIG_DISCORD_NO
-            return *taken_back(unmade(fd, kept, made), no, f"{name}.webhook in the secrets folder"), f"{to}'s channel"
+            gone, status = unmade(fd, kept, made), getattr(e, "status", 0)
+            if isinstance(status, int) and 400 <= status < 500:      # Discord's own no: nothing was made
+                no = words.CONFIG_NO_WEBHOOKS.format(room=to) if status == 403 else words.CONFIG_DISCORD_NO
+                return *taken_back(gone, no, f"{name}.webhook in the secrets folder"), f"{to}'s channel"
+            maybe = words.CONFIG_HOOK_MAYBE.format(name=name, room=to)  # a 5xx, a dropped link, a timeout: one may be made
+            return "left", taken_back(gone, maybe, f"{name}.webhook in the secrets folder")[1], f"{to}'s channel"
         except BaseException:                # the call cancelled while Discord makes it: the reservation taken back too
             unmade(fd, kept, made)
             raise

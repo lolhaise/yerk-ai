@@ -1424,6 +1424,8 @@ CONFIG_WAIT_LEFT = ("not started: the quiet restart could not start, and its wai
 CONFIG_STAYS, CONFIG_COPY = "left: {what} could not be taken out again; remove it by hand", "this change's copy of yerkd.toml in the private folder's backups"
 CONFIG_STOPPED_MAKE = ("not made: Yerk stopped while Discord made webhook {name} on {room}'s channel: if it is there, remove it in that "
                        "channel's settings")
+CONFIG_HOOK_MAYBE = ("not made as far as Yerk knows: Discord's answer to making webhook {name} on {room}'s channel never came back: "
+                     "if it is there, remove it in that channel's settings")
 CONFIG_KEY_OWN = "not put: {name} is the name of one of Yerk's own keys; give another"
 CONFIG_KEY_THERE = "not put: the secrets folder has a key {name} already; give another name"
 CONFIG_KEY_UNEQUAL = "not put: the key read back was not the file's bytes, so it is not kept"

@@ -40,6 +40,11 @@ YERKD = ("# this install's settings, by hand\n[discord]\ntoken_file = \"secrets/
 KEY = b"made-up-key-bytes-0123\n"
 
 
+def no_make():
+    """Discord's own no to a make: an answer in the 400s (discord.HTTPException carries its status), so nothing was made."""
+    return discord.HTTPException(NS(status=400, reason="Bad Request"), {"code": 50035, "message": "Invalid Form Body"})
+
+
 class Discord:
     """Discord's answer on a webhook's own address (the daemon's webhook_get, and webhook_drop taking one back), and the bot's
     REST client making one: no test reaches Discord."""
@@ -416,7 +421,7 @@ def test_t13_a_make_reserves_its_key_first_never_writes_over_a_file_and_a_make_t
     (box.priv / "secrets" / "linked.webhook").symlink_to(box.tmp / "elsewhere")
     assert config(box, "test-sender-make", to="her-room", name="linked") == {"ok": False, "line": words.CONFIG_HOOK_THERE.format(name="linked")}
     assert not (box.tmp / "elsewhere").exists() and box.fake.made == []
-    box.fake.refuse = RuntimeError("made-up refusal")                         # a make that fails
+    box.fake.refuse = no_make()                                               # a make Discord said no to
     assert config(box, "test-sender-make", to="her-room", name="second") == {"ok": False, "line": words.CONFIG_DISCORD_NO}
     assert box.fake.made == [(ROOM_CH, "second")] and secrets(box) == ["discord.token", "linked.webhook", "tryout.webhook"]
     box.fake.refuse, seen, make = None, [], box.fake.create_webhook
@@ -760,7 +765,7 @@ def test_t19_q2ii_no_make_answered_refused_leaves_a_key_or_a_webhook(box, monkey
     assert config(box, "test-sender-make", to="her-room", name="tryout")["ok"] is True       # its add refused: made, said, not refused
     (box.priv / "secrets" / "there.webhook").write_bytes(THEIRS)
     keys = secrets(box)
-    for name, road in (("there", lambda: None), ("refused", lambda: setattr(box.fake, "refuse", RuntimeError("no"))),
+    for name, road in (("there", lambda: None), ("refused", lambda: setattr(box.fake, "refuse", no_make())),
                        ("unkept", lambda: (setattr(box.fake, "refuse", None), monkeypatch.setattr(daemon, "fill", broken)))):
         road()
         assert config(box, "test-sender-make", to="her-room", name=name)["ok"] is False, name
@@ -907,7 +912,7 @@ def test_t22_a_refused_call_whose_own_file_cannot_be_taken_out_again_is_left_and
         os.write(fd, data[:5])
         raise OSError(28, why)
     monkeypatch.setattr(Path, "unlink", stuck)
-    box.fake.refuse = RuntimeError("made-up refusal")
+    box.fake.refuse = no_make()
     got = [config(box, "test-sender-make", to="her-room", name="tryout")]
     box.fake.refuse = None
     monkeypatch.setattr(daemon, "fill", half)
@@ -1154,7 +1159,7 @@ def test_t25_q1_a_name_taken_while_discord_makes_it_and_the_make_failing_leaves_
     async def landed_then_fail(cid, *, name):
         (p := box.priv / "secrets" / f"{name}.webhook").unlink()
         p.write_bytes(THEIRS)
-        box.fake.refuse = RuntimeError("made-up refusal")
+        box.fake.refuse = no_make()
         return await make(cid, name=name)
     box.fake.create_webhook = landed_then_fail
     got = config(box, "test-sender-make", to="her-room", name="tryout")
@@ -1191,3 +1196,29 @@ def test_t25_q6_a_secrets_or_backups_folder_that_cannot_be_made_refuses_with_not
     assert [r[2] for r in rows(box.y)] == ["refused"] * 3
     for said in [json.dumps(g) for g in got] + logged(caplog) + [repr(rows(box.y))]:
         assert str(box.tmp) not in said and "Permission" not in said and TOKEN not in said, said
+
+
+def test_t26_a_make_whose_answer_never_comes_back_is_left_and_says_it_may_be_there(box, caplog):
+    """A make Discord may have performed whose answer never came back as Discord's own no (a 5xx after the make, a dropped
+    connection, a client timeout): left, ok false, its line saying the webhook may be on the channel and how to remove it,
+    the reservation taken back and nothing added; Discord's own no (an answer in the 400s) stays refused, nothing left."""
+    caplog.set_level(logging.INFO)
+    keys, toml = secrets(box), (box.priv / "yerkd.toml").read_bytes()
+    maybe = words.CONFIG_HOOK_MAYBE.format(name="tryout", room="her-room")
+    assert maybe == ("not made as far as Yerk knows: Discord's answer to making webhook tryout on her-room's channel never "
+                     "came back: if it is there, remove it in that channel's settings")
+    for err in (discord.DiscordServerError(NS(status=502, reason="Bad Gateway"), "made-up"), ConnectionResetError("made-up"),
+                asyncio.TimeoutError()):
+        box.fake.refuse = err
+        assert config(box, "test-sender-make", to="her-room", name="tryout") == {"ok": False, "line": maybe}, repr(err)
+        assert secrets(box) == keys and (box.priv / "yerkd.toml").read_bytes() == toml, repr(err)
+    for err, line in ((no_make(), words.CONFIG_DISCORD_NO),
+                      (discord.Forbidden(NS(status=403, reason="Forbidden"), {"code": 50013, "message": "Missing Permissions"}),
+                       words.CONFIG_NO_WEBHOOKS.format(room="her-room"))):
+        box.fake.refuse = err
+        assert config(box, "test-sender-make", to="her-room", name="tryout") == {"ok": False, "line": line}, repr(err)
+        assert secrets(box) == keys and (box.priv / "yerkd.toml").read_bytes() == toml, repr(err)
+    assert [r[2] for r in rows(box.y)] == ["left"] * 3 + ["refused"] * 2 and box.dc.test_senders == {55}
+    assert box.fake.made == [(ROOM_CH, "tryout")] * 5
+    for said in logged(caplog) + [repr(rows(box.y))]:
+        assert TOKEN not in said and str(box.tmp) not in said, said
