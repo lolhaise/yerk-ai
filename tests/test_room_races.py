@@ -853,3 +853,53 @@ def test_a_pictures_folder_swapped_for_a_link_after_its_check_zooms_nothing_of_t
     assert r.get("box_px") != [0, 0, 80, 40], r
     w, h = struct.unpack(">II", Path(r["file"]).read_bytes()[16:24])
     assert r["ok"] and w == h, r
+
+
+# G5: a people worker's unit bound its room's work/browser read-only by its path, which systemd resolves at the unit's
+# setup (src/core/namespace.c, systemd 259 here: the source chased from the host's root, a link on it followed); the room's
+# trusted shell can move browser/ aside and put a link at its name (the wall pins the denied paths in it, never it). The
+# stand-in unit chases each bind's source as systemd does and reports what that browser bind would show.
+def browser_shown(p, cwd, env):
+    """What the unit's browser bind shows, its source chased as systemd chases one: each file under it."""
+    [bind] = [x for x in p.units.sandbox(cwd, env)[1::2] if x.startswith("BindReadOnlyPaths=") and x.endswith("/browser")]
+    src = bind.split("=", 1)[1].lstrip("-").rsplit(":", 1)[0] if ":" in bind.split("=", 1)[1] else bind.split("=", 1)[1].lstrip("-")
+    real = Path(os.path.realpath(src))
+    return sorted(str(f.relative_to(real)) for f in real.rglob("*") if f.is_file())
+
+
+def people_swap(tmp_path, monkeypatch, at):
+    """A people worker started with the room's browser folder swapped for a link to a folder of the owner's, `at` "start"
+    (in the start's waits, before its unit is launched) or "unit" (as the unit is set up); what each unit started showed."""
+    from test_people_workers import people
+    p = people(tmp_path, monkeypatch)
+    outside, work = outside_of(tmp_path), p.state / "rooms" / "family-room" / "work"
+    (outside / "notes.txt").write_text(CANARY + "\n")
+    shown, real_held, real_start = [], p.y.workers.held, p.units.start
+
+    async def held():                                    # the stand-in shell, in the start's waits
+        if at == "start":
+            swapped(work / "browser", outside)
+        return await real_held()
+
+    def start(unit, argv, env, cwd, out, err, cap, post):    # the stand-in unit: what systemd binds at its setup
+        if at == "unit":
+            swapped(work / "browser", outside)
+        shown.append(browser_shown(p, cwd, env))
+        return real_start(unit, argv, env, cwd, out, err, cap, post)
+    monkeypatch.setattr(p.y.workers, "held", held)
+    monkeypatch.setattr(p.units, "start", start)
+    from test_people_workers import go
+    out, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "A made-up brief."}))
+    return out, shown
+
+
+def test_a_people_workers_browser_folder_swapped_for_a_link_before_its_unit_starts_starts_none(tmp_path, monkeypatch):
+    out, shown = people_swap(tmp_path, monkeypatch, "start")
+    assert [s for s in shown if any("notes.txt" in f for f in s)] == [], (out, shown)
+    assert not out.get("ok") and shown == [], (out, shown)
+
+
+def test_a_people_workers_browser_folder_swapped_for_a_link_as_its_unit_is_set_up_binds_the_held_folder(tmp_path, monkeypatch):
+    out, shown = people_swap(tmp_path, monkeypatch, "unit")
+    assert [s for s in shown if any("notes.txt" in f for f in s)] == [], (out, shown)
+    assert out.get("ok") and shown == [["KEEP"]], (out, shown)

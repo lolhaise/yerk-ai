@@ -32,8 +32,10 @@ files into pieces changes.
 - `render` holds a .tex's or a page's folder for the whole run and hands its sandbox that folder itself, never its path,
   so LaTeX and Chromium see the room's own files whatever the folder's name points at; page counts and `zoom`'s picture
   are read the same way.
+- A worker of a room with people binds its room's browser folder from that folder held open since its start, never by its
+  name: a folder the room's shell swapped for a link before that refuses the start, and one swapped after it is not followed.
 
-**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 333 to 48,135.
+**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 344 to 48,146.
 
 ### room-wall-mounts-2026-12-12 (a room with people's shell is shut out of /mnt, where the disk is mounted again and Windows' drives sit)
 

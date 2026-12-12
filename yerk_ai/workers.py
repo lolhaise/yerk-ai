@@ -515,6 +515,7 @@ class Systemd:
                  reach: Callable[[], Sequence[tuple[Path, str]]] | None = None, hold: Callable[[], str] | None = None):
         self.state, self.hidden, self.memory_max = state, tuple(hidden), memory_max
         self.home, self.reach, self.hold = home, reach or (lambda: ()), hold or (lambda: "")
+        self.browsers: dict[Path, nolink.Folder] = {}   # a people worker's room's browser folder held (Workers._launch), by its folder
 
     def hides(self, spec: dict[str, Any]) -> bool:
         """[workers] home: "hidden" hides the home from every worker, "needs" from a need's builder, cold read and fix (their
@@ -588,8 +589,9 @@ class Systemd:
         roots, token = self._roots(), env.get("YERK_TOKEN_FILE", "")
         props = ["PrivateUsers=yes", *(f"TemporaryFileSystem={r}:ro" for r in roots)]
         for p, how in self.back(spec, folder, env):
-            if how != "repo":
-                props.append(f"{'BindReadOnlyPaths' if how.startswith('ro') else 'BindPaths'}={'-' if how.endswith('-') else ''}{p}")
+            if how != "repo":                 # its room's browser folder bound from its hold's /proc path, never its own by path
+                src = f"{b.path}:" if (b := self.browsers.get(folder)) is not None and p == b.real else ""
+                props.append(f"{'BindReadOnlyPaths' if how.startswith('ro') else 'BindPaths'}={'-' if how.endswith('-') else ''}{src}{p}")
                 continue
             if (p / ".git").is_dir():         # git makes these two on first use, and .git is read-only in here
                 with contextlib.suppress(OSError):
@@ -1769,6 +1771,12 @@ class Workers:
                 # said in its spec, here and never at the start: a worker in line launches under the setting of this moment, and
                 # the daemon runs no git in a folder a hidden unit wrote (hid)
                 (d / "worker.json").write_text(json.dumps({**spec, "hidden": True}, indent=1))
+            if spec.get("people"):                           # its room's browser folder held from the room's own folder (nolink)
+                try:                                         # until the worker ends: its unit's bind's source, a link refused
+                    self.launcher.browsers[d] = nolink.Folder(self.state / "rooms" / self.launcher._bound(spec), "work", "browser", make=False)
+                except OSError:
+                    await self.complete(wid, failed=words.WORKER_HERE_BROWSER)
+                    return words.WORKER_HERE_BROWSER
             if (unit := spec.get("addons_unit")):            # a people room's worker's add-ons: outside its unit, started first
                 names = dict(json.loads((d / ADDONS).read_text()).get("servers") or {})
                 await asyncio.to_thread(self.launcher.serve, str(unit), [*me, "addons", str(d)], {**{k: v for k, v in account_env(acct).items() if k != TOKEN_ENV},
@@ -1840,6 +1848,8 @@ class Workers:
         if self.watch:
             self.watch.drop(Path(row["staging"]))
         self.tokens.pop(wid, None)                           # a people room's worker's memory token opens nothing more
+        if (b := self.launcher.browsers.pop(Path(row["staging"]), None)) is not None:
+            b.close()                                        # its room's browser folder, held since its unit's start
         if (unit := self.launcher._spec(Path(row["staging"])).get("addons_unit")):
             with contextlib.suppress(OSError, subprocess.SubprocessError):
                 await asyncio.to_thread(self.launcher.stop, str(unit))

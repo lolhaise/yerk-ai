@@ -1417,7 +1417,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, room-races-2026-12-12 (C5e fix 1, G4): render held for its whole run, the LaTeX and page roads' folder held before the run and bound into the sandbox from its fd (--ro-bind-fd), engine's reads and every page count through the hold, the zoom source opened through its folder held, not folded to fit: render 11, nolink 7 (Folder.is_file), pictures 3, daemon 1. 48,135: 48,113 plus 22.
 
-- `lines = 48135`
+2026-12-12, room-races-2026-12-12 (C5e fix 1, G5): a people worker's unit binds its room's browser folder from that folder held from the room's own folder (its /proc path the bind's source, held from the launch until the worker ends, a link refused at the launch), and walls.py's sentence on what the sandbox pins said as bubblewrap does it, not folded to fit: workers 10, walls 1. 48,146: 48,135 plus 11.
+
+- `lines = 48146`
 
 ## Uncapped
 

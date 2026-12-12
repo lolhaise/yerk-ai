@@ -86,8 +86,9 @@ def wall(name: str, room_confs: dict[str, dict[str, Any]], state: Path, shut: li
     for writes (what went out stays as it went), and the owner's Python libraries re-opened to it read only. A room with
     people's work/browser/profile and its KEEP are denied writes too: the web plug-in's form browser runs on that profile
     by path, outside the wall, for its whole run, so a link the shell put there would turn it onto another folder (the
-    plug-in's nolink). The sandbox pins each folder above a denied path in place (a mount point is never renamed), so
-    browser/ cannot be moved aside for one with a link in it, and the rest of it stays the shell's: a browser that sees
+    plug-in's nolink). The sandbox pins each denied path itself in place (a mount point is never renamed), never the
+    folder above it: in bubblewrap the shell can still move browser/ aside and put a link at its name, so whatever takes
+    browser/ holds it from the room's own folder (nolink), and the rest of it stays the shell's: a browser that sees
     that folder alone (a container's) puts a file on a form from there (need 164). A room with people's shell is denied
     /mnt whole, whatever is mounted there: WSLg mounts the whole disk again under it and Windows' drives sit there, where
     the sandbox, which hides each denied path where it is named, lays nothing, so the owner's files would be read there; the
