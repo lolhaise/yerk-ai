@@ -1417,7 +1417,15 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, owner-config-2026-12-12 fix 2: a config call that leaves what it could not take back is "left", never refused, and only done and made answer ok (a webhook Discord would not take back, a make answered without its address, a put back that failed, a refused call's own file or a restart's waiting record that could not be removed again); a cancelled call still ends in its row (the call past its checks on a task of its own, a write run to its end, yerkd's stop letting it end first); the address written only while the reservation is its one link and 0600; not folded to fit: daemon.py 109 (written, refusal, taken_back and unmade's answer, 33; config_run, config_said, config_ended and configs_end, 40; sender_make's steps, 19, and webhook_unmake, 7; the cap, the cut and its import, 3; senders_write, 2; until_stopped, 2; configure's restart, 2; the calls in flight, 1), words.py 9 (the new lines). 48,330: 48,212 plus 118.
 
-- `lines = 48330`
+2026-12-12, job-week-line: an agent job's run starts only while the week of the account it would run on reads under the job's line (week_under), else it is held and the machine room told once a streak, not folded to fit: jobs.py 62 (the key: its words 5, its field 1, its check 4, the table's 3, a taking's content and the reading's bound 2, the fingerprint 1, imports 2; fire's read 5; under_line and week 39, 7 of them docstrings), workers.py 10 (accounts_for, the start's own order read before it), words.py 5 (two holds, two lines, the next try), cli.py 2 (--week-under). 47,877: 47,798 plus 79.
+
+2026-12-12, job-week-line fix 1: a job's run that waits for its account or the PC reads its week again when it starts: its line read again at its worker's launch, the one place every road to a unit passes, by the fire's own reading, not folded to fit: workers.py 40 (the launch hooks: their list 3, their read first in _launch 15, 3 of them its docstring; held_back 16, 3 of them its docstring; the start's made and its held answer 4; the card's account 1; UNSTARTED 1), jobs.py 28 (launch_line 17, 6 of them its docstring; hold, the fire's own hold out of under_line so both reads share it, 5; fire 3 and its docstring 1; the hook given 1; with the papers, KEYS' words for week_under 1), words.py 1 (NOT_LAUNCHED). 47,946: 47,877 plus 69.
+
+2026-12-12, job-week-line fix 2: a run keeps the line it fired under on its own row, so its launch reads the week even when its job has left the jobs file or changed, not folded to fit: jobs.py 12 (launch_line 5, 3 of them its docstring: the run's own line and that of the file's job of its name, kind and room now, the lowest; hold 5, 3 of them its docstring: the run's name and room read from its row, the next try from the file's job or none; jobs.run's row 1; with the papers, KEYS' words for week_under 1), ledger.py 1 (the column), words.py 1 (not tried again). 47,960: 47,946 plus 14.
+
+2026-12-12, owner-config-2026-12-12 fix 2: main 8d20a2c7 folded in (job-week-line, at 47,960) beside the branch's own, not folded to fit: 48,492, the folded tree counted: 48,330 plus main's 162 (jobs.py 102, workers.py 50, words.py 7, cli.py 2, ledger.py 1), no line both sides wrote alike.
+
+- `lines = 48492`
 
 ## Uncapped
 

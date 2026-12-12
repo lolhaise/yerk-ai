@@ -36,7 +36,24 @@ files into pieces changes.
 
 **Upgrading**: nothing to set. Making a test sender on a channel needs the bot's Manage Webhooks there. budgets.toml:
 the recall part 2,781 to 2,795 and the per-message `cap` to 6,445 for the new name in "what can you do"; `[code] lines`
-to 48,330.
+to 48,492 (main's job-week-line folded in).
+
+### job-week-line (an agent job's runs start only while its account's week reads under a line its owner sets)
+
+- An agent job takes `week_under`, a whole number from 1 to 99: a run starts only while the weekly meter of the account it
+  would run on reads under it, as `yerk status` reads it, from a reading under 30 minutes old. With no `account` named, the
+  first account not resting whose week reads under the line runs it, and a run that waits for its account or the PC reads
+  the week again when it starts. The line a run fires under is kept with the run, so a run that waits reads the week again
+  when it starts even when its job has left the jobs file or changed (the lower line wins); held so with no job of its own
+  left to fire, the machine room is told it is not tried again.
+- A run its line holds is not started: its row says why (past the line, or no reading), the machine room is told once for
+  a streak of them with the account, its percent, the line and the next try, and the next fire tries again; a one-shot held
+  this way is spent. A room with people is never told.
+- `yerk schedule add --week-under N` writes it; any other value, or the key on a script or a note job, is refused in one
+  line naming it. A job without it runs as it did and keeps its taking.
+
+**Upgrading**: nothing to set; add `week_under` to an agent job's table to use it. budgets.toml's `[code]` ceiling rises
+by 162 to 47,960.
 
 ### room-wall-mounts-2026-12-12 (a room with people's shell is shut out of /mnt, where the disk is mounted again and Windows' drives sit)
 

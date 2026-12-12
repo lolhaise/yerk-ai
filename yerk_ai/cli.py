@@ -347,7 +347,7 @@ def cmd_schedule(a: argparse.Namespace) -> int:
         out = jobs.schedule_add(path, units, env, a.name, a.kind, a.when, a.what, room,
                                 a.tz or jobs.default_tz(rs, room, conf), a.deliver, a.cap, a.account or "",
                                 int(conf.get("jobs", {}).get("note_chars", jobs.NOTE_CHARS)), a.model or "", a.effort or "", models(conf),
-                                a.addon, rs[room], a.wakes, audience(room, rs[room]))   # set for who it answers by rooms.toml
+                                a.addon, rs[room], a.wakes, audience(room, rs[room]), a.week_under)   # set for who it answers by rooms.toml
     if a.json:
         print(json.dumps(out, default=str))
     elif not out["ok"]:
@@ -1127,6 +1127,8 @@ def parser() -> argparse.ArgumentParser:
     sc.add_argument("--wakes", type=int, default=0, help="add: a watch, the most turns it wakes its room in any hour, 1 to 60 (default 6)")
     sc.add_argument("--cap", type=float, default=0.0, help="add: minutes before the run is stopped")
     sc.add_argument("--account", help="add: agent jobs, the account to run on")
+    sc.add_argument("--week-under", type=int, metavar="PERCENT", help="add: agent jobs, a run starts only while the week of "
+                    "the account it would run on reads under this percent, 1 to 99; else it is held and the machine room told")
     sc.add_argument("--model", help="add: agent jobs, the worker's model, an alias or a full id on the install's list (default [workers], else the room's)")
     sc.add_argument("--effort", help="add: agent jobs, the worker's thinking level, one of low, medium, high, xhigh, max (default [workers], else the room's)")
     sc.add_argument("--addon", action="append", default=[], help="add: agent jobs, one of the room's own add-on tools the worker gets "

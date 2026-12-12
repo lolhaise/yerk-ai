@@ -1191,7 +1191,7 @@ def test_a_job_failure_alerts_the_machine_room_before_the_ops_room(tmp_path):
     ch = SimpleNamespace(notify=lambda room, line: asyncio.sleep(0, [said.append(room) or "m1"]))
     confs = {"work": {}, "ops": {}, "machine": {"role": "machine"}}
     j = jobs.Jobs(tmp_path, tmp_path, Ledger(tmp_path / "l.sqlite"), {"ops_room": "ops"}, {}, {n: ch for n in confs},
-                  confs, {}, SimpleNamespace(hooks=[], answering=lambda room: audience(room, confs.get(room, {}))))   # who each answers
+                  confs, {}, SimpleNamespace(hooks=[], launches=[], answering=lambda room: audience(room, confs.get(room, {}))))   # who each answers
     asyncio.run(j.alert(None, "job x: failed", 0, "work"))
     del confs["machine"]
     asyncio.run(j.alert(None, "job x: failed", 0, "work"))

@@ -151,11 +151,12 @@ WORKERS = ("room", "account", "unit", "model", "session_id", "brief", "staging",
            "started", "finished", "exit", "exit_detail", "result", "stop_requested", "relay", "relay_note",
            "relay_chars", "job", "queued", "waiting", "past", "tokens_in", "tokens_cached", "tokens_out", "usd")
 JOB_RUNS = ("job", "kind", "room", "unit", "planned", "fired", "ended", "exit", "result", "delivery", "message_ids",
-            "worker", "chars", "folder", "note", "told", "made", "deliver", "generation", "cap", "tz")
+            "worker", "chars", "folder", "note", "told", "made", "deliver", "generation", "cap", "tz", "week_under")
 ADDED["job_runs"] = {"told": "REAL"}     # when the run's room was asked its told turn (a note, a watch's finding: its wakes)
 ADDED["job_runs"] = {**ADDED["job_runs"], "made": "TEXT", "deliver": "TEXT"}   # who and how the run was made for (jobs.run)
 ADDED["job_runs"] = {**ADDED["job_runs"], "generation": "TEXT", "cap": "REAL", "tz": "TEXT"}   # the taking of its job's name, its minutes and clock
-MADE_WITH = ("room", "made", "deliver", "generation", "cap", "tz")  # a run's own record: written at its making, never again
+ADDED["job_runs"] = {**ADDED["job_runs"], "week_under": "REAL"}   # the line on its account's week it fired under (0 or NULL: none)
+MADE_WITH = ("room", "made", "deliver", "generation", "cap", "tz", "week_under")  # a run's own record: written at its making, never again
 TEXTING = ("person", "handle", "inbound", "decision", "parts", "react", "reply_to", "statements", "verdict", "delay",
            "fire_at", "state", "reason", "approval_id", "card", "handed", "claimed", "account", "seconds", "tokens", "mode",
            "shown", "why")
