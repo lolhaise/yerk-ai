@@ -107,8 +107,8 @@ def test_a_runs_scratch_folder_swapped_for_a_link_takes_nothing_it_pulls_out_of_
 
     def run_quiet(argv, timeout, cwd):                   # the stand-in shell: once yt-dlp has answered in the pull's own
         got = real(argv, timeout, cwd)                   # folder, before the run writes beside it, that folder swapped for a
-        if Path(cwd).is_relative_to(work):               # link when it is one the room's shell reaches (in its work folder)
-            swapped(Path(cwd), outside)
+        if (mine := Path(os.path.realpath(cwd))).is_relative_to(work):   # link when the room's shell reaches it (in its
+            swapped(mine, outside)                       # work folder, by its own path, whatever names it to the run)
         return got
     monkeypatch.setattr(transcripts, "run_quiet", run_quiet)
     wrote, write = [], transcripts.write_private

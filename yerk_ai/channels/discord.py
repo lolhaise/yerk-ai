@@ -1400,6 +1400,8 @@ class DiscordChannel:
         running = frozenset(r.turn_key for r in self.rooms.values() if r.name != room)   # each other room's turn: the one it is in, or its last
         if not self.ledger.room_said(room, str(mid), running):   # the bot's, but the code's words (a hold, a notice, a card) or another room's
             raise watch.Failed(words.UNSEND_NOT_SAID)
+        if text and (fits := getattr(text, "fits", None)) is not None and not fits():   # the calling session's comparison
+            raise watch.Failed(words.POST_OTHERS)          # (a CardText, Yerkd.tool_unsend), on the loop right before the edit
         try:
             await (m.edit(content=text) if text else m.delete())
         except discord.NotFound:

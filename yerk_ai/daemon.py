@@ -48,7 +48,7 @@ from .lifted.classify import FailureTable
 from .lifted.loopguard import LoopGuard
 from .lifted.systemd_notify import notify
 from .meters import Meters
-from .room import HARNESS, MIDTURN, Channel, Inbound, OtherAudience, Room
+from .room import HARNESS, MIDTURN, CardText, Channel, Inbound, OtherAudience, Room
 from .texting import check as tcheck, hands as thands, holds as tholds, intake as tintake, link as tlink, people as tpeople, \
     sender as tsender, writer as twriter
 from .texting import discord as tdiscord
@@ -858,12 +858,14 @@ class Yerkd:
             return {"ok": False, "error": words.UNSEND_TOO_LONG.format(n=len(text))}
         if (take_back := getattr(self.channels.get(room), "take_back", None)) is None:
             return {"ok": False, "error": words.WATCH_NO_DISCORD}
+        src = self.rooms[room]                                # the edit's words, with who the calling session was made for,
+        said = CardText.of(text, src.fits(src.rp.spec.audience)) if text and src.rp is not None else text   # read at the call
         if text and (bounce := await self.turned_back(room, room, text, tool="unsend")):
             return {"ok": False, "error": bounce}
         done, missed = [], []
         for g, a in at.items():
             try:
-                done.append(await take_back(room, a, text))
+                done.append(await take_back(room, a, said))
             except watch.Failed as e:
                 missed.append({"message": g, "why": str(e)})
         log.info("unsend: %s, %d %s, %d not", room, len(done), "edited" if text else "deleted", len(missed))
