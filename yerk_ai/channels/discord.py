@@ -308,8 +308,8 @@ class DiscordChannel:
         self.rooms: dict[int, Room] = {}          # channel id -> room: its own, and the one it watches
         self.names: dict[str, int] = {}           # room name -> its own channel id, where everything goes
         self.cards: dict[str, Any] = {}           # room name -> its open card
-        self.want: dict[str, str] = {}            # room name -> the card text waiting to be shown
-        self.checks: dict[tuple[str, str | None], Callable[[], bool]] = {}   # (room, a post's key; None: its card) -> Room.fits
+        self.want: dict[str, str] = {}            # a card's key -> the text waiting (a CardText: its comparison with it)
+        self.checks: dict[tuple[str, str], Callable[[], bool]] = {}   # (room, a post's key) -> Room.fits
         self.shown: dict[str, str] = {}
         self.edited: dict[str, float] = {}        # room name -> when its card was last edited
         self.locks: dict[str, asyncio.Lock] = {}
@@ -1277,16 +1277,18 @@ class DiscordChannel:
         fut = asyncio.run_coroutine_threadsafe(coro, self.loop)
         return fut.result(180) if wait else None
 
-    def post_check(self, room: str, key: str | None, fits: Callable[[], bool]) -> None:
-        """The room's comparison for its next post under `key` (None: its card's edits): whether who the session that made the
-        words was made for is who the room answers now (Room.fits). Read on the loop inside the post's own coroutine, right
-        before each send, where join_added changes who the room answers too, so the two never interleave: OtherAudience."""
+    def post_check(self, room: str, key: str, fits: Callable[[], bool]) -> None:
+        """The room's comparison for its next post under `key`: whether who the session that made the words was made for is
+        who the room answers now (Room.fits). Read on the loop inside the post's own coroutine, right before each send, where
+        join_added changes who the room answers too, so the two never interleave: OtherAudience."""
         self.checks[(room, key)] = fits
 
     def open_card(self, room: str, text: str) -> None:
         self._call(self._open(room, text, "turn"), wait=False)
 
     def progress(self, room: str, text: str) -> None:
+        """The card's newest text: a CardText carries its own comparison (Room._card_fits), so the edit made later shows it
+        only when the comparison it came with holds; a plain text (a new card's harness line) has none."""
         self.want[room] = text
         self._call(self._edit(room), wait=False)
 
@@ -1325,7 +1327,7 @@ class DiscordChannel:
             log.warning("reaction on %s failed: %s", mid, e)
 
     async def _open(self, room: str, text: str, kind: str) -> None:
-        async with self._lock(room):              # a stream edit already waiting stays: it is this turn's
+        async with self._lock(room):              # a stream edit already waiting stays, shown only as its own comparison holds
             self.edited.pop(room, None)
             try:
                 card = await (await self._channel(room)).send(text[:MAX])
@@ -1345,8 +1347,9 @@ class DiscordChannel:
         return 0.0 if last is None else MIN_EDIT - (time.monotonic() - last)
 
     async def _edit(self, room: str, key: str | None = None) -> None:
-        """Show the card's newest wanted text: at most one edit a second per card. `key` is the
-        card's own (a worker's); a turn's card is keyed by its room."""
+        """Show the card's newest wanted text: at most one edit a second per card, the comparison that came with that text made
+        on the loop right before the edit, never the room's newest. `key` is the card's own (a worker's); a turn's card is
+        keyed by its room."""
         key = key or room
         while True:
             while (wait := self._wait(key)) > 0:
@@ -1357,9 +1360,8 @@ class DiscordChannel:
                 text, card = self.want.pop(key, None), self.cards.get(key)
                 if text is None or card is None or text == self.shown.get(key):
                     return
-                fits = self.checks.get((room, None)) if key == room else None
-                if fits is not None and not fits():
-                    return                        # the session's progress, the room answering others now: not shown
+                if (fits := getattr(text, "fits", None)) is not None and not fits():   # the comparison that came with it
+                    return                        # a session's words, the room answering others now: not shown
                 try:
                     await card.edit(content=text[:MAX])
                 except discord.HTTPException as e:

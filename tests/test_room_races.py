@@ -1179,3 +1179,87 @@ def test_p1_the_plain_road_a_voice_note_its_words_a_file_and_a_text_all_go(tmp_p
     assert notes["ok"] and filed["ok"] and said["ok"], (notes, filed, said)
     assert len(voice) == 1 and len(_said(client)) == 3
     assert d.checks == {}                                  # every comparison taken by its own post
+
+
+# C5e fix 2, P2: a card's text waits with its own comparison, the comparison of every session whose words it holds; the edit
+# that shows it makes that comparison on the loop right before the edit, never the room's newest. The stand-in holds each
+# edit the room's progress schedules and runs it at the step the test names (never a sleep).
+def _card_room(tmp_path, d, monkeypatch, people=(21,)):
+    """test-room as a Room on the Discord adapter `d`, its conf a family room's answering `people`, the adapter's scheduled
+    edits held (`held`) until the test runs them, the turn's card up."""
+    from types import SimpleNamespace as NS
+    from yerk_ai.accounts import Account, Cooldowns
+    from yerk_ai.config import audience, table
+    from yerk_ai.engine import RoomSpec
+    from yerk_ai.lifted.classify import FailureTable
+    from yerk_ai.room import Room
+    conf = {"privacy": "family", "tools": ["Read"], "people": list(people)}
+    spec = lambda: RoomSpec(room="test-room", model="m", cwd=tmp_path, tools=["Read"], audience=audience("test-room", conf))  # noqa: E731
+    room = Room("test-room", conf, spec, [Account("one", tmp_path / "cfg1")], d, tmp_path, d.ledger,
+                FailureTable.load(table("failures.toml")), Cooldowns(tmp_path / "cooldowns.json"))
+    held: list = []
+    monkeypatch.setattr(d, "_call", lambda coro, wait=True: held.append(coro))
+    asyncio.run(d._open("test-room", "working on it", "turn"))
+    made = lambda: setattr(room, "rp", NS(spec=NS(audience=audience("test-room", conf)), alive=lambda: False))  # noqa: E731
+    return room, conf, held, made
+
+
+def _said_on_card(room, text, block=False):
+    from types import SimpleNamespace as NS
+    turn = NS(replayed=0, reached=0)
+    if block:                                              # a new text block: the card's narration starts again
+        room._on_event(turn, {"type": "stream_event", "event": {"type": "content_block_start", "index": 0,
+                                                               "content_block": {"type": "text"}}})
+    room._on_event(turn, {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0,
+                                                           "delta": {"type": "text_delta", "text": text}}})
+
+
+def test_p2_an_old_sessions_card_text_waiting_is_not_shown_under_the_next_sessions_comparison(dc, tmp_path, monkeypatch):  # noqa: F811
+    from test_discord import ROOM_CH
+    d, client, _ = dc
+    room, conf, held, made = _card_room(tmp_path, d, monkeypatch)
+    made()                                                 # the session made for who the room answers
+    _said_on_card(room, f"{MARK} the old session's words")   # waiting on the edit limit: its edit held
+    conf["people"] = [21, 41]                              # the owner adds a person; a session made for them runs
+    made()
+    real = d.progress
+
+    def progress(name, text, *a, **k):                     # the loop's edit runs between the room's _guard and its progress
+        while held:
+            asyncio.run(held.pop(0))
+        return real(name, text, *a, **k)
+    monkeypatch.setattr(d, "progress", progress)
+    _said_on_card(room, "the new session's words", block=True)
+    for coro in held:
+        coro.close()
+    assert [e for e in client.chans[ROOM_CH].sent[0].edits if MARK in e] == []
+
+
+def test_p2_a_card_still_holding_an_earlier_sessions_words_is_not_shown_once_the_room_answers_others(dc, tmp_path, monkeypatch):  # noqa: F811
+    from test_discord import ROOM_CH
+    d, client, _ = dc
+    room, conf, held, made = _card_room(tmp_path, d, monkeypatch)
+    made()
+    _said_on_card(room, f"{MARK} the old session's words")   # its edit held: never shown while the room answered them
+    conf["people"] = [21, 41]                              # a run that changed audience mid-turn: the card stays the turn's
+    made()
+    room._on_event(NS_TURN, {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1", "name": "Read",
+                                                                           "input": {"file_path": "notes.md"}}]}})
+    while held:
+        asyncio.run(held.pop(0))
+    assert [e for e in client.chans[ROOM_CH].sent[0].edits if MARK in e] == []
+
+
+def test_p2_the_plain_road_a_sessions_card_text_is_shown_while_the_room_answers_who_it_was_made_for(dc, tmp_path, monkeypatch):  # noqa: F811
+    from test_discord import ROOM_CH
+    d, client, _ = dc
+    room, conf, held, made = _card_room(tmp_path, d, monkeypatch)
+    made()
+    _said_on_card(room, f"{MARK} the session's words")
+    while held:
+        asyncio.run(held.pop(0))
+    assert [e for e in client.chans[ROOM_CH].sent[0].edits if MARK in e] != []
+
+
+NS_TURN = __import__("types").SimpleNamespace(replayed=0, reached=0)
+MARK = "kestrel-41"                                    # short: a card's line is cut to phone width

@@ -40,11 +40,14 @@ files into pieces changes.
 - A room's voice note, the words sent after it, and a file with its caption are compared with who the room answers right
   before each is posted, as its text is, a post sent once more after a lost connection too: none of it goes once the room
   answers others, and the room's `send` says so.
+- A card's text is shown only while the room answers who every session whose words are on it was made for: an edit
+  that waited on Discord's one-a-second limit, or a card a run carried across a change of who the room answers, is never
+  shown to the people the room answers since.
 - A job add that fails takes out only what it added itself: an add of the same name that came in between keeps its job.
 - The tests: each race a judge found is a test of its own, and a test that waited with no deadline fails in its own words
   after five seconds.
 
-**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 426 to 48,224.
+**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 452 to 48,250.
 
 ### room-wall-mounts-2026-12-12 (a room with people's shell is shut out of /mnt, where the disk is mounted again and Windows' drives sit)
 

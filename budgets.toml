@@ -3335,4 +3335,7 @@ secs = 60
 # the words after it, a file with its caption, its text) carries the comparison under its own key, made right before each
 # send and its retry, not folded to fit: discord 12 (send_file's and _voice's checks, _deliver's per try), daemon 5 (each
 # post's key compared). 48,224: 48,207 plus 17.
-lines = 48224
+# 2026-12-12, room-races-2026-12-12 (C5e fix 2, P2): a card's text carries its own comparison, that of every session whose
+# words are on it, to the edit that shows it (CardText), never the room's newest, not folded to fit: room 24 (CardText,
+# card_made, _show, _card_fits), discord 2. 48,250: 48,224 plus 26.
+lines = 48250
