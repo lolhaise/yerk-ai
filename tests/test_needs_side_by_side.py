@@ -18,7 +18,7 @@ import pytest
 from test_needs import need, ops
 from test_needs_pipeline import GREEN, ID, SLUG, TOK, Deploys, Hub, commit, daemon_tree, end, git, role, row
 
-from yerk_ai import cli, github, hold, owndocs, pipeline, words, workers
+from yerk_ai import cli, github, hold, jobs, needs, owndocs, pipeline, words, workers
 from yerk_ai.config import REPO, head
 
 NAMES = ("north-acct", "south-acct", "east-acct", "west-acct", "middle-acct")
@@ -137,6 +137,7 @@ def test_a_cold_reads_merge_while_another_need_holds_the_land_line_is_ready_and_
     r = row(y, day, 2)
     assert (r["state"], r["read_head"], merges(hub)) == ("ready", "b" * 40, [])
     assert rec.lines[-1] == words.NEED_READY.format(n=2, pr=8, sha="bbbbbbb", ahead=1)
+    assert needs.said(r) == "PR 8 read cold at bbbbbbb, waiting its turn to land"
     asyncio.run(y.pipeline.tick())
     assert row(y, day, 2)["state"] == "ready" and merges(hub) == []
     asyncio.run(y.pipeline.stop(row(y, day, 1), "held", "a placeholder reason"))    # the line passes on
@@ -144,6 +145,16 @@ def test_a_cold_reads_merge_while_another_need_holds_the_land_line_is_ready_and_
     asyncio.run(y.pipeline.tick())
     assert merges(hub) == [(f"/repos/{SLUG}/pulls/8/merge", "b" * 40)] and row(y, day, 2)["state"] == "merged"
     assert words.NEED_LANDING.format(n=2, pr=8) in rec.lines and not row(y, day, 2)["landing"]
+
+
+def test_each_new_line_at_its_widest_is_one_line_that_fits_a_rooms_line():
+    n, ab, room, sha = words.NEED_OF.format(n=99999, day="2026-12-31"), "x" * 80, "r" * 64, "f" * 7
+    said = [words.NEED_QUEUED_FULL.format(n=n, room=room, ability=ab, on=99), words.NEED_READY.format(n=n, pr=99999, sha=sha, ahead=99),
+            words.NEED_LANDING.format(n=n, pr=99999), words.NEED_FOLDING.format(n=n, pr=99999), words.NEED_FOLDED.format(n=n, pr=99999),
+            words.NEED_LINE_PAUSED.format(n=n), words.NEED_LINE_RESUMED, words.NEED_NO_ACCOUNT,
+            words.HOLD_NO_SLOT.format(span=words.span(hold.WAIT_MINUTES * 60), code=hold.WAITED)]
+    assert all(len(x) <= jobs.ALERT_MAX and "\n" not in x for x in said), [len(x) for x in said]
+    assert said[0].endswith("; queued, the road is full (99 needs on it)") and said[1].endswith(", so it waits its turn to land, 99 ahead of it")
 
 
 # D5, D6: the fold and the carry
@@ -331,7 +342,7 @@ def until(test, seconds: float = 20.0) -> bool:
     return True
 
 
-def test_the_waiter_takes_a_test_slot_two_road_commands_at_once_the_kept_one_in_slot_0_and_none_free_is_exit_75(tmp_path):
+def test_the_waiter_takes_a_test_slot_two_road_commands_at_once_the_kept_one_in_slot_0_and_none_free_is_exit_75(tmp_path, capsys):
     d, go = tmp_path / "slots", tmp_path / "go"
     d.mkdir()
     hold_on = [sys.executable, "-c", "import pathlib, sys, time\npathlib.Path(sys.argv[1]).touch()\n"
@@ -351,6 +362,7 @@ def test_the_waiter_takes_a_test_slot_two_road_commands_at_once_the_kept_one_in_
     assert hold.main(["--slots", str(d), "--of", "3", "--wait", "1", "--", sys.executable, "-c",
                       f"open({str(tmp_path / 'never')!r}, 'w')"], sleep=looks.append, clock=lambda: next(clock)) == hold.WAITED
     assert not (tmp_path / "never").exists() and looks == [hold.SLOT_LOOK]
+    assert capsys.readouterr().out == words.HOLD_NO_SLOT.format(span=words.span(60), code=hold.WAITED) + "\n"
     go.touch()                                           # the road ones end: the third runs
     assert all(p.wait(timeout=30) == 0 for p in road) and third.wait(timeout=30) == 0 and (tmp_path / "ran-3").exists()
 

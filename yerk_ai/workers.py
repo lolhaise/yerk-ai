@@ -135,7 +135,7 @@ PUMP_EVERY = 5.0                               # seconds between looks for an id
 YOUNG = 120.0                                  # seconds after its start a worker missing from the unit list is not lost yet
 MEMORY_MAX = "4G"                              # a worker unit's memory ceiling (MemoryMax), no swap past it
 HOLD_MOST = 60.0                               # [workers] hold_most: minutes a worker waits in line while the PC is held
-NEED_MOST = 2                                  # a need's workers at once on one account, apart from per_account (Pipeline.pick)
+NEED_MOST = 2                                  # a need's workers at once on one account above [needs] at_once 1 (Pipeline.pick, most)
 CGROUP, OWN_CGROUP = Path("/sys/fs/cgroup"), Path("/proc/self/cgroup")   # cgroup v2: where a unit's memory.events is
 SIZE, SUFFIXES = re.compile(r"([1-9][0-9]*)([KMGT]?)"), ("", "K", "M", "G", "T")   # a size as systemd reads it, base 1024
 HOMES = ("open", "needs", "hidden")            # [workers] home: the owner's home as a worker's unit sees it (Systemd.sandbox)
@@ -185,7 +185,7 @@ class Settings:
     idle_seconds: float = 60.0          # the relay runs only after this long without a human message
     relay_message: int = 1500           # budgets.toml [relay]; 0, an uncapped install's: none
     relay_reply: int = 1500
-    per_account: int = 1                # heavy workers at once on one account; the next waits in line (a need's workers apart: NEED_MOST)
+    per_account: int = 1                # heavy workers at once on one account; the next waits in line (a need's workers counted apart)
     yerk_tools: list[str] = field(default_factory=list)   # read-only Yerk AI tools (WORKER_TOOLS); none by default
     home: str = "open"                  # one of HOMES; "hidden": the home empty but what a worker's job reaches; "needs": a need's workers only
     hold_minutes: float = hold.MINUTES  # [needs] hold_minutes: how old the hold file's time may be and still hold
@@ -1443,6 +1443,7 @@ class Workers:
         # line to the machine room), on `told`; `clock` is time.time, a test's own
         self.private, self.hidden, self.clock = private, tuple(hidden), time.time
         self.say: Callable[[str], Awaitable[Any]] | None = None
+        self.most: Callable[[], int] | None = None      # a need's workers at once on one account, the pipeline's (Pipeline.most); unset: per_account
         self.told: set[str] = set()
         self.rooms, self.channels, self.room_confs, self.models = rooms, channels, room_confs, models or {}
         self.window = window       # a room's compaction window by its name (the daemon's Yerkd.window): its workers' unless [workers] says
@@ -1742,7 +1743,7 @@ class Workers:
                "session_id": sid, "brief": brief_file or str(d / "BRIEF.md"), "staging": str(d),
                "report": str(report), "tasks": str(tasks_md), "cap": cap, "started": at,
                "job": job or None}
-        if held or busy >= (NEED_MOST if need else self.conf.per_account):   # held, or its account full: this one waits, one line,
+        if held or busy >= self.limit(need):               # held, or its account full for its kind: this one waits, one line,
             last = max((float(r.get("queued") or 0) for r in self.live.values() if r.get("waiting")), default=0.0)
             row.update(queued=max(at, round(last + 0.001, 3)), waiting=1)   # strictly after the last: two in one ms keep their order
         if now:                                             # "now" on its card once it starts while held, else "ask"
@@ -1775,6 +1776,10 @@ class Workers:
         """The workers running on `account` of one kind: a need's (`need`, Pipeline.pick bounds those) apart from the rest
         ([workers] per_account), so a job's worker never waits behind a need's, nor a need's behind a job's."""
         return sum(1 for r in self.live.values() if r["account"] == account and not r.get("waiting") and self.needy(r) == need)
+
+    def limit(self, need: bool) -> int:
+        """Workers of one kind at once on one account: [workers] per_account, a need's apart (`most`, else per_account too)."""
+        return (self.most() if need and self.most else 0) or self.conf.per_account
 
     def needy(self, r: dict[str, Any]) -> bool:
         """A need's worker: its worker.json has `need` (its builder, a cold read, a fix or a fold)."""
@@ -1868,7 +1873,7 @@ class Workers:
         for acct in {str(r["account"]) for r in self.live.values() if r.get("waiting")}:
             line = self.in_line(acct)
             for r in [r for r in line if not on or self.passes(r)]:     # held: only one past the hold goes
-                if self.busy(acct, need := self.needy(r)) >= (NEED_MOST if need else self.conf.per_account):
+                if self.busy(acct, need := self.needy(r)) >= self.limit(need):
                     continue                                    # full for its kind: the next of the other kind may go
                 line.remove(r)
                 if on:                                          # given now, else held past [workers] hold_most

@@ -413,6 +413,11 @@ class Pipeline:
             fits.append((on, math.inf if pct is None else pct, order.index(a.name), a.name))
         return min(fits)[-1] if fits else None
 
+    def most(self) -> int:
+        """A need's workers at once on one account in the workers' own line (Workers.limit): above [needs] at_once 1 the pick's
+        bound (workers.NEED_MOST), else 0, [workers] per_account as before."""
+        return workers.NEED_MOST if self.wide() else 0
+
     async def spare(self, role: str) -> str | None:
         """`pick`, and when no account fits, one line in the machine room (said again only after an account fitted)."""
         if (a := self.pick(role)) is not None:
