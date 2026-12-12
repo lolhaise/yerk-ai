@@ -2215,8 +2215,8 @@ class Yerkd:
                 return "left", taken_back(gone, words.CONFIG_HOOK_UNSAID.format(name=name, room=to), f"{name}.webhook in the secrets folder")[1], what
             return *taken_back(gone, words.CONFIG_HOOK_HALF.format(name=name), f"{name}.webhook in the secrets folder"), what
         try:                                 # into the reservation alone, while it is that file, empty, 0600 and its one link
-            st = os.fstat(fd)
-            if st.st_size or st.st_nlink != 1 or stat.S_IMODE(st.st_mode) != 0o600 or not os.path.samestat(st, os.lstat(kept)):
+            st, at = os.fstat(fd), os.lstat(kept)                         # the name first: one removed meanwhile is no other's
+            if st.st_size or st.st_nlink != 1 or stat.S_IMODE(st.st_mode) != 0o600 or not os.path.samestat(st, at):
                 raise FileExistsError(errno.EEXIST, "taken")                  # another's took it, linked it or opened it meanwhile
             fill(fd, (address + "\n").encode())
         except OSError as e:

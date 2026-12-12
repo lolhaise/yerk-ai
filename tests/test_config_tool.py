@@ -1109,10 +1109,14 @@ def test_t24_a_hard_link_to_the_reservation_or_its_mode_opened_while_discord_mak
     got = [config(box, "test-sender-make", to="her-room", name="linked")]
     acting(lambda p: os.chmod(p, 0o644))                                      # the reservation's mode opened
     got.append(config(box, "test-sender-make", to="her-room", name="opened"))
-    assert got == [{"ok": False, "line": words.CONFIG_HOOK_THERE.format(name=n)} for n in ("linked", "opened")]
+    acting(lambda p: p.unlink())                                              # the reservation removed: no other's file there
+    got.append(config(box, "test-sender-make", to="her-room", name="gone"))
+    assert got == [{"ok": False, "line": words.CONFIG_HOOK_THERE.format(name=n)} for n in ("linked", "opened")] + [
+        {"ok": False, "line": words.CONFIG_NOT_WRITTEN}]
     assert (box.work / "copy.webhook").read_bytes() == b"" and (s / "linked.webhook").read_bytes() == b""
-    assert (s / "opened.webhook").read_bytes() == b"" and box.dc.test_senders == {55} and box.fake.asked == []
-    assert box.fake.dropped == [ADDRESS, ADDRESS + "-again"] and [r[2] for r in rows(box.y)] == ["refused", "refused"]
+    assert (s / "opened.webhook").read_bytes() == b"" and not os.path.lexists(s / "gone.webhook") and box.dc.test_senders == {55}
+    assert box.fake.dropped == [ADDRESS, ADDRESS + "-again", ADDRESS + "-again"] and box.fake.asked == []
+    assert [r[2] for r in rows(box.y)] == ["refused"] * 3
     said_nowhere(got[0], caplog, box, json.dumps(got[1]), (box.work / "copy.webhook").read_text())
 
 
