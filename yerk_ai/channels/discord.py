@@ -1809,21 +1809,27 @@ class DiscordChannel:
                 instead = False                                 # line is posted as its card)
                 for i, part in enumerate(split_message(text.strip(), LIMIT)):
                     self.ledger.delivery_plan(f"{key}:{i}", room, kind, part, ",".join(inbound))
-            if not instead:
+            if not instead:                       # a notice's text is the harness's own line (Room._end): its card is compared
                 try:
-                    ids = await self._deliver(room, key, fits=fits)
+                    ids = await self._deliver(room, key, fits=None if kind == "notice" else fits)
                 except Exception:                 # no reply: the card goes all the same, never left at its working line
                     if msg is not None:           # (seen live); a delete that fails leaves it open for the next start
                         with contextlib.suppress(discord.HTTPException, *LOST):
                             await msg.delete()
                             self.ledger.card_close(str(msg.id), "delivery failed")
                     raise
-            if instead and card is not None and fits is not None and not fits():   # the card is the post: right before it
-                if msg is not None:               # its card goes, as when a delivery fails; nothing of the session's shown
-                    with contextlib.suppress(discord.HTTPException, *LOST):
+            if (instead or kind == "notice") and card is not None and fits is not None and not fits():   # the card is the post:
+                if msg is not None:               # right before it; its card goes, as when a delivery fails, nothing of the
+                    with contextlib.suppress(discord.HTTPException, *LOST):   # session's shown
                         await msg.delete()
                         self.ledger.card_close(str(msg.id), words.POST_OTHERS)
-                raise OtherAudience()
+                if kind != "notice":
+                    raise OtherAudience()
+                if instead:                       # a turn that ends unanswered: the harness's own line alone in its place
+                    for i, part in enumerate(split_message(text.strip(), LIMIT)):
+                        self.ledger.delivery_plan(f"{key}:{i}", room, kind, part, ",".join(inbound))
+                    ids = await self._deliver(room, key)
+                card = msg = None
             try:
                 if card is not None:
                     msg = msg or await (await self._channel(room)).send(card[:MAX])

@@ -1655,13 +1655,14 @@ class Room:
         each = [self.fits(m) for m in {*self.card_made, self.rp.spec.audience if self.rp else ""}]
         return lambda: all(f() for f in each)
 
-    def _guard(self, key: str) -> None:
-        """Before a post of the running session's words (its reply or silent card under `key`): the comparison handed to the
-        channel, which makes it on its own loop inside the post's coroutine right before each send (DiscordChannel.post_check),
-        where join_added changes who the room answers, so the two never interleave; a difference posts nothing and raises
-        OtherAudience. A channel with no guard posts as it did."""
+    def _guard(self, key: str, fits: Callable[[], bool] | None = None) -> None:
+        """Before a post of the running session's words under `key` (its reply; with `fits`, _card_fits, a post of its card:
+        the silent card, the owed one): the comparison handed to the channel, which makes it on its own loop inside the post's
+        coroutine right before each send (DiscordChannel.post_check), where join_added changes who the room answers, so the
+        two never interleave; a difference posts nothing of the session's (OtherAudience; a notice's own line alone). A
+        channel with no guard posts as it did."""
         if (check := getattr(self.channel, "post_check", None)) is not None:
-            check(self.name, key, self.fits(self.rp.spec.audience if self.rp else ""))
+            check(self.name, key, fits or self.fits(self.rp.spec.audience if self.rp else ""))
 
     def _turn(self, batch: list[Inbound]) -> None:
         with self.lock:
@@ -1812,7 +1813,8 @@ class Room:
         it ended."""
         own = [m for m in resend if m.id in self.answering or state != "failed"] or resend[:1]
         asked = own[0].text if own else ""
-        notice_ids = self.channel.notice(self.name, f"{words.NOT_DONE} {words.NOT_ANSWERED}\n{plain}",
+        self._guard(self.turn_key, self._card_fits())   # the owed card renders the card, the sessions' rows on it; `plain`
+        notice_ids = self.channel.notice(self.name, f"{words.NOT_DONE} {words.NOT_ANSWERED}\n{plain}",   # is the harness's
                                          [m.id for m in own], card=self.card.owed(plain, asked), key=self.turn_key)
         for m in own:
             self.ledger.inbound_set(m.id, state=state, note=why, reply_ids=",".join(notice_ids))
@@ -1888,7 +1890,7 @@ class Room:
                 text = fit(text, min(m.cap for m in covered), [m.must for m in covered])
             quiet = text.strip() == words.NO_REPLY            # read, nothing to add (a watched channel's message): no post
             try:
-                self._guard(self.turn_key)
+                self._guard(self.turn_key, self._card_fits() if quiet else None)   # a silent turn's post is its card
                 if quiet:
                     head = f"{words.NOT_DONE} {words.NO_VERDICT}" if self._owed_verdict(ids) else f"{words.DONE} {words.QUIET}"
                     reply_ids = self.channel.silent(self.name, ids, self.card.render(head=head), key=self.turn_key)

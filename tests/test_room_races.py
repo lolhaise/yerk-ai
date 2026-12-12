@@ -1184,9 +1184,9 @@ def test_p1_the_plain_road_a_voice_note_its_words_a_file_and_a_text_all_go(tmp_p
 # C5e fix 2, P2: a card's text waits with its own comparison, the comparison of every session whose words it holds; the edit
 # that shows it makes that comparison on the loop right before the edit, never the room's newest. The stand-in holds each
 # edit the room's progress schedules and runs it at the step the test names (never a sleep).
-def _card_room(tmp_path, d, monkeypatch, people=(21,)):
-    """test-room as a Room on the Discord adapter `d`, its conf a family room's answering `people`, the adapter's scheduled
-    edits held (`held`) until the test runs them, the turn's card up."""
+def _card_room(tmp_path, d, monkeypatch, people=(21,), hold=True):
+    """test-room as a Room on the Discord adapter `d`, its conf a family room's answering `people`; with `hold`, the
+    adapter's scheduled edits held (`held`) until the test runs them and the turn's card up."""
     from types import SimpleNamespace as NS
     from yerk_ai.accounts import Account, Cooldowns
     from yerk_ai.config import audience, table
@@ -1198,8 +1198,9 @@ def _card_room(tmp_path, d, monkeypatch, people=(21,)):
     room = Room("test-room", conf, spec, [Account("one", tmp_path / "cfg1")], d, tmp_path, d.ledger,
                 FailureTable.load(table("failures.toml")), Cooldowns(tmp_path / "cooldowns.json"))
     held: list = []
-    monkeypatch.setattr(d, "_call", lambda coro, wait=True: held.append(coro))
-    asyncio.run(d._open("test-room", "working on it", "turn"))
+    if hold:
+        monkeypatch.setattr(d, "_call", lambda coro, wait=True: held.append(coro))
+        asyncio.run(d._open("test-room", "working on it", "turn"))
     made = lambda: setattr(room, "rp", NS(spec=NS(audience=audience("test-room", conf)), alive=lambda: False))  # noqa: E731
     return room, conf, held, made
 
@@ -1263,3 +1264,44 @@ def test_p2_the_plain_road_a_sessions_card_text_is_shown_while_the_room_answers_
 
 NS_TURN = __import__("types").SimpleNamespace(replayed=0, reached=0)
 MARK = "kestrel-41"                                    # short: a card's line is cut to phone width
+
+
+# C5e fix 2, P3: a turn that ends unanswered (Room._end) posts its owed card, which renders the card and the sessions' rows
+# on it, only when the card's comparison holds, made on the loop inside the post's coroutine; a difference posts the
+# harness's own line alone. The stand-in owner adds a person on the loop after the room's call and before the coroutine.
+def _owed_room(dc, tmp_path, monkeypatch, change):
+    from types import SimpleNamespace as NS
+    from test_discord import ROOM_CH, on_a_loop
+    from yerk_ai.room import Inbound
+    d, client, _ = dc
+    room, conf, _, made = _card_room(tmp_path, d, monkeypatch, hold=False)
+    on_a_loop(d)()                                         # the adapter on a loop of its own, the turn's card up
+    made()
+    room.rp.close = lambda: None
+    room.turn_key = "t9"
+    room.card.feed({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "r1", "name": "Read",
+                                                                  "input": {"file_path": f"{MARK}.md"}}]}})
+    ch, real_call = client.chans[ROOM_CH], d._call
+    card, before = ch.sent[-1], len(ch.sent)
+
+    def call(coro, wait=True):                             # the person added on the loop, queued there before the coroutine
+        if change:
+            d.loop.call_soon_threadsafe(conf.__setitem__, "people", [21, 41])
+        return real_call(coro, wait)
+    d._call = call
+    plain = words.why(None, "crashed")
+    room._end([Inbound("5", "owner", "a made-up question")], plain, "crashed")
+    d.loop.call_soon_threadsafe(d.loop.stop)
+    return card, ch.sent[before:], plain, NS(conf=conf)
+
+
+def test_p3_an_owed_card_holding_the_sessions_rows_is_not_posted_once_the_room_answers_others(dc, tmp_path, monkeypatch):  # noqa: F811
+    card, posted, plain, _ = _owed_room(dc, tmp_path, monkeypatch, change=True)
+    assert [e for e in card.edits if MARK in e] == [] and not any(MARK in (m.content or "") for m in posted)
+    assert [m.content for m in posted] == [f"{words.NOT_DONE} {words.NOT_ANSWERED}\n{plain}"] and card.deleted
+
+
+def test_p3_the_plain_road_an_owed_card_keeps_the_sessions_rows_while_the_room_answers_who_it_was_made_for(dc, tmp_path, monkeypatch):  # noqa: F811
+    card, posted, plain, _ = _owed_room(dc, tmp_path, monkeypatch, change=False)
+    assert posted == [] and not card.deleted
+    assert card.edits[-1].split("\n")[:2] == [f"{words.NOT_DONE} {words.NOT_ANSWERED}", plain] and MARK in card.edits[-1]
