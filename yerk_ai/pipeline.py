@@ -572,6 +572,8 @@ class Pipeline:
                     await self.fix(r, *(str(x) for x in list(r["owed"])[:2]))
             elif r.get("state") in ("built", "pr"):
                 await self.checked(r, tok, repo)
+            elif r.get("state") == "ready" and r.get("pr") and tok and repo:   # waiting its turn: read only for a person's merge
+                await self.waited(r, tok, repo)
             elif r.get("state") in ("merged", "deploying") and r.get("merged_at"):
                 await self.ship(r, tok)
         await self.release(tok, repo)
@@ -638,10 +640,7 @@ class Pipeline:
         if not p["ok"]:
             return log.info("needs: PR %s: %s", r["pr"], p["error"])
         if p["merged"]:                                  # merged by a person meanwhile: its plug-ins land, the deploy and live follow
-            if (why := await self.lands(r)):
-                return await self.stop(r, "held", f"PR {r['pr']} was merged by a person; {why}")
-            await self.set(r, {"state": "merged", "merged_at": now, "merge": p.get("sha") or ""}, "pr")
-            return await self.say(self.merged(r))
+            return await self.hand(r, p, now, "pr")
         if p["head"] != r.get("head"):                   # a new head (a fix commit): both its clocks start again
             r = await self.set(r, {"head": p["head"], "since": now, **self.start(now, str(p["head"])), "checks": {}}, "pr") or r
             since = now
@@ -866,7 +865,26 @@ class Pipeline:
         if m.get("code") == 409:                         # the head moved under the read: its checks and a read again
             await self.set(r, {"state": "pr", "worker": ""})
             return await self.say(words.NEED_FIXED.format(n=needs.called(self.y.state, r), pr=r["pr"]))
+        if r.get("landing") and (p := await asyncio.to_thread(github.pull, repo, int(r["pr"]), tok))["ok"] and p["merged"]:
+            return await self.hand(r, p, self.now())     # at its turn, a person merged it first: the merged road, never held
         await self.stop(r, "held", f"the merge was refused: {m['error']}")
+
+    async def hand(self, r: dict[str, Any], p: dict[str, Any], now: float, *was: str) -> None:
+        """Merged by a person (`checked`, a ready need's read in `waited`, a land turn's refused merge): its plug-ins land, then
+        `merged` with its time and the merge's sha (`landing` cleared, as `merge` clears it) and the merged line; its deploy
+        and live follow one at a time (`ship`)."""
+        if (why := await self.lands(r)):
+            return await self.stop(r, "held", f"PR {r['pr']} was merged by a person; {why}")
+        await self.set(r, {"state": "merged", "merged_at": now, "merge": p.get("sha") or "", **({"landing": 0} if r.get("landing") else {})}, *was)
+        await self.say(self.merged(r))
+
+    async def waited(self, r: dict[str, Any], tok: str, repo: str) -> None:
+        """A ready need, read against its pull request each tick only for a person's merge, never for its checks: merged, it
+        takes `checked`'s merged road (`hand`). A pull request closed unmerged reads as `checked` reads one (github.pull reads
+        no closed state): the need waits its turn, where the refused merge holds it with why."""
+        p = await asyncio.to_thread(github.pull, repo, int(r["pr"]), tok)
+        if p["ok"] and p["merged"]:
+            await self.hand(r, p, self.now(), "ready")
 
     def merged(self, r: dict[str, Any]) -> str:
         plugs = ", ".join(dict(r.get("plugins") or {}))

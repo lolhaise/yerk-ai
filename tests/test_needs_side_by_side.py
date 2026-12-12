@@ -373,6 +373,57 @@ def test_at_five_with_no_need_landing_and_none_ready_the_line_file_is_removed_ne
     assert not f.exists()
 
 
+# a ready need's pull request merged by a person
+def test_a_ready_need_a_person_merged_is_merged_within_a_tick_deploys_once_the_one_ahead_is_live_and_goes_live_never_held(wide, monkeypatch):
+    y, rec, hub, units, weeks = wide
+    day = filed(y, 3)
+    monkeypatch.setattr(y.pipeline, "holds", lambda after, r: after == r.get("merge"))     # a deploy holds the merge it names
+    asyncio.run(y.pipeline.set(row(y, day, 1), {"state": "deploying", "pr": 7, "merged_at": time.time() - 60, "merge": "1" * 40,
+                                                 "unit": "yerk-deploy-ex", "deploy_at": time.time() - 30}))
+    units.busy = {"yerk-deploy-ex"}
+    for n, pr in ((2, 8), (3, 9)):
+        on_pr(y, hub, day, n, pr, f"{n}" * 40)
+        ready(y, day, n, pr, f"{n}" * 40)
+    hub.routes[("GET", f"/repos/{SLUG}/pulls/8")] = (200, {"head": {"sha": "2" * 40}, "merged": True, "state": "closed",
+                                                          "merge_commit_sha": "f" * 40})
+    hub.routes[("PUT", f"/repos/{SLUG}/pulls/8/merge")] = (405, {"message": "Pull Request is not mergeable"})
+    asyncio.run(y.pipeline.tick())
+    r2 = row(y, day, 2)
+    assert r2["state"] == "merged" and r2["merge"] == "f" * 40 and r2.get("merged_at") and not r2.get("landing")
+    assert rec.lines.count(words.NEED_MERGED.format(n=needs.called(y.state, r2), pr=8)) == 1 and row(y, day, 3)["state"] == "ready"
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day, 2)["state"] == "merged" and units.argv == []                # one deploy at a time: the one ahead runs
+    units.busy = set()
+    y.ledger.deploy(kind="deploy", unit="yerkd", before="0" * 7, after="1" * 40, outcome="proven")
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day, 1)["state"] == "live" and row(y, day, 2)["state"] == "deploying" and len(units.argv) == 1
+    y.ledger.deploy(kind="deploy", unit="yerkd", before="0" * 7, after="f" * 40, outcome="proven")
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day, 2)["state"] == "live" and not row(y, day, 2).get("why")
+    assert not [c for c in hub.calls if c[0] == "PUT" and c[1].endswith("/8/merge")]
+
+
+def test_a_land_turns_merge_refused_on_a_pull_request_a_person_merged_takes_the_merged_road_never_held(wide, monkeypatch):
+    y, rec, hub, units, weeks = wide
+    day = filed(y, 2)
+    on_pr(y, hub, day, 2, 8, "b" * 40)
+    ready(y, day, 2, 8, "b" * 40, landing=time.time())   # it holds the line, nothing ahead of it
+    hub.routes[("PUT", f"/repos/{SLUG}/pulls/8/merge")] = (405, {"message": "Pull Request is not mergeable"})
+
+    def raced(method, path, tok, body=None):             # a person merged it a moment before the land turn's merge reached GitHub
+        if method == "PUT":
+            hub.routes[("GET", f"/repos/{SLUG}/pulls/8")] = (200, {"head": {"sha": "b" * 40}, "merged": True, "state": "closed",
+                                                                  "merge_commit_sha": "f" * 40})
+        return hub(method, path, tok, body)
+
+    monkeypatch.setattr(github, "api", raced)
+    asyncio.run(y.pipeline.tick())
+    r2 = row(y, day, 2)
+    assert merges(hub) == [(f"/repos/{SLUG}/pulls/8/merge", "b" * 40)]
+    assert r2["state"] == "merged" and r2["merge"] == "f" * 40 and not r2.get("landing") and not r2.get("why")
+    assert rec.lines.count(words.NEED_MERGED.format(n=needs.called(y.state, r2), pr=8)) == 1
+
+
 # D11: the test slots
 def waiter(d: Path, *more: str, command: list[str], wait: str = "1") -> subprocess.Popen:
     return subprocess.Popen([sys.executable, "-P", "-m", "yerk_ai.hold", "--slots", str(d), "--of", "3", "--wait", wait, *more, "--",
