@@ -352,7 +352,9 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-11, need-2026-12-11-179: 6,416 to 6,431, the recall part's 15 below.
 
-- `cap = 6431`
+2026-12-12, owner-config-2026-12-12: 6,431 to 6,445, the recall part's 14 below.
+
+- `cap = 6445`
 
 ## [per_message.parts]
 
@@ -411,7 +413,9 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-11, need-2026-12-11-179: 2,781. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,766 on main bd0a39a6 as the recall part renders it, and 2,781 with this branch's assistant-ask name (an owner room asks the other assistant where it watches for a step only that assistant can do, its answer back as a turn); the census rides whole or not at all, so 15 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 15.
 
-- `recall = 2781`
+2026-12-12, owner-config-2026-12-12: 2,795. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,781 on main 71462e0d as the recall part renders it, and 2,795 with this branch's owner-config name (an owner room changes Yerk's own settings on the owner's word: a test sender, a key, a quiet restart); the census rides whole or not at all, so 14 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 14.
+
+- `recall = 2795`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 
@@ -1407,7 +1411,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, people-audience-2026-12-09: main ef0027c9 folded in (room-wall-mounts-2026-12-12, at 47,086) beside the branch's own, not folded to fit: 47,798, the folded tree counted: 47,791 plus main's 7 (daemon.py 5, workers.py 2), no line both sides wrote alike.
 
-- `lines = 47798`
+2026-12-12, owner-config-2026-12-12: the owner's rooms change Yerk's own settings on the owner's word (the `config` tool: a test sender added to yerkd.toml's test_senders and to the running channel at once, taken out, or made on a room's channel first; a key put in the secrets folder; a quiet restart whose outcome is said in the room that asked it), not folded to fit: daemon.py 233 (tool_config and its steps, 228; tomllib, the kinds, the sizes, the address's shape and the start's step, 5), setup.py 38 (senders, 17; told and told_lines, 15; TOLD and restart keeping its lines, 6), words.py 31 (the tool's lines), mcp_server.py 13 (the tool and its stub). 48,113: 47,798 plus 315.
+
+- `lines = 48113`
 
 ## Uncapped
 

@@ -9,6 +9,22 @@ files into pieces changes.
 
 ## 2026-12-12
 
+### owner-config-2026-12-12 (an owner room changes Yerk's own settings on the owner's word: a test sender, a key, a restart it hears the outcome of)
+
+- The owner's own rooms get a `config` tool, which on the owner's own words of that turn makes one named change of Yerk's
+  own settings: a test sender (a webhook whose posts Yerk accepts as a sender in test mode) added to yerkd.toml's
+  `[discord] test_senders` and live at once with no restart, taken out by its id, or made on a room's Discord channel
+  first; a key a script caught moved from the room's work folder into the secrets folder; or Yerk's quiet restart.
+- A restart asked this way is said in the room that asked once Yerk is back: restarted, or put back when the new start
+  gave no status (a room no longer there hears it in the machine room).
+- yerkd.toml is changed by its one `test_senders` line, after a copy in the private folder's backups/, and put back as it
+  was when it would read any other way. No answer, log line or ledger row holds a webhook's address, a token or a key.
+- A room with people never gets the tool; a call from any room but the owner's is refused with nothing written.
+
+**Upgrading**: nothing to set. Making a test sender on a channel needs the bot's Manage Webhooks there. budgets.toml:
+the recall part 2,781 to 2,795 and the per-message `cap` to 6,445 for the new name in "what can you do"; `[code] lines`
+to 48,113.
+
 ### room-wall-mounts-2026-12-12 (a room with people's shell is shut out of /mnt, where the disk is mounted again and Windows' drives sit)
 
 - A room with people's shell is denied /mnt whole, whatever is mounted there: the disk again under WSLg, Windows' drives.
