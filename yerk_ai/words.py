@@ -434,6 +434,7 @@ JOB_WEEK_PAST, JOB_WEEK_NONE = "held: its account's week reads past the job's li
 JOB_WEEK_PAST_LINE = "job {name}: not started, {account} reads {pct}% of its week, its line is {line}%; {next}"
 JOB_WEEK_NONE_LINE = "job {name}: not started, {account} has no reading of its week from the last {minutes} minutes, its line is {line}%; {next}"
 JOB_WEEK_NEXT, JOB_WEEK_LATER, JOB_WEEK_ONCE = "next try {at}", "next try at its next fire", "a one-shot, so it is not tried again"
+JOB_WEEK_GONE = "its job does not fire again, so it is not tried again"   # held at its launch with no job of its own in the file
 JOB_SET_AGAIN = "held: its job's name was set again since the run was made; kept for the owner, not started"
 JOB_SET_AGAIN_LINE = ("job {name} did not run in room {room}: the job was set again since this run was made, so no worker was "
                       "started for the old one; the job as it is now runs at its own time")
