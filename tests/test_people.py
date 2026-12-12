@@ -239,12 +239,12 @@ def test_a_start_never_stops_on_the_file_and_joins_no_one_where_rooms_toml_now_f
 
 
 def test_every_room_is_handed_the_tool_and_settings_keeps_the_people_it_did_not_change(tmp_path):
-    """mcp__yerk__people in every room's allow list, its entry taking op, person and said; the owner's /effort there, which
-    writes the same override, keeps the people."""
+    """mcp__yerk__people in every room's allow list, its entry taking op, person, said and room (another room's, from an
+    owner's room: tests/test_people_sites.py); the owner's /effort there, which writes the same override, keeps the people."""
     y, dc, ch, room, _ = start(tmp_path)
     assert "mcp__yerk__people" in YERK_TOOLS and "mcp__yerk__people" in y.spec_for("her-room").settings["permissions"]["allow"]
     tools = {t.name: t for t in asyncio.run(mcp_server.build(y, y.port, y.hook).list_tools())}
-    assert list(tools["people"].inputSchema["properties"]) == ["op", "person", "said"]
+    assert list(tools["people"].inputSchema["properties"]) == ["op", "person", "said", "room"]
     asked(room)
     assert tool(y, "add", "501")["ok"]
     room.respec = lambda: None                                      # no process to close here
