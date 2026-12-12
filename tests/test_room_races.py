@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 
 from openpyxl import Workbook
 
-from yerk_ai import files, memindex, nolink, render, retention, transcripts, voice_note, watch, workers
+from yerk_ai import files, memindex, nolink, render, retention, transcripts, voice_note, watch, words, workers
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
 from fake_channel import ConsoleChannel
@@ -411,3 +411,23 @@ def test_two_adds_of_one_name_at_once_never_both_take_a_taking(tmp_path, monkeyp
     won = "made-for-a" if first["ok"] else "made-for-b"
     assert sorted(oks) == [False, True], (first, second)
     assert jobs.stamped(state, "a1", "r") == won and jobs.held(state, "a1") == jobs.fingerprint(job), (first, second)
+
+
+def test_a_second_start_of_a_rooms_own_worker_while_the_first_waits_in_its_start_is_refused(tmp_path, monkeypatch):
+    """D3's window (fix 15): one at a time was read from the ledger, whose row a start writes after its waits (the hold's, the
+    line's); a second start inside them passed. The stand-in: the room's own tool again, while the first start waits there."""
+    from test_people_workers import ROOM, go, people
+    p = people(tmp_path, monkeypatch)
+    assert p.y.people(ROOM), "the road was not driven: not a room with people"
+    real, second = p.y.workers.held, []
+
+    async def held():
+        if not second:
+            second.append({})
+            second[0] = await p.y.tool_worker(ROOM, {"action": "start", "brief": "A made-up second brief."})
+        return await real()
+    monkeypatch.setattr(p.y.workers, "held", held)
+    first, = go(p.y.tool_worker(ROOM, {"action": "start", "brief": "A made-up first brief."}))
+    mine = [r["id"] for r in p.y.ledger.workers(running=True) if r["room"] == ROOM]
+    assert first.get("ok") and len(mine) == 1, (first, second, mine)
+    assert second == [{"ok": False, "line": words.WORKER_HERE_ONE.format(id=first["id"])}], second

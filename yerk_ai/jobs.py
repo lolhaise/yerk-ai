@@ -1497,7 +1497,8 @@ class Jobs:
             return {"ok": True, "run": run_id, "held": True}
         walled = not (room in self.room_confs and str(self.room_confs[room].get("privacy", "owner")) == "owner")   # Yerkd.owner's rule
         own = walled and self.people(room)                     # a room with people and walls of its own: its own people worker
-        busy = next((r["id"] for r in self.ledger.workers(running=True) if r["room"] == room), "") if own else ""
+        busy = (next((r["id"] for r in self.ledger.workers(running=True) if r["room"] == room), "")    # one starting too
+                or self.workers.starting.get(room, "")) if own else ""
         if walled and (not own or busy):                       # no walls of its own, or a worker of its room running: none
             held, line = (words.JOB_ROOM_BUSY, words.JOB_ROOM_BUSY_LINE) if busy else (words.JOB_NO_WALLS, words.JOB_NO_WALLS_LINE)
             self.ledger.job_run_set(run_id, ended=time.time(), exit="not run", result="did not start", delivery=held)

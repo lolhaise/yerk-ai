@@ -1426,6 +1426,7 @@ class Workers:
         self.gate: dict[str, Any] = {}       # the daemon's [gates] for a worker's hook: trash, private, external
         self.watch: Watch | None = None
         self.live: dict[str, dict[str, Any]] = {}      # id -> its ledger row, while its unit runs
+        self.starting: dict[str, str] = {}   # room -> the id of its own walled worker starting, its row not yet written (start)
         self.tasks: set[asyncio.Future[Any]] = set()
         # completion hooks (jobs.py): each gets (row, end) after the card settles; True means it
         # delivered the result itself, so the default relay does not run
@@ -1524,7 +1525,7 @@ class Workers:
         if people and action in ("stop", "report") and (self.ledger.worker_get(wid) or {}).get("room") != caller:
             return {"ok": False, "error": f"no worker {wid!r}"}
         if people and action == "start":
-            running = next((r["id"] for r in self.ledger.workers(running=True) if r["room"] == caller), None)
+            running = next((r["id"] for r in self.ledger.workers(running=True) if r["room"] == caller), None) or self.starting.get(caller)
             if (line := words.WORKER_HERE_ACCOUNT if req.get("account") else words.WORKER_HERE_MODEL if req.get("model") else
                     words.WORKER_HERE_BRIEF if req.get("brief_file") else words.WORKER_HERE_ONE.format(id=running) if running else ""):
                 return {"ok": False, "line": line}
@@ -1689,9 +1690,15 @@ class Workers:
             spec["mcp_config"] = str(mcp_config(self.state, room, yerk, d / "mcp.json", {n: bridge(d, n) for n in given[0]} if people else given[0],
                                                 str(d / MEMORY_TOKEN) if wid in self.tokens else ""))
         (d / "worker.json").write_text(json.dumps(spec, indent=1))
-        on = await self.held()                              # the machine is held: this one waits for room on the PC
-        if not on and self.in_line(acct.name):              # the hold ended and the loop has not looked yet: those in
-            await self.next_in_line()                       # line before it go first, in their order
+        if people:                                          # one at a time: its room's own worker starting from here, read
+            self.starting[room] = wid                       # with the ledger (handle, Jobs.fire) before any await; its row
+        try:                                                # is written with no await after the waits below
+            on = await self.held()                          # the machine is held: this one waits for room on the PC
+            if not on and self.in_line(acct.name):          # the hold ended and the loop has not looked yet: those in
+                await self.next_in_line()                   # line before it go first, in their order
+        finally:
+            if people:
+                self.starting.pop(room, None)
         held, at = on and not now, round(time.time(), 3)    # `now`: past the hold, never past its account's line
         busy = self.busy(acct.name)
         row: dict[str, Any] = {"id": wid, "room": room, "account": acct.name, "unit": f"{UNIT}{wid}", "model": model,
