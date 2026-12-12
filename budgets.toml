@@ -3329,4 +3329,6 @@ secs = 60
 # coroutine right before each send, where join_added changes it; a difference posts nothing and the covered messages run
 # fresh (D7), not folded to fit: room 29 (OtherAudience, fits, _guard, the reply's refusal), discord 23 (post_check and the
 # checks in _finish, _deliver, _edit and _post), daemon 4 (the send's check), words 1. 48,203: 48,146 plus 57.
-lines = 48203
+# 2026-12-12, room-races-2026-12-12 (C5e fix 1, G7): each failure road of schedule_add ends only the taking it took and that
+# taking's stamp, under the file's lock, its remove passing `mine`, not folded to fit: jobs 4. 48,207: 48,203 plus 4.
+lines = 48207

@@ -1079,6 +1079,10 @@ def schedule_add(path: Path, units: Systemd, env: Env, name: str, kind: str, whe
                                       "configured, and nothing is put on UTC by accident"}
     gen = ""
 
+    def out_again() -> bool:                    # a failure road: the job it added out of the file and its own taking (and that
+        return remove(path, name, mine=lambda: not gen or taken(env.state, name) == gen,    # taking's stamp) ended, under the
+                      after=(lambda: end(env.state, name)) if gen else None)               # file's lock: an add between keeps its own
+
     def taking(job: Job) -> None:               # a new taking, kept before the job is in the file (no read finds it without
         nonlocal gen                            # one), under the file's lock once the name is read absent there (add)
         try:
@@ -1095,21 +1099,21 @@ def schedule_add(path: Path, units: Systemd, env: Env, name: str, kind: str, whe
             if made:                            # every caller's code gives one (Jobs.add, yerk schedule); none: unstamped
                 stamp(env.state, name, room, made, gen)     # of this taking: the sync keeps it (taken_now), never takes anew
         except OSError as e:                    # no job runs without who it was set for: out of the file again
-            if remove(path, name) and gen:
-                end(env.state, name)
+            out_again()
             return {"ok": False, "error": f"who the job is set for could not be kept ({e}); it was taken out of the file again"}
         p, back = sync(path, units, env, taken_now=(name,) if gen else ())
     except JobError as e:
-        if gen and _span(path.read_text() if path.is_file() else "", name) is None:   # refused before it was in the file: its taking ends
-            end(env.state, name)
+        if gen:                                 # refused before it was in the file: its own taking ends, read under the file's lock
+            with locked(path):
+                if _span(path.read_text() if path.is_file() else "", name) is None and taken(env.state, name) == gen:
+                    end(env.state, name)
         return {"ok": False, "error": str(e)}
     except (OSError, subprocess.SubprocessError) as e:
         return {"ok": False, "error": f"the sync failed: {e}"}
     r = back.get(name, {})
     if name in p.errors or name in p.failed or not r.get("scheduled"):
         why = p.errors.get(name) or p.failed.get(name) or "systemd shows no timer for it"
-        if remove(path, name) and gen:
-            end(env.state, name)
+        out_again()
         return {"ok": False, "error": f"not scheduled: {why}; the job was taken out of the file again"}
     now = time.time()
     return {"ok": True, "name": name, "unit": r["unit"], "schedule": job.describe(), "room": room, "tz": job.tz,

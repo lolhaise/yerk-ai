@@ -992,3 +992,30 @@ def test_a_reply_is_compared_with_who_the_room_answers_on_the_loop_right_before_
     assert now == ["another"]
     assert [m.content for m in client.chans[ROOM_CH].sent if CANARY in m.content] == []
     d.loop.call_soon_threadsafe(d.loop.stop)
+
+
+# O4: schedule_add's failure road (its stamp could not be kept) removed, then ended outside the file's lock; a tool add of
+# the name came between the two
+def test_o4_an_adds_failure_road_never_ends_the_taking_of_an_add_of_the_name_that_came_between(tmp_path, monkeypatch):
+    from yerk_ai import jobs
+    priv, state, sd, env = job_env(tmp_path)
+    path, real_stamp, real_remove, again = priv / jobs.FILE, jobs.stamp, jobs.remove, []
+
+    def stamp(state_, name, room_, made, gen=""):        # the first add's stamp cannot be kept (a full disk)
+        if made == "made-for-a":
+            raise OSError(28, "No space left on device")
+        return real_stamp(state_, name, room_, made, gen)
+
+    def remove(p, name, *a, **k):                        # the stand-in: the tool's add of the name, between remove and end
+        got = real_remove(p, name, *a, **k)
+        if not again:
+            again.append(jobs.schedule_add(p, sd, env, name, "note", "*:30", "a made-up note of b", "r", "UTC", made="made-for-b"))
+        return got
+    monkeypatch.setattr(jobs, "stamp", stamp)
+    monkeypatch.setattr(jobs, "remove", remove)
+    first = jobs.schedule_add(path, sd, env, "f1", "note", "*:00", "a made-up note of a", "r", "UTC", made="made-for-a")
+    monkeypatch.undo()
+    assert not first["ok"] and again and again[0]["ok"], (first, again)
+    job = jobs.load(path, now=0)[0]["f1"]
+    assert job.payload == "a made-up note of b"
+    assert jobs.stamped(state, "f1", "r") == "made-for-b" and jobs.held(state, "f1") == jobs.fingerprint(job), (first, again)
