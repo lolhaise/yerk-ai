@@ -1018,37 +1018,55 @@ def test_an_owner_rooms_send_to_the_machine_room_needs_no_word_and_a_family_room
     assert send("main", "ops", None)[0] == "send-elsewhere"     # no rooms.toml in hand: unchanged
 
 
-def test_a_job_booked_or_a_worker_started_for_another_room_waits_for_the_word_as_a_send_there_does():
-    """need 184: an owner room that is not sealed books jobs and starts workers for any room, and what they bring lands there (a
-    script's output posted as is, a note's or a watch's turn in that room's session, a worker's card and result) with no gate on
-    it. The `schedule` tool's add and the `worker` tool's start naming another room, an owner room or a room with people, now
-    hold for the word as a send there does, in plain words naming the room; its own room (by name, by channel or with no
-    `room`), an owner room's call into the machine room and every other action never do, and [gates] off turns either off."""
-    d = gates.Settings()
-    rooms = {"main": {"privacy": "owner", "channel": "discord:1001"}, "other": {}, "family-room": {"privacy": "family"},
-             "ops": {"role": "machine"}}
+ADMIN_ROOMS = {"main": {"privacy": "owner", "channel": "discord:1001"}, "other": {}, "family-room": {"privacy": "family"},
+               "ops": {"role": "machine"}}
+FERN = {"action": "add", "name": "fern", "kind": "note", "when": "2099-01-03 10:00", "what": "Water the example fern."}
+BOOKINGS = (("schedule", FERN), ("schedule", {**FERN, "kind": "agent"}), ("schedule", {**FERN, "kind": "script", "what": "echo a new letter",
+                                                                                        "deliver": "tell"}),
+            ("worker", {"action": "start", "brief": "Tidy the example notes."}))
 
-    def hit(tool, frm, s=d, **ti):
-        return gates.external_hit(f"mcp__yerk__{tool}", ti, frm, s, rooms)
 
-    note = {"action": "add", "name": "fern", "kind": "note", "when": "2099-01-03 10:00", "what": "Water the example fern."}
-    script = {**note, "kind": "script", "what": "echo a new letter", "deliver": "tell"}
-    for tool, ask, rule, what in (("schedule", note, "schedule-elsewhere", "a job booked in another room"),
-                                  ("schedule", {**note, "kind": "agent"}, "schedule-elsewhere", "a job booked in another room"),
-                                  ("schedule", script, "schedule-elsewhere", "a job booked in another room"),
-                                  ("worker", {"action": "start", "brief": "Tidy the example notes."}, "worker-elsewhere",
-                                   "a worker started for another room")):
-        for to in ("other", "family-room"):                              # another owner room, a room with people: held
-            assert hit(tool, "main", **ask, room=to)[:2] == (rule, f"{what} ({to})"), (tool, to)
-        for own in ({"room": "main"}, {"room": "discord:1001"}, {"room": "1001"}, {}):     # its own room: never
-            assert hit(tool, "main", **ask, **own) is None, (tool, own)
-        assert hit(tool, "main", **ask, room="ops") is None                 # the owner's own line to the machine room
-        assert hit(tool, "main", gates.settings({"off": [rule]}), **ask, room="other") is None, rule     # turned off
-        assert hit(tool, "main", gates.settings({"off": ["send-elsewhere"]}), **ask, room="other")[0] == rule   # only its own name
+def reach(tool, frm, s=None, **ti):
+    """The gate's read of a `schedule` or `worker` call from room `frm`, rooms.toml's rooms as ADMIN_ROOMS (need 184: an owner
+    room that is not sealed books jobs and starts workers for any room, and what they bring lands there, a script's output
+    posted as is, a note's or a watch's turn in that room's session, a worker's card and result, with no gate on it)."""
+    return gates.external_hit(f"mcp__yerk__{tool}", ti, frm, s or gates.Settings(), ADMIN_ROOMS)
+
+
+def test_a_job_booked_in_another_room_waits_for_the_word_as_a_send_there_does():
+    """A note, an agent job or a watch booked for another owner room or a room with people is held as a send there is, in
+    plain words naming the room."""
+    for tool, ask in BOOKINGS[:3]:
+        for to in ("other", "family-room"):
+            assert reach(tool, "main", **ask, room=to)[:2] == ("schedule-elsewhere", f"a job booked in another room ({to})"), (ask, to)
+
+
+def test_a_worker_started_for_another_room_waits_for_the_word_as_a_send_there_does():
+    for to in ("other", "family-room"):
+        assert reach("worker", "main", **BOOKINGS[3][1], room=to)[:2] == ("worker-elsewhere", f"a worker started for another room ({to})"), to
+
+
+def test_a_job_or_a_worker_for_its_own_room_or_an_owner_rooms_machine_room_never_waits():
+    """Its own room by name, by channel (with or without its kind) or with no `room` is no other room, and an owner room's
+    line to the machine room stays in the in-group, as for a send."""
+    for tool, ask in BOOKINGS:
+        for own in ({"room": "main"}, {"room": "discord:1001"}, {"room": "1001"}, {}):
+            assert reach(tool, "main", **ask, **own) is None, (tool, own)
+        assert reach(tool, "main", **ask, room="ops") is None, tool
+
+
+def test_a_remove_a_list_a_stop_or_a_report_naming_another_room_never_waits():
     for action in ("remove", "list", "stop"):                              # what books nothing never waits
-        assert hit("schedule", "main", action=action, name="fern", room="other") is None, action
+        assert reach("schedule", "main", action=action, name="fern", room="other") is None, action
     for action in ("list", "stop", "report"):
-        assert hit("worker", "main", action=action, id="abc123", room="family-room") is None, action
+        assert reach("worker", "main", action=action, id="abc123", room="family-room") is None, action
+
+
+def test_gates_off_turns_the_job_or_the_worker_rule_off_by_its_own_name_alone():
+    for tool, ask in BOOKINGS:
+        rule = f"{tool}-elsewhere"
+        assert reach(tool, "main", gates.settings({"off": [rule]}), **ask, room="other") is None, rule
+        assert reach(tool, "main", gates.settings({"off": ["send-elsewhere"]}), **ask, room="other")[0] == rule
 
 
 def test_a_job_or_a_worker_for_another_room_held_through_the_hook_runs_once_after_the_word(tmp_path):
