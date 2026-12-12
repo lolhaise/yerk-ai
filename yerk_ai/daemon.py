@@ -760,7 +760,7 @@ class Yerkd:
     def admin(self, room: str) -> bool:
         """An owner room that is not sealed: it administers every room of the install with its own tools (need 184), booking
         jobs and starting workers for any room (owner_only) and reading every room's work folder and own files (room_reads,
-        layer_reads). The gates hold its calls as they hold any owner room's."""
+        layer_reads). The gates hold its calls as any owner room's: a job or a worker for another room waits for the word as a send does."""
         return self.owner(room) and not self.reader(room).sealed
 
     def people(self, room: str) -> bool:
