@@ -29,7 +29,8 @@ files into pieces changes.
   read for themselves only.
 
 **Upgrading**: nothing to set. budgets.toml: `yerk_tools` 42,033 to 42,232 and `total` to 147,428 for the two tools' words
-on `room`; `[code] lines` to 48,459.
+on `room`; the recall part 2,781 to 2,793 and the per-message `cap` to 6,443 for the new name in "what can you do";
+`[code] lines` to 48,459.
 
 ### parallel-needs-2026-12-12 (up to [needs] at_once needs built, checked and read cold at once, landed one at a time in order)
 
