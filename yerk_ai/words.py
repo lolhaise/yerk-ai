@@ -428,6 +428,11 @@ JOB_ROOM_BUSY = "held: a worker of its room is running"
 JOB_ROOM_BUSY_LINE = ("job {name} did not run: room {room} has people and its worker {id} is running or waiting already, one at a "
                       "time, so none was started; its next run tries again")
 JOB_WALLED_REFUSED_LINE = "job {name} did not run: the worker of room {room}, a room with people, could not start: {why}"
+# an agent job with a line on its account's week (week_under, Jobs.under_line): a run starts only while the week reads under it
+JOB_WEEK_PAST, JOB_WEEK_NONE = "held: its account's week reads past the job's line", "held: its account's week has no reading"
+JOB_WEEK_PAST_LINE = "job {name}: not started, {account} reads {pct}% of its week, its line is {line}%; {next}"
+JOB_WEEK_NONE_LINE = "job {name}: not started, {account} has no reading of its week from the last {minutes} minutes, its line is {line}%; {next}"
+JOB_WEEK_NEXT, JOB_WEEK_LATER, JOB_WEEK_ONCE = "next try {at}", "next try at its next fire", "a one-shot, so it is not tried again"
 JOB_SET_AGAIN = "held: its job's name was set again since the run was made; kept for the owner, not started"
 JOB_SET_AGAIN_LINE = ("job {name} did not run in room {room}: the job was set again since this run was made, so no worker was "
                       "started for the old one; the job as it is now runs at its own time")

@@ -1602,6 +1602,16 @@ class Workers:
             return next((a for a in self.accounts if a.name == want), None)
         return pick(self.accounts, self.cooldowns, model=model) if self.accounts else None
 
+    def accounts_for(self, room: str, model: str = "", people: bool = False) -> list[Account]:
+        """The accounts a start for `room` naming none may run on, in the order _account tries them, read before the start (a job's
+        line, Jobs.under_line): [workers] account alone, else each one not resting for the model the start runs on (start's own:
+        a room with people's live one, else `model`, [workers] model, the room's live one), else the last, as pick gives it."""
+        if self.conf.account:
+            return [a for a in self.accounts if a.name == self.conf.account]
+        live = room_settings(self.room_confs.get(room, {}), self.state, room, self.models)["model"][0]
+        model = live if people else model or self.conf.model or live
+        return [a for a in self.accounts if self.cooldowns.until(a.name, None, model) is None] or self.accounts[-1:]
+
     async def start(self, room: str, brief: str = "", brief_file: str = "", account: str = "", model: str = "",
                     cap_minutes: float = 0.0, tasks: list[str] | None = None, job: str = "",
                     more: dict[str, Any] | None = None, effort: str = "", addons: list[str] | None = None,
