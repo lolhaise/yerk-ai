@@ -2,8 +2,8 @@
 read once at start. `[owner] name`, then one `[people.<key>]` a person: `first`, `handles` (numbers or Apple ID addresses), `sheet`, `release`. A
 handle is held in texts.handle's form, an address lowercased, so a chat's identifier matches it however Messages wrote it.
 Beside it each person's sheet (`sheet`, default people/<key>.toml): what may be said to them unasked and how the owner
-writes to them; none on file is no voice card and every class held. A sheet or the list changes only by `change`, on the
-owner's words, each change one line of sheets.log."""
+writes to them; none on file is no voice card and every class held. A sheet or the list changes only by `change` or `add`,
+on the owner's words, each change one line of sheets.log."""
 from __future__ import annotations
 
 import hashlib
@@ -25,6 +25,7 @@ PEOPLE = "texting/people.toml"
 KEYS, PACING = ("open", "knows", "night", "reacts", "unanswered_share", "pacing", "voice"), (
     "weekday_day", "weekday_evening", "weekend_day", "weekend_evening", "active", "burst_gap")
 NIGHT, REACTS, OPS, LOG = ("hold", "answer"), ("love", "like"), ("open", "close", "knows", "forget", "release"), "sheets.log"
+KEY = re.compile(r"[a-z0-9_-]{1,40}")    # a key `add` writes: a bare TOML key, as a Discord list's key is
 LOCK = threading.Lock()                   # one change at a time: a turn may call the tool twice at once
 
 
@@ -75,7 +76,15 @@ def load(file: Path, sheets: bool = True) -> People:
     person by key, never a handle, or a sheet's file and line."""
     if stat.S_IMODE(file.stat().st_mode) & 0o077:
         raise ValueError(f"{file} must be 0600: others can read it")
-    raw, seen, people = load_toml(file), dict[str, str](), dict[str, Person]()
+    raw = load_toml(file)
+    people = listed(raw, file)
+    return People(str(dict(raw.get("owner") or {}).get("name") or ""), people,
+                  {k: sheet(sheet_file(file, p)) for k, p in people.items()} if sheets else {})
+
+
+def listed(raw: dict[str, Any], file: Path) -> dict[str, Person]:
+    """The people a list's words name, by key, as load reads them, else ValueError naming a person by key, never a handle."""
+    seen, people = dict[str, str](), dict[str, Person]()
     for key, p in dict(raw.get("people") or {}).items():
         hs = p.get("handles") if isinstance(p, dict) else None
         if not isinstance(p, dict) or not isinstance(hs, list) or not hs:
@@ -86,8 +95,7 @@ def load(file: Path, sheets: bool = True) -> People:
         if Path(at := str(p.get("sheet") or "")).is_absolute() or ".." in Path(at).parts:
             raise ValueError(f"people.{key}: sheet must be a path inside {file.parent.name}/")
         people[key] = Person(key, str(p.get("first") or key), tuple(norm(h) for h in hs), at, p.get("release") is True)
-    return People(str(dict(raw.get("owner") or {}).get("name") or ""), people,
-                  {k: sheet(sheet_file(file, p)) for k, p in people.items()} if sheets else {})
+    return people
 
 
 def sheet_file(file: Path, p: Person) -> Path:
@@ -218,3 +226,57 @@ def change(file: Path, key: str, op: str, value: str, source: str) -> tuple[bool
         with os.fdopen(os.open(file.parent / LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a") as f:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
         return True, words.TEXTING_CHANGED.format(first=p.first, op=op, value=v)
+
+
+def heard(h: str, text: str) -> bool:
+    """`h` (as norm makes it) in the owner's own words `text`: an address as written, in any case; a number by its digits,
+    one run of seven or more of theirs, however spaced, that it ends with or that ends with it (a country code left off)."""
+    if "@" in h:
+        return h in text.casefold()
+    d = h.lstrip("+")
+    return any(len(r) >= 7 and (d.endswith(r) or r.endswith(d)) for r in (re.sub(r"\D", "", x) for x in texts.PHONE.findall(text)))
+
+
+def add(file: Path, key: str, value: str, source: str, owner: str) -> tuple[bool, str]:
+    """One person the owner ordered onto the list (`source`: where they said it, `owner`: that message's words): `key` new,
+    `value` their first name then each number or address, comma-separated, each in `owner` (heard) and on no one else. Their
+    table goes after the list's last line, every other line as it was, and the list as it would be is read as load reads it
+    before a byte is written; then written through write_private in the file's own mode, read back, and one line of
+    sheets.log. No sheet is written (none on file: no voice card, every class held) and release is off. (False, the one
+    line why) changes nothing."""
+    first, *given = [" ".join(x.split()) for x in value.split(",")]
+    if not KEY.fullmatch(key) or not 0 < len(first) <= 40 or not given or not all(norm(g) for g in given):
+        return False, words.TEXTING_ADD_BAD
+    if (deaf := next((g for g in given if not heard(norm(g), owner)), None)) is not None:
+        return False, words.TEXTING_ADD_UNSAID.format(handle=deaf)
+    hs = list(dict.fromkeys(norm(g) for g in given))
+    with LOCK:
+        try:
+            who, before = load(file, sheets=False), file.read_bytes()
+        except (OSError, ValueError) as e:
+            return False, words.TEXTING_LIST_BAD.format(why=getattr(e, "strerror", None) or e)
+        if key in who.people:
+            return False, words.TEXTING_ADD_TAKEN.format(key=key, first=who.people[key].first)
+        if (other := next((p for h in hs if (p := who.by_handle(h)) is not None), None)) is not None:
+            return False, words.TEXTING_ADD_THEIRS.format(first=other.first)
+        text, want = before.decode(), Person(key, first, tuple(hs))
+        new = f"{text}{'' if text.endswith(chr(10)) or not text else chr(10)}{chr(10) if text.strip() else ''}[people.{key}]\n" \
+              f"first = {toml_value(first)}\nhandles = {toml_value(hs)}\n"
+        try:                                      # read as it would be, before a byte is written: a list that loads, theirs as asked
+            if listed(tomllib.loads(new), file) != {**who.people, key: want}:
+                raise ValueError(file.name)
+        except (tomllib.TOMLDecodeError, ValueError):
+            return False, words.TEXTING_ADD_UNREAD.format(file=file.name)
+        write_private(file, new, stat.S_IMODE(file.stat().st_mode))
+        try:                                      # read back: what does not load, or not as asked, is put back
+            if load(file, sheets=False).people != {**who.people, key: want}:
+                raise ValueError(file.name)
+        except (OSError, ValueError):
+            write_private(file, before, stat.S_IMODE(file.stat().st_mode))
+            return False, words.TEXTING_ADD_UNREAD.format(file=file.name)
+        row = {"at": datetime.now().astimezone().isoformat(timespec="seconds"), "person": key, "op": "add",
+               "value": ", ".join([first, *hs]), "source": source, "file": file.name,
+               "before": hashlib.sha256(before).hexdigest(), "after": hashlib.sha256(new.encode()).hexdigest()}
+        with os.fdopen(os.open(file.parent / LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        return True, words.TEXTING_ADDED.format(first=first, key=key)

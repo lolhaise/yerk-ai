@@ -214,6 +214,7 @@ class Yerkd:
         self.started, self.commit = time.time(), deploy.head(REPO)   # what runs, for yerk deploy's proof
         self.link: Any = None                                         # the channel adapter: is it connected
         self.holds: tholds.Holds | None = None                         # texting's cards and the owner's word on them
+        self.texting_link: tuple[tlink.Link, tintake.Intake] | None = None   # the running link and intake, told of a person added
         self.texting_to = ""                                           # the one room texting may show anything in (texting_room)
         self.discord_to = ""                                           # Discord's DRY cards' one room, [texting] report (discord_start)
         self.discord_reader: tdiscord.Reader | None = None             # dm.mjs, run on the owner's word alone
@@ -1481,6 +1482,7 @@ class Yerkd:
             log.error("texting is off: no way to the Mac's bridge ([imessage] host and socket, or a mac.json)")
             return []
         link = tlink.Link(who, self.state, took.take, self.to_machine, argv=argv, mode=str(conf["mode"]))
+        self.texting_link = (link, took)
         if (report := str(conf.get("report") or "")) not in self.room_confs:
             return [link.start(), took.run()]
         named = [a for n in self.room_confs[report].get("accounts") or [] for a in self.accounts if a.name == n]    # its order
@@ -1501,7 +1503,7 @@ class Yerkd:
                                   day_file=self.state / "texting" / "daily.json")
         except ValueError as e:                               # `yerk doctor` names it
             log.error("texting is off: %s", e)
-            self.holds = None
+            self.holds = self.texting_link = None
             return []
         took.withdraw, took.claim, took.stop = self.holds.withdraw, send.claim, send.cancel
         return [link.start(), took.run(), wrote.run(), tcheck.Check(conf, wrote).run(), self.holds.run(), send.run()]
@@ -1662,8 +1664,8 @@ class Yerkd:
     async def tool_texting(self, room: str, op: str, person: str = "", value: str = "", said: str = "") -> dict[str, Any]:
         """The `texting` tool, in the [texting] report room only (another owner room is told which room; a person's room one
         fixed line that names no room and is the same with texting on or off): `help`; a person's sheet, day or newest decision,
-        read (texting_read); or one change to their sheet or standing release (people.change), only on the owner's own words
-        of this turn (`said`, owner_said)."""
+        read (texting_read); or one change to their sheet or standing release (people.change), or a new person on the list
+        (people.add, then told to the running link and intake), only on the owner's own words of this turn (`said`, owner_said)."""
         conf = dict(self.conf.get("texting") or {})
         if room not in self.rooms or not self.owner(room):         # a person's room: one line, the same whatever the mode
             return {"ok": False, "line": words.TEXTING_ONLY}
@@ -1681,10 +1683,21 @@ class Yerkd:
                 return {"ok": False, "line": words.TEXTING_NOT_SAID}
             out = await self.discord_on_word(person)
             return {"ok": out == "read", "line": words.DISCORD_TOOL[out if out in ("read", "unshown", "none") else "refused"]}
-        if op not in tpeople.OPS:
+        if op not in (*tpeople.OPS, "add"):
             return {"ok": False, "line": words.TEXTING_OPS}
         if (m := self.owner_said(room, said)) is None:
             return {"ok": False, "line": words.TEXTING_NOT_SAID}
+        if op == "add":                                       # a new person, each handle in the owner's message; never logged
+            ok, line = await asyncio.to_thread(tpeople.add, file, person, value, f"{room} m:{m.id} {datetime.now(self.memory.tz):%Y-%m-%d}", m.text)
+            log.info("texting: add %s: %s", person, "added" if ok else "not added")
+            if ok and self.texting_link is not None:          # the running link and intake read the list now, not at the next start
+                try:
+                    who = await asyncio.to_thread(tpeople.load, file, False)
+                    self.texting_link[1].people = who
+                    self.texting_link[0].relist(who)
+                except (OSError, ValueError) as e:
+                    log.warning("texting: the reply list did not load after an add: %s", e)
+            return {"ok": ok, "line": line}
         ok, line = await asyncio.to_thread(tpeople.change, file, person, op, value, f"{room} m:{m.id} {datetime.now(self.memory.tz):%Y-%m-%d}")
         log.info("texting: %s %s %s: %s", op, person, value[:40], "changed" if ok else "not changed")
         return {"ok": ok, "line": line}
