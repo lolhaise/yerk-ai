@@ -111,6 +111,7 @@ from .room import Inbound
 
 log = logging.getLogger("yerk.workers")
 UNIT = "yerk-worker-"
+UNSTARTED = "the unit never started; the card says so"   # a worker that did not start: why no relay
 EXIT, TASKS, REPORT = "exit.json", "TASKS.md", "REPORT.md"
 # a worker's git worktrees in its folder, by the names every need brief gives them (needs.py): `wt`, Yerk's, and
 # `<plug-in>-wt`, a plug-in's; an owner room's Read, Grep and Glob reach them, and the worker's own files too except in a sealed room (Yerkd.worker_reads)
@@ -1306,7 +1307,8 @@ def card_text(row: dict[str, Any], items: list[tuple[bool, str]], end: dict[str,
     (end["quiet"]), the done mark and no rows: "finished clean" over the report's first line, or QUIET_WORKER when that
     line is the token itself or there is no report. A scheduled job's worker names its job first in the footer (need
     100 of 2026-11-16: six quiet job cards read alike, whatever each found). The account shows only when the install
-    has more than one; the path only under presentation.paths = owner, in an owner room."""
+    has more than one, and never on one whose launch a hook held (held_back); the path only under presentation.paths = owner,
+    in an owner room."""
     look = look or words.LOOK
     now = time.time() if now is None else now
     ticked = sum(1 for t, _ in items if t)
@@ -1346,7 +1348,7 @@ def card_text(row: dict[str, Any], items: list[tuple[bool, str]], end: dict[str,
     if len(rows) > ROWS_SHOWN:
         lines.append(words.SUB + words.EARLIER_ROWS.format(n=len(rows) - ROWS_SHOWN))
     lines += rows[-ROWS_SHOWN:]
-    extra = [f"account {row['account']}"] if accounts > 1 or look.footer == "full" else []
+    extra = [f"account {row['account']}"] if (accounts > 1 or look.footer == "full") and not (end or {}).get("unlaunched") else []
     if end is not None and end["exit"] == "did not start":
         when = ""                                        # it never ran: no time to tell
     lines += footer([job, *([who] if end is None else []), when, *extra])
@@ -1453,6 +1455,9 @@ class Workers:
         # completion hooks (jobs.py): each gets (row, end) after the card settles; True means it
         # delivered the result itself, so the default relay does not run
         self.hooks: list[Callable[[dict[str, Any], dict[str, Any]], Awaitable[bool]]] = []
+        # launch hooks (jobs.py): each reads a worker's row as its unit is about to start, on every road to it (_launch); words
+        # back hold it there (held_back), the hook's own to tell; "" lets it start
+        self.launches: list[Callable[[dict[str, Any]], Awaitable[str]]] = []
         # harness turns waiting for an idle room (relays, notes): in order, one at a time
         self.waiting: dict[str, list[Inbound]] = {}
         self.asked: dict[str, str] = {}                 # room -> the harness turn it is running now
@@ -1602,11 +1607,23 @@ class Workers:
             return next((a for a in self.accounts if a.name == want), None)
         return pick(self.accounts, self.cooldowns, model=model) if self.accounts else None
 
+    def accounts_for(self, room: str, model: str = "", people: bool = False) -> list[Account]:
+        """The accounts a start for `room` naming none may run on, in the order _account tries them, read before the start (a job's
+        line, Jobs.under_line): [workers] account alone, else each one not resting for the model the start runs on (start's own:
+        a room with people's live one, else `model`, [workers] model, the room's live one), else the last, as pick gives it."""
+        if self.conf.account:
+            return [a for a in self.accounts if a.name == self.conf.account]
+        live = room_settings(self.room_confs.get(room, {}), self.state, room, self.models)["model"][0]
+        model = live if people else model or self.conf.model or live
+        return [a for a in self.accounts if self.cooldowns.until(a.name, None, model) is None] or self.accounts[-1:]
+
     async def start(self, room: str, brief: str = "", brief_file: str = "", account: str = "", model: str = "",
                     cap_minutes: float = 0.0, tasks: list[str] | None = None, job: str = "",
                     more: dict[str, Any] | None = None, effort: str = "", addons: list[str] | None = None,
-                    now: bool = False, people: bool = False) -> dict[str, Any]:
+                    now: bool = False, people: bool = False, made: Callable[[str], Any] | None = None) -> dict[str, Any]:
         """`more`: keys the daemon's own callers add to worker.json (never the tool's or the command line's), none replacing one.
+        `made`: told the worker's id once its row is in the ledger, before any launch of it reads it (a job's run names it then).
+        A start whose own launch a launch hook held answers `held` (its words), never an error: nothing failed.
         `now`: a run the owner asked for while the PC is held starts past the hold ([workers] hold), its account's line still
         its own.
         `addons`: the room's own add-on tools the worker gets (room_addons), refused whole when one is not given; the room's
@@ -1727,6 +1744,8 @@ class Workers:
         if now:                                             # "now" on its card once it starts while held, else "ask"
             row["past"] = "now" if on and not row.get("waiting") else "ask"
         self.ledger.worker_add(**row)
+        if made:
+            made(wid)
         row["card"], row["held"] = None, held               # `held`: its card says it waits for the PC (never in the ledger)
         self.live[wid] = row
         if self.watch:
@@ -1745,7 +1764,7 @@ class Workers:
             return {**out, "waiting": words.WAITING_PC if held else words.WAITING_ACCOUNT, "line": self.place(row), "card": row["card"]}
         await self._show(row)
         if (why := await self._launch(row)):
-            return {"ok": False, "id": wid, "error": f"the unit did not start: {why}"}
+            return {"ok": False, "id": wid, **({"held": why} if row.get("unlaunched") else {"error": f"the unit did not start: {why}"})}
         return {**out, "card": row["card"]}
 
     def busy(self, account: str) -> int:
@@ -1764,11 +1783,26 @@ class Workers:
                       key=lambda r: (float(r.get("queued") or 0), r["id"]))
 
     async def _launch(self, row: dict[str, Any]) -> str:
-        """The unit, now; "" or why it did not start (then the worker is settled as such)."""
+        """The unit, now; "" or why it did not start (then the worker is settled as such). Every road to a unit passes here (the
+        start's own; the line's after an end, at the hold's end or at a later start; the line a restart rebuilt), so each launch
+        hook reads the row first, out of its line already so that no other road launches it meanwhile: words back hold it
+        (held_back), and they are returned; a hook that fails starts nothing, a start that failed."""
         acct = next((a for a in self.accounts if a.name == row["account"]), None)
         d, wid, cap = Path(row["staging"]), str(row["id"]), float(row["cap"])
-        if row.get("waiting"):
+        if (waited := bool(row.get("waiting"))):
             row.update(waiting=0, started=round(time.time(), 3))
+        for hook in self.launches:
+            try:
+                why = await hook(row)
+            except Exception as e:                       # a hook that fails starts nothing: a start that failed, said as one
+                log.exception("worker %s: a launch hook failed", wid)
+                why = f"a launch hook failed ({type(e).__name__})"
+                await self.complete(wid, failed=why)
+                return why
+            if why:
+                await self.held_back(row, why)
+                return why
+        if waited:
             self.ledger.worker_set(wid, waiting=0, started=row["started"], **({"past": row["past"]} if row.get("past") else {}))
             await self._show(row)
         if acct is None:
@@ -1796,6 +1830,22 @@ class Workers:
             return str(e)
         log.info("worker %s: started in %s on %s (%s), cap %g min", wid, row["room"], acct.name, row["model"], cap / 60)
         return ""
+
+    async def held_back(self, row: dict[str, Any], why: str) -> None:
+        """A worker whose launch a hook held: no unit, settled once as one that did not start, its card and its row saying that
+        alone (never the hook's words, nor its account); no completion hook and no relay, the hook told whom it tells; its account
+        free at once, so the line it was in goes on in the same round."""
+        wid = str(row["id"])
+        self.live.pop(wid, None)
+        self.tokens.pop(wid, None)                           # a people room's worker's memory token opens nothing
+        if self.watch:
+            self.watch.drop(Path(row["staging"]))
+        row.update(waiting=0, unlaunched=True)
+        end = {**ending(row, {}, "did not start", words.NOT_LAUNCHED), "unlaunched": True}
+        self.ledger.worker_set(wid, waiting=0, finished=round(end["finished"], 3), exit="did not start", exit_detail=words.NOT_LAUNCHED,
+                               result=end["result"], relay="skipped", relay_note=UNSTARTED)
+        await self._show(row, end)
+        log.info("worker %s: not started, its launch held: %s", wid, why)
 
     async def next_in_line(self) -> None:
         """Start the first worker in line on every account that has room, then tell the rest their place. While the machine
@@ -1926,7 +1976,7 @@ class Workers:
         room = self.rooms.get(row["room"])
         why = "no such room in this daemon" if room is None else ""
         if end["exit"] == "did not start":
-            why = "the unit never started; the card says so"
+            why = UNSTARTED
         if why:
             self.ledger.worker_set(row["id"], relay="skipped", relay_note=why)
             log.info("worker %s: relay skipped: %s", row["id"], why)

@@ -2207,7 +2207,7 @@ def test_the_roll_forward_takes_anew_a_job_set_again_with_other_content_while_ro
     assert jobs.remove(path, "fwd")                    # the rollback: its add and remove write the jobs file alone
     again = FWD_AGAIN if case == "other_content" else FWD_FIRST
     jobs.add(path, "fwd", jobs.fields_for("note", "*-*-* 10:00:00", f"Remember {again}.", "r", "UTC"))
-    w = SimpleNamespace(hooks=[], answering=lambda room: B, models={})
+    w = SimpleNamespace(hooks=[], launches=[], answering=lambda room: B, models={})
     led = Ledger(state / "ledger.sqlite")
     jobs.Jobs(priv, state, led, {}, {}, {}, {"r": {}}, {}, w, units=sd, people=people_of({"r": {}}))      # the roll forward: this version's first start
     first = fwd_files(state)
@@ -3582,7 +3582,7 @@ def f13_install(tmp_path, answers=None, rooms=("r",)):
     t = SimpleNamespace(priv=priv, state=state, path=write_jobs(priv / jobs.FILE, ""), sd=FakeSystemd(tmp_path / "units"),
                         led=Ledger(state / "ledger.sqlite"), answers=answers or {})
     t.env = jobs.env_for(priv, state)
-    w = SimpleNamespace(hooks=[], answering=lambda room: t.answers.get(room, ""), models={})
+    w = SimpleNamespace(hooks=[], launches=[], answering=lambda room: t.answers.get(room, ""), models={})
     t.start = lambda: jobs.Jobs(priv, state, t.led, {}, {}, {}, {r: {} for r in rooms}, {}, w, units=t.sd, people=people_of({r: {} for r in rooms}))
     return t
 
