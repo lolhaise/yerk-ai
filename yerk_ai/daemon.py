@@ -81,6 +81,28 @@ PACK_HITS = 6          # the text writer's pack: those six, whatever the recall 
 NO_KEY_LINE = words.needs("meaning search", "an OpenAI key", "embeddings", "recall matches words only")
 
 
+def fill(fd: int, data: bytes) -> None:
+    """All of `data` written into the open file `fd` and synced (the config tool's key and address); `fd` stays open."""
+    view = memoryview(data)
+    while view:
+        view = view[os.write(fd, view):]
+    os.fsync(fd)
+
+
+def unmade(fd: int | None, path: Path, folder: Path | None) -> None:
+    """A refused config call's own file taken back: `path` removed while it is still the file this call opened as `fd` (closed
+    here), then `folder`, when this call made it, if empty. Nothing of another's is removed; an error on the way is let be."""
+    if fd is not None:
+        with contextlib.suppress(OSError):
+            if os.path.samestat(os.fstat(fd), os.lstat(path)):
+                path.unlink()
+        with contextlib.suppress(OSError):
+            os.close(fd)
+    if folder is not None:
+        with contextlib.suppress(OSError):
+            folder.rmdir()
+
+
 def around(root: Path, own: list[Path]) -> list[Path]:
     """`root` whole when it holds none of `own`, else each of its entries the same way (a link by its target); nothing
     that is one of `own`, inside one or holding one (Claude Code's sandbox would deny the room its own work folder)."""
@@ -1907,8 +1929,10 @@ class Yerkd:
         channel's set at once, from a file of the room's work folder or a key the secrets folder keeps (test-sender-add),
         taken out (test-sender-remove), or made on a room's channel first (test-sender-make); a key moved from the work
         folder into the secrets folder (key-put); setup's quiet restart, its outcome said in this room after it (restart). A
-        refusal writes nothing. The answer, the log line and the ledger row (gate config) hold no address, token or key."""
+        refusal writes nothing, a write that fails among them. The answer, the log line and the ledger row (gate config) hold no
+        address, token or key; the row's decision is done, refused or made (a webhook made and kept whose add was refused)."""
         kind = kind.strip().lower()
+        ok: bool | str                       # True done, False refused, "made": a webhook made and kept, its add refused
         rule = kind if kind in CONFIG_KINDS else "unknown"
         if not self.owner(room) or room not in self.rooms:
             ok, line, what = False, words.CONFIG_OWNER_ONLY, ""
@@ -1920,14 +1944,15 @@ class Yerkd:
             async with self.rooms_lock:          # new_room's and setup's lock: one change of Yerk's own files at a time
                 ok, line, what = await self.configure(room, kind, to.strip(), name.strip(), file.strip(), hook.strip())
         detail, r = ", ".join([rule, f"room {room}", *([what] if what else [])]), self.rooms.get(room)
+        decision = ok if isinstance(ok, str) else "done" if ok else "refused"
         self.ledger.gate(room=room, session_id=r.rp.session_id if r and r.rp else "", turn=r.turn_key if r else "", gate="config",
-                         decision="done" if ok else "refused", tool="mcp__yerk__config", rule=rule, detail=detail)
-        log.info("config: %s %s: %s", "done" if ok else "refused", detail, line)
-        return {"ok": ok, "line": line}
+                         decision=decision, tool="mcp__yerk__config", rule=rule, detail=detail)
+        log.info("config: %s %s: %s", decision, detail, line)
+        return {"ok": decision != "refused", "line": line}
 
-    async def configure(self, room: str, kind: str, to: str, name: str, file: str, hook: str) -> tuple[bool, str, str]:
-        """tool_config's own steps, under rooms_lock: (done, its line, what the log and the ledger say of it: an id, the room
-        whose channel it is, a key's name and length). A test sender's change never restarts."""
+    async def configure(self, room: str, kind: str, to: str, name: str, file: str, hook: str) -> tuple[bool | str, str, str]:
+        """tool_config's own steps, under rooms_lock: (done, or "made", its line, what the log and the ledger say of it: an id,
+        the room whose channel it is, a key's name and length). A test sender's change never restarts."""
         if kind == "restart":                # no file changed: setup's quiet restart, its lines kept for this room (setup.told)
             change: dict[str, Any] = {"name": "config restart", "op": "restart", "texts": setup.texts(self.private), "journal": None,
                                       "written": [], "moved": [], "room": room}
@@ -1990,14 +2015,24 @@ class Yerkd:
             r.raise_for_status()
             return dict(await r.json())
 
+    async def webhook_drop(self, address: str) -> None:
+        """A webhook this install made taken back, by a DELETE on its own address (its token; no bot token sent), 10 s, no
+        redirect followed: test-sender-make's, when its address could not be kept. Its error's text is never said."""
+        import aiohttp
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as s, s.delete(address, allow_redirects=False) as r:
+            r.raise_for_status()
+
     def senders_write(self, wid: str, add: bool) -> str:
         """yerkd.toml's [discord] test_senders with id `wid` added or taken out by its own one line (setup.senders): a 0600 copy
         of the file as it was in the private folder's backups/ first, then the file written through write_private with its own
-        mode, read back, and put back as it was, refused, when it does not read or anything in it but that array moved. ""
+        mode, read back, and put back as it was, refused, when it does not read or anything in it but that array moved. Its
+        bytes as they are, read and written with no line ending changed. A refusal leaves nothing of the call: a put back, or a
+        write that fails, takes the call's backup out, and backups/ when the call made it; a put back that fails keeps it. ""
         when written, else why not; an id there already to add, or not there to take out, is refused."""
-        p = self.private / "yerkd.toml"
+        p, folder = self.private / "yerkd.toml", self.private / "backups"
         try:
-            text = p.read_text()
+            raw = p.read_bytes()
+            text = raw.decode()
             old = tomllib.loads(text)
         except (OSError, ValueError):
             return words.CONFIG_NO_TABLE
@@ -2011,22 +2046,39 @@ class Yerkd:
             new = setup.senders(text, ids)
         except ValueError:
             return words.CONFIG_NO_TABLE
-        (self.private / "backups").mkdir(mode=0o700, exist_ok=True)
-        write_private(self.private / "backups" / f"yerkd.toml.pre-config-{datetime.now():%Y-%m-%d-%H%M%S-%f}", text)
-        write_private(p, new, mode := stat.S_IMODE(p.stat().st_mode))
+        made, wrote, mode = not folder.is_dir(), False, 0o600
+        bk = folder / f"yerkd.toml.pre-config-{datetime.now():%Y-%m-%d-%H%M%S-%f}"
         try:
-            moved = tomllib.loads(p.read_text()) != {**old, "discord": {**d, "test_senders": ids}}
-        except ValueError:
-            moved = True
-        if moved:
-            write_private(p, text, mode)
-            return words.CONFIG_PUT_BACK
-        return ""
+            folder.mkdir(mode=0o700, exist_ok=True)
+            write_private(bk, raw)
+            write_private(p, new.encode(), mode := stat.S_IMODE(p.stat().st_mode))
+            wrote = True
+            try:
+                moved = tomllib.loads(p.read_bytes().decode()) != {**old, "discord": {**d, "test_senders": ids}}
+            except ValueError:
+                moved = True
+            if not moved:
+                return ""
+            why = words.CONFIG_PUT_BACK
+        except OSError:
+            why = words.CONFIG_NOT_WRITTEN
+        if wrote:
+            try:
+                write_private(p, raw, mode)  # put back: the file's own bytes
+            except OSError:
+                return words.CONFIG_NOT_PUT_BACK
+        with contextlib.suppress(OSError):
+            bk.unlink(missing_ok=True)
+        unmade(None, bk, folder if made else None)
+        return why
 
-    async def sender_make(self, to: str, name: str) -> tuple[bool, str, str]:
-        """test-sender-make: a webhook named `name` made by the bot's own client on room `to`'s Discord channel, its address
-        kept as the secrets folder's `name`.webhook (O_EXCL, 0600; one there already refused before anything is made), then
-        added as test-sender-add adds one. Discord's refusal for want of Manage Webhooks names that permission."""
+    async def sender_make(self, to: str, name: str) -> tuple[bool | str, str, str]:
+        """test-sender-make, each step its own: the secrets folder's `name`.webhook reserved first (O_EXCL, O_NOFOLLOW, 0600,
+        empty: one there already, or any error, refuses with nothing made); then a webhook named `name` made by the bot's own
+        client on room `to`'s Discord channel (a make that fails takes the reservation back); then its address written into
+        the reservation, the one open of that file in the call (a write that fails takes back the reservation and, on its own
+        address, the webhook); then added as test-sender-add adds one. An add refused after the make is no refused call:
+        "made", the webhook and its key kept and said. Discord's refusal for want of Manage Webhooks names that permission."""
         try:
             conf = (load_toml(self.private / "rooms.toml").get("rooms") or {}).get(to)
         except (OSError, ValueError):
@@ -2036,23 +2088,40 @@ class Yerkd:
             return False, words.CONFIG_NO_CHANNEL, ""
         if not logins.NAME.fullmatch(name):
             return False, words.CONFIG_NAME, ""
-        kept = self.private / "secrets" / f"{name}.webhook"
-        if os.path.lexists(kept):
-            return False, words.CONFIG_HOOK_THERE.format(name=name), f"key {name}.webhook"
+        kept, key = self.private / "secrets" / f"{name}.webhook", f"key {name}.webhook"
+        made = None if kept.parent.is_dir() else kept.parent
+        try:
+            kept.parent.mkdir(mode=0o700, exist_ok=True)
+        except OSError:
+            return False, words.CONFIG_NOT_WRITTEN, key
+        try:                                 # the reservation, before anything is made
+            fd = os.open(kept, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        except OSError as e:
+            unmade(None, kept, made)
+            return False, words.CONFIG_HOOK_THERE.format(name=name) if e.errno in (errno.EEXIST, errno.ELOOP) else words.CONFIG_NOT_WRITTEN, key
         try:
             hook = await self.link.client.http.create_webhook(int(cid), name=name)
             address = f"https://discord.com/api/webhooks/{int(hook['id'])}/{hook['token']}"
         except Exception as e:               # its text never said
+            unmade(fd, kept, made)
             return False, words.CONFIG_NO_WEBHOOKS.format(room=to) if getattr(e, "status", 0) == 403 else words.CONFIG_DISCORD_NO, f"{to}'s channel"
-        kept.parent.mkdir(mode=0o700, exist_ok=True)
+        except BaseException:                # the call cancelled while Discord makes it: the reservation taken back too
+            unmade(fd, kept, made)
+            raise
         try:
-            fd = os.open(kept, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            fill(fd, (address + "\n").encode())
         except OSError:
-            return False, words.CONFIG_HOOK_THERE.format(name=name), f"key {name}.webhook"
-        with os.fdopen(fd, "w") as f:
-            f.write(address + "\n")
+            unmade(fd, kept, made)
+            try:                             # its address kept nowhere: the webhook taken back on that address
+                await self.webhook_drop(address)
+            except Exception:                # its text never said
+                return False, words.CONFIG_HOOK_LEFT.format(name=name, room=to), key
+            return False, words.CONFIG_NOT_WRITTEN, key
+        with contextlib.suppress(OSError):
+            os.close(fd)
         ok, line, what = await self.sender_add(address)
-        return ok, words.CONFIG_MADE.format(name=name, room=to) + "\n" + line, f"key {name}.webhook, {what}"
+        line = words.CONFIG_MADE.format(name=name, room=to) + "\n" + line
+        return (True, line, f"{key}, {what}") if ok else ("made", line + "\n" + words.CONFIG_ADD_LATER.format(name=name), f"{key}, {what}")
 
     def work_file(self, room: str, file: str, most: int) -> tuple[bytes, tuple[str, ...], str]:
         """A file of `room`'s own work folder for the config tool: (its bytes, its parts below the folder, ""), the path matched
@@ -2082,18 +2151,26 @@ class Yerkd:
         got, parts, why = self.work_file(room, file, KEY_MOST)
         if why:
             return False, why, f"key {name}"
-        key.parent.mkdir(mode=0o700, exist_ok=True)
+        made = None if key.parent.is_dir() else key.parent
+        try:
+            key.parent.mkdir(mode=0o700, exist_ok=True)
+        except OSError:
+            return False, words.CONFIG_NOT_WRITTEN, f"key {name}"
         try:
             fd = os.open(key, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        except OSError as e:
+            unmade(None, key, made)
+            return False, words.CONFIG_KEY_THERE.format(name=name) if e.errno in (errno.EEXIST, errno.ELOOP) else words.CONFIG_NOT_WRITTEN, f"key {name}"
+        try:                                 # a write that fails, or a key read back unequal: the key taken out, the source kept
+            fill(fd, got)
+            equal = hashlib.sha256(key.read_bytes()).digest() == hashlib.sha256(got).digest()
         except OSError:
-            return False, words.CONFIG_KEY_THERE.format(name=name), f"key {name}"
-        with os.fdopen(fd, "wb") as f:
-            f.write(got)
-            f.flush()
-            os.fsync(f.fileno())
-        if hashlib.sha256(key.read_bytes()).digest() != hashlib.sha256(got).digest():
-            key.unlink(missing_ok=True)
-            return False, words.CONFIG_KEY_UNEQUAL, f"key {name}"
+            equal = None
+        if not equal:
+            unmade(fd, key, made)
+            return False, words.CONFIG_KEY_UNEQUAL if equal is False else words.CONFIG_NOT_WRITTEN, f"key {name}"
+        with contextlib.suppress(OSError):
+            os.close(fd)
         try:                                 # the source, removed at the folder it was read from: no link on the way
             at = nolink.pinned((self.state / "rooms" / room / "work").resolve(), *parts[:-1], make=False)
             try:
@@ -2112,16 +2189,18 @@ class Yerkd:
         task.add_done_callback(self.later.discard)
 
     async def say_told(self, wait: float = 120.0, every: float = 2.0) -> None:
-        """setup.restart's lines for a change the config tool asked (setup.told), each said in the room that asked, a room not
-        here's in the machine room, then the file removed: once no change waits for the restart that started this yerkd,
-        which keeps its line before that change leaves the list, `wait` s at most."""
+        """setup.restart's lines for a change the config tool asked (setup.told), each said in the room that asked when that room
+        is the owner's at this start, else in the machine room when it is the owner's, else in the log alone: never in a room
+        with people, whatever the room was when the change was asked. Then the file removed: once no change waits for the
+        restart that started this yerkd, which keeps its line before that change leaves the list, `wait` s at most."""
         end = time.monotonic() + wait
         while setup.waits(self.state).get("changes") and time.monotonic() < end:
             await asyncio.sleep(every)
         machine = next((n for n, c in self.room_confs.items() if c.get("role") == "machine" and n in self.channels), "")
+        home = machine if self.owner(machine) else ""          # the machine room only when it is the owner's
         for t in setup.told_lines(self.state):
-            if not (to := t["room"] if t["room"] in self.channels else machine):
-                log.warning("config: no room to say it in: %s", t["line"])
+            if not (to := t["room"] if t["room"] in self.channels and self.owner(t["room"]) else home):
+                log.warning("config: no room of the owner's to say it in: %s", t["line"])
                 continue
             try:
                 await self.channels[to].notify(to, t["line"])

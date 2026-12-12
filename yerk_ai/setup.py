@@ -711,7 +711,8 @@ def senders(text: str, ids: list[Any]) -> str:
         if m := re.fullmatch(r"(\s*test_senders\s*=\s*)\[[^\]\n]*\](.*)", lines[n], re.S):
             lines[n] = m[1] + value + m[2]
             return "".join(lines)
-    lines.insert(head + 1, ("" if lines[head].endswith("\n") else "\n") + f"test_senders = {value}\n")
+    own = lines[head][len(lines[head].rstrip("\r\n")):]          # the header's own line ending, CRLF kept
+    lines.insert(head + 1, ("" if own else "\n") + f"test_senders = {value}" + (own or "\n"))
     return "".join(lines)
 
 

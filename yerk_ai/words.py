@@ -116,6 +116,11 @@ STEP = {"bash": "running a command", "read": "reading {what}", "read_memory": "r
 WORKER_STEP = {"start": "starting a worker", "list": "listing the workers", "stop": "stopping worker {id}",
                "report": "reading worker {id}'s report"}
 JOB_STEP = {"add": "scheduling job {name}", "remove": "removing job {name}", "list": "listing the jobs"}
+# a config call's row, by its kind alone: no argument's text is ever on it (a `file` or a `name` can hold an address or a key)
+CONFIG_STEP = {"test-sender-add": "adding a test sender", "test-sender-remove": "taking out a test sender",
+               "test-sender-make": "making a test sender's webhook", "key-put": "putting a key in the secrets folder",
+               "restart": "restarting Yerk quietly"}
+CONFIG_STEP_ANY = "changing Yerk's settings"      # any other kind, or none
 WATCH_FILE = "watching the video {what}"  # a watch call on a video file sent to the room, by its plain name
 TRANSCRIPTS_LINKS_STEP = "listing {n} video link(s)"     # a transcripts call with `links` in place of a profile's url
 TRANSCRIPTS_FILE_STEP = "listing the video links in {what}"     # a transcripts call with `path`, a file of links, by its plain name
@@ -1397,6 +1402,12 @@ CONFIG_HOOK_THERE = "not made: the secrets folder has {name}.webhook already; gi
 CONFIG_NO_WEBHOOKS = "not made: Discord would not let Yerk's bot make a webhook on {room}'s channel; it needs Manage Webhooks there"
 CONFIG_DISCORD_NO = "not made: Discord did not make the webhook; try again in a while"
 CONFIG_MADE = "made: webhook {name} on {room}'s channel, its address kept in the secrets folder as {name}.webhook"
+CONFIG_ADD_LATER = "the webhook and its key stay: test-sender-add with name {name} adds it later"
+CONFIG_NOT_WRITTEN = "not changed: a file of this change could not be written, so nothing of it is kept; try again in a while"
+CONFIG_NOT_PUT_BACK = ("not changed in the running set: yerkd.toml could not be put back as it was; its copy from before this change "
+                       "stays in the private folder's backups, to put back by hand")
+CONFIG_HOOK_LEFT = ("not made: its address could not be kept, and Discord did not take back webhook {name} on {room}'s channel: "
+                    "remove it in that channel's settings")
 CONFIG_KEY_OWN = "not put: {name} is the name of one of Yerk's own keys; give another"
 CONFIG_KEY_THERE = "not put: the secrets folder has a key {name} already; give another name"
 CONFIG_KEY_UNEQUAL = "not put: the key read back was not the file's bytes, so it is not kept"
