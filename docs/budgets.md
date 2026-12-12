@@ -1403,7 +1403,11 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-11, people-audience-2026-12-09: a people worker's start refuses in words, before anything of its is made, when its room's browser folder is not a real folder after room_browser, so no such worker runs with that bind skipped, not folded to fit: workers.py 5 (what room_browser could not make, said; the refusal), words.py 1 (its line). 47,791: 47,785 plus 6.
 
-- `lines = 47791`
+2026-12-12, room-wall-mounts: a room with people's shell is denied /mnt whole, whatever is mounted there (the whole disk again under WSLg, where the files its wall denies by path sit under another path, and Windows' drives), its resolver's file re-opened read only when it lives there, as a hidden worker's unit has both, not folded to fit: daemon.py 5 (the deny and the re-open in Yerkd.wall, 1; its docstring, 4), workers.py 2 (MNT, the DOORS' /mnt by name, 1; resolver's doors, 1). 47,086: 47,079 plus 7.
+
+2026-12-12, people-audience-2026-12-09: main ef0027c9 folded in (room-wall-mounts-2026-12-12, at 47,086) beside the branch's own, not folded to fit: 47,798, the folded tree counted: 47,791 plus main's 7 (daemon.py 5, workers.py 2), no line both sides wrote alike.
+
+- `lines = 47798`
 
 ## Uncapped
 

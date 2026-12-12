@@ -143,7 +143,8 @@ GIT_RW = ("objects", "refs", "logs", "FETCH_HEAD")   # all of .git a commit and 
 # socket, WSL's interop, tailscaled's: what nobody listed is shut too); /mnt empty (Windows' drives, and the whole disk again
 # under WSLg); /dev/shm the unit's own; the journals (every other program's log) not there. Each only when it is there; /tmp is
 # the unit's own too (PrivateTmp)
-DOORS = ((Path("/run"), "empty"), (Path(f"/run/user/{os.getuid()}"), "own"), (Path("/mnt"), "empty"), (Path("/dev/shm"), "own"),
+MNT = Path("/mnt")         # Windows' drives, and the whole disk again under WSLg: a people room's wall shuts it too (Yerkd.wall)
+DOORS = ((Path("/run"), "empty"), (Path(f"/run/user/{os.getuid()}"), "own"), (MNT, "empty"), (Path("/dev/shm"), "own"),
          (Path("/var/log"), "gone"), (Path("/dev/vsock"), "gone"), (Path("/dev/fuse"), "gone"), (Path("/dev/dxg"), "gone"))
 # what else a hidden unit may not do: sockets past FAMILIES (WSL's Windows side answers any process on the virtual machine's, the
 # drives' file server too, with no path and no bus involved), by the other ABI or by io_uring either; a setuid program's rights;
@@ -251,11 +252,12 @@ def uv_cache() -> Path:
     return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "yerk" / "uv"
 
 
-def resolver(at: Path = Path("/etc/resolv.conf")) -> list[Path]:
-    """The file that says where DNS is, when it lives under one of the DOORS (systemd-resolved's in /run, WSL's in /mnt): bound
-    back read-only, or a hidden worker finds no host."""
+def resolver(at: Path = Path("/etc/resolv.conf"), doors: Sequence[Path] | None = None) -> list[Path]:
+    """The file that says where DNS is, when it lives under one of `doors`, the DOORS when none are named (systemd-resolved's
+    in /run, WSL's in /mnt): bound back read-only, or a hidden worker finds no host; a people room's wall re-opens it the same
+    way under the MNT it shuts (Yerkd.wall)."""
     real = at.resolve()
-    return [real] if real.is_file() and any(real.is_relative_to(p) for p, _ in DOORS) else []
+    return [real] if real.is_file() and any(real.is_relative_to(p) for p in ([d for d, _ in DOORS] if doors is None else doors)) else []
 
 
 def doors() -> list[str]:

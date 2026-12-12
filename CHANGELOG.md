@@ -7,6 +7,16 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-12-12
+
+### room-wall-mounts-2026-12-12 (a room with people's shell is shut out of /mnt, where the disk is mounted again and Windows' drives sit)
+
+- A room with people's shell is denied /mnt whole, whatever is mounted there: the disk again under WSLg, Windows' drives.
+- Its resolver's file stays readable when it lives under /mnt (WSL's, on some installs), as a hidden worker's unit has it.
+- An owner room's wall is as it was.
+
+**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 7 to 47,086.
+
 ## 2026-12-11
 
 ### worker-folder-reads-2026-12-11 (what a worker of a room with people leaves in its own folder is never read through a link, and its add-ons never run in a folder its shell named)

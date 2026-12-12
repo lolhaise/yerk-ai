@@ -353,15 +353,20 @@ class Yerkd:
         by path, outside the wall, for its whole run, so a link the shell put there would turn it onto another folder (the
         plug-in's nolink). The sandbox pins each folder above a denied path in place (a mount point is never renamed), so
         browser/ cannot be moved aside for one with a link in it, and the rest of it stays the shell's: a browser that sees
-        that folder alone (a container's) puts a file on a form from there (need 164)."""
+        that folder alone (a container's) puts a file on a form from there (need 164). A room with people's shell is denied
+        /mnt whole, whatever is mounted there: WSLg mounts the whole disk again under it and Windows' drives sit there, where
+        the sandbox, which hides each denied path where it is named, lays nothing, so the owner's files would be read there; the
+        resolver's file re-opened read only when it lives there (workers.resolver), as a hidden worker's unit has both
+        (workers.DOORS). Denied reads alone: the sandbox mounts / read only but for the room's own folders."""
         own = dict(self.room_confs[name].get("sandbox") or {})
         fs = {k: [str(x) for x in v] for k, v in dict(own.get("filesystem") or {}).items()}
         walled = [str(p) for p in self.walled(name)]
         outbox = str((self.state / "rooms" / name / "outbox").resolve())
         browser = [str((self.state / "rooms" / name / "work").resolve() / "browser" / p) for p in ("profile", "KEEP")] if self.people(name) else []
-        fs["denyRead"] = list(dict.fromkeys([*fs.get("denyRead", []), *walled]))
+        mnt = [workers.MNT] if self.people(name) else []      # the whole disk again (WSLg), Windows' drives: an owner room's wall as it was
+        fs["denyRead"] = list(dict.fromkeys([*fs.get("denyRead", []), *walled, *map(str, mnt)]))
         fs["denyWrite"] = list(dict.fromkeys([*fs.get("denyWrite", []), *walled, outbox, *browser]))
-        fs["allowRead"] = [str(p) for p in [*site_packages(), *science.reads(self.state)]]   # the rooms' data-science Python too
+        fs["allowRead"] = [str(p) for p in [*site_packages(), *science.reads(self.state), *workers.resolver(doors=mnt)]]   # the rooms' data-science Python too, DNS
         return {**own, **WALL, "autoAllowBashIfSandboxed": own.get("autoAllowBashIfSandboxed", True), "filesystem": fs}
 
     def window(self, name: str) -> int:
