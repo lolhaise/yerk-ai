@@ -3,8 +3,11 @@ would run on reads under the line, as the status card reads it (status.reading o
 new ask), from a reading under 30 minutes old; else its run is held, not started, and the machine room told once a streak,
 never a room with people; the next fire tries again. The daemon's own Jobs, the owner's job as `yerk schedule add` writes it
 (stamped with who its room answers) on fake timers, and the timer's step (jobs.run) handing each run over. Every room, person,
-account and job here is made up; A2 and A7 are guards, green before the line was built (the job then set without it)."""
+account and job here is made up; A2 and A7 are guards, green before the line was built (the job then set without it).
+A9 to A15: the line read again at the worker's launch, on every road to its unit (its account busy, the PC held, a restart,
+the start's own launch); A14 and A15 are guards."""
 import asyncio
+import dataclasses
 import hashlib
 import json
 import time
@@ -12,11 +15,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
-from test_jobs import EVERY, FakeSystemd, retried, unheard, write_jobs
+from test_jobs import EVERY, FakeSystemd, Rec, retried, unheard, write_jobs
 from test_people_workers import assert_held, go, job_fire, machine, people
-from test_workers import setup  # noqa: F401  (the worker fixture the retry's manager takes)
+from test_workers import Busy, setup  # noqa: F401  (the worker fixture the retry's manager takes)
 
-from yerk_ai import cli, jobs, usage, words
+from yerk_ai import cli, hold, jobs, usage, words, workers
+from yerk_ai.daemon import Yerkd
 from yerk_ai.jobs import JobError, make_job
 
 DAY = 86400.0
@@ -212,3 +216,185 @@ def test_a_one_shot_held_by_its_line_is_spent_as_a_one_shot_that_fired_and_the_l
     assert assert_held(run, words.JOB_WEEK_PAST) and rc == 0 and p.units.calls == [] and "once" not in p.y.jobs.jobs()
     assert ops.notified == [("work-room", "job once: not started, a0 reads 72% of its week, its line is 70%; a one-shot, so it is not "
                                           "tried again")] and fam.notified == []
+
+
+# A9 to A15: the line read again at the launch. A start that waits (its account busy, the PC held) was read under the line at its
+# fire; its unit starts later, on any of the roads to it, and only once the line is read again then, from the files.
+PAST = "job {name}: not started, a0 reads {pct}% of its week, its line is 70%; next try Mar 4 05:06"
+NONE = "job apply: not started, a0 has no reading of its week from the last 30 minutes, its line is 70%; next try Mar 4 05:06"
+
+
+def units(p):
+    """The workers whose unit started, in order."""
+    return [c["unit"].removeprefix(workers.UNIT) for c in p.units.calls]
+
+
+def busy(p, brief="Sort the shelf."):
+    """The owner room's own worker on a0 under [workers] per_account = 1: a0 busy, so the next start on it waits in its line."""
+    p.y.workers.conf = dataclasses.replace(p.y.workers.conf, per_account=1)
+    out, = go(p.y.workers.start("work-room", brief, account="a0"))
+    assert out["ok"] and not out.get("waiting") and units(p)[-1] == out["id"], out
+    return out["id"]
+
+
+def waits(p, tmp_path, name="apply", **add):
+    """The job fired, read under its line (69%), its worker in a0's line: the run, its worker named."""
+    kept(p, a0=(69, 5))
+    rc, run = job_fire(p, tmp_path, name, **add)
+    assert rc == 0 and run["worker"] and p.y.ledger.worker_get(run["worker"])["waiting"] == 1, run
+    return run
+
+
+def held_at_launch(p, run, delivery):
+    """Its run reads the fire's hold; its worker settled as one that did not start, its unit never started."""
+    r, row = p.y.ledger.job_run_get(run["id"]), p.y.ledger.worker_get(run["worker"])
+    assert (r["exit"], r["result"], r["delivery"]) == ("not run", "did not start", delivery), r
+    assert (row["exit"], row["exit_detail"], row["relay"], row["waiting"]) == ("did not start", words.NOT_LAUNCHED, "skipped", 0), row
+    assert run["worker"] not in units(p) and words.NOT_LAUNCHED == "it was not started"
+    return True
+
+
+def test_a9_a_job_worker_that_waited_for_its_account_starts_only_if_its_week_reads_under_its_line_when_the_account_frees(tmp_path, monkeypatch):
+    p, ops, fam = lined(tmp_path, monkeypatch, WIDE, account="a0")
+    first = busy(p)
+    run = waits(p, tmp_path, WIDE)
+    behind, = go(p.y.workers.start("work-room", "Next on the shelf.", account="a0"))      # no line: in line behind it
+    assert behind.get("waiting") and units(p) == [first], behind
+    kept(p, a0=(72, 5))                                                                     # a fresh reading, past the line
+    go(p.y.workers.complete(first))                                                         # a0 frees: the line goes on
+    assert units(p) == [first, behind["id"]], "the job's worker started past its line, or the one behind it waited on"
+    assert held_at_launch(p, run, words.JOB_WEEK_PAST)
+    line = PAST.format(name=WIDE, pct=72)
+    assert ops.notified == [("work-room", line)] and len(line) <= jobs.ALERT_MAX, ops.notified
+    assert fam.notified == fam.sent == fam.replies == fam.notices == [] and not p.y.workers.waiting.get("family-room")
+    card = [t for k, t, *_ in fam.settled if k == f"worker:{run['worker']}"]
+    assert card == [f"\U0001f534 worker did not start\n-# job apply-{'x' * 27}...\n-# no report: `yerk worker report {run['worker']}`"], card
+    again = waits(p, tmp_path, WIDE)                                                        # its other half: in line behind that one,
+    go(p.y.workers.complete(behind["id"]))                                                  # 69% when a0 frees: it starts on a0
+    assert units(p) == [first, behind["id"], again["worker"]] and p.y.ledger.worker_get(again["worker"])["account"] == "a0"
+    assert not p.y.ledger.job_run_get(again["id"])["delivery"] and ops.notified == [("work-room", line)]
+
+
+def test_a10_a_job_worker_held_for_the_pc_starts_no_unit_when_the_hold_ends_with_its_only_reading_31_minutes_old(tmp_path, monkeypatch):
+    p, ops, fam = lined(tmp_path, monkeypatch, account="a0")
+    monkeypatch.setattr(hold, "OWN_TMP", ())                  # the hold file in the test's own scratch folder, as test_worker_hold's
+    pc = tmp_path / "pc" / "hold"
+    pc.parent.mkdir()
+    pc.write_text(f"{int(time.time())}\n")
+    w = p.y.workers
+    w.conf = dataclasses.replace(w.conf, hold=str(pc), hold_key="[workers] hold", hold_minutes=10.0)
+    run = waits(p, tmp_path)                                   # read under its line at the fire; in line while the PC is held
+    assert units(p) == [] and w.live[run["worker"]]["held"], "the PC's hold was not driven"
+    kept(p, a0=(10, 31))                                       # its only reading now 31 minutes old
+    pc.unlink()                                                # the hold ends: the loop's round starts the line
+    go(w.look())
+    assert units(p) == [], "a job's worker started with no reading of its account's week from the last 30 minutes"
+    assert held_at_launch(p, run, words.JOB_WEEK_NONE)
+    go(w.look())
+    assert ops.notified == [("work-room", NONE)] and fam.notified == fam.sent == []
+
+
+def test_a11_after_a_restart_a_job_worker_back_in_line_starts_no_unit_when_its_account_frees_past_its_line(tmp_path, monkeypatch):
+    p, ops, fam = lined(tmp_path, monkeypatch, account="a0")
+    first = busy(p)
+    run = waits(p, tmp_path)
+    y = Yerkd(p.private, p.state)                              # the restart: Workers and Jobs made again from the files and the ledger
+    y.workers.launcher, y.workers.gate, y.jobs.units = p.units, p.y.workers.gate, p.y.jobs.units
+    y.workers.conf = dataclasses.replace(y.workers.conf, per_account=1)
+    p.units.running = lambda: {f"{workers.UNIT}{first}"}      # the owner room's worker still runs
+    for name in ("work-room", "family-room"):
+        y.rooms[name] = Busy()
+    y.room_confs["work-room"]["role"] = "machine"
+    y.channels["work-room"], y.channels["family-room"] = ops, fam = Rec(), Rec()
+    go(y.workers.reattach())
+    assert y.workers.live[run["worker"]]["waiting"] and first in y.workers.live and units(p) == [first], "the road was not driven"
+    kept(p, a0=(72, 5))
+    go(y.workers.complete(first))                              # a0 frees, past the line
+    assert units(p) == [first], "a job's worker started past its line after a restart"
+    assert held_at_launch(p, run, words.JOB_WEEK_PAST)
+    assert ops.notified == [("work-room", PAST.format(name="apply", pct=72))] and fam.notified == fam.sent == []
+
+
+def test_a12_the_starts_own_launch_reads_the_line_again_and_a_reading_past_it_since_the_fire_starts_no_unit(tmp_path, monkeypatch):
+    p, ops, fam = lined(tmp_path, monkeypatch, account="a0")
+    kept(p, a0=(69, 5))
+    j, reads, real = p.y.jobs, [], p.y.jobs.week
+
+    def week(account, now):                                    # the stand-in: each read is the real one, and the reading
+        reads.append(account.name)                             # moves to 72% right after the fire's
+        got = real(account, now)
+        kept(p, a0=(72, 5))
+        return got
+    monkeypatch.setattr(j, "week", week)
+    rc, run = job_fire(p, tmp_path, "apply")
+    assert units(p) == [], "the start's own launch started a unit its line holds now"
+    assert reads == ["a0", "a0"] and rc == 0 and held_at_launch(p, run, words.JOB_WEEK_PAST)
+    assert ops.notified == [("work-room", PAST.format(name="apply", pct=72))], "told otherwise than as the fire's hold, or twice"
+    assert fam.notified == fam.sent == []
+
+
+def test_a13_a_hold_at_the_launch_and_one_at_the_fire_are_one_streak_and_a_started_run_between_them_tells_again(tmp_path, monkeypatch):
+    p, ops, fam = lined(tmp_path, monkeypatch, account="a0")
+    line = ("work-room", PAST.format(name="apply", pct=72))
+
+    def told():
+        return [x for x in ops.notified if x == line]
+
+    def at_launch():                                           # read under it at the fire; past it when a0 frees
+        first = busy(p)
+        run = waits(p, tmp_path)
+        kept(p, a0=(72, 5))
+        go(p.y.workers.complete(first))
+        assert held_at_launch(p, run, words.JOB_WEEK_PAST)
+
+    def at_fire():
+        kept(p, a0=(72, 5))
+        assert assert_held(job_fire(p, tmp_path, "apply")[1], words.JOB_WEEK_PAST)
+    at_fire()
+    at_launch()
+    assert told() == [line], "a hold at the launch right after one at the fire was told again"
+    at_fire()
+    assert told() == [line], "a hold at the fire right after one at the launch was told again"
+    kept(p, a0=(40, 5))
+    started = job_fire(p, tmp_path, "apply")[1]["worker"]
+    assert started in units(p)
+    go(p.y.workers.complete(started))                          # its end (no record here: its own alert, not the line's)
+    at_launch()
+    assert told() == [line, line], "a hold at the launch after a started run was not told"
+    at_fire()
+    assert told() == [line, line] and fam.notified == fam.sent == []
+
+
+def test_a14_a_worker_in_line_with_no_line_starts_as_before_whatever_its_account_reads(tmp_path, monkeypatch):
+    p = people(tmp_path, monkeypatch)
+    ops, fam = machine(p)
+    first = busy(p)
+    kept(p, a0=(100, 5), a1=(100, 5))
+    rc, run = job_fire(p, tmp_path, "recipes", account="a0")   # a job without the key
+    mine, = go(p.y.workers.start("work-room", "Sort the tins.", account="a0"))   # a room's own worker
+    assert run["worker"] and p.y.ledger.worker_get(run["worker"])["waiting"] == 1 and mine.get("waiting"), (run, mine)
+    go(p.y.workers.complete(first))
+    assert units(p) == [first, run["worker"]], "a job worker with no line waited on, or did not start, past a full week"
+    go(p.y.workers.complete(run["worker"]))
+    assert units(p) == [first, run["worker"], mine["id"]], "a room's own worker waited on, or did not start, past a full week"
+    assert p.y.ledger.job_run_get(run["id"])["delivery"] not in (words.JOB_WEEK_PAST, words.JOB_WEEK_NONE)
+
+
+def test_a15_a_job_workers_folder_with_a_line_holds_what_one_without_holds_and_no_file_in_it_names_the_line(tmp_path, monkeypatch):
+    p, ops, fam = lined(tmp_path, monkeypatch, account="a0")
+    j = p.y.jobs
+    out = jobs.schedule_add(j.path, j.units, j.env(), "plain", "agent", "*:00", "Apply for the posts.", "family-room", "UTC",
+                            made=p.y.workers.answering("family-room"), account="a0")   # the same job, with no line
+    assert out["ok"], out
+    j.units.next[f"{jobs.UNIT}plain.timer"] = NEXT
+    kept(p, a0=(10, 5))
+    lined_worker = job_fire(p, tmp_path, "apply")[1]["worker"]
+    go(p.y.workers.complete(lined_worker))                     # one at a time in a room with people
+    plain_worker = job_fire(p, tmp_path, "plain")[1]["worker"]
+    assert units(p) == [lined_worker, plain_worker], "the road was not driven"
+    folders = [Path(p.y.ledger.worker_get(w)["staging"]) for w in (lined_worker, plain_worker)]
+    names = [sorted(str(f.relative_to(d)) for f in d.rglob("*")) for d in folders]
+    keys = [sorted(json.loads((d / "worker.json").read_text())) for d in folders]
+    assert names[0] == names[1] and keys[0] == keys[1], (names, keys)
+    assert [str(f) for f in folders[0].rglob("*") if f.is_file() and b"week_under" in f.read_bytes()] == []
+    assert (j.jobs()["apply"].week_under, j.jobs()["plain"].week_under) == (70, 0)

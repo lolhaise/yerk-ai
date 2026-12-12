@@ -1409,7 +1409,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, job-week-line: an agent job's run starts only while the week of the account it would run on reads under the job's line (week_under), else it is held and the machine room told once a streak, not folded to fit: jobs.py 62 (the key: its words 5, its field 1, its check 4, the table's 3, a taking's content and the reading's bound 2, the fingerprint 1, imports 2; fire's read 5; under_line and week 39, 7 of them docstrings), workers.py 10 (accounts_for, the start's own order read before it), words.py 5 (two holds, two lines, the next try), cli.py 2 (--week-under). 47,877: 47,798 plus 79.
 
-- `lines = 47877`
+2026-12-12, job-week-line fix 1: a job's run that waits for its account or the PC reads its week again when it starts: its line read again at its worker's launch, the one place every road to a unit passes, by the fire's own reading, not folded to fit: workers.py 40 (the launch hooks: their list 3, their read first in _launch 15, 3 of them its docstring; held_back 16, 3 of them its docstring; the start's made and its held answer 4; the card's account 1; UNSTARTED 1), jobs.py 27 (launch_line 17, 6 of them its docstring; hold, the fire's own hold out of under_line so both reads share it, 5; fire 3 and its docstring 1; the hook given 1), words.py 1 (NOT_LAUNCHED). 47,945: 47,877 plus 68.
+
+- `lines = 47945`
 
 ## Uncapped
 

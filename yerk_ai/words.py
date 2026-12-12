@@ -376,6 +376,7 @@ JOB_FAILING_N = "job {name}: its last {n} runs failed, since {since} ({why}); `y
 JOB_FAILING_DAYS = ("job {name}: failing for {span}, {runs} since {since} ({why}); its alert in the machine room is that old; "
                     "`yerk status --full` and {folders} say why")
 NOT_STARTED = {"did not start": "it could not start", "lost": "it ended with no record"}
+NOT_LAUNCHED = "it was not started"     # a worker whose launch a hook held (Workers.held_back): that alone, never why
 
 
 def job_line(name: str, state: str, cap_seconds: float = 0.0, result: str = "") -> str:
