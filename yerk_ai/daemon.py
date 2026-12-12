@@ -92,6 +92,14 @@ def fill(fd: int, data: bytes) -> None:
     os.fsync(fd)
 
 
+class WebhookNo(Exception):
+    """Discord's answer to a make outside the 200s (Yerkd.webhook_make): its status alone, never its text."""
+
+    def __init__(self, status: int) -> None:
+        super().__init__(status)
+        self.status = status
+
+
 def unmade(fd: int | None, path: Path | None, folder: Path | None) -> bool:
     """A refused config call's own file taken back: `path` removed while it is still the file this call opened as `fd` (closed
     here), then `folder`, when this call made it, if empty. Nothing of another's is removed. False when the call's own file
@@ -2111,6 +2119,21 @@ class Yerkd:
         import discord
         await self.link.client.http.request(discord.http.Route("DELETE", "/webhooks/{webhook_id}", webhook_id=wid))
 
+    async def webhook_make(self, cid: int, *, name: str) -> dict[str, Any]:
+        """A webhook named `name` made by the bot on channel `cid` with ONE request, never sent again: a POST on the channel's
+        webhooks with the bot's own token, 10 s, no redirect followed. The bot's own client sends a POST again after a 5xx or
+        a dropped link, so a try Discord made one on whose answer was lost would sit beside the next try's answer, a no after
+        it read as nothing made. An answer outside the 200s raises WebhookNo with its status alone: no text, no token."""
+        import aiohttp
+        import discord
+        http = self.link.client.http
+        head = {"Authorization": f"Bot {http.token}", "User-Agent": http.user_agent}
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as s, \
+                s.post(f"{discord.http.Route.BASE}/channels/{cid}/webhooks", json={"name": name}, headers=head, allow_redirects=False) as r:
+            if not 200 <= r.status < 300:
+                raise WebhookNo(r.status)
+            return dict(await r.json())
+
     def senders_write(self, wid: str, add: bool) -> str:
         """yerkd.toml's [discord] test_senders with id `wid` added or taken out by its own one line (setup.senders): a 0600 copy
         of the file as it was in the private folder's backups/ first, then the file written through write_private with its own
@@ -2165,8 +2188,8 @@ class Yerkd:
 
     async def sender_make(self, to: str, name: str) -> tuple[bool | str, str, str]:
         """test-sender-make, each step its own: the secrets folder's `name`.webhook reserved first (O_EXCL, O_NOFOLLOW, 0600,
-        empty: one there already, or any error, refuses with nothing made); then a webhook named `name` made by the bot's own
-        client on room `to`'s Discord channel (a make that fails takes the reservation back; one whose answer holds no id or
+        empty: one there already, or any error, refuses with nothing made); then a webhook named `name` made by the bot in one
+        request (webhook_make) on room `to`'s Discord channel (a make that fails takes the reservation back; one whose answer holds no id or
         token is taken back by its id); then its address written into the reservation, the one open of that file in the call,
         while it is still that file, empty, 0600 and its one link (a write that fails takes the reservation back, a name
         another took or changed meanwhile is left as it is, and either takes the webhook back on its own address); then added
@@ -2195,7 +2218,7 @@ class Yerkd:
             return False, words.CONFIG_HOOK_THERE.format(name=name) if e.errno in (errno.EEXIST, errno.ELOOP) else words.CONFIG_NOT_WRITTEN, key
         CUT.set(("left", words.CONFIG_STOPPED_MAKE.format(name=name, room=to), f"{to}'s channel"))     # cut from here: one may be made
         try:
-            hook = await self.link.client.http.create_webhook(int(cid), name=name)
+            hook = await self.webhook_make(int(cid), name=name)
         except Exception as e:               # its text never said
             gone, status = unmade(fd, kept, made), getattr(e, "status", 0)
             if isinstance(status, int) and 400 <= status < 500:      # Discord's own no: nothing was made

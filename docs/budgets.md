@@ -1427,7 +1427,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, owner-config-2026-12-12, the lane's fix by hand after fix 2: a make whose answer never came back as Discord's own no (an answer in the 400s) is left and says the webhook may be there, not folded to fit: daemon.py 4, words.py 2. 48,498: 48,492 plus 6.
 
-- `lines = 48498`
+2026-12-12, owner-config-2026-12-12, the lane's fix by hand after re-judge 3: a make asks Discord once and never sends its request again (webhook_make, WebhookNo), not folded to fit: daemon.py 23. 48,521: 48,498 plus 23.
+
+- `lines = 48521`
 
 ## Uncapped
 

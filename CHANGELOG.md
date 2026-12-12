@@ -18,6 +18,8 @@ files into pieces changes.
 - A make keeps the file for its webhook's address before it asks Discord, so a make that is refused leaves nothing, and
   a file of that name is never written over; when the add after a make is refused, the webhook and its file stay, the
   answer says so, and the test sender is added later by its name.
+- A make asks Discord once and never sends that request again, so a make is told not made only when Discord answered no
+  to that one request.
 - A restart asked this way is said in the room that asked once Yerk is back, when that room is the owner's alone at that
   start: restarted, or put back when the new start gave no status. Otherwise it is said in the machine room when that is
   the owner's, else only in Yerk's log; never in a room with people.

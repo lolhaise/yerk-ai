@@ -7,6 +7,7 @@ hand ends the turn that asked. Every room, person, id, token and key here is mad
 from __future__ import annotations
 
 import asyncio
+import errno
 import json
 import logging
 import os
@@ -86,6 +87,7 @@ def box(tmp_path, monkeypatch):
     monkeypatch.setattr(y, "webhook_get", fake.get, raising=False)
     monkeypatch.setattr(y, "webhook_drop", fake.drop, raising=False)
     monkeypatch.setattr(y, "webhook_unmake", fake.unmake, raising=False)
+    monkeypatch.setattr(y, "webhook_make", lambda cid, *, name: fake.create_webhook(cid, name=name), raising=False)   # read at the call
     monkeypatch.setattr(setup, "begin", lambda argv: begun.append(argv))
     home.busy, home.inflight = True, [Inbound("m-9", "owner", ASK)]
     (work := state / "rooms" / "example-room" / "work").mkdir(parents=True, exist_ok=True)
@@ -1222,3 +1224,130 @@ def test_t26_a_make_whose_answer_never_comes_back_is_left_and_says_it_may_be_the
     assert box.fake.made == [(ROOM_CH, "tryout")] * 5
     for said in logged(caplog) + [repr(rows(box.y))]:
         assert TOKEN not in said and str(box.tmp) not in said, said
+
+
+class Posts:
+    """Discord stood in under both roads a make could take: the bot's REST client's own session (discord.py, which sends a
+    POST again after a 5xx) and a session the daemon opens itself; every POST is counted and takes the next answer."""
+
+    def __init__(self, answers):
+        self.answers, self.sent = list(answers), []
+
+    def __call__(self, *args, **kw):                   # aiohttp.ClientSession(...), opened by the daemon itself
+        return self
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    def post(self, url, **kw):
+        return self.request("POST", url, **kw)
+
+    def request(self, method, url, **kw):
+        self.sent.append((method, url, kw))
+        answer = self.answers.pop(0)
+
+        class Ctx:
+            async def __aenter__(self):
+                return answer
+
+            async def __aexit__(self, *exc):
+                return False
+        return Ctx()
+
+
+class Answered:
+    """One answer of Discord's to a POST: its status and its JSON body."""
+
+    def __init__(self, status, body):
+        self.status, self.reason, self.body, self.headers = status, "made-up", body, {"content-type": "application/json"}
+
+    async def text(self, encoding="utf-8"):
+        return json.dumps(self.body)
+
+    async def json(self, **kw):
+        return self.body
+
+
+BOT = "made-up-bot-token-of-this-test"
+
+
+def test_t27_a_make_is_one_post_never_sent_again_so_discord_s_no_on_it_means_nothing_was_made(box, monkeypatch, caplog):
+    """The make is ONE POST of the bot's, never sent again: the bot's own client sends a POST again after a 5xx, so a try
+    Discord made a webhook on whose answer was lost sat beside the next try's answer, and a no on that next try was told
+    "Discord did not make the webhook". After one POST: a 5xx is left and says the webhook may be there, a 4xx refused, a
+    200 made; the POST is on the channel's webhooks with the bot's token in its header alone, no redirect followed."""
+    import aiohttp
+    caplog.set_level(logging.INFO)
+    monkeypatch.delattr(box.y, "webhook_make", raising=False)          # the daemon's own make, not the stand-in's
+    keys, toml = secrets(box), (box.priv / "yerkd.toml").read_bytes()
+    made = {"id": HOOK_ID, "type": 1, "channel_id": str(ROOM_CH), "name": "tryout", "token": TOKEN}
+    maybe = {"ok": False, "line": words.CONFIG_HOOK_MAYBE.format(name="tryout", room="her-room")}
+
+    def make(answers):
+        posts = Posts(answers)
+        monkeypatch.setattr(aiohttp, "ClientSession", posts)
+
+        async def go():
+            c = discord.http.HTTPClient(asyncio.get_running_loop())
+            c._HTTPClient__session, c.token = posts, BOT
+            c._global_over = asyncio.Event()
+            c._global_over.set()
+            box.dc.client.http = c
+            return await box.y.tool_config("example-room", "test-sender-make", "her-room", "tryout", "", "", ASK)
+        return asyncio.run(go()), posts
+
+    for answers, want in (([Answered(502, {"message": "made-up"}), Answered(400, {"code": 30007, "message": "made-up"})], maybe),
+                          ([Answered(504, {"message": "made-up"}), Answered(200, made)], maybe),
+                          ([Answered(400, {"code": 50035, "message": "made-up"})], {"ok": False, "line": words.CONFIG_DISCORD_NO}),
+                          ([Answered(403, {"code": 50013, "message": "made-up"})],
+                           {"ok": False, "line": words.CONFIG_NO_WEBHOOKS.format(room="her-room")})):
+        got, posts = make(answers)
+        assert len(posts.sent) == 1, (answers[0].status, len(posts.sent))       # one POST, never sent again
+        assert got == want, answers[0].status
+        assert secrets(box) == keys and (box.priv / "yerkd.toml").read_bytes() == toml
+    got, posts = make([Answered(200, made)])
+    assert len(posts.sent) == 1 and got["ok"] is True and rows(box.y)[-1][2] == "done"
+    method, url, kw = posts.sent[0]
+    assert (method, url, kw["json"], kw["allow_redirects"]) == ("POST", f"{discord.http.Route.BASE}/channels/{ROOM_CH}/webhooks", {"name": "tryout"}, False)
+    assert kw["headers"]["Authorization"] == f"Bot {BOT}"
+    assert (box.priv / "secrets" / "tryout.webhook").read_text() == ADDRESS + "\n"
+    assert [r[2] for r in rows(box.y)] == ["left", "left", "refused", "refused", "done"]
+    for said in logged(caplog) + [repr(rows(box.y))]:
+        assert BOT not in said and TOKEN not in said and "webhooks/" not in said, said
+
+
+class Status(Exception):
+    """An error with a `status` of any kind, as a library other than discord.py may raise one."""
+
+    def __init__(self, status):
+        super().__init__("made-up")
+        self.status = status
+
+
+def test_t28_only_an_answer_from_400_to_499_is_refused_and_every_other_error_of_a_make_is_left(box, caplog):
+    """The make's error read at its bounds: 400 to 499, Discord's own no, refused (403 naming Manage Webhooks); 399, every
+    5xx, a status that is not an int, an error with none and a dropped link left, saying the webhook may be there; nothing
+    on disk either way and nothing said of the address."""
+    caplog.set_level(logging.INFO)
+    keys, toml = secrets(box), (box.priv / "yerkd.toml").read_bytes()
+    maybe = {"ok": False, "line": words.CONFIG_HOOK_MAYBE.format(name="tryout", room="her-room")}
+    no = {"ok": False, "line": words.CONFIG_DISCORD_NO}
+
+    def http_error(status):
+        return discord.HTTPException(NS(status=status, reason="made-up"), {"code": 0, "message": "made-up"})
+    cases = [(http_error(400), no), (http_error(404), no), (http_error(429), no), (http_error(499), no),
+             (http_error(403), {"ok": False, "line": words.CONFIG_NO_WEBHOOKS.format(room="her-room")}),
+             (http_error(399), maybe), (http_error(500), maybe), (http_error(503), maybe), (http_error(524), maybe),
+             (Status(None), maybe), (Status("404"), maybe), (Status(404.0), maybe), (RuntimeError("made-up"), maybe),
+             (OSError(errno.ECONNRESET, "made-up"), maybe)]
+    for err, want in cases:
+        box.fake.refuse = err
+        assert config(box, "test-sender-make", to="her-room", name="tryout") == want, repr(err)
+        assert secrets(box) == keys and (box.priv / "yerkd.toml").read_bytes() == toml, repr(err)
+    assert [r[2] for r in rows(box.y)] == ["left" if w is maybe else "refused" for _, w in cases]
+    assert box.dc.test_senders == {55} and box.fake.dropped == [] and box.fake.unmade == []
+    for said in logged(caplog) + [repr(rows(box.y))]:
+        assert TOKEN not in said and "webhooks/" not in said and str(box.tmp) not in said, said
