@@ -1401,7 +1401,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-11, people-audience-2026-12-09: a people room's form browser folder, its profile and KEEP made by one function that the room's process start and every people worker's start call, so a worker's read-only bind of that folder lands on one, not folded to fit: workers.py 25 (room_browser, 23; its call in Workers.start, 2), daemon.py less 6 (spec_for's own making moved into it, its call and the raise it kept), words.py 1 (what room_browser found). 47,785: 47,765 plus 20.
 
-- `lines = 47785`
+2026-12-11, people-audience-2026-12-09: a people worker's start refuses in words, before anything of its is made, when its room's browser folder is not a real folder after room_browser, so no such worker runs with that bind skipped, not folded to fit: workers.py 5 (what room_browser could not make, said; the refusal), words.py 1 (its line). 47,791: 47,785 plus 6.
+
+- `lines = 47791`
 
 ## Uncapped
 

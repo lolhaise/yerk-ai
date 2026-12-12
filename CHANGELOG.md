@@ -390,7 +390,9 @@ install that keeps its own budgets.toml raises them the same.
 - A worker from a room with people starts only once its room's browser folder is there: whatever starts it (a job of the
   room fired before the room's next run, or the room's own `worker` tool in a session from before it had people), the
   start first makes that folder, the browser's profile and its keep mark as the room's next run does, a link at either
-  name taken out and never followed, so the worker's read-only view of that folder always covers one.
+  name taken out and never followed, so the worker's read-only view of that folder always covers one. When something
+  that is not a folder stands there, the worker does not start and nothing of it is made: the room's tool says why in
+  words, and a job's run reads `did not start` with that reason, the owner told.
 
 **Upgrading**: an owner room's session goes on as before. A family or shared room's session from before this version
 starts fresh once, at its first message after the upgrade, since whether it was switched cannot be told. If yerkd

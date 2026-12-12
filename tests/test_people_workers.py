@@ -1285,3 +1285,48 @@ def test_w20d_a_people_start_takes_out_a_link_at_its_rooms_browser_folder_or_pro
         assert part.is_dir() and not part.is_symlink(), f"{part.name} is not a real folder after a people start"
     assert sorted(x.name for x in elsewhere.iterdir()) == ["canary"] and (elsewhere / "canary").read_bytes() == canary, (
         "a people start wrote through a link at its room's browser folder into a folder that is not the room's")
+
+
+@pytest.mark.parametrize("road", ["tool", "job"])
+@pytest.mark.parametrize("case", ["control", "file", "owner"])
+def test_w20e_a_people_start_refuses_in_words_when_its_rooms_browser_folder_is_not_a_folder_by_either_road(tmp_path, monkeypatch, case, road):
+    """A plain file at the room's `browser`: a people start refuses in words naming no path, before anything is made (no worker
+    folder, no unit, no worker row), by the room's own `worker` tool and by its job's fire (the run reads `did not start` with
+    the reason, the owner told), the file left as it is. [control]: a real folder there, it starts as before. [owner]: an owner
+    room's worker, its room with no browser folder, starts as before and makes none."""
+    p = people(tmp_path, monkeypatch)
+    ops, fam = machine(p)
+    room = "work-room" if case == "owner" else ROOM
+    browser = p.state / "rooms" / room / "work" / "browser"
+    browser.parent.mkdir(parents=True)
+    if case == "file":
+        browser.write_text("not a folder\n")
+    elif case == "control":
+        browser.mkdir()
+    name = "recipes-" + "x" * 52                                   # the widest name a job takes
+    if road == "tool":
+        out, = go(p.y.tool_worker(room, {"action": "start", "brief": "Sort the recipes."}))
+    else:
+        rc, run = job_fire(p, tmp_path, name, room=room)
+        out = {"ok": bool(run["worker"]), "id": run["worker"]}
+    rows, made = p.y.ledger.workers(), sorted(p.y.workers.conf.root.iterdir()) if p.y.workers.conf.root.exists() else []
+    print(f"\nW20e {case} {road}: {out}; worker rows {len(rows)}, worker folders {len(made)}, units started {len(p.units.calls)}")
+    if case != "file":
+        assert out.get("ok") and len(rows) == len(made) == len(p.units.calls) == 1, f"a start that ran as before did not ({out})"
+        assert case == "control" and browser.is_dir() and not browser.is_symlink() or case == "owner" and not browser.exists()
+        return
+    line = words.WORKER_HERE_BROWSER
+    assert line == ("a worker from this room cannot start: this room's form browser folder is not a plain folder, so the owner has "
+                    "to put that right first") and "/" not in line
+    if road == "tool":
+        assert out == {"ok": False, "line": line}, out
+        assert ops.notified == [] and fam.notified == []
+    else:
+        assert (rc, run["exit"], run["result"], run["delivery"], run["note"]) == (1, "not run", "did not start", f"undelivered: {line}", line)
+        told = words.JOB_WALLED_REFUSED_LINE.format(name=name, room=ROOM, why=line)
+        assert ops.notified == [("work-room", told)] and fam.notified == fam.sent == [] and len(told) <= jobs.ALERT_MAX
+        assert told == (f"job {name} did not run: the worker of room family-room, a room with people, could not start: a worker from "
+                        "this room cannot start: this room's form browser folder is not a plain folder, so the owner has to put that "
+                        "right first")
+    assert rows == [] and made == [] and p.units.calls == [] and p.units.served == [], "a refused start made a worker, its folder or a unit"
+    assert browser.read_text() == "not a folder\n" and not browser.is_dir()

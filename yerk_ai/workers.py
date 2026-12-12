@@ -1634,7 +1634,12 @@ class Workers:
                        or any(layer.is_relative_to(h) for h in (private / "secrets", state))):
             return {"ok": False, "error": f"room {room} has no layer of its own, and a worker from a room with people reads that alone"}
         if people:                                          # its room's form browser folder before anything of its: its unit binds it
-            room_browser(self.state / "rooms" / room / "work")       # read-only, and a "-" bind of a missing folder binds nothing
+            try:                                            # read-only, and a "-" bind of a missing folder binds nothing
+                room_browser((browser := self.state / "rooms" / room / "work" / "browser").parent)
+            except OSError as e:                            # what it could not make: no start, below
+                log.warning("worker of room %s: its room's browser folder could not be made: %s", room, e)
+            if not os.path.isdir(browser) or os.path.islink(browser):     # no real folder there: no worker, in words
+                return {"ok": False, "line": words.WORKER_HERE_BROWSER}
         if people:                                          # its spec's from the start: its unit, its gate and its fence read them
             more = {**(more or {}), "people": True, "layer": str(layer), "token_file": own_token(acct), "gate": self.gate}
         wid = uuid.uuid4().hex[:6]
