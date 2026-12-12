@@ -1330,3 +1330,18 @@ def test_w20e_a_people_start_refuses_in_words_when_its_rooms_browser_folder_is_n
                         "right first")
     assert rows == [] and made == [] and p.units.calls == [] and p.units.served == [], "a refused start made a worker, its folder or a unit"
     assert browser.read_text() == "not a folder\n" and not browser.is_dir()
+
+
+def test_w20f_a_room_with_people_never_starts_its_process_on_a_browser_folder_that_is_not_a_folder(tmp_path, monkeypatch):
+    """spec_for as before (the profile's mkdir under a file raised): a plain file at a room with people's `browser` stops its
+    process start with room_browser's words, the file left as it is; an owner room's start makes no browser folder."""
+    p = people(tmp_path, monkeypatch)
+    browser = p.state / "rooms" / ROOM / "work" / "browser"
+    browser.parent.mkdir(parents=True)
+    browser.write_text("not a folder\n")
+    with pytest.raises(NotADirectoryError) as e:
+        p.y.spec_for(ROOM)
+    assert str(e.value) == words.BROWSER_NOT_FOLDER == "something that is not a folder stands where this room's form browser keeps its folder"
+    assert browser.read_text() == "not a folder\n" and not (p.state / "rooms" / ROOM / "context.md").exists()
+    p.y.spec_for("work-room")
+    assert (p.state / "rooms" / "work-room" / "work").is_dir() and not (p.state / "rooms" / "work-room" / "work" / "browser").exists()
