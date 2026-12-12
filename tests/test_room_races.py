@@ -67,10 +67,11 @@ def test_a_files_frames_folder_swapped_for_a_link_after_its_check_takes_no_frame
     assert r["ok"] and len(r["frames"]) == 2 and all("-aside" not in f["file"] for f in r["frames"])
 
 
-def profile_run(tmp_path, monkeypatch, stand_in):
-    """Two links' transcripts through the tool, `stand_in(work)` acting at the moment its run starts; the room's work."""
+def profile_run(tmp_path, monkeypatch, stand_in, captioned=("1", "2")):
+    """Two links' transcripts through the tool, `stand_in(work)` acting at the moment its run starts; the room's work. A video
+    not in `captioned` gets no file (no captions and, in a test, no engine)."""
     from test_transcripts import VIDEO, fake_ytdlp
-    fake_ytdlp(tmp_path, monkeypatch, captioned=("1", "2"))
+    fake_ytdlp(tmp_path, monkeypatch, captioned=captioned)
     y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
     y.add_room("example-room", ConsoleChannel())
     monkeypatch.setattr(y.workers, "ask", lambda room, msg: None)
@@ -1481,6 +1482,24 @@ def test_w1_a_link_at_a_videos_transcript_name_in_its_profiles_folder_reads_noth
     folder = work / transcripts.FOLDER / planted[0]
     got = (folder / "all.txt").read_text() if (folder / "all.txt").is_file() else ""
     assert planted and CANARY not in got, f"all.txt in the room's work folder holds the owner's line ({len(got)} chars)"
+
+
+def test_w1b_a_link_at_the_name_of_a_video_that_gets_no_file_is_never_read_into_all_txt(tmp_path, monkeypatch):
+    """The same link at a video the run writes no file of (no captions and no engine), so nothing is written over the link:
+    all.txt reads that video's file at its own name too, never through the link, and holds nothing of the owner's."""
+    outside = outside_of(tmp_path)
+    (secret := outside / "notes.txt").write_text(f"{CANARY}: a made-up figure 4417\n")
+    planted = []
+
+    def plant(work):                                       # the room's shell, before the run: a link at the second video's
+        folder = next((work / transcripts.FOLDER).iterdir())   # file name, a video that will get no file of its own
+        (folder / "tiktok-2.txt").symlink_to(secret)
+        planted.append(folder.name)
+    work = profile_run(tmp_path, monkeypatch, plant, captioned=("1",))
+    folder = work / transcripts.FOLDER / planted[0]
+    got = (folder / "all.txt").read_text() if (folder / "all.txt").is_file() else ""
+    assert planted and (folder / "tiktok-2.txt").is_symlink(), "the link was written over: this test did not reach its road"
+    assert CANARY not in got, f"all.txt in the room's work folder holds the owner's line ({len(got)} chars)"
 
 
 def test_w2_a_list_file_swapped_for_a_link_after_its_check_reads_no_link_of_the_owners_into_the_room(tmp_path, monkeypatch):
