@@ -3261,7 +3261,7 @@ class Yerkd:
         self.link = dc
         poll = float(dict(self.conf.get("imessage") or {}).get("poll_seconds", inbox.POLL))
         checks = [self.refresh_inbox(poll)] if poll > 0 else []      # [imessage] poll_seconds = 0: the texts copy is off
-        if (tell := float(dict(self.conf.get("codes") or {}).get("tell_seconds", mailcodes.TELL))) > 0:   # 0: the codes tell is off
+        if (codes := dict(self.conf.get("codes") or {})).get("user") and (tell := float(codes.get("tell_seconds", mailcodes.TELL))) > 0:
             checks.append(self.tell_codes(tell))
         self.discord_start()                             # [texting.discord]: a reader run on the owner's word, never a task
         tasks = [asyncio.create_task(c) for c in (self.serve_http(), self.reap(min(60.0, self.idle_seconds / 2)),
