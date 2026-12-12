@@ -213,7 +213,7 @@ def test_a_read_only_folder_in_a_rooms_trash_goes_with_its_day_and_a_day_that_wi
     real = shutil.rmtree
 
     def rmtree(path, **k):                                                       # a folder rmtree cannot delete, whatever its modes
-        if path == stuck:
+        if (Path(os.readlink(f"/proc/self/fd/{k['dir_fd']}")) / path if k.get("dir_fd") is not None else path) == stuck:
             raise PermissionError(13, "Permission denied", str(path))
         real(path, **k)
     monkeypatch.setattr(shutil, "rmtree", rmtree)

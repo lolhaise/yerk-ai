@@ -3300,6 +3300,55 @@ secs = 60
 # 2026-12-12, people-audience-2026-12-09: main ef0027c9 folded in (room-wall-mounts-2026-12-12, at 47,086) beside the
 # branch's own, not folded to fit: 47,798, the folded tree counted: 47,791 plus main's 7 (daemon.py 5, workers.py 2), no
 # line both sides wrote alike.
+# 2026-12-12, room-races-2026-12-12: raised it by 204, not folded to fit: 48,002. Every folder of a room the daemon writes in
+# or reads from held from the room's own folder (watch 29, retention 46, render 27, memindex 14, files 7, nolink 7, voice_note 4,
+# transcripts -3), the jobs file's windows read under its lock (jobs 15), a room's own worker marked while it starts (workers
+# 7), and the walls moved whole into walls.py (143 there, daemon.py -69 and workers.py -23 with the calls and the names
+# imported back).
+# 2026-12-12, room-races-2026-12-12 (C5e fix 1, G1): every external tool of the watch tool's writes in a folder of the
+# call's own made 0700 in the room's own folder and each output is made new in the held folder by a rename through the two
+# fds; transcribe's scratch out of the audio's folder, not folded to fit: nolink 36 (Folder.take, scratch, given, fds and
+# their imports), watch 8, transcribe 2. 48,048: 48,002 plus 46.
+# 2026-12-12, room-races-2026-12-12 (C5e fix 1, G2): each name the watch tool reads in a held folder after a check (the
+# transcript, the video ffprobe and ffmpeg read, the audio transcribe cuts) opened O_NOFOLLOW through the hold and the tool
+# given that open file, not folded to fit: nolink 20 (reading, UNREAD), watch 5, transcribe 3. 48,076: 48,048 plus 28.
+# 2026-12-12, room-races-2026-12-12 (C5e fix 1, G3): the file road held, a room's own file's folder held from the room's
+# own folder for the whole of a watch or transcribe call (its check, its reads, the transcript's write through the fd),
+# not folded to fit: daemon 19 (held_file and the two tools), transcribe 14 (its folder held for the whole run: run's hold
+# around transcribed), watch 4. 48,113: 48,076 plus 37.
+# 2026-12-12, room-races-2026-12-12 (C5e fix 1, G4): render held for its whole run, the LaTeX and page roads' folder held
+# before the run and bound into the sandbox from its fd (--ro-bind-fd), engine's reads and every page count through the
+# hold, the zoom source opened through its folder held, not folded to fit: render 11, nolink 7 (Folder.is_file), pictures
+# 3, daemon 1. 48,135: 48,113 plus 22.
+# 2026-12-12, room-races-2026-12-12 (C5e fix 1, G5): a people worker's unit binds its room's browser folder from that folder
+# held from the room's own folder (its /proc path the bind's source, held from the launch until the worker ends, a link
+# refused at the launch), and walls.py's sentence on what the sandbox pins said as bubblewrap does it, not folded to fit:
+# workers 10, walls 1. 48,146: 48,135 plus 11.
+# 2026-12-12, room-races-2026-12-12 (C5e fix 1, G6): a post of a session's words (its reply, its silent card, its card's
+# progress, a room's own text send) compared with who the room answers on the channel's loop, inside the post's own
+# coroutine right before each send, where join_added changes it; a difference posts nothing and the covered messages run
+# fresh (D7), not folded to fit: room 29 (OtherAudience, fits, _guard, the reply's refusal), discord 23 (post_check and the
+# checks in _finish, _deliver, _edit and _post), daemon 4 (the send's check), words 1. 48,203: 48,146 plus 57.
+# 2026-12-12, room-races-2026-12-12 (C5e fix 1, G7): each failure road of schedule_add ends only the taking it took and that
+# taking's stamp, under the file's lock, its remove passing `mine`, not folded to fit: jobs 4. 48,207: 48,203 plus 4.
+# 2026-12-12, room-races-2026-12-12 (C5e fix 2, P1): every post of the send tool to its room's own channel (a voice note,
+# the words after it, a file with its caption, its text) carries the comparison under its own key, made right before each
+# send and its retry, not folded to fit: discord 12 (send_file's and _voice's checks, _deliver's per try), daemon 5 (each
+# post's key compared). 48,224: 48,207 plus 17.
+# 2026-12-12, room-races-2026-12-12 (C5e fix 2, P2): a card's text carries its own comparison, that of every session whose
+# words are on it, to the edit that shows it (CardText), never the room's newest, not folded to fit: room 24 (CardText,
+# card_made, _show, _card_fits), discord 2. 48,250: 48,224 plus 26.
+# 2026-12-12, room-races-2026-12-12 (C5e fix 2, P3): a turn that ends unanswered posts its owed card only when the card's
+# comparison holds, made right before it goes, and the harness's own line alone when it does not; a silent turn's card
+# meets the card's comparison too, not folded to fit: discord 6 (_finish's notice road), room 2 (_guard's card
+# comparison). 48,258: 48,250 plus 8.
+# 2026-12-12, room-races-2026-12-12 (C5e fix 2, P4): a worker's card compared with who the worker was started for against
+# who its room answers now, right before its first post and each edit; a difference closes it POST_OTHERS for good, not
+# folded to fit: discord 20 (_close_worker, worker_card's and _edit's checks, `closed`), workers 1. 48,279: 48,258 plus 21.
+# 2026-12-12, room-races-2026-12-12 (C5e fix 2, P5): a people worker's unit hides its room's browser folder with a tmpfs of
+# its own, a mount with no source, in place of the read-only bind from the held folder's /proc path, the hold gone and its
+# fence counting the folder hidden, not folded to fit: workers 3 (the "hide" road and its docstring), walls 1. 48,283:
+# 48,279 plus 4.
 # 2026-12-12, job-week-line: an agent job's run starts only while the week of the account it would run on reads under
 # the job's line (week_under), else it is held and the machine room told once a streak, not folded to fit: jobs.py 62
 # (the key: its words 5, its field 1, its check 4, the table's 3, a taking's content and the reading's bound 2, the
@@ -3319,4 +3368,14 @@ secs = 60
 # docstring: the run's name and room read from its row, the next try from the file's job or none; jobs.run's row 1;
 # with the papers, KEYS' words for week_under 1), ledger.py 1 (the column), words.py 1 (not tried again). 47,960: 47,946
 # plus 14.
-lines = 47960
+# 2026-12-12, room-races-2026-12-12 (C5e fix 2): main 8d20a2c7 folded in (job-week-line, at 47,960) beside the
+# branch's own, not folded to fit: 48,445, the folded tree counted: 48,283 plus main's 162 (jobs.py 102, workers.py 50,
+# words.py 7, cli.py 2, ledger.py 1), no line both sides wrote alike (schedule_add's fields line takes main's week_under
+# inside the branch's taking kept under the file's lock).
+# 2026-12-12, room-races-2026-12-12 (C5e fix 2, a road beside P1): `unsend` with words carries the calling session's
+# comparison to the edit, made right before it, not folded to fit: daemon 2 (the comparison read at the call), discord 2
+# (take_back's check). 48,449: 48,445 plus 4.
+# 2026-12-12, room-races-2026-12-12, the lane's close by hand after judge 2 (W1, W2): a profile's video files read at
+# their own names (own_text) and the tool's list read through its held folder, not folded to fit: transcripts.py 13,
+# daemon.py 3. 48,465: 48,449 plus 16.
+lines = 48465

@@ -157,6 +157,10 @@ CONF: dict[str, str] = {        # [jobs] in the private yerkd.toml, every key op
 }
 
 
+class Untaken(Exception):
+    """A new taking that could not be kept (schedule_add): nothing was added."""
+
+
 class JobError(ValueError):
     """Why a job cannot be scheduled, in one sentence."""
 
@@ -414,27 +418,34 @@ def _span(text: str, name: str) -> tuple[int, int] | None:
     return start, len(text)
 
 
-def add(path: Path, name: str, fields: dict[str, Any], now: float | None = None) -> Job:
+def add(path: Path, name: str, fields: dict[str, Any], now: float | None = None, taking: Callable[[Job], Any] | None = None) -> Job:
     """Append one job to the file (made first, so a bad one never lands); the rest of the file is
-    untouched, comments included."""
+    untouched, comments included. `taking`, run under the file's lock once the name is read absent there and before the job
+    is written (schedule_add's new taking): two adds of one name never both pass the read and both take one."""
     job = make_job(name, fields, now)
     with locked(path):
         text = path.read_text() if path.is_file() else ""
         if _span(text, name):
             raise JobError(f"a job named {name!r} is already in the file; remove it first, or pick another name")
+        if taking is not None:
+            taking(job)
         if text and not text.endswith("\n"):
             text += "\n"
         rewrite(path, text + ("\n" if text.strip() else "") + block(name, fields))
     return job
 
 
-def remove(path: Path, name: str) -> bool:
-    """Drop [jobs.NAME] from the file; False when it is not there."""
+def remove(path: Path, name: str, mine: Callable[[], bool] | None = None, after: Callable[[], Any] | None = None) -> bool:
+    """Drop [jobs.NAME] from the file; False when it is not there, or when `mine` (read under the file's lock, before the
+    rewrite) says the job there is not the caller's (a run's one-shot end: its own taking alone). `after`, run under the
+    same lock once it is out (its taking ended): no add of the name comes between the removal and the end."""
     with locked(path):
         text = path.read_text() if path.is_file() else ""
-        if (span := _span(text, name)) is None:
+        if (span := _span(text, name)) is None or (mine is not None and not mine()):
             return False
         rewrite(path, text[:span[0]] + text[span[1]:])
+        if after is not None:
+            after()
     return True
 
 
@@ -985,12 +996,12 @@ def run(name: str, private: Path, state: Path, units: Systemd | None = None,
     planned = job.planned(fired)
     if anew := held(state, name) not in ("", fingerprint(job)):    # edited in place since its taking, no sync and no start
         end(state, name)                                # between: judged here as apply judges it, a new taking (unstamped) below
-    made = "" if anew else stamped(state, name, job.room)   # who it is made for and the taking it is of, read once, between two
-    try:                                                # reads of the file: none of either when the name changed hands
-        gen = taken(state, name) or take(state, name, job)   # meanwhile (the file no longer holds it); a name with none kept: one now
-    except OSError as e:
-        gen = ""
+    try:                                                # the taking it is of, then who it is made for IN that taking (stamped
+        gen = taken(state, name) or take(state, name, job)   # of gen): a remove and an add between the two reads leave no other
+    except OSError as e:                                # taking's stamp; a name with none kept: one now. Read once, between
+        gen = ""                                        # two reads of the file: none of either when the name changed hands
         print(f"job {name}: its taking could not be kept, so this run is of none: {e}", file=sys.stderr)
+    made = "" if anew else stamped(state, name, job.room, gen or None)
     if load(private / FILE, now=0)[0].get(name) != job:
         made, gen = "", ""
     run_id = ledger.job_run_add(job=name, kind=job.kind, room=job.room, unit=job.unit, planned=planned, fired=fired, folder=str(folder),
@@ -1033,9 +1044,8 @@ def run(name: str, private: Path, state: Path, units: Systemd | None = None,
     if job.when == "at" and kept and not (gen and taken(state, name) == gen):     # the name is another taking's now, or none's
         log.info("job %s: one-shot fired; its name is not this run's taking now, so the jobs file is left as it is", name)
     elif job.when == "at" and kept:
-        try:
-            if remove(private / FILE, name):   # this run's own taking alone: out of the file, and the taking ends with it
-                end(state, name)
+        try:                                   # this run's own taking alone, read again under the file's lock: out of the
+            remove(private / FILE, name, mine=lambda: taken(state, name) == gen, after=lambda: end(state, name))   # file, its taking ended
             p, _ = sync(private / FILE, units, env_for(private, state))
             log.info("job %s: one-shot fired, removed from the file (%s)", name, "; ".join(diff_lines(p)))
         except (OSError, subprocess.SubprocessError, JobError) as e:
@@ -1089,33 +1099,42 @@ def schedule_add(path: Path, units: Systemd, env: Env, name: str, kind: str, whe
         return {"ok": False, "error": f"give `tz` (an IANA name such as Europe/Paris): room {room!r} has no timezone "
                                       "configured, and nothing is put on UTC by accident"}
     gen = ""
+
+    def out_again() -> bool:                    # a failure road: the job it added out of the file and its own taking (and that
+        return remove(path, name, mine=lambda: not gen or taken(env.state, name) == gen,    # taking's stamp) ended, under the
+                      after=(lambda: end(env.state, name)) if gen else None)               # file's lock: an add between keeps its own
+
+    def taking(job: Job) -> None:               # a new taking, kept before the job is in the file (no read finds it without
+        nonlocal gen                            # one), under the file's lock once the name is read absent there (add)
+        try:
+            gen = take(env.state, name, job)
+        except OSError as e:
+            raise Untaken(str(e)) from e
     try:
         fields = fields_for(kind, when, what, room, tz, deliver, cap, account, model, effort, addons, wakes, week_under)
-        if env.state.is_dir() and _span(path.read_text() if path.is_file() else "", name) is None:
-            try:                                # a new taking, kept before the job is in the file: no read finds it without
-                gen = take(env.state, name, make_job(name, fields))
-            except OSError as e:
-                return {"ok": False, "error": f"the job's taking could not be kept ({e}); nothing was added"}
-        job = add(path, name, fields)
+        try:
+            job = add(path, name, fields, taking=taking if env.state.is_dir() else None)
+        except Untaken as e:
+            return {"ok": False, "error": f"the job's taking could not be kept ({e}); nothing was added"}
         try:
             if made:                            # every caller's code gives one (Jobs.add, yerk schedule); none: unstamped
                 stamp(env.state, name, room, made, gen)     # of this taking: the sync keeps it (taken_now), never takes anew
         except OSError as e:                    # no job runs without who it was set for: out of the file again
-            if remove(path, name) and gen:
-                end(env.state, name)
+            out_again()
             return {"ok": False, "error": f"who the job is set for could not be kept ({e}); it was taken out of the file again"}
         p, back = sync(path, units, env, taken_now=(name,) if gen else ())
     except JobError as e:
-        if gen and _span(path.read_text() if path.is_file() else "", name) is None:   # refused before it was in the file: its taking ends
-            end(env.state, name)
+        if gen:                                 # refused before it was in the file: its own taking ends, read under the file's lock
+            with locked(path):
+                if _span(path.read_text() if path.is_file() else "", name) is None and taken(env.state, name) == gen:
+                    end(env.state, name)
         return {"ok": False, "error": str(e)}
     except (OSError, subprocess.SubprocessError) as e:
         return {"ok": False, "error": f"the sync failed: {e}"}
     r = back.get(name, {})
     if name in p.errors or name in p.failed or not r.get("scheduled"):
         why = p.errors.get(name) or p.failed.get(name) or "systemd shows no timer for it"
-        if remove(path, name) and gen:
-            end(env.state, name)
+        out_again()
         return {"ok": False, "error": f"not scheduled: {why}; the job was taken out of the file again"}
     now = time.time()
     return {"ok": True, "name": name, "unit": r["unit"], "schedule": job.describe(), "room": room, "tz": job.tz,
@@ -1124,9 +1143,8 @@ def schedule_add(path: Path, units: Systemd, env: Env, name: str, kind: str, whe
 
 
 def schedule_remove(path: Path, units: Systemd, env: Env, name: str) -> dict[str, Any]:
-    try:
-        if (had := remove(path, name)) and env.state.is_dir():     # its job out of the file: its taking ends at once
-            end(env.state, name)
+    try:                                                # its job out of the file: its taking ends at once, under the same lock
+        had = remove(path, name, after=(lambda: end(env.state, name)) if env.state.is_dir() else None)
         p, _ = sync(path, units, env)
     except (OSError, subprocess.SubprocessError) as e:
         return {"ok": False, "error": f"the sync failed: {e}"}
@@ -1507,7 +1525,8 @@ class Jobs:
             return {"ok": True, "run": run_id, "held": True}
         walled = not (room in self.room_confs and str(self.room_confs[room].get("privacy", "owner")) == "owner")   # Yerkd.owner's rule
         own = walled and self.people(room)                     # a room with people and walls of its own: its own people worker
-        busy = next((r["id"] for r in self.ledger.workers(running=True) if r["room"] == room), "") if own else ""
+        busy = (next((r["id"] for r in self.ledger.workers(running=True) if r["room"] == room), "")    # one starting too
+                or self.workers.starting.get(room, "")) if own else ""
         if walled and (not own or busy):                       # no walls of its own, or a worker of its room running: none
             held, line = (words.JOB_ROOM_BUSY, words.JOB_ROOM_BUSY_LINE) if busy else (words.JOB_NO_WALLS, words.JOB_NO_WALLS_LINE)
             self.ledger.job_run_set(run_id, ended=time.time(), exit="not run", result="did not start", delivery=held)

@@ -161,9 +161,10 @@ def test_a_document_in_the_work_folder_comes_back_as_its_pdf_beside_it_with_its_
     assert isinstance(r["seconds"], float) and r["seconds"] == round(r["seconds"], 1)
     assert render.pages(work / "report.pdf") == 3
     [run] = runs(bin_)
-    profile = Path(run["profile"])
+    profile, out = Path(run["profile"]), Path(run["argv"][run["argv"].index("--outdir") + 1])    # a folder of its own, then beside it
     assert run["argv"] == [str(bin_ / "soffice"), "--headless", "--norestore", "--nologo", f"-env:UserInstallation={profile.as_uri()}",
-                           "--convert-to", "pdf", "--outdir", str(work), str(doc)]
+                           "--convert-to", "pdf", "--outdir", str(out), str(out / "in" / doc.name)]
+    assert out.parent == tmp_path / "render" and out != profile and not out.exists()
     assert run["there"] and run["mode"] == "0o700" and profile.parent == tmp_path / "render"
     assert not profile.exists() and list((tmp_path / "render").iterdir()) == []      # the call's own profile, gone after
     env = run["env"]
@@ -361,7 +362,8 @@ def test_the_tex_program_is_the_files_own_mark_else_what_it_loads_else_pdflatex(
         (d / "main.tex").write_text(text)
         if cls:
             (d / "cv.cls").write_text(cls)
-        return render.engine(d / "main.tex")
+        with render.held(d / "main.tex") as held:                      # read through its folder held (nolink)
+            return render.engine(d / "main.tex", held)
     assert of(TEX_DOC) == "pdflatex" and of("\\usepackage[T1]{fontenc}\n" + TEX_DOC) == "pdflatex"
     assert of("% !TEX program = xelatex\n" + TEX_DOC) == "xelatex" and of("%!TEX TS-program = LuaLaTeX\n" + TEX_DOC) == "lualatex"
     assert of("% !TEX program = context\n\\usepackage{fontspec}\n") == "xelatex"     # a program latexmk is not told: the scan
@@ -430,14 +432,15 @@ def test_the_tex_box_lets_in_texs_own_folders_and_libpapers_paper_table_read_onl
     fake.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_}{os.pathsep}{os.environ.get('PATH', os.defpath)}")
     doc, build = tmp_path / "state" / "rooms" / "example-room" / "work" / "notes.tex", tmp_path / "state" / "render" / "abc"
-    args = render.box(Path("/usr/bin"), doc, build)
+    args = render.box(Path("/usr/bin"), doc, build, 7)
     assert args is not None and args[0] == str(fake)
     b = binds(args)
     assert {"/etc/texmf", "/var/lib/texmf", "/etc/papersize", "/etc/paperspecs"} <= set(b["--ro-bind-try"])   # xdvipdfmx's sizes
-    assert b["--bind"] == [str(build)] and str(doc.parent) in b["--ro-bind"] and f"PATH=/usr/bin{os.pathsep}{os.defpath}" in b["env"]
+    assert b["--bind"] == [str(build)] and f"{7}:{doc.parent}" in b["--ro-bind-fd"] and str(doc.parent) not in b["--ro-bind"]
+    assert f"PATH=/usr/bin{os.pathsep}{os.defpath}" in b["env"]               # the document's folder bound from its held fd
     (arch := tmp_path / "TinyTeX" / "bin" / "x86_64-linux").mkdir(parents=True)
     (tmp_path / "TinyTeX" / "texmf-dist").mkdir()
-    assert str(tmp_path / "TinyTeX") in binds(render.box(arch, doc, build) or [])["--ro-bind"]   # a TeX Live outside /usr: its root
+    assert str(tmp_path / "TinyTeX") in binds(render.box(arch, doc, build, 7) or [])["--ro-bind"]   # a TeX Live outside /usr: its root
 
 
 @BOXED
@@ -615,12 +618,15 @@ def seen_by(png: Path) -> dict[str, Any]:
 
 
 def binds(args: list[str]) -> dict[str, list[str]]:
-    """A bubblewrap command's binds by kind, each the source; the setenv pairs under "env"."""
-    out: dict[str, list[str]] = {"--bind": [], "--ro-bind": [], "--ro-bind-try": [], "env": []}
+    """A bubblewrap command's binds by kind, each the source (a bind from an fd as FD:DEST); the setenv pairs under "env"."""
+    out: dict[str, list[str]] = {"--bind": [], "--ro-bind": [], "--ro-bind-try": [], "--ro-bind-fd": [], "env": []}
     i = 1
     while i < len(args):
         a = args[i]
-        if a in ("--bind", "--ro-bind", "--ro-bind-try", "--symlink", "--setenv"):
+        if a == "--ro-bind-fd":
+            out[a].append(f"{args[i + 1]}:{args[i + 2]}")
+            i += 3
+        elif a in ("--bind", "--ro-bind", "--ro-bind-try", "--symlink", "--setenv"):
             out.setdefault(a if a != "--setenv" else "env", []).append(args[i + 1] if a != "--setenv" else f"{args[i + 1]}={args[i + 2]}")
             i += 3
         elif a in ("--proc", "--dev", "--tmpfs", "--chdir"):
@@ -642,6 +648,8 @@ def test_a_page_goes_to_the_browser_and_a_document_a_pdf_and_a_tex_go_where_they
     monkeypatch.setattr(render, "latex", lambda doc, state: went.append(("latex", doc.name)) or {"ok": True})
     monkeypatch.setattr(render, "convert", lambda exe, doc, state: went.append(("libreoffice", doc.name)) or 0.0)
     monkeypatch.setattr(render, "pages", lambda pdf: went.append(("counted", pdf.name)) or 1)
+    for name in ("report.pdf", "scan.pdf"):          # each PDF is counted through its folder held, so it is there to open
+        (work / name).write_bytes(b"%PDF-1.4\n")
     for name in ("card.html", "card.htm", "CARD.HTML", "report.docx", "scan.pdf", "cv.tex"):
         assert render.run(work / name, tmp_path)["ok"]
     assert went == [("browser", "card.html"), ("browser", "card.htm"), ("browser", "CARD.HTML"), ("libreoffice", "report.docx"),
@@ -691,17 +699,17 @@ def test_the_pages_box_as_composed_has_no_network_no_home_state_or_private_folde
     state = tmp_path / "state"
     doc, build = state / "rooms" / "example-room" / "work" / "cards" / "card.html", state / "render" / "abc"
     exe = tmp_path / "cr" / "chrome-headless-shell-linux64" / "chrome-headless-shell"
-    args = render.page_box(exe, doc, build)
+    args = render.page_box(exe, doc, build, render.HELD)
     assert args is not None and args[0] == str(fake)
     assert args[1:6] == ["--unshare-all", "--die-with-parent", "--new-session", "--clearenv", "--setenv"]   # no network, no environment
     b = binds(args)
     assert b["--bind"] == [str(build)]                                        # the one writable bind
-    assert str(doc.parent) in b["--ro-bind"] and str(exe.parent) in b["--ro-bind"] and "/usr" in b["--ro-bind"]
+    assert b["--ro-bind-fd"] == [f"{render.HELD}:{doc.parent}"] and str(exe.parent) in b["--ro-bind"] and "/usr" in b["--ro-bind"]
     fonts = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "fonts"
     assert {"/etc/fonts", "/var/cache/fontconfig", str(fonts)} <= set(b["--ro-bind-try"])
     assert outside_of(b["--bind"] + b["--ro-bind"] + b["--ro-bind-try"], Path.home(), state, EXAMPLE_PRIVATE)
     assert f"HOME={build}" in b["env"] and f"PATH={os.defpath}" in b["env"] and args[args.index("--chdir") + 1] == str(doc.parent)
-    usr = render.page_box(Path("/usr/lib/chromium/chromium"), doc, build)     # a Chromium under /usr: /usr is there already
+    usr = render.page_box(Path("/usr/lib/chromium/chromium"), doc, build, render.HELD)     # a Chromium under /usr: /usr is there already
     assert usr is not None and "/usr/lib/chromium" not in binds(usr)["--ro-bind"]
     assert "--no-sandbox" in render.INSIDE and "--no-sandbox" not in args    # its own sandbox off inside the box, never in the box's own words
 
@@ -941,6 +949,6 @@ def test_a_real_page_draws_a_sibling_by_its_relative_path_and_its_box_holds_no_h
     r = draws(sib, tmp_path / "state", 400, 1)
     assert r["width"] == 400 and r["height"] >= 500                           # the sheet beside it was read: its box is drawn
     b = binds(composed[0])
-    assert b["--bind"] == [str(Path(composed[0][composed[0].index("--bind") + 1]))] and str(d) in b["--ro-bind"]
+    assert b["--bind"] == [str(Path(composed[0][composed[0].index("--bind") + 1]))] and b["--ro-bind-fd"] == [f"{render.HELD}:{d}"]
     assert outside_of(b["--bind"] + b["--ro-bind"] + b["--ro-bind-try"], Path.home(), tmp_path / "state", EXAMPLE_PRIVATE)
     assert "/etc" not in b["--ro-bind"] + b["--ro-bind-try"] and "/etc/hostname" not in b["--ro-bind"] + b["--ro-bind-try"]

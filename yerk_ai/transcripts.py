@@ -31,6 +31,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import tempfile
 import threading
@@ -42,7 +43,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from . import captions, signin, transcribe, watch, words
+from . import captions, nolink, signin, transcribe, watch, words
 from .config import write_private
 
 FOLDER = "transcripts"       # under a room's work folder: a folder a profile
@@ -176,12 +177,13 @@ def listing(url: str, most: int = MOST, accounts: dict[str, Path] | None = None)
             "title": str(page.get("title") or name), "videos": videos}
 
 
-def from_file(p: Path, most: int = MOST) -> dict[str, Any]:
+def from_file(p: Path, most: int = MOST, at: nolink.Folder | None = None) -> dict[str, Any]:
     """A file of video links in the profile's order, one a line (the hands plug-in's reels action saves an Instagram profile's
     as hands-reels/instagram-<name>.txt), as listing's answer: each line that is a link, once, the first `most`; its run named
     for the file's stem, so the list of a profile its browser saved runs in the folder a listing of it would, and a second
-    list of it takes only what is new. Its first FILE_BYTES alone are read."""
-    with p.open("rb") as f:
+    list of it takes only what is new. Its first FILE_BYTES alone are read: through `at`, its folder held, when given (the
+    daemon's, a room's file: O_NOFOLLOW at its name, so one swapped for a link after the checks is read as none)."""
+    with (at.open(p.name) if at is not None else p.open("rb")) as f:
         text = f.read(FILE_BYTES).decode(errors="replace")
     given = [x.strip() for x in text.splitlines() if watch.is_link(x)]
     if not given:
@@ -191,13 +193,10 @@ def from_file(p: Path, most: int = MOST) -> dict[str, Any]:
 
 
 def folder_for(root: Path, name: str) -> Path:
-    """The profile's folder, 0700; a link in its way stops the run, as in watch.folder_for."""
-    root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    folder = root / name
-    if linked := next((p for p in (root, folder) if p.is_symlink()), None):
-        raise watch.Failed(words.WATCH_LINKED.format(name=linked.name))
-    folder.mkdir(mode=0o700, exist_ok=True)
-    return folder
+    """The profile's folder, 0700, made as watch.held makes one (a link in its way stops the run, in its words); the
+    daemon's tool holds it open for the whole run (watch.held) and gives the run its /proc path."""
+    with watch.held(root, name):
+        return root / name
 
 
 def engine(groq_key: Path, openai_key: Path, deepinfra_key: Path | None = None) -> tuple[str, str]:
@@ -391,7 +390,7 @@ def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, op
     exe, (name, secret) = shutil.which("yt-dlp"), engine(groq_key, openai_key, deepinfra_key)
     if not exe:
         return {"ok": False, "error": words.WATCH_NO_YTDLP}
-    todo = [v for v in videos if not (folder / f"{v['id']}.txt").is_file()]
+    todo = [v for v in videos if own_text(folder, f"{v['id']}.txt") is None]     # a link at its name is no file of it
     done: dict[str, Any] = {"captions": 0, "heard": 0, "failed": [], "left": 0}
     lock, usd = threading.Lock(), [0.0]
     state: dict[str, Any] = {"speed": 1.0, "check": "", "over": False, "wall": ""}
@@ -507,7 +506,7 @@ def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, op
             if share >= HOLD or state["over"]:           # kept, or past the line, where no slower check is heard either
                 break
 
-    with tempfile.TemporaryDirectory(prefix=".transcripts-", dir=folder) as t, ThreadPoolExecutor(max_workers=PULLS) as pool, \
+    with tempfile.TemporaryDirectory(prefix=".transcripts-") as t, ThreadPoolExecutor(max_workers=PULLS) as pool, \
          ThreadPoolExecutor(max_workers=transcribe.PARALLEL // 2) as ears:
         tmp, n, waits = Path(t), 0, list[Any]()
 
@@ -551,9 +550,20 @@ def most_failed(failed: list[tuple[str, str]]) -> tuple[str, int]:
     return said.most_common(1)[0] if said else ("", 0)
 
 
+def own_text(folder: Path, name: str) -> str | None:
+    """A file of the run's held folder read at its own name and never through a link there (O_NOFOLLOW at the name, a plain
+    file only): None when the name is none, a link or no plain file. The folder is the room's, which its shell writes."""
+    try:
+        fd = os.open(folder / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    with os.fdopen(fd, "rb") as f:
+        return f.read().decode(errors="replace") if stat.S_ISREG(os.fstat(f.fileno()).st_mode) else None
+
+
 def all_file(folder: Path, url: str, videos: list[dict[str, Any]]) -> Path:
     """The one file of them all: its head (the profile's link, how many of its videos have words), then each video's file
     whole in the listing's order, a blank line between two; a video with no file is left out and counted."""
-    parts = [(folder / f"{v['id']}.txt").read_text(errors="replace").strip() for v in videos if (folder / f"{v['id']}.txt").is_file()]
+    parts = [t.strip() for v in videos if (t := own_text(folder, f"{v['id']}.txt")) is not None]
     head = words.TRANSCRIPTS_ALL_HEAD.format(url=url, n=len(parts), of=len(videos))
     return write_private(folder / ALL, head + "\n\n" + "\n\n".join(parts) + "\n")

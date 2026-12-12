@@ -111,12 +111,15 @@ def quarter(app1: bytes) -> bool:
     return False
 
 
-def zoom(picture: Path, box: tuple[float, float, float, float], into: Path, root: Path | None = None) -> dict[str, Any]:
+def zoom(picture: Path, box: tuple[float, float, float, float], into: Path, root: Path | None = None,
+         source: nolink.Folder | None = None) -> dict[str, Any]:
     """The `zoom` tool's call, blocking (the daemon runs it off the loop): the box, fractions of the picture's width and
     height, cut out by ffmpeg and scaled so its long side is EDGE (enlarged MOST_UP times at most), saved in `into` as
     STEM.zoom-N.png, N one past this picture's last zoom there; a picture whose header gives no size (a HEIC) is made a
     whole PNG first, so the box is in pixels ffmpeg itself counts. `root`, the room's own folder `into` is below: `into`
-    made and held from there (nolink), so ffmpeg writes in the folder opened, a link on the way refused."""
+    made and held from there (nolink), so ffmpeg writes in the folder opened, a link on the way refused. The picture is
+    opened once O_NOFOLLOW through its folder held (`source`, the daemon's; else at its name by path) and read through that open
+    file, its header and ffmpeg's input alike (nolink.given, nolink.reading), never by its name."""
     x0, y0, x1, y1 = box
     why = ("outside" if not all(0 <= v <= 1 for v in box) else "inverted" if x1 < x0 or y1 < y0 else
            "empty" if x1 == x0 or y1 == y0 else "")
@@ -124,10 +127,10 @@ def zoom(picture: Path, box: tuple[float, float, float, float], into: Path, root
         return {"ok": False, "error": words.ZOOM_BOX.format(box=", ".join(f"{v:g}" for v in box), why=words.ZOOM_WHY[why])}
     if not (exe := shutil.which("ffmpeg")):
         return {"ok": False, "error": words.ZOOM_NO_FFMPEG.format(name=picture.name)}
-    with tempfile.TemporaryDirectory(prefix="yerk-zoom-") as d:
-        src, whole = picture, Path(d) / "whole.png"
-        if not (dims := size(picture)):
-            if why := ffmpeg(exe, picture, "null", whole):
+    with tempfile.TemporaryDirectory(prefix="yerk-zoom-") as d, nolink.given(source, picture.name) if source else nolink.reading(picture) as read:
+        src, whole = read, Path(d) / "whole.png"
+        if not (dims := size(read)):
+            if why := ffmpeg(exe, read, "null", whole):
                 return {"ok": False, "error": words.REVERSE_NOT_PICTURE.format(name=picture.name, why=why)}
             src, dims = whole, size(whole)
         w, h = dims or (0, 0)
@@ -159,7 +162,7 @@ def ffmpeg(exe: str, src: Path, fit: str, out: Path) -> str:
     last line (no path in it), and no part of a file left behind."""
     try:
         p = subprocess.run([exe, "-v", "error", "-y", "-i", str(src), "-frames:v", "1", "-vf", fit, str(out)],
-                           capture_output=True, text=True, timeout=TIMEOUT)
+                           capture_output=True, text=True, timeout=TIMEOUT, pass_fds=nolink.fds(src))
         why = "" if p.returncode == 0 else words.no_paths(p.stderr.strip().splitlines()[-1] if p.stderr.strip() else "")[:160]
     except subprocess.TimeoutExpired:
         why = words.WATCH_SLOW.format(seconds=TIMEOUT)

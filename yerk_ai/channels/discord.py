@@ -78,7 +78,7 @@ from ..ledger import OPEN, Ledger
 from ..lifted.loopguard import LoopGuard
 from ..lifted.split import split_message
 from ..memory import ASSISTANT
-from ..room import HARNESS, Inbound, Room
+from ..room import HARNESS, Inbound, OtherAudience, Room
 
 log = logging.getLogger("yerk.discord")
 T = TypeVar("T")
@@ -308,7 +308,9 @@ class DiscordChannel:
         self.rooms: dict[int, Room] = {}          # channel id -> room: its own, and the one it watches
         self.names: dict[str, int] = {}           # room name -> its own channel id, where everything goes
         self.cards: dict[str, Any] = {}           # room name -> its open card
-        self.want: dict[str, str] = {}            # room name -> the card text waiting to be shown
+        self.closed: set[str] = set()             # a worker's card closed POST_OTHERS: never posted or edited again (worker_card)
+        self.want: dict[str, str] = {}            # a card's key -> the text waiting (a CardText: its comparison with it)
+        self.checks: dict[tuple[str, str], Callable[[], bool]] = {}   # (room, a post's key) -> Room.fits
         self.shown: dict[str, str] = {}
         self.edited: dict[str, float] = {}        # room name -> when its card was last edited
         self.locks: dict[str, asyncio.Lock] = {}
@@ -1276,10 +1278,18 @@ class DiscordChannel:
         fut = asyncio.run_coroutine_threadsafe(coro, self.loop)
         return fut.result(180) if wait else None
 
+    def post_check(self, room: str, key: str, fits: Callable[[], bool]) -> None:
+        """The room's comparison for its next post under `key`: whether who the session that made the words was made for is
+        who the room answers now (Room.fits). Read on the loop inside the post's own coroutine, right before each send, where
+        join_added changes who the room answers too, so the two never interleave: OtherAudience."""
+        self.checks[(room, key)] = fits
+
     def open_card(self, room: str, text: str) -> None:
         self._call(self._open(room, text, "turn"), wait=False)
 
     def progress(self, room: str, text: str) -> None:
+        """The card's newest text: a CardText carries its own comparison (Room._card_fits), so the edit made later shows it
+        only when the comparison it came with holds; a plain text (a new card's harness line) has none."""
         self.want[room] = text
         self._call(self._edit(room), wait=False)
 
@@ -1318,7 +1328,7 @@ class DiscordChannel:
             log.warning("reaction on %s failed: %s", mid, e)
 
     async def _open(self, room: str, text: str, kind: str) -> None:
-        async with self._lock(room):              # a stream edit already waiting stays: it is this turn's
+        async with self._lock(room):              # a stream edit already waiting stays, shown only as its own comparison holds
             self.edited.pop(room, None)
             try:
                 card = await (await self._channel(room)).send(text[:MAX])
@@ -1338,8 +1348,9 @@ class DiscordChannel:
         return 0.0 if last is None else MIN_EDIT - (time.monotonic() - last)
 
     async def _edit(self, room: str, key: str | None = None) -> None:
-        """Show the card's newest wanted text: at most one edit a second per card. `key` is the
-        card's own (a worker's); a turn's card is keyed by its room."""
+        """Show the card's newest wanted text: at most one edit a second per card, the comparison that came with that text made
+        on the loop right before the edit, never the room's newest. `key` is the card's own (a worker's); a turn's card is
+        keyed by its room."""
         key = key or room
         while True:
             while (wait := self._wait(key)) > 0:
@@ -1349,6 +1360,10 @@ class DiscordChannel:
                     continue
                 text, card = self.want.pop(key, None), self.cards.get(key)
                 if text is None or card is None or text == self.shown.get(key):
+                    return
+                if (fits := getattr(text, "fits", None)) is not None and not fits():   # the comparison that came with it:
+                    if key != room:               # the room answers others now, so not shown; a worker's card is closed
+                        self._close_worker(room, key, card)   # for good, nothing more of it shown
                     return
                 try:
                     await card.edit(content=text[:MAX])
@@ -1385,6 +1400,8 @@ class DiscordChannel:
         running = frozenset(r.turn_key for r in self.rooms.values() if r.name != room)   # each other room's turn: the one it is in, or its last
         if not self.ledger.room_said(room, str(mid), running):   # the bot's, but the code's words (a hold, a notice, a card) or another room's
             raise watch.Failed(words.UNSEND_NOT_SAID)
+        if text and (fits := getattr(text, "fits", None)) is not None and not fits():   # the calling session's comparison
+            raise watch.Failed(words.POST_OTHERS)          # (a CardText, Yerkd.tool_unsend), on the loop right before the edit
         try:
             await (m.edit(content=text) if text else m.delete())
         except discord.NotFound:
@@ -1745,14 +1762,31 @@ class DiscordChannel:
         self.ledger.outbound(room=room, channel=str(self.names[room]), kind="card-edit", message_id=str(message_id), chars=len(text), body=text[:MAX])
 
     # worker cards (workers.py), on the event loop
+    def _close_worker(self, room: str, key: str, card: Any) -> None:
+        """A worker's card whose comparison failed: forgotten and closed POST_OTHERS, never posted or edited again here."""
+        self.cards.pop(key, None)
+        for d in (self.shown, self.edited, self.want):
+            d.pop(key, None)
+        self.closed.add(key)
+        if card is not None:
+            self.ledger.card_close(str(card.id), words.POST_OTHERS)
+        log.info("room %s: %s closed, its room answers others than its worker was started for", room, key)
+
     async def worker_card(self, room: str, key: str, text: str, message_id: str | None = None) -> str | None:
         """A worker's card: posted the first time, or taken back by its message id after a restart,
-        then edited on the turn cards' cadence, the latest text winning. Returns its message id."""
+        then edited on the turn cards' cadence, the latest text winning. Returns its message id. A CardText's comparison
+        (Workers._show: who the worker was started for is who its room answers now) is made on the loop right before the
+        first post and each edit (_edit): a difference shows nothing more of it, the card closed POST_OTHERS for good."""
         async with self._lock(key):
+            if key in self.closed:
+                return None
             if key not in self.cards:
                 ch = await self._channel(room)
                 if message_id:
                     self.cards[key] = ch.get_partial_message(int(message_id))
+                elif (fits := getattr(text, "fits", None)) is not None and not fits():
+                    self._close_worker(room, key, None)
+                    return None
                 else:
                     try:
                         card = await ch.send(text[:MAX])
@@ -1783,6 +1817,7 @@ class DiscordChannel:
 
     async def _finish(self, room: str, text: str, inbound: list[str], mark: str, kind: str = "reply",
                       card: str | None = None, key: str | None = None, instead: bool = False) -> list[str]:
+        fits = self.checks.pop((room, key), None) if key else None    # the room's comparison, run here right before each send
         key = key or f"x{uuid.uuid4().hex[:12]}"
         self._typing_end(room)                    # the reply (or the notice) is what becomes visible now
         if not instead:                           # every part on the ledger before the first post
@@ -1796,15 +1831,27 @@ class DiscordChannel:
                 instead = False                                 # line is posted as its card)
                 for i, part in enumerate(split_message(text.strip(), LIMIT)):
                     self.ledger.delivery_plan(f"{key}:{i}", room, kind, part, ",".join(inbound))
-            if not instead:
+            if not instead:                       # a notice's text is the harness's own line (Room._end): its card is compared
                 try:
-                    ids = await self._deliver(room, key)
+                    ids = await self._deliver(room, key, fits=None if kind == "notice" else fits)
                 except Exception:                 # no reply: the card goes all the same, never left at its working line
                     if msg is not None:           # (seen live); a delete that fails leaves it open for the next start
                         with contextlib.suppress(discord.HTTPException, *LOST):
                             await msg.delete()
                             self.ledger.card_close(str(msg.id), "delivery failed")
                     raise
+            if (instead or kind == "notice") and card is not None and fits is not None and not fits():   # the card is the post:
+                if msg is not None:               # right before it; its card goes, as when a delivery fails, nothing of the
+                    with contextlib.suppress(discord.HTTPException, *LOST):   # session's shown
+                        await msg.delete()
+                        self.ledger.card_close(str(msg.id), words.POST_OTHERS)
+                if kind != "notice":
+                    raise OtherAudience()
+                if instead:                       # a turn that ends unanswered: the harness's own line alone in its place
+                    for i, part in enumerate(split_message(text.strip(), LIMIT)):
+                        self.ledger.delivery_plan(f"{key}:{i}", room, kind, part, ",".join(inbound))
+                    ids = await self._deliver(room, key)
+                card = msg = None
             try:
                 if card is not None:
                     msg = msg or await (await self._channel(room)).send(card[:MAX])
@@ -1858,7 +1905,7 @@ class DiscordChannel:
             log.warning("debug pause at %s for %.0f s", point, secs)
             await asyncio.sleep(secs)
 
-    async def _deliver(self, room: str, key: str, label: bool = False) -> list[str]:
+    async def _deliver(self, room: str, key: str, label: bool = False, fits: Callable[[], bool] | None = None) -> list[str]:
         """Post every part of `key` not yet in the room, in order; the caller holds the room's lock. A post that dies on the
         connection is sent once more under the same nonce: Discord answers a nonce it already took with that message, never
         a second one (discord.py sends enforce_nonce). A part that failed, and the parts after it, are never posted again."""
@@ -1873,6 +1920,11 @@ class DiscordChannel:
             body = f"{REDELIVERED}\n{r['body']}" if label else str(r["body"])
             await self._debug_pause("before-post")
             for tries in (1, 2):
+                if fits is not None and not fits():  # on the loop, no await before the send (its retry's too): who the room
+                    for x in rows[i:]:                # answers changed since the session made it, so none of it is posted, now
+                        if x["state"] == "pending":   # or after a restart
+                            self.ledger.delivery_set(x["key"], state="failed", error=words.POST_OTHERS)
+                    raise OtherAudience()
                 try:
                     m = await ch.send(body[:MAX], nonce=nonce_for(str(r["key"])))
                     break
@@ -1898,11 +1950,12 @@ class DiscordChannel:
         return ids
 
     async def _post(self, room: str, text: str, kind: str, inbound: list[str], key: str | None = None) -> list[str]:
+        fits = self.checks.pop((room, key), None) if key else None    # a room's send to its own channel: its comparison
         key = key or f"{kind[0]}{uuid.uuid4().hex[:12]}"
         for i, part in enumerate(split_message(text.strip() or "(empty)", LIMIT)):
             self.ledger.delivery_plan(f"{key}:{i}", room, kind, part, ",".join(inbound))
         async with self._lock(room):
-            return await self._deliver(room, key)
+            return await self._deliver(room, key, fits=fits)
 
     async def send_text(self, room: str, text: str, key: str | None = None, inbound: str = "") -> list[str]:
         """A send's rows answer no message (a redelivery marks none answered); `inbound`, its turn's, is for the page (page.Mirror)."""
@@ -1932,10 +1985,12 @@ class DiscordChannel:
         ids = await self.send_file(room, path, key=key or f"v{uuid.uuid4().hex[:12]}", inbound=inbound, voice=(meta, plain))
         return ids, "; ".join(plain)
 
-    async def _voice(self, ch: Any, path: Path, name: str, meta: dict[str, Any], nonce: str, plain: list[str]) -> Any:
+    async def _voice(self, ch: Any, path: Path, name: str, meta: dict[str, Any], nonce: str, plain: list[str],
+                     fits: Callable[[], bool] | None = None) -> Any:
         """One voice message: flag 8192, no content, the file as audio/ogg with its duration and waveform, through the bot's
         own HTTP client, since discord.py's send posts a file as application/octet-stream and Discord reads the voice fields
-        only beside an audio/ type. Refused (but for size), it goes as the plain file and `plain` says why."""
+        only beside an audio/ type. Refused (but for size), it goes as the plain file and `plain` says why, its send_file's
+        comparison made again right before it."""
         try:
             with handle_message_parameters(file=VoiceFile(str(path), name, meta), flags=discord.MessageFlags(voice=True),
                                            nonce=nonce) as params:
@@ -1947,6 +2002,8 @@ class DiscordChannel:
             if e.status == 413 or getattr(e, "code", None) == 40005:
                 raise                                 # too large as voice is too large as a file: send_file says so
             plain.append(refusal(e, upload_limit(ch)))
+            if fits is not None and not fits():
+                raise OtherAudience() from None
             return await ch.send(file=discord.File(str(path), filename=name), nonce=nonce)
         if not int(data.get("flags") or 0) & VOICE_FLAG:
             plain.append(words.VOICE_PLAIN)
@@ -1957,7 +2014,10 @@ class DiscordChannel:
         """The one file path: checked, sent from a snapshot under a new name, its message id
         recorded; any miss is a visible notice in the room and a ValueError for the caller. A file
         the same message already had in the room (a turn a crash cut short, run again) is not sent
-        twice: its message id comes back. With `voice` (send_voice's), it is posted as a voice message."""
+        twice: its message id comes back. With `voice` (send_voice's), it is posted as a voice message. A room's send to its own
+        channel carries its comparison (post_check, under `key`), made on the loop right before each send: a difference sends
+        nothing of it, the caption or the note either, and raises OtherAudience."""
+        fits = self.checks.pop((room, key), None) if key else None    # popped first: no road below leaves it behind
         key = key or f"f{uuid.uuid4().hex[:12]}"
         ch, name = await self._channel(room), safe_name(path.name)
         size = path.stat().st_size if path.is_file() else None
@@ -1981,12 +2041,17 @@ class DiscordChannel:
             try:
                 async with self._lock(room):
                     await self._debug_pause("before-post")
-                    m = await (self._voice(ch, snap or path, name, voice[0], nonce_for(f"{key}:0"), voice[1]) if voice else
+                    if fits is not None and not fits():   # on the loop, no await before the send: who the room answers changed
+                        raise OtherAudience()
+                    m = await (self._voice(ch, snap or path, name, voice[0], nonce_for(f"{key}:0"), voice[1], fits) if voice else
                                ch.send(content=caption[:MAX] or None, file=discord.File(str(snap or path), filename=name),
                                        nonce=nonce_for(f"{key}:0")))
                     await self._debug_pause("after-post")
             except discord.HTTPException as e:
                 why = refusal(e, upload_limit(ch))
+            except OtherAudience:                         # since the session made it: none of it posted, now or after a restart
+                self.ledger.delivery_set(f"{key}:0", state="failed", error=words.POST_OTHERS)
+                raise
         if m is None:
             self.ledger.delivery_set(f"{key}:0", state="failed", error=why)
             self.ledger.outbound(room=room, channel=str(ch.id), kind="file", chars=len(caption), file=name, error=str(why)[:300])

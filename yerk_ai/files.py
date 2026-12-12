@@ -12,12 +12,13 @@ person room's files are never read here.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import re
 import time
 from datetime import datetime, tzinfo
 from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any, BinaryIO, Iterable, Iterator
 from zoneinfo import ZoneInfo
 
 from . import nolink, pictures
@@ -65,7 +66,7 @@ def cell(v: Any) -> str:
     return re.sub(r"[\t\r\n]+", " ", str(v))
 
 
-def workbook(path: Path) -> tuple[str, Iterator[str]]:
+def workbook(path: Path | BinaryIO) -> tuple[str, Iterator[str]]:
     """What it holds and its lines: `## <sheet>`, then a line for each row with a value, its cells tab-separated."""
     from openpyxl import load_workbook  # type: ignore[import-untyped]    # it ships no type stubs
     wb = load_workbook(path, read_only=True, data_only=True)    # data_only: a formula's saved value, never the formula
@@ -87,7 +88,7 @@ def workbook(path: Path) -> tuple[str, Iterator[str]]:
     return f"{n} sheet{'s' * (n != 1)}", lines()
 
 
-def pdf(path: Path) -> tuple[str, Iterator[str]]:
+def pdf(path: Path | BinaryIO) -> tuple[str, Iterator[str]]:
     """What it holds and its lines: `## page N`, then the page's lines of text, NO_TEXT for a page with none."""
     from pypdf import PdfReader
     r = PdfReader(path)
@@ -131,13 +132,19 @@ def write(room: str, path: Path, tz: tzinfo, cap: int = 0, whole: bool = False, 
     """The text beside a workbook or a PDF: its header (pictures.header from FILE_HEAD, then what it holds), then its lines
     cut at `cap` and `secs` (budgets.toml [files]), or `whole` (an uncapped install) all of them, however long the read; a PDF
     with no text on any page, or a file that does not open, its header alone. `root`, a room's own folder the file is
-    below: written through its folder pinned from there (nolink)."""
+    below: read and written through its folder pinned from there (nolink), the file opened O_NOFOLLOW, so a folder swapped
+    for a link after the listing reads nothing outside (Linked, raised as a write through one is)."""
     sort, conf = kind(path), budgets()["files"]
     try:
-        what, lines = (workbook if sort == "workbook" else pdf)(path)
-        body = list(lines) if whole else fit(lines, cap or int(conf["chars"]), float(conf["secs"]))
-    except ImportError:                          # openpyxl or pypdf not installed (`uv sync`): the file is fine, so nothing is
-        raise                                    # written and it stays missing, for the backfill once they are
+        with contextlib.ExitStack() as held:
+            src: Path | BinaryIO = path
+            if root:                                 # the file opened O_NOFOLLOW in its folder held, read from that open
+                at = held.enter_context(nolink.Folder(root, *path.parent.relative_to(root).parts, make=False))
+                src = held.enter_context(at.open(path.name))
+            what, lines = (workbook if sort == "workbook" else pdf)(src)
+            body = list(lines) if whole else fit(lines, cap or int(conf["chars"]), float(conf["secs"]))
+    except (ImportError, nolink.Linked):         # openpyxl or pypdf not installed (`uv sync`): the file is fine, so nothing is
+        raise                                    # written and it stays missing, for the backfill once they are; a link: refused
     except Exception as e:                       # whatever a damaged or locked file raises: said in its header, never a stop
         log.warning("files: %s not read: %s", path.name, type(e).__name__)
         what, body = NOT_OPEN.format(kind=sort), []

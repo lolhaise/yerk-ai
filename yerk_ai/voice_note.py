@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import difflib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -25,7 +26,7 @@ from array import array
 from pathlib import Path
 from typing import Any
 
-from . import transcribe, words
+from . import nolink, transcribe, words
 from .config import write_private
 
 # engine: (url, model, voice, list price in US$ a billed unit), read 2026-10-22: Fish bills UTF-8 bytes (its pricing page:
@@ -203,10 +204,10 @@ def meta(path: Path) -> dict[str, Any] | None:
 
 def target(folder: Path, name: str) -> Path:
     """The note's path: `name` cut to letters, digits, dot, dash and underscore (a time stamp when none is left), never over
-    a note already there."""
+    a note already there, nor a link."""
     stem = re.sub(r"[^A-Za-z0-9._-]+", "-", Path(name).stem if name else "").strip("-.")[:60] or time.strftime("voice-%Y%m%d-%H%M%S")
     p, n = folder / f"{stem}.ogg", 1
-    while p.exists():
+    while os.path.lexists(p):
         n += 1
         p = folder / f"{stem}-{n}.ogg"
     return p
@@ -234,7 +235,7 @@ def run(script: str, name: str, folder: Path, private: Path, openai_key: Path, b
         book(engine, usd, note)
     folder.mkdir(parents=True, exist_ok=True)
     try:
-        with tempfile.TemporaryDirectory(prefix=".voice-", dir=folder) as d:
+        with tempfile.TemporaryDirectory(prefix="yerk-voice-") as d:     # a folder of its own, outside every room's (zoom's way)
             tmp = Path(d)
             try:
                 parts = synth(used, secret, secs, tmp, pay)
@@ -251,9 +252,12 @@ def run(script: str, name: str, folder: Path, private: Path, openai_key: Path, b
                     :len(heard.split()) or 12])
                 return {"ok": False, "error": words.VOICE_PROBE_FAILED.format(heard=heard[:240] or words.NO_WORDS, said=opening[:240]),
                         "engine": f"{used}/{ENGINES[used][1]}", "usd": round(sum(paid), 4)}
-            out = target(folder, name)
-            shutil.move(note, out)
-        write_private(sidecar(out), json.dumps({"duration": round(seconds, 2), "waveform": waveform(out, seconds), "bytes": out.stat().st_size}))
+            out = target(folder, name)                   # made new in the folder given (the daemon's held one): a link refused
+            with nolink.Folder(folder) as at, at.create(out.name, 0o666) as f, note.open("rb") as src:
+                shutil.copyfileobj(src, f)
+                size = f.tell()
+            wave = waveform(note, seconds)
+        write_private(sidecar(out), json.dumps({"duration": round(seconds, 2), "waveform": wave, "bytes": size}))
     except (Failed, transcribe.Failed, OSError, subprocess.SubprocessError) as e:
         return {"ok": False, "error": str(e), "usd": round(sum(paid), 4)}
     return {"ok": True, "file": str(out), "duration_s": round(seconds, 1), "engine": f"{used}/{ENGINES[used][1]}", "probe": heard,

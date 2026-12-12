@@ -2844,7 +2844,11 @@ def test_a_second_transcripts_call_is_told_the_runs_name_and_count_only_by_who_s
 
     async def go():
         first = asyncio.ensure_future(y.tool_transcripts("example-room", url, [], False, 3))
+        until = time.monotonic() + 5                  # a deadline: a first call that never gets there fails here, named
         while not started.is_set():
+            if time.monotonic() > until:
+                release.set()
+                pytest.fail(f"the first transcripts call never reached its held {phase} in 5 s")
             await asyncio.sleep(0.01)
         if case == "owner_to_family":
             change(conf, FAMILY)                  # the room switched while the run is going
@@ -3342,11 +3346,11 @@ def test_a_run_whose_jobs_name_changes_hands_while_its_making_reads_the_stamp_is
     script_job(t, "made-w12", f"echo {MAKING_WORD}")     # the owner's, stamped for the owner
     real, seen = jobs.stamped, []
 
-    def between(state, name, room):                      # the name changes hands inside the making, then the stamp is read
+    def between(state, name, room, *gen):                # the name changes hands inside the making, then the stamp is read
         if name == "made-w12" and not seen:
             seen.append(room)
             taken_while_it_runs(t, "made-w12", then=lambda payload: {"ok": True})({})
-        return real(state, name, room)
+        return real(state, name, room, *gen)
     monkeypatch.setattr(jobs, "stamped", between)
     handoff = lambda payload: asyncio.run(t.j.handle("", payload["job"]))  # noqa: E731
     rc = jobs.run("made-w12", t.priv, t.state, units=t.sd, handoff=handoff)

@@ -34,7 +34,8 @@ from zoneinfo import ZoneInfo
 
 from . import (beat, context, curate, deletes, deploy, docs, doctor, due, emails, evidence, gates, github, hooks, inbox, jobs, location, logins, mailcodes,
                mcp_server, memory, mentions, move, needs, nolink, paycards, pictures, pipeline, render, science, shape, signin, status, taste, texts, transcribe, transcripts, usage, voice_note,
-               watch, workers)
+               walls, watch, workers)
+from .walls import SANDBOX, WALL, around, site_packages  # noqa: F401  (moved: walls.py)
 from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
 from .channels import page
 from .channels.page import Page
@@ -47,7 +48,7 @@ from .lifted.classify import FailureTable
 from .lifted.loopguard import LoopGuard
 from .lifted.systemd_notify import notify
 from .meters import Meters
-from .room import HARNESS, MIDTURN, Channel, Inbound, Room
+from .room import HARNESS, MIDTURN, CardText, Channel, Inbound, OtherAudience, Room
 from .texting import check as tcheck, hands as thands, holds as tholds, intake as tintake, link as tlink, people as tpeople, \
     sender as tsender, writer as twriter
 from .texting import discord as tdiscord
@@ -67,43 +68,9 @@ USAGE_DAYS = 31        # the most days back one `usage` call sums, a month's
 WHO_MOST = 300         # characters: the new_room tool's sentence on who the person is, written into the new room's persona
 UNSEND_MOST = 20       # the messages one `unsend` call takes back, each read and then deleted or edited on its own
 SAVED_PARTS = {"card": paycards.PARTS, "login": logins.PARTS}   # what the `saved` tool's tap and /saved show of each kind, in order
-# A shell room's sandbox when rooms.toml gives it no [rooms.NAME.sandbox] table: unsandboxed, a Read deny stops `cat` and
-# the Read tool, but a script, grep or redirect read every secret (Claude Code 2.1.304, PR 66's cold read, 2026-10-21)
-SANDBOX = {"enabled": True, "autoAllowBashIfSandboxed": True}
-# A trusted room's (shell = "trusted"): no command retried outside it, no start without it (Claude Code would run unsandboxed)
-WALL = {**SANDBOX, "allowUnsandboxedCommands": False, "failIfUnavailable": True}
 PAST_HITS = 6          # a question about the past: the recall tool's own first six hits, cut to the prompt hook's part
 PACK_HITS = 6          # the text writer's pack: those six, whatever the recall tool's own default is
 NO_KEY_LINE = words.needs("meaning search", "an OpenAI key", "embeddings", "recall matches words only")
-
-
-def around(root: Path, own: list[Path]) -> list[Path]:
-    """`root` whole when it holds none of `own`, else each of its entries the same way (a link by its target); nothing
-    that is one of `own`, inside one or holding one (Claude Code's sandbox would deny the room its own work folder)."""
-    if any(root.is_relative_to(o) for o in own):
-        return []
-    if not any(o.is_relative_to(root) for o in own):
-        return [root]
-    try:
-        kids = sorted(root.iterdir())
-    except OSError:
-        return []
-    out: list[Path] = []
-    for c in kids:
-        t = c.resolve()
-        if not c.is_symlink():
-            out += around(c, own)
-        elif not any(o.is_relative_to(t) or t.is_relative_to(o) for o in own):
-            out.append(t)
-    return out
-
-
-def site_packages() -> list[Path]:
-    """The owner's Python user site-packages (the libraries installed with pip --user, python-docx among them): a
-    trusted room's shell reads them, re-opened (allowRead) inside its wall, which denies it the rest of the home (Yerkd.walled)."""
-    home = Path.home()
-    return sorted({p.resolve() for g in (".local/lib/python3*/site-packages", "Library/Python/3*/lib/python/site-packages")
-                   for p in home.glob(g) if p.is_dir()})
 
 
 def free_port() -> int:
@@ -232,7 +199,7 @@ class Yerkd:
         conf = self.room_confs[name]
         rdir = self.state / "rooms" / name
         (work := rdir / "work").mkdir(parents=True, exist_ok=True)
-        if self.people(name) and (found := workers.room_browser(work)):   # its browser's folder, profile and KEEP first: the wall's denies land on them
+        if self.people(name) and (found := walls.room_browser(work)):   # its browser's folder, profile and KEEP first: the wall's denies land on them
             raise NotADirectoryError(found)     # as the profile's mkdir under a file raised: no process on a browser folder that is none
         layer = context.layer_dir(self.private, conf)
         self.rules_news(name)          # first, the look a new session starts with: a rule filed meanwhile is told twice, never lost
@@ -321,53 +288,12 @@ class Yerkd:
             r.respec("the rooms' data-science Python was built")
 
     def walled(self, name: str) -> list[Path]:
-        """What a trusted room's shell never reads or writes, at each process start: the owner's home around the room's own
-        folders (each entry of it that holds none of them whole, so a key, a token, a backup or a history file no list names
-        is walled too), and wherever they are, every entry of the private and state folders but the room's own (the other
-        layers, the memory folder, rooms.toml, imports and backups; every other room's folder, the ledger, the logs, the
-        index), every memory root, every other room's layer and `read` folders, projects/ under every account's config
-        folder (each room's transcripts), and each folder of the home that holds a memory root, a layer or a `read` folder
-        (a link, by its target). One of those inside the room's own folders stops the start with one line."""
-        conf, home = self.room_confs[name], Path.home().resolve()
-        own = [context.layer_dir(self.private, conf), (self.state / "rooms" / name).resolve()]
-        inbox = (self.state / "rooms" / name / "work" / "inbox").resolve()     # its own uploads, a memory root of its own
-        mine = None if nolink.linked(self.state / "rooms" / name, "work", "inbox") else inbox     # through a link: none (nolink)
-        theirs = [*(r for r in self.memory.scope.roots if r != mine), *(context.layer_dir(self.private, c) for m, c in self.room_confs.items() if m != name),
-                  *(p for m, ps in self.read_dirs.items() if m != name for p in ps)]
-        known = [self.private.resolve(), self.state.resolve(), *theirs, *((self.state / "rooms" / m).resolve() for m in self.room_confs if m != name),
-                 *(a.config_dir.expanduser().resolve() / "projects" for a in self.accounts)]
-        if (inside := next((p for p in known if any(p.is_relative_to(o) for o in own)), None)) is not None:
-            raise SystemExit(f'room {name}: shell = "trusted" cannot wall {inside}: it is inside the room\'s own folders')
-        tops = sorted({(home / p.relative_to(home).parts[0]).resolve() for p in theirs if p.is_relative_to(home) and p != home})
-        out: list[Path] = []
-        for p in (q for root in (*known, *tops, home) for q in around(root, own)):
-            if not any(p.is_relative_to(q) for q in out):
-                out = [q for q in out if not q.is_relative_to(p)] + [p]
-        return out
+        """What a trusted room's shell never reads or writes, at each process start (walls.walled)."""
+        return walls.walled(name, self.room_confs, self.private, self.state, self.memory.scope.roots, self.read_dirs, self.accounts)
 
     def wall(self, name: str) -> dict[str, Any]:
-        """A trusted room's sandbox: the daemon's (WALL), its rooms.toml table adding denies and the network allowlist only
-        (config.unwalled refused the rest). The walled folders are denied the shell for reads and writes, the room's outbox
-        for writes (what went out stays as it went), and the owner's Python libraries re-opened to it read only. A room with
-        people's work/browser/profile and its KEEP are denied writes too: the web plug-in's form browser runs on that profile
-        by path, outside the wall, for its whole run, so a link the shell put there would turn it onto another folder (the
-        plug-in's nolink). The sandbox pins each folder above a denied path in place (a mount point is never renamed), so
-        browser/ cannot be moved aside for one with a link in it, and the rest of it stays the shell's: a browser that sees
-        that folder alone (a container's) puts a file on a form from there (need 164). A room with people's shell is denied
-        /mnt whole, whatever is mounted there: WSLg mounts the whole disk again under it and Windows' drives sit there, where
-        the sandbox, which hides each denied path where it is named, lays nothing, so the owner's files would be read there; the
-        resolver's file re-opened read only when it lives there (workers.resolver), as a hidden worker's unit has both
-        (workers.DOORS). Denied reads alone: the sandbox mounts / read only but for the room's own folders."""
-        own = dict(self.room_confs[name].get("sandbox") or {})
-        fs = {k: [str(x) for x in v] for k, v in dict(own.get("filesystem") or {}).items()}
-        walled = [str(p) for p in self.walled(name)]
-        outbox = str((self.state / "rooms" / name / "outbox").resolve())
-        browser = [str((self.state / "rooms" / name / "work").resolve() / "browser" / p) for p in ("profile", "KEEP")] if self.people(name) else []
-        mnt = [workers.MNT] if self.people(name) else []      # the whole disk again (WSLg), Windows' drives: an owner room's wall as it was
-        fs["denyRead"] = list(dict.fromkeys([*fs.get("denyRead", []), *walled, *map(str, mnt)]))
-        fs["denyWrite"] = list(dict.fromkeys([*fs.get("denyWrite", []), *walled, outbox, *browser]))
-        fs["allowRead"] = [str(p) for p in [*site_packages(), *science.reads(self.state), *workers.resolver(doors=mnt)]]   # the rooms' data-science Python too, DNS
-        return {**own, **WALL, "autoAllowBashIfSandboxed": own.get("autoAllowBashIfSandboxed", True), "filesystem": fs}
+        """A trusted room's sandbox (walls.wall), from what this daemon reads of the room."""
+        return walls.wall(name, self.room_confs, self.state, self.walled(name), self.people(name))
 
     def window(self, name: str) -> int:
         """The tokens a room's session keeps before Claude Code compacts it: rooms.toml `compact_window`, else budgets.toml
@@ -810,6 +736,22 @@ class Yerkd:
         roots = [context.layer_dir(self.private, self.room_confs[room]), (self.state / "rooms" / room / "work").resolve()]
         return any(p.is_relative_to(r) for r in roots) and not any(p.is_relative_to(d) for d in folders) and p not in files
 
+    def held_file(self, room: str, p: Path) -> nolink.Folder | None:
+        """The folder of `p`, a file of the room's own folders (may_send's), held part by part with O_NOFOLLOW from the room's
+        own folder (its work folder's) or its layer (nolink), when `p` is a plain file there, never a link; else None. The
+        caller closes it, and reads `p` and writes beside it through it alone for the whole of its use."""
+        rdir, layer = self.state / "rooms" / room, context.layer_dir(self.private, self.room_confs[room])
+        tops = [*((rdir, w, ("work",)) for w in dict.fromkeys((rdir / "work", (rdir / "work").resolve()))), (layer, layer, ())]
+        try:
+            at = next(nolink.Folder(b, *first, *p.parent.relative_to(t).parts, make=False) for b, t, first in tops if p.is_relative_to(t))
+        except (StopIteration, OSError):
+            return None
+        with contextlib.suppress(OSError):
+            if (k := at.kind(p.name)) is not None and stat.S_ISREG(k.st_mode):
+                return at
+        at.close()
+        return None
+
     def earlier_blocks(self, room: str) -> dict[str, tuple[str, str]]:
         """The paste rule's view of `room` (memory.earlier_blocks, read as the room's own lines are for its recall pack): built on
         the first fenced text that asks for it each day and kept until the date changes, since a block posted today never
@@ -843,6 +785,7 @@ class Yerkd:
             await ch.notify(room, f"{words.NOT_DONE} {words.NOT_SENT.format(name=Path(file).name, why=words.file_why('outside'))}")
             return {"ok": False, "error": f"{file} is outside this room's folders; only files from them can be sent; " "the room was told"}
         src = self.rooms.get(caller) or self.rooms[room]
+        fits = src.fits(src.rp.spec.audience) if caller == room and src.rp is not None else None   # made for whom: read at the call
         if bounce := await self.turned_back(caller, room, text, file):
             return {"ok": False, "error": bounce}
         self.sends += 1
@@ -852,15 +795,23 @@ class Yerkd:
         key = f"{turn}-s{self.sends}"                         # and this send's number: unique across restarts
         voice, why = voice_note.meta(Path(file)) if file else None, ""     # a note voice_note made goes as a voice message
         from .channels.discord import DeliveryFailed          # a post lost twice is the tool's error, as a lost one was
+        check = getattr(ch, "post_check", None) if fits is not None else None
+
+        def compared(k: str) -> str:                          # each post to its own channel (the text, a voice note, the words
+            if check is not None and fits is not None:        # after it, a file with its caption) under its own key: compared
+                check(room, k, fits)                          # on the loop inside that post's coroutine right before its send
+            return k
         try:
             if voice:                                         # Discord takes no words beside one, so they follow it
-                ids, why = await ch.send_voice(room, Path(file), voice, key=key, inbound=inbound)
-                ids += await ch.send_text(room, text, key=f"{key}-t", inbound=inbound) if text else []
+                ids, why = await ch.send_voice(room, Path(file), voice, key=compared(key), inbound=inbound)
+                ids += await ch.send_text(room, text, key=compared(f"{key}-t"), inbound=inbound) if text else []
             else:                                             # a page's room writes the words in its program when they answer it
-                ids = await (ch.send_file(room, Path(file), text, key=key, inbound=inbound) if file else
-                             ch.send_text(room, text, key=key, inbound=inbound))
+                ids = await (ch.send_file(room, Path(file), text, key=compared(key), inbound=inbound) if file else
+                             ch.send_text(room, text, key=compared(key), inbound=inbound))
         except (OSError, ValueError, DeliveryFailed) as e:
             return {"ok": False, "error": str(e)}
+        except OtherAudience:
+            return {"ok": False, "error": words.POST_OTHERS}
         log.info("send: %s -> %s, %d message(s)%s", caller or "?", room, len(ids), f", the voice note as a plain file: {why}" if why else "")
         return {"ok": True, "message_ids": ids, **({"voice_message": not why} if voice else {}),
                 **({"note": words.VOICE_AS_FILE.format(why=why)} if why else {})}
@@ -907,12 +858,14 @@ class Yerkd:
             return {"ok": False, "error": words.UNSEND_TOO_LONG.format(n=len(text))}
         if (take_back := getattr(self.channels.get(room), "take_back", None)) is None:
             return {"ok": False, "error": words.WATCH_NO_DISCORD}
+        src = self.rooms[room]                                # the edit's words, with who the calling session was made for,
+        said = CardText.of(text, src.fits(src.rp.spec.audience)) if text and src.rp is not None else text   # read at the call
         if text and (bounce := await self.turned_back(room, room, text, tool="unsend")):
             return {"ok": False, "error": bounce}
         done, missed = [], []
         for g, a in at.items():
             try:
-                done.append(await take_back(room, a, text))
+                done.append(await take_back(room, a, said))
             except watch.Failed as e:
                 missed.append({"message": g, "why": str(e)})
         log.info("unsend: %s, %d %s, %d not", room, len(done), "edited" if text else "deleted", len(missed))
@@ -1070,12 +1023,13 @@ class Yerkd:
         p = Path(path).expanduser().resolve()
         if room not in self.rooms or not self.may_send(room, p):
             return {"ok": False, "error": f"{p.name} is outside this room's folders; transcribe reads the files sent to it"}
-        if not p.is_file():                           # not audio: ffmpeg says so before anything is paid
+        if (at := self.held_file(room, p)) is None:   # not audio: ffmpeg says so before anything is paid
             return {"ok": False, "error": f"there is no file {p.name} in this room's folders"}
         whole, paid = uncapped(self.budgets), list[float]()     # [limits] uncapped: no money gate, the cost in the result instead
-        r = await asyncio.to_thread(transcribe.run, p, self.memory.embeddings_key, self.private / transcribe.GROQ_KEY,
-                                    self.booker(room, "transcribe", paid), owner_yes or whole, self.private / transcribe.META_KEY,
-                                    self.private / transcribe.GEMINI_KEY)
+        with at:                                      # its folder held for the whole run: the read and the transcript's write
+            r = await asyncio.to_thread(transcribe.run, at.path / p.name, self.memory.embeddings_key, self.private / transcribe.GROQ_KEY,
+                                        self.booker(room, "transcribe", paid), owner_yes or whole, self.private / transcribe.META_KEY,
+                                        self.private / transcribe.GEMINI_KEY, scratch=self.state / "rooms" / room, into=at)
         r = {**r, "usd": round(sum(paid), 4)} if whole else r
         log.info("transcribe: %s, %s", room, f"{r['segments']} segments, {r['uncertain']} uncertain" if r["ok"] else r["error"][:160])
         return r
@@ -1116,8 +1070,6 @@ class Yerkd:
             return {"ok": False, "error": words.WATCH_BOTH}
         if p and not self.may_send(room, p):
             return {"ok": False, "error": words.WATCH_NOT_HERE.format(name=p.name)}
-        if p and not p.is_file():
-            return {"ok": False, "error": words.WATCH_NO_FILE.format(name=p.name)}
         if not p and not watch.is_link(url):
             return {"ok": False, "error": words.WATCH_NOT_LINK.format(given=words.no_paths(url.strip())[:120])}
         more, at = "", None if p else watch.message(url)
@@ -1129,11 +1081,16 @@ class Yerkd:
             except watch.Failed as e:
                 return {"ok": False, "error": str(e)}
 
-        def hear(video: Path) -> dict[str, Any]:
+        def hear(video: Path, at: nolink.Folder) -> dict[str, Any]:
             return transcribe.run(video, self.memory.embeddings_key, self.private / transcribe.GROQ_KEY, self.booker(room, "watch"),
-                                  owner_yes, self.private / transcribe.META_KEY, self.private / transcribe.GEMINI_KEY)
-        root = self.state / "rooms" / room / "work" / watch.FOLDER
-        r, took = await (asyncio.to_thread(watch.run_file, p, frames, root, hear) if p else asyncio.to_thread(watch.run, url, frames, root, hear))
+                                  owner_yes, self.private / transcribe.META_KEY, self.private / transcribe.GEMINI_KEY, scratch=home, into=at)
+        home = self.state / "rooms" / room                 # its folders held from here, the room's own (nolink)
+        root = home / "work" / watch.FOLDER
+        own = self.held_file(room, p) if p else None         # the file's folder held for the whole call, its kind read through it
+        if p and own is None:
+            return {"ok": False, "error": words.WATCH_NO_FILE.format(name=p.name)}
+        with own or contextlib.nullcontext():
+            r, took = await (asyncio.to_thread(watch.run_file, p, frames, root, hear, home, own) if p else asyncio.to_thread(watch.run, url, frames, root, hear, home))
         r = {**r, "note": "; ".join(x for x in (r["note"], more) if x)} if more and r["ok"] else r
         if r.pop("shut", False):              # an Instagram post shut to a logged-out reader: the way, by the room's own tools
             r["error"] = words.WATCH_SHUT.format(why=r["error"], way=words.WATCH_SHUT_BROWSER if watch.browses(self.room_confs[room])
@@ -1173,8 +1130,11 @@ class Yerkd:
             return {"ok": False, "error": (words.TRANSCRIPTS_LISTING if busy[1] < 0 else words.TRANSCRIPTS_RUNNING).format(name=busy[0], n=busy[1])}
         most = max(1, min(transcripts.MOST, int(most) or transcripts.MOST))
         if p:
+            if (at := self.held_file(room, p)) is None:       # its folder held from the room's own: the list read through it alone
+                return {"ok": False, "error": words.TRANSCRIPTS_NO_FILE.format(name=p.name)}
             try:
-                got: dict[str, Any] = await asyncio.to_thread(transcripts.from_file, p, most)
+                with at:
+                    got: dict[str, Any] = await asyncio.to_thread(transcripts.from_file, p, most, at)
             except OSError as e:
                 return {"ok": False, "error": words.TRANSCRIPTS_NOT_LISTED.format(why=words.no_paths(str(e))[:160] or words.WATCH_NO_WHY)}
         elif links:
@@ -1197,21 +1157,23 @@ class Yerkd:
         if not got["ok"]:
             log.info("transcripts: %s, %s", room, got["error"][:160])
             return got
-        try:
-            folder = transcripts.folder_for(self.state / "rooms" / room / "work" / transcripts.FOLDER, got["name"])
+        try:                                           # held from the room's own folder until its run ends (transcripts_run)
+            into = watch.held(self.state / "rooms" / room / "work" / transcripts.FOLDER, got["name"], self.state / "rooms" / room)
         except watch.Failed as e:
             return {"ok": False, "error": str(e)}
+        folder = into.real
         groq, openai, deep = self.private / transcribe.GROQ_KEY, self.memory.embeddings_key, self.private / transcribe.DEEPINFRA_KEY
         name = transcripts.engine(groq, openai, deep)[0]
-        todo = [v for v in got["videos"] if not (folder / f"{v['id']}.txt").is_file()]
+        todo = [v for v in got["videos"] if not watch.regular(into, f"{v['id']}.txt")]
         usd, minutes = transcripts.estimate(todo, name), round(sum(v["seconds"] or transcripts.GUESS for v in todo) / 60)
         engine = f"{name}/{transcribe.PASSES[name][1]}" if name else words.TRANSCRIPTS_NO_ENGINE    # its host too, as its spend rows say
         if usd > transcribe.GATE_USD and not (owner_yes or uncapped(self.budgets)):
+            into.close()
             return {"ok": False, "error": words.TRANSCRIPTS_OVER_GATE.format(n=len(todo), minutes=minutes, usd=usd, engine=engine)}
         self.transcribing[room] = (got["name"], len(todo), made)
         line = float("inf") if owner_yes or uncapped(self.budgets) else transcribe.GATE_USD     # the run books no more than it was let
         said = words.TRANSCRIPTS_FILE.format(n=len(got["videos"]), name=p.name) if p else words.TRANSCRIPTS_LINKS.format(n=len(got["videos"]))
-        task = asyncio.get_running_loop().create_task(self.transcripts_run(room, url.strip() or said, got, folder, line, made))
+        task = asyncio.get_running_loop().create_task(self.transcripts_run(room, url.strip() or said, got, into, line, made))
         self.later.add(task)
         task.add_done_callback(self.later.discard)
         log.info("transcripts: %s, %s, %d videos (%d to do), up to US$%.2f", room, got["name"], len(got["videos"]), len(todo), usd)
@@ -1225,20 +1187,22 @@ class Yerkd:
                                                          usd=usd, engine=engine, signed=signed, folder=folder,
                                                          paced=words.TRANSCRIPTS_PACED.format(took=words.span(took)) if took else "")}
 
-    async def transcripts_run(self, room: str, url: str, got: dict[str, Any], folder: Path, line: float, made: str) -> None:
+    async def transcripts_run(self, room: str, url: str, got: dict[str, Any], into: nolink.Folder, line: float, made: str) -> None:
         """The run off the loop, then its one turn in the room (a run that broke says why in its turn); the room is free
         for its next run either way. The turn carries `made` (who the calling session was made for) and goes only to a session
-        made for it; when the room answers others by then, its own held line alone (TRANSCRIPTS_HELD)."""
+        made for it; when the room answers others by then, its own held line alone (TRANSCRIPTS_HELD). The profile's folder
+        `into`, held from the room's own folder by the tool: the run writes in it by its /proc path, the answer names the real one."""
         try:
-            r = await asyncio.to_thread(transcripts.run, url, got["videos"], folder, self.private / transcribe.GROQ_KEY,
-                                        self.memory.embeddings_key, self.booker(room, "transcripts"), self.stopping, line,
-                                        signin.accounts(self.private) if self.owner(room) else {},     # an owner's room's alone
-                                        deepinfra_key=self.private / transcribe.DEEPINFRA_KEY)
+            r = into.named(await asyncio.to_thread(transcripts.run, url, got["videos"], into.proc(), self.private / transcribe.GROQ_KEY,
+                                                   self.memory.embeddings_key, self.booker(room, "transcripts"), self.stopping, line,
+                                                   signin.accounts(self.private) if self.owner(room) else {},     # an owner's room's alone
+                                                   deepinfra_key=self.private / transcribe.DEEPINFRA_KEY))
         except Exception as e:                           # the room hears of it, never a run that ends unsaid
             log.exception("transcripts: %s, %s broke", room, got["name"])
             r = {"ok": False, "error": words.line(str(e) or type(e).__name__, 160)}
         finally:
             self.transcribing.pop(room, None)
+            into.close()
         if r["ok"]:
             fails, (why, most) = r["failed"], transcripts.most_failed(r["failed"])
             why = (words.TRANSCRIPTS_MOST if len(fails) > 1 else words.TRANSCRIPTS_ONLY).format(n=most, why=why) if fails else ""
@@ -1356,15 +1320,16 @@ class Yerkd:
         p = Path(path).expanduser().resolve()
         if room not in self.rooms or not self.may_send(room, p):
             return {"ok": False, "error": words.ZOOM_NOT_HERE.format(name=p.name)}
-        if not p.is_file():
+        if (at := self.held_file(room, p)) is None:      # its folder held from the room's own: the read through it alone
             return {"ok": False, "error": words.REVERSE_NO_FILE.format(name=p.name)}
-        if not pictures.is_picture(p):
-            return {"ok": False, "error": words.ZOOM_NOT_PICTURE.format(name=p.name)}
-        into = self.state / "rooms" / room / "work" / pictures.ZOOM / p.parent.name
-        try:                       # made and held from the room's own folder (nolink): a link on the way refused, never followed
-            r = await asyncio.to_thread(pictures.zoom, p, (x0, y0, x1, y1), into, self.state / "rooms" / room)
-        except OSError as e:
-            r = {"ok": False, "error": e.strerror or str(e)}
+        with at:
+            if not pictures.is_picture(p):
+                return {"ok": False, "error": words.ZOOM_NOT_PICTURE.format(name=p.name)}
+            into = self.state / "rooms" / room / "work" / pictures.ZOOM / p.parent.name
+            try:                   # made and held from the room's own folder (nolink): a link on the way refused, never followed
+                r = await asyncio.to_thread(pictures.zoom, p, (x0, y0, x1, y1), into, self.state / "rooms" / room, at)
+            except OSError as e:
+                r = {"ok": False, "error": e.strerror or str(e)}
         log.info("zoom: %s, %s", room, f"{p.name}, box {r['box_px']} at {r['scale']}x" if r["ok"] else r["error"][:160])
         return r
 

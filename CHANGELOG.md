@@ -9,6 +9,57 @@ files into pieces changes.
 
 ## 2026-12-12
 
+### room-races-2026-12-12 (no folder of a room can be swapped for a link between Yerk's check and its write or read, and the rooms' walls live in a module of their own)
+
+- What Yerk writes in a room's work folder, or reads from it, goes through the folder held open from the room's own folder
+  for the whole of its use: a watched post's folder and a file's frames, a profile's transcripts for their whole run, a
+  rendered document's PDF or picture, a voice note, the nightly sweep's moves and removals and a room's own trash, and a
+  room with people's browser folder at a start. A folder its shell swaps for a link meanwhile takes nothing out of the room.
+- A profile's transcripts run reads each video's file at its own name, never through a link there, and the transcripts
+  tool reads a list of links through the list's folder held from the room's own, so a link put at either is read as none.
+- LibreOffice converts a copy of the document in a folder of its own; the PDF is then made beside the document.
+- The memory index and `yerk files backfill` read a file sent to a room through its folder held, never through a link.
+- A scheduled job's run is made with the stamp of its own taking, and adding, ending or removing a job reads the jobs file
+  under its lock: two adds of one name never both pass, and a one-shot's end never takes out a job set again meanwhile.
+- A room with people starts one worker of its own at a time even when a start waits for the PC or for its line: a second,
+  from the room's own tool or a job, is refused as before while the first is starting.
+- The rooms' walls are in `yerk_ai/walls.py`; what they allow and deny is unchanged.
+- The watch tool's downloads, caption tracks and frames are written in a folder of the call's own outside the work folder
+  and then moved into the post's folder, so a link put at a file's name there is replaced, never written through; the
+  pieces transcribe cuts a recording into are made outside the recording's folder too.
+- A watched video, its transcript and a recording transcribe reads are opened once, never through a link put at their
+  name after Yerk checked them; ffprobe and ffmpeg read that open file, not the name.
+- A file a room asks `watch` or `transcribe` to read is held through its folder for the whole call, from the check to the
+  transcript written beside it: a folder its shell swaps for a link meanwhile takes nothing out of the room.
+- `render` holds a .tex's or a page's folder for the whole run and hands its sandbox that folder itself, never its path,
+  so LaTeX and Chromium see the room's own files whatever the folder's name points at; page counts and `zoom`'s picture
+  are read the same way.
+- A worker of a room with people no longer sees its room's browser folder at all: its unit lays an empty folder of its own
+  over it, from nowhere a shell of the room can write, so a swap of that folder at any moment shows the worker nothing; a
+  folder the room's shell swapped for a link before the start still refuses it.
+- A room's reply, its card's progress and a send of its own words are compared with who the room answers right before
+  each is posted, on the same loop that adds a person: words made before a change are never posted after it; the messages
+  they answered run again in a new session for whoever the room answers now.
+- A room's voice note, the words sent after it, and a file with its caption are compared with who the room answers right
+  before each is posted, as its text is, a post sent once more after a lost connection too: none of it goes once the room
+  answers others, and the room's `send` says so.
+- A card's text is shown only while the room answers who every session whose words are on it was made for: an edit
+  that waited on Discord's one-a-second limit, or a card a run carried across a change of who the room answers, is never
+  shown to the people the room answers since.
+- A turn that ends unanswered once the room answers others says "not answered" and why in Yerk's own words alone: its
+  card, with the steps the session took, is taken down, never kept; a quiet turn's card is compared the same way.
+- A worker's card shows nothing more once its room answers others than the worker was started for: it is closed, its
+  later steps and its result never shown there. Its report is kept for the owner as before.
+- `unsend` with new words edits a post only while the room answers who the session asking was made for; once it
+  answers others, the post stays as it was and `unsend` says why.
+- A job add that fails takes out only what it added itself: an add of the same name that came in between keeps its job.
+- The tests: each race a judge found is a test of its own, and a test that waited with no deadline fails in its own words
+  after five seconds.
+- The test of a profile run's scratch folder swapped for a link swaps the folder yt-dlp answered in, once it answered and
+  before the run writes there, as a room's shell could: on the code before this branch the listing lands outside the room.
+
+**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 489 to 48,449.
+
 ### job-week-line (an agent job's runs start only while its account's week reads under a line its owner sets)
 
 - An agent job takes `week_under`, a whole number from 1 to 99: a run starts only while the weekly meter of the account it
