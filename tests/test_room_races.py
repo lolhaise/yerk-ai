@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import pytest
 from openpyxl import Workbook
 
 from yerk_ai import files, memindex, nolink, render, retention, transcripts, voice_note, watch, words, workers
@@ -686,3 +687,169 @@ def test_a_watched_files_folder_swapped_for_a_link_while_it_is_watched_takes_no_
     assert acted, r
     assert [f for f in landed(outside) if f != "clip.mov"] == [] and r.get("seconds") != 7.0, r
     assert r["ok"] and r["transcript"] and (p.parent.with_name(f"{p.parent.name}-aside") / "clip.transcript.txt").is_file(), r
+
+
+# O2: the document's folder swapped for a link to a folder of the owner's between the daemon's check and the sandbox's bind
+# of it by path; swapped back before the PDF is settled through the folder held at the write. The hold is now taken before
+# the run (held runs before box), so the stand-in puts the folder back after the call as well.
+def swap_back(folder: Path, acted: list[str]) -> None:
+    if acted == ["swapped"] and folder.is_symlink():
+        folder.unlink()
+        folder.with_name(f"{folder.name}-aside").rename(folder)
+        acted.append("back")
+
+
+def tex_swap(tmp_path, monkeypatch, y, work):
+    outside, drafts = outside_of(tmp_path), work / "drafts"
+    drafts.mkdir()
+    (doc := drafts / "report.tex").write_text("\\documentclass{article}\n\\begin{document}\nA placeholder.\n\\end{document}\n")
+    (outside / "report.tex").write_text(f"% {CANARY}\n")          # the owner's file of the same name
+    real_box, real_held, acted = render.box, render.held, []
+
+    def box(*a, **k):                                    # the stand-in shell: as the sandbox is composed, the folder swapped
+        if not acted:
+            drafts.rename(drafts.with_name("drafts-aside"))
+            drafts.symlink_to(outside, target_is_directory=True)
+            acted.append("swapped")
+        return real_box(*a, **k)
+
+    def held(d):                                         # ... and put back before the PDF is settled beside the document
+        swap_back(drafts, acted)
+        return real_held(d)
+    monkeypatch.setattr(render, "box", box)
+    monkeypatch.setattr(render, "held", held)
+    r = asyncio.run(y.tool_render("example-room", str(doc)))
+    swap_back(drafts, acted)
+    return r, acted
+
+
+def boxed():
+    from yerk_ai.channels import page
+    return page.sandbox_starts() and os.access("/usr/bin/python3", os.X_OK)
+
+
+@pytest.mark.skipif(not boxed(), reason="bubblewrap cannot start here")
+def test_o2_a_documents_folder_swapped_for_a_link_before_the_sandbox_binds_it_renders_nothing_of_the_owners_into_the_room(tmp_path, monkeypatch):
+    from test_render import tex_room
+    y, work, _ = tex_room(tmp_path, monkeypatch)
+    r, acted = tex_swap(tmp_path, monkeypatch, y, work)
+    assert acted == ["swapped", "back"], (acted, r)
+    assert holding(work, CANARY) == [], r
+
+
+STAND_IN_BWRAP = '''
+import os, sys
+a, i, binds, chdir = sys.argv[1:], 0, {}, None
+while i < len(a) and a[i].startswith("--"):
+    o = a[i]
+    if o in ("--ro-bind", "--bind", "--ro-bind-try"):
+        binds[a[i + 2]] = a[i + 1]
+        i += 3
+    elif o in ("--ro-bind-fd", "--bind-fd"):            # a bind from an open fd: the folder it holds, as bwrap binds one
+        binds[a[i + 2]] = f"/proc/self/fd/{a[i + 1]}"
+        i += 3
+    elif o in ("--setenv", "--symlink"):
+        if o == "--setenv":
+            os.environ[a[i + 1]] = a[i + 2]
+        i += 3
+    elif o in ("--chdir", "--proc", "--dev", "--tmpfs"):
+        chdir = a[i + 1] if o == "--chdir" else chdir
+        i += 2
+    else:
+        i += 1
+os.chdir(os.path.realpath(binds[chdir]))         # a bind's source opened by its path, a link on it followed, as bwrap does
+os.execvp(a[i], a[i:])
+'''
+STAND_IN_LATEXMK = '''
+import sys
+from pathlib import Path
+args = sys.argv[1:]
+out, src = Path(next(x for x in args if x.startswith("-outdir=")).split("=", 1)[1]), Path(args[-1])
+seen = src.read_bytes()
+objs = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"]
+pdf, at = b"%PDF-1.4\\n%" + seen.replace(b"\\n", b" ") + b"\\n", []
+for i, o in enumerate(objs, 1):
+    at.append(len(pdf))
+    pdf += ("%d 0 obj\\n%s\\nendobj\\n" % (i, o)).encode()
+xref = len(pdf)
+pdf += ("xref\\n0 %d\\n0000000000 65535 f \\n" % (len(objs) + 1)).encode() + b"".join(b"%010d 00000 n \\n" % x for x in at)
+pdf += ("trailer\\n<< /Size %d /Root 1 0 R >>\\nstartxref\\n%d\\n%%%%EOF\\n" % (len(objs) + 1, xref)).encode()
+(out / (src.stem + ".pdf")).write_bytes(pdf)
+'''
+
+
+def test_o2_the_same_swap_with_a_stand_in_sandbox_that_binds_by_path_as_bwrap_does(tmp_path, monkeypatch):
+    from test_render import room as render_room
+    y, work, bin_ = render_room(tmp_path, monkeypatch)
+    for name, body in (("bwrap", STAND_IN_BWRAP), ("latexmk", STAND_IN_LATEXMK)):
+        (bin_ / name).write_text(f"#!{sys.executable}{body}")
+        (bin_ / name).chmod(0o755)
+    for p in render.TEX:
+        (bin_ / p).touch()
+        (bin_ / p).chmod(0o755)
+    r, acted = tex_swap(tmp_path, monkeypatch, y, work)
+    assert acted == ["swapped", "back"], (acted, r)
+    assert holding(work, CANARY) == [], r
+
+
+@pytest.mark.skipif(not boxed(), reason="bubblewrap cannot start here")
+def test_a_pages_folder_swapped_for_a_link_before_the_sandbox_binds_it_draws_nothing_of_the_owners(tmp_path, monkeypatch):
+    """The page picture: page_box bound the page's folder by its path and Chromium was sent to the page by it; the folder
+    swapped for a link to a folder of the owner's holding a page of the same name drew that page into the room's picture.
+    Now the folder held before the run is bound by its fd. The fake Chromium, in the real sandbox, reads the page at its
+    URL's path and carries what it read back in its PNG."""
+    from test_render import PAGE_DOC, page_room
+    y, work, _, cr = page_room(tmp_path, monkeypatch)
+    outside, cards = outside_of(tmp_path), work / "cards"
+    cards.mkdir()
+    (doc := cards / "card.html").write_text(PAGE_DOC)
+    (outside / "card.html").write_text(f"<!doctype html><p>{CANARY}</p>")    # the owner's page of the same name
+    (cr / "chromium.json").write_text(json.dumps({"h": 300, "read": {"page": str(doc)}}))
+    real_box, real_held, acted = render.page_box, render.held, []
+
+    def page_box(*a, **k):                               # the stand-in shell: as the sandbox is composed, the folder swapped
+        if not acted:
+            cards.rename(cards.with_name("cards-aside"))
+            cards.symlink_to(outside, target_is_directory=True)
+            acted.append("swapped")
+        return real_box(*a, **k)
+
+    def held(d):                                         # ... and put back before the picture is settled beside the page
+        swap_back(cards, acted)
+        return real_held(d)
+    monkeypatch.setattr(render, "page_box", page_box)
+    monkeypatch.setattr(render, "held", held)
+    r = asyncio.run(y.tool_render("example-room", str(doc)))
+    swap_back(cards, acted)
+    assert acted == ["swapped", "back"], (acted, r)
+    assert holding(work, CANARY) == [], r
+    assert r["ok"] and "A placeholder card." in (cards / "card.png").read_bytes().decode(errors="replace"), r     # the room's own page
+
+
+@FFMPEG
+def test_a_pictures_folder_swapped_for_a_link_after_its_check_zooms_nothing_of_the_owners(tmp_path, monkeypatch, clips):  # noqa: F811
+    """The zoom source (C5d's zoom): the picture was read by its path, its header and ffmpeg's input, after the daemon's
+    check; its folder swapped for a link to a folder of the owner's holding a picture of the same name zoomed that one.
+    Now it is opened once through its folder held from the room's own. The room's picture is square, the owner's 2:1."""
+    import struct
+    from yerk_ai import pictures
+    from test_zoom import made, png
+    from test_zoom import room as zoom_room
+    y, inbox = zoom_room(tmp_path)
+    outside = outside_of(tmp_path)
+    (pic := inbox / "scan.png").write_bytes(png(64, 64))
+    made(outside / "scan.png", "80x40")                  # the owner's picture of the same name
+    real, acted = pictures.size, []
+
+    def size(path):                                      # the stand-in shell: the daemon checked the picture; its folder swapped
+        if not acted:
+            swapped(inbox, outside)
+            acted.append(1)
+        return real(path)
+    monkeypatch.setattr(pictures, "size", size)
+    r = asyncio.run(y.tool_zoom("example-room", str(pic), 0.0, 0.0, 1.0, 1.0))
+    assert acted, r
+    assert r.get("box_px") != [0, 0, 80, 40], r
+    w, h = struct.unpack(">II", Path(r["file"]).read_bytes()[16:24])
+    assert r["ok"] and w == h, r

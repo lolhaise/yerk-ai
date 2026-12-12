@@ -1306,15 +1306,16 @@ class Yerkd:
         p = Path(path).expanduser().resolve()
         if room not in self.rooms or not self.may_send(room, p):
             return {"ok": False, "error": words.ZOOM_NOT_HERE.format(name=p.name)}
-        if not p.is_file():
+        if (at := self.held_file(room, p)) is None:      # its folder held from the room's own: the read through it alone
             return {"ok": False, "error": words.REVERSE_NO_FILE.format(name=p.name)}
-        if not pictures.is_picture(p):
-            return {"ok": False, "error": words.ZOOM_NOT_PICTURE.format(name=p.name)}
-        into = self.state / "rooms" / room / "work" / pictures.ZOOM / p.parent.name
-        try:                       # made and held from the room's own folder (nolink): a link on the way refused, never followed
-            r = await asyncio.to_thread(pictures.zoom, p, (x0, y0, x1, y1), into, self.state / "rooms" / room)
-        except OSError as e:
-            r = {"ok": False, "error": e.strerror or str(e)}
+        with at:
+            if not pictures.is_picture(p):
+                return {"ok": False, "error": words.ZOOM_NOT_PICTURE.format(name=p.name)}
+            into = self.state / "rooms" / room / "work" / pictures.ZOOM / p.parent.name
+            try:                   # made and held from the room's own folder (nolink): a link on the way refused, never followed
+                r = await asyncio.to_thread(pictures.zoom, p, (x0, y0, x1, y1), into, self.state / "rooms" / room, at)
+            except OSError as e:
+                r = {"ok": False, "error": e.strerror or str(e)}
         log.info("zoom: %s, %s", room, f"{p.name}, box {r['box_px']} at {r['scale']}x" if r["ok"] else r["error"][:160])
         return r
 

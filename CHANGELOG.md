@@ -29,8 +29,11 @@ files into pieces changes.
   name after Yerk checked them; ffprobe and ffmpeg read that open file, not the name.
 - A file a room asks `watch` or `transcribe` to read is held through its folder for the whole call, from the check to the
   transcript written beside it: a folder its shell swaps for a link meanwhile takes nothing out of the room.
+- `render` holds a .tex's or a page's folder for the whole run and hands its sandbox that folder itself, never its path,
+  so LaTeX and Chromium see the room's own files whatever the folder's name points at; page counts and `zoom`'s picture
+  are read the same way.
 
-**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 311 to 48,113.
+**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 333 to 48,135.
 
 ### room-wall-mounts-2026-12-12 (a room with people's shell is shut out of /mnt, where the disk is mounted again and Windows' drives sit)
 

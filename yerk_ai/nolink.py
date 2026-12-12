@@ -116,6 +116,13 @@ class Folder:
             raise Linked()
         return st
 
+    def is_file(self, name: str) -> bool:
+        """Whether a plain file is at `name` in the folder, its kind read through the fd and never through a link."""
+        try:
+            return stat.S_ISREG(os.stat(plain(name), dir_fd=self.fd, follow_symlinks=False).st_mode)
+        except OSError:
+            return False
+
     def create(self, name: str, mode: int = 0o600) -> Into:
         """A new file at `name`, O_CREAT|O_EXCL|O_NOFOLLOW: Linked when a link is there, FileExistsError for anything else."""
         try:
