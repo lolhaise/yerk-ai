@@ -1175,8 +1175,8 @@ NEED_READY = WORKING + " need {n}: PR {pr} read cold at {sha}, so it waits its t
 NEED_LANDING = WORKING + " need {n}: PR {pr} takes its turn to land"
 NEED_FOLDING = WORKING + " need {n}: PR {pr} does not hold origin/main at its turn, so main is folded in (no fix counted)"
 NEED_FOLDED = WORKING + " need {n}: PR {pr} holds origin/main again, its checks run again"
-NEED_LINE_PAUSED = (NOT_DONE + " need {n}: its deploy failed, so no need merges until a person runs `yerk needs resume` or "
-                    "`yerk needs done` for it; builds, checks, fixes and cold reads go on")
+NEED_LINE_PAUSED = (NOT_DONE + " need {n}: the land line is paused (a deploy failed), so no need merges until a person runs "
+                    "`yerk needs resume` or `yerk needs done` for the need whose deploy failed; builds, checks, fixes and cold reads go on")
 NEED_LINE_RESUMED = DONE + " the needs' land line goes on: merges start again by themselves"
 NEED_NO_ACCOUNT = (WORKING + " no account has room for a need's worker now (each rests, is past [needs] week_stop or runs "
                    "its need workers), so the next one waits and starts by itself")

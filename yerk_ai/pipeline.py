@@ -906,8 +906,15 @@ class Pipeline:
         """The land line, one need at a time ([needs] at_once above 1; at 1 only a need left ready when it was lowered): with
         none holding it and none merged and not live, the first ready need in the order (`key`) takes it (`landing` on its
         row, said once); the one holding it while ready goes on to `merge` (behind main: a fold first; paused or another
-        merged and not live: it waits). A need that stops leaves the line (`stop`). A pause that a person released is said."""
+        merged and not live: it waits). A need that stops leaves the line (`stop`). A pause that a person released is said; at
+        at_once 1, where no merge reads it, a pause is cleared as `resume` clears it and said once; above it, a need that takes
+        the line while it is paused is told so with its own number."""
         rows = needs.load(self.y.state)
+        if not self.wide() and self.paused():
+            with contextlib.suppress(OSError):
+                if await asyncio.to_thread(resume, self.y.state):
+                    self.was = False                     # said here once, never again by the test below
+                    await self.say(words.NEED_LINE_RESUMED)
         if not self.wide() and not any(r.get("state") == "ready" or r.get("landing") for r in rows):
             return
         if (on := self.paused()) != self.was and self.was is not None and not on:
@@ -920,6 +927,8 @@ class Pipeline:
             if (holder := await self.set(ready[0], {"landing": self.now()}, "ready")) is None:
                 return
             await self.say(words.NEED_LANDING.format(n=needs.called(self.y.state, holder), pr=holder["pr"]))
+            if self.paused():                            # it cannot merge until a person resumes the line: said, once, with its number
+                await self.say(words.NEED_LINE_PAUSED.format(n=needs.called(self.y.state, holder)))
         if holder.get("state") == "ready":               # merge's own tests: paused, or the one ahead not live yet, it waits
             await self.merge(holder)
 

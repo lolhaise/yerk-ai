@@ -424,6 +424,45 @@ def test_a_land_turns_merge_refused_on_a_pull_request_a_person_merged_takes_the_
     assert rec.lines.count(words.NEED_MERGED.format(n=needs.called(y.state, r2), pr=8)) == 1
 
 
+# a pause never outlives its road and never blocks in silence
+def test_a_pause_left_by_a_deploy_that_failed_at_five_is_cleared_at_one_said_once_and_at_five_again_the_next_ready_need_merges(wide):
+    y, rec, hub, units, weeks = wide
+    day = filed(y, 3)
+    asyncio.run(y.pipeline.set(row(y, day, 1), {"state": "deploying", "pr": 7, "merged_at": time.time() - 60, "merge": "e" * 40,
+                                                 "unit": "yerk-deploy-ex", "deploy_at": time.time() - 30}))
+    y.ledger.deploy(kind="deploy", unit="yerkd", before="0" * 7, after="e" * 7, outcome="failed", note="a placeholder failure")
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day, 1)["state"] == "held" and y.pipeline.paused()
+    y.conf["needs"]["at_once"] = 1
+    asyncio.run(y.pipeline.tick())
+    assert not y.pipeline.paused() and rec.lines.count(words.NEED_LINE_RESUMED) == 1
+    asyncio.run(y.pipeline.tick())
+    assert rec.lines.count(words.NEED_LINE_RESUMED) == 1 and row(y, day, 1)["state"] == "held"
+    y.conf["needs"]["at_once"] = 5                       # raised again: a ready need lands in its turn
+    on_pr(y, hub, day, 2, 8, "b" * 40)
+    ready(y, day, 2, 8, "b" * 40)
+    asyncio.run(y.pipeline.tick())
+    assert merges(hub) == [(f"/repos/{SLUG}/pulls/8/merge", "b" * 40)] and row(y, day, 2)["state"] == "merged"
+    assert rec.lines.count(words.NEED_LINE_RESUMED) == 1
+
+
+def test_a_need_that_takes_the_line_while_it_is_paused_is_told_once_with_its_own_number_and_does_not_merge(wide):
+    y, rec, hub, units, weeks = wide
+    day = filed(y, 2)
+    asyncio.run(y.pipeline.set(row(y, day, 1), {"state": "deploying", "pr": 7, "merged_at": time.time() - 60, "merge": "e" * 40,
+                                                 "unit": "yerk-deploy-ex", "deploy_at": time.time() - 30}))
+    asyncio.run(y.pipeline.failed(row(y, day, 1), "deploy failed: a placeholder"))
+    assert y.pipeline.paused()
+    on_pr(y, hub, day, 2, 8, "b" * 40)
+    ready(y, day, 2, 8, "b" * 40)
+    asyncio.run(y.pipeline.tick())
+    asyncio.run(y.pipeline.tick())
+    two = needs.called(y.state, row(y, day, 2))
+    assert row(y, day, 2)["landing"] and rec.lines.count(words.NEED_LANDING.format(n=two, pr=8)) == 1
+    assert rec.lines.count(words.NEED_LINE_PAUSED.format(n=two)) == 1 and merges(hub) == [] and row(y, day, 2)["state"] == "ready"
+    assert rec.lines.count(words.NEED_LINE_PAUSED.format(n=needs.called(y.state, row(y, day, 1)))) == 1
+
+
 # D11: the test slots
 def waiter(d: Path, *more: str, command: list[str], wait: str = "1") -> subprocess.Popen:
     return subprocess.Popen([sys.executable, "-P", "-m", "yerk_ai.hold", "--slots", str(d), "--of", "3", "--wait", wait, *more, "--",
