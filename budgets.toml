@@ -3315,7 +3315,8 @@ secs = 60
 # 2026-12-12, owner-config-2026-12-12 fix 1: a refused config call leaves nothing (a make reserves its key first and an add
 # refused after it is "made"; a put back takes its backup out; a write that fails is a refused call), yerkd.toml's bytes
 # kept as they are, a told line said only in a room of the owner's, and a config call's card row from its kind alone, not
-# folded to fit: daemon.py 82 (fill and unmade, 22; sender_make's steps, 23, and webhook_drop, 7; senders_write, 17;
-# key_put, 8; tool_config's made, 3; say_told's owner check, 2), words.py 11 (the new lines, 6; the card's table, 5),
-# card.py 2, setup.py 1 (an inserted test_senders line takes its header's line ending). 48,209: 48,113 plus 96.
-lines = 48209
+# folded to fit: daemon.py 85 (fill and unmade, 22; sender_make's steps, 23, and webhook_drop, 7; senders_write, 17;
+# key_put, 8; tool_config's made, 3; configure's restart, 3; say_told's owner check, 2), words.py 11 (the new lines, 6;
+# the card's table, 5), card.py 2, setup.py 1 (an inserted test_senders line takes its header's line ending). 48,212:
+# 48,113 plus 99.
+lines = 48212

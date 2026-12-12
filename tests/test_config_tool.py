@@ -544,10 +544,17 @@ def test_t18_a_write_that_fails_is_a_refused_call_that_leaves_nothing_and_says_n
     finally:
         (box.priv / "secrets").chmod(0o700)
     assert got == {"ok": False, "line": words.CONFIG_NOT_WRITTEN} and secrets(box) == ["discord.token"] and len(box.fake.made) == 1
+    quiet = Quiet(monkeypatch)
+
+    def no_record(folder, d):
+        raise OSError(28, why, str(folder))
+    monkeypatch.setattr(setup, "keep_waits", no_record)
+    answers.append(got := config(box, "restart"))                            # a restart whose waiting record is not written
+    assert got == {"ok": False, "line": words.CONFIG_NOT_WRITTEN} and quiet.started == [] and setup.waits(box.state) == {}
     assert words.CONFIG_NOT_WRITTEN == "not changed: a file of this change could not be written, so nothing of it is kept; try again in a while"
-    assert [r[2] for r in rows(box.y)] == ["refused"] * 5 and same(box)
+    assert [r[2] for r in rows(box.y)] == ["refused"] * 6 and same(box)
     logged = [r.getMessage() for r in caplog.records]
-    assert sum(m.startswith("config: refused ") and m.endswith(words.CONFIG_NOT_WRITTEN) for m in logged) == 5
+    assert sum(m.startswith("config: refused ") and m.endswith(words.CONFIG_NOT_WRITTEN) for m in logged) == 6
     for said in ([json.dumps(a) for a in answers] + logged + [repr(rows(box.y))]):
         assert why not in said and str(box.tmp) not in said and TOKEN not in said, said
 
@@ -614,8 +621,16 @@ def test_t19_q3_the_reservation_is_there_empty_and_0600_at_the_make_and_a_file_t
     last = config(box, "test-sender-make", to="her-room", name="landed")
     assert last == {"ok": False, "line": words.CONFIG_HOOK_THERE.format(name="landed")}
     assert (box.priv / "secrets" / "landed.webhook").read_bytes() == THEIRS and dropped == [ADDRESS + "-again"]   # its webhook taken back
-    assert box.dc.test_senders == {55, 22} and len(box.fake.made) == 2
-    said_nowhere(got, caplog, box, json.dumps(last))
+
+    async def written_into(cid, *, name):                                     # the re-judge's road: a key written at the name meanwhile
+        (box.priv / "secrets" / f"{name}.webhook").write_bytes(THEIRS)
+        return await make(cid, name=name)
+    box.fake.create_webhook = written_into
+    into = config(box, "test-sender-make", to="her-room", name="into")
+    assert into == {"ok": False, "line": words.CONFIG_HOOK_THERE.format(name="into")} and len(dropped) == 2
+    assert (box.priv / "secrets" / "into.webhook").read_bytes() == THEIRS                       # never written over, never removed
+    assert box.dc.test_senders == {55, 22} and len(box.fake.made) == 3
+    said_nowhere(got, caplog, box, json.dumps(last), json.dumps(into))
 
 
 def test_t19_m2_an_address_on_any_other_host_is_refused_and_never_asked(box):

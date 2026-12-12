@@ -89,12 +89,12 @@ def fill(fd: int, data: bytes) -> None:
     os.fsync(fd)
 
 
-def unmade(fd: int | None, path: Path, folder: Path | None) -> None:
+def unmade(fd: int | None, path: Path | None, folder: Path | None) -> None:
     """A refused config call's own file taken back: `path` removed while it is still the file this call opened as `fd` (closed
     here), then `folder`, when this call made it, if empty. Nothing of another's is removed; an error on the way is let be."""
     if fd is not None:
         with contextlib.suppress(OSError):
-            if os.path.samestat(os.fstat(fd), os.lstat(path)):
+            if path is not None and os.path.samestat(os.fstat(fd), os.lstat(path)):
                 path.unlink()
         with contextlib.suppress(OSError):
             os.close(fd)
@@ -1956,7 +1956,10 @@ class Yerkd:
         if kind == "restart":                # no file changed: setup's quiet restart, its lines kept for this room (setup.told)
             change: dict[str, Any] = {"name": "config restart", "op": "restart", "texts": setup.texts(self.private), "journal": None,
                                       "written": [], "moved": [], "room": room}
-            line = await asyncio.to_thread(setup.restarting, self.private, self.state, change, words.CONFIG_BY_HAND)
+            try:
+                line = await asyncio.to_thread(setup.restarting, self.private, self.state, change, words.CONFIG_BY_HAND)
+            except OSError:                  # its waiting record not written, so nothing started
+                return False, words.CONFIG_NOT_WRITTEN, ""
             return not line.startswith(words.NOT_DONE), line, ""
         if kind == "key-put":
             return await asyncio.to_thread(self.key_put, room, name, file)
@@ -2076,10 +2079,10 @@ class Yerkd:
         """test-sender-make, each step its own: the secrets folder's `name`.webhook reserved first (O_EXCL, O_NOFOLLOW, 0600,
         empty: one there already, or any error, refuses with nothing made); then a webhook named `name` made by the bot's own
         client on room `to`'s Discord channel (a make that fails takes the reservation back); then its address written into
-        the reservation, the one open of that file in the call (a write that fails, or a name another file took meanwhile,
-        takes back the reservation and, on its own address, the webhook); then added as test-sender-add adds one. An add
-        refused after the make is no refused call: "made", the webhook and its key kept and said. Discord's refusal for want
-        of Manage Webhooks names that permission."""
+        the reservation, the one open of that file in the call (a write that fails takes the reservation back, a name another
+        took meanwhile is left as it is, and either takes the webhook back on its own address); then added as test-sender-add
+        adds one. An add refused after the make is no refused call: "made", the webhook and its key kept and said. Discord's
+        refusal for want of Manage Webhooks names that permission."""
         try:
             conf = (load_toml(self.private / "rooms.toml").get("rooms") or {}).get(to)
         except (OSError, ValueError):
@@ -2109,12 +2112,12 @@ class Yerkd:
         except BaseException:                # the call cancelled while Discord makes it: the reservation taken back too
             unmade(fd, kept, made)
             raise
-        try:
-            fill(fd, (address + "\n").encode())
-            if not os.path.samestat(os.fstat(fd), os.lstat(kept)):     # another file took the name while Discord made it
+        try:                                 # into the reservation alone, while it is that file and holds nothing
+            if os.fstat(fd).st_size or not os.path.samestat(os.fstat(fd), os.lstat(kept)):   # another's took it meanwhile
                 raise FileExistsError(errno.EEXIST, "taken")
+            fill(fd, (address + "\n").encode())
         except OSError as e:
-            unmade(fd, kept, made)
+            unmade(fd, None if isinstance(e, FileExistsError) else kept, made)     # another's bytes are never removed
             try:                             # its address kept nowhere: the webhook taken back on that address
                 await self.webhook_drop(address)
             except Exception:                # its text never said
