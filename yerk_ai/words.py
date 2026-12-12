@@ -1405,9 +1405,16 @@ CONFIG_MADE = "made: webhook {name} on {room}'s channel, its address kept in the
 CONFIG_ADD_LATER = "the webhook and its key stay: test-sender-add with name {name} adds it later"
 CONFIG_NOT_WRITTEN = "not changed: a file of this change could not be written, so nothing of it is kept; try again in a while"
 CONFIG_NOT_PUT_BACK = ("not changed in the running set: yerkd.toml could not be put back as it was; its copy from before this change "
-                       "stays in the private folder's backups, to put back by hand")
+                       "stays in the private folder's backups: put it back by hand before Yerk restarts")
 CONFIG_HOOK_LEFT = ("not made: its address could not be kept, and Discord did not take back webhook {name} on {room}'s channel: "
                     "remove it in that channel's settings")
+CONFIG_HOOK_HALF = "not made: Discord made webhook {name} but answered without its address, so Yerk took it back; try again in a while"
+CONFIG_HOOK_UNSAID = ("not made: Discord made webhook {name} on {room}'s channel but answered without its address, and Yerk could not "
+                      "take it back: remove it in that channel's settings")
+CONFIG_STOPPED = "not changed: Yerk stopped before this change was made"
+CONFIG_STAYS, CONFIG_COPY = "left: {what} could not be taken out again; remove it by hand", "this change's copy of yerkd.toml in the private folder's backups"
+CONFIG_STOPPED_MAKE = ("not made: Yerk stopped while Discord made webhook {name} on {room}'s channel: if it is there, remove it in that "
+                       "channel's settings")
 CONFIG_KEY_OWN = "not put: {name} is the name of one of Yerk's own keys; give another"
 CONFIG_KEY_THERE = "not put: the secrets folder has a key {name} already; give another name"
 CONFIG_KEY_UNEQUAL = "not put: the key read back was not the file's bytes, so it is not kept"

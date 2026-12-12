@@ -10,8 +10,11 @@ import asyncio
 import json
 import logging
 import os
+import signal
 import stat
+import threading
 import tomllib
+from pathlib import Path
 from types import SimpleNamespace as NS
 
 import discord
@@ -42,7 +45,7 @@ class Discord:
     REST client making one: no test reaches Discord."""
 
     def __init__(self):
-        self.channel, self.asked, self.made, self.refuse, self.dropped = ROOM_CH, [], [], None, []
+        self.channel, self.asked, self.made, self.refuse, self.dropped, self.unmade = ROOM_CH, [], [], None, [], []
 
     async def get(self, address):
         self.asked.append(address)
@@ -50,6 +53,9 @@ class Discord:
 
     async def drop(self, address):                   # the daemon's webhook_drop: a webhook taken back on its own address
         self.dropped.append(address)
+
+    async def unmake(self, wid):                     # the daemon's webhook_unmake: one taken back by its id, the bot's own delete
+        self.unmade.append(wid)
 
     async def create_webhook(self, cid, *, name):
         self.made.append((cid, name))
@@ -74,6 +80,7 @@ def box(tmp_path, monkeypatch):
     dc.client.http = fake
     monkeypatch.setattr(y, "webhook_get", fake.get, raising=False)
     monkeypatch.setattr(y, "webhook_drop", fake.drop, raising=False)
+    monkeypatch.setattr(y, "webhook_unmake", fake.unmake, raising=False)
     monkeypatch.setattr(setup, "begin", lambda argv: begun.append(argv))
     home.busy, home.inflight = True, [Inbound("m-9", "owner", ASK)]
     (work := state / "rooms" / "example-room" / "work").mkdir(parents=True, exist_ok=True)
@@ -595,7 +602,7 @@ def test_t18_a_put_back_that_fails_keeps_the_backup_and_says_so_and_a_webhook_no
     monkeypatch.setattr(box.y, "webhook_drop", no, raising=False)
     got = config(box, "test-sender-make", to="her-room", name="tryout")
     assert got == {"ok": False, "line": words.CONFIG_HOOK_LEFT.format(name="tryout", room="her-room")} and secrets(box) == ["discord.token"]
-    assert TOKEN not in json.dumps(got) and [r[2] for r in rows(box.y)] == ["refused", "refused"]
+    assert TOKEN not in json.dumps(got) and [r[2] for r in rows(box.y)] == ["left", "left"]        # K18: each leaves what it says
 
 
 # T19: the re-judge's tests of the breaks that lived (B6b, M2, M3, M4, M7) and of the rule (q2i, q2ii, q4, q5), as this file's
@@ -783,3 +790,358 @@ def test_t19_q5_a_crlf_yerkd_toml_keeps_every_other_byte(box):
     assert config(box, "test-sender-add", file="hook.url")["ok"]
     a, b = text.encode().splitlines(keepends=True), (box.priv / "yerkd.toml").read_bytes().splitlines(keepends=True)
     assert sum(x != y for x, y in zip(a, b)) + abs(len(a) - len(b)) == 1
+
+
+# fix 2: a call that leaves anything is never refused, a cancelled call still ends in its row, the reservation as it was made
+
+OWN = "example-room"
+
+
+def made_row(name="tryout"):
+    return (OWN, "config", "done", TOOL, "test-sender-make", f"test-sender-make, room example-room, key {name}.webhook, id 22, her-room's channel")
+
+
+def logged(caplog):
+    return [r.getMessage() for r in caplog.records]
+
+
+def test_t20_a_make_whose_webhook_cannot_be_taken_back_is_left_never_refused_and_its_token_is_said_nowhere(box, monkeypatch, caplog):
+    caplog.set_level(logging.INFO)
+
+    def broken(fd, data):
+        raise OSError(28, "made-up-error-text")
+
+    async def no(address):
+        raise RuntimeError(f"made-up refusal on {address}")                  # an error whose text holds the address
+    monkeypatch.setattr(daemon, "fill", broken)
+    monkeypatch.setattr(box.y, "webhook_drop", no, raising=False)
+    got = config(box, "test-sender-make", to="her-room", name="tryout")
+    line = words.CONFIG_HOOK_LEFT.format(name="tryout", room="her-room")
+    assert line == ("not made: its address could not be kept, and Discord did not take back webhook tryout on her-room's channel: "
+                    "remove it in that channel's settings")
+    assert got == {"ok": False, "line": line}
+    assert rows(box.y) == [(OWN, "config", "left", TOOL, "test-sender-make", "test-sender-make, room example-room, key tryout.webhook")]
+    assert f"config: left test-sender-make, room example-room, key tryout.webhook: {line}" in logged(caplog)
+    assert same(box) and box.fake.made == [(ROOM_CH, "tryout")]             # nothing on disk; the webhook on Discord, said
+    said_nowhere(got, caplog, box)
+
+
+def test_t21_a_make_answered_without_its_token_is_taken_back_by_its_id_and_without_its_id_is_left_never_did_not_make(box, monkeypatch, caplog):
+    caplog.set_level(logging.INFO)
+    answers = [{"id": HOOK_ID, "type": 1, "name": "tryout"},                 # no token: taken back by its id
+               {"id": HOOK_ID, "type": 1, "name": "second"},                 # no token, and the take back by its id fails
+               {"type": 1, "name": "third", "token": TOKEN}]                 # no id: nothing to take it back by
+
+    async def half(cid, *, name):
+        box.fake.made.append((cid, name))
+        return answers[len(box.fake.made) - 1]
+
+    async def unmake(wid):
+        box.fake.unmade.append(wid)
+        if len(box.fake.unmade) > 1:
+            raise RuntimeError("made-up refusal")
+    box.fake.create_webhook = half
+    monkeypatch.setattr(box.y, "webhook_unmake", unmake, raising=False)
+    got = [config(box, "test-sender-make", to="her-room", name=n) for n in ("tryout", "second", "third")]
+    back = words.CONFIG_HOOK_HALF.format(name="tryout")
+    assert back == "not made: Discord made webhook tryout but answered without its address, so Yerk took it back; try again in a while"
+    left = [words.CONFIG_HOOK_UNSAID.format(name=n, room="her-room") for n in ("second", "third")]
+    assert left[0] == ("not made: Discord made webhook second on her-room's channel but answered without its address, and Yerk could "
+                       "not take it back: remove it in that channel's settings")
+    assert got == [{"ok": False, "line": back}, {"ok": False, "line": left[0]}, {"ok": False, "line": left[1]}]
+    assert box.fake.unmade == [22, 22] and box.fake.dropped == [] and same(box)
+    assert [r[2] for r in rows(box.y)] == ["refused", "left", "left"]
+    assert [r[5] for r in rows(box.y)] == ["test-sender-make, room example-room, her-room's channel, id 22",
+                                           "test-sender-make, room example-room, her-room's channel, id 22",
+                                           "test-sender-make, room example-room, her-room's channel"]
+    assert not [g for g in got if "did not make" in g["line"] or g["line"] == words.CONFIG_DISCORD_NO]
+    said_nowhere(got[0], caplog, box, *map(json.dumps, got))
+
+
+def test_t22_a_put_back_that_fails_is_left_with_its_backup_0600_and_says_to_put_it_back_before_yerk_restarts(box, monkeypatch, caplog):
+    caplog.set_level(logging.INFO)
+    (box.work / "hook.url").write_text(ADDRESS + "\n")
+    real, n, why, bad = daemon.write_private, [], "made-up-error-text", "test_senders = [\n"     # a text that does not read
+
+    def write(path, text, mode=0o600):
+        if path.name == "yerkd.toml" and (n.append(1) or len(n) % 2 == 0):    # each call's put back fails, its first write not
+            raise OSError(28, why, str(path))
+        return real(path, text, mode)
+    monkeypatch.setattr(daemon, "write_private", write)
+    monkeypatch.setattr(setup, "senders", lambda text, ids: text + bad)
+    line = words.CONFIG_NOT_PUT_BACK
+    assert line == ("not changed in the running set: yerkd.toml could not be put back as it was; its copy from before this change "
+                    "stays in the private folder's backups: put it back by hand before Yerk restarts")
+    answers = [config(box, "test-sender-add", file="hook.url")]
+    assert answers[0] == {"ok": False, "line": line} and box.dc.test_senders == {55}
+    assert (box.priv / "yerkd.toml").read_bytes() == YERKD.encode() + bad.encode()           # what is left, and said
+    kept = list((box.priv / "backups").iterdir())
+    assert [k.read_bytes() for k in kept] == [YERKD.encode()] and stat.S_IMODE(kept[0].stat().st_mode) == 0o600
+    (box.priv / "yerkd.toml").write_bytes(YERKD.encode())                    # put back by hand; then a remove and a make
+    answers.append(config(box, "test-sender-remove", hook="55"))
+    assert answers[1] == {"ok": False, "line": line} and box.dc.test_senders == {55}
+    (box.priv / "yerkd.toml").write_bytes(YERKD.encode())
+    answers.append(config(box, "test-sender-make", to="her-room", name="tryout"))
+    assert answers[2] == {"ok": False, "line": "\n".join([words.CONFIG_MADE.format(name="tryout", room="her-room"), line,
+                                                          words.CONFIG_ADD_LATER.format(name="tryout")])}
+    assert rows(box.y) == [(OWN, "config", "left", TOOL, "test-sender-add", "test-sender-add, room example-room, id 22"),
+                           (OWN, "config", "left", TOOL, "test-sender-remove", "test-sender-remove, room example-room, id 55"),
+                           (OWN, "config", "left", TOOL, "test-sender-make", "test-sender-make, room example-room, key tryout.webhook, id 22")]
+    assert len(list((box.priv / "backups").iterdir())) == 3 and box.dc.test_senders == {55} and "/" not in line
+    for said in [json.dumps(a) for a in answers] + logged(caplog) + [repr(rows(box.y))]:
+        assert why not in said and str(box.tmp) not in said and TOKEN not in said, said
+
+
+def test_t22_a_refused_call_whose_own_file_cannot_be_taken_out_again_is_left_and_names_it(box, monkeypatch, caplog):
+    """K18's re-read of every other refused road: the one way one leaves a file is its own file's removal failing after the step
+    that failed (the reservation, a key's first bytes, the backup of yerkd.toml); each is left, and said with no path."""
+    caplog.set_level(logging.INFO)
+    real, fill, why = Path.unlink, daemon.fill, "made-up-error-text"
+
+    def stuck(self, missing_ok=False):
+        if self.parent.name in ("secrets", "backups") and self.name != "discord.token":
+            raise OSError(30, why, str(self))
+        return real(self, missing_ok=missing_ok)
+
+    def half(fd, data):
+        os.write(fd, data[:5])
+        raise OSError(28, why)
+    monkeypatch.setattr(Path, "unlink", stuck)
+    box.fake.refuse = RuntimeError("made-up refusal")
+    got = [config(box, "test-sender-make", to="her-room", name="tryout")]
+    box.fake.refuse = None
+    monkeypatch.setattr(daemon, "fill", half)
+    (box.work / "caught.txt").write_bytes(KEY)
+    got.append(config(box, "key-put", name="caught", file="caught.txt"))
+    monkeypatch.setattr(daemon, "fill", fill)
+    (box.work / "hook.url").write_text(ADDRESS + "\n")
+    monkeypatch.setattr(setup, "senders", lambda text, ids: text.replace("quiet_seconds = 240", "quiet_seconds = 1"))
+    got.append(config(box, "test-sender-add", file="hook.url"))
+    stays = words.CONFIG_STAYS.format
+    assert stays(what="x") == "left: x could not be taken out again; remove it by hand"
+    assert words.CONFIG_COPY == "this change's copy of yerkd.toml in the private folder's backups"
+    assert got == [{"ok": False, "line": words.CONFIG_DISCORD_NO + "\n" + stays(what="tryout.webhook in the secrets folder")},
+                   {"ok": False, "line": words.CONFIG_NOT_WRITTEN + "\n" + stays(what="key caught in the secrets folder")},
+                   {"ok": False, "line": words.CONFIG_PUT_BACK + "\n" + stays(what=words.CONFIG_COPY)}]
+    assert [r[2] for r in rows(box.y)] == ["left"] * 3 and box.dc.test_senders == {55}
+    assert secrets(box) == ["caught", "discord.token", "tryout.webhook"] and (box.work / "caught.txt").read_bytes() == KEY
+    assert (box.priv / "yerkd.toml").read_bytes() == YERKD.encode() and len(list((box.priv / "backups").iterdir())) == 1
+    for said in [json.dumps(g) for g in got] + logged(caplog) + [repr(rows(box.y))]:
+        assert why not in said and str(box.tmp) not in said and TOKEN not in said and "made-up-key" not in said, said
+
+
+def hold(box, monkeypatch, at, reached, free):
+    """The call held at `at` until `free` is set: Discord making the webhook, Discord asked for it after, or yerkd.toml written."""
+    if at == "make":
+        make = box.fake.create_webhook
+
+        async def making(cid, *, name):
+            reached.set()
+            while not free.is_set():
+                await asyncio.sleep(0.01)
+            return await make(cid, name=name)
+        box.fake.create_webhook = making
+    elif at == "asked":
+        get = box.fake.get
+
+        async def asking(address):
+            reached.set()
+            while not free.is_set():
+                await asyncio.sleep(0.01)
+            return await get(address)
+        monkeypatch.setattr(box.y, "webhook_get", asking)
+    else:
+        write, loop = box.y.senders_write, asyncio.get_running_loop()
+
+        def writing(wid, add):
+            loop.call_soon_threadsafe(reached.set)
+            free.wait(5)
+            return write(wid, add)
+        monkeypatch.setattr(box.y, "senders_write", writing)
+
+
+@pytest.mark.parametrize("kind, at", [("test-sender-make", "make"), ("test-sender-make", "asked"), ("test-sender-make", "written"),
+                                      ("test-sender-add", "asked"), ("test-sender-add", "written")])
+def test_t23_a_call_cancelled_at_each_await_ends_in_its_row_and_holds_the_lock_until_its_last_write_ends(box, monkeypatch, caplog, kind, at):
+    caplog.set_level(logging.INFO)
+    (box.work / "hook.url").write_text(ADDRESS + "\n")
+    waited = []
+
+    async def go():
+        reached, free = asyncio.Event(), threading.Event()
+        hold(box, monkeypatch, at, reached, free)
+        t = asyncio.ensure_future(box.y.tool_config(OWN, kind, "her-room", "tryout", "hook.url" if kind == "test-sender-add" else "", "", ASK))
+        await asyncio.wait_for(reached.wait(), 5)
+        t.cancel()                                                            # the MCP client's notifications/cancelled
+        with pytest.raises(asyncio.CancelledError):
+            await t
+        second = asyncio.ensure_future(box.y.tool_config(OWN, "test-sender-remove", "", "", "", "31", ASK))
+        await asyncio.sleep(0.05)
+        waited.append(not second.done())                                      # on rooms_lock, while the first is held
+        free.set()
+        return await asyncio.wait_for(second, 5)
+    assert asyncio.run(go()) == {"ok": False, "line": words.CONFIG_NOT_SENDER.format(id="31")} and waited == [True]
+    first = made_row() if kind == "test-sender-make" else (OWN, "config", "done", TOOL, kind, "test-sender-add, room example-room, id 22, her-room's channel")
+    assert rows(box.y) == [first, (OWN, "config", "refused", TOOL, "test-sender-remove", "test-sender-remove, room example-room, id 31")]
+    assert [m for m in logged(caplog) if m.startswith(f"config: done {first[5]}: ")]
+    assert box.dc.test_senders == {55, 22} and tomllib.loads((box.priv / "yerkd.toml").read_text())["discord"]["test_senders"] == [55, 22]
+    assert kind != "test-sender-make" or (box.priv / "secrets" / "tryout.webhook").read_text() == ADDRESS + "\n"
+    for said in logged(caplog) + [repr(rows(box.y))]:
+        assert TOKEN not in said and "webhooks/" not in said and str(box.tmp) not in said, said
+
+
+def test_t23_yerkd_s_stop_lets_a_config_call_in_flight_end_with_its_row_before_the_channel_closes(box, monkeypatch, caplog):
+    caplog.set_level(logging.INFO)
+    monkeypatch.setattr(daemon, "notify", lambda *a: None)
+    at_close = []
+
+    async def go():
+        reached, free = asyncio.Event(), threading.Event()
+        hold(box, monkeypatch, "make", reached, free)
+        t = asyncio.ensure_future(box.y.tool_config(OWN, "test-sender-make", "her-room", "tryout", "", "", ASK))
+        await asyncio.wait_for(reached.wait(), 5)
+        monkeypatch.setattr(box.y, "rooms", {})                                # no room's process to end here
+        loop = asyncio.get_running_loop()
+        loop.call_later(0.05, os.kill, os.getpid(), signal.SIGTERM)
+        loop.call_later(0.4, free.set)                                        # Discord answers inside the stop's cap
+
+        async def close():                                                    # the channel closed: the rows by then
+            at_close.append([r[2] for r in rows(box.y)])
+        await box.y.until_stopped([asyncio.ensure_future(asyncio.Event().wait())], close)
+        free.set()
+        return await asyncio.wait_for(t, 5)
+    assert asyncio.run(go())["ok"] is True
+    assert at_close == [["done"]] and rows(box.y) == [made_row()]
+
+
+def stopped_at(box, call, hang, cap=0.05):
+    """`call` run as a task until `hang` holds it on an await for good, then yerkd's stop's own step for config calls with `cap`
+    seconds (configs_end): the call cut. Then a second call (a remove of an id not there) runs: the lock was let go."""
+    async def go():
+        reached = asyncio.Event()
+        hang(reached)
+        t = asyncio.ensure_future(call())
+        await asyncio.wait_for(reached.wait(), 5)
+        await box.y.configs_end(cap)
+        with pytest.raises(asyncio.CancelledError):
+            await t
+        return await asyncio.wait_for(box.y.tool_config(OWN, "test-sender-remove", "", "", "", "31", ASK), 5)
+    return asyncio.run(go())
+
+
+def test_t23_a_call_past_the_stop_s_cap_is_cut_and_its_row_says_what_it_reached(box, monkeypatch, caplog):
+    caplog.set_level(logging.INFO)
+    (box.work / "hook.url").write_text(ADDRESS + "\n")
+
+    def asked(reached):
+        async def get(address):
+            reached.set()
+            await asyncio.Event().wait()
+        monkeypatch.setattr(box.y, "webhook_get", get)
+    not_there = {"ok": False, "line": words.CONFIG_NOT_SENDER.format(id="31")}
+    assert stopped_at(box, lambda: box.y.tool_config(OWN, "test-sender-make", "her-room", "tryout", "", "", ASK), asked) == not_there
+    assert stopped_at(box, lambda: box.y.tool_config(OWN, "test-sender-add", "", "", "hook.url", "", ASK), asked) == not_there
+    stopped = words.CONFIG_STOPPED
+    assert stopped == "not changed: Yerk stopped before this change was made"
+    made = "\n".join([words.CONFIG_MADE.format(name="tryout", room="her-room"), stopped, words.CONFIG_ADD_LATER.format(name="tryout")])
+    assert [r[2] for r in rows(box.y)] == ["made", "refused", "refused", "refused"]
+    assert rows(box.y)[0] == (OWN, "config", "made", TOOL, "test-sender-make", "test-sender-make, room example-room, key tryout.webhook")
+    assert f"config: made test-sender-make, room example-room, key tryout.webhook: {made}" in logged(caplog)
+    assert f"config: refused test-sender-add, room example-room: {stopped}" in logged(caplog)
+    assert (box.priv / "secrets" / "tryout.webhook").read_text() == ADDRESS + "\n" and box.fake.made == [(ROOM_CH, "tryout")]
+    assert (box.priv / "yerkd.toml").read_bytes() == YERKD.encode() and box.dc.test_senders == {55} and not (box.priv / "backups").exists()
+    for said in logged(caplog) + [repr(rows(box.y))]:
+        assert TOKEN not in said and "webhooks/" not in said and str(box.tmp) not in said, said
+
+
+def test_t24_a_hard_link_to_the_reservation_or_its_mode_opened_while_discord_makes_it_refuses_and_writes_nothing(box, caplog):
+    caplog.set_level(logging.INFO)
+    make, s = box.fake.create_webhook, box.priv / "secrets"
+
+    def acting(act):
+        async def made(cid, *, name):
+            act(s / f"{name}.webhook")
+            return await make(cid, name=name)
+        box.fake.create_webhook = made
+    acting(lambda p: os.link(p, box.work / "copy.webhook"))                   # another link to the reservation
+    got = [config(box, "test-sender-make", to="her-room", name="linked")]
+    acting(lambda p: os.chmod(p, 0o644))                                      # the reservation's mode opened
+    got.append(config(box, "test-sender-make", to="her-room", name="opened"))
+    assert got == [{"ok": False, "line": words.CONFIG_HOOK_THERE.format(name=n)} for n in ("linked", "opened")]
+    assert (box.work / "copy.webhook").read_bytes() == b"" and (s / "linked.webhook").read_bytes() == b""
+    assert (s / "opened.webhook").read_bytes() == b"" and box.dc.test_senders == {55} and box.fake.asked == []
+    assert box.fake.dropped == [ADDRESS, ADDRESS + "-again"] and [r[2] for r in rows(box.y)] == ["refused", "refused"]
+    said_nowhere(got[0], caplog, box, json.dumps(got[1]), (box.work / "copy.webhook").read_text())
+
+
+# T25: the re-judge's tests of the breaks that lived under this file (R1, R2, R3, R7, R8), as this file's
+
+def test_t25_q1_a_stop_past_its_cap_while_discord_makes_it_takes_the_reservation_back_and_its_row_is_left(box, caplog):
+    """The re-judge's cancel while Discord makes it, with K19: the call's own cancel no longer reaches the make, so yerkd's stop
+    past its cap is what cuts it; its row is now written, as left, before and after Discord made the webhook."""
+    caplog.set_level(logging.INFO)
+
+    def at_make(on):
+        def hang(reached):
+            async def make(cid, *, name):
+                if on:                                                        # Discord made it; its answer never reached the call
+                    box.fake.made.append((cid, name))
+                reached.set()
+                await asyncio.Event().wait()
+            box.fake.create_webhook = make
+        return hang
+    for name, on in (("before", False), ("after", True)):
+        got = stopped_at(box, lambda n=name: box.y.tool_config(OWN, "test-sender-make", "her-room", n, "", "", ASK), at_make(on))
+        assert got == {"ok": False, "line": words.CONFIG_NOT_SENDER.format(id="31")}       # the next call ran: the lock let go
+        assert not os.path.lexists(box.priv / "secrets" / f"{name}.webhook")                # the reservation taken back
+    line = words.CONFIG_STOPPED_MAKE.format(name="after", room="her-room")
+    assert line == "not made: Yerk stopped while Discord made webhook after on her-room's channel: if it is there, remove it in that channel's settings"
+    assert [r[2] for r in rows(box.y)] == ["left", "refused", "left", "refused"]
+    assert rows(box.y)[2] == (OWN, "config", "left", TOOL, "test-sender-make", "test-sender-make, room example-room, her-room's channel")
+    assert f"config: left test-sender-make, room example-room, her-room's channel: {line}" in logged(caplog)
+    assert box.fake.made == [(ROOM_CH, "after")] and box.fake.dropped == [] and same(box)
+
+
+def test_t25_q1_a_name_taken_while_discord_makes_it_and_the_make_failing_leaves_the_other_s_file(box):
+    make = box.fake.create_webhook
+
+    async def landed_then_fail(cid, *, name):
+        (p := box.priv / "secrets" / f"{name}.webhook").unlink()
+        p.write_bytes(THEIRS)
+        box.fake.refuse = RuntimeError("made-up refusal")
+        return await make(cid, name=name)
+    box.fake.create_webhook = landed_then_fail
+    got = config(box, "test-sender-make", to="her-room", name="tryout")
+    assert got == {"ok": False, "line": words.CONFIG_DISCORD_NO} and (box.priv / "secrets" / "tryout.webhook").read_bytes() == THEIRS
+    assert box.fake.dropped == [] and [r[2] for r in rows(box.y)] == ["refused"]
+
+
+def test_t25_q3_a_refused_call_never_removes_a_backups_folder_it_did_not_make(box, monkeypatch):
+    (box.priv / "backups").mkdir(mode=0o700)                                  # the owner's own, empty
+    (box.work / "hook.url").write_text(ADDRESS + "\n")
+    monkeypatch.setattr(setup, "senders", lambda text, ids: text.replace("quiet_seconds = 240", "quiet_seconds = 1"))
+    assert config(box, "test-sender-add", file="hook.url") == {"ok": False, "line": words.CONFIG_PUT_BACK}
+    assert (box.priv / "backups").is_dir() and list((box.priv / "backups").iterdir()) == []
+
+
+def test_t25_q6_a_secrets_or_backups_folder_that_cannot_be_made_refuses_with_nothing_left(box, caplog):
+    caplog.set_level(logging.INFO)
+    (box.work / "hook.url").write_text(ADDRESS + "\n")
+    (box.work / "caught.txt").write_bytes(KEY)
+    for p in (box.priv / "secrets").iterdir():
+        p.unlink()
+    (box.priv / "secrets").rmdir()
+    before, mode = sorted(p.name for p in box.priv.iterdir()), stat.S_IMODE(box.priv.stat().st_mode)
+    box.priv.chmod(0o500)
+    try:
+        got = [config(box, "test-sender-make", to="her-room", name="tryout"), config(box, "key-put", name="caught", file="caught.txt"),
+               config(box, "test-sender-add", file="hook.url")]
+    finally:
+        box.priv.chmod(mode)
+    assert got == [{"ok": False, "line": words.CONFIG_NOT_WRITTEN}] * 3
+    assert not (box.priv / "secrets").exists() and not (box.priv / "backups").exists() and box.fake.made == []
+    assert (box.priv / "yerkd.toml").read_bytes() == YERKD.encode() and (box.work / "caught.txt").read_bytes() == KEY
+    assert sorted(p.name for p in box.priv.iterdir()) == before                # no temp file of a write left
+    assert [r[2] for r in rows(box.y)] == ["refused"] * 3
+    for said in [json.dumps(g) for g in got] + logged(caplog) + [repr(rows(box.y))]:
+        assert str(box.tmp) not in said and "Permission" not in said and TOKEN not in said, said
