@@ -1412,6 +1412,8 @@ CONFIG_HOOK_HALF = "not made: Discord made webhook {name} but answered without i
 CONFIG_HOOK_UNSAID = ("not made: Discord made webhook {name} on {room}'s channel but answered without its address, and Yerk could not "
                       "take it back: remove it in that channel's settings")
 CONFIG_STOPPED = "not changed: Yerk stopped before this change was made"
+CONFIG_WAIT_LEFT = ("not started: the quiet restart could not start, and its waiting record could not be taken out again: remove "
+                    "setup-restart.json from Yerk's state folder by hand before the next restart")
 CONFIG_STAYS, CONFIG_COPY = "left: {what} could not be taken out again; remove it by hand", "this change's copy of yerkd.toml in the private folder's backups"
 CONFIG_STOPPED_MAKE = ("not made: Yerk stopped while Discord made webhook {name} on {room}'s channel: if it is there, remove it in that "
                        "channel's settings")

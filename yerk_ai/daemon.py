@@ -2035,7 +2035,9 @@ class Yerkd:
                                       "written": [], "moved": [], "room": room}
             try:
                 line = await written(setup.restarting, self.private, self.state, change, words.CONFIG_BY_HAND)
-            except OSError:                  # its waiting record not written, so nothing started
+            except OSError:                  # its waiting record not written, so nothing started; or one not taken out again
+                if change in setup.waits(self.state).get("changes", []):
+                    return "left", words.CONFIG_WAIT_LEFT, ""
                 return False, words.CONFIG_NOT_WRITTEN, ""
             return not line.startswith(words.NOT_DONE), line, ""
         if kind == "key-put":

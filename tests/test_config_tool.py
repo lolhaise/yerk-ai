@@ -930,6 +930,31 @@ def test_t22_a_refused_call_whose_own_file_cannot_be_taken_out_again_is_left_and
         assert why not in said and str(box.tmp) not in said and TOKEN not in said and "made-up-key" not in said, said
 
 
+def test_t22_a_restart_whose_start_fails_and_whose_waiting_record_cannot_be_taken_out_again_is_left(box, monkeypatch, caplog):
+    caplog.set_level(logging.INFO)
+    quiet, keep, why = Quiet(monkeypatch), setup.keep_waits, "made-up-error-text"
+
+    def no_start(argv):
+        quiet.started.append(argv)
+        raise OSError(5, why)
+
+    def stuck(folder, d):
+        if not d.get("changes"):
+            raise OSError(30, why, str(folder))
+        keep(folder, d)
+    monkeypatch.setattr(setup, "begin", no_start)
+    monkeypatch.setattr(setup, "keep_waits", stuck)
+    got = config(box, "restart")
+    line = words.CONFIG_WAIT_LEFT
+    assert line == ("not started: the quiet restart could not start, and its waiting record could not be taken out again: remove "
+                    "setup-restart.json from Yerk's state folder by hand before the next restart")
+    assert got == {"ok": False, "line": line} and len(quiet.started) == 1 and setup.WAITS == "setup-restart.json"
+    assert [c["room"] for c in setup.waits(box.state)["changes"]] == ["example-room"]        # what is left, and said
+    assert rows(box.y) == [(OWN, "config", "left", TOOL, "restart", "restart, room example-room")]
+    for said in [json.dumps(got)] + logged(caplog) + [repr(rows(box.y))]:
+        assert why not in said and str(box.tmp) not in said, said
+
+
 def hold(box, monkeypatch, at, reached, free):
     """The call held at `at` until `free` is set: Discord making the webhook, Discord asked for it after, or yerkd.toml written."""
     if at == "make":
@@ -1041,7 +1066,7 @@ def stopped_at(box, call, hang, cap=0.05):
         await asyncio.wait_for(reached.wait(), 5)
         await box.y.configs_end(cap)
         with pytest.raises(asyncio.CancelledError):
-            await t
+            await asyncio.wait_for(t, 5)
         return await asyncio.wait_for(box.y.tool_config(OWN, "test-sender-remove", "", "", "", "31", ASK), 5)
     return asyncio.run(go())
 
