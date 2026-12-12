@@ -327,6 +327,52 @@ def test_at_once_one_writes_no_line_file_and_a_cold_reads_merge_merges_at_once(w
     assert merges(hub) == [(f"/repos/{SLUG}/pulls/7/merge", "a" * 40)] and not (y.state / pipeline.LINE).exists()
 
 
+
+def lined(y, hub) -> tuple[str, Path]:
+    """Need 3 holds the land line with its checks running, needs 1 and 2 ready: the line file after one tick."""
+    day = filed(y, 3)
+    on_pr(y, hub, day, 3, 9, "c" * 40, green=False, landing=time.time())
+    for n, pr in ((1, 7), (2, 8)):
+        on_pr(y, hub, day, n, pr, f"{n}" * 40)
+        ready(y, day, n, pr, f"{n}" * 40)
+    asyncio.run(y.pipeline.tick())
+    return day, y.state / pipeline.LINE
+
+
+def test_a_line_that_stands_still_is_written_again_on_every_tick_the_same_bytes_its_time_fresh(wide):
+    y, rec, hub, units, weeks = wide
+    day, f = lined(y, hub)
+    text = f.read_bytes()
+    old = time.time() - 11 * 60                          # the line has stood still eleven minutes
+    os.utime(f, (old, old))
+    asyncio.run(y.pipeline.tick())
+    assert abs(time.time() - f.stat().st_mtime) < 60 and f.read_bytes() == text
+    assert [x["pr"] for x in json.loads(text)] == [9, 7, 8] and oct(f.stat().st_mode & 0o777) == "0o600"
+
+
+def test_the_line_file_written_at_five_is_removed_at_the_first_tick_at_at_once_one_never_left_with_its_heads(wide):
+    y, rec, hub, units, weeks = wide
+    day, f = lined(y, hub)
+    assert f.exists()
+    y.conf["needs"]["at_once"] = 1                       # lowered while need 3 holds the line and two are ready
+    asyncio.run(y.pipeline.tick())
+    assert not f.exists()
+    asyncio.run(y.pipeline.tick())
+    assert not f.exists()
+
+
+def test_at_five_with_no_need_landing_and_none_ready_the_line_file_is_removed_never_left_holding_none(wide):
+    y, rec, hub, units, weeks = wide
+    day, f = lined(y, hub)
+    assert [x["pr"] for x in json.loads(f.read_text())] == [9, 7, 8]
+    for n in (1, 2, 3):                                  # each off the line: no need landing and none ready
+        asyncio.run(y.pipeline.stop(row(y, day, n), "held", "a placeholder reason"))
+    asyncio.run(y.pipeline.tick())
+    assert not f.exists()
+    asyncio.run(y.pipeline.tick())
+    assert not f.exists()
+
+
 # D11: the test slots
 def waiter(d: Path, *more: str, command: list[str], wait: str = "1") -> subprocess.Popen:
     return subprocess.Popen([sys.executable, "-P", "-m", "yerk_ai.hold", "--slots", str(d), "--of", "3", "--wait", wait, *more, "--",

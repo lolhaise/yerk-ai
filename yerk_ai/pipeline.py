@@ -947,19 +947,18 @@ class Pipeline:
 
     async def line(self) -> None:
         """<state>/needs-line.json ([needs] at_once above 1, for the box's CI): the head of the need holding the land line first,
-        then each ready one's in the order (`key`), each {pr, head} and nothing else; written when it changes."""
+        then each ready one's in the order (`key`), each {pr, head} and nothing else; written on every tick while the line is
+        not empty, the same bytes when nothing changed, so its time says the daemon read the line within a tick; removed at
+        at_once 1 and while the line is empty, never left with heads or none."""
         f = self.y.state / LINE
-        if not self.wide() and not f.exists():
-            return
-        rows = needs.load(self.y.state)
+        rows = needs.load(self.y.state) if self.wide() else []
         first = [r for r in rows if r.get("landing") and r.get("state") in needs.ROAD]
         heads = [{"pr": int(r["pr"]), "head": str(r.get("head") or "")} for r in first + sorted(
             (r for r in rows if r.get("state") == "ready" and r not in first), key=self.key) if r.get("pr")]
-        text = json.dumps(heads, indent=1)
         with contextlib.suppress(OSError):
-            if f.exists() and f.read_text() == text:
-                return
-            await asyncio.to_thread(write_private, f, text)
+            if not heads:
+                return f.unlink(missing_ok=True)
+            await asyncio.to_thread(write_private, f, json.dumps(heads, indent=1))
 
     async def failed(self, r: dict[str, Any], why: str) -> None:
         """A deploy that failed: held with why; above [needs] at_once 1 the land line paused first (`pause` in KEPT, written as
