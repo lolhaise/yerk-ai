@@ -25,8 +25,10 @@ files into pieces changes.
 - The watch tool's downloads, caption tracks and frames are written in a folder of the call's own outside the work folder
   and then moved into the post's folder, so a link put at a file's name there is replaced, never written through; the
   pieces transcribe cuts a recording into are made outside the recording's folder too.
+- A watched video, its transcript and a recording transcribe reads are opened once, never through a link put at their
+  name after Yerk checked them; ffprobe and ffmpeg read that open file, not the name.
 
-**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 250 to 48,048.
+**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 274 to 48,076.
 
 ### room-wall-mounts-2026-12-12 (a room with people's shell is shut out of /mnt, where the disk is mounted again and Windows' drives sit)
 

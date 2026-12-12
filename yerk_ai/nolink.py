@@ -23,6 +23,7 @@ from typing import Any, Iterator
 
 LINKED = "a folder on the way, or the file's own name, is a link or not a plain folder, so nothing was written there"
 NO_PROC = "this machine names no open folder by its fd (/proc), so nothing was written there"
+UNREAD = "the file's own name is a link or not a plain file, so nothing was read"
 DIR = os.O_RDONLY | os.O_DIRECTORY
 _COUNT = 0
 
@@ -216,6 +217,25 @@ def given(at: Folder, name: str) -> Iterator[Path]:
     the path a child reads it by, /proc/self/fd/<n>, the child passed that fd (fds): never the name by path."""
     with at.open(name) as f:
         yield Path(f"/proc/self/fd/{f.fileno()}")
+
+
+@contextlib.contextmanager
+def reading(path: Path) -> Iterator[Path]:
+    """`path`, a regular file, opened O_NOFOLLOW (its folder a held one's /proc path: the held fd) as the path a child reads
+    it by, /proc/self/fd/<n>, the child passed that fd (fds): Linked (UNREAD) at a link or anything but a file."""
+    if fds(path):
+        yield path
+        return
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as e:
+        raise Linked(UNREAD) if e.errno == errno.ELOOP else e from None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise Linked(UNREAD)
+        yield Path(f"/proc/self/fd/{fd}")
+    finally:
+        os.close(fd)
 
 
 def fds(path: Path | str) -> tuple[int, ...]:

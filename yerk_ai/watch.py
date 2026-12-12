@@ -202,8 +202,9 @@ def probe(video: Path) -> tuple[float, bool, bool]:
     if not (exe := shutil.which("ffprobe")):
         raise Failed(words.WATCH_NO_FFMPEG)
     try:
-        p = subprocess.run([exe, "-v", "error", "-show_entries", "format=duration:stream=codec_type", "-of", "json", str(video)],
-                           capture_output=True, text=True, timeout=FRAME_TIMEOUT)
+        with nolink.reading(video) as src:            # O_NOFOLLOW at its name in the held folder, ffprobe given its fd
+            p = subprocess.run([exe, "-v", "error", "-show_entries", "format=duration:stream=codec_type", "-of", "json", str(src)],
+                               capture_output=True, text=True, timeout=FRAME_TIMEOUT, pass_fds=nolink.fds(src))
         data = json.loads(p.stdout)
         kinds = {str(s.get("codec_type")) for s in data.get("streams") or []}
         return round(float(data["format"]["duration"]), 1), "audio" in kinds, "video" in kinds
@@ -218,39 +219,44 @@ def stills(video: Path, seconds: float, n: int, at: nolink.Folder, tmp: nolink.F
     """`n` still pictures spread evenly through the video, at seconds * (i + 0.5) / n, in the held folder `at`, the ones an
     earlier call left there removed first: each a JPEG at most 1280 wide, named by its number and its time, cut by ffmpeg
     into the run's own folder `tmp` and made new in `at` through the two fds (nolink: a link at its name replaced, never
-    written through); and the note for any that did not come."""
+    written through); and the note for any that did not come. The video is read through its open file, never its name."""
     if not (exe := shutil.which("ffmpeg")):
         raise Failed(words.WATCH_NO_FFMPEG)
     for old in fnmatch.filter(os.listdir(at.fd), "frame-*.jpg"):
         os.unlink(old, dir_fd=at.fd)
     out, why = [], ""
-    for i in range(n):
-        t = seconds * (i + 0.5) / n
-        name = f"frame-{i + 1:02d}-{int(t) // 60:02d}m{int(t) % 60:02d}s.jpg"
-        try:
-            p = subprocess.run([exe, "-y", "-v", "error", "-ss", f"{t:.3f}", "-i", str(video), "-frames:v", "1", "-vf",
-                                "scale='min(1280,iw)':-2", "-q:v", "4", str(tmp.real / name)], capture_output=True, text=True,
-                               timeout=FRAME_TIMEOUT, pass_fds=nolink.fds(video))
-            said = last(p.stderr)
-        except subprocess.TimeoutExpired:
-            said = words.WATCH_SLOW.format(seconds=FRAME_TIMEOUT)
-        if regular(tmp, name):
-            out.append({"at": f"{int(t) // 60}m{int(t) % 60:02d}s", "file": str(at.path / at.take(tmp, name))})
-        else:
-            why = words.no_paths(said)[:160] or words.WATCH_NO_WHY
+    with nolink.reading(video) as src:                # O_NOFOLLOW at its name in the held folder, ffmpeg given its fd
+        for i in range(n):
+            t = seconds * (i + 0.5) / n
+            name = f"frame-{i + 1:02d}-{int(t) // 60:02d}m{int(t) % 60:02d}s.jpg"
+            try:
+                p = subprocess.run([exe, "-y", "-v", "error", "-ss", f"{t:.3f}", "-i", str(src), "-frames:v", "1", "-vf",
+                                    "scale='min(1280,iw)':-2", "-q:v", "4", str(tmp.real / name)], capture_output=True, text=True,
+                                   timeout=FRAME_TIMEOUT, pass_fds=nolink.fds(src))
+                said = last(p.stderr)
+            except subprocess.TimeoutExpired:
+                said = words.WATCH_SLOW.format(seconds=FRAME_TIMEOUT)
+            if regular(tmp, name):
+                out.append({"at": f"{int(t) // 60}m{int(t) % 60:02d}s", "file": str(at.path / at.take(tmp, name))})
+            else:
+                why = words.no_paths(said)[:160] or words.WATCH_NO_WHY
     return out, words.WATCH_FRAMES_LOST.format(got=len(out), of=n, why=why) if why else ""
 
 
-def heard(video: Path, hear: Hear) -> tuple[str, str, str]:
+def heard(video: Path, hear: Hear, at: nolink.Folder) -> tuple[str, str, str]:
     """The transcript's text as a result carries it (at most transcribe.RESULT_CHARS, cut at a line), its file, and the
-    note when there is none: the file beside the video when it is there, else transcribe.run's, which writes it."""
-    kept = video.with_name(f"{video.stem}.transcript.txt")
-    if not kept.is_file() or kept.is_symlink():
+    note when there is none: the file beside the video in its held folder `at` when it is there, else transcribe.run's,
+    which writes it there; read O_NOFOLLOW through the folder's fd, so a link put at its name is never read through."""
+    name = f"{video.stem}.transcript.txt"
+    if not regular(at, name):
         r = hear(video)
         if not r.get("ok"):
             return "", "", words.WATCH_NO_TRANSCRIPT.format(why=r.get("error") or words.WATCH_NO_WHY)
-        kept = Path(str(r.get("file") or kept))
-    text = kept.read_text(errors="replace").strip()
+    try:
+        text = at.read(name).strip()
+    except OSError as e:                              # a link put at its name (Linked), or no file there after all
+        return "", "", words.WATCH_NO_TRANSCRIPT.format(why=nolink.UNREAD if isinstance(e, nolink.Linked) else words.WATCH_NO_WHY)
+    kept = at.path / name
     if len(text) > transcribe.RESULT_CHARS:
         cut = text.rfind("\n", 0, transcribe.RESULT_CHARS)
         text = text[:cut if cut > 0 else transcribe.RESULT_CHARS] + "\n" + words.MORE_IN_FILE
@@ -304,9 +310,8 @@ def pulled(url: str, frames: int, root: Path, hear: Hear, home: Path | None, hol
             holds.append(d := folder_for(root, url, home))
             mine = POSTS.setdefault(d.real, threading.Lock())
         with mine, nolink.scratch(home or root.parent, SCRATCH) as t:      # the tools write there; each output then made new in d
-            folder = d.proc()
-            kept = folder / "video.transcript.txt"
-            if not kept.is_file() and (exe := shutil.which("yt-dlp")):
+            folder, kept = d.proc(), "video.transcript.txt"            # each name's kind read through the fd, never a link's
+            if not regular(d, kept) and (exe := shutil.which("yt-dlp")):
                 info, said = captioned(exe, url, saved(folder) or folder / "video.mp4", t.real)
             with ONE:
                 reused = (video := saved(folder)) is not None
@@ -317,16 +322,16 @@ def pulled(url: str, frames: int, root: Path, hear: Hear, home: Path | None, hol
                         got, took = pull(exe, url, t.real)
                         video = folder / d.take(t, got.name)
                     except Failed as e:
-                        if not kept.is_file() or kept.is_symlink():
+                        if not regular(d, kept):
                             raise
-                        text, file, _ = heard(folder / "video.mp4", hear)     # the file is there, so nothing is paid
+                        text, file, _ = heard(folder / "video.mp4", hear, d)     # the file is there, so nothing is paid
                         return {"ok": True, "slug": d.real.name, "folder": str(folder), "title": str(info.get("title") or ""),
                                 "video": "", "seconds": round(info.get("duration") or 0.0, 1), "frames": [], "transcript": text,
                                 "transcript_file": file, "source": captions.source(text), "reused": False,
                                 "note": "; ".join(x for x in (str(e), said) if x)}, took
             seconds, sound, picture = probe(video)
             shots, lost = stills(video, seconds, n, d, t) if picture else ([], words.WATCH_NO_PICTURE)
-            text, file, why = heard(video, hear) if sound or kept.is_file() else ("", "", words.WATCH_NO_SOUND)
+            text, file, why = heard(video, hear, d) if sound or regular(d, kept) else ("", "", words.WATCH_NO_SOUND)
     except Shut as e:
         return {"ok": False, "error": str(e), "shut": True}, took
     except Failed as e:
@@ -351,11 +356,11 @@ def run_file(video: Path, frames: int, root: Path, hear: Hear, home: Path | None
         with GUARD:
             d = held(root, folder.name, home)
             mine = POSTS.setdefault(folder, threading.Lock())
-        with d, mine, nolink.scratch(home or root.parent, SCRATCH) as t:
+        with d, mine, nolink.scratch(home or root.parent, SCRATCH) as t, nolink.held(video.parent) as v:
             seconds, sound, picture = probe(video)
             shots, lost = d.named(stills(video, seconds, n, d, t)) if picture else ([], words.WATCH_NO_PICTURE)
-            kept = video.with_name(f"{video.stem}.transcript.txt").is_file()
-            text, file, why = heard(video, hear) if sound or kept else ("", "", words.WATCH_NO_SOUND)
+            kept = regular(v, f"{video.stem}.transcript.txt")
+            text, file, why = v.named(heard(video, hear, v)) if sound or kept else ("", "", words.WATCH_NO_SOUND)
     except Failed as e:
         return {"ok": False, "error": str(e)}, 0.0
     except (OSError, subprocess.SubprocessError) as e:

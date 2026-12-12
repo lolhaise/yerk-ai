@@ -8,6 +8,7 @@ own folder (yerk_ai/nolink.py) for the whole of its use. Rooms, people, ids and 
 import asyncio
 import contextlib
 import io
+import json
 import os
 import sys
 from pathlib import Path
@@ -530,3 +531,86 @@ def test_mine_m2_transcribes_scratch_made_in_the_held_post_folder_swapped_for_a_
             r = {"raised": type(e).__name__}
     assert acted, r
     assert landed(outside) == [], r
+
+
+@FFMPEG
+def test_mine_m1_a_link_put_at_the_transcripts_own_name_after_it_is_written_reads_nothing_of_the_owners_into_the_answer(tmp_path, monkeypatch, clips):  # noqa: F811
+    from yerk_ai import transcribe
+    from yerk_ai.config import write_private
+    y, work, _ = room(tmp_path, monkeypatch, clips)
+    outside = outside_of(tmp_path)
+    (secret := outside / "notes.txt").write_text(CANARY + "\n")
+    acted = []
+
+    def fake(audio, *a, **k):                            # the stand-in transcribe: its transcript beside the audio, as the
+        out = write_private(audio.with_name(f"{audio.stem}.transcript.txt"), "[00:00:00 -> 00:00:04] a made-up line\n")
+        out.unlink()                                     # real one writes it; then the stand-in shell: a link at its name
+        out.symlink_to(secret)
+        acted.append(str(out))
+        return {"ok": True, "file": str(out), "text": "a made-up line"}
+    monkeypatch.setattr(transcribe, "run", fake)
+    r = asyncio.run(y.tool_watch("example-room", REEL, 2))
+    assert acted, r
+    assert CANARY not in json.dumps(r), r
+
+
+def owners_video(outside: Path) -> Path:
+    """A video of the owner's own outside the room: 7 s at 160x120, so a length or a frame read from it shows (the room's is
+    4 s at 320x240)."""
+    import subprocess
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=7:size=160x120:rate=10", "-c:v", "mpeg4",
+                    str(v := outside / "owners.mp4")], check=True, capture_output=True)
+    return v
+
+
+def widths(post: Path) -> list[int]:
+    """Each frame's width in the post's folder, as ffprobe reads it."""
+    import subprocess
+    return [int(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width", "-of", "csv=p=0", str(f)],
+                               capture_output=True, text=True).stdout.strip() or 0) for f in sorted(post.glob("frame-*.jpg"))]
+
+
+@FFMPEG
+def test_a_link_put_at_the_videos_name_after_its_check_feeds_nothing_of_the_owners_to_the_probe(tmp_path, monkeypatch, clips):  # noqa: F811
+    """saved() checks the post's video.mp4 (a plain file, never a link) and probe read it by its name after: a link put there
+    between them fed the owner's file to ffprobe, and then to ffmpeg's frames. Now it is opened O_NOFOLLOW through the held
+    folder and the tools are given that open file."""
+    import shutil
+    y, work, _ = room(tmp_path, monkeypatch, clips)
+    outside, post = outside_of(tmp_path), work / watch.FOLDER / watch.slug(REEL)
+    post.mkdir(parents=True)
+    shutil.copy(clips["sound"], post / "video.mp4")      # pulled before: saved() finds it and the call reuses it, its
+    (post / "video.transcript.txt").write_text("[00:00:00 -> 00:00:04] a made-up line\n")     # transcript with it (no captions step)
+    theirs, real, acted = owners_video(outside), watch.saved, []
+
+    def saved(folder):                                   # the stand-in shell: once saved() has checked the video, a link at its name
+        got = real(folder)
+        if got is not None and not acted:
+            (post / "video.mp4").unlink()
+            (post / "video.mp4").symlink_to(theirs)
+            acted.append(1)
+        return got
+    monkeypatch.setattr(watch, "saved", saved)
+    r = asyncio.run(y.tool_watch("example-room", REEL, 2))
+    assert acted, r
+    assert r.get("seconds") != 7.0 and [w for w in widths(post) if w != 320] == [], r
+
+
+@FFMPEG
+def test_a_link_put_at_the_videos_name_after_the_probe_cuts_no_frame_of_the_owners(tmp_path, monkeypatch, clips):  # noqa: F811
+    """The same between probe and stills: ffmpeg read video.mp4 by its name for each frame."""
+    y, work, _ = room(tmp_path, monkeypatch, clips)
+    outside, post = outside_of(tmp_path), work / watch.FOLDER / watch.slug(REEL)
+    theirs, real, acted = owners_video(outside), watch.probe, []
+
+    def probe(video):                                    # the stand-in shell: the probe read the room's video; then a link
+        got = real(video)
+        if not acted:
+            (post / "video.mp4").unlink()
+            (post / "video.mp4").symlink_to(theirs)
+            acted.append(1)
+        return got
+    monkeypatch.setattr(watch, "probe", probe)
+    r = asyncio.run(y.tool_watch("example-room", REEL, 2))
+    assert acted, r
+    assert [w for w in widths(post) if w != 320] == [], r

@@ -3309,4 +3309,7 @@ secs = 60
 # call's own made 0700 in the room's own folder and each output is made new in the held folder by a rename through the two
 # fds; transcribe's scratch out of the audio's folder, not folded to fit: nolink 36 (Folder.take, scratch, given, fds and
 # their imports), watch 8, transcribe 2. 48,048: 48,002 plus 46.
-lines = 48048
+# 2026-12-12, room-races-2026-12-12 (C5e fix 1, G2): each name the watch tool reads in a held folder after a check (the
+# transcript, the video ffprobe and ffmpeg read, the audio transcribe cuts) opened O_NOFOLLOW through the hold and the tool
+# given that open file, not folded to fit: nolink 20 (reading, UNREAD), watch 5, transcribe 3. 48,076: 48,048 plus 28.
+lines = 48076

@@ -45,7 +45,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable, TypeGuard
 
-from . import words
+from . import nolink, words
 from .config import write_private
 
 EXTS = (".ogg", ".oga", ".opus", ".m4a", ".mp3", ".wav", ".webm")     # with any audio/* type: a voice note or recording
@@ -120,7 +120,8 @@ def chunks(audio: Path, into: Path) -> list[Path]:
     if not (exe := shutil.which("ffmpeg")):
         raise Failed("ffmpeg is not installed on this machine")
     p = subprocess.run([exe, "-v", "error", "-y", "-i", str(audio), "-vn", "-ac", "1", "-ar", "16000", "-b:a", "64k", "-f",
-                        "segment", "-segment_time", str(CHUNK), str(into / "c%03d.mp3")], capture_output=True, text=True, timeout=900)
+                        "segment", "-segment_time", str(CHUNK), str(into / "c%03d.mp3")], capture_output=True, text=True, timeout=900,
+                       pass_fds=nolink.fds(audio))
     if p.returncode or not (out := sorted(into.glob("c*.mp3"))):
         raise Failed(f"ffmpeg could not read it as audio: {p.stderr.strip()[-160:] or 'no audio in it'}")
     return out
@@ -140,7 +141,8 @@ def windows(audio: Path, into: Path, at: list[float]) -> list[Path]:
     for i, start in enumerate(at):
         out.append(into / f"w{i:03d}.wav")
         p = subprocess.run([exe, "-v", "error", "-y", "-ss", str(start), "-t", str(WINDOW), "-i", str(audio), "-vn", "-ac", "1", "-ar",
-                            "16000", "-c:a", "pcm_s16le", "-map_metadata", "-1", str(out[-1])], capture_output=True, text=True, timeout=900)
+                            "16000", "-c:a", "pcm_s16le", "-map_metadata", "-1", str(out[-1])], capture_output=True, text=True, timeout=900,
+                           pass_fds=nolink.fds(audio))
         if p.returncode:
             raise Failed(f"ffmpeg could not cut window {i + 1}: {p.stderr.strip()[-160:]}")
     return out
@@ -547,14 +549,15 @@ def run(audio: Path, openai_key: Path, groq_key: Path, book: Book, owner_yes: bo
     Muse says so (bridge); a bridge that fails joins nothing. The tone runs when the Gemini key is there, beside the
     speakers' last steps; a chunk it failed on has no notes, and the file's tone line says why, as it does with no key.
     Its scratch (the chunks and the windows ffmpeg cuts) is a folder of its own made 0700 in `scratch`, the room's own
-    folder, which no shell of the room writes (the system's temp folder when none is given), never the audio's folder."""
+    folder, which no shell of the room writes (the system's temp folder when none is given), never the audio's folder; the
+    audio is opened O_NOFOLLOW once and ffmpeg given that open file (nolink.reading), never its name."""
     secrets = {e: key(p) for e, p in (("openai", openai_key), ("groq", groq_key), ("meta", meta_key), ("gemini", gemini_key)) if p}
     if not secrets["openai"]:
         return {"ok": False, "error": words.NO_SPEECH_KEY}
     engines, why = [e for e in PASSES if secrets.get(e)], "" if secrets.get("meta") else words.NO_META_KEY     # with a key given
     try:
-        with tempfile.TemporaryDirectory(prefix=".transcribe-", dir=scratch) as tmp:
-            parts = chunks(audio, Path(tmp))
+        with tempfile.TemporaryDirectory(prefix=".transcribe-", dir=scratch) as tmp, nolink.reading(audio) as src:
+            parts = chunks(src, Path(tmp))
             secs = [p.stat().st_size / RATE for p in parts]
             at = [] if why else starts(sum(secs))
             wsecs = [min(WINDOW, sum(secs) - s) for s in at]
@@ -565,7 +568,7 @@ def run(audio: Path, openai_key: Path, groq_key: Path, book: Book, owner_yes: bo
                 return {"ok": False, "error": words.OVER_GATE.format(minutes=round(sum(secs) / 60), usd=est)}
             wins: list[Path] = []
             try:
-                wins = windows(audio, Path(tmp), at) if at else []
+                wins = windows(src, Path(tmp), at) if at else []
             except (Failed, OSError, subprocess.SubprocessError) as e:
                 why = str(e)
             stop = threading.Event()                   # a Muse window failed: the letters are lost, so no window starts after it
