@@ -1,6 +1,6 @@
 # Tools
 
-The 34 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
+The 35 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
 
 Written by `yerk docs own` from yerk_ai/mcp_server.py (build) and workers.WORKER_TOOLS; change those and run it again, never this page.
 
@@ -316,6 +316,25 @@ asking it, three or more. Say its `line`.
 - `who`: string, required
 - `said`: string, required
 - `like`: string, default ""
+
+## config
+
+```text
+Changes Yerk's own settings when the owner asks, in the owner's own rooms only. `kind`: test-sender-add, a Discord
+webhook whose posts Yerk takes as the owner's tests, from `file` (one line of its address, in your work folder) or
+`name` (its key test-sender-make keeps); test-sender-remove, by its webhook `id`; test-sender-make, a webhook made on
+`room`'s channel, kept as key `name`, then added; key-put, the key in `file` (in your work folder) moved into the
+secrets folder as `name`; restart, Yerk's quiet restart, whose outcome is said here after it. A test sender is live at
+once. `said`: the owner's own words in this turn asking it, three or more. Never write an address, a token or a key
+in a message. Say its `line`.
+```
+
+- `kind`: string, required
+- `room`: string, default ""
+- `name`: string, default ""
+- `file`: string, default ""
+- `id`: string, default ""
+- `said`: string, default ""
 
 ## usage
 

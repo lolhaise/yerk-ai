@@ -85,6 +85,8 @@ def step(name: str, args: dict[str, Any]) -> str:
     """A row's words, what the step is for and never the call (STYLE.md rule 4): a Bash call's own description,
     a search's folder ("your notes" in the memory tree) and terms, a file's plain name, a page's host, a query."""
     n = tool_name(name)
+    if n == "config":                         # its kind's row from a closed table: an argument can hold an address or a key
+        return words.CONFIG_STEP.get(str(args.get("kind") or "").strip().lower(), words.CONFIG_STEP_ANY)
     path, where = str(args.get("file_path") or args.get("notebook_path") or args.get("path") or args.get("file") or ""), ""
     if n == "bash":                           # in the words the model wrote, a path as its plain name, no code marks
         what = FILE.sub(lambda m: plain(m[0]), " ".join(str(args.get("description") or "").replace("`", "").split()))

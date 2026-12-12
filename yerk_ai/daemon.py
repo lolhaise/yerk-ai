@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import contextvars
 import difflib
 import errno
 import fcntl
@@ -26,6 +27,7 @@ import stat
 import sys
 import threading
 import time
+import tomllib
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -60,11 +62,16 @@ YERK_TOOLS = ["mcp__yerk__send", "mcp__yerk__hold", "mcp__yerk__recall", "mcp__y
               "mcp__yerk__github_state", "mcp__yerk__page", "mcp__yerk__texts", "mcp__yerk__transcripts",
               "mcp__yerk__attachments", "mcp__yerk__zoom", "mcp__yerk__texting", "mcp__yerk__show", "mcp__yerk__people", "mcp__yerk__unsend",
               "mcp__yerk__saved", "mcp__yerk__logins", "mcp__yerk__setup", "mcp__yerk__new_room", "mcp__yerk__usage", "mcp__yerk__codes",
-              "mcp__yerk__ask"]
+              "mcp__yerk__ask", "mcp__yerk__config"]
 SETUP_TOOL = "mcp__yerk__setup"      # the owner's rooms' alone: spec_for leaves it off every other room's allow
-OWNER_TOOLS = (SETUP_TOOL, "mcp__yerk__new_room", "mcp__yerk__usage", "mcp__yerk__ask")     # each the owner's rooms' alone, as setup is
+OWNER_TOOLS = (SETUP_TOOL, "mcp__yerk__new_room", "mcp__yerk__usage", "mcp__yerk__ask", "mcp__yerk__config")     # each the owner's rooms' alone, as setup is
 USAGE_DAYS = 31        # the most days back one `usage` call sums, a month's
 WHO_MOST = 300         # characters: the new_room tool's sentence on who the person is, written into the new room's persona
+CONFIG_KINDS = ("test-sender-add", "test-sender-remove", "test-sender-make", "key-put", "restart")     # the config tool's named changes
+SENDER_MOST, KEY_MOST = 1024, 64 * 1024     # bytes: a file of a test sender's address, a key the config tool puts in the secrets folder
+WEBHOOK = re.compile(r"https://(?:(?:canary|ptb)\.)?discord(?:app)?\.com/api(?:/v\d{1,2})?/webhooks/(\d{1,20})/[A-Za-z0-9_-]{1,200}")   # its id, then token
+CONFIG_CAP = 5.0          # s: yerkd's stop waits so long for a config call in flight to end with its row (configs_end)
+CUT: contextvars.ContextVar[tuple[bool | str, str, str]] = contextvars.ContextVar("config_cut")   # a config call's row, were it cut here
 UNSEND_MOST = 20       # the messages one `unsend` call takes back, each read and then deleted or edited on its own
 SAVED_PARTS = {"card": paycards.PARTS, "login": logins.PARTS}   # what the `saved` tool's tap and /saved show of each kind, in order
 # A shell room's sandbox when rooms.toml gives it no [rooms.NAME.sandbox] table: unsandboxed, a Read deny stops `cat` and
@@ -75,6 +82,69 @@ WALL = {**SANDBOX, "allowUnsandboxedCommands": False, "failIfUnavailable": True}
 PAST_HITS = 6          # a question about the past: the recall tool's own first six hits, cut to the prompt hook's part
 PACK_HITS = 6          # the text writer's pack: those six, whatever the recall tool's own default is
 NO_KEY_LINE = words.needs("meaning search", "an OpenAI key", "embeddings", "recall matches words only")
+
+
+def fill(fd: int, data: bytes) -> None:
+    """All of `data` written into the open file `fd` and synced (the config tool's key and address); `fd` stays open."""
+    view = memoryview(data)
+    while view:
+        view = view[os.write(fd, view):]
+    os.fsync(fd)
+
+
+class WebhookNo(Exception):
+    """Discord's answer to a make outside the 200s (Yerkd.webhook_make): its status alone, never its text."""
+
+    def __init__(self, status: int) -> None:
+        super().__init__(status)
+        self.status = status
+
+
+def unmade(fd: int | None, path: Path | None, folder: Path | None) -> bool:
+    """A refused config call's own file taken back: `path` removed while it is still the file this call opened as `fd` (closed
+    here), then `folder`, when this call made it, if empty. Nothing of another's is removed. False when the call's own file
+    is there still (its removal failed): the call then leaves it, and says so (taken_back)."""
+    gone = True
+    if fd is not None:
+        try:
+            if path is not None and os.path.samestat(os.fstat(fd), os.lstat(path)):
+                path.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError:
+            gone = False
+        with contextlib.suppress(OSError):
+            os.close(fd)
+    if folder is not None:
+        with contextlib.suppress(OSError):
+            folder.rmdir()
+    return gone
+
+
+def taken_back(gone: bool, line: str, what: str) -> tuple[bool | str, str]:
+    """A refusal's decision and line once its own file was taken back (unmade): refused, or "left" with that file named when
+    its removal failed (`what`: where it stays, no path)."""
+    return (False, line) if gone else ("left", line + "\n" + words.CONFIG_STAYS.format(what=what))
+
+
+async def written(fn: Callable[..., Any], *args: Any) -> Any:
+    """`fn(*args)` on a thread, as asyncio.to_thread, for a write of Yerk's own files: awaited to its end even when the config
+    call is cancelled meanwhile (yerkd's own stop past its cap), so the call goes on with what it wrote and ends with its row
+    under the lock it holds; a write is never cut off from its row. Every step after one is on the event loop's own thread.
+    The thread's future is no task, so even the loop's own end, which cancels every task, waits for it."""
+    job = asyncio.get_running_loop().run_in_executor(None, functools.partial(contextvars.copy_context().run, fn, *args))
+    while True:
+        try:
+            return await asyncio.shield(job)
+        except asyncio.CancelledError:
+            if job.cancelled():
+                raise
+
+
+def refusal(why: str) -> bool | str:
+    """senders_write's why not, as a config call's decision: "left" when its put back failed (yerkd.toml holds the call's text
+    and its backup stays) or its backup could not be taken out again, each said; else refused (nothing of the call anywhere)."""
+    return "left" if why == words.CONFIG_NOT_PUT_BACK or why.endswith(words.CONFIG_STAYS.format(what=words.CONFIG_COPY)) else False
 
 
 def around(root: Path, own: list[Path]) -> list[Path]:
@@ -204,6 +274,7 @@ class Yerkd:
         self.worded: set[str] = set()                            # inbound ids whose approval word was used
         self.released: set[tuple[str, str]] = set()              # (room, call) a gate released for a tool the daemon runs (text, email, delete): once
         self.later: set[asyncio.Task[Any]] = set()               # a gate's notice, posted beside the hook's answer
+        self.configs: set[asyncio.Task[Any]] = set()             # config calls in flight, each on its own task (config_run)
         self.transcribing: dict[str, tuple[str, int, str]] = {}  # a room's transcripts run now: its profile's name, its videos, who started it
         self.stopping = threading.Event()        # set at a stop: a transcripts run pulls and hears no more (transcripts.run)
         self.held_files: dict[str, Path] = {}                    # room -> a held call's exact text too long to show
@@ -1897,6 +1968,386 @@ class Yerkd:
         return {"ok": True, "line": words.NEW_ROOM_MADE.format(room=f"{n}-on-yerk", like=like, channel=str(made["channel"]).partition(":")[2])
                 + "\n" + later}
 
+    async def tool_config(self, room: str, kind: str, to: str = "", name: str = "", file: str = "", hook: str = "", said: str = "") -> dict[str, Any]:
+        """The `config` tool: an owner room changes Yerk's own settings on the owner's own words of this turn (owner_said), one
+        named change at a time under rooms_lock: a test sender added to yerkd.toml's [discord] test_senders and to the running
+        channel's set at once, from a file of the room's work folder or a key the secrets folder keeps (test-sender-add),
+        taken out (test-sender-remove), or made on a room's channel first (test-sender-make); a key moved from the work
+        folder into the secrets folder (key-put); setup's quiet restart, its outcome said in this room after it (restart). A
+        refusal writes nothing anywhere, a write that fails among them. The answer, the log line and the ledger row (gate config)
+        hold no address, token or key; the row's decision is done, refused, made (a webhook made and kept whose add was refused)
+        or left (what the call could not take back, said in its line with the one way to take it back), and the answer's ok is
+        true for done and made alone. Past the caller's checks the call runs on a task of its own that the call's cancel never
+        reaches (config_run): a cancelled call still ends in its row."""
+        kind = kind.strip().lower()
+        ok: bool | str                       # True done, False refused, "made": a webhook made and kept, its add refused; "left"
+        rule = kind if kind in CONFIG_KINDS else "unknown"
+        if not self.owner(room) or room not in self.rooms:
+            ok, line, what = False, words.CONFIG_OWNER_ONLY, ""
+        elif self.owner_said(room, said) is None:
+            ok, line, what = False, words.PEOPLE_NOT_SAID, ""
+        elif rule == "unknown":
+            ok, line, what = False, words.CONFIG_KINDS, ""
+        else:                                # the rest on its own task, shielded from this call's cancel: it ends in its row
+            task = asyncio.get_running_loop().create_task(self.config_run(room, kind, to.strip(), name.strip(), file.strip(), hook.strip()))
+            self.configs.add(task)
+            task.add_done_callback(self.config_ended)
+            return await asyncio.shield(task)
+        return self.config_said(room, rule, ok, line, what)
+
+    async def config_run(self, room: str, kind: str, to: str, name: str, file: str, hook: str) -> dict[str, Any]:
+        """tool_config past the caller's checks, on a task of its own that the call's cancel (the MCP client's
+        notifications/cancelled) never reaches: rooms_lock, configure, the row and the log line, so a cancelled call ends as it
+        would have, holding the lock until its last write ends and a second call waiting for it. Only yerkd's own stop past
+        its cap cancels it (configs_end): its row then says what it reached (CUT), a write in flight run to its end first."""
+        CUT.set((False, words.CONFIG_STOPPED, ""))
+        try:
+            async with self.rooms_lock:          # new_room's and setup's lock: one change of Yerk's own files at a time
+                ok, line, what = await self.configure(room, kind, to, name, file, hook)
+        except asyncio.CancelledError:
+            self.config_said(room, kind, *CUT.get())
+            raise
+        return self.config_said(room, kind, ok, line, what)
+
+    def config_said(self, room: str, rule: str, ok: bool | str, line: str, what: str) -> dict[str, Any]:
+        """A config call's ledger row (gate config) and log line, and its answer: ok for done and made alone."""
+        detail, r = ", ".join([rule, f"room {room}", *([what] if what else [])]), self.rooms.get(room)
+        decision = ok if isinstance(ok, str) else "done" if ok else "refused"
+        self.ledger.gate(room=room, session_id=r.rp.session_id if r and r.rp else "", turn=r.turn_key if r else "", gate="config",
+                         decision=decision, tool="mcp__yerk__config", rule=rule, detail=detail)
+        log.info("config: %s %s: %s", decision, detail, line)
+        return {"ok": decision in ("done", "made"), "line": line}
+
+    def config_ended(self, task: asyncio.Task[Any]) -> None:
+        """A config call's task out of the set in flight; an error it ended in is named by its kind alone, never its text."""
+        self.configs.discard(task)
+        if not task.cancelled() and (e := task.exception()) is not None:
+            log.warning("config: a call ended in an error, %s", type(e).__name__)
+
+    async def configs_end(self, cap: float = CONFIG_CAP) -> None:
+        """yerkd's stop, before the channel closes: each config call in flight ends with its row, `cap` seconds at most; one
+        still running then is cancelled, and its row says what it reached (config_run), a write in flight run to its end."""
+        if not (live := set(self.configs)):
+            return
+        _, late = await asyncio.wait(live, timeout=cap)
+        for t in late:
+            t.cancel()
+        if late:
+            await asyncio.wait(late, timeout=cap)
+
+    async def configure(self, room: str, kind: str, to: str, name: str, file: str, hook: str) -> tuple[bool | str, str, str]:
+        """tool_config's own steps, under rooms_lock: (done, or "made", its line, what the log and the ledger say of it: an id,
+        the room whose channel it is, a key's name and length). A test sender's change never restarts."""
+        if kind == "restart":                # no file changed: setup's quiet restart, its lines kept for this room (setup.told)
+            change: dict[str, Any] = {"name": "config restart", "op": "restart", "texts": setup.texts(self.private), "journal": None,
+                                      "written": [], "moved": [], "room": room}
+            try:
+                line = await written(setup.restarting, self.private, self.state, change, words.CONFIG_BY_HAND)
+            except OSError:                  # its waiting record not written, so nothing started; or one not taken out again
+                if change in setup.waits(self.state).get("changes", []):
+                    return "left", words.CONFIG_WAIT_LEFT, ""
+                return False, words.CONFIG_NOT_WRITTEN, ""
+            return not line.startswith(words.NOT_DONE), line, ""
+        if kind == "key-put":
+            return await written(self.key_put, room, name, file)
+        if not isinstance(getattr(self.link, "test_senders", None), set):
+            return False, words.CONFIG_NO_DISCORD, ""
+        if kind == "test-sender-make":
+            return await self.sender_make(to, name)
+        if kind == "test-sender-remove":
+            if not re.fullmatch(r"[0-9]{1,20}", hook):
+                return False, words.CONFIG_ID, ""
+            if why := await written(self.senders_write, hook := str(int(hook)), False):
+                return refusal(why), why, f"id {hook}"
+            self.link.test_senders.discard(int(hook))
+            return True, words.CONFIG_REMOVED.format(id=hook), f"id {hook}"
+        if file:
+            got, _, why = await asyncio.to_thread(self.work_file, room, file, SENDER_MOST)
+        elif logins.NAME.fullmatch(name):    # a key test-sender-make keeps: no link followed to it
+            found = await asyncio.to_thread(workers.own_file, self.private / "secrets", f"{name}.webhook", most=SENDER_MOST + 1)
+            got, why = found or b"", "" if found else words.CONFIG_NO_KEY.format(name=name)
+        else:
+            got, why = b"", words.CONFIG_FROM
+        address = got.decode("utf-8", "replace").strip()
+        if why or len(got) > SENDER_MOST or not WEBHOOK.fullmatch(address):
+            return False, why or words.CONFIG_NOT_HOOK, ""
+        return await self.sender_add(address)
+
+    async def sender_add(self, address: str) -> tuple[bool | str, str, str]:
+        """test-sender-add from a webhook's address (WEBHOOK): Discord asked for the webhook (webhook_get) for its channel, which
+        must be a room's in rooms.toml; then yerkd.toml (senders_write) and the running channel's set. The address, and an
+        error's text that could hold it, are said nowhere."""
+        wid = str(int(address.split("/webhooks/")[1].split("/")[0]))
+        try:
+            got = await self.webhook_get(address)
+        except Exception as e:
+            return False, words.CONFIG_HOOK_UNKNOWN if getattr(e, "status", 0) in (401, 404) else words.CONFIG_HOOK_DOWN, f"id {wid}"
+        try:
+            rs = dict(load_toml(self.private / "rooms.toml").get("rooms") or {})
+        except (OSError, ValueError):
+            rs = {}
+        cid = str(got.get("channel_id") or "")
+        to = next((n for n, c in rs.items() if isinstance(c, dict) and str(c.get("channel", "")) == f"discord:{cid}"), "") \
+            if str(got.get("id", "")) == wid and cid.isdigit() else ""
+        if not to:
+            return False, words.CONFIG_NO_ROOM, f"id {wid}"
+        if why := await written(self.senders_write, wid, True):
+            return refusal(why), why, f"id {wid}"
+        self.link.test_senders.add(int(wid))
+        said = to if str(rs[to].get("privacy", "owner")) == "owner" else words.CONFIG_PERSON.format(room=to)
+        return True, words.CONFIG_ADDED.format(id=wid, room=said), f"id {wid}, {to}'s channel"
+
+    async def webhook_get(self, address: str) -> dict[str, Any]:
+        """Discord's record of a webhook, by a GET on its own address (the address carries its token; no bot token is sent),
+        10 s, no redirect followed. Its error's text is never said: an HTTP error's names the address."""
+        import aiohttp
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as s, s.get(address, allow_redirects=False) as r:
+            r.raise_for_status()
+            return dict(await r.json())
+
+    async def webhook_drop(self, address: str) -> None:
+        """A webhook this install made taken back, by a DELETE on its own address (its token; no bot token sent), 10 s, no
+        redirect followed: test-sender-make's, when its address could not be kept. Its error's text is never said."""
+        import aiohttp
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as s, s.delete(address, allow_redirects=False) as r:
+            r.raise_for_status()
+
+    async def webhook_unmake(self, wid: int) -> None:
+        """A webhook this install made taken back by its id, through the bot's own client (a DELETE on /webhooks/{id}, the bot's
+        token, as it made it): test-sender-make's, when Discord's answer to the make held no address. Its error's text is
+        never said."""
+        import discord
+        await self.link.client.http.request(discord.http.Route("DELETE", "/webhooks/{webhook_id}", webhook_id=wid))
+
+    async def webhook_make(self, cid: int, *, name: str) -> dict[str, Any]:
+        """A webhook named `name` made by the bot on channel `cid` with ONE request, never sent again: a POST on the channel's
+        webhooks with the bot's own token, 10 s, no redirect followed. The bot's own client sends a POST again after a 5xx or
+        a dropped link, so a try Discord made one on whose answer was lost would sit beside the next try's answer, a no after
+        it read as nothing made. An answer outside the 200s raises WebhookNo with its status alone: no text, no token."""
+        import aiohttp
+        import discord
+        http = self.link.client.http
+        head = {"Authorization": f"Bot {http.token}", "User-Agent": http.user_agent}
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as s, \
+                s.post(f"{discord.http.Route.BASE}/channels/{cid}/webhooks", json={"name": name}, headers=head, allow_redirects=False) as r:
+            if not 200 <= r.status < 300:
+                raise WebhookNo(r.status)
+            return dict(await r.json())
+
+    def senders_write(self, wid: str, add: bool) -> str:
+        """yerkd.toml's [discord] test_senders with id `wid` added or taken out by its own one line (setup.senders): a 0600 copy
+        of the file as it was in the private folder's backups/ first, then the file written through write_private with its own
+        mode, read back, and put back as it was, refused, when it does not read or anything in it but that array moved. Its
+        bytes as they are, read and written with no line ending changed. A refusal leaves nothing of the call: a put back, or a
+        write that fails, takes the call's backup out, and backups/ when the call made it; a put back that fails keeps it. ""
+        when written, else why not; an id there already to add, or not there to take out, is refused."""
+        p, folder = self.private / "yerkd.toml", self.private / "backups"
+        try:
+            raw = p.read_bytes()
+            text = raw.decode()
+            old = tomllib.loads(text)
+        except (OSError, ValueError):
+            return words.CONFIG_NO_TABLE
+        if not isinstance(d := old.get("discord"), dict):
+            return words.CONFIG_NO_TABLE
+        ids = list(d.get("test_senders") or [])
+        if (wid in [str(x) for x in ids]) == add:
+            return (words.CONFIG_SENDER_THERE if add else words.CONFIG_NOT_SENDER).format(id=wid)
+        ids = [*ids, int(wid)] if add else [x for x in ids if str(x) != wid]
+        try:
+            new = setup.senders(text, ids)
+        except ValueError:
+            return words.CONFIG_NO_TABLE
+        made, wrote, mode = not folder.is_dir(), False, 0o600
+        bk = folder / f"yerkd.toml.pre-config-{datetime.now():%Y-%m-%d-%H%M%S-%f}"
+        try:
+            folder.mkdir(mode=0o700, exist_ok=True)
+            write_private(bk, raw)
+            write_private(p, new.encode(), mode := stat.S_IMODE(p.stat().st_mode))
+            wrote = True
+            try:
+                moved = tomllib.loads(p.read_bytes().decode()) != {**old, "discord": {**d, "test_senders": ids}}
+            except ValueError:
+                moved = True
+            if not moved:
+                return ""
+            why = words.CONFIG_PUT_BACK
+        except OSError:
+            why = words.CONFIG_NOT_WRITTEN
+        if wrote:
+            try:
+                write_private(p, raw, mode)  # put back: the file's own bytes
+            except OSError:
+                return words.CONFIG_NOT_PUT_BACK
+        try:
+            bk.unlink(missing_ok=True)
+        except OSError:                      # the call's own backup there still: said, so the call is left
+            return why + "\n" + words.CONFIG_STAYS.format(what=words.CONFIG_COPY)
+        unmade(None, bk, folder if made else None)
+        return why
+
+    async def sender_make(self, to: str, name: str) -> tuple[bool | str, str, str]:
+        """test-sender-make, each step its own: the secrets folder's `name`.webhook reserved first (O_EXCL, O_NOFOLLOW, 0600,
+        empty: one there already, or any error, refuses with nothing made); then a webhook named `name` made by the bot in one
+        request (webhook_make) on room `to`'s Discord channel (a make that fails takes the reservation back; one whose answer holds no id or
+        token is taken back by its id); then its address written into the reservation, the one open of that file in the call,
+        while it is still that file, empty, 0600 and its one link (a write that fails takes the reservation back, a name
+        another took or changed meanwhile is left as it is, and either takes the webhook back on its own address); then added
+        as test-sender-add adds one. An add refused after the make is no refused call: "made", the webhook and its key kept
+        and said. A webhook that could not be taken back is "left", never refused: said, with the one way to remove it.
+        Discord's refusal for want of Manage Webhooks names that permission."""
+        try:
+            conf = (load_toml(self.private / "rooms.toml").get("rooms") or {}).get(to)
+        except (OSError, ValueError):
+            conf = None
+        kind, _, cid = str(conf.get("channel", "") if isinstance(conf, dict) else "").partition(":")
+        if kind != "discord" or not cid.isdigit():
+            return False, words.CONFIG_NO_CHANNEL, ""
+        if not logins.NAME.fullmatch(name):
+            return False, words.CONFIG_NAME, ""
+        kept, key = self.private / "secrets" / f"{name}.webhook", f"key {name}.webhook"
+        made = None if kept.parent.is_dir() else kept.parent
+        try:
+            kept.parent.mkdir(mode=0o700, exist_ok=True)
+        except OSError:
+            return False, words.CONFIG_NOT_WRITTEN, key
+        try:                                 # the reservation, before anything is made
+            fd = os.open(kept, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        except OSError as e:
+            unmade(None, kept, made)
+            return False, words.CONFIG_HOOK_THERE.format(name=name) if e.errno in (errno.EEXIST, errno.ELOOP) else words.CONFIG_NOT_WRITTEN, key
+        CUT.set(("left", words.CONFIG_STOPPED_MAKE.format(name=name, room=to), f"{to}'s channel"))     # cut from here: one may be made
+        try:
+            hook = await self.webhook_make(int(cid), name=name)
+        except Exception as e:               # its text never said
+            gone, status = unmade(fd, kept, made), getattr(e, "status", 0)
+            if isinstance(status, int) and 400 <= status < 500:      # Discord's own no: nothing was made
+                no = words.CONFIG_NO_WEBHOOKS.format(room=to) if status == 403 else words.CONFIG_DISCORD_NO
+                return *taken_back(gone, no, f"{name}.webhook in the secrets folder"), f"{to}'s channel"
+            maybe = words.CONFIG_HOOK_MAYBE.format(name=name, room=to)  # a 5xx, a dropped link, a timeout: one may be made
+            return "left", taken_back(gone, maybe, f"{name}.webhook in the secrets folder")[1], f"{to}'s channel"
+        except BaseException:                # the call cancelled while Discord makes it: the reservation taken back too
+            unmade(fd, kept, made)
+            raise
+        wid = str(hook.get("id", "")) if isinstance(hook, dict) else ""
+        address = f"https://discord.com/api/webhooks/{wid}/{hook.get('token', '')}" if isinstance(hook, dict) else ""
+        if not WEBHOOK.fullmatch(address):   # made, its answer without its id or its token: taken back by its id, else said
+            gone = unmade(fd, kept, made)
+            what = f"{to}'s channel" + (f", id {wid}" if (by := re.fullmatch(r"[0-9]{1,20}", wid)) else "")
+            try:
+                if not by:
+                    raise LookupError("no id")
+                await self.webhook_unmake(int(wid))
+            except Exception:                # its text never said
+                return "left", taken_back(gone, words.CONFIG_HOOK_UNSAID.format(name=name, room=to), f"{name}.webhook in the secrets folder")[1], what
+            return *taken_back(gone, words.CONFIG_HOOK_HALF.format(name=name), f"{name}.webhook in the secrets folder"), what
+        try:                                 # into the reservation alone, while it is that file, empty, 0600 and its one link
+            st, at = os.fstat(fd), os.lstat(kept)                         # the name first: one removed meanwhile is no other's
+            if st.st_size or st.st_nlink != 1 or stat.S_IMODE(st.st_mode) != 0o600 or not os.path.samestat(st, at):
+                raise FileExistsError(errno.EEXIST, "taken")                  # another's took it, linked it or opened it meanwhile
+            fill(fd, (address + "\n").encode())
+        except OSError as e:
+            gone = unmade(fd, None if isinstance(e, FileExistsError) else kept, made)     # another's bytes are never removed
+            try:                             # its address kept nowhere: the webhook taken back on that address
+                await self.webhook_drop(address)
+            except Exception:                # its text never said
+                return "left", taken_back(gone, words.CONFIG_HOOK_LEFT.format(name=name, room=to), f"{name}.webhook in the secrets folder")[1], key
+            no = words.CONFIG_HOOK_THERE.format(name=name) if isinstance(e, FileExistsError) else words.CONFIG_NOT_WRITTEN
+            return *taken_back(gone, no, f"{name}.webhook in the secrets folder"), key
+        with contextlib.suppress(OSError):
+            os.close(fd)
+        CUT.set(("made", "\n".join([words.CONFIG_MADE.format(name=name, room=to), words.CONFIG_STOPPED, words.CONFIG_ADD_LATER.format(name=name)]), key))
+        ok, line, what = await self.sender_add(address)
+        line = words.CONFIG_MADE.format(name=name, room=to) + "\n" + line
+        if ok is True:
+            return True, line, f"{key}, {what}"
+        return "left" if ok == "left" else "made", line + "\n" + words.CONFIG_ADD_LATER.format(name=name), f"{key}, {what}"
+
+    def work_file(self, room: str, file: str, most: int) -> tuple[bytes, tuple[str, ...], str]:
+        """A file of `room`'s own work folder for the config tool: (its bytes, its parts below the folder, ""), the path matched
+        to the folder as written or resolved, then read through no link anywhere below it (workers.own_file); or (b"", (), why
+        not): outside the folder or holding `..`; no regular file of bytes reached so (a link that leads out, or any link);
+        past `most` bytes."""
+        written = self.state / "rooms" / room / "work"
+        work, p = written.resolve(), written / Path(file).expanduser()       # an absolute path stands as it is
+        parts = next((p.relative_to(x).parts for x in (written, work) if p.is_relative_to(x)), ())
+        if not parts or ".." in parts:
+            return b"", (), words.CONFIG_FILE_WHERE
+        if not (got := workers.own_file(work, *parts, most=most + 1)):
+            return b"", (), words.CONFIG_FILE_NONE
+        return (b"", (), words.CONFIG_FILE_SIZE.format(most=most)) if len(got) > most else (got, parts, "")
+
+    def key_put(self, room: str, name: str, file: str) -> tuple[bool | str, str, str]:
+        """key-put: the file at `file` in `room`'s work folder (work_file, KEY_MOST bytes at most) moved into the private secrets
+        folder as key `name` (O_EXCL, 0600), read back equal by SHA-256, then the work folder's file removed through no link.
+        A name there already is refused, and so is the name of any of the install's own key files (secrets_at), whatever its
+        spelling (case, dots, hyphens and underscores aside). Its next call reads it."""
+        if not logins.NAME.fullmatch(name):
+            return False, words.CONFIG_NAME, ""
+        if re.sub(r"[^0-9a-z]", "", name) in {re.sub(r"[^0-9a-z]", "", f.name.casefold()) for f in self.secrets_at()[1]}:
+            return False, words.CONFIG_KEY_OWN.format(name=name), f"key {name}"
+        if os.path.lexists(key := self.private / "secrets" / name):
+            return False, words.CONFIG_KEY_THERE.format(name=name), f"key {name}"
+        got, parts, why = self.work_file(room, file, KEY_MOST)
+        if why:
+            return False, why, f"key {name}"
+        made = None if key.parent.is_dir() else key.parent
+        try:
+            key.parent.mkdir(mode=0o700, exist_ok=True)
+        except OSError:
+            return False, words.CONFIG_NOT_WRITTEN, f"key {name}"
+        try:
+            fd = os.open(key, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        except OSError as e:
+            unmade(None, key, made)
+            return False, words.CONFIG_KEY_THERE.format(name=name) if e.errno in (errno.EEXIST, errno.ELOOP) else words.CONFIG_NOT_WRITTEN, f"key {name}"
+        try:                                 # a write that fails, or a key read back unequal: the key taken out, the source kept
+            fill(fd, got)
+            equal = hashlib.sha256(key.read_bytes()).digest() == hashlib.sha256(got).digest()
+        except OSError:
+            equal = None
+        if not equal:
+            no = words.CONFIG_KEY_UNEQUAL if equal is False else words.CONFIG_NOT_WRITTEN
+            return *taken_back(unmade(fd, key, made), no, f"key {name} in the secrets folder"), f"key {name}"
+        with contextlib.suppress(OSError):
+            os.close(fd)
+        try:                                 # the source, removed at the folder it was read from: no link on the way
+            at = nolink.pinned((self.state / "rooms" / room / "work").resolve(), *parts[:-1], make=False)
+            try:
+                os.unlink(parts[-1], dir_fd=at)
+            finally:
+                os.close(at)
+            line = words.CONFIG_KEY_PUT
+        except OSError:
+            line = words.CONFIG_KEY_LEFT
+        return True, line.format(name=name, n=len(got)), f"key {name}, {len(got)} bytes"
+
+    async def told_soon(self) -> None:
+        """say_told on a task of its own, a start-up step after recovery: the steps after it never wait on a restart."""
+        task = asyncio.get_running_loop().create_task(self.say_told())
+        self.later.add(task)
+        task.add_done_callback(self.later.discard)
+
+    async def say_told(self, wait: float = 120.0, every: float = 2.0) -> None:
+        """setup.restart's lines for a change the config tool asked (setup.told), each said in the room that asked when that room
+        is the owner's at this start, else in the machine room when it is the owner's, else in the log alone: never in a room
+        with people, whatever the room was when the change was asked. Then the file removed: once no change waits for the
+        restart that started this yerkd, which keeps its line before that change leaves the list, `wait` s at most."""
+        end = time.monotonic() + wait
+        while setup.waits(self.state).get("changes") and time.monotonic() < end:
+            await asyncio.sleep(every)
+        machine = next((n for n, c in self.room_confs.items() if c.get("role") == "machine" and n in self.channels), "")
+        home = machine if self.owner(machine) else ""          # the machine room only when it is the owner's
+        for t in setup.told_lines(self.state):
+            if not (to := t["room"] if t["room"] in self.channels and self.owner(t["room"]) else home):
+                log.warning("config: no room of the owner's to say it in: %s", t["line"])
+                continue
+            try:
+                await self.channels[to].notify(to, t["line"])
+            except Exception:
+                log.exception("config: not said in %s: %s", to, t["line"])
+        (self.state / setup.TOLD).unlink(missing_ok=True)
+
     def texting_read(self, file: Path, op: str, key: str, day: str) -> dict[str, Any]:
         """`sheet`: a person's sheet and standing release; `log`: their texts and decisions on `day` (YYYY-MM-DD, default
         today), a dry one marked; `why`: the newest decision and the writer's whole reason, kept past a close. Nothing is written."""
@@ -3049,8 +3500,9 @@ class Yerkd:
     async def until_stopped(self, tasks: list[asyncio.Task[Any]], close: Callable[[], Awaitable[Any]]) -> None:
         """The daemon runs until one of its tasks ends (the channel's start raising at boot ends it as before: that error
         is the exit) or SIGTERM or SIGINT comes. On a signal: STOPPING=1 to systemd, every room's process ended (a turn
-        mid-run is cut and its messages stay open in the ledger, so the next start runs them once more, marked), the
-        channel closed clean, the HTTP server ended, exit 0; measured 1 to 2 s with a turn running (signal drill)."""
+        mid-run is cut and its messages stay open in the ledger, so the next start runs them once more, marked), each config
+        call in flight let end in its row (configs_end, CONFIG_CAP at most), the channel closed clean, the HTTP server ended,
+        exit 0; measured 1 to 2 s with a turn running (signal drill)."""
         asked = asyncio.Event()
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGTERM, signal.SIGINT):
@@ -3068,6 +3520,7 @@ class Yerkd:
         self.page.close()                         # every live page's feed ends, so an open tab never holds the stop
         log.info("stopping: %d room(s) closed, %d turn(s) cut; a cut turn's messages run again once at the next start",
                  len(cut), sum(cut))
+        await self.configs_end()                  # a config call in flight ends in its row while the channel it may need is up
         with contextlib.suppress(Exception):
             await close()
         if self.http is not None:                 # and its own end awaited (tasks[0] is serve_http): a cancel mid-serve
@@ -3168,6 +3621,7 @@ class Yerkd:
         dc.after_recover.append(self.jobs.reattach)      # a script run that ended with no daemon up: delivered late
         dc.after_recover.append(self.pipeline.tick)      # the needs pipeline at start: a deploy proven meanwhile is live
         dc.after_recover.append(self.science_start)      # the rooms' data-science Python, built when its pins changed
+        dc.after_recover.append(self.told_soon)          # a config restart's lines, said in the rooms that asked it
         self.write_status("discord")
         self.link = dc
         poll = float(dict(self.conf.get("imessage") or {}).get("poll_seconds", inbox.POLL))

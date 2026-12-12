@@ -9,6 +9,37 @@ files into pieces changes.
 
 ## 2026-12-12
 
+### owner-config-2026-12-12 (an owner room changes Yerk's own settings on the owner's word: a test sender, a key, a restart it hears the outcome of)
+
+- The owner's own rooms get a `config` tool, which on the owner's own words of that turn makes one named change of Yerk's
+  own settings: a test sender (a webhook whose posts Yerk accepts as a sender in test mode) added to yerkd.toml's
+  `[discord] test_senders` and live at once with no restart, taken out by its id, or made on a room's Discord channel
+  first; a key a script caught moved from the room's work folder into the secrets folder; or Yerk's quiet restart.
+- A make keeps the file for its webhook's address before it asks Discord, so a make that is refused leaves nothing, and
+  a file of that name is never written over; when the add after a make is refused, the webhook and its file stay, the
+  answer says so, and the test sender is added later by its name.
+- A make asks Discord once and never sends that request again, so a make is told not made only when Discord answered no
+  to that one request.
+- A restart asked this way is said in the room that asked once Yerk is back, when that room is the owner's alone at that
+  start: restarted, or put back when the new start gave no status. Otherwise it is said in the machine room when that is
+  the owner's, else only in Yerk's log; never in a room with people.
+- yerkd.toml is changed by its one `test_senders` line, every other byte and line ending as it was, after a copy in the
+  private folder's backups/; when it would read any other way it is put back byte for byte and that copy taken out
+  again. A call that is refused, a write that fails among them, leaves nothing behind. No answer, log line or ledger row
+  holds a webhook's address, a token or a key.
+- A config call's line on the room's progress card names only the kind of change, never anything passed to it.
+- A room with people never gets the tool; a call from any room but the owner's is refused with nothing written.
+- A call that leaves what it cannot take back (a webhook Discord will not take back or answered without its address, a
+  make whose answer never came back, a yerkd.toml that cannot be put back, a file of its own or a restart's waiting
+  record that cannot be removed again) is never told as refused: its row reads left and its answer names what stays
+  and the one way to remove it; only a done or made call answers ok.
+- A cancelled call still ends in its row: it runs on to its end, holding its lock until its last write ends, and Yerk's
+  own stop lets a call in flight end before the channel closes (five seconds; past them its row says what it reached).
+
+**Upgrading**: nothing to set. Making a test sender on a channel needs the bot's Manage Webhooks there. budgets.toml:
+the recall part 2,781 to 2,795 and the per-message `cap` to 6,445 for the new name in "what can you do"; `[code] lines`
+to 48,492 (main's job-week-line folded in).
+
 ### job-week-line (an agent job's runs start only while its account's week reads under a line its owner sets)
 
 - An agent job takes `week_under`, a whole number from 1 to 99: a run starts only while the weekly meter of the account it

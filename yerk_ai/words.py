@@ -116,6 +116,11 @@ STEP = {"bash": "running a command", "read": "reading {what}", "read_memory": "r
 WORKER_STEP = {"start": "starting a worker", "list": "listing the workers", "stop": "stopping worker {id}",
                "report": "reading worker {id}'s report"}
 JOB_STEP = {"add": "scheduling job {name}", "remove": "removing job {name}", "list": "listing the jobs"}
+# a config call's row, by its kind alone: no argument's text is ever on it (a `file` or a `name` can hold an address or a key)
+CONFIG_STEP = {"test-sender-add": "adding a test sender", "test-sender-remove": "taking out a test sender",
+               "test-sender-make": "making a test sender's webhook", "key-put": "putting a key in the secrets folder",
+               "restart": "restarting Yerk quietly"}
+CONFIG_STEP_ANY = "changing Yerk's settings"      # any other kind, or none
 WATCH_FILE = "watching the video {what}"  # a watch call on a video file sent to the room, by its plain name
 TRANSCRIPTS_LINKS_STEP = "listing {n} video link(s)"     # a transcripts call with `links` in place of a profile's url
 TRANSCRIPTS_FILE_STEP = "listing the video links in {what}"     # a transcripts call with `path`, a file of links, by its plain name
@@ -1379,6 +1384,54 @@ SETUP_PUT_BACK = ("restarted {unit} and yerkd gave no status in {s} s: put back 
                   "again")
 SETUP_GAVE_UP = "no quiet in {cap}: not restarted; the files stay as written and yerkd's next start reads them"
 SETUP_NONE_WAITS = "nothing waits for a restart"
+# the `config` tool (daemon.tool_config): an owner room changes Yerk's own settings on the owner's word; no line holds an
+# address, a token or a key's bytes
+CONFIG_OWNER_ONLY = "not changed: config answers in the owner's own rooms only"
+CONFIG_KINDS = "not changed: kind is test-sender-add, test-sender-remove, test-sender-make, key-put or restart"
+CONFIG_FILE_WHERE = "not changed: file is a path inside this room's own work folder, with no `..` in it"
+CONFIG_FILE_NONE = "not changed: no plain file of bytes there, reached with no link on the way"
+CONFIG_FILE_SIZE = "not changed: the file is longer than {most:,} bytes"
+CONFIG_FROM = "not changed: a test sender is added from `file`, a file in this room's work folder, or `name`, a key of the secrets folder"
+CONFIG_NO_KEY = "not changed: the secrets folder has no key {name}.webhook, as test-sender-make keeps one"
+CONFIG_NOT_HOOK = "not changed: that is not one line of a Discord webhook's address"
+CONFIG_HOOK_UNKNOWN, CONFIG_HOOK_DOWN = "not changed: Discord does not know that webhook", "not changed: Discord did not answer on that webhook; try again in a while"
+CONFIG_NO_ROOM = "not changed: that webhook posts in a channel no room of rooms.toml has"
+CONFIG_NO_DISCORD, CONFIG_NO_TABLE = "not changed: this yerkd runs no Discord channel", "not changed: yerkd.toml has no [discord] table that reads"
+CONFIG_SENDER_THERE = "not changed: test sender {id} is in yerkd.toml's test_senders already"
+CONFIG_PUT_BACK = "not changed: yerkd.toml did not read back as it was with only test_senders changed, so it is put back as it was"
+CONFIG_ADDED = "added: test sender {id}, a webhook on the channel of {room}; in yerkd.toml's test_senders and live now, with no restart"
+CONFIG_PERSON = "{room}, a person's room"
+CONFIG_ID, CONFIG_NOT_SENDER = "not changed: id is a test sender's webhook id, its digits", "not changed: {id} is not in yerkd.toml's test_senders"
+CONFIG_REMOVED = "removed: test sender {id}, from yerkd.toml's test_senders and live now, with no restart"
+CONFIG_NAME = "not changed: name is lowercase letters, digits and hyphens, 41 at most"
+CONFIG_NO_CHANNEL = "not made: room is a room of rooms.toml on a Discord channel"
+CONFIG_HOOK_THERE = "not made: the secrets folder has {name}.webhook already; give another name"
+CONFIG_NO_WEBHOOKS = "not made: Discord would not let Yerk's bot make a webhook on {room}'s channel; it needs Manage Webhooks there"
+CONFIG_DISCORD_NO = "not made: Discord did not make the webhook; try again in a while"
+CONFIG_MADE = "made: webhook {name} on {room}'s channel, its address kept in the secrets folder as {name}.webhook"
+CONFIG_ADD_LATER = "the webhook and its key stay: test-sender-add with name {name} adds it later"
+CONFIG_NOT_WRITTEN = "not changed: a file of this change could not be written, so nothing of it is kept; try again in a while"
+CONFIG_NOT_PUT_BACK = ("not changed in the running set: yerkd.toml could not be put back as it was; its copy from before this change "
+                       "stays in the private folder's backups: put it back by hand before Yerk restarts")
+CONFIG_HOOK_LEFT = ("not made: its address could not be kept, and Discord did not take back webhook {name} on {room}'s channel: "
+                    "remove it in that channel's settings")
+CONFIG_HOOK_HALF = "not made: Discord made webhook {name} but answered without its address, so Yerk took it back; try again in a while"
+CONFIG_HOOK_UNSAID = ("not made: Discord made webhook {name} on {room}'s channel but answered without its address, and Yerk could not "
+                      "take it back: remove it in that channel's settings")
+CONFIG_STOPPED = "not changed: Yerk stopped before this change was made"
+CONFIG_WAIT_LEFT = ("not started: the quiet restart could not start, and its waiting record could not be taken out again: remove "
+                    "setup-restart.json from Yerk's state folder by hand before the next restart")
+CONFIG_STAYS, CONFIG_COPY = "left: {what} could not be taken out again; remove it by hand", "this change's copy of yerkd.toml in the private folder's backups"
+CONFIG_STOPPED_MAKE = ("not made: Yerk stopped while Discord made webhook {name} on {room}'s channel: if it is there, remove it in that "
+                       "channel's settings")
+CONFIG_HOOK_MAYBE = ("not made as far as Yerk knows: Discord's answer to making webhook {name} on {room}'s channel never came back: "
+                     "if it is there, remove it in that channel's settings")
+CONFIG_KEY_OWN = "not put: {name} is the name of one of Yerk's own keys; give another"
+CONFIG_KEY_THERE = "not put: the secrets folder has a key {name} already; give another name"
+CONFIG_KEY_UNEQUAL = "not put: the key read back was not the file's bytes, so it is not kept"
+CONFIG_KEY_PUT = "put: key {name}, {n:,} bytes, in the secrets folder, read at its next call; its file in the work folder removed"
+CONFIG_KEY_LEFT = "put: key {name}, {n:,} bytes, in the secrets folder, read at its next call; its file in the work folder could not be removed: remove it"
+CONFIG_BY_HAND = "restart yerkd by hand: it runs as no unit a quiet restart can restart"
 # /setup's card in Discord (channels/discord.py) and the `setup` tool (daemon.tool_setup): the owner's, in an owner room alone
 SETUP_TURN = {"on": "Turn on {name}", "off": "Turn off {name}"}      # a button's label, by the entry's state
 SETUP_POSTED, SETUP_AGAIN = "the setup card is posted in this room: a button each", "/setup brings this back"
