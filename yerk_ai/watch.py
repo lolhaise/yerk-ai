@@ -24,6 +24,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import threading
 import time
@@ -31,8 +32,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import SplitResult, parse_qs, urlsplit
 
-from . import captions, transcribe, words
-from .config import write_private
+from . import captions, nolink, transcribe, words
 
 FOLDER = "videos"            # under a room's work folder: a folder a post
 WATCH_TIMEOUT = 300          # seconds one download may take before yt-dlp is killed with its process group
@@ -119,24 +119,43 @@ def post(url: str) -> str:
     return f"{site(u)}{u.path.rstrip('/')}?{parse_qs(u.query).get('v', [''])[0]}"
 
 
-def folder_for(root: Path, url: str) -> Path:
-    """The post's folder, made 0700 and holding its link: slug(url), or that with 10 hex of the link's sha1 after it when
-    another post's link is there already. A room's shell writes in its work folder and the daemon reads and writes as the
-    owner, so a link in it is never followed: a linked folder stops the call, and a link inside the folder is removed."""
-    root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    folder = root / slug(url)
-    if linked := next((p for p in (root, folder) if p.is_symlink()), None):
-        raise Failed(words.WATCH_LINKED.format(name=linked.name))
-    if (was := folder / SOURCE).is_file() and not was.is_symlink() and post(was.read_text()) != post(url):
-        if (folder := root / f"{folder.name}-{hashlib.sha1(url.encode()).hexdigest()[:10]}").is_symlink():
-            raise Failed(words.WATCH_LINKED.format(name=folder.name))
-    folder.mkdir(mode=0o700, exist_ok=True)
-    for p in folder.iterdir():
-        if p.is_symlink():
-            p.unlink()
-    if not (folder / SOURCE).is_file():
-        write_private(folder / SOURCE, url + "\n")
-    return folder
+def held(root: Path, name: str, home: Path | None = None) -> nolink.Folder:
+    """root/name made 0700 and held open (nolink) from `home`, the room's own folder `root` is below (else from root's own
+    folder), part by part with O_NOFOLLOW: every use after acts in the folder opened, whatever its name points at later. A
+    link on the way stops the call in words (WATCH_LINKED, naming the part a link is at)."""
+    base, parts = (home, root.relative_to(home).parts) if home else (root.parent, (root.name,))
+    try:
+        return nolink.Folder(base, *parts, name, mode=0o700)
+    except nolink.Linked:
+        raise Failed(words.WATCH_LINKED.format(name=next((p.name for p in (root, root / name) if p.is_symlink()), name))) from None
+
+
+def regular(folder: nolink.Folder, name: str) -> bool:
+    try:
+        return stat.S_ISREG(os.stat(name, dir_fd=folder.fd, follow_symlinks=False).st_mode)
+    except FileNotFoundError:
+        return False
+
+
+def folder_for(root: Path, url: str, home: Path | None = None) -> nolink.Folder:
+    """The post's folder, made 0700, holding its link and held open from the room's own folder (held): slug(url), or that
+    with 10 hex of the link's sha1 after it when another post's link is there already. A room's shell writes in its work
+    folder and the daemon reads and writes as the owner, so a link in it is never followed: a linked folder stops the call,
+    a link inside the folder is removed, and the folder swapped for a link after this leaves every write in the one held."""
+    d = held(root, slug(url), home)
+    try:
+        if regular(d, SOURCE) and post(d.read(SOURCE)) != post(url):
+            d.close()
+            d = held(root, f"{d.real.name}-{hashlib.sha1(url.encode()).hexdigest()[:10]}", home)
+        for x in os.listdir(d.fd):
+            if stat.S_ISLNK(os.stat(x, dir_fd=d.fd, follow_symlinks=False).st_mode):
+                os.unlink(x, dir_fd=d.fd)
+        if not regular(d, SOURCE):
+            d.write(SOURCE, url + "\n")
+    except BaseException:
+        d.close()
+        raise
+    return d
 
 
 def saved(folder: Path) -> Path | None:
@@ -254,19 +273,32 @@ def captioned(exe: str, url: str, video: Path) -> tuple[dict[str, Any], str]:
         video.with_name(captions.INFO).unlink(missing_ok=True)
 
 
-def run(url: str, frames: int, root: Path, hear: Hear) -> tuple[dict[str, Any], float]:
+def run(url: str, frames: int, root: Path, hear: Hear, home: Path | None = None) -> tuple[dict[str, Any], float]:
     """The tool's whole call, blocking (the daemon runs it off the loop): {"ok": False, "error"} on any stop, else the
     video, its length, its frames, its transcript, where that came from and whether it was pulled before; and the seconds
     its download took. With no transcript beside the video, the page's captions are tried first, and a download that
     fails with a transcript there returns the transcript alone, its note saying why there is no video. An Instagram post
-    shut to a logged-out reader is {"ok": False, "error": yt-dlp's first sentence, "shut": True}, for the daemon's words."""
+    shut to a logged-out reader is {"ok": False, "error": yt-dlp's first sentence, "shut": True}, for the daemon's words.
+    The post's folder held from `home`, the room's own folder (folder_for), for the whole call: yt-dlp, ffprobe, ffmpeg and
+    the transcript are given its /proc path, and the answer names the real one."""
+    holds: list[nolink.Folder] = []
+    try:
+        r, took = pulled(url, frames, root, hear, home, holds)
+        return (holds[0].named(r) if holds else r), took
+    finally:
+        for d in holds:
+            d.close()
+
+
+def pulled(url: str, frames: int, root: Path, hear: Hear, home: Path | None, holds: list[nolink.Folder]) -> tuple[dict[str, Any], float]:
     url, n, took, said = url.strip(), max(1, min(MOST, int(frames))), 0.0, ""
     info: dict[str, Any] = {}
     try:
         with GUARD:
-            folder = folder_for(root, url)
-            mine = POSTS.setdefault(folder, threading.Lock())
+            holds.append(d := folder_for(root, url, home))
+            mine = POSTS.setdefault(d.real, threading.Lock())
         with mine:
+            folder = d.proc()
             kept = folder / "video.transcript.txt"
             if not kept.is_file() and (exe := shutil.which("yt-dlp")):
                 info, said = captioned(exe, url, saved(folder) or folder / "video.mp4")
@@ -281,7 +313,7 @@ def run(url: str, frames: int, root: Path, hear: Hear) -> tuple[dict[str, Any], 
                         if not kept.is_file() or kept.is_symlink():
                             raise
                         text, file, _ = heard(folder / "video.mp4", hear)     # the file is there, so nothing is paid
-                        return {"ok": True, "slug": folder.name, "folder": str(folder), "title": str(info.get("title") or ""),
+                        return {"ok": True, "slug": d.real.name, "folder": str(folder), "title": str(info.get("title") or ""),
                                 "video": "", "seconds": round(info.get("duration") or 0.0, 1), "frames": [], "transcript": text,
                                 "transcript_file": file, "source": captions.source(text), "reused": False,
                                 "note": "; ".join(x for x in (str(e), said) if x)}, took
@@ -294,29 +326,26 @@ def run(url: str, frames: int, root: Path, hear: Hear) -> tuple[dict[str, Any], 
         return {"ok": False, "error": str(e)}, took
     except (OSError, subprocess.SubprocessError) as e:
         return {"ok": False, "error": words.WATCH_BROKE.format(why=getattr(e, "strerror", None) or words.WATCH_NO_WHY)}, took
-    return {"ok": True, "slug": folder.name, "folder": str(folder), "title": str(info.get("title") or ""), "video": str(video),
+    return {"ok": True, "slug": d.real.name, "folder": str(folder), "title": str(info.get("title") or ""), "video": str(video),
             "seconds": seconds, "frames": shots, "transcript": text, "transcript_file": file, "source": captions.source(text),
             "reused": reused, "note": "; ".join(x for x in (lost, said if text else "", why) if x)}, took
 
 
-def run_file(video: Path, frames: int, root: Path, hear: Hear) -> tuple[dict[str, Any], float]:
+def run_file(video: Path, frames: int, root: Path, hear: Hear, home: Path | None = None) -> tuple[dict[str, Any], float]:
     """The tool's call on a video file in the room's own folders (`path`, checked by the daemon), blocking, in run's shape:
     nothing pulled, so no captions and no seconds of download; its frames in a folder of their own under `root`, file-<its
-    name>-<10 hex of its path's sha1>, so two files of one name never share one, and a link there stops the call as in
-    folder_for; its transcript beside it, where transcribe writes one, read from that file when it is there, so a video
-    transcribed or watched before is never paid for twice."""
+    name>-<10 hex of its path's sha1>, so two files of one name never share one, held from `home` as in folder_for (a link
+    there stops the call; ffmpeg cuts in the folder held, by its /proc path); its transcript beside it, where transcribe
+    writes one, read from that file when it is there, so a video transcribed or watched before is never paid for twice."""
     n = max(1, min(MOST, int(frames)))
     folder = root / f"file-{re.sub(r'[^A-Za-z0-9_-]', '', video.stem)[:SLUG] or 'video'}-{hashlib.sha1(str(video).encode()).hexdigest()[:10]}"
     try:
-        root.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if linked := next((p for p in (root, folder) if p.is_symlink()), None):
-            raise Failed(words.WATCH_LINKED.format(name=linked.name))
-        folder.mkdir(mode=0o700, exist_ok=True)
         with GUARD:
+            d = held(root, folder.name, home)
             mine = POSTS.setdefault(folder, threading.Lock())
-        with mine:
+        with d, mine:
             seconds, sound, picture = probe(video)
-            shots, lost = stills(video, seconds, n, folder) if picture else ([], words.WATCH_NO_PICTURE)
+            shots, lost = d.named(stills(video, seconds, n, d.proc())) if picture else ([], words.WATCH_NO_PICTURE)
             kept = video.with_name(f"{video.stem}.transcript.txt").is_file()
             text, file, why = heard(video, hear) if sound or kept else ("", "", words.WATCH_NO_SOUND)
     except Failed as e:

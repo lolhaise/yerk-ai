@@ -81,8 +81,8 @@ def pinned(root: Path, *parts: str, make: bool = True, mode: int = 0o777) -> int
 class Folder:
     """root/parts held open (pinned) until closed: `real` the path it was opened by, `path` the same folder for this
     process and its children (/proc/<pid>/fd/<fd>) whatever `real` names later."""
-    def __init__(self, root: Path, *parts: str, make: bool = True) -> None:
-        self.root, self.real, self.fd = root, root.joinpath(*parts), pinned(root, *parts, make=make)
+    def __init__(self, root: Path, *parts: str, make: bool = True, mode: int = 0o777) -> None:
+        self.root, self.real, self.fd = root, root.joinpath(*parts), pinned(root, *parts, make=make, mode=mode)
         self.path = Path(f"/proc/{os.getpid()}/fd/{self.fd}")
 
     def __enter__(self) -> Folder:
@@ -148,16 +148,23 @@ class Folder:
             self.drop(tmp)
             raise
 
-    def read(self, name: str) -> str:
-        """The text of the regular file at `name`: Linked at a link, OSError for anything but a file (O_NONBLOCK: a FIFO
-        never holds the call)."""
+    def open(self, name: str) -> io.BufferedReader:
+        """The regular file at `name` open to read bytes: Linked at a link, OSError for anything but a file (O_NONBLOCK: a
+        FIFO never holds the call)."""
         try:
             fd = os.open(plain(name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=self.fd)
         except OSError as e:
             raise Linked() if e.errno == errno.ELOOP else e from None
-        with open(fd, encoding="utf-8", errors="replace") as f:
-            if not stat.S_ISREG(os.fstat(fd).st_mode):
-                raise OSError(errno.EINVAL, "not a regular file, so nothing was read")
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            os.close(fd)
+            raise OSError(errno.EINVAL, "not a regular file, so nothing was read")
+        raw = io.FileIO(fd, "rb")
+        raw.name = name                                  # what it is called, for what is said of it (never the fd's number)
+        return io.BufferedReader(raw)
+
+    def read(self, name: str) -> str:
+        """The text of the regular file at `name`, as `open` opens it."""
+        with io.TextIOWrapper(self.open(name), encoding="utf-8", errors="replace") as f:
             return f.read()
 
     def append(self, name: str) -> io.TextIOWrapper:

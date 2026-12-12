@@ -191,13 +191,10 @@ def from_file(p: Path, most: int = MOST) -> dict[str, Any]:
 
 
 def folder_for(root: Path, name: str) -> Path:
-    """The profile's folder, 0700; a link in its way stops the run, as in watch.folder_for."""
-    root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    folder = root / name
-    if linked := next((p for p in (root, folder) if p.is_symlink()), None):
-        raise watch.Failed(words.WATCH_LINKED.format(name=linked.name))
-    folder.mkdir(mode=0o700, exist_ok=True)
-    return folder
+    """The profile's folder, 0700, made as watch.held makes one (a link in its way stops the run, in its words); the
+    daemon's tool holds it open for the whole run (watch.held) and gives the run its /proc path."""
+    with watch.held(root, name):
+        return root / name
 
 
 def engine(groq_key: Path, openai_key: Path, deepinfra_key: Path | None = None) -> tuple[str, str]:
@@ -507,7 +504,7 @@ def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, op
             if share >= HOLD or state["over"]:           # kept, or past the line, where no slower check is heard either
                 break
 
-    with tempfile.TemporaryDirectory(prefix=".transcripts-", dir=folder) as t, ThreadPoolExecutor(max_workers=PULLS) as pool, \
+    with tempfile.TemporaryDirectory(prefix=".transcripts-") as t, ThreadPoolExecutor(max_workers=PULLS) as pool, \
          ThreadPoolExecutor(max_workers=transcribe.PARALLEL // 2) as ears:
         tmp, n, waits = Path(t), 0, list[Any]()
 

@@ -1132,8 +1132,9 @@ class Yerkd:
         def hear(video: Path) -> dict[str, Any]:
             return transcribe.run(video, self.memory.embeddings_key, self.private / transcribe.GROQ_KEY, self.booker(room, "watch"),
                                   owner_yes, self.private / transcribe.META_KEY, self.private / transcribe.GEMINI_KEY)
-        root = self.state / "rooms" / room / "work" / watch.FOLDER
-        r, took = await (asyncio.to_thread(watch.run_file, p, frames, root, hear) if p else asyncio.to_thread(watch.run, url, frames, root, hear))
+        home = self.state / "rooms" / room                 # its folders held from here, the room's own (nolink)
+        root = home / "work" / watch.FOLDER
+        r, took = await (asyncio.to_thread(watch.run_file, p, frames, root, hear, home) if p else asyncio.to_thread(watch.run, url, frames, root, hear, home))
         r = {**r, "note": "; ".join(x for x in (r["note"], more) if x)} if more and r["ok"] else r
         if r.pop("shut", False):              # an Instagram post shut to a logged-out reader: the way, by the room's own tools
             r["error"] = words.WATCH_SHUT.format(why=r["error"], way=words.WATCH_SHUT_BROWSER if watch.browses(self.room_confs[room])
@@ -1197,21 +1198,23 @@ class Yerkd:
         if not got["ok"]:
             log.info("transcripts: %s, %s", room, got["error"][:160])
             return got
-        try:
-            folder = transcripts.folder_for(self.state / "rooms" / room / "work" / transcripts.FOLDER, got["name"])
+        try:                                           # held from the room's own folder until its run ends (transcripts_run)
+            into = watch.held(self.state / "rooms" / room / "work" / transcripts.FOLDER, got["name"], self.state / "rooms" / room)
         except watch.Failed as e:
             return {"ok": False, "error": str(e)}
+        folder = into.real
         groq, openai, deep = self.private / transcribe.GROQ_KEY, self.memory.embeddings_key, self.private / transcribe.DEEPINFRA_KEY
         name = transcripts.engine(groq, openai, deep)[0]
-        todo = [v for v in got["videos"] if not (folder / f"{v['id']}.txt").is_file()]
+        todo = [v for v in got["videos"] if not watch.regular(into, f"{v['id']}.txt")]
         usd, minutes = transcripts.estimate(todo, name), round(sum(v["seconds"] or transcripts.GUESS for v in todo) / 60)
         engine = f"{name}/{transcribe.PASSES[name][1]}" if name else words.TRANSCRIPTS_NO_ENGINE    # its host too, as its spend rows say
         if usd > transcribe.GATE_USD and not (owner_yes or uncapped(self.budgets)):
+            into.close()
             return {"ok": False, "error": words.TRANSCRIPTS_OVER_GATE.format(n=len(todo), minutes=minutes, usd=usd, engine=engine)}
         self.transcribing[room] = (got["name"], len(todo), made)
         line = float("inf") if owner_yes or uncapped(self.budgets) else transcribe.GATE_USD     # the run books no more than it was let
         said = words.TRANSCRIPTS_FILE.format(n=len(got["videos"]), name=p.name) if p else words.TRANSCRIPTS_LINKS.format(n=len(got["videos"]))
-        task = asyncio.get_running_loop().create_task(self.transcripts_run(room, url.strip() or said, got, folder, line, made))
+        task = asyncio.get_running_loop().create_task(self.transcripts_run(room, url.strip() or said, got, into, line, made))
         self.later.add(task)
         task.add_done_callback(self.later.discard)
         log.info("transcripts: %s, %s, %d videos (%d to do), up to US$%.2f", room, got["name"], len(got["videos"]), len(todo), usd)
@@ -1225,20 +1228,22 @@ class Yerkd:
                                                          usd=usd, engine=engine, signed=signed, folder=folder,
                                                          paced=words.TRANSCRIPTS_PACED.format(took=words.span(took)) if took else "")}
 
-    async def transcripts_run(self, room: str, url: str, got: dict[str, Any], folder: Path, line: float, made: str) -> None:
+    async def transcripts_run(self, room: str, url: str, got: dict[str, Any], into: nolink.Folder, line: float, made: str) -> None:
         """The run off the loop, then its one turn in the room (a run that broke says why in its turn); the room is free
         for its next run either way. The turn carries `made` (who the calling session was made for) and goes only to a session
-        made for it; when the room answers others by then, its own held line alone (TRANSCRIPTS_HELD)."""
+        made for it; when the room answers others by then, its own held line alone (TRANSCRIPTS_HELD). The profile's folder
+        `into`, held from the room's own folder by the tool: the run writes in it by its /proc path, the answer names the real one."""
         try:
-            r = await asyncio.to_thread(transcripts.run, url, got["videos"], folder, self.private / transcribe.GROQ_KEY,
-                                        self.memory.embeddings_key, self.booker(room, "transcripts"), self.stopping, line,
-                                        signin.accounts(self.private) if self.owner(room) else {},     # an owner's room's alone
-                                        deepinfra_key=self.private / transcribe.DEEPINFRA_KEY)
+            r = into.named(await asyncio.to_thread(transcripts.run, url, got["videos"], into.proc(), self.private / transcribe.GROQ_KEY,
+                                                   self.memory.embeddings_key, self.booker(room, "transcripts"), self.stopping, line,
+                                                   signin.accounts(self.private) if self.owner(room) else {},     # an owner's room's alone
+                                                   deepinfra_key=self.private / transcribe.DEEPINFRA_KEY))
         except Exception as e:                           # the room hears of it, never a run that ends unsaid
             log.exception("transcripts: %s, %s broke", room, got["name"])
             r = {"ok": False, "error": words.line(str(e) or type(e).__name__, 160)}
         finally:
             self.transcribing.pop(room, None)
+            into.close()
         if r["ok"]:
             fails, (why, most) = r["failed"], transcripts.most_failed(r["failed"])
             why = (words.TRANSCRIPTS_MOST if len(fails) > 1 else words.TRANSCRIPTS_ONLY).format(n=most, why=why) if fails else ""

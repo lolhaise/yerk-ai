@@ -254,7 +254,7 @@ def test_a_video_whose_sound_comes_in_pieces_fails_in_words_with_nothing_written
 
     def hear(name, secret, mp3, n):                 # heard once every pull has ended: the run's own folder holds none of theirs
         sent.append(n)
-        left.extend(str(p) for p in folder.glob(".transcripts-*/*"))
+        left.extend(str(p) for p in transcripts.Path(transcripts.tempfile.gettempdir()).glob(".transcripts-*/*"))
         return [{"start": 0.2, "end": 0.8, "text": "first said"}, {"start": 2.4, "end": 3.0, "text": "second said"}]
     monkeypatch.setattr(transcripts, "hear", hear)
     key = tmp_path / "groq.key"
@@ -267,7 +267,8 @@ def test_a_video_whose_sound_comes_in_pieces_fails_in_words_with_nothing_written
     assert sorted(p.name for p in folder.iterdir()) == ["1.txt", "3.txt", transcripts.ALL]
     page = {args[-1]: cwd for cwd, args in calls(bin_) if "-J" in args and "--flat-playlist" not in args}
     heard = {cwd: args[args.index("--load-info-json") + 1] for cwd, args in calls(bin_) if "--load-info-json" in args}
-    assert len(set(page.values())) == 3 and all(os.path.dirname(c).startswith(str(folder / ".transcripts-")) for c in page.values())
+    scratch = str(transcripts.Path(transcripts.tempfile.gettempdir()) / ".transcripts-")     # a folder of its own, outside the room
+    assert len(set(page.values())) == 3 and all(os.path.dirname(c).startswith(scratch) for c in page.values())
     assert sorted(heard) == sorted(os.path.join(c, "sound") for c in page.values())
     assert all(os.path.dirname(info) == os.path.dirname(cwd) for cwd, info in heard.items())
     for _, args in calls(bin_):

@@ -41,7 +41,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import words
+from . import nolink, words
 
 RENDER_TIMEOUT = 120         # seconds one conversion may take before LibreOffice is killed
 ONE = threading.Lock()       # one conversion at a time across rooms; a caller waits its turn, never fails for it
@@ -72,13 +72,46 @@ def pages(pdf: Path) -> int:
     return n
 
 
+def held(doc: Path) -> nolink.Folder:
+    """The document's folder held open from / part by part with O_NOFOLLOW (nolink): the daemon gives a resolved path, so a
+    link on the way now is one put there since, refused; whatever is written beside the document lands in the folder opened."""
+    return nolink.Folder(Path(doc.anchor or "."), *doc.parent.parts[1 if doc.anchor else 0:], make=False)
+
+
+def beside(d: nolink.Folder, name: str, data: bytes | Path) -> Path:
+    """`data` (bytes, or a file's) written as `name` in the document's folder held (d): a temp of its own made there
+    O_CREAT|O_EXCL|O_NOFOLLOW, then renamed over the name through the fd, so a link there is replaced, never written through."""
+    tmp, f = d.temp(name)
+    try:
+        with f:
+            if isinstance(data, Path):
+                with data.open("rb") as src:
+                    shutil.copyfileobj(src, f)
+            else:
+                f.write(data)
+        return d.settle(tmp, name)
+    except BaseException:
+        d.drop(tmp)
+        raise
+
+
 def convert(exe: str, doc: Path, state: Path) -> float:
-    """One LibreOffice run on `doc` under a fresh profile, removed after whatever happens: the seconds it took, else
-    Failed. Popen and not subprocess.run, since run kills only the launcher at its timeout and keeps its pid to itself."""
+    """One LibreOffice run on a copy of `doc` under a fresh profile, its PDF written in a folder of its own beside the profile,
+    both removed after whatever happens, then made NAME.pdf beside the document: the seconds it took, else Failed. The
+    document's folder held for the whole run (held): the copy read and the PDF written through it, never by a path. Popen
+    and not subprocess.run, since run kills only the launcher at its timeout and keeps its pid to itself."""
+    with held(doc) as d:
+        return converted(exe, doc, state, d)
+
+
+def converted(exe: str, doc: Path, state: Path, d: nolink.Folder) -> float:
     (root := state / "render").mkdir(mode=0o700, parents=True, exist_ok=True)
-    profile = Path(tempfile.mkdtemp(dir=root))            # 0700, a random name
+    profile, out = Path(tempfile.mkdtemp(dir=root)), Path(tempfile.mkdtemp(dir=root))     # 0700, a random name each
+    (src := out / "in").mkdir()
+    with d.open(doc.name) as f, (src / doc.name).open("xb") as c:
+        shutil.copyfileobj(f, c)
     argv = [exe, "--headless", "--norestore", "--nologo", f"-env:UserInstallation={profile.as_uri()}",
-            "--convert-to", "pdf", "--outdir", str(doc.parent), str(doc)]
+            "--convert-to", "pdf", "--outdir", str(out), str(src / doc.name)]
     env = {"PATH": os.environ.get("PATH", os.defpath), "LANG": os.environ.get("LANG", "C.UTF-8"), "HOME": str(profile),
            "XDG_DATA_HOME": os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")}
     start, t0 = time.time(), time.monotonic()
@@ -92,13 +125,15 @@ def convert(exe: str, doc: Path, state: Path) -> float:
                     os.killpg(p.pid, signal.SIGKILL)      # the whole group: soffice.bin and its helpers, not the launcher only
                 p.wait()
                 raise Failed(words.RENDER_TIMED_OUT.format(name=doc.name, seconds=RENDER_TIMEOUT))
+        pdf = out / f"{doc.stem}.pdf"
+        if not pdf.is_file() or pdf.is_symlink() or pdf.stat().st_mtime < start:     # nothing of an older run is this call's
+            said = next((x.strip() for x in reversed(err.splitlines()) if x.strip()), "")
+            raise Failed(words.RENDER_FAILED.format(name=doc.name, why=words.no_paths(said)[-160:] or words.RENDER_NO_WHY))
+        beside(d, pdf.name, pdf)
+        return time.monotonic() - t0
     finally:
         shutil.rmtree(profile, ignore_errors=True)
-    pdf = doc.with_name(f"{doc.stem}.pdf")
-    if not pdf.is_file() or pdf.stat().st_mtime < start:  # an older NAME.pdf left there is not this call's
-        said = next((x.strip() for x in reversed(err.splitlines()) if x.strip()), "")
-        raise Failed(words.RENDER_FAILED.format(name=doc.name, why=words.no_paths(said)[-160:] or words.RENDER_NO_WHY))
-    return time.monotonic() - t0
+        shutil.rmtree(out, ignore_errors=True)
 
 
 def engine(doc: Path) -> str:
@@ -197,10 +232,8 @@ def compile_tex(prog: str, tex: Path, doc: Path, state: Path) -> float:
         if p.returncode or pdf.is_symlink() or not pdf.is_file():
             why = first_error(build / f"{doc.stem}.log") or last_said(said)
             raise Failed(words.RENDER_TEX_FAILED.format(engine=prog, name=doc.name, why=words.no_paths(why)[:200] or words.RENDER_NO_WHY))
-        fd, tmp = tempfile.mkstemp(dir=doc.parent, prefix=f".{doc.stem}-", suffix=".pdf")
-        with os.fdopen(fd, "wb") as out, pdf.open("rb") as src:
-            shutil.copyfileobj(src, out)
-        os.replace(tmp, doc.with_name(f"{doc.stem}.pdf"))
+        with held(doc) as at:                             # through the document's folder held (beside)
+            beside(at, f"{doc.stem}.pdf", pdf)
         return time.monotonic() - t0
     finally:
         shutil.rmtree(build, ignore_errors=True)
@@ -424,15 +457,8 @@ def picture(doc: Path, state: Path, width: int, scale: int, setting: str = "") -
         return {"ok": False, "error": words.RENDER_CHROMIUM_NOT_ONE if setting else words.RENDER_NO_CHROMIUM}
     with ONE:
         png, took, settled = draw(exe, doc, state, width, scale)
-    fd, tmp = tempfile.mkstemp(dir=doc.parent, prefix=f".{doc.stem}-", suffix=".png")
-    try:
-        with os.fdopen(fd, "wb") as out:
-            out.write(png)
-        os.replace(tmp, out_ := doc.with_name(f"{doc.stem}.png"))
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        raise
+    with held(doc) as at:                                 # through the document's folder held (beside)
+        out_ = beside(at, f"{doc.stem}.png", png)
     w, h = struct.unpack(">II", png[16:24])
     r = {"ok": True, "png": str(out_), "width": w, "height": h, "seconds": round(took, 1)}
     return r if settled else {**r, "note": words.RENDER_PAGE_UNSETTLED.format(seconds=SETTLE)}
@@ -452,10 +478,11 @@ def run(doc: Path, state: Path, width: int = WIDTH[2], scale: int = SCALE[2], ch
             return picture(doc, state, width, scale, chromium)
         if not (exe := shutil.which("soffice") or shutil.which("libreoffice")):
             return {"ok": False, "error": words.RENDER_NO_SOFFICE}
-        with ONE:
-            took = convert(exe, doc, state)
-        pdf = doc.with_name(f"{doc.stem}.pdf")
-        return {"ok": True, "pdf": str(pdf), "pages": pages(pdf), "seconds": round(took, 1)}
+        with held(doc) as d:                              # the folder its PDF lands in, held before it runs: counted there
+            with ONE:
+                took = convert(exe, doc, state)
+            n = pages(d.proc() / f"{doc.stem}.pdf")
+        return {"ok": True, "pdf": str(doc.with_name(f"{doc.stem}.pdf")), "pages": n, "seconds": round(took, 1)}
     except Failed as e:
         return {"ok": False, "error": str(e)}
     except (OSError, subprocess.SubprocessError) as e:

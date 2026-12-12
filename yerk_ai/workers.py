@@ -318,20 +318,34 @@ def room_browser(work: Path) -> str:
     denies and a people worker's read-only bind of `browser` must land on folders that are there (systemd skips a "-" bind
     whose path is missing). A link AT `browser` or AT `profile` is removed first, never followed; a missing folder is made
     0700; KEEP is written private when it is missing or a link. A plain file at either name is left as it is (the plug-in
-    refuses one at the profile's in words) and said, never raised: "" when `browser` is a real folder after, else what is there."""
-    work.mkdir(parents=True, exist_ok=True)
-    for part in (browser := work / "browser", browser / "profile"):
-        if part.is_symlink():
-            part.unlink()
-        if not part.exists():                   # a plain file at the profile's name stays: the plug-in refuses it in words
-            part.mkdir(mode=0o700)
-        if not stat.S_ISDIR(part.lstat().st_mode):
-            log.warning("workers: %s is not a folder; left as it is", part)
-            if part == browser:
-                return words.BROWSER_NOT_FOLDER
-    if (keep := browser / "KEEP").is_symlink() or not keep.exists():      # the nightly sweep's mark (retention.KEEP)
-        write_private(keep, "this room's own browser profile: its sign-ins\n")
+    refuses one at the profile's in words) and said, never raised: "" when `browser` is a real folder after, else what is there.
+    Each made and written through its folder held open from the room's own folder (`work`'s, which no shell of the room writes;
+    nolink), so a folder swapped for a link after its check makes and writes nothing through it: Linked (an OSError) at a link
+    met on the way."""
+    with nolink.Folder(work.parent, work.name) as w:
+        if not stat.S_ISDIR(made(w, "browser")):
+            log.warning("workers: %s is not a folder; left as it is", work / "browser")
+            return words.BROWSER_NOT_FOLDER
+    with nolink.Folder(work.parent, work.name, "browser", make=False) as b:
+        if not stat.S_ISDIR(made(b, "profile")):        # a plain file at the profile's name stays: the plug-in refuses it in words
+            log.warning("workers: %s is not a folder; left as it is", b.real / "profile")
+        try:
+            keep = os.stat("KEEP", dir_fd=b.fd, follow_symlinks=False).st_mode
+        except FileNotFoundError:
+            keep = 0
+        if not keep or stat.S_ISLNK(keep):            # the nightly sweep's mark (retention.KEEP): a link at it replaced
+            b.write("KEEP", "this room's own browser profile: its sign-ins\n")
     return ""
+
+
+def made(at: nolink.Folder, name: str) -> int:
+    """`name` in the folder held: a link there taken out, never followed; made 0700 when missing; the mode of what is there."""
+    with contextlib.suppress(FileNotFoundError):
+        if stat.S_ISLNK(os.stat(name, dir_fd=at.fd, follow_symlinks=False).st_mode):
+            os.unlink(name, dir_fd=at.fd)
+    with contextlib.suppress(FileExistsError):
+        os.mkdir(name, 0o700, dir_fd=at.fd)
+    return os.stat(name, dir_fd=at.fd, follow_symlinks=False).st_mode
 
 
 def walled_shell(conf: dict[str, Any], token: str, work: Path) -> dict[str, Any]:

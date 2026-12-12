@@ -161,9 +161,10 @@ def test_a_document_in_the_work_folder_comes_back_as_its_pdf_beside_it_with_its_
     assert isinstance(r["seconds"], float) and r["seconds"] == round(r["seconds"], 1)
     assert render.pages(work / "report.pdf") == 3
     [run] = runs(bin_)
-    profile = Path(run["profile"])
+    profile, out = Path(run["profile"]), Path(run["argv"][run["argv"].index("--outdir") + 1])    # a folder of its own, then beside it
     assert run["argv"] == [str(bin_ / "soffice"), "--headless", "--norestore", "--nologo", f"-env:UserInstallation={profile.as_uri()}",
-                           "--convert-to", "pdf", "--outdir", str(work), str(doc)]
+                           "--convert-to", "pdf", "--outdir", str(out), str(out / "in" / doc.name)]
+    assert out.parent == tmp_path / "render" and out != profile and not out.exists()
     assert run["there"] and run["mode"] == "0o700" and profile.parent == tmp_path / "render"
     assert not profile.exists() and list((tmp_path / "render").iterdir()) == []      # the call's own profile, gone after
     env = run["env"]
