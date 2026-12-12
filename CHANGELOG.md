@@ -9,6 +9,17 @@ files into pieces changes.
 
 ## 2026-12-12
 
+### need-2026-12-12-185 (the Mac's screen, and a click, a scroll or a swipe in a Mac window, as the desktop tool does on the PC)
+
+- The hands plug-in's `desktop` takes `where: mac`: windows, health, a screenshot of the Mac's screen, a part of it or one
+  window by words of its app or title (iPhone Mirroring, say), and click, type, scroll and drag there. Before, the `mac`
+  tool's plain ssh held no grant of the Mac's own, so its screencapture made no picture and nothing could be clicked.
+- The Mac's side is a small app of the plug-in's own, built and signed on the Mac by the plug-in and started for each
+  call, so the Screen Recording and Accessibility switches are that app's, each turned on once by the owner; one that
+  is off is said with where to turn it on. Acts wait for the owner's word (hands' branch need-2026-12-12-185).
+- **Upgrading:** budgets.toml's `mcp__hands__` and `total` rise by the desktop entry's growth (their dated notes); the
+  Mac needs Apple's Command Line Tools.
+
 ### parallel-needs-2026-12-12 (up to [needs] at_once needs built, checked and read cold at once, landed one at a time in order)
 
 - With `[needs] at_once` above 1, up to that many needs are on the road at once: each is built as soon as it is filed,

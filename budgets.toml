@@ -8,7 +8,7 @@
 # The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and
 # Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 [session_start]
-total = 147229
+total = 148344
 
 # Load order, most stable first, so the cached start of the prompt survives.
 # The first parts are Claude Code's own (its default prompt, the built-in tools
@@ -592,12 +592,17 @@ total = 147229
 # own), 729 as a room's JSON spaces its entry, measured the way the `codes` (826), `usage` (769), `setup` (630) and
 # `new_room` (1,097) lines were, each of those read again at its own figure on this tree: yerk_tools 41,304 to 42,033. No
 # other line was lowered to pay for it, the total rose by the 729 (to 147,229).
+# 2026-12-12, need-2026-12-12-185: the hands plug-in's desktop entry gains its Mac side (where, window, to, direction,
+# amount, scroll and drag, and its words on HandsEye), the plug-in's own count of its entries 14,287 to 15,367 bytes (its
+# branch need-2026-12-12-185), so 14,405 to 15,520 as a room's JSON spaces them (the 1,080 and a space after each of the
+# about 35 commas and colons the change adds; not measured against a room's request shape in this run). No other line
+# was lowered to pay for it, the total rose by the 1,115 (to 148,344).
 [session_start.claude_code]
 claude_code_prompt = 10966
 builtin_tools = 12132
 yerk_tools = 42033
 deferred_tool_names = 6180
-mcp__hands__ = 14405
+mcp__hands__ = 15520
 mcp__web-ladder__web_image = 913
 skills = 0
 
