@@ -314,3 +314,100 @@ def test_render_plain_road_a_pdf_beside_a_document_in_a_folder_of_the_work_folde
     r = asyncio.run(y.tool_render("example-room", str(docx(work / "drafts" / "report.docx", 2))))
     assert r == {"ok": True, "pdf": str(work / "drafts" / "report.pdf"), "pages": 2, "seconds": r["seconds"]}
     assert render.pages(work / "drafts" / "report.pdf") == 2 and list((tmp_path / "render").iterdir()) == []
+
+
+# The jobs file's windows (BUILD 46 C5b's fixes 11 and 12 named them): a read and the step it decides, with a stand-in acting
+# between them. Each now reads under the file's lock, or reads in the order that leaves no window.
+def job_env(tmp_path):
+    from test_jobs import FakeSystemd
+    from yerk_ai.jobs import Env
+    priv, state = tmp_path / "private", tmp_path / "state"
+    priv.mkdir()
+    state.mkdir()
+    return priv, state, FakeSystemd(tmp_path / "units"), Env(sys.executable, Path(__file__).resolve().parents[1], priv, state)
+
+
+def test_a_runs_making_keeps_no_stamp_of_another_taking_whatever_comes_between_its_two_reads(tmp_path, monkeypatch):
+    from yerk_ai import jobs
+    from yerk_ai.ledger import Ledger
+    priv, state, sd, env = job_env(tmp_path)
+    assert jobs.schedule_add(priv / jobs.FILE, sd, env, "n1", "note", "*:00", "a made-up note", "r", "UTC", made="made-for-a")["ok"]
+    job = jobs.load(priv / jobs.FILE, now=0)[0]["n1"]
+    real_stamped, real_taken, inside, reads = jobs.stamped, jobs.taken, [False], []
+
+    def between():                                       # the stand-in: a remove and an add of the same job, for another audience
+        jobs.end(state, "n1")
+        jobs.stamp(state, "n1", "r", "made-for-b", jobs.take(state, "n1", job))
+
+    def read(real, *a, **k):
+        top = not inside[0]
+        inside[0] = True
+        try:
+            got = real(*a, **k)
+        finally:
+            inside[0] = not top
+        if top and (reads.append(real.__name__) or len(reads) == 1):
+            between()
+        return got
+    monkeypatch.setattr(jobs, "stamped", lambda *a, **k: read(real_stamped, *a, **k))
+    monkeypatch.setattr(jobs, "taken", lambda *a, **k: read(real_taken, *a, **k))
+    assert jobs.run("n1", priv, state, units=sd, handoff=lambda payload: {"ok": True}) == 0
+    monkeypatch.undo()
+    run, = Ledger(state / "ledger.sqlite").job_runs()
+    assert run["made"] in ("", jobs.stamped(state, "n1", "r", run["generation"])), (reads, dict(run))
+
+
+def test_a_one_shots_end_never_takes_out_a_job_set_again_under_its_name_meanwhile(tmp_path, monkeypatch):
+    from yerk_ai import jobs
+    priv, state, sd, env = job_env(tmp_path)
+    assert jobs.schedule_add(priv / jobs.FILE, sd, env, "o1", "note", "2099-01-03 10:00", "a made-up note", "r", "UTC", made="made-for-a")["ok"]
+    real, again, acting = jobs.remove, [], []
+
+    def remove(path, name, *a, **k):                     # the stand-in: the tool's remove and add of the name, as the run's end begins
+        if not acting:
+            acting.append(name)
+            again.append(jobs.schedule_remove(path, sd, env, name))
+            again.append(jobs.schedule_add(path, sd, env, name, "note", "2099-01-04 10:00", "a made-up note set again", "r", "UTC",
+                                           made="made-for-b"))
+        return real(path, name, *a, **k)
+    monkeypatch.setattr(jobs, "remove", remove)
+    jobs.run("o1", priv, state, units=sd, handoff=lambda payload: {"ok": True})
+    monkeypatch.undo()
+    assert [r["ok"] for r in again] == [True, True]
+    kept = jobs.load(priv / jobs.FILE, now=0)[0]
+    assert "o1" in kept and kept["o1"].payload == "a made-up note set again" and jobs.stamped(state, "o1", "r") == "made-for-b"
+
+
+def test_two_adds_of_one_name_at_once_never_both_take_a_taking(tmp_path, monkeypatch):
+    import fcntl
+    import threading
+    from yerk_ai import jobs
+    priv, state, sd, env = job_env(tmp_path)
+    path, real, second, other, acting = priv / jobs.FILE, jobs.take, [], [], []
+
+    def add_b():
+        second.append(jobs.schedule_add(path, sd, env, "a1", "note", "*:30", "a made-up note of b", "r", "UTC", made="made-for-b"))
+
+    def take(state_, name, job, *a, **k):                # the stand-in: the second add, as the first takes its taking
+        if not acting:
+            acting.append(name)
+            with open(path.with_name(f".{path.name}.lock"), "w") as f:
+                try:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)      # the file free here: the second add runs whole now
+                    fcntl.flock(f, fcntl.LOCK_UN)
+                except BlockingIOError:                  # the first holds it: the second waits for it, then reads the name there
+                    other.append(threading.Thread(target=add_b))
+                    other[0].start()
+            if not other:
+                add_b()
+        return real(state_, name, job, *a, **k)
+    monkeypatch.setattr(jobs, "take", take)
+    first = jobs.schedule_add(path, sd, env, "a1", "note", "*:00", "a made-up note of a", "r", "UTC", made="made-for-a")
+    for t in other:
+        t.join()
+    monkeypatch.undo()
+    oks = [r["ok"] for r in (first, *second)]
+    job = jobs.load(path, now=0)[0]["a1"]
+    won = "made-for-a" if first["ok"] else "made-for-b"
+    assert sorted(oks) == [False, True], (first, second)
+    assert jobs.stamped(state, "a1", "r") == won and jobs.held(state, "a1") == jobs.fingerprint(job), (first, second)

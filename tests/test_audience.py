@@ -3342,11 +3342,11 @@ def test_a_run_whose_jobs_name_changes_hands_while_its_making_reads_the_stamp_is
     script_job(t, "made-w12", f"echo {MAKING_WORD}")     # the owner's, stamped for the owner
     real, seen = jobs.stamped, []
 
-    def between(state, name, room):                      # the name changes hands inside the making, then the stamp is read
+    def between(state, name, room, *gen):                # the name changes hands inside the making, then the stamp is read
         if name == "made-w12" and not seen:
             seen.append(room)
             taken_while_it_runs(t, "made-w12", then=lambda payload: {"ok": True})({})
-        return real(state, name, room)
+        return real(state, name, room, *gen)
     monkeypatch.setattr(jobs, "stamped", between)
     handoff = lambda payload: asyncio.run(t.j.handle("", payload["job"]))  # noqa: E731
     rc = jobs.run("made-w12", t.priv, t.state, units=t.sd, handoff=handoff)
