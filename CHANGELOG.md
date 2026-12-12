@@ -27,10 +27,16 @@ files into pieces changes.
   holds a webhook's address, a token or a key.
 - A config call's line on the room's progress card names only the kind of change, never anything passed to it.
 - A room with people never gets the tool; a call from any room but the owner's is refused with nothing written.
+- A call that leaves what it cannot take back (a webhook Discord will not take back or answered without its address, a
+  yerkd.toml that cannot be put back, a file of its own or a restart's waiting record that cannot be removed again) is
+  never told as refused: its row reads left and its answer names what stays and the one way to remove it; only a done or
+  made call answers ok.
+- A cancelled call still ends in its row: it runs on to its end, holding its lock until its last write ends, and Yerk's
+  own stop lets a call in flight end before the channel closes (five seconds; past them its row says what it reached).
 
 **Upgrading**: nothing to set. Making a test sender on a channel needs the bot's Manage Webhooks there. budgets.toml:
 the recall part 2,781 to 2,795 and the per-message `cap` to 6,445 for the new name in "what can you do"; `[code] lines`
-to 48,212.
+to 48,330.
 
 ### room-wall-mounts-2026-12-12 (a room with people's shell is shut out of /mnt, where the disk is mounted again and Windows' drives sit)
 
