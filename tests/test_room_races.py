@@ -1019,3 +1019,26 @@ def test_o4_an_adds_failure_road_never_ends_the_taking_of_an_add_of_the_name_tha
     job = jobs.load(path, now=0)[0]["f1"]
     assert job.payload == "a made-up note of b"
     assert jobs.stamped(state, "f1", "r") == "made-for-b" and jobs.held(state, "f1") == jobs.fingerprint(job), (first, again)
+
+
+def test_a_failed_adds_removal_takes_out_no_job_of_the_name_set_again_before_it(tmp_path, monkeypatch):
+    """A failed add's removal reads, under the file's lock, that the name's taking is still its own (remove's `mine`): a job
+    of the name taken out and set again by another add before the failed add's stamp failed stays in the file, taken and
+    stamped as that add left it."""
+    from yerk_ai import jobs
+    priv, state, sd, env = job_env(tmp_path)
+    path, real_stamp, again = priv / jobs.FILE, jobs.stamp, []
+
+    def stamp(state_, name, room_, made, gen=""):        # the first add's stamp: meanwhile its job went and b set it again
+        if made == "made-for-a" and not again:
+            jobs.schedule_remove(path, sd, env, name)
+            again.append(jobs.schedule_add(path, sd, env, name, "note", "*:30", "a made-up note of b", "r", "UTC", made="made-for-b"))
+            raise OSError(28, "No space left on device")
+        return real_stamp(state_, name, room_, made, gen)
+    monkeypatch.setattr(jobs, "stamp", stamp)
+    first = jobs.schedule_add(path, sd, env, "f2", "note", "*:00", "a made-up note of a", "r", "UTC", made="made-for-a")
+    monkeypatch.undo()
+    assert not first["ok"] and again and again[0]["ok"], (first, again)
+    job = jobs.load(path, now=0)[0].get("f2")
+    assert job is not None and job.payload == "a made-up note of b", (first, again)
+    assert jobs.stamped(state, "f2", "r") == "made-for-b" and jobs.held(state, "f2") == jobs.fingerprint(job), (first, again)
