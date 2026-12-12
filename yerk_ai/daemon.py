@@ -2271,7 +2271,7 @@ class Yerkd:
 
     async def worker_there(self, room: str, req: dict[str, Any]) -> dict[str, Any]:
         """An admin room's worker for `room`, whose privacy is not the owner's: that room's own people worker behind its walls,
-        one at a time on its own model, account and add-ons, as an agent job's run for it starts (Jobs.fire); none where it has
+        one at a time on its own model and add-ons, as an agent job's run for it starts (Jobs.fire); none where it has
         no walls of its own. Each refusal one line naming the room."""
         if not self.people(room):
             return {"ok": False, "line": words.WORKER_THERE_NO_WALLS.format(room=room)}
