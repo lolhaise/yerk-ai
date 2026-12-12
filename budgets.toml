@@ -3300,8 +3300,9 @@ secs = 60
 # 2026-12-12, people-audience-2026-12-09: main ef0027c9 folded in (room-wall-mounts-2026-12-12, at 47,086) beside the
 # branch's own, not folded to fit: 47,798, the folded tree counted: 47,791 plus main's 7 (daemon.py 5, workers.py 2), no
 # line both sides wrote alike.
-# 2026-12-12, room-races-2026-12-12: raised it by 196, not folded to fit: 47,994. Every folder of a room the daemon writes in
+# 2026-12-12, room-races-2026-12-12: raised it by 204, not folded to fit: 48,002. Every folder of a room the daemon writes in
 # or reads from held from the room's own folder (watch 29, retention 46, render 27, memindex 14, files 7, nolink 7, voice_note 4,
-# transcripts -3), the jobs file's windows read under its lock (jobs 14), and the walls moved whole into walls.py (143 there,
-# daemon.py -69 and workers.py -23 with the calls and the names imported back).
-lines = 47994
+# transcripts -3), the jobs file's windows read under its lock (jobs 15), a room's own worker marked while it starts (workers
+# 7), and the walls moved whole into walls.py (143 there, daemon.py -69 and workers.py -23 with the calls and the names
+# imported back).
+lines = 48002

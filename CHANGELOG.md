@@ -19,9 +19,11 @@ files into pieces changes.
 - The memory index and `yerk files backfill` read a file sent to a room through its folder held, never through a link.
 - A scheduled job's run is made with the stamp of its own taking, and adding, ending or removing a job reads the jobs file
   under its lock: two adds of one name never both pass, and a one-shot's end never takes out a job set again meanwhile.
+- A room with people starts one worker of its own at a time even when a start waits for the PC or for its line: a second,
+  from the room's own tool or a job, is refused as before while the first is starting.
 - The rooms' walls are in `yerk_ai/walls.py`; what they allow and deny is unchanged.
 
-**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 196 to 47,994.
+**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 204 to 48,002.
 
 ### room-wall-mounts-2026-12-12 (a room with people's shell is shut out of /mnt, where the disk is mounted again and Windows' drives sit)
 
