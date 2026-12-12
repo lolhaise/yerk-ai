@@ -108,7 +108,7 @@ from .context import layer_dir
 from .engine import CRASHED, claude_bin, count_of, total_of
 from .gates import GATE_FILES
 from .ledger import Ledger
-from .room import Inbound
+from .room import CardText, Inbound
 
 log = logging.getLogger("yerk.workers")
 UNIT = "yerk-worker-"
@@ -1508,9 +1508,10 @@ class Workers:
         text = card_text({**row, "line": self.place(row)}, [] if kept else tasks_of(Path(row["tasks"])), {**end, "result": ""} if kept and end else end,
                          accounts=len(self.accounts), privacy=str(self.room_confs.get(row["room"], {}).get("privacy", "owner")))
         key = f"worker:{row['id']}"
-        try:
-            mid = await (ch.worker_card(row["room"], key, text, row.get("card")) if end is None
-                         else ch.worker_settle(row["room"], key, text, f"settled: {end['exit']}", row.get("card")))
+        said = CardText.of(text, lambda: not self.withheld(row))   # who it was started for, who its room answers: made on the
+        try:                                                      # loop right before each post and edit (worker_card)
+            mid = await (ch.worker_card(row["room"], key, said, row.get("card")) if end is None
+                         else ch.worker_settle(row["room"], key, said, f"settled: {end['exit']}", row.get("card")))
         except Exception:                                # a card that fails never stops the worker
             log.exception("worker %s: card update failed", row["id"])
             return

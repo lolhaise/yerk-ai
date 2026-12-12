@@ -45,11 +45,13 @@ files into pieces changes.
   shown to the people the room answers since.
 - A turn that ends unanswered once the room answers others says "not answered" and why in Yerk's own words alone: its
   card, with the steps the session took, is taken down, never kept; a quiet turn's card is compared the same way.
+- A worker's card shows nothing more once its room answers others than the worker was started for: it is closed, its
+  later steps and its result never shown there. Its report is kept for the owner as before.
 - A job add that fails takes out only what it added itself: an add of the same name that came in between keeps its job.
 - The tests: each race a judge found is a test of its own, and a test that waited with no deadline fails in its own words
   after five seconds.
 
-**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 460 to 48,258.
+**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 481 to 48,279.
 
 ### room-wall-mounts-2026-12-12 (a room with people's shell is shut out of /mnt, where the disk is mounted again and Windows' drives sit)
 

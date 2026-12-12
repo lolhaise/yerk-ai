@@ -308,6 +308,7 @@ class DiscordChannel:
         self.rooms: dict[int, Room] = {}          # channel id -> room: its own, and the one it watches
         self.names: dict[str, int] = {}           # room name -> its own channel id, where everything goes
         self.cards: dict[str, Any] = {}           # room name -> its open card
+        self.closed: set[str] = set()             # a worker's card closed POST_OTHERS: never posted or edited again (worker_card)
         self.want: dict[str, str] = {}            # a card's key -> the text waiting (a CardText: its comparison with it)
         self.checks: dict[tuple[str, str], Callable[[], bool]] = {}   # (room, a post's key) -> Room.fits
         self.shown: dict[str, str] = {}
@@ -1360,8 +1361,10 @@ class DiscordChannel:
                 text, card = self.want.pop(key, None), self.cards.get(key)
                 if text is None or card is None or text == self.shown.get(key):
                     return
-                if (fits := getattr(text, "fits", None)) is not None and not fits():   # the comparison that came with it
-                    return                        # a session's words, the room answering others now: not shown
+                if (fits := getattr(text, "fits", None)) is not None and not fits():   # the comparison that came with it:
+                    if key != room:               # the room answers others now, so not shown; a worker's card is closed
+                        self._close_worker(room, key, card)   # for good, nothing more of it shown
+                    return
                 try:
                     await card.edit(content=text[:MAX])
                 except discord.HTTPException as e:
@@ -1757,14 +1760,31 @@ class DiscordChannel:
         self.ledger.outbound(room=room, channel=str(self.names[room]), kind="card-edit", message_id=str(message_id), chars=len(text), body=text[:MAX])
 
     # worker cards (workers.py), on the event loop
+    def _close_worker(self, room: str, key: str, card: Any) -> None:
+        """A worker's card whose comparison failed: forgotten and closed POST_OTHERS, never posted or edited again here."""
+        self.cards.pop(key, None)
+        for d in (self.shown, self.edited, self.want):
+            d.pop(key, None)
+        self.closed.add(key)
+        if card is not None:
+            self.ledger.card_close(str(card.id), words.POST_OTHERS)
+        log.info("room %s: %s closed, its room answers others than its worker was started for", room, key)
+
     async def worker_card(self, room: str, key: str, text: str, message_id: str | None = None) -> str | None:
         """A worker's card: posted the first time, or taken back by its message id after a restart,
-        then edited on the turn cards' cadence, the latest text winning. Returns its message id."""
+        then edited on the turn cards' cadence, the latest text winning. Returns its message id. A CardText's comparison
+        (Workers._show: who the worker was started for is who its room answers now) is made on the loop right before the
+        first post and each edit (_edit): a difference shows nothing more of it, the card closed POST_OTHERS for good."""
         async with self._lock(key):
+            if key in self.closed:
+                return None
             if key not in self.cards:
                 ch = await self._channel(room)
                 if message_id:
                     self.cards[key] = ch.get_partial_message(int(message_id))
+                elif (fits := getattr(text, "fits", None)) is not None and not fits():
+                    self._close_worker(room, key, None)
+                    return None
                 else:
                     try:
                         card = await ch.send(text[:MAX])

@@ -1429,7 +1429,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, room-races-2026-12-12 (C5e fix 2, P3): a turn that ends unanswered posts its owed card only when the card's comparison holds, made right before it goes, and the harness's own line alone when it does not; a silent turn's card meets the card's comparison too, not folded to fit: discord 6 (_finish's notice road), room 2 (_guard's card comparison). 48,258: 48,250 plus 8.
 
-- `lines = 48258`
+2026-12-12, room-races-2026-12-12 (C5e fix 2, P4): a worker's card compared with who the worker was started for against who its room answers now, right before its first post and each edit; a difference closes it POST_OTHERS for good, not folded to fit: discord 20 (_close_worker, worker_card's and _edit's checks, `closed`), workers 1. 48,279: 48,258 plus 21.
+
+- `lines = 48279`
 
 ## Uncapped
 

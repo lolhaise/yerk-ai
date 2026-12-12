@@ -24,6 +24,7 @@ from fake_channel import ConsoleChannel
 from test_discord import dc  # noqa: F401  (the Discord adapter on a stand-in client: the module's fixture)
 from test_room_links import landed, outside_of
 from test_watch_video import FFMPEG, REEL, clips, look, room, sent  # noqa: F401  (clips: the module's fixture)
+from test_workers import setup as workers_setup  # noqa: F401  (the workers' stand-in manager, fixture `setup`)
 
 CANARY = "a made-up line of the owner's own"
 
@@ -1269,7 +1270,7 @@ MARK = "kestrel-41"                                    # short: a card's line is
 # C5e fix 2, P3: a turn that ends unanswered (Room._end) posts its owed card, which renders the card and the sessions' rows
 # on it, only when the card's comparison holds, made on the loop inside the post's coroutine; a difference posts the
 # harness's own line alone. The stand-in owner adds a person on the loop after the room's call and before the coroutine.
-def _owed_room(dc, tmp_path, monkeypatch, change):
+def _owed_room(dc, tmp_path, monkeypatch, change):  # noqa: F811
     from types import SimpleNamespace as NS
     from test_discord import ROOM_CH, on_a_loop
     from yerk_ai.room import Inbound
@@ -1305,3 +1306,70 @@ def test_p3_the_plain_road_an_owed_card_keeps_the_sessions_rows_while_the_room_a
     card, posted, plain, _ = _owed_room(dc, tmp_path, monkeypatch, change=False)
     assert posted == [] and not card.deleted
     assert card.edits[-1].split("\n")[:2] == [f"{words.NOT_DONE} {words.NOT_ANSWERED}", plain] and MARK in card.edits[-1]
+
+
+# C5e fix 2, P4: a worker's card is compared on the loop with who the worker was started for (its worker.json's audience)
+# against who its room answers now, right before its first post and each edit; a difference shows nothing more of it and
+# closes the card POST_OTHERS. The stand-in owner adds a person at the adapter's own step before the post or the edit.
+MARK2 = "plover-52"                                        # the worker's second row: a word no card may show after a change
+
+
+def _worker_card_env(setup, dc, tmp_path):  # noqa: F811  (setup: the workers' stand-in manager)
+    from types import SimpleNamespace as NS
+    from yerk_ai.config import audience
+    d, client, _ = dc
+    room_ = NS(conf={"privacy": "family", "tools": ["Read"], "people": [21]})
+    w = setup.make({"test-room": room_}, channel=d)
+    staging = tmp_path / "w-p4"
+    staging.mkdir()
+    (staging / "worker.json").write_text(json.dumps({"audience": audience("test-room", room_.conf)}))
+    (staging / "TASKS.md").write_text(f"- [x] {MARK} looked\n")
+    row = {"id": "p4w1", "cap": 900.0, "started": __import__("time").time() - 60, "account": "one", "model": "m",
+           "report": str(staging / "REPORT.md"), "tasks": str(staging / "TASKS.md"), "room": "test-room",
+           "staging": str(staging), "card": None, "finished": __import__("time").time()}
+    return d, client, room_, w, row, staging
+
+
+def test_p4_a_workers_card_is_closed_not_edited_once_its_room_answers_others_than_it_was_started_for(workers_setup, dc, tmp_path, monkeypatch):  # noqa: F811
+    from test_discord import ROOM_CH, card_hows
+    d, client, room_, w, row, staging = _worker_card_env(workers_setup, dc, tmp_path)
+    asyncio.run(w._show(row))                              # its card, made for who the room answers
+    [card] = client.chans[ROOM_CH].sent
+    (staging / "TASKS.md").write_text(f"- [x] {MARK} looked\n- [x] {MARK2} read\n")
+    real, fired = d._wait, []
+
+    def wait(key):                                         # the edit's own step: the owner adds a person there
+        if not fired:
+            fired.append(room_.conf.__setitem__("people", [21, 41]))
+        return real(key)
+    monkeypatch.setattr(d, "_wait", wait)
+    asyncio.run(w._show(row))
+    asyncio.run(w._show(row, {"exit": "done", "result": f"{MARK2} found", "finished": row["finished"]}))
+    assert fired
+    assert [e for e in card.edits if MARK2 in e] == [] and len(client.chans[ROOM_CH].sent) == 1
+    assert card_hows(d)[str(card.id)] == words.POST_OTHERS
+
+
+def test_p4_a_workers_first_card_is_not_posted_once_its_room_answers_others_than_it_was_started_for(workers_setup, dc, tmp_path, monkeypatch):  # noqa: F811
+    from test_discord import ROOM_CH
+    d, client, room_, w, row, _ = _worker_card_env(workers_setup, dc, tmp_path)
+    real = d._channel
+
+    async def channel(name):                               # the first post's own step: the owner adds a person there
+        room_.conf["people"] = [21, 41]
+        return await real(name)
+    monkeypatch.setattr(d, "_channel", channel)
+    asyncio.run(w._show(row))
+    assert [m.content for m in client.chans[ROOM_CH].sent if MARK in m.content] == []
+
+
+def test_p4_the_plain_road_a_workers_card_is_posted_edited_and_settled_while_its_room_answers_who_it_was_started_for(workers_setup, dc, tmp_path):  # noqa: F811
+    from test_discord import ROOM_CH, card_hows
+    d, client, room_, w, row, staging = _worker_card_env(workers_setup, dc, tmp_path)
+    asyncio.run(w._show(row))
+    [card] = client.chans[ROOM_CH].sent
+    (staging / "TASKS.md").write_text(f"- [x] {MARK} looked\n- [x] {MARK2} read\n")
+    asyncio.run(w._show(row))
+    asyncio.run(w._show(row, {"exit": "done", "result": "found", "finished": row["finished"]}))
+    assert MARK in card.content and any(MARK2 in e for e in card.edits) and len(client.chans[ROOM_CH].sent) == 1
+    assert card_hows(d)[str(card.id)] == "settled: done"
