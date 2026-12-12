@@ -1241,8 +1241,9 @@ def test_p2_an_old_sessions_card_text_waiting_is_not_shown_under_the_next_sessio
     room, conf, held, made = _card_room(tmp_path, d, monkeypatch)
     made()                                                 # the session made for who the room answers
     _said_on_card(room, f"{MARK} the old session's words")   # waiting on the edit limit: its edit held
-    conf["people"] = [21, 41]                              # the owner adds a person; a session made for them runs
-    made()
+    conf["people"] = [21, 41]                              # the owner adds a person; a session made for them runs on the
+    made()                                                 # next turn's card (its open held too, the old edit before it)
+    room._new_card()
     real = d.progress
 
     def progress(name, text, *a, **k):                     # the loop's edit runs between the room's _guard and its progress
