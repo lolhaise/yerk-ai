@@ -135,9 +135,9 @@ backfill: every workbook and PDF in an owner room's inbox with no text beside it
 
 ### yerk needs ACTION [DAY] [N] [PR]
 
-what the rooms could not do and filed with `need`: list (each one's state), build DAY N (a builder worker on [needs] account, its card in the machine room; needs a running yerkd), done DAY N PR
+what the rooms could not do and filed with `need`: list (each one's state), build DAY N (a builder worker on [needs] account, its card in the machine room; needs a running yerkd), done DAY N PR, resume (the land line a failed deploy paused merges again)
 
-- `ACTION`: one of list, build, done
+- `ACTION`: one of list, build, done, resume
 - `[DAY]`: build, done: the day it was filed (YYYY-MM-DD), as list shows it
 - `[N]`: build, done: its number that day
 - `[PR]`: done: the pull request that merged it

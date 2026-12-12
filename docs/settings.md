@@ -212,7 +212,13 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 
 ### [needs]
 
-- `account`: the account `yerk needs build` runs on (default [curate] account, else the workers' pick)
+- `account`: the account `yerk needs build` runs on (default [curate] account, else the workers' pick); with at_once above 1 the pipeline's need workers run on it alone too, as before (default unset: the accounts key)
+- `at_once`: how many needs may be on the road at once, each built, checked, fixed and read cold as soon as it can be, then merged and deployed one at a time in order, each caught up with main at its turn by a fold worker (default 1: one need at a time, the rest queued)
+- `accounts`: with at_once above 1, the accounts a need's worker may run on, a list: each one not resting and under week_stop, the fewest need workers and the lowest week first (default every account in accounts.toml)
+- `week_stop`: with at_once above 1, the percent of its week past which an account takes no need worker (default 90)
+- `second_under`: with at_once above 1, the percent of its week under which an account takes a second need worker; never a third (default 50)
+- `first`: rooms whose needs go first, a list: they start, land and are tested before any other's (default none)
+- `test_slots`: how many need workers' test commands run at once, 2 or more, slot 0 kept for the need landing now; one past them waits, up to hold_wait_minutes, then exits 75 with nothing run (default none: no slots)
 - `cap_minutes`: a builder's minutes before it is stopped (default 60)
 - `auto`: the pipeline: a filed need is built, checked, read cold, merged, deployed and live with no person, one at a time, and one filed before it and never built is queued on its next tick (default true when the private folder holds a GitHub login, secrets/github.token, else false; false: `yerk needs build` by hand, as before)
 - `fix_cap`: fix workers a need's PR gets for red checks or a cold read's fix first before it is held (default 2)

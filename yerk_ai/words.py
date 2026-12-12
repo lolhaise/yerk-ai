@@ -1165,7 +1165,7 @@ NEED_DEEPER_PLUGIN = "the {name} plug-in"
 NEED_LATE = WORKING + " need {n}: PR {pr} checks all came in late, so it goes on"
 NEED_NO_BUILDER = "its builder did not start: {error}"
 NEED_CUT = WORKING + " need {n}: {what} on PR {pr} was cut off by a stop nobody asked for, so it starts again"
-NEED_CUT_WHAT = {"read": "the cold read", "fix": "the fix"}
+NEED_CUT_WHAT = {"read": "the cold read", "fix": "the fix", "fold": "the fold"}
 NEED_CUT_BUILD = WORKING + " need {n}: its builder was cut off by a stop nobody asked for, so it starts again: {ability}"
 WORKTREE_KEPT = "its worktree {name} stays: {why}"                  # a need worker's note, after its line's
 WORKTREE_CHANGES, WORKTREE_REFUSED = "it has changes", "git would not remove it"
@@ -1178,6 +1178,17 @@ NEED_FOLD = ("origin/main moved while this need waited on its checks, and its he
              "branch in a new commit, keeping both sides of every conflict in the bookkeeping files (CHANGELOG.md, budgets.toml), "
              "and change nothing else")                                          # a revived need's fold (Pipeline.late)
 NEED_FOLD_HELD = "its head does not hold origin/main, and its fixes are spent"
+# [needs] at_once above 1 (pipeline.py): up to that many needs on the road at once, each landed one at a time in order
+NEED_QUEUED_FULL = WORKING + " need {n} from {room}: {ability}; queued, the road is full ({on} needs on it)"
+NEED_READY = WORKING + " need {n}: PR {pr} read cold at {sha}, so it waits its turn to land, {ahead} ahead of it"
+NEED_LANDING = WORKING + " need {n}: PR {pr} takes its turn to land"
+NEED_FOLDING = WORKING + " need {n}: PR {pr} does not hold origin/main at its turn, so main is folded in (no fix counted)"
+NEED_FOLDED = WORKING + " need {n}: PR {pr} holds origin/main again, its checks run again"
+NEED_LINE_PAUSED = (NOT_DONE + " need {n}: the land line is paused (a deploy failed), so no need merges until a person runs "
+                    "`yerk needs resume` or `yerk needs done` for the need whose deploy failed; builds, checks, fixes and cold reads go on")
+NEED_LINE_RESUMED = DONE + " the needs' land line goes on: merges start again by themselves"
+NEED_NO_ACCOUNT = (WORKING + " no account has room for a need's worker now (each rests, is past [needs] week_stop or runs "
+                   "its need workers), so the next one waits and starts by itself")
 # [needs] hold (hold.py): the machine is in use, so the pipeline starts nothing of its own; each line said once a hold
 NEED_HOLD_BEGIN = WORKING + " the machine is held: no need's builder, fix, cold read or deploy starts, each waits and starts by itself once the hold ends"
 NEED_HOLD_END = WORKING + " the machine's hold ended: the needs that waited start again by themselves"
@@ -1194,6 +1205,7 @@ NEED_HOLD_UNKEPT = (NOT_DONE + " the needs pipeline's record of the hold ({name}
 NEED_HOLD_UNREAD = (WORKING + " the needs pipeline's record of the hold ({name} in the state folder) could not be read, so it "
                     "was written anew and each need's checks clocks start again")
 HOLD_WAITED = "nothing was started: the machine is held, and still was after {span} of waiting (exit {code})"   # the waiter's one line
+HOLD_NO_SLOT = "nothing was started: every test slot was taken, and still was after {span} of waiting (exit {code})"   # [needs] test_slots
 HOLD_NOT_FOUND = "nothing was run: the command {command} was not found (exit {code})"   # a shell's 127, never a traceback
 HOLD_NOT_RUN = "nothing was run: the command {command} cannot be run: {why} (exit {code})"   # a shell's 126
 NEED_MERGED = DONE + " need {n}: PR {pr} merged; the deploy is next"
