@@ -88,7 +88,8 @@ def wall(name: str, room_confs: dict[str, dict[str, Any]], state: Path, shut: li
     by path, outside the wall, for its whole run, so a link the shell put there would turn it onto another folder (the
     plug-in's nolink). The sandbox pins each denied path itself in place (a mount point is never renamed), never the
     folder above it: in bubblewrap the shell can still move browser/ aside and put a link at its name, so whatever takes
-    browser/ holds it from the room's own folder (nolink), and the rest of it stays the shell's: a browser that sees
+    browser/ holds it from the room's own folder (nolink), a people worker's unit takes nothing of it (a tmpfs of its own
+    over it, workers.Systemd.back), and the rest of it stays the shell's: a browser that sees
     that folder alone (a container's) puts a file on a form from there (need 164). A room with people's shell is denied
     /mnt whole, whatever is mounted there: WSLg mounts the whole disk again under it and Windows' drives sit there, where
     the sandbox, which hides each denied path where it is named, lays nothing, so the owner's files would be read there; the
@@ -111,8 +112,8 @@ def room_browser(work: Path) -> str:
     """A room with people's work folder `work`, its form browser's folder `browser` in it, that folder's `profile` and the
     nightly sweep's KEEP (retention.KEEP), made before any process of the room's or of a worker of its starts (Yerkd.spec_for,
     Workers.start): the web plug-in's form browser runs on the profile by its path, outside every wall, so the room's wall's
-    denies and a people worker's read-only bind of `browser` must land on folders that are there (systemd skips a "-" bind
-    whose path is missing). A link AT `browser` or AT `profile` is removed first, never followed; a missing folder is made
+    denies land on folders that are there (a people worker's unit lays a tmpfs over `browser`, made there if missing). A
+    link AT `browser` or AT `profile` is removed first, never followed; a missing folder is made
     0700; KEEP is written private when it is missing or a link. A plain file at either name is left as it is (the plug-in
     refuses one at the profile's in words) and said, never raised: "" when `browser` is a real folder after, else what is there.
     Each made and written through its folder held open from the room's own folder (`work`'s, which no shell of the room writes;

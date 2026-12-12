@@ -179,8 +179,8 @@ def test_a_people_workers_unit_binds_back_its_folders_layer_and_yerks_code_alone
     token, work, layer = Path(env["YERK_TOKEN_FILE"]), p.state / "rooms" / "family-room" / "work", (p.private / "mom").resolve()
     props = p.units.sandbox(folder, env)[1::2]
     binds = [x for x in props if x.startswith(("BindPaths=", "BindReadOnlyPaths="))]
-    held = p.units.browsers[folder].path                                      # its room's browser folder held (nolink), its bind's source
-    assert binds == [f"BindPaths={folder}", f"BindReadOnlyPaths=-{token}", f"BindPaths=-{work}", f"BindReadOnlyPaths=-{held}:{work / 'browser'}", f"BindReadOnlyPaths={layer}",
+    assert f"TemporaryFileSystem={work / 'browser'}:ro" in props              # its room's browser folder hidden: no source (C5e fix 2, P5)
+    assert binds == [f"BindPaths={folder}", f"BindReadOnlyPaths=-{token}", f"BindPaths=-{work}", f"BindReadOnlyPaths={layer}",
                      f"BindReadOnlyPaths={p.repo}", f"BindReadOnlyPaths={p.py}", f"BindReadOnlyPaths={p.site}", f"BindReadOnlyPaths={p.trash}",
                      f"BindReadOnlyPaths={p.state / 'yerkd.json'}"] + [x for x in binds if x.startswith("BindReadOnlyPaths=/") and
                                                                       not x.split("=", 1)[1].startswith(str(p.home))]
@@ -194,28 +194,28 @@ def test_a_people_workers_unit_binds_back_its_folders_layer_and_yerks_code_alone
                p.state / "rooms" / "work-room" / "work" / "b.md", p.private / "main" / "x.md", layer / "recipes.md", p.private / "rooms.toml",
                p.repo / "README.md", p.repo / ".git" / "config", p.repo / ".git" / "objects" / "ab", p.home / "plug" / "x.py",
                p.home / ".cache" / "yerk" / "uv" / "x", p.home / "tools" / "pr-check", p.state / "yerkd.json", p.y.worker_secret_file,
-               token, token.with_name("claude-a1.token"), p.py / "bin" / "python3", p.trash, Path("/usr/bin/git")]
+               token, token.with_name("claude-a1.token"), p.py / "bin" / "python3", p.trash, Path("/usr/bin/git"), work / "browser" / "KEEP"]
     spec = json.loads((folder / "worker.json").read_text())
     asked = p.units.unseen("family-room", "", str(token), [str(q) for q in samples], spec, folder)
     assert asked == [str(q) for q in samples if shut(q, gone, back)]
     for q in (p.repo / ".git" / "config", p.home / "plug" / "x.py", p.home / ".cache" / "yerk" / "uv" / "x", p.state / "docs" / "GUIDE.md",
-              p.y.worker_secret_file, p.private / "main" / "x.md", p.state / "rooms" / "work-room" / "work" / "b.md"):
+              p.y.worker_secret_file, p.private / "main" / "x.md", p.state / "rooms" / "work-room" / "work" / "b.md", work / "browser" / "KEEP"):
         assert str(q) in asked, q
     for q in (layer / "recipes.md", work / "a.md", p.repo / "README.md", folder / "x.md", p.state / "yerkd.json"):
         assert str(q) not in asked, q
 
 
-def test_a_people_workers_unit_sees_its_rooms_browser_folder_read_only_over_its_work_folder_and_an_owner_workers_none(tmp_path, monkeypatch):
-    """The web plug-in's form browser holds work/browser/profile by its path for its whole run, so a people worker's unit binds
-    that folder back read-only right after its room's work folder (systemd mounts the deeper path after its parent); an owner
-    worker's unit binds no browser folder."""
+def test_a_people_workers_unit_hides_its_rooms_browser_folder_over_its_work_folder_and_an_owner_workers_none(tmp_path, monkeypatch):
+    """The web plug-in's form browser holds work/browser/profile by its path for its whole run, in the worker's add-ons unit
+    outside its own, so a people worker's unit hides that folder with a tmpfs of its own over its room's work folder (systemd
+    mounts the deeper path after its parent), a mount with no source (C5e fix 2, P5); an owner worker's unit has no browser
+    folder in it."""
     p = people(tmp_path, monkeypatch)
     out, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "x"}))
     folder, env, work = Path(out["staging"]), p.units.calls[0]["env"], p.state / "rooms" / "family-room" / "work"
-    binds = [x for x in p.units.sandbox(folder, env)[1::2] if x.startswith(("BindPaths=", "BindReadOnlyPaths="))]
-    at = binds.index(f"BindPaths=-{work}")
-    assert binds[at + 1] == f"BindReadOnlyPaths=-{p.units.browsers[folder].path}:{work / 'browser'}"     # from the folder held
-    assert [x for x in binds if "browser" in x] == [binds[at + 1]]
+    props = p.units.sandbox(folder, env)[1::2]
+    assert f"BindPaths=-{work}" in props
+    assert [x for x in props if "browser" in x] == [f"TemporaryFileSystem={work / 'browser'}:ro"]
     mine, = go(p.y.tool_worker("work-room", {"action": "start", "brief": "the owner's own"}))
     assert mine["ok"], mine
     assert not any("browser" in x for x in p.units.sandbox(Path(mine["staging"]), p.units.calls[-1]["env"]))
@@ -329,7 +329,7 @@ def test_a_people_workers_shell_writes_its_rooms_work_folder_but_its_browser_fol
     fs = json.loads(Path(spec["settings"]).read_text())["sandbox"]["filesystem"]
     assert fs["allowWrite"] == [str(work)] and fs["denyWrite"] == [str(work / "browser"), keep]
     props = p.units.sandbox(folder, p.units.calls[0]["env"])[1::2]
-    assert f"BindPaths=-{work}" in props and f"BindReadOnlyPaths=-{p.units.browsers[folder].path}:{work / 'browser'}" in props   # what the shell writes through
+    assert f"BindPaths=-{work}" in props and f"TemporaryFileSystem={work / 'browser'}:ro" in props   # what the shell writes through
     assert not any("work-room" in x for x in [*fs["allowWrite"], *fs["denyWrite"]])
     theirs = json.loads((Path(owners["staging"]) / "worker.json").read_text())
     assert "sandbox" not in json.loads(Path(theirs["settings"]).read_text())
@@ -547,8 +547,8 @@ def test_w1_an_agent_job_fired_in_a_room_with_people_starts_that_rooms_own_walle
     props = p.units.sandbox(folder, env)[1::2]
     binds = [x for x in props if x.startswith(("BindPaths=", "BindReadOnlyPaths="))]
     work = p.state / "rooms" / "family-room" / "work"
-    assert f"TemporaryFileSystem={p.home}:ro" in props and binds[binds.index(f"BindPaths=-{work}") + 1] == \
-        f"BindReadOnlyPaths=-{p.units.browsers[folder].path}:{work / 'browser'}"
+    assert f"TemporaryFileSystem={p.home}:ro" in props and f"BindPaths=-{work}" in binds and \
+        f"TemporaryFileSystem={work / 'browser'}:ro" in props               # its room's browser folder hidden (C5e fix 2, P5)
     assert [x for x in binds if Path(x.split("=", 1)[1].lstrip("-")).is_relative_to(p.private.resolve())] == [   # its login, its layer:
         f"BindReadOnlyPaths=-{env['YERK_TOKEN_FILE']}", f"BindReadOnlyPaths={layer}"]                            # no other private file
     assert spec["tools"] == [t for t in p.y.room_confs["family-room"]["tools"] if t in workers.TOOLS] and env["YERK_TOKEN_FILE"]

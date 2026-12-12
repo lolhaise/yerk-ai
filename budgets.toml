@@ -3345,4 +3345,8 @@ secs = 60
 # 2026-12-12, room-races-2026-12-12 (C5e fix 2, P4): a worker's card compared with who the worker was started for against
 # who its room answers now, right before its first post and each edit; a difference closes it POST_OTHERS for good, not
 # folded to fit: discord 20 (_close_worker, worker_card's and _edit's checks, `closed`), workers 1. 48,279: 48,258 plus 21.
-lines = 48279
+# 2026-12-12, room-races-2026-12-12 (C5e fix 2, P5): a people worker's unit hides its room's browser folder with a tmpfs of
+# its own, a mount with no source, in place of the read-only bind from the held folder's /proc path, the hold gone and its
+# fence counting the folder hidden, not folded to fit: workers 3 (the "hide" road and its docstring), walls 1. 48,283:
+# 48,279 plus 4.
+lines = 48283

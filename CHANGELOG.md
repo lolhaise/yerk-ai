@@ -32,8 +32,9 @@ files into pieces changes.
 - `render` holds a .tex's or a page's folder for the whole run and hands its sandbox that folder itself, never its path,
   so LaTeX and Chromium see the room's own files whatever the folder's name points at; page counts and `zoom`'s picture
   are read the same way.
-- A worker of a room with people binds its room's browser folder from that folder held open since its start, never by its
-  name: a folder the room's shell swapped for a link before that refuses the start, and one swapped after it is not followed.
+- A worker of a room with people no longer sees its room's browser folder at all: its unit lays an empty folder of its own
+  over it, from nowhere a shell of the room can write, so a swap of that folder at any moment shows the worker nothing; a
+  folder the room's shell swapped for a link before the start still refuses it.
 - A room's reply, its card's progress and a send of its own words are compared with who the room answers right before
   each is posted, on the same loop that adds a person: words made before a change are never posted after it; the messages
   they answered run again in a new session for whoever the room answers now.
@@ -51,7 +52,7 @@ files into pieces changes.
 - The tests: each race a judge found is a test of its own, and a test that waited with no deadline fails in its own words
   after five seconds.
 
-**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 481 to 48,279.
+**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 485 to 48,283.
 
 ### room-wall-mounts-2026-12-12 (a room with people's shell is shut out of /mnt, where the disk is mounted again and Windows' drives sit)
 

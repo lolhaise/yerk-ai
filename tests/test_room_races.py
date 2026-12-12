@@ -862,12 +862,26 @@ def test_a_pictures_folder_swapped_for_a_link_after_its_check_zooms_nothing_of_t
 # setup (src/core/namespace.c, systemd 259 here: the source chased from the host's root, a link on it followed); the room's
 # trusted shell can move browser/ aside and put a link at its name (the wall pins the denied paths in it, never it). The
 # stand-in unit chases each bind's source as systemd does and reports what that browser bind would show.
-def browser_shown(p, cwd, env):
-    """What the unit's browser bind shows, its source chased as systemd chases one: each file under it."""
-    [bind] = [x for x in p.units.sandbox(cwd, env)[1::2] if x.startswith("BindReadOnlyPaths=") and x.endswith("/browser")]
-    src = bind.split("=", 1)[1].lstrip("-").rsplit(":", 1)[0] if ":" in bind.split("=", 1)[1] else bind.split("=", 1)[1].lstrip("-")
-    real = Path(os.path.realpath(src))
-    return sorted(str(f.relative_to(real)) for f in real.rglob("*") if f.is_file())
+def browser_shown(p, cwd, env, between=lambda: None):
+    """What the unit shows at its room's work/browser, each file under it, as systemd 259 sets the unit up (namespace.c): a
+    bind's source chased to a path first (apply_one_mount, :1990) and that path's text handed to mount(2) later (:2057),
+    `between` run between the two; a tmpfs (TemporaryFileSystem, mount_tmpfs :1559) has no source: an empty folder."""
+    browser, shown = p.state / "rooms" / "family-room" / "work" / "browser", []
+    for x in p.units.sandbox(cwd, env)[1::2]:
+        kind, _, val = x.partition("=")
+        src, _, dst = val.lstrip("-").rpartition(":") if kind.startswith("Bind") else ("", "", val.removesuffix(":ro"))
+        if Path(dst) != browser:
+            continue
+        if kind.startswith("Bind"):
+            path = os.path.realpath(src or dst)          # the chase: the source resolved to a path's text
+            between()
+            real = Path(os.path.realpath(path))          # mount(2) follows that text when it mounts
+            shown.append(sorted(str(f.relative_to(real)) for f in real.rglob("*") if f.is_file()))
+        elif kind == "TemporaryFileSystem":
+            between()
+            shown.append([])
+    [only] = shown
+    return only
 
 
 def people_swap(tmp_path, monkeypatch, at):
@@ -902,10 +916,10 @@ def test_a_people_workers_browser_folder_swapped_for_a_link_before_its_unit_star
     assert not out.get("ok") and shown == [], (out, shown)
 
 
-def test_a_people_workers_browser_folder_swapped_for_a_link_as_its_unit_is_set_up_binds_the_held_folder(tmp_path, monkeypatch):
+def test_a_people_workers_browser_folder_swapped_for_a_link_as_its_unit_is_set_up_shows_nothing_there(tmp_path, monkeypatch):
     out, shown = people_swap(tmp_path, monkeypatch, "unit")
     assert [s for s in shown if any("notes.txt" in f for f in s)] == [], (out, shown)
-    assert out.get("ok") and shown == [["KEEP"]], (out, shown)
+    assert out.get("ok") and shown == [[]], (out, shown)                 # C5e fix 2, P5: hidden, its own tmpfs
 
 
 # H1 (the lane's break: nolink.Folder.open without O_NOFOLLOW) lived against every file it touches: their races swap a
@@ -1373,3 +1387,33 @@ def test_p4_the_plain_road_a_workers_card_is_posted_edited_and_settled_while_its
     asyncio.run(w._show(row, {"exit": "done", "result": "found", "finished": row["finished"]}))
     assert MARK in card.content and any(MARK2 in e for e in card.edits) and len(client.chans[ROOM_CH].sent) == 1
     assert card_hows(d)[str(card.id)] == "settled: done"
+
+
+# C5e fix 2, P5: systemd resolves a bind's source to a path and mounts that path later, so a people worker's unit that bound
+# its room's browser folder (by its path, or by its hold's /proc path) mounted whatever was at that name at the mount. The
+# stand-in systemd (browser_shown) resolves, then the room's shell renames the folder aside and puts a link to a folder of
+# the owner's at its name, then it mounts: the unit hides the folder with a tmpfs of its own, no source, so nothing shows.
+def test_p5_a_people_workers_browser_folder_swapped_between_systemds_resolve_and_its_mount_shows_nothing_of_the_owners(tmp_path, monkeypatch):
+    from test_people_workers import go, people
+    p = people(tmp_path, monkeypatch)
+    outside, work = outside_of(tmp_path), p.state / "rooms" / "family-room" / "work"
+    (outside / "notes.txt").write_text(CANARY + "\n")
+    shown, real_start = [], p.units.start
+
+    def start(unit, argv, env, cwd, out, err, cap, post):    # the stand-in unit's setup, the shell's swap inside it
+        shown.append(browser_shown(p, cwd, env, between=lambda: swapped(work / "browser", outside)))
+        return real_start(unit, argv, env, cwd, out, err, cap, post)
+    monkeypatch.setattr(p.units, "start", start)
+    out, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "A made-up brief."}))
+    assert (work / "browser").is_symlink(), (out, shown)                 # the swap landed between the two
+    assert [s for s in shown if any("notes.txt" in f for f in s)] == [], (out, shown)
+
+
+def test_p5_the_plain_road_a_people_worker_starts_its_unit_binding_its_rooms_work_folder_and_the_room_keeps_its_browser(tmp_path, monkeypatch):
+    from test_people_workers import go, people
+    p = people(tmp_path, monkeypatch)
+    work = p.state / "rooms" / "family-room" / "work"
+    out, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "A made-up brief."}))
+    props = p.units.sandbox(Path(out["staging"]), p.units.calls[0]["env"])[1::2]
+    assert out.get("ok") and f"BindPaths=-{work}" in props, (out, props)
+    assert (work / "browser" / "KEEP").is_file() and (work / "browser" / "profile").is_dir() and not (work / "browser").is_symlink()

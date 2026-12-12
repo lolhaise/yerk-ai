@@ -515,7 +515,6 @@ class Systemd:
                  reach: Callable[[], Sequence[tuple[Path, str]]] | None = None, hold: Callable[[], str] | None = None):
         self.state, self.hidden, self.memory_max = state, tuple(hidden), memory_max
         self.home, self.reach, self.hold = home, reach or (lambda: ()), hold or (lambda: "")
-        self.browsers: dict[Path, nolink.Folder] = {}   # a people worker's room's browser folder held (Workers._launch), by its folder
 
     def hides(self, spec: dict[str, Any]) -> bool:
         """[workers] home: "hidden" hides the home from every worker, "needs" from a need's builder, cold read and fix (their
@@ -589,9 +588,11 @@ class Systemd:
         roots, token = self._roots(), env.get("YERK_TOKEN_FILE", "")
         props = ["PrivateUsers=yes", *(f"TemporaryFileSystem={r}:ro" for r in roots)]
         for p, how in self.back(spec, folder, env):
-            if how != "repo":                 # its room's browser folder bound from its hold's /proc path, never its own by path
-                src = f"{b.path}:" if (b := self.browsers.get(folder)) is not None and p == b.real else ""
-                props.append(f"{'BindReadOnlyPaths' if how.startswith('ro') else 'BindPaths'}={'-' if how.endswith('-') else ''}{src}{p}")
+            if how == "hide":                 # its room's browser folder: a tmpfs of its own, no source to resolve (systemd lays
+                props.append(f"TemporaryFileSystem={p}:ro")   # it after the work folder's bind, its path below; made if gone)
+                continue
+            if how != "repo":
+                props.append(f"{'BindReadOnlyPaths' if how.startswith('ro') else 'BindPaths'}={'-' if how.endswith('-') else ''}{p}")
                 continue
             if (p / ".git").is_dir():         # git makes these two on first use, and .git is read-only in here
                 with contextlib.suppress(OSError):
@@ -610,20 +611,23 @@ class Systemd:
         return [*props, *doors(), *WALLS]
 
     def back(self, spec: dict[str, Any], folder: Path, env: dict[str, str]) -> list[tuple[Path, str]]:
-        """What a hidden home binds back, as (path, "rw" | "ro" | "repo", "-" after one the daemon names that may be missing),
-        each once and only when it is there and inside what is hidden (_roots): the worker's own folder read and write (its
+        """What a hidden home binds back, as (path, "rw" | "ro" | "repo", "-" after one the daemon names that may be missing;
+        "hide": a tmpfs over it, no bind), each once and only when it is there (or "-", "hide") and inside what is hidden
+        (_roots): the worker's own folder read and write (its
         Claude config folder in it: own), its account's token read-only, and for a worker that is not a need's its room's work
         folder as an open unit has it; of the state folder only `docs` (the public docs mirror), the same need's other workers'
         folders (_kin) and, for a worker with yerk_tools, the two files its memory server reads (_server), all read-only; and
         what `reach` names. Never ~/.ssh, ~/.netrc, an account's folder (its own too), the owner's uv cache, the private folder,
         a workspace of the owner's, or the state's ledger, memory, texts, logs, web cache, trash, rooms or another need's or a
         room's worker. A people room's worker's (its spec says `people`): its own folder, its token, its room's work folder (its
-        browser folder read-only: the web plug-in's form browser holds its profile by path) and layer, Yerk's checkout (its .git
+        browser folder hidden, "hide": the web plug-in's form browser holds its profile by path in the worker's add-ons unit,
+        outside this one, and nothing here reads it; a mount with no source, so no rename of the room's shell can turn it onto
+        another folder, as a bind's source path, which systemd resolves and mounts later, could) and layer, Yerk's checkout (its .git
         shut: _gitless), the python the daemon runs, each python's site-packages, the trash a delete becomes and yerkd.json for
         its memory server, the last six read-only; no repository's .git, uv cache, docs, kin, gate or worker secret."""
         room, token, roots, state = self._bound(spec), env.get("YERK_TOKEN_FILE", ""), self._roots(), self.state or folder
         work = [(state / "rooms" / room / "work", "rw-")] if room and "/" not in room and room not in (".", "..") and not spec.get("need") else []
-        shut = [(state / "rooms" / room / "work" / "browser", "ro-")] if work else []    # its form browser's profile (daemon wall)
+        shut = [(state / "rooms" / room / "work" / "browser", "hide")] if work else []   # its form browser's profile (daemon wall)
         trash = shutil.which(t) if (t := str((dict(spec.get("gate") or {}).get("trash") or [""])[0])) else None
         people = [(folder, "rw"), *([(Path(token), "ro-")] if token else []), *work, *shut, *([(Path(str(spec["layer"])), "ro")] if spec.get("layer") else []),
                   (PACKAGE.parent, "ro"), *((p, "ro") for p in pythons()), *((p, "ro") for p in sites()), *([(Path(trash), "ro")] if trash else []),
@@ -633,7 +637,7 @@ class Systemd:
                 *(self._server() if spec.get("yerk_tools") else ()), *self.reach()]
         out: list[tuple[Path, str]] = []
         for p, how in want:
-            if all(p != q for q, _ in out) and any(p.is_relative_to(r) for r in roots) and (how.endswith("-") or p.exists()):
+            if all(p != q for q, _ in out) and any(p.is_relative_to(r) for r in roots) and (how.endswith(("-", "hide")) or p.exists()):
                 out.append((p, how))
         return out
 
@@ -688,9 +692,10 @@ class Systemd:
         """A hidden home's fence, as _fence's for an open one: what is hidden whole (_roots) with all it binds back (back),
         each of the DOORS that is there with nothing, and a hidden path outside both with its token. The one reading the
         unit (walled) and the question (unseen) share for a hidden worker."""
-        roots, token = self._roots(), env.get("YERK_TOKEN_FILE", "")
-        backs = tuple(p for p, _ in self.back(spec, folder, env))
-        out = [(r, backs) for r in roots] + [(p, ()) for p, _ in DOORS if p.exists()] + [(g, ()) for g in self._gitless(spec)]
+        roots, token, back = self._roots(), env.get("YERK_TOKEN_FILE", ""), self.back(spec, folder, env)
+        backs = tuple(p for p, how in back if how != "hide")       # a hidden one (its room's browser folder) is hidden here too
+        out = [(r, backs) for r in roots] + [(p, ()) for p, how in back if how == "hide"]
+        out += [(p, ()) for p, _ in DOORS if p.exists()] + [(g, ()) for g in self._gitless(spec)]
         return out + [(h, (Path(token),) if token and Path(token).is_relative_to(h) else ()) for h in self.hidden
                       if not any(h.is_relative_to(r) for r in roots)]
 
@@ -1616,8 +1621,8 @@ class Workers:
         if people and (not self.private or any(h.is_relative_to(layer) for h in (private, state))
                        or any(layer.is_relative_to(h) for h in (private / "secrets", state))):
             return {"ok": False, "error": f"room {room} has no layer of its own, and a worker from a room with people reads that alone"}
-        if people:                                          # its room's form browser folder before anything of its: its unit binds it
-            try:                                            # read-only, and a "-" bind of a missing folder binds nothing
+        if people:                                          # its room's form browser folder before anything of its: its unit hides it
+            try:                                            # (a tmpfs over it), the room's wall's denies land on it
                 room_browser((browser := self.state / "rooms" / room / "work" / "browser").parent)
             except OSError as e:                            # what it could not make: no start, below
                 log.warning("worker of room %s: its room's browser folder could not be made: %s", room, e)
@@ -1772,9 +1777,9 @@ class Workers:
                 # said in its spec, here and never at the start: a worker in line launches under the setting of this moment, and
                 # the daemon runs no git in a folder a hidden unit wrote (hid)
                 (d / "worker.json").write_text(json.dumps({**spec, "hidden": True}, indent=1))
-            if spec.get("people"):                           # its room's browser folder held from the room's own folder (nolink)
-                try:                                         # until the worker ends: its unit's bind's source, a link refused
-                    self.launcher.browsers[d] = nolink.Folder(self.state / "rooms" / self.launcher._bound(spec), "work", "browser", make=False)
+            if spec.get("people"):                           # its room's browser folder opened from the room's own folder (nolink):
+                try:                                         # a link there refuses the start; its unit hides the folder, nothing held
+                    nolink.Folder(self.state / "rooms" / self.launcher._bound(spec), "work", "browser", make=False).close()
                 except OSError:
                     await self.complete(wid, failed=words.WORKER_HERE_BROWSER)
                     return words.WORKER_HERE_BROWSER
@@ -1849,8 +1854,6 @@ class Workers:
         if self.watch:
             self.watch.drop(Path(row["staging"]))
         self.tokens.pop(wid, None)                           # a people room's worker's memory token opens nothing more
-        if (b := self.launcher.browsers.pop(Path(row["staging"]), None)) is not None:
-            b.close()                                        # its room's browser folder, held since its unit's start
         if (unit := self.launcher._spec(Path(row["staging"])).get("addons_unit")):
             with contextlib.suppress(OSError, subprocess.SubprocessError):
                 await asyncio.to_thread(self.launcher.stop, str(unit))
