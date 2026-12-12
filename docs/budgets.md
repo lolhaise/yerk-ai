@@ -1409,7 +1409,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, room-races-2026-12-12: raised it by 204, not folded to fit: 48,002. Every folder of a room the daemon writes in or reads from held from the room's own folder (watch 29, retention 46, render 27, memindex 14, files 7, nolink 7, voice_note 4, transcripts -3), the jobs file's windows read under its lock (jobs 15), a room's own worker marked while it starts (workers 7), and the walls moved whole into walls.py (143 there, daemon.py -69 and workers.py -23 with the calls and the names imported back).
 
-- `lines = 48002`
+2026-12-12, room-races-2026-12-12 (C5e fix 1, G1): every external tool of the watch tool's writes in a folder of the call's own made 0700 in the room's own folder and each output is made new in the held folder by a rename through the two fds; transcribe's scratch out of the audio's folder, not folded to fit: nolink 36 (Folder.take, scratch, given, fds and their imports), watch 8, transcribe 2. 48,048: 48,002 plus 46.
+
+- `lines = 48048`
 
 ## Uncapped
 
