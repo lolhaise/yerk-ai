@@ -135,6 +135,7 @@ PUMP_EVERY = 5.0                               # seconds between looks for an id
 YOUNG = 120.0                                  # seconds after its start a worker missing from the unit list is not lost yet
 MEMORY_MAX = "4G"                              # a worker unit's memory ceiling (MemoryMax), no swap past it
 HOLD_MOST = 60.0                               # [workers] hold_most: minutes a worker waits in line while the PC is held
+NEED_MOST = 2                                  # a need's workers at once on one account, apart from per_account (Pipeline.pick)
 CGROUP, OWN_CGROUP = Path("/sys/fs/cgroup"), Path("/proc/self/cgroup")   # cgroup v2: where a unit's memory.events is
 SIZE, SUFFIXES = re.compile(r"([1-9][0-9]*)([KMGT]?)"), ("", "K", "M", "G", "T")   # a size as systemd reads it, base 1024
 HOMES = ("open", "needs", "hidden")            # [workers] home: the owner's home as a worker's unit sees it (Systemd.sandbox)
@@ -184,7 +185,7 @@ class Settings:
     idle_seconds: float = 60.0          # the relay runs only after this long without a human message
     relay_message: int = 1500           # budgets.toml [relay]; 0, an uncapped install's: none
     relay_reply: int = 1500
-    per_account: int = 1                # heavy workers at once on one account; the next waits in line
+    per_account: int = 1                # heavy workers at once on one account; the next waits in line (a need's workers apart: NEED_MOST)
     yerk_tools: list[str] = field(default_factory=list)   # read-only Yerk AI tools (WORKER_TOOLS); none by default
     home: str = "open"                  # one of HOMES; "hidden": the home empty but what a worker's job reaches; "needs": a need's workers only
     hold_minutes: float = hold.MINUTES  # [needs] hold_minutes: how old the hold file's time may be and still hold
@@ -598,11 +599,13 @@ class Systemd:
         its writer replaces there: only to a need's own workers (its builder, cold read and fix: the spec carries the need),
         never a room's worker, a job or the pictures backfill; nothing when no hold is set or its path is not one a unit may
         be shown (hold.usable: the daemon's own reading refuses the rest, this one with what the launcher knows) or whose
-        folder holds more than the hold file (hold.alone, one listing with the brief's waiter inside hold.once)."""
-        f = str(self.hold() or "")
+        folder holds more than the hold file (hold.alone, one listing with the brief's waiter inside hold.once). The test slots'
+        folder ([needs] test_slots, hold.SLOTS in the state folder, made by the pipeline) the same way, read-only, when it is there."""
+        f, d = str(self.hold() or ""), self.state / hold.SLOTS if self.state else None
+        slots = [f"BindReadOnlyPaths=-{d}"] if spec.get("need") and d is not None and d.is_dir() else []
         if not spec.get("need") or not f.strip() or hold.usable(f, [self.state] if self.state else [], self.hidden) or hold.alone(f):
-            return []
-        return [f"BindReadOnlyPaths=-{Path(os.path.normpath(f)).parent}"]
+            return slots
+        return [f"BindReadOnlyPaths=-{Path(os.path.normpath(f)).parent}", *slots]
 
     def walled(self, spec: dict[str, Any], folder: Path, env: dict[str, str]) -> list[str]:
         """A hidden home's unit: the home an empty read-only filesystem (systemd.exec's TemporaryFileSystem), the state folder
@@ -1733,12 +1736,13 @@ class Workers:
         if not on and self.in_line(acct.name):              # the hold ended and the loop has not looked yet: those in
             await self.next_in_line()                       # line before it go first, in their order
         held, at = on and not now, round(time.time(), 3)    # `now`: past the hold, never past its account's line
-        busy = self.busy(acct.name)
+        need = bool((more or {}).get("need"))             # a need's worker: counted apart from [workers] per_account (busy)
+        busy = self.busy(acct.name, need)
         row: dict[str, Any] = {"id": wid, "room": room, "account": acct.name, "unit": f"{UNIT}{wid}", "model": model,
                "session_id": sid, "brief": brief_file or str(d / "BRIEF.md"), "staging": str(d),
                "report": str(report), "tasks": str(tasks_md), "cap": cap, "started": at,
                "job": job or None}
-        if held or busy >= self.conf.per_account:           # held, or one heavy worker per account: this one waits, one line,
+        if held or busy >= (NEED_MOST if need else self.conf.per_account):   # held, or its account full: this one waits, one line,
             last = max((float(r.get("queued") or 0) for r in self.live.values() if r.get("waiting")), default=0.0)
             row.update(queued=max(at, round(last + 0.001, 3)), waiting=1)   # strictly after the last: two in one ms keep their order
         if now:                                             # "now" on its card once it starts while held, else "ask"
@@ -1767,8 +1771,18 @@ class Workers:
             return {"ok": False, "id": wid, **({"held": why} if row.get("unlaunched") else {"error": f"the unit did not start: {why}"})}
         return {**out, "card": row["card"]}
 
-    def busy(self, account: str) -> int:
-        return sum(1 for r in self.live.values() if r["account"] == account and not r.get("waiting"))
+    def busy(self, account: str, need: bool = False) -> int:
+        """The workers running on `account` of one kind: a need's (`need`, Pipeline.pick bounds those) apart from the rest
+        ([workers] per_account), so a job's worker never waits behind a need's, nor a need's behind a job's."""
+        return sum(1 for r in self.live.values() if r["account"] == account and not r.get("waiting") and self.needy(r) == need)
+
+    def needy(self, r: dict[str, Any]) -> bool:
+        """A need's worker: its worker.json has `need` (its builder, a cold read, a fix or a fold)."""
+        return bool(self.launcher._spec(Path(r["staging"])).get("need"))
+
+    def needs_on(self, account: str) -> int:
+        """A need's workers on `account` now, running or in its line (Pipeline.pick)."""
+        return sum(1 for r in self.live.values() if r["account"] == account and self.needy(r))
 
     def place(self, row: dict[str, Any]) -> int:
         """Its place in its account's line as its card and its start tell it: a people room's worker (its spec says `people`)
@@ -1854,8 +1868,8 @@ class Workers:
         for acct in {str(r["account"]) for r in self.live.values() if r.get("waiting")}:
             line = self.in_line(acct)
             for r in [r for r in line if not on or self.passes(r)]:     # held: only one past the hold goes
-                if self.busy(acct) >= self.conf.per_account:
-                    break
+                if self.busy(acct, need := self.needy(r)) >= (NEED_MOST if need else self.conf.per_account):
+                    continue                                    # full for its kind: the next of the other kind may go
                 line.remove(r)
                 if on:                                          # given now, else held past [workers] hold_most
                     r["past"] = "now" if r.get("past") in ("ask", "now") else "most"

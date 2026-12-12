@@ -37,6 +37,15 @@ itself this way: one need at a time (two open PRs that both move the code ceilin
   cannot run inside the daemon), after a `git fetch origin` that authenticates through git_askpass; deploying.
 - Live: a proven deploys row after the merge whose commit holds it: live, its branches dropped (`drop`), one line in the
   machine room and one in each room that filed it, each once; a deploy row that failed: held.
+- Side by side ([needs] at_once above 1; 1, the default, is every road above exactly): up to that many needs on the road at
+  once (needs.ROAD, `road`), each built, checked, fixed and read cold as soon as it can be, a need stuck or held shutting
+  nothing (`fill`, `late` without the others' flight, `release` letting nothing go); a cold read's merge makes it `ready` at
+  the head it read, and the land line takes the ready ones one at a time in the order (`key`, [needs] first), each only once
+  the need merged before it is live (`land`): behind main, a fold worker folds main in (never a counted fix) and the read's
+  verdict carries when the need's own change outside the papers is the one it read (`carry`), else a cold read again. A
+  deploy that failed pauses the merges until a person releases them (`failed`, `yerk needs resume`). Each need worker's
+  account is picked by its week and the need workers on it (`pick`); the line's heads are in needs-line.json for the box's CI
+  (`line`); [needs] test_slots gives the landing need's workers a test slot of their own (hold.py, `slots`).
 - The hold ([needs] hold, hold.py; empty, as shipped, is none): while the machine's own file says it is in use, the pipeline
   starts nothing of its own, no builder (a new need is queued, the queue waits, a failed builder's second start is queued), no
   fix worker (a cold read's fix first is owed), no cold read and no deploy; workers already running go on, and each waiting
@@ -84,6 +93,9 @@ SENSITIVE = (
     "plugin:hands")                                                   # it drives the owner's own browser
 BASE, SHA = "origin/main", re.compile(r"[0-9a-f]{7,64}")   # what a change is read against; a head git may be handed
 ON = ("checks", "reach")                                    # a need stuck so waits on its checks (`waiting`)
+LINE = "needs-line.json"                                    # the land line's heads for the box's CI (`line`)
+PAPERS = ("CHANGELOG.md", "abilities.toml", "docs/GUIDE.md", "budgets.toml", "tests/test_budget.py",   # what a fold settles, and
+          *(f"docs/{n}" for n in ("commands.md", "tools.md", "settings.md", "budgets.md", "hooks.md", "units.md")))   # owndocs.pages
 
 
 def waiting(r: dict[str, Any]) -> bool:
@@ -144,6 +156,20 @@ def refusal(raw: str, why: str, form: str = words.NEED_HOLD_REFUSED) -> str:
     return form.format(path=path if len(path) <= room else path[:room - 3] + "...", why=why)
 
 
+def resume(state: Path, need: str = "") -> bool:
+    """The land line's pause released (`yerk needs resume`; `yerk needs done` for the need whose deploy failed, `need` its
+    "DAY N"): `pause` gone from KEPT, the rest of the record as it is. True when a pause was there and is gone."""
+    try:
+        k = json.loads((state / KEPT).read_text())
+    except (OSError, ValueError):
+        return False
+    if not isinstance(k, dict) or not k.get("pause") or need and k.get("pause") != need:
+        return False
+    k.pop("pause")
+    write_private(state / KEPT, json.dumps(k))
+    return True
+
+
 class Pipeline:
     def __init__(self, y: Any) -> None:
         self.y, self.units, self.now, self.tree = y, Units(), time.time, REPO
@@ -152,6 +178,7 @@ class Pipeline:
         self.fixing: set[tuple[str, int]] = set()       # the needs whose fix worker is being started now (`fix`): one start each
         self.mem: dict[str, Any] | None = None           # the hold's record as last meant, while KEPT cannot be written (`keep`)
         self.told: set[str] = set()                      # the record's lines said this run: "read", "written" (once each)
+        self.was: bool | None = None                     # the land line paused when `land` last looked (None: not yet this run)
 
     def conf(self) -> dict[str, Any]:
         return dict(self.y.conf.get("needs", {}))
@@ -164,8 +191,46 @@ class Pipeline:
     def flight(self, starting: bool = False, but: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         """The needs on the road; a merged one only when it has a merge time (one merged before the pipeline is done); for
         starting a new need, one stuck waiting on its checks too (`waiting`); never `but`, the need that asks."""
-        return [r for r in needs.load(self.y.state) if (r.get("state") in needs.FLIGHT and (r.get("state") != "merged" or r.get("merged_at"))
+        return [r for r in needs.load(self.y.state) if (r.get("state") in needs.ROAD and (r.get("state") != "merged" or r.get("merged_at"))
                 or starting and waiting(r)) and (but is None or (r["day"], r["n"]) != (but["day"], but["n"]))]
+
+    def at_once(self) -> int:
+        """[needs] at_once: how many needs may be on the road at once, built, checked, fixed and read cold side by side and
+        each landed one at a time (`land`); 1, the default, is the one need at a time of `flight` exactly."""
+        try:
+            return max(1, int(self.conf().get("at_once") or 1))
+        except (TypeError, ValueError):
+            return 1
+
+    def wide(self) -> bool:
+        return self.at_once() > 1
+
+    def road(self, but: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+        """The needs on the road (needs.ROAD; a merged one only with its merge time), never `but`: each takes one of [needs]
+        at_once's slots. A need queued, held, stuck (waiting on its checks too), live or filed takes none."""
+        return [r for r in needs.load(self.y.state) if r.get("state") in needs.ROAD and (r.get("state") != "merged" or r.get("merged_at"))
+                and (but is None or (r["day"], r["n"]) != (but["day"], but["n"]))]
+
+    def full(self, but: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+        """What keeps a start back, [] when none does: at at_once 1 every need in flight and one waiting on its checks
+        (`flight`); above it the road, once it holds at_once needs."""
+        if not self.wide():
+            return self.flight(starting=True, but=but)
+        return on if len(on := self.road(but)) >= self.at_once() else []
+
+    def key(self, r: dict[str, Any]) -> tuple[bool, str, int]:
+        """The order of the queue and the land line: a need of a room in [needs] first before any other, then by day and number."""
+        first = f if isinstance(f := self.conf().get("first") or [], (list, tuple)) else []
+        return (str((r.get("asks") or [{}])[0].get("room") or "") not in [str(x) for x in first], str(r["day"]), int(r["n"]))
+
+    def landed(self, but: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+        """The needs merged by the pipeline and not live yet (merged or deploying, with a merge time), never `but`."""
+        return [r for r in needs.load(self.y.state) if r.get("state") in ("merged", "deploying") and r.get("merged_at")
+                and (but is None or (r["day"], r["n"]) != (but["day"], but["n"]))]
+
+    def paused(self) -> bool:
+        """The land line is paused (`pause` in KEPT): a deploy failed and no person has released it yet (`failed`)."""
+        return bool((self.kept() or {}).get("pause"))
 
     def room(self) -> str:
         """Where a need's worker cards and lines go: the machine room, else the owner's first room."""
@@ -189,9 +254,25 @@ class Pipeline:
         f = str(self.conf().get("hold") or "")
         return f if f.strip() and not self.refused() else ""
 
-    def waiter(self) -> str:
-        """The waiter's command for a builder's or a fix worker's brief (needs.waiter), for a usable hold only."""
-        return needs.waiter({**self.conf(), "hold": self.hold()}, REPO)
+    def waiter(self, r: dict[str, Any] | None = None) -> str:
+        """The waiter's command for a need worker's brief (needs.waiter), for a usable hold, or [needs] test_slots set (its
+        folder made in the state folder, `slots`); a worker of the need holding the land line takes slot 0 (`landing`)."""
+        return needs.waiter({**self.conf(), "hold": self.hold()}, REPO, self.slots(), bool((r or {}).get("landing")))
+
+    def slots(self) -> str:
+        """[needs] test_slots' folder in the state folder, made with its slot files when it is set; "" when it is not or the
+        folder cannot be made (no slot is taken then)."""
+        if not (k := hold.slots(self.conf().get("test_slots"))):
+            return ""
+        d = self.y.state / hold.SLOTS
+        try:
+            d.mkdir(mode=0o700, exist_ok=True)
+            for i in range(k):
+                (d / hold.SLOT.format(i)).touch(mode=0o600, exist_ok=True)
+        except OSError as e:
+            log.info("needs: the test slots' folder %s cannot be made: %s", d, e)
+            return ""
+        return str(d)
 
     def kept(self) -> dict[str, Any] | None:
         """What the pipeline keeps of the hold in the state folder (KEPT): held at the last tick, since when, the seconds
@@ -207,7 +288,7 @@ class Pipeline:
             return {}
         except (OSError, ValueError):
             return None
-        if not isinstance(k, dict) or not isinstance(k.get("held", False), bool) or not all(isinstance(k.get(x, ""), str) for x in ("epoch", "refused", "unshown")):
+        if not isinstance(k, dict) or not isinstance(k.get("held", False), bool) or not all(isinstance(k.get(x, ""), str) for x in ("epoch", "refused", "unshown", "pause")):
             return None
         nums = [k.get(x, 0) for x in ("since", "total")]
         return k if all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0 for v in nums) else None
@@ -309,6 +390,39 @@ class Pipeline:
     def account(self) -> str:
         return str(self.conf().get("account") or dict(self.y.conf.get("curate", {})).get("account") or "")
 
+    def pick(self, role: str) -> str | None:
+        """The account a need's worker (`role`: build, read, fix, fold) starts on. At [needs] at_once 1 `account`, as before.
+        Above it, from [needs] accounts (every account by default; while [needs] account is set, that one alone): each one not
+        resting and under [needs] week_stop by its week as the status card reads it (Jobs.week; none read in the last half
+        hour ranks last), ranked by the need workers on it now, its week and accounts.toml's order; one need worker an account,
+        a second only under [needs] second_under, never a third. None when none fits: the start waits (`spare`)."""
+        if not self.wide():
+            return self.account()
+        c, w = self.conf(), self.y.workers
+        order = [a.name for a in w.accounts]
+        pool = [str(c["account"])] if c.get("account") else [str(x) for x in got] if isinstance(got := c.get("accounts"), (list, tuple)) else order
+        stop, second, now = float(c.get("week_stop") or 90), float(c.get("second_under") or 50), self.now()
+        fits = []
+        for a in (a for a in w.accounts if a.name in pool):
+            if w.cooldowns.until(a.name, now) is not None:
+                continue
+            pct = float(wk["pct"]) if (wk := self.y.jobs.week(a, now)) else None
+            on = w.needs_on(a.name)
+            if pct is not None and pct >= stop or on >= workers.NEED_MOST or on and (pct is None or pct >= second):
+                continue
+            fits.append((on, math.inf if pct is None else pct, order.index(a.name), a.name))
+        return min(fits)[-1] if fits else None
+
+    async def spare(self, role: str) -> str | None:
+        """`pick`, and when no account fits, one line in the machine room (said again only after an account fitted)."""
+        if (a := self.pick(role)) is not None:
+            self.told.discard("account")
+            return a
+        if "account" not in self.told:
+            self.told.add("account")
+            await self.say(words.NEED_NO_ACCOUNT)
+        return None
+
     async def set(self, r: dict[str, Any], changes: dict[str, Any], *was: str) -> dict[str, Any] | None:
         """The need changed, only while it is still in one of the states `was` (when given); None when it did not change, as
         when the store could not be read (needs.refused)."""
@@ -324,11 +438,16 @@ class Pipeline:
     async def filed(self, r: dict[str, Any], room: str) -> None:
         """A new need (not folded, not again): its builder starts when none is in flight, else it is queued."""
         ab = words.line(str(r["ability"]), 80)
-        if (busy := self.flight(starting=True, but=r)) or self.held():
+        if (busy := self.full(but=r)) or self.held():
             await self.set(r, {"state": "queued"}, "filed")
-            return await self.say(words.NEED_QUEUED.format(n=needs.called(self.y.state, r), room=room, ability=ab,
-                                                          behind=needs.called(self.y.state, busy[0])) if busy else
+            return await self.say((words.NEED_QUEUED_FULL.format(n=needs.called(self.y.state, r), room=room, ability=ab, on=len(busy))
+                                   if self.wide() else words.NEED_QUEUED.format(n=needs.called(self.y.state, r), room=room, ability=ab,
+                                                                                 behind=needs.called(self.y.state, busy[0]))) if busy else
                                   words.NEED_QUEUED_HELD.format(n=needs.called(self.y.state, r), room=room, ability=ab))
+        if self.wide() and self.pick("build") is None:  # no account has room for its builder: queued, one line
+            await self.set(r, {"state": "queued"}, "filed")
+            await self.spare("build")
+            return
         await self.say(words.NEED_STARTS.format(n=needs.called(self.y.state, r), room=room, ability=ab))
         await self.y.need_build({"day": r["day"], "n": r["n"]})
 
@@ -336,7 +455,9 @@ class Pipeline:
         """The oldest queued need starts when none is in flight and none waits on its checks, after a stuck need whose checks
         are all in and final is taken up first (`revive`): a queued one only when none was. The pick has no await in it, so
         two at once pick the same need and need_build's claim lets one start it; never under the tick's lock, since a worker
-        that fails to launch runs the hooks (and so this) inside its start."""
+        that fails to launch runs the hooks (and so this) inside its start. Above [needs] at_once 1 it fills the road (`fill`)."""
+        if self.wide():
+            return await self.fill()
         if self.held() or self.flight():
             return
         if await self.revive() or not self.auto() or self.flight(starting=True):
@@ -345,6 +466,28 @@ class Pipeline:
         if q and (await self.y.need_build({"day": q[0]["day"], "n": q[0]["n"]})).get("ok"):
             await self.say(words.NEED_STARTS.format(n=needs.called(self.y.state, q[0]), room=q[0]["asks"][0]["room"],
                                                     ability=words.line(str(q[0]["ability"]), 80)))
+
+    async def fill(self) -> None:
+        """[needs] at_once above 1: stuck needs whose checks came in taken up first (`revive`), then queued ones in the order
+        (`key`) while the road has a slot, each through need_build's claim, so two callers never start one need twice; a need
+        stuck or held shuts nothing. A need whose start did not answer ok is not tried again this round."""
+        if self.held():
+            return
+        await self.revive()
+        if not self.auto():
+            return
+        tried: set[tuple[str, int]] = set()
+        while not self.held() and len(self.road()) < self.at_once():
+            q = sorted((r for r in needs.load(self.y.state) if r.get("state") == "queued" and (str(r["day"]), int(r["n"])) not in tried), key=self.key)
+            if not q:
+                return
+            tried.add((str(q[0]["day"]), int(q[0]["n"])))
+            out = await self.y.need_build({"day": q[0]["day"], "n": q[0]["n"]})
+            if out.get("ok"):
+                await self.say(words.NEED_STARTS.format(n=needs.called(self.y.state, q[0]), room=q[0]["asks"][0]["room"],
+                                                        ability=words.line(str(q[0]["ability"]), 80)))
+            elif out.get("waits"):                       # no account has room for its builder: none would
+                return
 
     async def pickup(self) -> None:
         """A need still filed with no `last` (no build came back) and no `worker` (need_build writes one on its claim, so no
@@ -357,12 +500,12 @@ class Pipeline:
 
     async def again(self, day: str, n: int) -> None:
         """A failed builder's second start (Yerkd.need_built), queued instead while the machine is held: the queue starts it
-        on the first tick after the hold ends."""
-        if not self.held():
-            await self.y.need_build({"day": day, "n": n})
-        else:
-            await asyncio.to_thread(needs.update, self.y.memory, self.y.state, day, n, {"state": "queued", "worker": ""},
-                                    lambda x: x.get("state") == "filed")
+        on the first tick after the hold ends. Above [needs] at_once 1 queued too while the road is full or no account has room."""
+        full = self.wide() and bool(self.full({"day": day, "n": n}))      # above at_once 1 it goes through the road's count
+        if not self.held() and not full and not (await self.y.need_build({"day": day, "n": n})).get("waits"):
+            return
+        await asyncio.to_thread(needs.update, self.y.memory, self.y.state, day, n, {"state": "queued", "worker": ""},
+                                lambda x: x.get("state") == "filed")
 
     def begin(self) -> None:
         """The daemon's start, before any of its tasks: a need left building with no worker (need_build's claim, the daemon
@@ -386,7 +529,8 @@ class Pipeline:
         k = self.kept() if on else None                  # a wait on its checks: when, in the clocks' time, for its bound (`release`)
         at = {} if (run := self.run(self.now(), k)) is None else {"stuck_at": run, "epoch": str((k or {}).get("epoch") or "")}
         await self.set(r, {"state": state, "why": why, "worker": "", **({"deeper": deeper or {}} if deeper or r.get("deeper") else {}),
-                           **({"on": on} if on or r.get("on") else {}), **({"owed": []} if r.get("owed") else {}), **at})
+                           **({"on": on} if on or r.get("on") else {}), **({"owed": []} if r.get("owed") else {}), **at,
+                           **({"landing": 0} if self.wide() or r.get("landing") else {})})
         await self.say((words.NEED_HELD if state == "held" else words.NEED_STUCK).format(
             n=needs.called(self.y.state, r), ability=words.line(str(r["ability"]), 80), why=why))
         await self.next()
@@ -426,8 +570,10 @@ class Pipeline:
             elif r.get("state") in ("merged", "deploying") and r.get("merged_at"):
                 await self.ship(r, tok)
         await self.release(tok, repo)
+        await self.land()
         await self.pickup()
         await self.next()
+        await self.line()
 
     async def release(self, tok: str = "", repo: str = "") -> None:
         """A need waiting on its checks (`waiting`) keeps the queue shut for at most [needs] reach_minutes of the clocks' time
@@ -437,7 +583,10 @@ class Pipeline:
         and says so then. Its pull request is read too: one a person merged meanwhile takes `checked`'s merged road, never
         a let-go saying its checks will come. The let-go line says the queue opens only when no other need still keeps it
         shut, else it names that one, whose own end opens it. One stuck so before the bound, or whose record of the hold was
-        written anew since, counts from now; nothing counts while the record cannot be read."""
+        written anew since, counts from now; nothing counts while the record cannot be read. Above [needs] at_once 1 a need
+        waiting on its checks shuts nothing, so nothing is let go (`fill`, `late`)."""
+        if self.wide():
+            return
         k, now = self.kept(), self.now()
         if (run := self.run(now, k)) is None or k is None:
             return
@@ -506,10 +655,12 @@ class Pipeline:
             await self.fix(r, "\n".join(f"- {k}: {s} ({d})" for k, (s, d) in sorted(red.items())),
                            f"checks red after {k} fix{'es' * (k != 1)}: {', '.join(sorted(red))}")
         elif len(ctx) >= int(self.conf().get("contexts") or 7) and all(v[0] == "success" for v in ctx.values()):
+            if self.wide() and r.get("landing") and r.get("read_head") and await asyncio.to_thread(self.carry, r):
+                return await self.merge(r)               # its fold left the need's own lines as read: the read's verdict stands
             await self.read(r)
         elif run is None:                                # nothing counted this tick: no need stuck on a clock
             return
-        elif not reached and run - seen > hold.minutes(self.conf().get("reach_minutes"), REACH) * 60:   # the box never reached it
+        elif not reached and run - seen > self.reach(r, seen) * 60:   # the box never reached it
             await self.stop(r, "stuck", words.NEED_REACH_NEVER.format(head=str(r["head"])[:7], span=words.span(run - seen)), on="reach")
         elif reached and run - reached > float(self.conf().get("checks_minutes") or 40) * 60:     # the final ones counted, the pending named
             wait = ", ".join(sorted(k for k, v in ctx.items() if v[0] not in ("success", *RED)))
@@ -517,15 +668,29 @@ class Pipeline:
                 final=sum(v[0] in ("success", *RED) for v in ctx.values()), of=int(self.conf().get("contexts") or 7),
                 span=words.span(run - reached), head=str(r["head"])[:7]) + words.NEED_CHECKS_PENDING.format(names=wait) * bool(wait), on="checks")
 
+    def reach(self, r: dict[str, Any], seen: float) -> float:
+        """[needs] reach_minutes for the head of `r`, first seen at `seen`; above at_once 1, times one more than this pipeline's
+        heads seen before it that have no status yet (on a PR, or stuck waiting on them), since the box's CI reaches one head at a time."""
+        m = hold.minutes(self.conf().get("reach_minutes"), REACH)
+        if not self.wide():
+            return m
+        return m * (1 + sum(1 for x in needs.load(self.y.state) if (x.get("state") == "pr" or waiting(x)) and (x["day"], x["n"]) != (r["day"], r["n"])
+                            and not x.get("checks") and not float(x.get("reached") or 0) and float(x.get("seen") or x.get("since") or 0) < seen))
+
     async def revive(self) -> bool:
         """Each stuck need with a PR, oldest first, taken up when its head's checks are all in and final (`late`): True when
-        one was, so no queued need starts before it (next)."""
+        one was, so no queued need starts before it (next). Above [needs] at_once 1, each such one while the road has a slot."""
         tok = await asyncio.to_thread(github.token, self.y.private)
         repo = await asyncio.to_thread(github.slug, REPO, str(self.conf().get("repo") or "")) if tok else ""
+        took = False
         for r in sorted(needs.load(self.y.state), key=lambda r: (str(r["day"]), int(r["n"]))) if tok and repo else ():
+            if self.wide() and len(self.road()) >= self.at_once():
+                break
             if r.get("state") == "stuck" and r.get("pr") and r.get("head") and await self.late(r, tok, repo):
-                return True
-        return False
+                if not self.wide():
+                    return True
+                took = True
+        return took
 
     def final(self, c: dict[str, Any]) -> bool:
         """A head's checks as github.checks gave them are all in ([needs] contexts) and each final (success or red)."""
@@ -537,13 +702,15 @@ class Pipeline:
         reads it as any other, green the cold read and red a fix (2026-11-09: need 81 sat stuck with all seven green). Only
         when no other need is in flight, the queue's own test (two in flight edit the same lines of the same bookkeeping
         files) and never counting this need, read before the checks and again after them, since a need can start while they
-        are read; until then it stays stuck and says nothing more. `c`: its checks as the caller just read them (`release`)."""
-        if self.flight(but=r):
+        are read; until then it stays stuck and says nothing more. `c`: its checks as the caller just read them (`release`).
+        Above [needs] at_once 1 it goes on whatever else is in flight, and a head behind main is folded at its turn to land (`land`)."""
+        wide = self.wide()
+        if not wide and self.flight(but=r):
             return False
         c = c if c is not None else await asyncio.to_thread(github.checks, repo, str(r["head"]), tok)
         ctx: dict[str, list[str]] = c.get("contexts") or {}
-        if self.final(c) and not self.flight(but=r):
-            owed = [words.NEED_FOLD, words.NEED_FOLD_HELD] if await asyncio.to_thread(self.behind, r) else []
+        if self.final(c) and (wide or not self.flight(but=r)):
+            owed = [words.NEED_FOLD, words.NEED_FOLD_HELD] if not wide and await asyncio.to_thread(self.behind, r) else []
             r = await self.set(r, {"state": "pr", "checks": ctx, **({"owed": owed} if owed else {})}, "stuck") or {**r, "state": "pr", "owed": owed}
             if not owed or int(r.get("fixes") or 0) < int(self.conf().get("fix_cap") or 2):     # spent: only the held line
                 await self.say(words.NEED_LATE.format(n=needs.called(self.y.state, r), pr=r["pr"]))
@@ -586,7 +753,10 @@ class Pipeline:
         return {"head": head, "paths": paths, "plugins": plugs} if paths or plugs else {}
 
     async def worker(self, r: dict[str, Any], role: str, brief: str, tasks: list[str]) -> dict[str, Any]:
-        return dict(await self.y.workers.start(self.room(), brief, account=self.account(), cap_minutes=READ_CAP, tasks=tasks,
+        """A cold read's, a fix's or a fold's worker on its account (`spare`); none fits: {"ok": False, "waits": True}, nothing started."""
+        if (acct := await self.spare(role)) is None:
+            return {"ok": False, "waits": True}
+        return dict(await self.y.workers.start(self.room(), brief, account=acct, cap_minutes=READ_CAP, tasks=tasks,
                                                more={"need": {"day": r["day"], "n": r["n"], "role": role}}))
 
     async def fix(self, r: dict[str, Any], what: str, held: str) -> None:
@@ -606,8 +776,12 @@ class Pipeline:
             found, plugs = await asyncio.to_thread(needs.plugins, self.y.room_confs, REPO), await self.heads(r)
             with hold.once():                            # the brief's waiter and its unit's bind from one listing
                 out = await self.worker(r, "fix", needs.fix_brief({**r, "plugins": plugs}, REPO, str(self.conf().get("pr_check") or ""), what,
-                                                                  found, self.waiter()),
+                                                                  found, self.waiter(r)),
                                         ["reproduce it", "fix it in a new commit", "the checks green", "REPORT.md"])
+            if out.get("waits"):                         # no account has room: a cold read's fix first is owed, red checks wait
+                if r.get("state") == "reading":
+                    await self.set(r, {"state": "pr", "worker": "", "owed": [what, held]}, "reading")
+                return
             if not out.get("ok"):
                 return await self.stop(r, "held", f"the fix worker did not start: {out.get('error')}")
             await self.set(r, {"state": "fixing", "fixes": k + 1, "fix_cap": cap, "worker": out["id"], "owed": []})
@@ -620,15 +794,17 @@ class Pipeline:
             return
         r = await self.set(r, {"plugins": await self.heads(r)}) or r          # what the read reads is what the merge lands
         with hold.once():                                # the brief's waiter and its unit's bind from one listing
-            out = await self.worker(r, "read", needs.read_brief(r, REPO, str(self.conf().get("pr_check") or ""), wait=self.waiter()),
+            out = await self.worker(r, "read", needs.read_brief(r, REPO, str(self.conf().get("pr_check") or ""), wait=self.waiter(r)),
                                     ["worktree at the head", "the diff read against main", "the checks run", "REPORT.md: the verdict"])
+        if out.get("waits"):                             # no account has room: the next tick reads its checks again
+            return
         if not out.get("ok"):
             return await self.stop(r, "held", f"the cold read did not start: {out.get('error')}")
         await self.set(r, {"state": "reading", "worker": out["id"]})
         await self.say(words.NEED_READING.format(n=needs.called(self.y.state, r), pr=r["pr"]))
 
     async def ended(self, row: dict[str, Any], end: dict[str, Any], role: str, day: str, n: int) -> bool:
-        """A cold read's or a fix worker's end (Yerkd.need_built hands it here): the need's next step from its first line. Its
+        """A cold read's, a fix worker's or a fold worker's end (Yerkd.need_built hands it here): the need's next step from its first line. Its
         note first: no line is made when the need is gone or another worker's, and every road past that says one."""
         r = needs.find(needs.load(self.y.state), day, n)
         mine = r is not None and r.get("worker") == row["id"]
@@ -638,7 +814,7 @@ class Pipeline:
             return True
         if workers.cut_off(end):                         # no verdict: PR again, a fix's count as it was, the next tick again
             back = {"fixes": max(0, int(r.get("fixes") or 0) - 1)} if role == "fix" else {}
-            await self.set(r, {"state": "pr", "worker": "", **back}, "reading", "fixing")
+            await self.set(r, {"state": "pr", "worker": "", **back}, "reading", "fixing", "folding")
             await self.say(words.NEED_CUT.format(n=needs.called(self.y.state, r), pr=r["pr"], what=words.NEED_CUT_WHAT[role]))
             return True
         first, how = workers.first_line(Path(row["report"])), workers.settled_state(row, workers.tasks_of(Path(row["tasks"])), end)[1]
@@ -651,6 +827,11 @@ class Pipeline:
             await self.fix(r, why, f"the cold read said fix first after {k} fix{'es' * (k != 1)}: {why}")
         elif role == "read":
             await self.stop(r, "held", f"the cold read was unsure: {why}" if verdict == "unsure" else f"the cold read gave no verdict: {how}")
+        elif role == "fold" and verdict == "fixed":      # PR again on the land line with its new head: its checks, then the carry
+            await self.set(r, {"state": "pr", "worker": ""}, "folding")
+            await self.say(words.NEED_FOLDED.format(n=needs.called(self.y.state, r), pr=r["pr"]))
+        elif role == "fold":
+            await self.stop(r, "held", f"the fold worker could not: {why}" if verdict == "cannot" else f"the fold worker {how}")
         elif verdict == "fixed":
             await self.set(r, {"state": "pr", "worker": ""}, "fixing")
             await self.say(words.NEED_FIXED.format(n=needs.called(self.y.state, r), pr=r["pr"]))
@@ -667,11 +848,15 @@ class Pipeline:
             return await self.stop(r, "held", deeper_why(wait), wait)
         if (why := await self.lands(r, dry=True)):          # a plug-in that cannot land: nothing merged, a person decides
             return await self.stop(r, "held", f"the cold read said merge; {why}")
+        if self.wide() and (not r.get("landing") or self.paused() or self.landed(but=r)):
+            return await self.ready(r)                   # its turn to land merges it (`land`), one at a time, the one ahead live
+        if self.wide() and await asyncio.to_thread(self.behind, r):
+            return await self.fold(r)                    # main moved since: folded in first, never a refused merge
         m = await asyncio.to_thread(github.merge, repo, int(r["pr"]), str(r["head"]), tok)
         if m["ok"] and (why := await self.lands(r)):
             return await self.stop(r, "held", f"PR {r['pr']} merged; {why}")
         if m["ok"]:
-            await self.set(r, {"state": "merged", "merged_at": self.now(), "merge": m["sha"], "worker": ""})
+            await self.set(r, {"state": "merged", "merged_at": self.now(), "merge": m["sha"], "worker": "", **({"landing": 0} if r.get("landing") else {})})
             return await self.say(self.merged(r))
         if m.get("code") == 409:                         # the head moved under the read: its checks and a read again
             await self.set(r, {"state": "pr", "worker": ""})
@@ -681,6 +866,103 @@ class Pipeline:
     def merged(self, r: dict[str, Any]) -> str:
         plugs = ", ".join(dict(r.get("plugins") or {}))
         return words.NEED_MERGED.format(n=needs.called(self.y.state, r), pr=r["pr"]) + (words.NEED_LANDED.format(names=plugs) if plugs else "")
+
+    async def ready(self, r: dict[str, Any]) -> None:
+        """[needs] at_once above 1: the cold read said merge, and the need waits its turn to land: `ready` at the head it read
+        (`read_head`), nothing merged; said once, with how many are ahead of it."""
+        if r.get("state") == "ready":
+            return
+        if (got := await self.set(r, {"state": "ready", "read_head": (head := str(r.get("head") or "")), "worker": ""})) is None:
+            return
+        rows, landed = needs.load(self.y.state), self.landed()
+        ahead = sum(1 for x in rows if (x["day"], x["n"]) != (r["day"], r["n"]) and (x.get("landing") and x.get("state") in needs.ROAD
+                    or x.get("state") == "ready" and self.key(x) < self.key(got) or x in landed))
+        await self.say(words.NEED_READY.format(n=needs.called(self.y.state, r), pr=r["pr"], sha=head[:7], ahead=ahead))
+
+    async def land(self) -> None:
+        """The land line, one need at a time ([needs] at_once above 1; at 1 only a need left ready when it was lowered): with
+        none holding it and none merged and not live, the first ready need in the order (`key`) takes it (`landing` on its
+        row, said once); the one holding it while ready goes on to `merge` (behind main: a fold first; paused or another
+        merged and not live: it waits). A need that stops leaves the line (`stop`). A pause that a person released is said."""
+        rows = needs.load(self.y.state)
+        if not self.wide() and not any(r.get("state") == "ready" or r.get("landing") for r in rows):
+            return
+        if (on := self.paused()) != self.was and self.was is not None and not on:
+            await self.say(words.NEED_LINE_RESUMED)
+        self.was = on
+        holder = next((r for r in rows if r.get("landing") and r.get("state") in needs.ROAD), None)
+        if holder is None:
+            if self.landed() or not (ready := sorted((r for r in rows if r.get("state") == "ready"), key=self.key)):
+                return
+            if (holder := await self.set(ready[0], {"landing": self.now()}, "ready")) is None:
+                return
+            await self.say(words.NEED_LANDING.format(n=needs.called(self.y.state, holder), pr=holder["pr"]))
+        if holder.get("state") == "ready":               # merge's own tests: paused, or the one ahead not live yet, it waits
+            await self.merge(holder)
+
+    async def fold(self, r: dict[str, Any]) -> None:
+        """At its turn to land, a need whose head does not hold origin/main: a fold worker (role fold, needs.fold_brief) folds
+        main in and settles the shared papers; never counted toward [needs] fix_cap (the price of building side by side, not
+        a defect of the need), a red after it goes the fix road and counts. A held machine starts none: it waits, ready."""
+        if self.held() or (key := (str(r["day"]), int(r["n"]))) in self.fixing:
+            return
+        self.fixing.add(key)
+        try:
+            found, plugs = await asyncio.to_thread(needs.plugins, self.y.room_confs, REPO), await self.heads(r)
+            with hold.once():                            # the brief's waiter and its unit's bind from one listing
+                out = await self.worker(r, "fold", needs.fold_brief({**r, "plugins": plugs}, REPO, str(self.conf().get("pr_check") or ""),
+                                                                    found, self.waiter(r)),
+                                        ["origin/main folded in", "the papers settled on the merged tree", "the checks green", "REPORT.md"])
+            if out.get("waits"):                         # no account has room: it waits, ready, for its next turn
+                return
+            if not out.get("ok"):
+                return await self.stop(r, "held", f"the fold worker did not start: {out.get('error')}")
+            await self.set(r, {"state": "folding", "worker": out["id"]})
+        finally:
+            self.fixing.discard(key)
+        await self.say(words.NEED_FOLDING.format(n=needs.called(self.y.state, r), pr=r["pr"]))
+
+    def patch(self, head: str) -> str | None:
+        """The need's own change at `head` as git's stable patch id: `git diff origin/main...head`, the papers left out (PAPERS),
+        so against the head's own merge base with main; None when git cannot read it."""
+        if not SHA.fullmatch(head):
+            return None
+        d = needs.git(self.tree, "diff", f"{BASE}...{head}", "--", ".", *(f":!{x}" for x in PAPERS))
+        if d.returncode:
+            return None
+        p = subprocess.run(["git", "-C", str(self.tree), "patch-id", "--stable"], input=d.stdout, capture_output=True, text=True)
+        return p.stdout.split(" ")[0] if p.returncode == 0 else None
+
+    def carry(self, r: dict[str, Any]) -> bool:
+        """The cold read's verdict stands for the need's folded head: its own change outside the papers is the one the read read
+        at `read_head`, as git's stable patch id says; else a cold read first. Read in the daemon's own tree with no fetch, as
+        `waits` reads it; a change git cannot read does not carry."""
+        read, head = str(r.get("read_head") or ""), str(r.get("head") or "")
+        return (a := self.patch(read)) is not None and a == self.patch(head)
+
+    async def line(self) -> None:
+        """<state>/needs-line.json ([needs] at_once above 1, for the box's CI): the head of the need holding the land line first,
+        then each ready one's in the order (`key`), each {pr, head} and nothing else; written when it changes."""
+        f = self.y.state / LINE
+        if not self.wide() and not f.exists():
+            return
+        rows = needs.load(self.y.state)
+        first = [r for r in rows if r.get("landing") and r.get("state") in needs.ROAD]
+        heads = [{"pr": int(r["pr"]), "head": str(r.get("head") or "")} for r in first + sorted(
+            (r for r in rows if r.get("state") == "ready" and r not in first), key=self.key) if r.get("pr")]
+        text = json.dumps(heads, indent=1)
+        with contextlib.suppress(OSError):
+            if f.exists() and f.read_text() == text:
+                return
+            await asyncio.to_thread(write_private, f, text)
+
+    async def failed(self, r: dict[str, Any], why: str) -> None:
+        """A deploy that failed: held with why; above [needs] at_once 1 the land line paused first (`pause` in KEPT, written as
+        `keep` writes it, said once), since every later merge would deploy the same main: no need merges until a person runs
+        `yerk needs resume`, or `yerk needs done` for this need (resume)."""
+        if self.wide() and (k := self.kept()) is not None and not k.get("pause") and await self.keep({**k, "pause": f"{r['day']} {r['n']}"}):
+            await self.say(words.NEED_LINE_PAUSED.format(n=needs.called(self.y.state, r)))
+        await self.stop(r, "held", why)
 
     # the deploy, and live
     def holds(self, after: str, r: dict[str, Any]) -> bool:
@@ -706,9 +988,9 @@ class Pipeline:
                 await self.say(words.NEED_DEPLOY_AGAIN.format(n=needs.called(self.y.state, r), pr=r["pr"],
                                                                 why=words.line(str(bad[-1].get("note") or ""), 160)))
             elif bad:
-                await self.stop(r, "held", f"deploy failed: {words.line(str(bad[-1].get('note') or bad[-1]['outcome']), 160)}")
+                await self.failed(r, f"deploy failed: {words.line(str(bad[-1].get('note') or bad[-1]['outcome']), 160)}")
             elif not mine and running is not None and r.get("unit") not in running and self.now() - float(r.get("deploy_at") or 0) > 60:
-                await self.stop(r, "held", "deploy failed: its unit ended with no deploy row (the fetch, or the unit itself)")
+                await self.failed(r, "deploy failed: its unit ended with no deploy row (the fetch, or the unit itself)")
             return
         if not tok or running is None or running or any(d.get("outcome") == "begun" and self.now() - float(d["at"]) < 7200 for d in rows):
             return                                       # no token: a person deploys; one deploy at a time, never two
@@ -716,7 +998,7 @@ class Pipeline:
             return
         uid = uuid.uuid4().hex[:6]
         if (why := await asyncio.to_thread(self.units.start, self.argv(uid, r))):
-            return await self.stop(r, "held", f"deploy failed: the unit did not start: {why}")
+            return await self.failed(r, f"deploy failed: the unit did not start: {why}")
         await self.set(r, {"state": "deploying", "unit": f"{UNIT}{uid}", "deploy_at": self.now()}, "merged")
         await self.say(words.NEED_DEPLOYING.format(n=needs.called(self.y.state, r), pr=r["pr"]))
 
@@ -749,6 +1031,7 @@ class Pipeline:
                 self.y.later.add(t := asyncio.get_running_loop().create_task(said))
                 t.add_done_callback(self.y.later.discard)
         await self.next()
+        await self.land()
 
     def busy(self, room: str) -> bool:
         return bool(getattr(self.y.rooms.get(room), "busy", False))

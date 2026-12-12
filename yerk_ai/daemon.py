@@ -2071,6 +2071,8 @@ class Yerkd:
         cannot start holds the need with why under [needs] auto, as a fix's or a read's does; on the hand road it is filed. The
         hand road (`hand`) is never held, so its builder starts past the machine's hold as a start given `now` does."""
         day, n = str(req.get("day") or ""), int(req.get("n") or 0)
+        if (acct := self.pipeline.account() if hand else await self.pipeline.spare("build")) is None:
+            return {"ok": False, "waits": True, "error": words.NEED_NO_ACCOUNT, "day": day, "n": n}   # nothing claimed: it waits
         if needs.refused(got := await asyncio.to_thread(needs.update, self.memory, self.state, day, n, {"state": "building",
                          "worker": "", "fixes": 0}, lambda r: r.get("state", "filed") in ("filed", "queued", "held", "stuck"))):
             return got                                   # the store cannot be read: nothing claimed, nothing started
@@ -2084,7 +2086,7 @@ class Yerkd:
         with pipeline.hold.once():                       # the brief's waiter and its unit's bind from one listing of the hold
             out = await self.workers.start(self.pipeline.room(), needs.brief(row, REPO, str(conf.get("pr_check") or ""), found, there,
                                                                              self.pipeline.waiter()),
-                                           account=self.pipeline.account(), cap_minutes=float(conf.get("cap_minutes") or needs.CAP),
+                                           account=acct, cap_minutes=float(conf.get("cap_minutes") or needs.CAP),
                                            tasks=list(needs.TASKS), more={"need": {"day": day, "n": n}}, now=hand)
         if out.get("ok") or not self.pipeline.auto():
             await asyncio.to_thread(needs.update, self.memory, self.state, day, n, {"worker": out["id"]} if out.get("ok") else {"state": "filed"})
@@ -2109,7 +2111,7 @@ class Yerkd:
             return False
         day, n = str(job.get("day")), int(job.get("n") or 0)
         kept = await asyncio.to_thread(needs.tidy, Path(row["staging"]))
-        if job.get("role") in ("read", "fix"):
+        if job.get("role") in ("read", "fix", "fold"):
             done = await self.pipeline.ended(row, end, str(job["role"]), day, n)
             if kept:                                     # after the note ended wrote
                 said = str((self.ledger.worker_get(str(row["id"])) or {}).get("relay_note") or "")

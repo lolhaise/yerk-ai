@@ -14,8 +14,9 @@ for every room, so every room shares the same one best way of doing each thing.
   it commits a branch; the push and the PR come from outside it and the owner's cold read merges, so one deploy gives every
   room the same way. Its end sets the state from its report's first line (`ended`).
 - `yerk needs list`: each need and its state (`said`); `yerk needs done DAY N PR`: merged by a person.
-- The pipeline (pipeline.py, [needs] auto): one need at a time from filed to live, the rest queued; its states are below
-  (FLIGHT, CLOSED) and each one's words are `said`'s.
+- The pipeline (pipeline.py, [needs] auto): one need at a time from filed to live, the rest queued, or up to [needs] at_once
+  built, checked and read cold side by side, each landed one at a time; its states are below (FLIGHT, ROAD, CLOSED) and each
+  one's words are `said`'s.
 - Plug-ins (need 36 of 2026-11-02): an add-on whose code is a git repository of its own (`plugins`, from the rooms' mcp
   tables) is named in the brief, and a fix living there is built there on a branch of the need's name; the build's end
   records it (`ahead`), the cold read and a fix worker are handed it, the merge fast-forwards the checkout the rooms run (`land`).
@@ -48,7 +49,8 @@ BLOCK = re.compile(r"\n## \d+\. need: .*?(?=\n## |\Z)", re.S)    # a need's bloc
 PR = re.compile(r"\bPR\s*#?(\d+)\b")
 NO_BRANCH = re.compile(r"\W*no branch\b", re.I)                   # the brief's third first line: it built nothing
 BRANCH = re.compile(r"\bbranch\s+`?([\w./-]+?)`?(?=[\s,:;]|$)")
-FLIGHT = ("building", "built", "pr", "fixing", "reading", "merged", "deploying")   # one need at a time is in one of these
+FLIGHT = ("building", "built", "pr", "fixing", "reading", "folding", "merged", "deploying")   # one need at a time is in one of these
+ROAD = (*FLIGHT, "ready")                          # [needs] at_once above 1: a need in one takes a slot (Pipeline.road)
 CLOSED = ("merged", "deploying", "live")           # a filing of the same ability after these is a new need
 TOKEN = re.compile(r"[^\s'\"`;,()<>]+")
 TASKS = ["worktree on its own branch", "the ability, with its tests", "the full suite green", "GUIDE, CHANGELOG, abilities",
@@ -112,8 +114,8 @@ def filed(a: dict[str, Any]) -> str:
 
 def said(r: dict[str, Any]) -> str:
     """Its state in words: filed, queued (and what it waits behind), building WORKER, built on branch B (no PR seen yet), PR N
-    and its checks (and a fix owed), fixing PR N (k of the cap its fix started with), cold read of PR N, held: why, stuck:
-    why, merged, deploying, live."""
+    and its checks (and a fix owed), fixing PR N (k of the cap its fix started with), cold read of PR N, read cold and waiting
+    its turn to land or landing (ready), main folded in at its turn (folding), held: why, stuck: why, merged, deploying, live."""
     st, last, pr = str(r.get("state", "filed")), f", last build {r['last']}" if r.get("last") else "", r.get("pr")
     ran, plug = [v[0] for v in dict(r.get("checks") or {}).values()], with_plugins(r)
     return {"queued": "queued behind a need in flight, a need waiting on its checks or the machine's hold; it starts by itself",
@@ -122,6 +124,8 @@ def said(r: dict[str, Any]) -> str:
                   + (", a fix owed: it starts on the first tick the machine is not held" if r.get("owed") else ""),
             "fixing": f"fixing PR {pr}, fix {r.get('fixes')}" + (f" of {r['fix_cap']}" if r.get("fix_cap") else "") + f", {r.get('worker')}",
             "reading": f"cold read of PR {pr}{plug}, {r.get('worker')}", "held": f"held: {' '.join(str(r.get('why')).splitlines())}",
+            "ready": f"PR {pr} read cold at {str(r.get('read_head'))[:7]}{plug}, " + ("landing" if r.get("landing") else "waiting its turn to land"),
+            "folding": f"PR {pr}, origin/main folded in at its turn to land (no fix counted), {r.get('worker')}",
             "stuck": f"stuck: {r.get('why')}",
             "merged": f"merged, PR {pr}", "deploying": f"merged, PR {pr}, deploying", "live": f"live, PR {pr}"}.get(st, "filed" + last)
 
@@ -382,18 +386,24 @@ RULES = ("\n## Every commit\n- {check}\n{wait}- Never amend, squash or rebase a 
          "terms, never who asked, when, where or in which words; when a hook refuses a message, reword it, never --no-verify.\n")
 
 
-def waiter(conf: dict[str, Any], repo: Path) -> str:
+def waiter(conf: dict[str, Any], repo: Path, slots: str = "", kept: bool = False) -> str:
     """The command a need worker runs each test command through while [needs] hold is set (hold.py, run by the daemon's own
     interpreter and checkout, as the deploy's askpass is), with the file and its two minutes, each part quoted for a shell;
     the caller's own PYTHONPATH rides along (hold.CALLER) and is handed back to the command. "" when no hold is set or its
     path is not one a shell may be handed (hold.usable; Pipeline.hold refuses the rest before it comes here) or its folder
-    holds more than the hold file (hold.alone: the unit is not shown it then, so a waiter would wait on nothing)."""
-    if not (f := str(conf.get("hold") or "")).strip() or hold.usable(f) or hold.alone(f):
+    holds more than the hold file (hold.alone: the unit is not shown it then, so a waiter would wait on nothing), and no
+    test slots are set. With [needs] test_slots K set and `slots` its folder (Pipeline.slots), the waiter takes one of the
+    K slots first (hold.main --slots, --of), slot 0 only for `kept`, the workers of the need landing now."""
+    f = str(conf.get("hold") or "")
+    use = bool(f.strip()) and not hold.usable(f) and not hold.alone(f)
+    k = hold.slots(conf.get("test_slots")) if slots else 0
+    if not use and not k:
         return ""
     within, wait = hold.minutes(conf.get("hold_minutes"), hold.MINUTES), hold.minutes(conf.get("hold_wait_minutes"), hold.WAIT_MINUTES)
     q = shlex.quote
-    return (f'{hold.CALLER}="${{PYTHONPATH-}}" PYTHONPATH={q(str(repo))} {q(sys.executable)} -P -m yerk_ai.hold --file {q(f)} '
-            f"--minutes {q(f'{within:g}')} --wait {q(f'{wait:g}')}")
+    return (f'{hold.CALLER}="${{PYTHONPATH-}}" PYTHONPATH={q(str(repo))} {q(sys.executable)} -P -m yerk_ai.hold '
+            + (f"--file {q(f)} --minutes {q(f'{within:g}')} " if use else "") + f"--wait {q(f'{wait:g}')}"
+            + (f" --slots {q(slots)} --of {k}" + " --kept" * kept if k else ""))
 
 
 def waits(cmd: str) -> str:
@@ -438,4 +448,20 @@ def fix_brief(r: dict[str, Any], repo: Path, check: str, what: str, offered: dic
             f"What to fix:\n{what}\n\nReproduce it first (the suite, on that Python through `uv run --python X` when uv has "
             "it). Fold origin/main in first when the branch is behind it. Fix it with a NEW commit on the branch, never an amend, "
             "a squash or a rebase: every commit on the branch is pushed within seconds. Never push, open a PR, merge or deploy.\n"
+            + RULES.format(check=checked(check), wait=waits(wait)) + "\nYour REPORT.md's first line is `fixed: <short sha>` or `cannot: <why>`.\n")
+
+
+def fold_brief(r: dict[str, Any], repo: Path, check: str, offered: dict[str, dict[str, str]] | None = None, wait: str = "") -> str:
+    """A fold worker ([needs] at_once above 1, Pipeline.fold): at the need's turn to land its head does not hold origin/main,
+    so main is folded in with a new commit and the shared papers settled on the merged tree. What a fix worker is handed
+    (where, plug-ins), never the asks; no fix is counted for it."""
+    return (f"# Yerk: fold origin/main into PR {r.get('pr')}, need {r['n']} of {r['day']}: \"{r['ability']}\"\n\n" + where(r, repo) +
+            plugged(offered or {}, dict(r.get("plugins") or {}), f"need-{r['day']}-{r['n']}") +
+            f"Other needs are built at the same time as this one, and main moved since its branch was cut. {words.NEED_FOLD}. Then "
+            "settle the shared papers on the merged tree: every dated note in budgets.toml kept, both sides; `[code] lines` the "
+            "merged tree's own count (wc -l of every .py under yerk_ai/); each measured line in budgets.toml measured again on the "
+            "merged tree the house's way, and tests/test_budget.py's pinned sums moved with them; CHANGELOG.md keeps every block "
+            "under its date, main's first; then `uv run yerk docs own` writes the pages it owns again, never merged by hand. Change "
+            "nothing in the need's own code but what a conflict asks. A new commit, never an amend, a squash or a rebase: every "
+            "commit on the branch is pushed within seconds. Never push, open a PR, merge or deploy.\n"
             + RULES.format(check=checked(check), wait=waits(wait)) + "\nYour REPORT.md's first line is `fixed: <short sha>` or `cannot: <why>`.\n")
