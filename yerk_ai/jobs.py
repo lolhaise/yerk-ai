@@ -116,9 +116,10 @@ KEYS: dict[str, str] = {        # every key of a [jobs.NAME] table, in plain wor
     "week_under": "agent jobs: a whole number from 1 to 99; a run starts only while the weekly meter of the account it would "
                   "run on reads under this percent, as the status card reads it from a reading under 30 minutes old (unset "
                   "`account`: the first account not resting that does), and a run that waits for its account or the PC reads "
-                  "the week again when it starts. No such reading, or one at or past it: the run is held, not started, and the "
-                  "machine room told once a streak, never a room with people; the next fire tries again, and a one-shot is "
-                  "spent. Unset, every run starts whatever its account's week reads",
+                  "the week again when it starts; the line a run fires under is kept with the run, so it does so even when its "
+                  "job has left this file or changed since (the lower line wins). No such reading, or one at or past it: the "
+                  "run is held, not started, and the machine room told once a streak, never a room with people; the next fire "
+                  "tries again, and a one-shot is spent. Unset, every run starts whatever its account's week reads",
     "model": "agent jobs: the worker's model, an alias or a full id on the install's list (models.toml, or [models] in "
              "yerkd.toml); unset, [workers] model, else the room's live one",
     "effort": "agent jobs: the worker's thinking level, one of low, medium, high, xhigh, max; unset, [workers] effort, "

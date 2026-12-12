@@ -1411,9 +1411,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, job-week-line fix 1: a job's run that waits for its account or the PC reads its week again when it starts: its line read again at its worker's launch, the one place every road to a unit passes, by the fire's own reading, not folded to fit: workers.py 40 (the launch hooks: their list 3, their read first in _launch 15, 3 of them its docstring; held_back 16, 3 of them its docstring; the start's made and its held answer 4; the card's account 1; UNSTARTED 1), jobs.py 28 (launch_line 17, 6 of them its docstring; hold, the fire's own hold out of under_line so both reads share it, 5; fire 3 and its docstring 1; the hook given 1; with the papers, KEYS' words for week_under 1), words.py 1 (NOT_LAUNCHED). 47,946: 47,877 plus 69.
 
-2026-12-12, job-week-line fix 2: a run keeps the line it fired under on its own row, so its launch reads the week even when its job has left the jobs file or changed, not folded to fit: jobs.py 11 (launch_line 5, 3 of them its docstring: the run's own line and that of the file's job of its name, kind and room now, the lowest; hold 5, 3 of them its docstring: the run's name and room read from its row, the next try from the file's job or none; jobs.run's row 1), ledger.py 1 (the column), words.py 1 (not tried again). 47,959: 47,946 plus 13.
+2026-12-12, job-week-line fix 2: a run keeps the line it fired under on its own row, so its launch reads the week even when its job has left the jobs file or changed, not folded to fit: jobs.py 12 (launch_line 5, 3 of them its docstring: the run's own line and that of the file's job of its name, kind and room now, the lowest; hold 5, 3 of them its docstring: the run's name and room read from its row, the next try from the file's job or none; jobs.run's row 1; with the papers, KEYS' words for week_under 1), ledger.py 1 (the column), words.py 1 (not tried again). 47,960: 47,946 plus 14.
 
-- `lines = 47959`
+- `lines = 47960`
 
 ## Uncapped
 
