@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import hashlib
 import json
 import logging
 import os
@@ -497,11 +498,27 @@ def rooms(private: Path, text: str | None = None, own: bool = False) -> dict[str
             raise SystemExit(f"rooms.toml: {n} watches {w}, {taken[w]}")
         taken[w] = f"which {n} watches too"
     for n, c in rs.items():
-        people(n, c)                                    # a `people` that is not a list of ids stops the start here
+        if people(n, c) and (s := elsewhere(n, c)):    # a `people` not a list of ids stops the start here, so does an add-on of another room
+            raise SystemExit(f'rooms.toml: {n}: mcp.{s} names another room in its --room or YERK_ROOM, and a room with people keeps '
+                             'its add-ons\' files in its own folder; write "{room}" there, or the room\'s own name')
         if not isinstance(c.get("watch_audit", False), bool):   # so does a `watch_audit` that is not true or false
             raise SystemExit(f"rooms.toml: {n}: watch_audit must be true or false, like watch_audit = true, not {c['watch_audit']!r}")
         worker_addons(f"{n}:", c)                       # and a `worker_addons` that is not a list of add-on names
     return rs
+
+
+def elsewhere(name: str, conf: dict[str, Any]) -> str:
+    """The first of a room's add-on servers (its `mcp` tables, each filled as a default's is: {room} is its name) that names
+    a room not its own, by an arg after --room or a YERK_ROOM env value; "" for none. The start refuses it on a room with
+    people (rooms), whose add-ons keep their files, a browser's profile among them, in the folder of the room they name."""
+    tables: dict[str, Any] = m if isinstance(m := conf.get("mcp"), dict) else {}
+    for s, t in ((str(k), filled(v, name)) for k, v in tables.items() if isinstance(v, dict)):
+        args = [str(a) for a in t["args"]] if isinstance(t.get("args"), list) else []
+        env = t["env"] if isinstance(t.get("env"), dict) else {}
+        named = [args[i + 1] for i, a in enumerate(args[:-1]) if a == "--room"] + ([str(env["YERK_ROOM"])] if "YERK_ROOM" in env else [])
+        if any(x and x != name for x in named):
+            return s
+    return ""
 
 
 SHELLS = frozenset({"Bash", "Monitor", "PowerShell", "default"})   # the tools that run a shell ("default" brings Bash)
@@ -553,6 +570,21 @@ def people(name: str, conf: dict[str, Any]) -> frozenset[int]:
     if trusted(conf) and (why := unwalled(conf)):
         raise SystemExit(f'rooms.toml: {name}: shell = "trusted" needs the daemon\'s wall whole: {why}')
     return frozenset(i for i in ids if i)
+
+
+def audience(name: str, conf: dict[str, Any]) -> str:
+    """Who a room answers, as one value its session is bound with (engine.SessionTable.bind): the first 16 hex of the SHA-256
+    of its privacy as the start reads it (owner when unset) and the sorted ids `people` gives, in one fixed form. A session
+    made for one audience is never resumed, copied or carried into the room once it answers another (engine.RoomProcess.start,
+    room.Room); a `people` the start would refuse gives a value of its own, which no session was made for."""
+    try:
+        ids = ",".join(map(str, sorted(people(name, conf))))
+    except SystemExit:
+        ids = f"refused {conf.get('people')!r}"
+    return hashlib.sha256(f"privacy={conf.get('privacy', 'owner')!s}\npeople={ids}\n".encode()).hexdigest()[:16]
+
+
+OWNER_AUDIENCE = audience("", {})       # an owner room's: privacy owner, no people; a row from before audiences goes on there alone
 
 
 def assistants(conf: dict[str, Any], humans: frozenset[int | None] = frozenset()) -> frozenset[int]:

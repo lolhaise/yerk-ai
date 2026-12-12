@@ -32,6 +32,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
+from types import EllipsisType
 from typing import Any, Callable
 
 COLUMNS = ("room", "account", "config_dir", "session_id", "started", "first_visible", "ended",
@@ -150,8 +151,11 @@ WORKERS = ("room", "account", "unit", "model", "session_id", "brief", "staging",
            "started", "finished", "exit", "exit_detail", "result", "stop_requested", "relay", "relay_note",
            "relay_chars", "job", "queued", "waiting", "past", "tokens_in", "tokens_cached", "tokens_out", "usd")
 JOB_RUNS = ("job", "kind", "room", "unit", "planned", "fired", "ended", "exit", "result", "delivery", "message_ids",
-            "worker", "chars", "folder", "note", "told")
+            "worker", "chars", "folder", "note", "told", "made", "deliver", "generation", "cap", "tz")
 ADDED["job_runs"] = {"told": "REAL"}     # when the run's room was asked its told turn (a note, a watch's finding: its wakes)
+ADDED["job_runs"] = {**ADDED["job_runs"], "made": "TEXT", "deliver": "TEXT"}   # who and how the run was made for (jobs.run)
+ADDED["job_runs"] = {**ADDED["job_runs"], "generation": "TEXT", "cap": "REAL", "tz": "TEXT"}   # the taking of its job's name, its minutes and clock
+MADE_WITH = ("room", "made", "deliver", "generation", "cap", "tz")  # a run's own record: written at its making, never again
 TEXTING = ("person", "handle", "inbound", "decision", "parts", "react", "reply_to", "statements", "verdict", "delay",
            "fire_at", "state", "reason", "approval_id", "card", "handed", "claimed", "account", "seconds", "tokens", "mode",
            "shown", "why")
@@ -603,7 +607,30 @@ class Ledger:
 
     def job_run_set(self, run_id: int, **fields: Any) -> None:
         known(fields, JOB_RUNS, "job_runs")
+        if kept := sorted(set(fields) & set(MADE_WITH)):
+            raise ValueError(f"job_runs {kept}: written once, at the run's making")
         self._update("job_runs", "id", run_id, fields)
+
+    def job_run_made(self, run_id: int, made: str, deliver: str) -> bool:
+        """A run from before runs kept what they were made with given it once (jobs.Jobs.stamp_runs): only where none is kept."""
+        with self.lock:
+            cur = self.db.execute("UPDATE job_runs SET made = ?, deliver = ? WHERE id = ? AND made IS NULL", (made, deliver, run_id))
+        return bool(cur.rowcount)
+
+    def job_run_taken(self, run_id: int, generation: str, cap: float, tz: str) -> bool:
+        """A run from before runs kept their taking given it once, with its cap and clock (jobs.Jobs.stamp_runs): only where none is kept."""
+        with self.lock:
+            cur = self.db.execute("UPDATE job_runs SET generation = ?, cap = ?, tz = ? WHERE id = ? AND generation IS NULL",
+                                  (generation, cap, tz, run_id))
+        return bool(cur.rowcount)
+
+    def job_runs_unmade(self, *waits: str, col: str = "made") -> list[dict[str, Any]]:
+        """The runs with no `made` kept still in flight: no end, or ended with no delivery yet, undelivered, or a delivery that
+        starts with any of `waits` (a watch's findings its bound holds); oldest first."""
+        held = "".join(" OR delivery LIKE ?" for _ in waits)
+        known({col: 0}, ("made", "generation"), "job_runs")
+        return self._select(f"SELECT * FROM job_runs WHERE {col} IS NULL AND (ended IS NULL OR delivery IS NULL OR "
+                            f"delivery LIKE 'undelivered:%'{held}) ORDER BY id", tuple(w + "%" for w in waits))
 
     def texting_add(self, **row: Any) -> int:
         """One texting decision (texting/intake.py); `inbound`: the comma-joined guids of the texts it answers."""
@@ -666,16 +693,27 @@ class Ledger:
     def job_run_get(self, run_id: int) -> dict[str, Any] | None:
         return self._first("SELECT * FROM job_runs WHERE id = ?", (run_id,))
 
+    def job_run_nth(self, run_id: int) -> int | None:
+        """Which run of its own job in its own room run `run_id` is, 1 for the first: counted among that job's runs in that room OF
+        ITS OWN TAKING (generation) alone, never a count of any other room's runs (the ledger's id is one counter over every
+        room's) nor of a taking before it (the job set again for another audience). None for a run that keeps no taking."""
+        row = self._first("SELECT COUNT(*) AS n FROM job_runs AS r JOIN job_runs AS me ON me.id = ? WHERE me.generation != '' "
+                          "AND r.job IS me.job AND r.room IS me.room AND r.generation IS me.generation AND r.id <= me.id", (run_id,))
+        return int((row or {}).get("n") or 0) or None
+
     def job_run_for_worker(self, worker_id: str) -> dict[str, Any] | None:
         return self._first("SELECT * FROM job_runs WHERE worker = ? ORDER BY id DESC LIMIT 1", (worker_id,))
 
     def job_runs(self, job: str | None = None, limit: int = 50, undelivered: bool = False, unended: bool = False,
-                 delivery: str | None = None, before: int = 0) -> list[dict[str, Any]]:
+                 delivery: str | None = None, before: int = 0, generation: str | None | EllipsisType = ...) -> list[dict[str, Any]]:
         """The newest runs (of one job when named); `undelivered`: runs whose delivery waits on a daemon; `unended`: no end yet;
-        `delivery`: runs whose delivery reads exactly that; `before`: runs with a lower id (a page after the one read, jobs.paged)."""
+        `delivery`: runs whose delivery reads exactly that; `before`: runs with a lower id (a page after the one read, jobs.paged);
+        `generation`: runs of that one taking of the name alone (None: the runs from before takings were kept, among themselves)."""
         sql, args = "SELECT * FROM job_runs WHERE 1", tuple[Any, ...]()
         if job:
             sql, args = sql + " AND job = ?", (*args, job)
+        if generation is not ...:
+            sql, args = sql + " AND generation IS ?", (*args, generation)
         if before:
             sql, args = sql + " AND id < ?", (*args, before)
         if delivery is not None:
@@ -721,11 +759,18 @@ class Ledger:
                             "l.col = 'inbound' AND l.row_key = d.key WHERE d.kind = 'file' AND d.state = 'sent' AND "
                             f"l.message_id IN ({', '.join('?' * len(want))}) ORDER BY d.created", tuple(want))
 
-    def job_told(self, job: str, since: float) -> list[float]:
-        """When each run of the job had its room told since `since`, oldest first: a watch's wakes (jobs.py), read here and
-        never from a file its script could write."""
-        return [float(r["told"]) for r in self._select("SELECT told FROM job_runs WHERE job = ? AND told >= ? ORDER BY told",
-                                                       (job, since))]
+    def job_told(self, job: str, since: float, generation: str | None | EllipsisType = ...) -> list[float]:
+        """When each run of the job (of that one taking of its name, `generation`) had its room told since `since`, oldest first:
+        a watch's wakes (jobs.py), read here and never from a file its script could write."""
+        of = " AND generation IS ?" if generation is not ... else ""
+        return [float(r["told"]) for r in self._select(f"SELECT told FROM job_runs WHERE job = ? AND told >= ?{of} ORDER BY told",
+                                                       (job, since, *([generation] if generation is not ... else [])))]
+
+    def job_takings(self, job: str, delivery: str) -> list[str | None]:
+        """The takings of job `job` (generations; None for its runs from before takings were kept) that have runs whose delivery
+        reads `delivery`, newest first: which of a watch's queues hold findings (jobs.Jobs.release), never a run of them."""
+        return [r["generation"] for r in self._select("SELECT generation FROM job_runs WHERE job = ? AND delivery = ? "
+                                                      "GROUP BY generation ORDER BY MAX(id) DESC", (job, delivery))]
 
     def delivered_for(self, message_id: str) -> list[str]:
         """The message ids a turn answering `message_id` posted, from the delivery ledger ([] if none)."""

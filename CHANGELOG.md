@@ -298,6 +298,116 @@ install that keeps its own budgets.toml raises them the same.
 
 ## 2026-12-09
 
+### people-audience-2026-12-09 (a room whose privacy or people change starts a new session, and a people room's worker keeps its add-ons' files in the room's folder)
+
+- A room whose privacy or people change, in rooms.toml or by the `people` tool, starts a new session at its next
+  message, opened with one line saying who it answers changed. Nothing of the earlier session is carried into it: not
+  its last reply, not a move's summary or a copy's tail, not a /new recap waiting, and a message that comes while the
+  earlier session's turn runs waits for the new one instead of joining that turn. The room's memory is kept, read as the
+  room reads it now. Dropping a person counts as a change, as adding one does.
+- A change the `people` tool makes during the room's own turn counts from that moment: whatever the turn starts next
+  (a retry after an empty reply, a move to another account, a compaction, a second try) is the new session, opened with
+  the same line, and nothing of the earlier one goes into it, not its last reply and not a move's summary.
+- A session started by a version before this one is never taken for one made for the room's people, even after going
+  back to that version and forward again: a family or shared room starts a new session once, an owner room goes on.
+- What a new session is given in its first message is chosen for who the room answered when that session was started,
+  whatever moment a change lands at: a change made while the room is still starting it (closing the earlier session,
+  waiting for it) gives it the same line alone, never the earlier session's last reply or a /new recap, nor a move's
+  summary.
+- A move's summary that such a change left waiting no longer starts one more new session at every message after it:
+  the room's next message drops it, and the room goes on in one session.
+- Two changes in a row, a person added and dropped again (or dropped and added back) while the room is still in one
+  turn, no longer hide each other: the session made in between is never written to again once the room stops answering
+  its people, and what that session said, or a reply from before it, is never given to a session made for anyone else.
+- A message is written only into a session made for who the room answers when it is written: a person added while the
+  room starts a session and dropped again before the room writes to it leaves that session unused, and the message
+  opens a new one. A /new recap waiting across a restart of yerkd keeps who it was said to, so it is never given to a
+  session made for anyone else.
+- `yerk room freshen ROOM --back` will not go back to a session made before such a change, and says why.
+- A worker's report is told only in a session made for who its room answered when the worker started: a worker still
+  running when its room's privacy or people change has its report kept for the owner (`yerk worker report`), and the
+  room gets one line saying a worker finished, with nothing of the report in it; its card there shows no line of the
+  report, and the room's `worker` tool reads none of it. A worker started by a version before this one is told as
+  before in an owner room and kept in any other.
+- A worker's report reaches only a session made for the same people as the session that started the worker: a person
+  added and dropped again while the room writes the report leaves it out of a session made with that person, and the
+  room's `worker` tool reads none of it to a session made for other people, or while the room answers other people
+  than the worker was started for.
+- A scheduled job keeps who its room answered when it was set (a room's own `schedule` tool, the session that set it),
+  and its words reach only a session made for that: a note or a watch due after the room's privacy or people changed
+  is kept for the owner in its run's folder, its run reads held, and the room gets one line saying so with nothing of
+  the note or the finding in it; an agent job then starts no worker and the machine room is told why. A transcripts
+  run's end is told the same way. A job set before this version counts as set for who its room answers at the first
+  start of this one.
+- A room's `schedule` tool shows, counts and takes out only the notes set for the people its session was made for and
+  the room answers now: after the room's privacy or people change, a note set before is kept for the owner, listed
+  there by no name or time, never counted toward the room's limit and never taken out from there; an add by a name
+  another job has is told the name is taken, not whose it is; the limit on adds a few minutes apart counts the adds of
+  sessions made for the same people. A second `transcripts` call while a run goes is told that run's name and count
+  only by a session made for who started it, in a room that still answers them; any other is told one run is going.
+- A script job's output, its late post after a restart, and an alert that names a job (with the edit of its post when a
+  failure repeats or the job is ok again) reach a room only while that room answers the owner alone or the people the job
+  was set for: after the room's privacy or people change, the output is kept for the owner in its run's folder, its run
+  reads held, and the owner is told in the machine room when there is one; an alert or an edit that would land in that
+  room is not said there.
+- A scheduled run keeps who its job was set for, its room and its delivery from the moment it fires: a job removed while
+  its run goes, and a note or a job that takes its name after, change nothing of where that run's output, its late post,
+  its told turn or its alerts go. A run still going at the first start of this version takes them once from its job, if
+  the jobs file still holds that name for that room; one whose job has left the file is said only in a room that answers
+  the owner alone.
+- A scheduled run belongs to the one setting of its job it was made from: a job removed and set again under the same
+  name, by any road, is a new setting, and a run of the old one never takes the new one's text, its held findings,
+  its wakes in the hour, its failure count, its time limit or its clock. An agent run whose job was set again before
+  it started starts no worker and is kept for the owner; the new job runs at its own time.
+- A job that leaves the jobs file, by any road (the schedule tool, a sync after an edit by hand, a one-shot's own end,
+  a stop, an add taken out again), takes who it was set for with it: a job written back by hand under the same name
+  is set for nobody, as any job set by hand, so it is held in a room with people until a start says who its room
+  answers. A one-shot's end takes out only its own setting; one set again under its name while it ran stays and runs
+  at its own time. Who a job was set for, kept before this version, is kept at the first start while the job is in
+  the file, and dropped when it is not.
+- A setting of a job holds what the job runs or says (its message, brief or command, its room and its settings, never its
+  time): a job edited by hand in place, or set again with other words while an earlier version ran, is a new setting,
+  held in a room with people until a start says who its room answers; a job given only a new time keeps its own. A job
+  whose unit files go while it stays in the jobs file (removed by hand, a state folder brought back onto another box, a
+  line that does not load for a while, a one-shot past its time) keeps who it was set for, and runs for them alone
+  when it loads again holding the same.
+- A job edited by hand in place is judged when it comes due as well, with no `yerk jobs sync` and no restart between: its
+  run is made as a new setting (held in a room with people, posted in an owner room), a run made just before the edit
+  starts no worker with the new words, and a room's own list of its notes leaves out a note whose message was changed
+  so until a sync or a start; a job given only a new time keeps its own. A failing script mended by changing its command
+  is a new setting too, so its first good run does not edit the earlier setting's alert to say it is ok again.
+- An agent job set for a room with people now starts that room's own walled worker, as the room's own `worker` tool
+  does: its home hidden, its layer and its room's work folder alone, the room's model, tools and worker add-ons (one
+  the job names outside them refuses the start), 45 minutes at most, on the job's account. One at a time: while a
+  worker of that room is running or waiting, the run starts none. A room with people whose shell is not trusted or
+  whose layer is not its own starts none for a job. A run held so reads held, and the owner is told in the machine room.
+- A worker started from a room with people now runs its add-ons named after that room, so the web plug-in keeps its
+  files and its form browser's profile in the room's own work folder (read-only to the worker), never in the worker's
+  folder, which its shell can write.
+- yerkd's start refuses a room with people whose add-on table names another room, by an arg after `--room` or a
+  `YERK_ROOM` in its env, naming the room and the server. Write `"{room}"` there, or the room's own name.
+- What a worker leaves in its own folder (its report, its checklist, its last message, how it ended) is read by yerkd
+  without following a link and only as a plain file, so a link or a pipe its shell put there reads as no file and never
+  hands a room another file; a job's worker's brief counts its own job's runs in its room alone, and a waiting worker
+  from a room with people counts only its own room's workers ahead of it in line.
+- A job's worker's brief counts its run among the runs of its own setting of the job in its room alone: the first run of a
+  job set again for a room whose people changed is run 1, never a count of the runs made for whom the room answered
+  before, and a run kept from before settings were kept names no run number.
+- The web plug-in's form browser never runs on a people room's worker's own folder, which its shell can write: yerkd
+  serves that worker's add-ons with a key that says so, set after the table's own, and web_browser refuses in words,
+  before it makes anything, wherever that key is set and no room is named. Such an add-on is named its room already
+  (above); an owner room's worker and a room's own session are as before.
+- A worker from a room with people starts only once its room's browser folder is there: whatever starts it (a job of the
+  room fired before the room's next run, or the room's own `worker` tool in a session from before it had people), the
+  start first makes that folder, the browser's profile and its keep mark as the room's next run does, a link at either
+  name taken out and never followed, so the worker's read-only view of that folder always covers one. When something
+  that is not a folder stands there, the worker does not start and nothing of it is made: the room's tool says why in
+  words, and a job's run reads `did not start` with that reason, the owner told.
+
+**Upgrading**: an owner room's session goes on as before. A family or shared room's session from before this version
+starts fresh once, at its first message after the upgrade, since whether it was switched cannot be told. If yerkd
+refuses to start on a room's add-on table, change that table as its line says.
+
 ### need-2026-12-09-169 (a form the room filled goes on the person's own screen, so they pass its robot check and send it)
 
 - A room's own browser (the web plug-in's `web_browser`, in a room with people) that meets a robot check in front of a

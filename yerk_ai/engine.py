@@ -33,7 +33,7 @@ from types import TracebackType
 from typing import IO, Any, Callable
 
 from .accounts import Account, account_env
-from .config import BUILT, SIZES, STARTS, write_private
+from .config import BUILT, OWNER_AUDIENCE, SIZES, STARTS, write_private
 from .ledger import Ledger
 from .lifted.classify import Failure, FailureTable
 from .transcribe import is_audio
@@ -128,6 +128,7 @@ class RoomSpec:
     token: str = ""                                          # this process's credential for /hook and /mcp (bound with the session)
     fast: bool = False                                       # the room's own /fast on; reaches Claude Code only by fast_reaches
     sizes: dict[str, int] | None = None                      # each appended part's characters in context_file (kept_start keeps them)
+    audience: str = ""                                       # who the room answers (config.audience), bound with its session
     env: dict[str, str] = field(default_factory=dict)        # over the account's environment: a shell room's PATH (science.py)
 
 
@@ -179,11 +180,13 @@ def hashed(rows: dict[str, Any]) -> dict[str, Any]:
 
 
 class SessionTable:
-    """room -> {session_id, account, bound, token_sha256, transcript}: a JSON file only Yerk AI writes.
+    """room -> {session_id, account, bound, token_sha256, transcript, audience, audience_for}: a JSON file only Yerk AI writes.
     `token_sha256` is the hash of the credential the room's process sends on every hook and MCP call
     (the daemon knows the room by it: identity from the binding, never from a header a caller picks);
     the token itself is never written, so a copy of the file opens nothing. `transcript` is the
-    session's transcript path, learnt from the first hook call, so a hop resumes by path.
+    session's transcript path, learnt from the first hook call, so a hop resumes by path. `audience` is who the room
+    answered when the session was made (config.audience), written by every bind with the session's id (`audience_for`), so a
+    row whose session changed under it (an older bind that merged) is read as none (made_for).
     Every write holds the table's lock file (flock) and lands through a temp file of the writer's own,
     so two rooms binding together both keep their rows (restart test R3)."""
 
@@ -244,13 +247,27 @@ class SessionTable:
             os.close(fd)
         return data
 
-    def bind(self, room: str, session_id: str, account: str, token: str = "", transcript: str = "") -> None:
-        """A process start: the session, the account, the hash of this process's token; the transcript
-        path is kept when the session is the same one (a hop) and cleared when it is new."""
+    def bind(self, room: str, session_id: str, account: str, token: str = "", transcript: str = "", audience: str = "") -> None:
+        """A process start: the session, the account, the hash of this process's token and the audience the session was made
+        for, written every time; the transcript path is kept when the session is the same one (a hop) and cleared when it is new."""
         prev = self.get(room) or {}
         keep = transcript or (str(prev.get("transcript") or "") if prev.get("session_id") == session_id else "")
         self.update(room, session_id=session_id, account=account, bound=round(time.time(), 3),
-                    token_sha256=token_hash(token or secrets.token_hex(16)), transcript=keep)
+                    token_sha256=token_hash(token or secrets.token_hex(16)), transcript=keep, audience=audience,
+                    audience_for=session_id)
+
+
+def answers(had: str, now: str) -> bool:
+    """A session made for audience `had` (its row's, "" for a row from before audiences) goes on in a room that answers `now`
+    (config.audience): the same one, or none on file in a room that answers the owner alone, whose sessions were all the
+    owner's; never in a family or shared room, since whether it was switched cannot be read from the row."""
+    return had == now or (not had and now == OWNER_AUDIENCE)
+
+
+def made_for(row: dict[str, Any]) -> str:
+    """Who a row's session was made for: its `audience` when written for that session (`audience_for`), else "", as a row from
+    before audiences (answers). A bind that writes no audience (main's, after a rollback) merges a new session under the field."""
+    return str(row.get("audience") or "") if row.get("audience_for") == row.get("session_id") else ""
 
 
 class SessionLock:
@@ -463,12 +480,21 @@ class RoomProcess:
             a += ["--append-system-prompt-file", str(s.context_file)]
         return a + s.extra_args
 
-    def start(self, *, fresh: bool = False, resume: str | None = None, fork: bool = False) -> str:
-        """Start the room's process: resume `resume` (a session id or a transcript path), else
+    def start(self, *, fresh: bool = False, resume: str | None = None, fork: bool = False, audience: str = "") -> str:
+        """Start the room's process: resume `resume` (a session id or a transcript path, made for `audience`), else
         the room's bound session, else a newly minted one (always when `fresh`). `fork`: a copy of the room's bound
         session under a new id (--fork-session), for a compaction off to the side (Room._precompact); it is never bound
-        in the session table, so the room's row and its hooks' token stay the live process's until adopt()."""
+        in the session table, so the room's row and its hooks' token stay the live process's until adopt(). The one place a
+        session is chosen: one made for another audience than the spec's (answers) is never resumed (a new one is minted,
+        as with no row) nor copied, and a `resume` of one is refused."""
         row = None if fresh else self.sessions.get(self.spec.room)
+        if resume and not answers(audience, self.spec.audience):
+            raise RuntimeError(f"room {self.spec.room}: the session to resume was made for another audience: never resumed here")
+        if row and not resume and not answers(made_for(row), self.spec.audience):
+            if fork:
+                raise RuntimeError(f"room {self.spec.room}: its bound session was made for another audience: no copy of it is made")
+            log.info("room %s: who it answers changed: a new session", self.spec.room)
+            row = None
         if resume:
             self.resume_arg, self.session_id = resume, Path(resume).stem if resume.endswith(".jsonl") else resume
         elif row:
@@ -495,7 +521,7 @@ class RoomProcess:
             self.projects.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.lock = SessionLock(self.state / "locks" / f"{self.session_id}.lock").acquire()
         if not fork:
-            self.sessions.bind(self.spec.room, self.session_id, self.account.name, self.spec.token)
+            self.sessions.bind(self.spec.room, self.session_id, self.account.name, self.spec.token, audience=self.spec.audience)
         if settings := self.launch_settings():
             write_private(self.room_dir / "settings.json", json.dumps(settings, indent=1))
         if self.log_path:
@@ -718,7 +744,8 @@ class RoomProcess:
         token (the same spec), so the hooks go on answering, and its transcript's path, so a copy written beside a
         hop's transcript resumes by path; from here it is the room's process like any other."""
         path = self.copied()
-        self.sessions.bind(self.spec.room, self.session_id, self.account.name, self.spec.token, transcript=str(path or ""))
+        self.sessions.bind(self.spec.room, self.session_id, self.account.name, self.spec.token, transcript=str(path or ""),
+                           audience=self.spec.audience)
         self.fork_of, self.resume_arg = None, self.session_id
 
     def discard(self) -> None:

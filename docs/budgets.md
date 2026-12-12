@@ -1289,15 +1289,51 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-09, setup-menu-2026-12-08: main 2e0930ac folded in (nolinks-web, at 44,500) beside the branch's own 995, not folded to fit: 45,495, the folded tree counted.
 
+2026-12-09, people-audience-2026-12-09: a people worker's add-ons named their room (YERK_ROOM), the start's refusal of a room with people whose add-on table names another room, and every session bound with who its room answers (the audience, read where a session is chosen, at the top of every run, in the fold, the way back and the compactions), the owner's ask, not folded to fit: room.py 49, config.py 32, engine.py 19, daemon.py 2, workers.py 2, words.py 1. 45,600: 45,495 plus 105.
+
+2026-12-09, people-audience-2026-12-09 fix 1, its judge's F1 and O1: every pass of a run asks who the room answers before it starts or writes to a process (the people tool changes it during the owner's own turn), the fresh retry's line and a move's seed held to who the run and the move answered, and a row's audience read only for the session it was written with, the owner's ask, not folded to fit: room.py 30, engine.py 8, daemon.py 0. 45,638: 45,600 plus 38.
+
+2026-12-09, people-audience-2026-12-09 fix 1: the pass's check reads who the run answers alone (the live process's own reading was the run top's already), 3 lines out of room.py. 45,635: 45,638 less 3.
+
+2026-12-09, people-audience-2026-12-09 fix 2, its re-judge's F1 and W2: what a session is given in its first message chosen for who its process was started for (the recap carries who it was chosen for, one comparison at the write; a move's seed named and given only to a session made for who it was moved under), and a seed a change stranded removed at the next run, the owner's ask, not folded to fit: room.py 14. 45,649: 45,635 plus 14.
+
+2026-12-09, people-audience-2026-12-09 fix 3, its second re-judge's W3: the pass's check reads the live process too, a reply kept with who its session was made for and a line built from it given only to a session made for them, and the write's comparison at every write, the owner's ask, not folded to fit: room.py 19. 45,668: 45,649 plus 19.
+
+2026-12-09, people-audience-2026-12-09 fix 4, fix 3's roads 1 and 3: the write compares the process with who the room answers then, read last before the write, and /new's label kept with its line in fresh-next, the owner's ask, not folded to fit: room.py 8. 45,676: 45,668 plus 8.
+
 2026-12-09, need-2026-12-09-163: a people room's worker's shell writes its room's work folder as the room's own shell does, but the room's browser folder and the room's own denyWrite, since its sandbox wrote its own folder alone, which the room never reads, and a file its browser saved there never reached the room; folded in part, so the README's 45,000 holds: workers.py 4 (walled_shell's grant and its docstring; the start's room work folder named once on the line of its add-ons' folder, the prompt's line on copying there before the end and the module's words, each on the lines it had). 45,499: 45,495 plus 4.
+
+2026-12-09, people-audience-2026-12-09: main 0692b467 folded in (need-2026-12-09-163, at 45,499) beside the branch's own 181, not folded to fit: 45,680, the folded tree counted.
 
 2026-12-09, need-2026-12-09-164: a room with people's shell writes its browser folder again, all but the profile and its KEEP, since a browser that sees that folder alone puts a file on a form from there only, not folded to fit: daemon.py 7 (the profile and KEEP made before the room's process, a link at either taken out, a plain file at the profile's name left to the plug-in's refusal; their two denies in place of the folder's, and the wall's words for the sandbox's pin). 45,502: 45,495 plus 7.
 
 2026-12-09, need-2026-12-09-164: main 0692b467 folded in (need-2026-12-09-163, at 45,499) beside the branch's own 7, not folded to fit: 45,506, the folded tree counted.
 
+2026-12-09, people-audience-2026-12-09: main ac4a1808 folded in (need-2026-12-09-164, at 45,506) beside the branch's own 181, not folded to fit: 45,687, the folded tree counted.
+
+2026-12-09, people-audience-2026-12-09 fix 5, its third re-judge's F1 (W5): a worker keeps in its worker.json who its room answered at its start, and its report is held, the room given one fixed line in its place, when the room answers others at the relay or at the room's write, its card and its room's worker tool showing none of it, the owner's ask, not folded to fit: workers.py 25, words.py 7, room.py 4. 45,723: 45,687 plus 36.
+
 2026-12-09: room-links raised it by 251, nothing the daemon writes for a room follows a link a shell of the room put in its work folder, not folded to fit: nolink.py 204 (each folder opened from the room's own folder part by part with O_NOFOLLOW, a file made O_EXCL or through a temp renamed through the fd; the web plug-in's nolink in Python), discord.py 12 and room.py -2 (the staging into a file object of the held inbox), page.py 12, pictures.py 12, daemon.py 9, memory.py 3, files.py 2, taste.py -1, cli.py 0. 45,757: 45,506 plus 251.
 
+2026-12-09, people-audience-2026-12-09: main 1c487705 folded in (room-links-2026-12-09, at 45,757) beside the branch's own 217, not folded to fit: 45,974, the folded tree counted.
+
+2026-12-09, people-audience-2026-12-09 fix 5: a worker's folder read from its report's when a row carries none (a relay asked with a hand-made row, as tests/test_settings.py asks one), and its worker.json read there, not through the launcher's class a stand-in replaces, one reading of who it was started for, the owner's ask, not folded to fit: workers.py 10. 45,984: 45,974 plus 10.
+
+2026-12-09, people-audience-2026-12-09 fix 6, its fourth re-judge's F1 and F2 (W8): a worker's report is written only into a session made for the audience it was briefed for, compared at the room's write with the session it goes into, never with the conf read again, and the room's worker tool holds it from a calling session made for others as well as from a room that answers others, the owner's ask, not folded to fit: workers.py 11, room.py 0. 45,995: 45,984 plus 11.
+
+2026-12-09, people-audience-2026-12-09 fix 7, its fifth re-judge's F1 (W9): a job keeps who its room answered when it was set, by the code, and a note's, a watch's or a transcripts run's words reach only a session made for that, an agent job set for others starts no worker, the owner's ask, not folded to fit: jobs.py 69, words.py 12, daemon.py 6, room.py 1, cli.py 0. 46,083: 45,995 plus 88.
+
+2026-12-09, people-audience-2026-12-09 fix 8, the lane's W10: a room's schedule tool lists, names, counts and removes only the notes set for the audience its calling session and the room answer now, says another job's name is taken without naming it, counts no other audience's adds in its rate window, and a transcripts run's busy line names the run only to who started it, the owner's ask, not folded to fit: jobs.py 16, daemon.py 4, words.py 2. 46,105: 46,083 plus 22.
+
 2026-12-10, need-2026-12-09-165: an owner room's Read, Grep and Glob reach each other room's work folder, read only, that room's browser profile denied, so a figure another room gave is checked in its files, not folded to fit: daemon.py 19 (room_reads and sign_ins with their docstrings; spec_for's allow and deny on the lines they had). 45,776: 45,757 plus 19.
+
+2026-12-10, people-audience-2026-12-09: main 5ffe534f folded in (need-2026-12-09-165, at 45,776) beside the branch's own 348, not folded to fit: 46,124, the folded tree counted.
+
+2026-12-10, people-audience-2026-12-09 fix 9, its sixth re-judge's W11: the jobs runner reaches a room's channel only through one gate that reads the job's stamp at the post, so a script job's output, its late post, an alert naming a job and the edits of its post reach no room that answers others than the job was set for, the owner told in the machine room, the owner's ask, not folded to fit: jobs.py 36, words.py 2. 46,162: 46,124 plus 38.
+
+2026-12-10, people-audience-2026-12-09 fix 10, its seventh re-judge's W12: a run keeps its job's stamp, its room and its delivery in its own ledger row from its making, and no road after reads a name for it (the gate takes the run's stamp), so a name that changes hands while a run goes sends nothing of it elsewhere, the owner's ask, not folded to fit: jobs.py 51, ledger.py 17. 46,230: 46,162 plus 68.
+
+2026-12-10, people-audience-2026-12-09 fix 11, its eighth re-judge's W13 and W14: a run belongs to one taking of its job's name (a generation kept at every add and with the run at its making, with its cap and clock), and no read after its making crosses to another taking's definition, queue, counts, minutes or clock, the owner's ask, not folded to fit: jobs.py 87, ledger.py 20, words.py 3. 46,340: 46,230 plus 110.
 
 2026-12-09, need-2026-12-09-170: an owner room makes a new room for a person, its Discord channel and the room behind it, on the owner's own words, by `yerk room add`'s own road, not folded to fit: daemon.py 65 (the new_room tool, its voice file read once through no link, the tool kept off a non-owner room's allow), move.py 10 (room add with no chat to move in, its steps said to a caller's say, no test webhook, the person template's who and owner, an overwrite already there for the person kept), mcp_server.py 12 (the tool), words.py 12 (every line it says), cli.py 1. 45,857: 45,757 plus 100.
 
@@ -1311,6 +1347,10 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-10, need-2026-12-09-170's fourth fix: the bot always let into the channel the tool makes, an undo that never says more than it did, the voice read from the root of the disk with no link and no `..`, not folded to fit: move.py 19 (BOT_ALLOW and the bot's own member overwrite in let_in; the block cut by its own text; what a fault failed at), daemon.py 11 (each voice root resolved once and matched as written or resolved, the open from the root of the disk, a `..` refused; the room's line by what failed, and a block that could not be taken back), words.py 8. 46,065: 46,027 plus 38.
 
+2026-12-10, people-audience-2026-12-09: main 9f698e76 folded in (need-2026-12-09-169 and need-2026-12-09-170, at 46,065) beside the branch's own 564, not folded to fit: 46,629, the folded tree counted.
+
+2026-12-10, people-audience-2026-12-09: raised by 48, not folded to fit: a taking of a job's name ends when its job leaves the file (its generation and stamp removed by every road that takes it out), a stamp keeps the taking it was written for and is read for no other, the first start's pass over a stamp from before, and a one-shot's end takes out its own taking alone (jobs.py 48). 46,677: 46,629 plus 48.
+
 2026-12-10, need-2026-12-09-166: a person saves a login they already have with /login in their own room, as that room's own login with its browser.env, the two or neither, and the room's process closes so its browser reads the file at its next turn, not folded to fit: logins.py 26 (save's room: its lock, the browser file's check and write, the put-back; the module's paragraph), daemon.py 13 (login_save's person), words.py 13 (the person's answers, the room's two lines naming /login), channels/discord.py 6 (a person's /login taken in their own room's own channel), room.py 3 (respec's why and its answer), mcp_server.py 1 (the logins tool's sentence). 45,838: 45,776 plus 62.
 
 2026-12-10, need-2026-12-09-166's cold read: a person's /login refused, before anything is written, for a user or a password no browser.env line carries (its browser would type the name, never the value) and in a room that answers more than one person (its browser types the room's logins for any of them), not folded to fit: logins.py 4 (the check and save's docstring), daemon.py 4 (login_save's people count and its docstring), words.py 4 (the two answers). 45,850: 45,838 plus 12.
@@ -1323,23 +1363,51 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-10, need-2026-12-09-166: main 9f698e76 folded in (need-2026-12-09-170, at 46,065) beside the branch's own 167 (62, 12, 53, 24 and 16 above, on 45,776), not folded to fit: 46,232, the folded tree counted.
 
+2026-12-10, people-audience-2026-12-09: main 6a9fadcb folded in (need-2026-12-09-166, at 46,232) beside the branch's own 612 (46,677 less 9f698e76's 46,065), not folded to fit: 46,844, the folded tree counted.
+
+2026-12-10, people-audience-2026-12-09's fix 13: a taking holds what its job was taken for (its fingerprint), and a job is judged by what it holds at a sync and at a start; a taking ends only when its job leaves the file, not folded to fit: jobs.py 32 (fingerprint and held, take's job, apply's judgment and its removed block, stamp_all's pass). 46,876: 46,844 plus 32, the tree counted.
+
 2026-12-10, need-2026-12-09-167: how much of the Claude accounts one room used over a day or a week, each turn's and each worker's own tokens and dollars in the ledger and the owner rooms' `usage` tool summing them, not folded to fit: usage.py 43 (room_use, the tool's answer), engine.py 31 (used, spend and a resume's start from its session's newest row), ledger.py 26 (the columns, last_spent, use and use_from), workers.py 26 (run_use, a settled worker's run), daemon.py 25 (tool_usage), mcp_server.py 10 (the tool), words.py 7 (its lines). 46,400: 46,232 plus 168.
 
 2026-12-10, need-2026-12-09-167's fix after its deeper check, not folded to fit: workers.py 40 (last_result, a tail read by blocks; run_use's one guarded reader; keep_use, the use in a write of its own off the loop; settle_at_start, a start's re-attach past one row), engine.py 30 (count_of and total_of, a figure that is none never kept; a crash's result keeps no use), words.py 7 (day_clock, the refusal of a days outside 1 to 31, the note in new words), ledger.py 2 (use_from over turns and workers), daemon.py -1 (days not given reads 7, else refused), usage.py 0 (the answer with no figure of the estimate: each account's share and part), mcp_server.py 0 (the description). 46,478: 46,400 plus 78.
+
+2026-12-10, people-audience-2026-12-09: main a5c2b54c folded in (need-2026-12-09-167, at 46,478) beside the branch's own 644 (46,876 less 6a9fadcb's 46,232), not folded to fit: 47,122, the folded tree counted.
+
+2026-12-10, people-audience-2026-12-09's fix 14: a job edited in place is judged at its making too (a taking that holds other content ends and the run is made of a new one, unstamped), the fire is handed no job and a note is not listed while its taking holds other content, not folded to fit: jobs.py 5 (the making's judgment, job_of's and shown's, the docstrings). 47,127: 47,122 plus 5, the tree counted.
+
+2026-12-11, people-audience-2026-12-09's fix 15: an agent job's worker in a room with people is that room's own walled worker (Workers.start's people path), one at a time, or none where the room has no walls of its own, not folded to fit: jobs.py 14 (the daemon's people test given to Jobs; fire's three cases, its hold and its refusal), words.py 8 (two holds and three lines), daemon.py 0 (the test passed). 47,149: 47,127 plus 22, the tree counted.
 
 2026-12-11, need-2026-12-10-175: a room gets the codes and links a site mails its person, forwarded by the person's own filter to the room's own address on a mailbox kept for the codes, never anyone's inbox, not folded to fit: mailcodes.py 229 (the address and its key, one mailbox in any spelling, the read-only look that reads past one header only the mail delivered to that address, its text and links, the answer and its waits), daemon.py 26 (tool_codes and its refusals, the owner's own Gmail among them in a person's room), words.py 25 (its lines), mcp_server.py 12 (the tool), config.py 5 ([codes] in words). 46,775: 46,478 plus 297.
 
 2026-12-11, need-2026-12-10-175's fix after its cold read, main 9bad0385 folded in beside it (need-2026-12-10-174 added no Python line), not folded to fit: mailcodes.py 3 (googlemail.com read as gmail.com, so the owner's own Gmail in that spelling is refused too; a link past its 800 characters cut there and saying so), words.py 3 (that word, and the codes step on a room's turn card). 46,781: 46,775 plus 6.
 
+2026-12-11, people-audience-2026-12-09: main c8d00b2e folded in (need-2026-12-10-174 and need-2026-12-10-175, at 46,781) beside the branch's own 671 (47,149 less a5c2b54c's 46,478), not folded to fit: 47,452, the folded tree counted.
+
+2026-12-11, people-audience-2026-12-09's fix 16: the daemon reads a worker's own folder (its report, its rows, its last message and use, its exit record, a worktree's pointer) through one reader that follows no link and takes a regular file alone, at most what each caller needs; a job's worker's run number counts its own job's runs in its room alone, and a people room's worker's place in line its own room's, not folded to fit: workers.py 32 (own_file, exit_of, exited and place; each read routed), ledger.py 7 (job_run_nth), jobs.py 2 (the brief's number). 47,493: 47,452 plus 41, the tree counted.
+
 2026-12-11, need-2026-12-10-172: Python data science in every room's shell, a room's sandbox reaching no package index, not folded to fit: science.py 88 (the pins' environment built with uv outside every sandbox, whole or not at all, again only when the pins or the interpreter change, that python as it says it is, the file python3 reaches and its version; uv on the PATH or where its installer puts it; the PATH and the wall's read), daemon.py 19 (the PATH in a shell room's spec, the wall's re-opened read, the build after the connect, its machine-room line and a trusted room's process closed between turns once it is first built), config.py 2 ([science] build in words), engine.py 1 (a spec's env over the account's), words.py 1 (its line). 46,892: 46,781 plus 111.
+
+2026-12-11, people-audience-2026-12-09: main bd0a39a6 folded in (need-2026-12-10-172 and need-2026-12-10-171, at 46,892) beside the branch's own 712 (47,493 less c8d00b2e's 46,781), not folded to fit: daemon.py 1 (the room's spec given its audience and its env, each on a line of its own). 47,605, the folded tree counted.
+
+2026-12-11, people-audience-2026-12-09's fix 17b: a job's worker's run number counts its own taking's runs in its room alone and a run that keeps no taking is told none, not folded to fit: ledger.py 1 (job_run_nth). 47,606: 47,605 plus 1, the tree counted.
+
+2026-12-11, people-audience-2026-12-09's fix 17b: a people room's worker's add-ons served with a key that says so, set after the table's own, so the web plug-in's form browser never starts on the worker's own folder with no room named, not folded to fit: workers.py 4 (the key, serve_addons). 47,610: 47,606 plus 4, the tree counted.
 
 2026-12-11, need-2026-12-11-179: an owner room asks the other assistant in the channel it watches for a step only that assistant can do and gets its answer back as a turn, where it had no way to post there, not folded to fit: channels/discord.py 79 (ask, one post under a mention of that assistant alone, ledgered as the room's own message there so the hold that waits for the owner's message there waits for it too, ASK_WAIT at least, and a restart reads it back; the assistant to mention; the asked line; the hold's turn of its own and its unanswered line), daemon.py 27 (tool_ask and its refusals, the owner rooms' alone), words.py 17 (its lines and its card step), mcp_server.py 11 (the tool). 47,026: 46,892 plus 134. Its first fix raised it by 11 more: a Discord fault before the post refused in words and the one-ask slot taken before the first await (channels/discord.py 10), `yerk map`'s watched line by the room's privacy (cli.py 1).
 
 2026-12-11, worker-folder-reads-2026-12-11: the daemon's reads of a worker's own folder through one reader that follows no link, a people worker's memory token taken back only where its start wrote it, its add-ons started only in its own work folder as a plain folder, and a people room's waiting worker told its place among its own room's, not folded to fit: workers.py 42 (own_file, its four caps and the readers through it, exit_of and exited, linked's judging before its read, the report's worktrees, 24; keep_token, 4; pump_addon's work folder opened without a link and its server's working folder from that descriptor, 6; Workers.place on the card and in the start's answer, 8). 47,079: 47,037 plus 42.
 
+2026-12-11, people-audience-2026-12-09: main 606081a7 folded in (need-2026-12-11-179 and worker-folder-reads-2026-12-11, at 47,079) beside the branch's own 718 (47,610 less bd0a39a6's 46,892), not folded to fit: 47,765, the folded tree counted, 32 under the two sides' sum: lines both wrote alike (fix 16's and fix 17a's own_file among them) kept once.
+
+2026-12-11, people-audience-2026-12-09: a people room's form browser folder, its profile and KEEP made by one function that the room's process start and every people worker's start call, so a worker's read-only bind of that folder lands on one, not folded to fit: workers.py 25 (room_browser, 23; its call in Workers.start, 2), daemon.py less 6 (spec_for's own making moved into it, its call and the raise it kept), words.py 1 (what room_browser found). 47,785: 47,765 plus 20.
+
+2026-12-11, people-audience-2026-12-09: a people worker's start refuses in words, before anything of its is made, when its room's browser folder is not a real folder after room_browser, so no such worker runs with that bind skipped, not folded to fit: workers.py 5 (what room_browser could not make, said; the refusal), words.py 1 (its line). 47,791: 47,785 plus 6.
+
 2026-12-12, room-wall-mounts: a room with people's shell is denied /mnt whole, whatever is mounted there (the whole disk again under WSLg, where the files its wall denies by path sit under another path, and Windows' drives), its resolver's file re-opened read only when it lives there, as a hidden worker's unit has both, not folded to fit: daemon.py 5 (the deny and the re-open in Yerkd.wall, 1; its docstring, 4), workers.py 2 (MNT, the DOORS' /mnt by name, 1; resolver's doors, 1). 47,086: 47,079 plus 7.
 
-- `lines = 47086`
+2026-12-12, people-audience-2026-12-09: main ef0027c9 folded in (room-wall-mounts-2026-12-12, at 47,086) beside the branch's own, not folded to fit: 47,798, the folded tree counted: 47,791 plus main's 7 (daemon.py 5, workers.py 2), no line both sides wrote alike.
+
+- `lines = 47798`
 
 ## Uncapped
 

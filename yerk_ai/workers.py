@@ -49,7 +49,8 @@ decision 5), one systemd transient unit `yerk-worker-<id>` each, so it outlives 
   schedule tool to give. Of the room's own add-on tools it gets the ones the room gives every worker started from it
   (rooms.toml worker_addons, an owner room's carried from [defaults]; a job's worker too, with no one to remember them) and
   the ones a start's `addons` names (need 83 of 2026-11-10: a room could not hand a worker the browser), one list with no
-  repeat: each one the room's allow list has, its server's table as the room runs it plus YERK_WORKER and YERK_WORK_DIR;
+  repeat: each one the room's allow list has, its server's table as the room runs it plus YERK_WORKER and YERK_WORK_DIR
+  (a people room's worker's YERK_ROOM too, its room's name over the table's: its add-ons work in its room's folder);
   never one whose table hands it a credential, which the worker's shell could read. A named one the room cannot give
   refuses the start; a default it cannot give is skipped (a credential's with a warning) and the worker starts. Its gate
   (gates.worker_check) refuses any other MCP tool, and every call that carries the owner's word (`confirmed`).
@@ -101,7 +102,7 @@ from typing import Any, Awaitable, Callable, Sequence
 from . import hold, nolink, words
 from .accounts import TOKEN_ENV, Account, Cooldowns, account_env, pick
 from .card import ROWS_SHOWN, short
-from .config import EFFORTS, PACKAGE, clamped_window, room_settings, uncapped, write_private
+from .config import EFFORTS, OWNER_AUDIENCE, PACKAGE, audience, clamped_window, room_settings, uncapped, write_private
 from .context import layer_dir
 from .engine import CRASHED, claude_bin, count_of, total_of
 from .gates import GATE_FILES
@@ -163,6 +164,8 @@ OWN_CONFIG = ".claude-home"     # a hidden worker's Claude config folder, in its
 # a people room's worker (Yerkd.people): its cap at most; its uv cache, memory token, add-on tables and their sockets in its folder
 PEOPLE_CAP, OWN_UV, MEMORY_TOKEN, ADDONS, SOCKETS, ADDONS_UNIT = 45.0, ".uv-cache", "memory.token", "addons.json", "addons", "-addons"
 ADDONS_WAIT = 10.0              # seconds its add-ons unit has to open its sockets before its worker's unit starts (Systemd.serve)
+PEOPLE_ADDON = "YERK_PEOPLE_WORKER"   # 1 in the env of each add-on its add-ons unit serves (a people room's worker's alone): web_browser
+                                    # then starts only with a room named, never on the worker's own folder
 UNIT_GIT = ".git-unit"          # a hidden worker's worktree's .git from its end on (needs.tidy): out here it names another's record
 
 
@@ -308,6 +311,29 @@ def gate_settings(folder: Path, window: int = 0, shell: dict[str, Any] | None = 
     return path
 
 
+def room_browser(work: Path) -> str:
+    """A room with people's work folder `work`, its form browser's folder `browser` in it, that folder's `profile` and the
+    nightly sweep's KEEP (retention.KEEP), made before any process of the room's or of a worker of its starts (Yerkd.spec_for,
+    Workers.start): the web plug-in's form browser runs on the profile by its path, outside every wall, so the room's wall's
+    denies and a people worker's read-only bind of `browser` must land on folders that are there (systemd skips a "-" bind
+    whose path is missing). A link AT `browser` or AT `profile` is removed first, never followed; a missing folder is made
+    0700; KEEP is written private when it is missing or a link. A plain file at either name is left as it is (the plug-in
+    refuses one at the profile's in words) and said, never raised: "" when `browser` is a real folder after, else what is there."""
+    work.mkdir(parents=True, exist_ok=True)
+    for part in (browser := work / "browser", browser / "profile"):
+        if part.is_symlink():
+            part.unlink()
+        if not part.exists():                   # a plain file at the profile's name stays: the plug-in refuses it in words
+            part.mkdir(mode=0o700)
+        if not stat.S_ISDIR(part.lstat().st_mode):
+            log.warning("workers: %s is not a folder; left as it is", part)
+            if part == browser:
+                return words.BROWSER_NOT_FOLDER
+    if (keep := browser / "KEEP").is_symlink() or not keep.exists():      # the nightly sweep's mark (retention.KEEP)
+        write_private(keep, "this room's own browser profile: its sign-ins\n")
+    return ""
+
+
 def walled_shell(conf: dict[str, Any], token: str, work: Path) -> dict[str, Any]:
     """A people room's worker's shell: the daemon's wall for a trusted room (daemon.WALL: no command outside it, no start
     without it), its room's own network allowlist (none: no domain at all), its account's token file denied a read, and its
@@ -332,10 +358,11 @@ def mcp_config(state: Path, room: str, tools: list[str], path: Path, servers: di
     return path
 
 
-def room_addons(conf: dict[str, Any], want: Sequence[str], wid: str, folder: Path) -> tuple[dict[str, Any], list[str]] | str:
+def room_addons(conf: dict[str, Any], want: Sequence[str], wid: str, folder: Path, room: str = "") -> tuple[dict[str, Any], list[str]] | str:
     """The room's own add-on tools a worker asks for, from its rooms.toml table (`conf`, [defaults] in it): each a tool's
     name as the room has it (mcp__hands__browser) or a server's name (hands) for every one of its tools the room's allow
-    names. (its servers, each as the room runs it, its env with YERK_WORKER, YERK_WORK_DIR and YERK_TOOL_TIMEOUT; the tools), or why not:
+    names. (its servers, each as the room runs it, its env with YERK_WORKER, YERK_WORK_DIR and YERK_TOOL_TIMEOUT, and with `room`, a
+    people room's worker's, YERK_ROOM set to it after the table's own, so no table names another room's folder; the tools), or why not:
     a tool the room has not, or a server whose table hands over a credential (an env name or header saying key, token,
     secret, pass, auth, cookie or credential), since an add-on's process and its table are the worker's shell's to read."""
     servers = {str(k): v for k, v in dict(conf.get("mcp") or {}).items() if isinstance(v, dict)}
@@ -353,7 +380,7 @@ def room_addons(conf: dict[str, Any], want: Sequence[str], wid: str, folder: Pat
         table = servers[name]
         if any(CREDENTIAL.search(str(k)) for part in ("env", "headers") for k in dict(table.get(part) or {})):
             return f"the add-on {name} is not given to a worker: its rooms.toml table passes a credential, which a worker's shell could read"
-        env = {**dict(table.get("env") or {}), "YERK_WORKER": wid, "YERK_WORK_DIR": str(folder)}
+        env = {**dict(table.get("env") or {}), "YERK_WORKER": wid, "YERK_WORK_DIR": str(folder), **({"YERK_ROOM": room} if room else {})}
         if isinstance(table.get("timeout"), int):
             env["YERK_TOOL_TIMEOUT"] = str(table["timeout"])
         out[name] = {**table, "env": env}
@@ -361,13 +388,13 @@ def room_addons(conf: dict[str, Any], want: Sequence[str], wid: str, folder: Pat
 
 
 def with_defaults(conf: dict[str, Any], given: tuple[dict[str, Any], list[str]], wid: str,
-                  folder: Path) -> tuple[dict[str, Any], list[str]]:
+                  folder: Path, room: str = "") -> tuple[dict[str, Any], list[str]]:
     """A start's own add-ons (`given`, from room_addons) and the room's worker_addons after them, one list with no repeat. A
     default is never a refusal: one the room's allow has not is skipped, one whose server's table passes a credential
-    skipped with one warning."""
+    skipped with one warning. `room`: a people room's worker's, as room_addons takes it."""
     servers, tools, said = dict(given[0]), list(given[1]), set()
     for w in conf.get("worker_addons") or []:
-        if isinstance(got := room_addons(conf, [str(w)], wid, folder), str):
+        if isinstance(got := room_addons(conf, [str(w)], wid, folder, room), str):
             if got not in said and not got.startswith("this room has no"):
                 log.warning("worker %s: worker_addons %s is skipped: %s", wid, w, got)
             said.add(got)
@@ -969,9 +996,11 @@ def claude_env(spec: dict[str, Any], account: Account) -> dict[str, str]:
 
 def serve_addons(folder: Path) -> int:
     """A people room's worker's add-ons unit (Systemd.serve), outside its unit as a room's own servers run outside the room's
-    sandbox: the tables in its folder's addons.json read once at the start, then one socket each in its folder's addons/, 0600,
-    each server started from its table on a connection with its stdin and stdout pumped to it, one connection at a time."""
-    servers = {str(k): dict(v) for k, v in dict(json.loads((folder / ADDONS).read_text()).get("servers") or {}).items()}
+    sandbox: the tables in its folder's addons.json read once at the start, each env given PEOPLE_ADDON after its own (no table
+    clears it), then one socket each in its folder's addons/, 0600, each server started from its table on a connection with its
+    stdin and stdout pumped to it, one connection at a time. The unit is started for a people room's worker alone (start)."""
+    servers = {str(k): {**dict(v), "env": {**dict(dict(v).get("env") or {}), PEOPLE_ADDON: "1"}}
+               for k, v in dict(json.loads((folder / ADDONS).read_text()).get("servers") or {}).items()}
     (folder / SOCKETS).mkdir(mode=0o700, exist_ok=True)
     os.chdir(folder / SOCKETS)                          # each socket by its own name: a long folder still binds
     threads, old = [], os.umask(0o177)                  # each socket 0600 from its bind; its server's files as the unit's own
@@ -1363,6 +1392,16 @@ def relay_line(row: dict[str, Any]) -> str:
     return words.SUB + saved.format(id=row["id"])
 
 
+def started_for(row: dict[str, Any]) -> str:
+    """Who a worker was started for, from its worker.json (in its folder: `staging`, else its report's); "" when none. Read
+    here, not through the launcher's class, which a test or a stand-in daemon replaces."""
+    try:
+        spec = json.loads((Path(str(row.get("staging") or Path(str(row["report"])).parent)) / "worker.json").read_text())
+    except (OSError, ValueError):
+        return ""
+    return str(spec.get("audience") or "") if isinstance(spec, dict) else ""
+
+
 def ending(row: dict[str, Any], x: dict[str, Any], state: str, detail: str, finished: float | None = None,
            result: str | None = None) -> dict[str, Any]:
     """`end`, a worker's end as its card, its hooks and its relay read it: how it settled and its exit record `x`. Built at
@@ -1433,6 +1472,33 @@ class Workers:
         constant time as every secret is: its /control calls read that room's memory alone (Yerkd.control). None for any other."""
         return next((room for token, room in list(self.tokens.values()) if value and token and hmac.compare_digest(token, value)), None)
 
+    def answering(self, room: str) -> str:
+        """Who `room` answers now: config.audience over the conf its Room reads (the daemon's room_confs entry, one dict)."""
+        conf = getattr(self.rooms.get(room), "conf", None)
+        return audience(room, conf if isinstance(conf, dict) else self.room_confs.get(room, {}))
+
+    def briefed(self, room: str) -> str:
+        """Who a worker of `room` is started for, kept in its worker.json (read-only to its unit): the audience the room's
+        session was made for, the session that briefs a worker its tool starts, else who the room answers now."""
+        spec = getattr(getattr(self.rooms.get(room), "rp", None), "spec", None)
+        return str(getattr(spec, "audience", "") or "") or self.answering(room)
+
+    def calling(self, room: str) -> str:
+        """Who the session that calls `room`'s worker tool was made for: its live process's audience, read once at the call (an
+        unstamped one, built by hand, read as the owner's, as the room reads it); with no process, who the room answers now."""
+        spec = getattr(getattr(self.rooms.get(room), "rp", None), "spec", None)
+        return self.answering(room) if spec is None else str(getattr(spec, "audience", "") or "") or OWNER_AUDIENCE
+
+    def withheld(self, row: dict[str, Any], session: str = "") -> str:
+        """Why a worker's report is kept from its room, "" when it is not: its room answers others than its worker.json says
+        it did at the start; one that says none (started before this was kept) is told in a room that answers the owner alone.
+        `session` (the room's tool, `calling`): kept too from a session made for others than it was briefed for, the stricter
+        of the two, so neither that session nor the room's people now read a report briefed for others. The card and the relay
+        give none: who the room answers alone."""
+        made = started_for(row)
+        mine = made or OWNER_AUDIENCE
+        return "" if mine == self.answering(str(row["room"])) and mine == (session or mine) else words.HELD_CHANGED if made else words.HELD_UNKNOWN
+
     def keep_token(self, row: dict[str, Any]) -> None:
         """A people room's worker's memory token back from its folder, where its start kept it (0600), at a re-attach: only for
         one its worker.json (the daemon's, written before its unit starts and read-only in every unit) says was given Yerk
@@ -1458,8 +1524,9 @@ class Workers:
     async def _show(self, row: dict[str, Any], end: dict[str, Any] | None = None) -> None:
         if (ch := self.channels.get(row["room"])) is None:
             return
-        text = card_text({**row, "line": self.place(row)}, tasks_of(Path(row["tasks"])), end, accounts=len(self.accounts),
-                         privacy=str(self.room_confs.get(row["room"], {}).get("privacy", "owner")))
+        kept = bool(self.withheld(row))                     # its room answers others now: no row of its, no line of its report
+        text = card_text({**row, "line": self.place(row)}, [] if kept else tasks_of(Path(row["tasks"])), {**end, "result": ""} if kept and end else end,
+                         accounts=len(self.accounts), privacy=str(self.room_confs.get(row["room"], {}).get("privacy", "owner")))
         key = f"worker:{row['id']}"
         try:
             mid = await (ch.worker_card(row["room"], key, text, row.get("card")) if end is None
@@ -1496,9 +1563,13 @@ class Workers:
                                     addons=[str(a) for a in req.get("addons") or []], now=req.get("now") is True)
         if action == "stop":
             return await self.stop(str(req.get("id", "")))
-        if action == "list":
-            return {"ok": True, "workers": listing(self.ledger, room=caller if people else "")}
+        if action == "list":                             # its own room's session reads no line of a report withheld from it
+            session = self.calling(caller)               # or briefed for others than that session was made for (read once)
+            return {"ok": True, "workers": [{**r, "result": ""} if r["room"] == caller and self.withheld(r, session) else r
+                                            for r in listing(self.ledger, room=caller if people else "")]}
         if action == "report":                           # its git reads off the loop
+            if (row := self.ledger.worker_get(wid)) and row["room"] == caller and self.withheld(row, self.calling(caller)):
+                return {"ok": False, "line": words.WORKER_HELD.format(id=wid)}
             return await asyncio.to_thread(report, self.ledger, wid)
         return {"ok": False, "error": f"no action {action!r}; actions: start, list, stop, report"}
 
@@ -1564,14 +1635,21 @@ class Workers:
         if people and (not self.private or any(h.is_relative_to(layer) for h in (private, state))
                        or any(layer.is_relative_to(h) for h in (private / "secrets", state))):
             return {"ok": False, "error": f"room {room} has no layer of its own, and a worker from a room with people reads that alone"}
+        if people:                                          # its room's form browser folder before anything of its: its unit binds it
+            try:                                            # read-only, and a "-" bind of a missing folder binds nothing
+                room_browser((browser := self.state / "rooms" / room / "work" / "browser").parent)
+            except OSError as e:                            # what it could not make: no start, below
+                log.warning("worker of room %s: its room's browser folder could not be made: %s", room, e)
+            if not os.path.isdir(browser) or os.path.islink(browser):     # no real folder there: no worker, in words
+                return {"ok": False, "line": words.WORKER_HERE_BROWSER}
         if people:                                          # its spec's from the start: its unit, its gate and its fence read them
             more = {**(more or {}), "people": True, "layer": str(layer), "token_file": own_token(acct), "gate": self.gate}
         wid = uuid.uuid4().hex[:6]
         while self.ledger.worker_get(wid):
             wid = uuid.uuid4().hex[:6]
         d = self.conf.root / wid
-        aside, work = d / "work" if people else d, self.state / "rooms" / room / "work"   # a people worker's add-ons' own folder; its room's work folder
-        given = served(with_defaults(conf, ({}, []), wid, aside)) if people else room_addons(conf, addons, wid, d) if addons else ({}, [])
+        aside, work = d / "work" if people else d, self.state / "rooms" / room / "work"   # its add-ons' own folder (named its room); its room's work folder
+        given = served(with_defaults(conf, ({}, []), wid, aside, room)) if people else room_addons(conf, addons, wid, d) if addons else ({}, [])
         if isinstance(given, str):
             return {"ok": False, "error": given}
         if people and (bad := picked(conf, addons or [], given, wid, aside)):
@@ -1616,7 +1694,7 @@ class Workers:
                 "claude": shutil.which(claude_bin()) or claude_bin(),
                 "tools": [t for t in conf.get("tools") or [] if t in TOOLS] if people else self.conf.tools,
                 "permission_mode": self.conf.permission_mode, "prompt": str(prompt), "report": str(report),
-                "tasks": str(tasks_md), "cap": cap, "gate": walled_trash(self.gate, d) if hide else self.gate,
+                "tasks": str(tasks_md), "cap": cap, "gate": walled_trash(self.gate, d) if hide else self.gate, "audience": self.briefed(room),
                 "settings": str(gate_settings(d, clamped_window(self.conf.compact_window) if self.conf.compact_window is not None
                                               else self.window(room) if self.window else 0, walled_shell(conf, own_token(acct), work) if people else None))}
         spec.update({k: v for k, v in (more or {}).items() if k not in spec})
@@ -1843,7 +1921,8 @@ class Workers:
         "" when the turn is asked or waiting). `text` replaces the harness line (a job's result);
         `after` hears how the turn ended, after the ledger does. `end`'s "again" (retell's) is a relay a restart cut, asked
         again: its own inbound row back to received, its attempts so far carried, so a third run never happens, and past
-        none, RELAY_AGAIN at its end (retold)."""
+        none, RELAY_AGAIN at its end (retold). Held (`withheld`, returned): its room answers others than at its start, so the
+        turn is RELAY_HELD alone, `after` never hears it, and the report stays in its folder for the owner."""
         room = self.rooms.get(row["room"])
         why = "no such room in this daemon" if room is None else ""
         if end["exit"] == "did not start":
@@ -1852,7 +1931,8 @@ class Workers:
             self.ledger.worker_set(row["id"], relay="skipped", relay_note=why)
             log.info("worker %s: relay skipped: %s", row["id"], why)
             return why
-        text, n = text or relay_text(row, end, self.conf.relay_message, retold(end)), end.get("again")
+        held = self.withheld(row)                            # its room answers others now: the fixed line alone, never its report
+        text, n = words.RELAY_HELD if held else text or relay_text(row, end, self.conf.relay_message, retold(end)), end.get("again")
         mid = f"relay-{row['id']}"
         if n is None:
             self.ledger.inbound_add(mid, row["room"], "worker", "yerk", len(text))
@@ -1861,17 +1941,19 @@ class Workers:
             end["asked"] = True
 
         def then(state: str, ids: list[str], chars: int) -> None:
-            self.ledger.worker_set(row["id"], relay="relayed" if state == "answered" else "failed", relay_chars=chars,
-                                   relay_note=f"inbound {mid}, {state}, message(s) {','.join(ids)}")
-            if after:
+            kept = msg.text == words.RELAY_HELD              # held here, or by the room at its write (Room: Inbound.made)
+            self.ledger.worker_set(row["id"], relay="held" if kept else "relayed" if state == "answered" else "failed", relay_chars=chars,
+                                   relay_note=f"inbound {mid}, {state}, message(s) {','.join(ids)}" + f"; {held or words.HELD_CHANGED}" * kept)
+            if after and not kept:
                 after(state, ids, chars)
         busy = room.idle_reason(self.conf.idle_seconds) if room is not None else ""
         self.ledger.worker_set(row["id"], relay="waiting" if busy or self.waiting.get(row["room"]) or n is not None else "sent",
                                relay_note=f"inbound {mid}" + (f", waiting: {busy}" if busy else "") if n is None else
                                f"inbound {mid}, asked again after a restart" + ", a second telling" * bool(n))
-        self.ask(row["room"], Inbound(mid, "yerk", text, attempt=n or 0, cap=self.conf.relay_reply, must=relay_line(row),
-                                      then=then, alone=True))
-        return ""
+        msg = Inbound(mid, "yerk", text, attempt=n or 0, cap=self.conf.relay_reply, must="" if held else relay_line(row),
+                      then=then, alone=True, made="" if held else started_for(row) or OWNER_AUDIENCE)
+        self.ask(row["room"], msg)
+        return held
 
     # harness turns: one at a time per room, in order, each alone, when the room is idle
     def ask(self, room: str, msg: Inbound) -> None:

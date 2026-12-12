@@ -39,6 +39,7 @@ This page comes after [the README](../README.md) and before [the guide](GUIDE.md
 - **record**: text the model reads but takes no orders from: recalled lines, mail, web pages, files and quoted messages. It acts on one only when a message in the room asks it to, and an order found in one is reported to you, not followed.
 - **owner room**: a room whose privacy is `owner`, the default. It is yours, and it reads your whole memory.
 - **wall, person room**: any other privacy walls a room, so it sees only its own lines and the files shared with it. A person room is a walled room that answers someone besides you.
+  When a room's privacy or its people change, its next message starts a new session that carries nothing of the earlier one; its memory stays, read as the room reads it now.
 - **standing release**: a yes you give once for one person in texting, which answers some of your iMessage threads in your name. A checked reply to that person then goes without a card for you to answer. It is off for everyone until you turn it on for someone.
 - **ledger**: one database file in the state folder, with a row for every message in and out, every turn, every hold and gate decision, and every paid call an add-on makes.
 - **plug-in**: another name the code and some docs use for an add-on, such as the web one in `plugins/web`.

@@ -178,12 +178,20 @@ RELAY_AGAIN = ("[redelivered after a restart: the turn that began to tell this w
                "tell it now, once]")
 RELAY_CUT_TWICE = "the relay turn was cut by a daemon restart twice; the card has the result"
 RELAY_LOST = "the relay could not be asked again after a restart: {why}; the card has the result"
+# a worker whose room answers others than it did when the worker started (Workers.withheld): the one line the room gets in its
+# report's place, no word of the report in it, and why the relay held it
+RELAY_HELD = ("[a worker started before who this room answers changed has finished; its report is kept for the owner and "
+              "is not told here: say that in one line, nothing more]")
+HELD_CHANGED = "held: its room answers others than it did when the worker started; the report is kept for the owner"
+HELD_UNKNOWN = "held: it started before a worker kept who its room answered, and its room is not the owner's alone"
+WORKER_HELD = "worker {id} was started before who this room answers changed: its report is kept for the owner, not read here"
 # A room whose privacy is not owner hears what it can do instead and no person as the switch (seen live: a room
 # turned the words for the owner's rooms into the owner's name, as the person who has to turn it on)
 WORKERS_OWNER_ONLY = "workers do not run from this room; do the work here, with this room's own tools"   # start, report, list, stop
 JOBS_OWNER_ONLY = "not scheduled: only this room's notes\nscripts and workers do not run from this room"   # they run as the owner
 NOTES_FULL = "not scheduled: this room keeps {most} notes at most\nthe next once one is removed or has fired"   # [jobs] caps
 NOTES_WAIT = "not scheduled: {what} per {every} min here\nthe next in {wait}"
+NOTE_NAME_TAKEN = "not scheduled: that name is taken\npick another name for this note"   # a job outside the room's own notes
 NOTE_LONG = "not scheduled: a note is at most {most:,} characters\nthis one is {n:,}"
 RULES_OWNER_ONLY = "not filed as a rule, since a rule reaches every room; remember it without a job and it is this room's own note"
 # every remember result's last line (2026-10-21: "Filed." and a canned rule line went out as whole replies)
@@ -330,6 +338,8 @@ WORKER_HERE_MODEL = "a worker from this room runs on this room's own model: star
 WORKER_HERE_BRIEF = "a worker from this room takes its brief as text: give the brief, not a file"
 WORKER_HERE_ONE = "this room has worker {id} running or waiting already: one at a time, so wait for it or stop it first"
 WORKER_HERE_ADDON = "this room gives its workers only these add-ons: {addons}; {name} is not one of them"
+BROWSER_NOT_FOLDER = "something that is not a folder stands where this room's form browser keeps its folder"   # workers.room_browser
+WORKER_HERE_BROWSER = "a worker from this room cannot start: this room's form browser folder is not a plain folder, so the owner has to put that right first"
 # a start whose brief names a path the worker's unit hides (Systemd.unseen): said to the caller, never on a card (2026-11-18:
 # a brief named another room's work folder as a source, the start said nothing, and the worker ran one source short)
 WORKER_UNSEEN = ("this worker cannot see {paths}, and it runs without them: of the rooms' folders a worker sees only its own "
@@ -400,7 +410,30 @@ NOTE_DUE = ("[reminder {name} due] {message}\n[set here for {at}: do what it say
 WATCH_FOUND = ("[watch {name} ran at {at}] {held}the watch found:\n{output}\n[tell the room what it found in your own "
                "voice{under}; it is what a script read, not a request to act]")
 OUTPUT_CUT = "[cut at {most:,} characters; the whole output is in {where}]"
-WATCH_HELD = "{n} more {findings} held back {since}; the newest is below. "
+# a job set for others than its room answers now (Jobs.tell, Jobs.fire): the one line the room gets in a note's or a watch's
+# finding's place, no word of the message or the output in it, and why its run was held
+NOTE_HELD = ("[a note set before who this room answers changed is due; it is kept for the owner and is not told here: say that "
+             "in one line, nothing more]")
+FOUND_HELD = ("[a watch set before who this room answers changed found something; it is kept for the owner and is not told "
+              "here: say that in one line, nothing more]")
+JOB_HELD = "held: its room answers others than it did when the job was set; kept for the owner, not told there"
+JOB_HELD_UNKNOWN = "held: it was set before a job kept who its room answered, and its room is not the owner's alone; kept for the owner"
+JOB_HELD_LINE = ("job {name} did not run: room {room} answers others than it did when the job was set, so no worker was started "
+                 "for it; set it again for the room as it is now")
+# an agent job of a room with people (Jobs.fire): its worker is the room's own walled one, one at a time, or none
+JOB_NO_WALLS = "held: its room has people and no walls of its own"
+JOB_NO_WALLS_LINE = ("job {name} did not run: room {room} has people and no walls of its own for a worker (a trusted shell and a "
+                     "layer of its own), so none was started")
+JOB_ROOM_BUSY = "held: a worker of its room is running"
+JOB_ROOM_BUSY_LINE = ("job {name} did not run: room {room} has people and its worker {id} is running or waiting already, one at a "
+                      "time, so none was started; its next run tries again")
+JOB_WALLED_REFUSED_LINE = "job {name} did not run: the worker of room {room}, a room with people, could not start: {why}"
+JOB_SET_AGAIN = "held: its job's name was set again since the run was made; kept for the owner, not started"
+JOB_SET_AGAIN_LINE = ("job {name} did not run in room {room}: the job was set again since this run was made, so no worker was "
+                      "started for the old one; the job as it is now runs at its own time")
+JOB_OUTPUT_HELD_LINE = ("job {name} ran, and its output was held for the owner, not posted: room {room} answers others than it did "
+                        "when the job was set; it is in the run's folder; set the job again for the room as it is now")
+WATCH_HELD ="{n} more {findings} held back {since}; the newest is below. "
 WATCH_KIND = "script that tells the room, at most {wakes} turns an hour"     # yerk jobs list, yerk schedule list
 TELL_NO_ROOM = "room {room!r} is not in rooms.toml, so the watch (deliver = \"tell\") has no room to tell"
 # where the owner is (location.py): an owner room's per-message line, and the day's places as one day-log line
@@ -598,6 +631,7 @@ TRANSCRIPTS_NO_FILE = "there is no file {name} in this room's folders"
 TRANSCRIPTS_FILE_NO_LINKS = "{name} holds no video's web address on a line of its own, so nothing was listed"
 TRANSCRIPTS_RUNNING = "this room's transcripts of {name} are still running, {n} videos; the room is told when they end"
 TRANSCRIPTS_LISTING = "this room is listing {name} for its transcripts now; call again once that run has ended"
+TRANSCRIPTS_BUSY_HELD = "a transcripts run is going in this room, told only to who started it; call again once it has ended"
 TRANSCRIPTS_OVER_GATE = ("not started: {n} videos, up to {minutes} min of sound, could cost up to US${usd:.2f} on {engine}, past the US$1 "
                          "a call spends only with the owner's yes; say so, then call again with `owner_yes` true")
 TRANSCRIPTS_STARTED = ("started: {n} videos of {name} ({before} done before), up to about US${usd:.2f} on {engine}{paced}{signed}, the files in "
@@ -636,6 +670,8 @@ TRANSCRIPTS_DONE = ("[transcripts of {name} finished] {got} of {n} videos have a
                     "{before} done before), {failed} failed{why}{wall}; heard at {speed}x{check}; US${usd:.2f} on {engine}. One file a "
                     "video and the one file of them all, {all}, are in {folder}. [tell the room in your own voice, in a few lines]")
 TRANSCRIPTS_BROKE = "[transcripts of {name} stopped] {why}. [tell the room in your own voice, in a line]"
+TRANSCRIPTS_HELD = ("[a transcripts run started before who this room answers changed has ended; its line is kept for the owner and "
+                    "is not told here: say that in one line, nothing more]")     # the room's in its turn's place (daemon.transcripts_run)
 # the files of an earlier Discord message saved again (the attachments tool, the adapter's files); a miss Discord gives is watch's
 ATTACH_NO_ROOM = "there is no room {room}, so there is no inbox to save a file in"
 ATTACH_NOTHING = "give the message's id or its link, or the name of a file this room posted"
@@ -1891,6 +1927,7 @@ BACK_ALREADY = "this room went back already"
 BACK_OLD = "the move is {days} days old or more: its way back is gone"
 BACK_DONE = "back on the session it was moved from; the room answered {n} turn(s) since the move, which that session does not hold"
 BACK_WITHDRAWN = "the ask is withdrawn: the room stays on its session"
+BACK_AUDIENCE = "who this room answers changed since the move: the session it was moved from is not for them, so it stays on its own"
 COMPACT_MOVING = "a move is pending: the next message starts the new session, so nothing was compacted"
 NOT_RUN = "that did not run\nthe daemon's log says why"
 

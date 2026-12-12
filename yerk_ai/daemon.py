@@ -38,10 +38,10 @@ from . import (beat, context, curate, deletes, deploy, docs, doctor, due, emails
 from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
 from .channels import page
 from .channels.page import Page
-from .config import (EFFORTS, REPO, SHELLS, STARTS, account_and_model, account_named, added, assistants, budgets, clamped_window, discord_id, fast_on, flag,
-                     load_toml, models, override, people, pinned, private_dir, read_secret, room_id, room_settings, rooms, state_dir, table, trusted,
+from .config import (EFFORTS, REPO, SHELLS, STARTS, account_and_model, account_named, added, assistants, audience, budgets, clamped_window, discord_id, fast_on,
+                     flag, load_toml, models, override, people, pinned, private_dir, read_secret, room_id, room_settings, rooms, state_dir, table, trusted,
                      uncapped, write_private)
-from .engine import FAST_MODELS, RoomSpec, SessionTable, fast_probe
+from .engine import FAST_MODELS, RoomSpec, SessionTable, answers, fast_probe, made_for
 from .ledger import Ledger
 from .lifted.classify import FailureTable
 from .lifted.loopguard import LoopGuard
@@ -191,7 +191,7 @@ class Yerkd:
                                        private=private,                       # a worker's start waits while the PC is held
                                        window=lambda room: self.window(room) if room in self.room_confs else 0)   # a worker's, unless [workers] says
         self.jobs = jobs.Jobs(private, state, self.ledger, dict(self.conf.get("jobs", {})), self.rooms, self.channels,
-                              self.room_confs, self.conf, self.workers)
+                              self.room_confs, self.conf, self.workers, people=self.people)   # a room with people: its walls
         self.workers.say = lambda line: self.jobs.alert(None, line, 0)  # a refused worker hold, to the machine room once
         self.workers.hooks.append(self.pictures_done)            # a pictures backfill batch: its line, then the next batch
         self.workers.hooks.append(self.need_built)               # a need's builder, cold read or fix: its state and its line
@@ -204,7 +204,7 @@ class Yerkd:
         self.worded: set[str] = set()                            # inbound ids whose approval word was used
         self.released: set[tuple[str, str]] = set()              # (room, call) a gate released for a tool the daemon runs (text, email, delete): once
         self.later: set[asyncio.Task[Any]] = set()               # a gate's notice, posted beside the hook's answer
-        self.transcribing: dict[str, tuple[str, int]] = {}       # a room's transcripts run now: its profile's name, its videos
+        self.transcribing: dict[str, tuple[str, int, str]] = {}  # a room's transcripts run now: its profile's name, its videos, who started it
         self.stopping = threading.Event()        # set at a stop: a transcripts run pulls and hears no more (transcripts.run)
         self.held_files: dict[str, Path] = {}                    # room -> a held call's exact text too long to show
         self.timing: list[tuple[str, dict[str, Any]]] = []       # hook and tool timings, written in batches
@@ -232,14 +232,8 @@ class Yerkd:
         conf = self.room_confs[name]
         rdir = self.state / "rooms" / name
         (work := rdir / "work").mkdir(parents=True, exist_ok=True)
-        if self.people(name):             # its browser's folder, profile and KEEP before its first process: the wall's denies land on them
-            for part in (browser := work / "browser", browser / "profile"):
-                if part.is_symlink():
-                    part.unlink()
-                if not part.exists():                   # a plain file at the profile's name stays: the plug-in refuses it in words
-                    part.mkdir(mode=0o700)
-            if (keep := browser / "KEEP").is_symlink() or not keep.exists():      # the nightly sweep's mark (retention.KEEP)
-                write_private(keep, "this room's own browser profile: its sign-ins\n")
+        if self.people(name) and (found := workers.room_browser(work)):   # its browser's folder, profile and KEEP first: the wall's denies land on them
+            raise NotADirectoryError(found)     # as the profile's mkdir under a file raised: no process on a browser folder that is none
         layer = context.layer_dir(self.private, conf)
         self.rules_news(name)          # first, the look a new session starts with: a rule filed meanwhile is told twice, never lost
         parts = context.session_start(self.private, conf, self.budgets, self.memory.root / memory.RULES, name)   # no pack: first_pack
@@ -270,7 +264,8 @@ class Yerkd:
         return RoomSpec(room=name, model=now["model"][0], cwd=work, tools=list(conf.get("tools", [])), settings=settings,
                         context_file=ctx, mcp_config=mcp_server.room_config(f"{self.url}/mcp", name, rdir / "mcp.json", token, conf.get("mcp")),
                         extra_args=extra, token=token, add_dirs=dirs, fast=fast_on(self.state, name),   # engine.fast_reaches decides
-                        sizes={p.name: p.size for p in parts}, env=env)     # its shell's python3 the data-science one (science.py)
+                        sizes={p.name: p.size for p in parts}, audience=audience(name, conf),   # the conf its Room reads (join_added)
+                        env=env)     # its shell's python3 the data-science one (science.py)
 
     def cut_said(self, name: str, parts: list[context.Part]) -> None:
         """Each part a session start sent with lines of its own dropped to fit its key (whole lines, never a blank, a `[from`
@@ -1158,9 +1153,12 @@ class Yerkd:
         at its end one harness turn in the room, alone, with what it made (words.TRANSCRIPTS_DONE). An Instagram profile,
         listed to a signed-in reader only, is said with the way past it: the room's browser add-on's reels action when it
         has one (watch.browses), which saves the profile's reel links for `path`, else `links`. The owner's saved accounts
-        (signin.accounts) list and read in an owner's room alone, as logins are its alone: a person's room reads logged out."""
+        (signin.accounts) list and read in an owner's room alone, as logins are its alone: a person's room reads logged out.
+        Its turn goes only to a session made for who the calling session was made for (Workers.calling, read here, once), and a
+        call while it runs is told its name and count only so (TRANSCRIPTS_BUSY_HELD otherwise, the room still busy)."""
         if room not in self.rooms:
             return {"ok": False, "error": words.WATCH_NO_ROOM.format(room=room)}
+        made = self.workers.calling(room)
         p = Path(path).expanduser().resolve() if path.strip() else None
         if sum(map(bool, (url.strip(), links, p))) > 1:
             return {"ok": False, "error": words.TRANSCRIPTS_BOTH}
@@ -1168,7 +1166,10 @@ class Yerkd:
             return {"ok": False, "error": words.TRANSCRIPTS_NOT_HERE.format(name=p.name)}
         if p and not p.is_file():
             return {"ok": False, "error": words.TRANSCRIPTS_NO_FILE.format(name=p.name)}
-        if (busy := self.transcribing.get(room)) is not None:
+        if (busy := self.transcribing.get(room)) is not None:      # one run a room; its name and count only to who started it
+            had = busy[2] if len(busy) > 2 else ""                 # none kept: the owner's, as an unstamped session is read
+            if not (answers(had, made) and answers(had, self.workers.answering(room))):
+                return {"ok": False, "error": words.TRANSCRIPTS_BUSY_HELD}
             return {"ok": False, "error": (words.TRANSCRIPTS_LISTING if busy[1] < 0 else words.TRANSCRIPTS_RUNNING).format(name=busy[0], n=busy[1])}
         most = max(1, min(transcripts.MOST, int(most) or transcripts.MOST))
         if p:
@@ -1185,7 +1186,7 @@ class Yerkd:
         elif not watch.is_link(url):
             return {"ok": False, "error": words.WATCH_NOT_LINK.format(given=words.no_paths(url.strip())[:120])}
         else:
-            self.transcribing[room] = (url.strip()[:200], -1)    # claimed before the listing's await (-1: listing): a second call is refused
+            self.transcribing[room] = (url.strip()[:200], -1, made)    # claimed before the listing's await (-1: listing): a second call is refused
             try:
                 got = await asyncio.to_thread(transcripts.listing, url.strip(), most, signin.accounts(self.private) if self.owner(room) else {})
             finally:
@@ -1207,10 +1208,10 @@ class Yerkd:
         engine = f"{name}/{transcribe.PASSES[name][1]}" if name else words.TRANSCRIPTS_NO_ENGINE    # its host too, as its spend rows say
         if usd > transcribe.GATE_USD and not (owner_yes or uncapped(self.budgets)):
             return {"ok": False, "error": words.TRANSCRIPTS_OVER_GATE.format(n=len(todo), minutes=minutes, usd=usd, engine=engine)}
-        self.transcribing[room] = (got["name"], len(todo))
+        self.transcribing[room] = (got["name"], len(todo), made)
         line = float("inf") if owner_yes or uncapped(self.budgets) else transcribe.GATE_USD     # the run books no more than it was let
         said = words.TRANSCRIPTS_FILE.format(n=len(got["videos"]), name=p.name) if p else words.TRANSCRIPTS_LINKS.format(n=len(got["videos"]))
-        task = asyncio.get_running_loop().create_task(self.transcripts_run(room, url.strip() or said, got, folder, line))
+        task = asyncio.get_running_loop().create_task(self.transcripts_run(room, url.strip() or said, got, folder, line, made))
         self.later.add(task)
         task.add_done_callback(self.later.discard)
         log.info("transcripts: %s, %s, %d videos (%d to do), up to US$%.2f", room, got["name"], len(got["videos"]), len(todo), usd)
@@ -1224,9 +1225,10 @@ class Yerkd:
                                                          usd=usd, engine=engine, signed=signed, folder=folder,
                                                          paced=words.TRANSCRIPTS_PACED.format(took=words.span(took)) if took else "")}
 
-    async def transcripts_run(self, room: str, url: str, got: dict[str, Any], folder: Path, line: float) -> None:
+    async def transcripts_run(self, room: str, url: str, got: dict[str, Any], folder: Path, line: float, made: str) -> None:
         """The run off the loop, then its one turn in the room (a run that broke says why in its turn); the room is free
-        for its next run either way."""
+        for its next run either way. The turn carries `made` (who the calling session was made for) and goes only to a session
+        made for it; when the room answers others by then, its own held line alone (TRANSCRIPTS_HELD)."""
         try:
             r = await asyncio.to_thread(transcripts.run, url, got["videos"], folder, self.private / transcribe.GROQ_KEY,
                                         self.memory.embeddings_key, self.booker(room, "transcripts"), self.stopping, line,
@@ -1249,9 +1251,12 @@ class Yerkd:
         else:
             text = words.TRANSCRIPTS_BROKE.format(name=got["name"], why=r["error"])
         log.info("transcripts: %s, %s", room, text[:200])
+        if held := made != self.workers.answering(room):
+            text = words.TRANSCRIPTS_HELD
         mid = f"transcripts-{int(time.time() * 1000)}"
         self.ledger.inbound_add(mid, room, "transcripts", HARNESS, len(text))
-        self.workers.ask(room, Inbound(mid, HARNESS, text, cap=self.workers.conf.relay_reply, alone=True))
+        self.workers.ask(room, Inbound(mid, HARNESS, text, cap=self.workers.conf.relay_reply, alone=True, made="" if held else made,
+                                       held=words.TRANSCRIPTS_HELD))
 
     async def tool_ask(self, room: str, text: str) -> dict[str, Any]:
         """The `ask` tool (need 179): the calling room's ask posted to the other assistant in the channel it watches by its
@@ -2418,9 +2423,11 @@ class Yerkd:
     def carried(self, room: str, pin: str) -> str:
         """After an account change, the line's second line: what the next message does where it starts (RoomProcess.start).
         The session goes on, by id on its own account, by the transcript's path on another; with no path on file there is
-        none to find, so the turn starts fresh with a recap (session_missing). Nothing if no session or a fresh start is due."""
+        none to find, so the turn starts fresh with a recap (session_missing). Nothing if no session or a fresh start is due
+        (/new's, a refusal's, or who the room answers changed since its session was made)."""
         row, r = self.sessions.get(room) or {}, self.rooms.get(room)
-        if not row or r is None or r.fresh_next or (self.state / "rooms" / room / "fresh-next").is_file():
+        if not row or r is None or r.fresh_next or (self.state / "rooms" / room / "fresh-next").is_file() \
+                or not answers(made_for(row), audience(room, r.conf)):
             return ""
         model = room_settings(r.conf, self.state, room, self.models)["model"][0]      # a rest keyed to another model does not count
         same = row.get("account") == pick(r.accounts, self.cooldowns, first=pin, model=model).name

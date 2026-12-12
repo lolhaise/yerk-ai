@@ -328,7 +328,7 @@ def cmd_schedule(a: argparse.Namespace) -> int:
     """add, remove, list: the same three actions as the room's `schedule` tool, on the jobs file and
     the timers, with or without a running daemon. The zone defaults to the room's."""
     from . import jobs
-    from .config import load_toml, models
+    from .config import audience, load_toml, models
     priv, state = private_dir(a.private), state_dir(a.state)
     conf = load_toml(priv / "yerkd.toml") if (priv / "yerkd.toml").is_file() else {}
     rs, units, env, path = rooms(priv), jobs.Systemd(), jobs.env_for(priv, state), priv / jobs.FILE
@@ -347,7 +347,7 @@ def cmd_schedule(a: argparse.Namespace) -> int:
         out = jobs.schedule_add(path, units, env, a.name, a.kind, a.when, a.what, room,
                                 a.tz or jobs.default_tz(rs, room, conf), a.deliver, a.cap, a.account or "",
                                 int(conf.get("jobs", {}).get("note_chars", jobs.NOTE_CHARS)), a.model or "", a.effort or "", models(conf),
-                                a.addon, rs[room], a.wakes)
+                                a.addon, rs[room], a.wakes, audience(room, rs[room]))   # set for who it answers by rooms.toml
     if a.json:
         print(json.dumps(out, default=str))
     elif not out["ok"]:
