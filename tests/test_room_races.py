@@ -21,6 +21,7 @@ from yerk_ai import files, memindex, nolink, render, retention, transcripts, voi
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
 from fake_channel import ConsoleChannel
+from test_discord import dc  # noqa: F401  (the Discord adapter on a stand-in client: the module's fixture)
 from test_room_links import landed, outside_of
 from test_watch_video import FFMPEG, REEL, clips, look, room, sent  # noqa: F401  (clips: the module's fixture)
 
@@ -932,3 +933,62 @@ def test_h1_the_index_reads_nothing_through_a_link_put_at_an_uploads_own_name_af
         idx.close()
     assert acted
     assert not any(CANARY in b for b in bodies), bodies
+
+
+# O5 (W-post): who the room answers changes after the run's check (the write into the session) and before the post. The
+# room hands each post its comparison (Room.fits through the channel's post_check), which the channel runs right before
+# its send; the test's channel runs it as the adapter does and records only what it posted
+def test_o5_w_post_a_reply_made_for_one_audience_is_never_posted_once_the_room_answers_another(tmp_path, monkeypatch):
+    from test_audience import her_room, joined, rooms_shut, say, wait_idle  # noqa: F401  (rooms_shut: every Room shut after)
+    from yerk_ai import room as rooms
+    from yerk_ai.config import audience
+    from yerk_ai.engine import RoomProcess
+    OtherAudience = getattr(rooms, "OtherAudience", RuntimeError)    # a code with no post check never raises it
+    y, room_, _ = her_room(tmp_path, monkeypatch)
+    real, acted, posted, checks = RoomProcess.record, [], [], {}
+
+    def record(self, turn, *a, **k):                     # the stand-in: the owner adds a person once the turn's reply is read,
+        if CANARY in (turn.text or "") and not acted:    # before it is posted (between the check and the post)
+            joined(y, 41)
+            acted.append(1)
+        return real(self, turn, *a, **k)
+    monkeypatch.setattr(RoomProcess, "record", record)
+    chan_reply = room_.channel.reply
+    room_.channel.post_check = lambda name, key, fits: checks.__setitem__(key, fits)
+
+    def reply(name, text, ids, card=None, key=None):
+        if (fits := checks.pop(key, None)) is not None and not fits():    # as the adapter runs it, right before its send
+            raise OtherAudience()
+        posted.append((CANARY in text, room_.rp.spec.audience, audience("her-room", y.room_confs["her-room"])))
+        return chan_reply(name, text, ids, card, key=key)
+    room_.channel.reply = reply
+    try:
+        say(room_, y.ledger, "1", f"from the owner: {CANARY}")
+        wait_idle(room_)
+    finally:
+        room_.shutdown()
+    assert acted, posted
+    assert [p for p in posted if p[0] and p[1] != p[2]] == [], posted
+
+
+def test_a_reply_is_compared_with_who_the_room_answers_on_the_loop_right_before_its_send(dc, monkeypatch):  # noqa: F811
+    """The comparison runs inside the post's own coroutine on the adapter's loop, where join_added changes who the room
+    answers: a change that lands on the loop after the room's call and before the coroutine (the stand-in queues it there
+    first) is seen, and nothing is sent. Made in the room's thread before the call, it would pass and the post go."""
+    import contextlib
+    from test_discord import ROOM_CH, on_a_loop
+    from yerk_ai.room import OtherAudience
+    d, client, _ = dc
+    on_a_loop(d)()
+    now, real_call = ["the room's audience as the session was made"], d._call
+
+    def call(coro, wait=True):                          # the stand-in owner: a person added on the loop, queued there
+        d.loop.call_soon_threadsafe(now.__setitem__, 0, "another")   # before the post's coroutine
+        return real_call(coro, wait)
+    monkeypatch.setattr(d, "_call", call)
+    d.post_check("test-room", "t9", lambda: now[0] == "the room's audience as the session was made")
+    with contextlib.suppress(OtherAudience):
+        d.reply("test-room", f"a made-up reply carrying {CANARY}", ["5"], key="t9")
+    assert now == ["another"]
+    assert [m.content for m in client.chans[ROOM_CH].sent if CANARY in m.content] == []
+    d.loop.call_soon_threadsafe(d.loop.stop)

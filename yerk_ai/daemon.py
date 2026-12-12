@@ -48,7 +48,7 @@ from .lifted.classify import FailureTable
 from .lifted.loopguard import LoopGuard
 from .lifted.systemd_notify import notify
 from .meters import Meters
-from .room import HARNESS, MIDTURN, Channel, Inbound, Room
+from .room import HARNESS, MIDTURN, Channel, Inbound, OtherAudience, Room
 from .texting import check as tcheck, hands as thands, holds as tholds, intake as tintake, link as tlink, people as tpeople, \
     sender as tsender, writer as twriter
 from .texting import discord as tdiscord
@@ -794,6 +794,8 @@ class Yerkd:
         key = f"{turn}-s{self.sends}"                         # and this send's number: unique across restarts
         voice, why = voice_note.meta(Path(file)) if file else None, ""     # a note voice_note made goes as a voice message
         from .channels.discord import DeliveryFailed          # a post lost twice is the tool's error, as a lost one was
+        if caller == room and not file and src.rp is not None and (check := getattr(ch, "post_check", None)) is not None:
+            check(room, key, src.fits(src.rp.spec.audience))  # its own channel: compared on the loop right before the post
         try:
             if voice:                                         # Discord takes no words beside one, so they follow it
                 ids, why = await ch.send_voice(room, Path(file), voice, key=key, inbound=inbound)
@@ -803,6 +805,8 @@ class Yerkd:
                              ch.send_text(room, text, key=key, inbound=inbound))
         except (OSError, ValueError, DeliveryFailed) as e:
             return {"ok": False, "error": str(e)}
+        except OtherAudience:
+            return {"ok": False, "error": words.POST_OTHERS}
         log.info("send: %s -> %s, %d message(s)%s", caller or "?", room, len(ids), f", the voice note as a plain file: {why}" if why else "")
         return {"ok": True, "message_ids": ids, **({"voice_message": not why} if voice else {}),
                 **({"note": words.VOICE_AS_FILE.format(why=why)} if why else {})}

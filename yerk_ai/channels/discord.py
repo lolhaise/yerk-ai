@@ -78,7 +78,7 @@ from ..ledger import OPEN, Ledger
 from ..lifted.loopguard import LoopGuard
 from ..lifted.split import split_message
 from ..memory import ASSISTANT
-from ..room import HARNESS, Inbound, Room
+from ..room import HARNESS, Inbound, OtherAudience, Room
 
 log = logging.getLogger("yerk.discord")
 T = TypeVar("T")
@@ -309,6 +309,7 @@ class DiscordChannel:
         self.names: dict[str, int] = {}           # room name -> its own channel id, where everything goes
         self.cards: dict[str, Any] = {}           # room name -> its open card
         self.want: dict[str, str] = {}            # room name -> the card text waiting to be shown
+        self.checks: dict[tuple[str, str | None], Callable[[], bool]] = {}   # (room, a post's key; None: its card) -> Room.fits
         self.shown: dict[str, str] = {}
         self.edited: dict[str, float] = {}        # room name -> when its card was last edited
         self.locks: dict[str, asyncio.Lock] = {}
@@ -1276,6 +1277,12 @@ class DiscordChannel:
         fut = asyncio.run_coroutine_threadsafe(coro, self.loop)
         return fut.result(180) if wait else None
 
+    def post_check(self, room: str, key: str | None, fits: Callable[[], bool]) -> None:
+        """The room's comparison for its next post under `key` (None: its card's edits): whether who the session that made the
+        words was made for is who the room answers now (Room.fits). Read on the loop inside the post's own coroutine, right
+        before each send, where join_added changes who the room answers too, so the two never interleave: OtherAudience."""
+        self.checks[(room, key)] = fits
+
     def open_card(self, room: str, text: str) -> None:
         self._call(self._open(room, text, "turn"), wait=False)
 
@@ -1350,6 +1357,9 @@ class DiscordChannel:
                 text, card = self.want.pop(key, None), self.cards.get(key)
                 if text is None or card is None or text == self.shown.get(key):
                     return
+                fits = self.checks.get((room, None)) if key == room else None
+                if fits is not None and not fits():
+                    return                        # the session's progress, the room answering others now: not shown
                 try:
                     await card.edit(content=text[:MAX])
                 except discord.HTTPException as e:
@@ -1783,6 +1793,7 @@ class DiscordChannel:
 
     async def _finish(self, room: str, text: str, inbound: list[str], mark: str, kind: str = "reply",
                       card: str | None = None, key: str | None = None, instead: bool = False) -> list[str]:
+        fits = self.checks.pop((room, key), None) if key else None    # the room's comparison, run here right before each send
         key = key or f"x{uuid.uuid4().hex[:12]}"
         self._typing_end(room)                    # the reply (or the notice) is what becomes visible now
         if not instead:                           # every part on the ledger before the first post
@@ -1798,13 +1809,19 @@ class DiscordChannel:
                     self.ledger.delivery_plan(f"{key}:{i}", room, kind, part, ",".join(inbound))
             if not instead:
                 try:
-                    ids = await self._deliver(room, key)
+                    ids = await self._deliver(room, key, fits=fits)
                 except Exception:                 # no reply: the card goes all the same, never left at its working line
                     if msg is not None:           # (seen live); a delete that fails leaves it open for the next start
                         with contextlib.suppress(discord.HTTPException, *LOST):
                             await msg.delete()
                             self.ledger.card_close(str(msg.id), "delivery failed")
                     raise
+            if instead and card is not None and fits is not None and not fits():   # the card is the post: right before it
+                if msg is not None:               # its card goes, as when a delivery fails; nothing of the session's shown
+                    with contextlib.suppress(discord.HTTPException, *LOST):
+                        await msg.delete()
+                        self.ledger.card_close(str(msg.id), words.POST_OTHERS)
+                raise OtherAudience()
             try:
                 if card is not None:
                     msg = msg or await (await self._channel(room)).send(card[:MAX])
@@ -1858,7 +1875,7 @@ class DiscordChannel:
             log.warning("debug pause at %s for %.0f s", point, secs)
             await asyncio.sleep(secs)
 
-    async def _deliver(self, room: str, key: str, label: bool = False) -> list[str]:
+    async def _deliver(self, room: str, key: str, label: bool = False, fits: Callable[[], bool] | None = None) -> list[str]:
         """Post every part of `key` not yet in the room, in order; the caller holds the room's lock. A post that dies on the
         connection is sent once more under the same nonce: Discord answers a nonce it already took with that message, never
         a second one (discord.py sends enforce_nonce). A part that failed, and the parts after it, are never posted again."""
@@ -1872,6 +1889,11 @@ class DiscordChannel:
                 continue
             body = f"{REDELIVERED}\n{r['body']}" if label else str(r["body"])
             await self._debug_pause("before-post")
+            if fits is not None and not fits():      # on the loop, no await before the send: who the room answers changed
+                for x in rows[i:]:                    # since the session made it, so none of it is posted, now or after a restart
+                    if x["state"] == "pending":
+                        self.ledger.delivery_set(x["key"], state="failed", error=words.POST_OTHERS)
+                raise OtherAudience()
             for tries in (1, 2):
                 try:
                     m = await ch.send(body[:MAX], nonce=nonce_for(str(r["key"])))
@@ -1898,11 +1920,12 @@ class DiscordChannel:
         return ids
 
     async def _post(self, room: str, text: str, kind: str, inbound: list[str], key: str | None = None) -> list[str]:
+        fits = self.checks.pop((room, key), None) if key else None    # a room's send to its own channel: its comparison
         key = key or f"{kind[0]}{uuid.uuid4().hex[:12]}"
         for i, part in enumerate(split_message(text.strip() or "(empty)", LIMIT)):
             self.ledger.delivery_plan(f"{key}:{i}", room, kind, part, ",".join(inbound))
         async with self._lock(room):
-            return await self._deliver(room, key)
+            return await self._deliver(room, key, fits=fits)
 
     async def send_text(self, room: str, text: str, key: str | None = None, inbound: str = "") -> list[str]:
         """A send's rows answer no message (a redelivery marks none answered); `inbound`, its turn's, is for the page (page.Mirror)."""

@@ -180,6 +180,11 @@ REFUSAL_RECAP = ("(Yerk AI: this is a new session. The previous one was moved to
                  "so its messages are not in this context.)")
 NEW_RECAP = "(Yerk AI: the owner asked for a new session with /new, so this is a new one. The last reply here began: \"{last}\")"
 AUDIENCE_RECAP = "(Yerk AI: who this room answers changed, so this is a new session; nothing of the earlier one is in this context.)"
+
+
+class OtherAudience(Exception):
+    """A post refused on the channel's loop right before its send (Room.fits, DiscordChannel.post_check): who the room answers is
+    not who the session that made its words was made for. Nothing of it was posted."""
 CARRY = ("seed.json", "copy-tail", "back-tail", "fresh-next", "freshen")   # what would carry a session's words into the next (_new_audience)
 TAIL_HEAD = ("## Said after the summary above was written\n(Yerk AI: while the summary above was being written, this room "
              "went on talking. Here is each message and the room's reply since, word for word and in order, with their times. "
@@ -1588,6 +1593,7 @@ class Room:
             except Exception:                     # a copy is never worth the turn it would be made in
                 log.exception("room %s: the copy mid-turn could not start", self.name)
         if self.card.feed(ev):
+            self._guard(None)                     # the session's words on its card: compared on the channel's loop
             self.channel.progress(self.name, self.card.render())
 
     def _midturn(self, turn: Turn) -> None:
@@ -1617,7 +1623,21 @@ class Room:
     def _note(self, line: str) -> None:
         """A harness line on the card (a hop, a compaction) until the model's next words."""
         self.card.narration = line
+        self._guard(None)
         self.channel.progress(self.name, self.card.render())
+
+    def fits(self, made: str) -> Callable[[], bool]:
+        """The comparison a post of a session's words meets right before its send: the session was made for `made` (its spec's
+        audience; unstamped, "", never a change, as _answers_run reads one) and the room answers that now."""
+        return lambda: not made or answers(made, audience(self.name, self.conf))
+
+    def _guard(self, key: str | None) -> None:
+        """Before a post of the running session's words (its reply or silent card under `key`, None: its card's progress):
+        the comparison handed to the channel, which makes it on its own loop inside the post's coroutine right before each
+        send (DiscordChannel.post_check), where join_added changes who the room answers, so the two never interleave; a
+        difference posts nothing and raises OtherAudience. A channel with no guard posts as it did."""
+        if (check := getattr(self.channel, "post_check", None)) is not None:
+            check(self.name, key, self.fits(self.rp.spec.audience if self.rp else ""))
 
     def _turn(self, batch: list[Inbound]) -> None:
         with self.lock:
@@ -1842,12 +1862,21 @@ class Room:
             text = turn.text
             if covered and all(m.cap for m in covered):         # harness messages only: held to their cap
                 text = fit(text, min(m.cap for m in covered), [m.must for m in covered])
-            if quiet := text.strip() == words.NO_REPLY:       # read, nothing to add (a watched channel's message): no post
-                head = f"{words.NOT_DONE} {words.NO_VERDICT}" if self._owed_verdict(ids) else f"{words.DONE} {words.QUIET}"
-                reply_ids = self.channel.silent(self.name, ids, self.card.render(head=head), key=self.turn_key)
-            else:
-                reply_ids = self.channel.reply(self.name, text, ids, card, key=self.turn_key)
-                self.last_reply, self.reply_for = text.strip().split("\n")[0][:160], self.rp.spec.audience
+            quiet = text.strip() == words.NO_REPLY            # read, nothing to add (a watched channel's message): no post
+            try:
+                self._guard(self.turn_key)
+                if quiet:
+                    head = f"{words.NOT_DONE} {words.NO_VERDICT}" if self._owed_verdict(ids) else f"{words.DONE} {words.QUIET}"
+                    reply_ids = self.channel.silent(self.name, ids, self.card.render(head=head), key=self.turn_key)
+                else:
+                    reply_ids = self.channel.reply(self.name, text, ids, card, key=self.turn_key)
+                    self.last_reply, self.reply_for = text.strip().split("\n")[0][:160], self.rp.spec.audience
+            except OtherAudience:                 # the room answers others now: nothing posted; its messages run fresh for them (D7)
+                log.info("room %s: turn %s not posted, who the room answers changed since its session was made", self.name, self.turn_key)
+                with self.lock:
+                    self.pending.extendleft(reversed(covered))
+                    self.inflight, self.to_open, self.reading = list(self.pending), {}, False
+                return "fresh", turn
             now = time.time()
             for m in covered:
                 self.ledger.inbound_set(m.id, state="answered", answered=now, turn_id=turn_id, reply_ids=",".join(reply_ids),

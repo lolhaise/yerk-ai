@@ -3324,4 +3324,9 @@ secs = 60
 # held from the room's own folder (its /proc path the bind's source, held from the launch until the worker ends, a link
 # refused at the launch), and walls.py's sentence on what the sandbox pins said as bubblewrap does it, not folded to fit:
 # workers 10, walls 1. 48,146: 48,135 plus 11.
-lines = 48146
+# 2026-12-12, room-races-2026-12-12 (C5e fix 1, G6): a post of a session's words (its reply, its silent card, its card's
+# progress, a room's own text send) compared with who the room answers on the channel's loop, inside the post's own
+# coroutine right before each send, where join_added changes it; a difference posts nothing and the covered messages run
+# fresh (D7), not folded to fit: room 29 (OtherAudience, fits, _guard, the reply's refusal), discord 23 (post_check and the
+# checks in _finish, _deliver, _edit and _post), daemon 4 (the send's check), words 1. 48,203: 48,146 plus 57.
+lines = 48203
