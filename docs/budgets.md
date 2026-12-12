@@ -1337,7 +1337,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-11, worker-folder-reads-2026-12-11: the daemon's reads of a worker's own folder through one reader that follows no link, a people worker's memory token taken back only where its start wrote it, its add-ons started only in its own work folder as a plain folder, and a people room's waiting worker told its place among its own room's, not folded to fit: workers.py 42 (own_file, its four caps and the readers through it, exit_of and exited, linked's judging before its read, the report's worktrees, 24; keep_token, 4; pump_addon's work folder opened without a link and its server's working folder from that descriptor, 6; Workers.place on the card and in the start's answer, 8). 47,079: 47,037 plus 42.
 
-- `lines = 47079`
+2026-12-12, room-wall-mounts: a room with people's shell is denied /mnt whole, whatever is mounted there (the whole disk again under WSLg, where the files its wall denies by path sit under another path, and Windows' drives), its resolver's file re-opened read only when it lives there, as a hidden worker's unit has both, not folded to fit: daemon.py 5 (the deny and the re-open in Yerkd.wall, 1; its docstring, 4), workers.py 2 (MNT, the DOORS' /mnt by name, 1; resolver's doors, 1). 47,086: 47,079 plus 7.
+
+- `lines = 47086`
 
 ## Uncapped
 
