@@ -66,7 +66,7 @@ def test_an_owner_room_books_jobs_and_starts_workers_for_the_rooms_it_administer
                 "theirs": await y.tool_worker("family-room", {"action": "start", "brief": "x", "room": "work-room"})}
     out = asyncio.run(go())
     assert out["job"] == {"ok": True} and jobs == [("work-room", {**WATCH, "room": "family-room"})]
-    assert out["worker"]["ok"] and out["worker"]["room"] == "family-room"
+    assert out["worker"].get("line") != W.WORKER_OWN_ROOM.format(room="family-room")   # past the wall; its walled start: below
     assert out["not listed"] == out["not listed worker"] == {"ok": False, "line": W.WORKER_OWN_ROOM.format(room="example-room")}
     assert out["theirs"] == {"ok": False, "line": W.WORKER_OWN_ROOM.format(room="work-room")}
     assert y.administered("work-room") == ["family-room"] and y.administered("family-room") == y.administered("example-room") == []
