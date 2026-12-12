@@ -1413,7 +1413,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, job-week-line fix 2: a run keeps the line it fired under on its own row, so its launch reads the week even when its job has left the jobs file or changed, not folded to fit: jobs.py 12 (launch_line 5, 3 of them its docstring: the run's own line and that of the file's job of its name, kind and room now, the lowest; hold 5, 3 of them its docstring: the run's name and room read from its row, the next try from the file's job or none; jobs.run's row 1; with the papers, KEYS' words for week_under 1), ledger.py 1 (the column), words.py 1 (not tried again). 47,960: 47,946 plus 14.
 
-- `lines = 47960`
+2026-12-12, parallel-needs-2026-12-12: up to [needs] at_once needs on the road at once, built, checked, fixed and read cold side by side and landed one at a time in order (a fold at a need's turn, the carry of its read, merges paused by a failed deploy), the need workers spread over the accounts by their week and counted apart from per_account, and the test slots, not folded to fit: pipeline.py 283 (the road's count, the order key, fill, the land line, ready, fold, carry, the line file, the pause and resume, pick and spare, the reach bound, its docstring's paragraph), hold.py 56 (the slots, take, the slot wait, the waiter's run apart), needs.py 26 (fold_brief, the waiter's slots, ROAD, the two states' words), workers.py 14 (busy by kind, needy, needs_on, NEED_MOST, the slots' bind), words.py 12, config.py 12 (the six keys' words), cli.py 6 (resume), daemon.py 2 (need_build's account, the fold's end). 48,371: 47,960 plus 411.
+
+- `lines = 48371`
 
 ## Uncapped
 
