@@ -13,7 +13,8 @@ files into pieces changes.
 
 - An agent job takes `week_under`, a whole number from 1 to 99: a run starts only while the weekly meter of the account it
   would run on reads under it, as `yerk status` reads it, from a reading under 30 minutes old. With no `account` named, the
-  first account not resting whose week reads under the line runs it.
+  first account not resting whose week reads under the line runs it, and a run that waits for its account or the PC reads
+  the week again when it starts.
 - A run its line holds is not started: its row says why (past the line, or no reading), the machine room is told once for
   a streak of them with the account, its percent, the line and the next try, and the next fire tries again; a one-shot held
   this way is spent. A room with people is never told.
@@ -21,7 +22,7 @@ files into pieces changes.
   line naming it. A job without it runs as it did and keeps its taking.
 
 **Upgrading**: nothing to set; add `week_under` to an agent job's table to use it. budgets.toml's `[code]` ceiling rises
-by 79 to 47,877.
+by 148 to 47,946.
 
 ### room-wall-mounts-2026-12-12 (a room with people's shell is shut out of /mnt, where the disk is mounted again and Windows' drives sit)
 

@@ -3310,6 +3310,7 @@ secs = 60
 # its line read again at its worker's launch, the one place every road to a unit passes, by the fire's own reading, not
 # folded to fit: workers.py 40 (the launch hooks: their list 3, their read first in _launch 15, 3 of them its docstring;
 # held_back 16, 3 of them its docstring; the start's made and its held answer 4; the card's account 1; UNSTARTED 1),
-# jobs.py 27 (launch_line 17, 6 of them its docstring; hold, the fire's own hold out of under_line so both reads share
-# it, 5; fire 3 and its docstring 1; the hook given 1), words.py 1 (NOT_LAUNCHED). 47,945: 47,877 plus 68.
-lines = 47945
+# jobs.py 28 (launch_line 17, 6 of them its docstring; hold, the fire's own hold out of under_line so both reads share
+# it, 5; fire 3 and its docstring 1; the hook given 1; with the papers, KEYS' words for week_under 1), words.py 1
+# (NOT_LAUNCHED). 47,946: 47,877 plus 69.
+lines = 47946
