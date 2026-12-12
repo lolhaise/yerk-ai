@@ -1042,3 +1042,140 @@ def test_a_failed_adds_removal_takes_out_no_job_of_the_name_set_again_before_it(
     job = jobs.load(path, now=0)[0].get("f2")
     assert job is not None and job.payload == "a made-up note of b", (first, again)
     assert jobs.stamped(state, "f2", "r") == "made-for-b" and jobs.held(state, "f2") == jobs.fingerprint(job), (first, again)
+
+
+# C5e fix 2, P1: every post of the `send` tool to the room's own channel (its text, a voice note, the words after it, a file
+# and its caption) carries the comparison of who the calling session was made for with who the room answers now, under that
+# post's own key, made on the adapter's loop inside the post's coroutine right before each send. The stand-in owner adds a
+# person at the adapter's own step right before a send (its "before-post" pause), never a sleep.
+def _send_room(tmp_path, monkeypatch):
+    """her-room's daemon with the room's channel the Discord adapter on its stand-in client, its session made for the owner
+    (one turn run first), and a made-up voice note and file in its work folder."""
+    import base64
+    from types import SimpleNamespace as NS
+    from test_audience import her_room, say, wait_idle
+    from test_discord import HOOK, OWNER, ROOM_CH, Client
+    from yerk_ai.channels.discord import DiscordChannel
+    y, room_, state = her_room(tmp_path, monkeypatch)
+    say(room_, y.ledger, "1", "hello")
+    wait_idle(room_)
+    client, sent_voice = Client(), []
+
+    async def send_message(channel_id, *, params):        # the voice form, as Discord answers it
+        sent_voice.append(channel_id)
+        return {"id": str(4000 + len(sent_voice)), "flags": 8192}
+    client.http = NS(send_message=send_message)
+    d = DiscordChannel("token", OWNER, [HOOK], y.ledger, client=client, state=state)
+    d.add_room(ROOM_CH, room_)
+    y.channels["her-room"] = d
+    work = state / "rooms" / "her-room" / "work"
+    (ogg := work / "hello.ogg").write_bytes(b"OggS" + bytes(range(40)))
+    voice_note.sidecar(ogg).write_text(json.dumps({"bytes": ogg.stat().st_size, "duration": 1.5,
+                                                   "waveform": base64.b64encode(bytes(range(0, 64, 4))).decode()}))
+    (doc := work / "notes.txt").write_text("a made-up file\n")
+    return y, room_, d, client, sent_voice, ogg, doc
+
+
+def _added_at_a_post(y, d, monkeypatch, nth=1):
+    """The stand-in owner: a person added to her-room on the adapter's loop at its `nth` step right before a send."""
+    from test_audience import joined
+    real, seen = d._debug_pause, []
+
+    async def pause(point):
+        if point == "before-post":
+            seen.append(1)
+            if len(seen) == nth:
+                joined(y, 41)
+        await real(point)
+    monkeypatch.setattr(d, "_debug_pause", pause)
+    return seen
+
+
+def _said(client):
+    from test_discord import ROOM_CH
+    return [m for m in client.chans[ROOM_CH].sent if CANARY in (m.content or "")]
+
+
+def test_p1_a_voice_note_and_its_words_made_for_the_owner_go_out_of_the_room_not_once_it_answers_another(tmp_path, monkeypatch):
+    y, room_, d, client, voice, ogg, _ = _send_room(tmp_path, monkeypatch)
+    try:
+        seen = _added_at_a_post(y, d, monkeypatch)
+        out = asyncio.run(y.tool_send("her-room", f"the words of a note: {CANARY}", str(ogg), "her-room"))
+    finally:
+        room_.shutdown()
+    assert seen
+    assert voice == [] and _said(client) == [] and out == {"ok": False, "error": words.POST_OTHERS}, (voice, out)
+
+
+def test_p1_the_words_after_a_voice_note_are_compared_under_their_own_key_right_before_their_send(tmp_path, monkeypatch):
+    y, room_, d, client, voice, ogg, _ = _send_room(tmp_path, monkeypatch)
+    try:
+        seen = _added_at_a_post(y, d, monkeypatch, nth=2)     # the note went, made for who the room answered then
+        out = asyncio.run(y.tool_send("her-room", f"the words of a note: {CANARY}", str(ogg), "her-room"))
+    finally:
+        room_.shutdown()
+    assert len(seen) == 2 and len(voice) == 1
+    assert _said(client) == [] and out == {"ok": False, "error": words.POST_OTHERS}, out
+
+
+def test_p1_a_file_and_its_caption_made_for_the_owner_go_out_of_the_room_not_once_it_answers_another(tmp_path, monkeypatch):
+    y, room_, d, client, _, _, doc = _send_room(tmp_path, monkeypatch)
+    try:
+        seen = _added_at_a_post(y, d, monkeypatch)
+        out = asyncio.run(y.tool_send("her-room", f"a caption: {CANARY}", str(doc), "her-room"))
+    finally:
+        room_.shutdown()
+    from test_discord import ROOM_CH
+    assert seen
+    assert client.chans[ROOM_CH].sent == [] and out == {"ok": False, "error": words.POST_OTHERS}, out
+    [row] = [r for r in y.ledger.deliveries("her-room") if r["kind"] == "file"]
+    assert row["state"] == "failed" and row["error"] == words.POST_OTHERS
+
+
+def test_p1_a_voice_note_refused_as_voice_is_compared_again_before_it_goes_as_the_plain_file(tmp_path, monkeypatch):
+    import discord
+    from types import SimpleNamespace as NS
+    from test_audience import joined
+    y, room_, d, client, _, ogg, _ = _send_room(tmp_path, monkeypatch)
+
+    async def refuse(channel_id, *, params):              # Discord refuses the voice form; the owner adds a person meanwhile
+        joined(y, 41)
+        raise discord.HTTPException(NS(status=400, reason="Bad Request"), {"code": 50035, "message": "Invalid Form Body"})
+    client.http = NS(send_message=refuse)
+    try:
+        out = asyncio.run(y.tool_send("her-room", "", str(ogg), "her-room"))
+    finally:
+        room_.shutdown()
+    from test_discord import ROOM_CH
+    assert client.chans[ROOM_CH].sent == [] and out == {"ok": False, "error": words.POST_OTHERS}, out
+
+
+def test_p1_a_text_lost_on_the_connection_is_compared_again_before_it_is_sent_once_more(tmp_path, monkeypatch):
+    from test_audience import joined
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    from test_discord import ROOM_CH
+    ch, real = client.chans[ROOM_CH], client.chans[ROOM_CH].send
+
+    async def lost(content=None, file=None, nonce=None):  # the first try dies on the connection; a person added meanwhile
+        ch.send = real
+        joined(y, 41)
+        raise OSError("connection reset")
+    ch.send = lost
+    try:
+        out = asyncio.run(y.tool_send("her-room", f"a made-up line: {CANARY}", "", "her-room"))
+    finally:
+        room_.shutdown()
+    assert _said(client) == [] and out == {"ok": False, "error": words.POST_OTHERS}, out
+
+
+def test_p1_the_plain_road_a_voice_note_its_words_a_file_and_a_text_all_go(tmp_path, monkeypatch):
+    y, room_, d, client, voice, ogg, doc = _send_room(tmp_path, monkeypatch)
+    try:
+        notes = asyncio.run(y.tool_send("her-room", f"the words of a note: {CANARY}", str(ogg), "her-room"))
+        filed = asyncio.run(y.tool_send("her-room", f"a caption: {CANARY}", str(doc), "her-room"))
+        said = asyncio.run(y.tool_send("her-room", f"a line: {CANARY}", "", "her-room"))
+    finally:
+        room_.shutdown()
+    assert notes["ok"] and filed["ok"] and said["ok"], (notes, filed, said)
+    assert len(voice) == 1 and len(_said(client)) == 3
+    assert d.checks == {}                                  # every comparison taken by its own post

@@ -37,11 +37,14 @@ files into pieces changes.
 - A room's reply, its card's progress and a send of its own words are compared with who the room answers right before
   each is posted, on the same loop that adds a person: words made before a change are never posted after it; the messages
   they answered run again in a new session for whoever the room answers now.
+- A room's voice note, the words sent after it, and a file with its caption are compared with who the room answers right
+  before each is posted, as its text is, a post sent once more after a lost connection too: none of it goes once the room
+  answers others, and the room's `send` says so.
 - A job add that fails takes out only what it added itself: an add of the same name that came in between keeps its job.
 - The tests: each race a judge found is a test of its own, and a test that waited with no deadline fails in its own words
   after five seconds.
 
-**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 405 to 48,207.
+**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 426 to 48,224.
 
 ### room-wall-mounts-2026-12-12 (a room with people's shell is shut out of /mnt, where the disk is mounted again and Windows' drives sit)
 

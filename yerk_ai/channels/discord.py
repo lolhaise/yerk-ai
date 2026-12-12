@@ -1889,12 +1889,12 @@ class DiscordChannel:
                 continue
             body = f"{REDELIVERED}\n{r['body']}" if label else str(r["body"])
             await self._debug_pause("before-post")
-            if fits is not None and not fits():      # on the loop, no await before the send: who the room answers changed
-                for x in rows[i:]:                    # since the session made it, so none of it is posted, now or after a restart
-                    if x["state"] == "pending":
-                        self.ledger.delivery_set(x["key"], state="failed", error=words.POST_OTHERS)
-                raise OtherAudience()
             for tries in (1, 2):
+                if fits is not None and not fits():  # on the loop, no await before the send (its retry's too): who the room
+                    for x in rows[i:]:                # answers changed since the session made it, so none of it is posted, now
+                        if x["state"] == "pending":   # or after a restart
+                            self.ledger.delivery_set(x["key"], state="failed", error=words.POST_OTHERS)
+                    raise OtherAudience()
                 try:
                     m = await ch.send(body[:MAX], nonce=nonce_for(str(r["key"])))
                     break
@@ -1955,10 +1955,12 @@ class DiscordChannel:
         ids = await self.send_file(room, path, key=key or f"v{uuid.uuid4().hex[:12]}", inbound=inbound, voice=(meta, plain))
         return ids, "; ".join(plain)
 
-    async def _voice(self, ch: Any, path: Path, name: str, meta: dict[str, Any], nonce: str, plain: list[str]) -> Any:
+    async def _voice(self, ch: Any, path: Path, name: str, meta: dict[str, Any], nonce: str, plain: list[str],
+                     fits: Callable[[], bool] | None = None) -> Any:
         """One voice message: flag 8192, no content, the file as audio/ogg with its duration and waveform, through the bot's
         own HTTP client, since discord.py's send posts a file as application/octet-stream and Discord reads the voice fields
-        only beside an audio/ type. Refused (but for size), it goes as the plain file and `plain` says why."""
+        only beside an audio/ type. Refused (but for size), it goes as the plain file and `plain` says why, its send_file's
+        comparison made again right before it."""
         try:
             with handle_message_parameters(file=VoiceFile(str(path), name, meta), flags=discord.MessageFlags(voice=True),
                                            nonce=nonce) as params:
@@ -1970,6 +1972,8 @@ class DiscordChannel:
             if e.status == 413 or getattr(e, "code", None) == 40005:
                 raise                                 # too large as voice is too large as a file: send_file says so
             plain.append(refusal(e, upload_limit(ch)))
+            if fits is not None and not fits():
+                raise OtherAudience() from None
             return await ch.send(file=discord.File(str(path), filename=name), nonce=nonce)
         if not int(data.get("flags") or 0) & VOICE_FLAG:
             plain.append(words.VOICE_PLAIN)
@@ -1980,7 +1984,10 @@ class DiscordChannel:
         """The one file path: checked, sent from a snapshot under a new name, its message id
         recorded; any miss is a visible notice in the room and a ValueError for the caller. A file
         the same message already had in the room (a turn a crash cut short, run again) is not sent
-        twice: its message id comes back. With `voice` (send_voice's), it is posted as a voice message."""
+        twice: its message id comes back. With `voice` (send_voice's), it is posted as a voice message. A room's send to its own
+        channel carries its comparison (post_check, under `key`), made on the loop right before each send: a difference sends
+        nothing of it, the caption or the note either, and raises OtherAudience."""
+        fits = self.checks.pop((room, key), None) if key else None    # popped first: no road below leaves it behind
         key = key or f"f{uuid.uuid4().hex[:12]}"
         ch, name = await self._channel(room), safe_name(path.name)
         size = path.stat().st_size if path.is_file() else None
@@ -2004,12 +2011,17 @@ class DiscordChannel:
             try:
                 async with self._lock(room):
                     await self._debug_pause("before-post")
-                    m = await (self._voice(ch, snap or path, name, voice[0], nonce_for(f"{key}:0"), voice[1]) if voice else
+                    if fits is not None and not fits():   # on the loop, no await before the send: who the room answers changed
+                        raise OtherAudience()
+                    m = await (self._voice(ch, snap or path, name, voice[0], nonce_for(f"{key}:0"), voice[1], fits) if voice else
                                ch.send(content=caption[:MAX] or None, file=discord.File(str(snap or path), filename=name),
                                        nonce=nonce_for(f"{key}:0")))
                     await self._debug_pause("after-post")
             except discord.HTTPException as e:
                 why = refusal(e, upload_limit(ch))
+            except OtherAudience:                         # since the session made it: none of it posted, now or after a restart
+                self.ledger.delivery_set(f"{key}:0", state="failed", error=words.POST_OTHERS)
+                raise
         if m is None:
             self.ledger.delivery_set(f"{key}:0", state="failed", error=why)
             self.ledger.outbound(room=room, channel=str(ch.id), kind="file", chars=len(caption), file=name, error=str(why)[:300])

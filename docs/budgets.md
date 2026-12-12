@@ -1423,7 +1423,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, room-races-2026-12-12 (C5e fix 1, G7): each failure road of schedule_add ends only the taking it took and that taking's stamp, under the file's lock, its remove passing `mine`, not folded to fit: jobs 4. 48,207: 48,203 plus 4.
 
-- `lines = 48207`
+2026-12-12, room-races-2026-12-12 (C5e fix 2, P1): every post of the send tool to its room's own channel (a voice note, the words after it, a file with its caption, its text) carries the comparison under its own key, made right before each send and its retry, not folded to fit: discord 12 (send_file's and _voice's checks, _deliver's per try), daemon 5 (each post's key compared). 48,224: 48,207 plus 17.
+
+- `lines = 48224`
 
 ## Uncapped
 

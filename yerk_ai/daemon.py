@@ -785,6 +785,7 @@ class Yerkd:
             await ch.notify(room, f"{words.NOT_DONE} {words.NOT_SENT.format(name=Path(file).name, why=words.file_why('outside'))}")
             return {"ok": False, "error": f"{file} is outside this room's folders; only files from them can be sent; " "the room was told"}
         src = self.rooms.get(caller) or self.rooms[room]
+        fits = src.fits(src.rp.spec.audience) if caller == room and src.rp is not None else None   # made for whom: read at the call
         if bounce := await self.turned_back(caller, room, text, file):
             return {"ok": False, "error": bounce}
         self.sends += 1
@@ -794,15 +795,19 @@ class Yerkd:
         key = f"{turn}-s{self.sends}"                         # and this send's number: unique across restarts
         voice, why = voice_note.meta(Path(file)) if file else None, ""     # a note voice_note made goes as a voice message
         from .channels.discord import DeliveryFailed          # a post lost twice is the tool's error, as a lost one was
-        if caller == room and not file and src.rp is not None and (check := getattr(ch, "post_check", None)) is not None:
-            check(room, key, src.fits(src.rp.spec.audience))  # its own channel: compared on the loop right before the post
+        check = getattr(ch, "post_check", None) if fits is not None else None
+
+        def compared(k: str) -> str:                          # each post to its own channel (the text, a voice note, the words
+            if check is not None and fits is not None:        # after it, a file with its caption) under its own key: compared
+                check(room, k, fits)                          # on the loop inside that post's coroutine right before its send
+            return k
         try:
             if voice:                                         # Discord takes no words beside one, so they follow it
-                ids, why = await ch.send_voice(room, Path(file), voice, key=key, inbound=inbound)
-                ids += await ch.send_text(room, text, key=f"{key}-t", inbound=inbound) if text else []
+                ids, why = await ch.send_voice(room, Path(file), voice, key=compared(key), inbound=inbound)
+                ids += await ch.send_text(room, text, key=compared(f"{key}-t"), inbound=inbound) if text else []
             else:                                             # a page's room writes the words in its program when they answer it
-                ids = await (ch.send_file(room, Path(file), text, key=key, inbound=inbound) if file else
-                             ch.send_text(room, text, key=key, inbound=inbound))
+                ids = await (ch.send_file(room, Path(file), text, key=compared(key), inbound=inbound) if file else
+                             ch.send_text(room, text, key=compared(key), inbound=inbound))
         except (OSError, ValueError, DeliveryFailed) as e:
             return {"ok": False, "error": str(e)}
         except OtherAudience:
