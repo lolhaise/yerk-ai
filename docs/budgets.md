@@ -1423,7 +1423,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, need-2026-12-12-183: an owner room administers the rooms rooms.toml's `administers` names with its own tools, not folded to fit: daemon.py 31 (administered and admin_files with their docstrings, owner_only's check, the rules and the sign-ins' denies in spec_for), config.py 19 (the key's words, administers() and its call at the start), gates.py 12 (administers() and its skip of send-elsewhere, the import), words.py 0 (the line names the rooms it administers). 48,470: 48,408 plus 62.
 
-- `lines = 48470`
+2026-12-12, need-2026-12-12-183: a worker an owner room starts for a room with people it administers is that room's own people worker behind its walls, never the owner's: daemon.py 19 (worker_there with its docstring, tool_worker's road to it and its docstring), words.py 5 (worker_there's four lines and their comment). 48,494: 48,470 plus 24.
+
+- `lines = 48494`
 
 ## Uncapped
 

@@ -5,21 +5,23 @@ tool refuse it (a room books for itself only), could not open that sealed room's
 into it, so the watch was booked from the owner's command line instead. A room with no `administers`, a room whose privacy is not
 owner and a sealed room keep the walls they had."""
 import asyncio
+import json
 from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
+from test_people_workers import go, people
 from test_room_work_read import opened, work_files
 from test_trusted_room import layout
 from test_worker_folder_read import reads
 from test_workers import Record
 
-from yerk_ai import gates
+from yerk_ai import gates, workers
 from yerk_ai import words as W
 from yerk_ai.config import rooms
 from yerk_ai.daemon import Yerkd
 
-WATCH = {"action": "add", "name": "hourly-check", "when": "*:0/10", "what": "date", "kind": "script", "deliver": "tell"}
+WATCH = {"action": "add", "name": "hourly-check", "when": "hourly", "what": "date", "kind": "script", "deliver": "tell"}
 
 
 def edits(path: Path, rules: list[str]) -> bool:
@@ -71,6 +73,31 @@ def test_an_owner_room_books_jobs_and_starts_workers_for_the_rooms_it_administer
     y.room_confs["work-room"].pop("administers")
     assert asyncio.run(y.tool_schedule("work-room", {**WATCH, "room": "family-room"})) == {
         "ok": False, "line": W.WORKER_OWN_ROOM.format(room="family-room")} and len(jobs) == 1
+
+
+def test_a_worker_it_starts_for_a_room_with_people_it_administers_runs_behind_that_rooms_walls(tmp_path, monkeypatch):
+    """A worker started for a room with people it administers is that room's own people worker, as a timed agent job's run
+    for that room is: its layer alone, hidden, the people cap at most, one at a time, never the owner's model, account or
+    add-ons. An account, a model, a brief file or add-ons named for it are refused in a line naming the room, and so is a
+    second while one runs; a room with people and no walls of its own gets no worker at all."""
+    p = people(tmp_path, monkeypatch)
+    p.y.workers.conf.per_account = 5
+    p.y.room_confs["work-room"]["administers"] = ["family-room"]
+    theirs, = go(p.y.tool_worker("work-room", {"action": "start", "brief": "Sort the recipes.", "room": "family-room", "cap_minutes": 600}))
+    assert theirs["ok"] and theirs["room"] == "family-room", theirs
+    spec = json.loads((Path(theirs["staging"]) / "worker.json").read_text())
+    assert spec["people"] is True and spec["layer"] == str((p.private / "mom").resolve()) and spec["hidden"] is True
+    assert spec["cap"] == workers.PEOPLE_CAP * 60 and theirs["cap_minutes"] == workers.PEOPLE_CAP
+    for named in ({"account": p.y.accounts[0].name}, {"model": "m"}, {"brief_file": "/x"}, {"addons": ["web"]}):
+        out, = go(p.y.tool_worker("work-room", {"action": "start", "brief": "x", "room": "family-room", **named}))
+        assert out == {"ok": False, "line": W.WORKER_THERE_ASKS.format(room="family-room")}, named
+    again, = go(p.y.tool_worker("work-room", {"action": "start", "brief": "x", "room": "family-room"}))
+    assert again == {"ok": False, "line": W.WORKER_THERE_ONE.format(room="family-room", id=theirs["id"])}
+    assert len(p.units.calls) == 1
+    q = people(tmp_path / "open", monkeypatch, mom='tools = ["Read", "Grep", "Glob"]\n')
+    q.y.room_confs["work-room"]["administers"] = ["family-room"]
+    out, = go(q.y.tool_worker("work-room", {"action": "start", "brief": "x", "room": "family-room"}))
+    assert out == {"ok": False, "line": W.WORKER_THERE_NO_WALLS.format(room="family-room")} and q.units.calls == []
 
 
 def test_a_sealed_owner_room_and_a_room_that_is_not_the_owners_administer_none(tmp_path, monkeypatch):

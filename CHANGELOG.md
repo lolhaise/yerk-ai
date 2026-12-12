@@ -14,6 +14,10 @@ files into pieces changes.
 - `administers` in an owner room's rooms.toml table names the rooms it runs (a person's room it made, say). Its `schedule`
   books jobs for them and its `worker` starts workers for them, as `yerk schedule add --room` and `yerk worker start
   --room` do; any other room still gets the line that a room starts workers for itself and the rooms it administers only.
+- A worker it starts for a room with people is that room's own people worker behind its walls, as a timed agent job's run
+  for that room is: that room's layer alone, its model and add-ons, the people cap, one at a time. An account, a model, a
+  brief file or add-ons named for it are refused with one line naming the room, and a room with people and no walls of its
+  own gets no worker from it.
 - Its `send` posts into those rooms with no approve each time; a send to any other room still waits for the owner's word.
 - Its Read, Grep, Glob, Write and Edit reach those rooms' work folders and their layers of their own (voice, persona,
   rulebook, pinned memory). The secrets and each room's browser sign-ins stay denied, and a layer that is the private
@@ -23,7 +27,7 @@ files into pieces changes.
 - A room made like one that administers others (`yerk room add --like`) does not copy the key.
 
 **Upgrading**: nothing changes until you add `administers = ["<room>"]` to an owner room's table and deploy.
-budgets.toml's `[code]` ceiling rises by 62 to 48,470, and `[per_message.on_hit] recall` by 12 to 2,793 for the
+budgets.toml's `[code]` ceiling rises by 86 to 48,494, and `[per_message.on_hit] recall` by 12 to 2,793 for the
 new name in the answer to what Yerk can do (`[per_message] cap` by the same 12).
 
 ### parallel-needs-2026-12-12 (up to [needs] at_once needs built, checked and read cold at once, landed one at a time in order)

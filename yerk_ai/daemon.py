@@ -2249,6 +2249,20 @@ class Yerkd:
             return {"ok": False, "line": words.WORKER_OWN_ROOM.format(room=named)}
         return None
 
+    async def worker_there(self, room: str, req: dict[str, Any]) -> dict[str, Any]:
+        """An admin room's worker for `room`, whose privacy is not the owner's: that room's own people worker behind its walls,
+        one at a time on its own model and add-ons, as an agent job's run for it starts (Jobs.fire); none where it has
+        no walls of its own. Each refusal one line naming the room."""
+        if not self.people(room):
+            return {"ok": False, "line": words.WORKER_THERE_NO_WALLS.format(room=room)}
+        if any(req.get(k) for k in ("account", "model", "brief_file", "addons")):
+            return {"ok": False, "line": words.WORKER_THERE_ASKS.format(room=room)}
+        if busy := next((r["id"] for r in self.ledger.workers(running=True) if r["room"] == room), ""):
+            return {"ok": False, "line": words.WORKER_THERE_ONE.format(room=room, id=busy)}
+        out = await self.workers.start(room, str(req.get("brief") or ""), cap_minutes=float(req.get("cap_minutes") or 0),
+                                       tasks=list(req.get("tasks") or []), effort=str(req.get("effort") or ""), people=True)
+        return {**out, "line": words.WORKER_THERE_BROWSER.format(room=room)} if out.get("line") == words.WORKER_HERE_BROWSER else out
+
     def administered(self, room: str) -> list[str]:
         """The rooms an owner room that is not sealed administers with its own tools (rooms.toml `administers`, config.administers
         read it at the start): its schedule and worker tools set jobs and workers for them (owner_only), its send posts into them
@@ -2330,10 +2344,15 @@ class Yerkd:
 
     async def tool_worker(self, room: str, req: dict[str, Any]) -> dict[str, Any]:
         """The `worker` tool (rooms only: no server a worker is given holds it). `yerk worker` comes through
-        /control, which keeps every form, for any room. A people room's call is its own workers' only (Workers.handle)."""
+        /control, which keeps every form, for any room. A people room's call is its own workers' only (Workers.handle); an
+        owner room's start for a room it administers whose privacy is not the owner's is that room's own worker (worker_there)."""
         action = str(req.get("action") or "")
         named = str(req.get("room") or "") if action == "start" else ""
-        return self.owner_only(room, named, action) or await self.workers.handle(room, req, people=self.people(room))
+        if refused := self.owner_only(room, named, action):
+            return refused
+        if named and named != room and named in self.room_confs and not self.owner(named):
+            return await self.worker_there(named, req)
+        return await self.workers.handle(room, req, people=self.people(room))
 
     async def tool_schedule(self, room: str, req: dict[str, Any]) -> dict[str, Any]:
         """The `schedule` tool (add, remove, list); the job runner's hand-offs come through /control. An agent,
