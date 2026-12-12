@@ -180,6 +180,7 @@ add a one-shot or a recurring job, remove one, or list them (the room's `schedul
 - `--wakes WAKES`: add: a watch, the most turns it wakes its room in any hour, 1 to 60 (default 6)
 - `--cap CAP`: add: minutes before the run is stopped
 - `--account ACCOUNT`: add: agent jobs, the account to run on
+- `--week-under PERCENT`: add: agent jobs, a run starts only while the week of the account it would run on reads under this percent, 1 to 99; else it is held and the machine room told
 - `--model MODEL`: add: agent jobs, the worker's model, an alias or a full id on the install's list (default [workers], else the room's)
 - `--effort EFFORT`: add: agent jobs, the worker's thinking level, one of low, medium, high, xhigh, max (default [workers], else the room's)
 - `--addon ADDON`: add: agent jobs, one of the room's own add-on tools the worker gets too, a tool or a server's name (repeat for each), beside the room's worker_addons; repeat for each
