@@ -397,7 +397,7 @@ def test_t12_a_make_whose_add_is_refused_is_made_with_its_webhook_and_key_kept_a
     assert box.dc.test_senders == {55, 22} and len(box.fake.made) == 2 and secrets(box) == ["discord.token", "second.webhook", "tryout.webhook"]
 
 
-def test_t13_a_make_reserves_its_key_first_never_writes_over_a_file_and_a_make_that_fails_leaves_nothing(box):
+def test_t13_a_make_reserves_its_key_first_never_writes_over_a_file_and_a_make_that_fails_leaves_nothing(box, monkeypatch):
     (kept := box.priv / "secrets" / "tryout.webhook").write_bytes(THEIRS)
     assert config(box, "test-sender-make", to="her-room", name="tryout") == {"ok": False, "line": words.CONFIG_HOOK_THERE.format(name="tryout")}
     assert kept.read_bytes() == THEIRS and box.fake.made == [] and box.fake.asked == []      # never asked to be made
@@ -417,6 +417,14 @@ def test_t13_a_make_reserves_its_key_first_never_writes_over_a_file_and_a_make_t
     assert config(box, "test-sender-make", to="her-room", name="third")["ok"]
     assert seen == [(True, b"", 0o600)] and (box.priv / "secrets" / "third.webhook").read_text() == ADDRESS + "-again\n"
     assert [r[2] for r in rows(box.y)] == ["refused", "refused", "refused", "done"]
+    opened, real = [], os.open
+
+    def counting(path, flags, *a, **kw):
+        opened.extend([flags] if str(path).endswith("fourth.webhook") else [])
+        return real(path, flags, *a, **kw)
+    monkeypatch.setattr(os, "open", counting)
+    assert config(box, "test-sender-make", to="her-room", name="fourth")["ok"]
+    assert len(opened) == 1 and opened[0] & os.O_EXCL and opened[0] & os.O_NOFOLLOW      # the reservation: the one open of that file
 
 
 def test_t14_a_put_back_leaves_nothing_of_the_call_and_backups_goes_when_the_call_made_it(box, monkeypatch):
