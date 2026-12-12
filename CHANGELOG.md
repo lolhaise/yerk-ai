@@ -9,6 +9,21 @@ files into pieces changes.
 
 ## 2026-12-12
 
+### need-2026-12-12-181 (pay with another of your cards when the store shows the card it keeps on file first)
+
+- In a room with the hands plug-in's browser, a checkout that shows a card the store keeps on file, with its form for
+  another card behind the store's own button, now takes that button on your word: on a payment page `click` presses
+  the store's own control for another card (Use a different card or payment method, Add a new card, Change payment
+  method and the like, as its whole words), by its label only, judged and pressed in one page call. Then the room takes
+  a new picture and `pay` types the card you saved with `/card` into the form it shows, only for the total you said
+  approve to, as before (`another-card` in `yerk abilities`).
+- Refused, said in words: such a control that sends the checkout's form (it could pay with the store's own card), by
+  your word or not, where the tab hold gives you that tab; the same control asked by position, with the way. A
+  picture of the tab taken before the press is read for neither pay nor a click by position (hands' branch
+  need-2026-12-12-181).
+- **Upgrading:** budgets.toml's `mcp__hands__` 14,546 and `total` 147,370 (each with its dated note); an install with
+  its own budgets.toml takes the same lines.
+
 ### parallel-needs-2026-12-12 (up to [needs] at_once needs built, checked and read cold at once, landed one at a time in order)
 
 - With `[needs] at_once` above 1, up to that many needs are on the road at once: each is built as soon as it is filed,

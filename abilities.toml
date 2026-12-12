@@ -663,6 +663,27 @@ free_path = "this is the free path"
 asked_as = ["buy it for me", "buy this for me", "order it for me", "purchase it for me", "make the purchase", "check out for me",
             "checkout for me", "use my card", "pay with my card", "save my card", "complete the purchase"]
 
+# need-2026-12-12-181: a room asked to buy something with another of the owner's cards reached a checkout that showed the card
+# the store keeps on file, its form for another card behind the store's own button, and the browser refused that button on
+# the payment page, where a click took a box or a choice alone; so no card but the store's could be paid with.
+[abilities.another-card]
+state = "built"
+what = "Pays a store's checkout with another card the owner saved with /card when the store shows a card it keeps on file first: on their word the browser presses the store's own control for another card, then pays as buy does, only for the total they said yes to."
+how = [
+  "The store's own control, by its whole words: Use a different card or payment method, Use another or a new card, Pay with a different card, Add a new card, Add card, Add a payment method, New card, Other payment methods, Change card or payment method; a card the store keeps, a gift card, an address and a pay button are none of them.",
+  "Pressed on the owner's word, by its label only: on a payment page the browser judges the control and presses it in one page call, a button that sends no form or a link, so a page that draws its pay button under a spot between the look and the press is never pressed; asked by position it is refused with that way.",
+  "Never one that sends the checkout's form: a form's submit button, the default, can pay with the card the store keeps, so it is refused, the owner's word or not, and the owner chooses the card on that tab themselves by the tab hold; a label is never one, and a radio or a checkbox with those words stays a choice.",
+  "Then a new picture: the tab's picture from before the press is read neither for pay's card fields nor for a click by position, so the room takes a new shot, reads each card field's spot off it and pays with the card the owner named, which the money gate shows them by its name, brand and last four.",
+  "No card of the owner's on file yet: the owner saves it with /card in any room, never in a message, and pay names the saved ones; which card a store charges is the store's, so a page that still shows its kept card chosen beside the new form is read and said to the owner before pay.",
+]
+tier = "free"
+needs = "the owner's Discord rooms for /card, and the browser ability with pay in its plug-in at a version that presses a store's own control for another card"
+price = "none from Yerk; the purchase is the store's price, on the card the owner names"
+free_path = "this is the free path"
+asked_as = ["use a different card", "pay with a different card", "use another card", "pay with another card", "not the card on file",
+            "not the saved card", "use my other card", "a different card than the one saved", "add a new card at checkout",
+            "use a different payment method"]
+
 # need-2026-11-01-33: a room asked to cancel a booking by the Cancel link in its confirmation mail had the mail's words and
 # no link's address, since the mail tool's text strips the tags, and the mail would not open by its row in the browser.
 # need-2026-11-07-74: a room asked whether a guest booking was still live read its mails with every link stripped again,
@@ -2744,7 +2765,7 @@ needs = ["program:bwrap"]
 what = "your own Chrome, signed in, for logins, site accounts and buying"
 group = "reach"
 default = "off"
-abilities = ["logins", "site-accounts", "buy"]
+abilities = ["logins", "site-accounts", "buy", "another-card"]
 needs = ["private"]
 
 [menu.email]
