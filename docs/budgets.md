@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 147229`
+- `total = 147848`
 
 ## [session_start.claude_code]
 
@@ -224,9 +224,11 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-11, need-2026-12-11-179: Yerk's own `ask` tool (an owner room asks the other assistant in the channel it watches for a step only that assistant can do, one post there under a mention of it, and its answer comes back as a turn of its own), 729 as a room's JSON spaces its entry, measured the way the `codes` (826), `usage` (769), `setup` (630) and `new_room` (1,097) lines were, each of those read again at its own figure on this tree: yerk_tools 41,304 to 42,033. No other line was lowered to pay for it, the total rose by the 729 (to 147,229).
 
+2026-12-12, need-2026-12-12-188: Yerk's own `form_file` tool (a file of a room's work folder put where the room's own browser reads a form's file from, when that browser sees its browser folder alone, a container's, and its file upload cannot read the work folder; every room's), 619 as a room's JSON spaces its entry, measured the way the `ask` (729), `codes` (826) and `usage` (769) lines were, each of those read again at its own figure on this tree: yerk_tools 42,033 to 42,652. No other line was lowered to pay for it, the total rose by the 619 (to 147,848).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 42033`
+- `yerk_tools = 42652`
 - `deferred_tool_names = 6180`
 - `mcp__hands__ = 14405`
 - `mcp__web-ladder__web_image = 913`
@@ -1417,7 +1419,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, parallel-needs-2026-12-12 fix 1: the line file written on every tick while a head is on the land line and removed at at_once 1 or when the line is empty, a ready need whose pull request a person merged taken down checked's merged road (and a land turn's merge refused on a merged one), a pause cleared at 1 and said to the need that takes the line, not folded to fit: pipeline.py 26 (line() 1 fewer, its docstring 2 more; hand 9, 3 of them its docstring, checked's own road 3 fewer into it; waited 8, 3 of them its docstring; the tick's read of a ready need 2; the refused merge's road 2; the pause cleared at 1 5; the paused line at the take 2; land's docstring 2), words.py 0 (the paused line's words fit the need that takes the line). 48,408: 48,382 plus 26.
 
-- `lines = 48408`
+2026-12-12, need-2026-12-12-188: the form_file tool (a file of a room's work folder put in its browser folder's uploads/, read and written part by part from the room's own folder, and named as the room's own browser sees that folder), not folded to fit: daemon.py 39 (tool_form_file 38, 5 of them its docstring; FORM_MOST 1; YERK_TOOLS on its own line), mcp_server.py 9 (the tool 7, 4 of them its description; the protocol's line 1; the docstring's reason 1), words.py 5, config.py 2 (browser_folder's words). 48,463: 48,408 plus 55.
+
+- `lines = 48463`
 
 ## Uncapped
 

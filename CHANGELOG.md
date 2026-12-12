@@ -9,6 +9,20 @@ files into pieces changes.
 
 ## 2026-12-12
 
+### need-2026-12-12-188 (a room attaches a file of its work folder to a form when its browser sees its own folder alone)
+
+- Yerk's new `form_file` tool, in every room: a file of the room's work folder, 20 MB at most, is copied into
+  `work/browser/uploads/` and the tool answers the path the room's own browser gives its file upload. A browser that
+  sees that folder alone (one run in a container with it mounted) cannot read the rest of the work folder, and a room
+  with no shell had no way to put the file there, so a form that needed a file could not be sent.
+- The file is read and written part by part from the room's own folder: a link anywhere on the way is refused, never
+  followed. A file already in the browser folder is named without a copy. A room whose browser reads its work folder
+  itself (the web plug-in's form browser, the owner's browser) is told so.
+
+**Upgrading**: set `browser_folder` in rooms.toml for each room whose browser add-on sees its `work/browser` folder
+alone, as the path it sees it at (such as `/data`); unset, the tool says the room's browser reads its work folder.
+budgets.toml's `yerk_tools` rises by 619 and the session start's total with it, and its `[code]` ceiling by 55.
+
 ### parallel-needs-2026-12-12 (up to [needs] at_once needs built, checked and read cold at once, landed one at a time in order)
 
 - With `[needs] at_once` above 1, up to that many needs are on the road at once: each is built as soon as it is filed,

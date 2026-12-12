@@ -1,6 +1,6 @@
 # Tools
 
-The 34 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
+The 35 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
 
 Written by `yerk docs own` from yerk_ai/mcp_server.py (build) and workers.WORKER_TOOLS; change those and run it again, never this page.
 
@@ -515,6 +515,17 @@ times at most): Read it, then answer. When Read refuses a picture, zoom 0, 0, 1,
 - `y0`: number, required
 - `x1`: number, required
 - `y1`: number, required
+
+## form_file
+
+```text
+Puts a file of this room's work folder (a resume, a letter, a picture; 20 MB at most) where this room's own browser
+reads a form's file from, when that browser sees its own folder alone and its file upload cannot read the work folder:
+`path` the file's path. Returns the path to give that browser's file upload. A room whose browser reads the work folder
+itself is told so, and its upload takes the file's own path.
+```
+
+- `path`: string, required
 
 ## github_state
 

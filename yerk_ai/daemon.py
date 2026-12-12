@@ -60,10 +60,11 @@ YERK_TOOLS = ["mcp__yerk__send", "mcp__yerk__hold", "mcp__yerk__recall", "mcp__y
               "mcp__yerk__github_state", "mcp__yerk__page", "mcp__yerk__texts", "mcp__yerk__transcripts",
               "mcp__yerk__attachments", "mcp__yerk__zoom", "mcp__yerk__texting", "mcp__yerk__show", "mcp__yerk__people", "mcp__yerk__unsend",
               "mcp__yerk__saved", "mcp__yerk__logins", "mcp__yerk__setup", "mcp__yerk__new_room", "mcp__yerk__usage", "mcp__yerk__codes",
-              "mcp__yerk__ask"]
+              "mcp__yerk__ask", "mcp__yerk__form_file"]
 SETUP_TOOL = "mcp__yerk__setup"      # the owner's rooms' alone: spec_for leaves it off every other room's allow
 OWNER_TOOLS = (SETUP_TOOL, "mcp__yerk__new_room", "mcp__yerk__usage", "mcp__yerk__ask")     # each the owner's rooms' alone, as setup is
 USAGE_DAYS = 31        # the most days back one `usage` call sums, a month's
+FORM_MOST = 20 << 20   # bytes of a file form_file puts in a room's browser folder, as the web plug-in's upload takes
 WHO_MOST = 300         # characters: the new_room tool's sentence on who the person is, written into the new room's persona
 UNSEND_MOST = 20       # the messages one `unsend` call takes back, each read and then deleted or edited on its own
 SAVED_PARTS = {"card": paycards.PARTS, "login": logins.PARTS}   # what the `saved` tool's tap and /saved show of each kind, in order
@@ -1368,6 +1369,44 @@ class Yerkd:
             r = {"ok": False, "error": e.strerror or str(e)}
         log.info("zoom: %s, %s", room, f"{p.name}, box {r['box_px']} at {r['scale']}x" if r["ok"] else r["error"][:160])
         return r
+
+    async def tool_form_file(self, room: str, path: str) -> dict[str, Any]:
+        """The `form_file` tool: a file of the calling room's work folder put, 0600, in its browser folder's uploads/ and
+        named as the room's own browser sees it (rooms.toml `browser_folder`), since a browser that sees that folder alone (a
+        container's) takes a form's file only from there and a room without a shell put none there (need 188). Read and
+        written part by part from the room's own folder (nolink): a link on the way refused, never followed. One already in
+        the browser folder is named, not copied; FORM_MOST at most."""
+        seen, own = str(self.room_confs.get(room, {}).get("browser_folder") or "").rstrip("/"), self.state / "rooms" / room
+        if room not in self.rooms or not seen:
+            return {"ok": False, "error": words.FORM_FILE_NO_BROWSER}
+        p = Path(os.path.normpath(own / "work" / Path(path).expanduser()))
+        base = next((b for b in (own, own.resolve()) if p.is_relative_to(b / "work") and p != b / "work"), None)
+        if base is None:
+            return {"ok": False, "error": words.FORM_FILE_NOT_HERE.format(name=p.name)}
+        parts = p.relative_to(base).parts
+
+        def put() -> str:
+            with nolink.Folder(base, *parts[:-1], make=False) as d:
+                fd = os.open(nolink.plain(p.name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=d.fd)
+                with open(fd, "rb") as f:
+                    if not stat.S_ISREG((st := os.fstat(fd)).st_mode):
+                        raise OSError(errno.EINVAL, words.REVERSE_NO_FILE.format(name=p.name))
+                    if st.st_size > FORM_MOST:
+                        raise OSError(errno.EFBIG, words.FORM_FILE_BIG.format(name=p.name, mb=round(st.st_size / 2**20, 1), most=FORM_MOST >> 20))
+                    data = f.read(FORM_MOST + 1)
+            if len(parts) > 2 and parts[1] == "browser":     # already where the browser reads: its own name there
+                return "/".join([seen, *parts[2:]])
+            with nolink.Folder(base, "work", "browser", "uploads") as d:
+                d.write(p.name, data)
+            return f"{seen}/uploads/{p.name}"
+        try:
+            there = await asyncio.to_thread(put)
+        except (FileNotFoundError, IsADirectoryError):
+            return {"ok": False, "error": words.REVERSE_NO_FILE.format(name=p.name)}
+        except OSError as e:
+            return {"ok": False, "error": nolink.LINKED if e.errno == errno.ELOOP else e.strerror or str(e)}
+        log.info("form_file: %s, %s as %s", room, p.name, there)
+        return {"ok": True, "path": there, "line": words.FORM_FILE_PUT.format(name=p.name, path=there)}
 
     async def tool_need(self, room: str, asked: str, tried: str, needed: str, shadow: str = "") -> dict[str, Any]:
         """The `need` tool: what a room could not do, filed as one line (needs.file), folded into an open need of the same

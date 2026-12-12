@@ -137,6 +137,8 @@ ROOM_WORDS = {
     "allow": "permission rules beyond Read (the tool goes in `tools` too); the gates run first. An owner room carries [defaults] allow unless it sets its own",
     "allow_remove": "tools an owner room does without, out of the allow it inherits from [defaults]",
     "also": "which of yerkd.toml's [memory] also roots reach the room's recall, read_memory and names (unset: all of them)",
+    "browser_folder": "where the room's own browser add-on sees the room's work/browser folder when it sees that folder alone (a "
+    "container's, such as /data): form_file puts a file there and names it by this path (unset: the room's browser reads its work folder)",
     "card": "count: a room with people shows its newest holding line and a step count, never a step's words "
     "(unset, steps or any other value: the owner rooms' card, the model's newest line and one row per step, done or not done)",
     "channel": "the chat the room is, discord:<channel id>",

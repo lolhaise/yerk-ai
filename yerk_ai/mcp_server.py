@@ -2,14 +2,14 @@
 # official Python SDK) and the send tool's shape are adapted from Hermes Agent v0.22.2,
 # mcp_serve.py (create_mcp_server, messages_send), https://github.com/NousResearch/hermes-agent
 # Copyright (c) 2025 Nous Research. MIT License. See NOTICE.
-"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: thirty-four tools (send,
+"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: thirty-five tools (send,
 unsend, hold, recall, read_memory, remember, worker, schedule, settings, transcribe, voice_note, seen, render, watch, transcripts, need, text, email, delete, github_state,
-page, texts, texting, attachments, zoom, show, people, saved, logins, setup, new_room, usage, codes, ask; setup, new_room, usage and ask the owner's rooms' alone,
+page, texts, texting, attachments, zoom, show, people, saved, logins, setup, new_room, usage, codes, ask, form_file; setup, new_room, usage and ask the owner's rooms' alone,
 new_room because no room writes rooms.toml or acts as the bot, usage because it shows every room and every account and no room reads the ledger, ask because
 the other assistant it asks acts as the owner). Transcribe, voice_note, watch, transcripts, text, email, github_state, attachments, unsend, ask
 and saved are here and not plug-ins because the daemon has the network (github_state the token, unsend, ask and saved the bot) and a room's shell has none, saved
 also because only the daemon reads the secrets and no room may, codes for both (the mailbox's login is a secret), logins because no room
-writes the secrets folder, seen because no owner
+writes the secrets folder, form_file because a room may have no shell to copy a file where its browser reads it, seen because no owner
 room has a Write tool, render because LibreOffice needs a writable /tmp a room's sandbox does not give (and LaTeX a sandbox of its own, a shell or
 none), delete because that sandbox mounts all but the room's folders read-only, zoom because ffmpeg in a room's shell waits on an approval no
 one gives mid-turn, and show because that shell reaches no screen. A worker gets none of it: with [workers] yerk_tools its own stdio server
@@ -104,6 +104,7 @@ class Daemon(Protocol):
     async def tool_texting(self, room: str, op: str, person: str, value: str, said: str) -> dict[str, Any]: ...
     async def tool_attachments(self, room: str, message: str, name: str) -> dict[str, Any]: ...
     async def tool_zoom(self, room: str, path: str, x0: float, y0: float, x1: float, y1: float) -> dict[str, Any]: ...
+    async def tool_form_file(self, room: str, path: str) -> dict[str, Any]: ...
     async def tool_show(self, room: str, path: str, screen: str = "") -> dict[str, Any]: ...
     async def tool_people(self, room: str, op: str, person: str = "", said: str = "") -> dict[str, Any]: ...
     async def tool_saved(self, room: str, name: str = "", part: str = "") -> dict[str, Any]: ...
@@ -536,6 +537,14 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         quarter), so look at the whole first and zoom where the answer is. Returns a PNG 2000 px on its long side (enlarged 4
         times at most): Read it, then answer. When Read refuses a picture, zoom 0, 0, 1, 1 makes the whole of it one Read opens."""
         return json.dumps(await daemon.tool_zoom(caller_room(ctx), path, x0, y0, x1, y1))
+
+    @mcp.tool()
+    async def form_file(path: str, *, ctx: Context) -> str:
+        """Puts a file of this room's work folder (a resume, a letter, a picture; 20 MB at most) where this room's own browser
+        reads a form's file from, when that browser sees its own folder alone and its file upload cannot read the work folder:
+        `path` the file's path. Returns the path to give that browser's file upload. A room whose browser reads the work folder
+        itself is told so, and its upload takes the file's own path."""
+        return json.dumps(await daemon.tool_form_file(caller_room(ctx), path))
 
     @mcp.tool()
     async def github_state(branch_or_pr: str, *, ctx: Context) -> str:

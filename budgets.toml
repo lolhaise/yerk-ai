@@ -8,7 +8,7 @@
 # The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and
 # Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 [session_start]
-total = 147229
+total = 147848
 
 # Load order, most stable first, so the cached start of the prompt survives.
 # The first parts are Claude Code's own (its default prompt, the built-in tools
@@ -592,10 +592,15 @@ total = 147229
 # own), 729 as a room's JSON spaces its entry, measured the way the `codes` (826), `usage` (769), `setup` (630) and
 # `new_room` (1,097) lines were, each of those read again at its own figure on this tree: yerk_tools 41,304 to 42,033. No
 # other line was lowered to pay for it, the total rose by the 729 (to 147,229).
+# 2026-12-12, need-2026-12-12-188: Yerk's own `form_file` tool (a file of a room's work folder put where the room's own
+# browser reads a form's file from, when that browser sees its browser folder alone, a container's, and its file upload
+# cannot read the work folder; every room's), 619 as a room's JSON spaces its entry, measured the way the `ask` (729),
+# `codes` (826) and `usage` (769) lines were, each of those read again at its own figure on this tree: yerk_tools 42,033
+# to 42,652. No other line was lowered to pay for it, the total rose by the 619 (to 147,848).
 [session_start.claude_code]
 claude_code_prompt = 10966
 builtin_tools = 12132
-yerk_tools = 42033
+yerk_tools = 42652
 deferred_tool_names = 6180
 mcp__hands__ = 14405
 mcp__web-ladder__web_image = 913
@@ -3334,4 +3339,9 @@ secs = 60
 # own road 3 fewer into it; waited 8, 3 of them its docstring; the tick's read of a ready need 2; the refused merge's road
 # 2; the pause cleared at 1 5; the paused line at the take 2; land's docstring 2), words.py 0 (the paused line's words
 # fit the need that takes the line). 48,408: 48,382 plus 26.
-lines = 48408
+# 2026-12-12, need-2026-12-12-188: the form_file tool (a file of a room's work folder put in its browser folder's uploads/,
+# read and written part by part from the room's own folder, and named as the room's own browser sees that folder), not
+# folded to fit: daemon.py 39 (tool_form_file 38, 5 of them its docstring; FORM_MOST 1; YERK_TOOLS on its own line),
+# mcp_server.py 9 (the tool 7, 4 of them its description; the protocol's line 1; the docstring's reason 1), words.py 5,
+# config.py 2 (browser_folder's words). 48,463: 48,408 plus 55.
+lines = 48463
