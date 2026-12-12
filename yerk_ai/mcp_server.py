@@ -111,6 +111,8 @@ class Daemon(Protocol):
                           symbols: bool = True) -> dict[str, Any]: ...
     async def tool_setup(self, room: str, op: str = "list", name: str = "") -> dict[str, Any]: ...
     async def tool_new_room(self, room: str, name: str, person: str, voice: str, who: str, said: str, like: str = "") -> dict[str, Any]: ...
+    async def tool_config(self, room: str, kind: str, to: str = "", name: str = "", file: str = "", hook: str = "",
+                          said: str = "") -> dict[str, Any]: ...
     async def tool_usage(self, room: str, of: str = "", days: int = 7) -> dict[str, Any]: ...
     async def tool_codes(self, room: str, minutes: int = CODE_MINUTES, wait: int = 0) -> dict[str, Any]: ...
     async def tool_ask(self, room: str, text: str) -> dict[str, Any]: ...
@@ -401,6 +403,17 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         who the person is to the owner. It answers after Yerk's quiet restart. `said`: the owner's own words in this turn
         asking it, three or more. Say its `line`."""
         return json.dumps(await daemon.tool_new_room(caller_room(ctx), name, person, voice, who, said, like))
+
+    @mcp.tool()
+    async def config(kind: str, room: str = "", name: str = "", file: str = "", id: str = "", said: str = "", *, ctx: Context) -> str:
+        """Changes Yerk's own settings when the owner asks, in the owner's own rooms only. `kind`: test-sender-add, a Discord
+        webhook whose posts Yerk takes as the owner's tests, from `file` (one line of its address, in your work folder) or
+        `name` (its key test-sender-make keeps); test-sender-remove, by its webhook `id`; test-sender-make, a webhook made on
+        `room`'s channel, kept as key `name`, then added; key-put, the key in `file` (in your work folder) moved into the
+        secrets folder as `name`; restart, Yerk's quiet restart, whose outcome is said here after it. A test sender is live at
+        once. `said`: the owner's own words in this turn asking it, three or more. Never write an address, a token or a key
+        in a message. Say its `line`."""
+        return json.dumps(await daemon.tool_config(caller_room(ctx), kind, room, name, file, id, said))
 
     @mcp.tool()
     async def usage(room: str = "", days: int = 7, *, ctx: Context) -> str:
