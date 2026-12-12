@@ -309,6 +309,29 @@ def gate_settings(folder: Path, window: int = 0, shell: dict[str, Any] | None = 
     return path
 
 
+def room_browser(work: Path) -> str:
+    """A room with people's work folder `work`, its form browser's folder `browser` in it, that folder's `profile` and the
+    nightly sweep's KEEP (retention.KEEP), made before any process of the room's or of a worker of its starts (Yerkd.spec_for,
+    Workers.start): the web plug-in's form browser runs on the profile by its path, outside every wall, so the room's wall's
+    denies and a people worker's read-only bind of `browser` must land on folders that are there (systemd skips a "-" bind
+    whose path is missing). A link AT `browser` or AT `profile` is removed first, never followed; a missing folder is made
+    0700; KEEP is written private when it is missing or a link. A plain file at either name is left as it is (the plug-in
+    refuses one at the profile's in words) and said, never raised: "" when `browser` is a real folder after, else what is there."""
+    work.mkdir(parents=True, exist_ok=True)
+    for part in (browser := work / "browser", browser / "profile"):
+        if part.is_symlink():
+            part.unlink()
+        if not part.exists():                   # a plain file at the profile's name stays: the plug-in refuses it in words
+            part.mkdir(mode=0o700)
+        if not stat.S_ISDIR(part.lstat().st_mode):
+            log.warning("workers: %s is not a folder; left as it is", part)
+            if part == browser:
+                return words.BROWSER_NOT_FOLDER
+    if (keep := browser / "KEEP").is_symlink() or not keep.exists():      # the nightly sweep's mark (retention.KEEP)
+        write_private(keep, "this room's own browser profile: its sign-ins\n")
+    return ""
+
+
 def walled_shell(conf: dict[str, Any], token: str, work: Path) -> dict[str, Any]:
     """A people room's worker's shell: the daemon's wall for a trusted room (daemon.WALL: no command outside it, no start
     without it), its room's own network allowlist (none: no domain at all), its account's token file denied a read, and its
@@ -1610,6 +1633,8 @@ class Workers:
         if people and (not self.private or any(h.is_relative_to(layer) for h in (private, state))
                        or any(layer.is_relative_to(h) for h in (private / "secrets", state))):
             return {"ok": False, "error": f"room {room} has no layer of its own, and a worker from a room with people reads that alone"}
+        if people:                                          # its room's form browser folder before anything of its: its unit binds it
+            room_browser(self.state / "rooms" / room / "work")       # read-only, and a "-" bind of a missing folder binds nothing
         if people:                                          # its spec's from the start: its unit, its gate and its fence read them
             more = {**(more or {}), "people": True, "layer": str(layer), "token_file": own_token(acct), "gate": self.gate}
         wid = uuid.uuid4().hex[:6]

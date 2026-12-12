@@ -232,14 +232,8 @@ class Yerkd:
         conf = self.room_confs[name]
         rdir = self.state / "rooms" / name
         (work := rdir / "work").mkdir(parents=True, exist_ok=True)
-        if self.people(name):             # its browser's folder, profile and KEEP before its first process: the wall's denies land on them
-            for part in (browser := work / "browser", browser / "profile"):
-                if part.is_symlink():
-                    part.unlink()
-                if not part.exists():                   # a plain file at the profile's name stays: the plug-in refuses it in words
-                    part.mkdir(mode=0o700)
-            if (keep := browser / "KEEP").is_symlink() or not keep.exists():      # the nightly sweep's mark (retention.KEEP)
-                write_private(keep, "this room's own browser profile: its sign-ins\n")
+        if self.people(name) and (found := workers.room_browser(work)):   # its browser's folder, profile and KEEP first: the wall's denies land on them
+            raise NotADirectoryError(found)     # as the profile's mkdir under a file raised: no process on a browser folder that is none
         layer = context.layer_dir(self.private, conf)
         self.rules_news(name)          # first, the look a new session starts with: a rule filed meanwhile is told twice, never lost
         parts = context.session_start(self.private, conf, self.budgets, self.memory.root / memory.RULES, name)   # no pack: first_pack

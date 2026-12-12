@@ -387,6 +387,10 @@ install that keeps its own budgets.toml raises them the same.
   serves that worker's add-ons with a key that says so, set after the table's own, and web_browser refuses in words,
   before it makes anything, wherever that key is set and no room is named. Such an add-on is named its room already
   (above); an owner room's worker and a room's own session are as before.
+- A worker from a room with people starts only once its room's browser folder is there: whatever starts it (a job of the
+  room fired before the room's next run, or the room's own `worker` tool in a session from before it had people), the
+  start first makes that folder, the browser's profile and its keep mark as the room's next run does, a link at either
+  name taken out and never followed, so the worker's read-only view of that folder always covers one.
 
 **Upgrading**: an owner room's session goes on as before. A family or shared room's session from before this version
 starts fresh once, at its first message after the upgrade, since whether it was switched cannot be told. If yerkd

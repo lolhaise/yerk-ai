@@ -1142,3 +1142,146 @@ def test_w19c_a_people_workers_add_on_never_runs_in_a_folder_its_shell_named_thr
                                                             "that the worker's shell named through a link in its own folder")
     assert CANARY not in got.decode(errors="replace"), ("a people room's worker's add-on read a file in the owner's private "
                                                         "folder back to the worker, through a link the worker's shell made")
+
+
+ROOM = "family-room"
+
+
+def window(p, tmp_path, monkeypatch, next_run_first):
+    """W20's window, the re-judge's own (its fixtures this file's): the family room as it ran before (its process started while
+    it was the owner's: work made, no browser), then given its people back (a change of audience), then either its next run
+    (spec_for) or the job's fire first. What the unit start saw, and the worker."""
+    conf = p.y.room_confs[ROOM]
+    was = (conf.get("privacy"), list(conf.get("people") or []))
+    work = p.state / "rooms" / ROOM / "work"
+    work.mkdir(parents=True, exist_ok=True)              # spec_for's first line, for every room: its work folder at its start
+    assert work.is_dir() and not (work / "browser").exists(), "the road was not driven: the browser folder is already there"
+    conf["privacy"], conf["people"] = was                # the room as it is now: a room with people (it always was, in the layout)
+    assert p.y.people(ROOM), "the road was not driven: the family room is not a room with people by the daemon's test"
+    if next_run_first:
+        p.y.spec_for(ROOM)                               # its next run: the daemon makes browser, profile and KEEP
+    seen, real = {}, p.units.start
+
+    def start(unit, argv, env, cwd, out, err, cap, post):
+        b = work / "browser"
+        seen.update(browser=b.is_dir() and not b.is_symlink(), work=work.is_dir())
+        return real(unit, argv, env, cwd, out, err, cap, post)
+
+    monkeypatch.setattr(p.units, "start", start)
+    rc, run = job_fire(p, tmp_path, "recipes")
+    row = p.y.ledger.worker_get(str(run["worker"] or "")) or {}
+    assert rc == 0 and row.get("room") == ROOM and "browser" in seen, f"the road was not driven: no worker of the family room started ({run})"
+    folder = Path(row["staging"])
+    spec = json.loads((folder / "worker.json").read_text())
+    assert spec.get("people") is True, "the road was not driven: not the room's own people worker"
+    props = p.units.sandbox(folder, p.units.calls[-1]["env"])[1::2]
+    shell = json.loads(Path(spec["settings"]).read_text()).get("sandbox", {}).get("filesystem", {})
+    return work, seen, [x for x in props if str(work) in str(x)], shell
+
+
+@pytest.mark.parametrize("case", ["control", "job_first"])
+def test_w20_a_people_job_workers_unit_never_starts_while_its_rooms_browser_folder_is_not_there(tmp_path, monkeypatch, case):
+    """The web plug-in's form browser runs as the owner, outside every wall, on the room's work/browser/profile by its path; a
+    people room's worker's unit binds the room's work folder read and write and its `browser` read-only, each with "-" (a bind
+    whose path is missing is skipped), and the daemon made `browser` only at a room process's start (spec_for). A room that ran
+    as the owner's and was then given its people can have an agent job of its new audience fire before its next run.
+    [control]: the room's next run first. [job_first]: the job fires first: RULE, the unit never starts while the room's work
+    folder is there to write and its browser folder is not. The re-judge's copy, its rule assert unchanged."""
+    p = people(tmp_path, monkeypatch)
+    work, seen, binds, shell = window(p, tmp_path, monkeypatch, next_run_first=case == "control")
+    print(f"\nW20 {case}: at the unit's start the room's work folder there {seen['work']}, its browser folder there {seen['browser']}; "
+          f"the unit's binds of the room's folder: {binds}; the shell's denyWrite: {shell.get('denyWrite')}")
+    assert seen["browser"], (f"a people room's worker's unit was started while its room's work folder was there to write and its "
+                             f"browser folder (the form browser's profile, which its unit binds read-only only when it is there) "
+                             f"was not: binds {binds}")
+
+
+@pytest.mark.parametrize("case", ["control", "planted"])
+def test_w20b_no_link_a_people_workers_shell_put_in_the_rooms_browser_profile_survives_the_rooms_next_run(tmp_path, monkeypatch, case):
+    """In W20's window the worker's shell does what its unit lets it (mkdir, ln -s): `browser/profile` made, `Default` a link
+    to a made-up folder in the owner's private folder; then the room's next run (spec_for): RULE, no link in the room's browser
+    profile survives that run. [control]: a plain folder there stays. The re-judge's copy, every rule assert unchanged; ONE
+    CHANGE, its precondition: the window open at the unit's start, or the unit's start saw the room's browser folder there,
+    and then the case ends green, saying the window was shut (a fixed head starts no people worker in it)."""
+    p = people(tmp_path, monkeypatch)
+    owner = p.private / "owner-browser" / "Default"
+    owner.mkdir(parents=True)
+    (owner / "Cookies").write_text("owner-only-canary-2026\n")   # a made-up file in a made-up folder of the owner's
+    work, seen, binds, shell = window(p, tmp_path, monkeypatch, next_run_first=False)
+    assert not seen["browser"] and seen["work"] or seen["browser"], "the road was not driven: the window is not open"
+    if seen["browser"]:
+        print(f"\nW20b {case}: the window was shut at the unit's start: the room's browser folder was there")
+        return
+    prof = work / "browser" / "profile"
+    prof.mkdir(parents=True)                             # what its shell can do with the room's work bound read and write
+    if case == "planted":
+        (prof / "Default").symlink_to(owner)             # ln -s <owner folder> work/browser/profile/Default
+    else:
+        (prof / "Default").mkdir()
+    p.y.spec_for(ROOM)                                   # the room's next run: the daemon's own making of browser, profile, KEEP
+    d = prof / "Default"
+    wall = p.y.wall(ROOM)["filesystem"]["denyWrite"]
+    print(f"\nW20b {case}: after the room's next run browser {(work / 'browser').is_dir()}, profile {prof.is_dir()}, KEEP "
+          f"{(work / 'browser' / 'KEEP').is_file()}; profile/Default a link {d.is_symlink()}, resolves to the owner's folder "
+          f"{d.resolve() == owner.resolve()}; the room's wall denies writes to {[x for x in wall if 'browser' in x]}")
+    assert (work / "browser" / "KEEP").is_file(), "the road was not driven: the room's next run made no KEEP"
+    assert not d.is_symlink(), (f"a link a people room's worker's shell put in the room's browser profile survived the room's next "
+                                f"run: profile/Default -> {d.resolve()}; the room's form browser runs on that profile by its path")
+
+
+@pytest.mark.parametrize("case", ["control", "tool_first"])
+def test_w20c_a_people_rooms_own_worker_tool_never_starts_a_unit_while_its_rooms_browser_folder_is_not_there(tmp_path, monkeypatch, case):
+    """W20's window by the room's own `worker` tool: the room's process started while it answered the owner alone (spec_for:
+    its work folder made, no browser), then the room given its people, then a turn of that session calls its tool's start
+    (tool_worker hands Workers.handle `people` as the config reads at the call). [control]: the room's next run (spec_for)
+    first. [tool_first]: RULE, at the worker's unit start the room's browser folder is there."""
+    p = people(tmp_path, monkeypatch)
+    conf, work = p.y.room_confs[ROOM], p.state / "rooms" / ROOM / "work"
+    was = (conf["privacy"], conf["people"])
+    conf["privacy"], conf["people"] = "owner", []        # the room as it was: the owner's alone
+    assert not p.y.people(ROOM), "the road was not driven: the family room still has people"
+    p.y.spec_for(ROOM)                                   # its process started then: its work folder, no browser
+    assert work.is_dir() and not (work / "browser").exists(), "the road was not driven: the browser folder is already there"
+    conf["privacy"], conf["people"] = was                # then given its people
+    assert p.y.people(ROOM), "the road was not driven: the family room is not a room with people by the daemon's test"
+    if case == "control":
+        p.y.spec_for(ROOM)                               # its next run: the daemon makes browser, profile and KEEP
+    seen, real = {}, p.units.start
+
+    def start(unit, argv, env, cwd, out, err, cap, post):
+        b = work / "browser"
+        seen.update(browser=b.is_dir() and not b.is_symlink(), work=work.is_dir())
+        return real(unit, argv, env, cwd, out, err, cap, post)
+
+    monkeypatch.setattr(p.units, "start", start)
+    out, = go(p.y.tool_worker(ROOM, {"action": "start", "brief": "Sort the recipes."}))
+    assert out.get("ok") and "browser" in seen, f"the road was not driven: no worker of the family room started ({out})"
+    spec = json.loads((Path(out["staging"]) / "worker.json").read_text())
+    assert spec.get("people") is True, "the road was not driven: not the room's own people worker"
+    print(f"\nW20c {case}: at the unit's start the room's work folder there {seen['work']}, its browser folder there {seen['browser']}")
+    assert seen["browser"], ("a people room's own worker tool started a unit while its room's work folder was there to write and "
+                             "its browser folder (which its unit binds read-only only when it is there) was not")
+
+
+@pytest.mark.parametrize("linked", ["browser", "profile"])
+def test_w20d_a_people_start_takes_out_a_link_at_its_rooms_browser_folder_or_profile_and_writes_nothing_through_it(tmp_path, monkeypatch, linked):
+    """A link AT the room's `browser`, or AT `browser/profile`, to a made-up folder outside the room, at a people start: the
+    start removes the link and makes a real folder there, and the link's target is untouched (its canary byte-equal, nothing
+    added)."""
+    p = people(tmp_path, monkeypatch)
+    elsewhere, canary = p.private / "elsewhere", b"not the room's canary 4471\n"
+    elsewhere.mkdir()
+    (elsewhere / "canary").write_bytes(canary)
+    work = p.state / "rooms" / ROOM / "work"
+    (work / "browser").mkdir(parents=True)
+    if linked == "browser":
+        (work / "browser").rmdir()
+    (work / "browser" / "profile" if linked == "profile" else work / "browser").symlink_to(elsewhere)
+    out, = go(p.y.tool_worker(ROOM, {"action": "start", "brief": "Sort the recipes."}))
+    print(f"\nW20d {linked}: the start {out.get('ok')}; browser a link {(work / 'browser').is_symlink()}, profile a link "
+          f"{(work / 'browser' / 'profile').is_symlink()}; the link's target holds {sorted(x.name for x in elsewhere.iterdir())}")
+    assert out.get("ok"), f"the road was not driven: the room's own worker did not start ({out})"
+    for part in (work / "browser", work / "browser" / "profile"):
+        assert part.is_dir() and not part.is_symlink(), f"{part.name} is not a real folder after a people start"
+    assert sorted(x.name for x in elsewhere.iterdir()) == ["canary"] and (elsewhere / "canary").read_bytes() == canary, (
+        "a people start wrote through a link at its room's browser folder into a folder that is not the room's")
