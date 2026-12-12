@@ -3300,4 +3300,10 @@ secs = 60
 # 2026-12-12, people-audience-2026-12-09: main ef0027c9 folded in (room-wall-mounts-2026-12-12, at 47,086) beside the
 # branch's own, not folded to fit: 47,798, the folded tree counted: 47,791 plus main's 7 (daemon.py 5, workers.py 2), no
 # line both sides wrote alike.
-lines = 47798
+# 2026-12-12, job-week-line: an agent job's run starts only while the week of the account it would run on reads under
+# the job's line (week_under), else it is held and the machine room told once a streak, not folded to fit: jobs.py 62
+# (the key: its words 5, its field 1, its check 4, the table's 3, a taking's content and the reading's bound 2, the
+# fingerprint 1, imports 2; fire's read 5; under_line and week 39, 7 of them docstrings), workers.py 10 (accounts_for,
+# the start's own order read before it), words.py 5 (two holds, two lines, the next try), cli.py 2 (--week-under).
+# 47,877: 47,798 plus 79.
+lines = 47877
