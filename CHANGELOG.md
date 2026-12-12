@@ -21,8 +21,10 @@ files into pieces changes.
   your word or not, where the tab hold gives you that tab; the same control asked by position, with the way. A
   picture of the tab taken before the press is read for neither pay nor a click by position (hands' branch
   need-2026-12-12-181).
-- **Upgrading:** budgets.toml's `mcp__hands__` 14,546 and `total` 147,370 (each with its dated note); an install with
-  its own budgets.toml takes the same lines.
+- **Upgrading:** budgets.toml: `mcp__hands__` 14,405 to 14,546 and `total` 147,229 to 147,370 for the browser entry's
+  pay clause; the recall part (`recall` in `[per_message.on_hit]`) 2,781 to 2,795 and the per-message `cap` 6,431 to
+  6,445 for the new name in "what can you do", each with its dated note; an install with its own budgets.toml takes the
+  same lines.
 
 ### parallel-needs-2026-12-12 (up to [needs] at_once needs built, checked and read cold at once, landed one at a time in order)
 
