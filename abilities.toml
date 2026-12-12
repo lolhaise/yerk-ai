@@ -2194,6 +2194,18 @@ free_path = "this is the free path"
 asked_as = ["read another room's files", "read another room's work", "another room's work files", "another room's work folder", "another room's files",
             "the other room's files", "check another room's figures", "check another room's numbers"]
 
+# need-2026-12-12-184: a room told to run every room of the install had its schedule call for another room refused (a room
+# booked jobs and started workers for itself only), and another room's own files sat outside its Read.
+[abilities.room-admin]
+state = "built"
+what = "Runs every room of the install from any of the owner's rooms: an owner room that is not sealed books a job of any kind (a note, an agent, a script or a watch) for any room with `schedule`'s `room`, starts a worker for any room with `worker`'s `room`, and its Read, Grep and Glob reach each other room's own files, read only (its layer whole when it is a folder of its own, else the persona, rulebook and voice files rooms.toml names), beside that room's work folder (`room-files`). A worker or an agent job for a room whose privacy is not owner runs behind that room's walls, on its own model and add-ons, one at a time, as a timed job for it always has; one with no walls of its own gets none, said in a line. The gates hold its calls as before: a send into another room, an email, a text, a payment and a delete for good still wait for the owner's word where the install's gates say so. A sealed room and a room whose privacy is not owner book and start for themselves only, as before."
+tier = "free"
+needs = "an owner room that is not sealed; nothing to set"
+free_path = "this is the free path"
+asked_as = ["admin over every room", "admin over the rooms", "administer every room", "administer another room", "admin of every room",
+            "book a job for another room", "schedule a job for another room", "start a worker for another room", "a worker for another room",
+            "another room's persona", "another room's rulebook", "another room's instructions"]
+
 # need-2026-12-09-163: a worker a room with people started saved its browser's files in its own folder, and its shell, whose
 # sandbox wrote that folder alone, could not copy them into the room's work folder, the one place the room reads.
 [abilities.worker-files]
@@ -2827,5 +2839,5 @@ needs = ["later", "key:github"]
 what = "always on: memory, rooms, jobs, workers, the gates and the docs"
 group = "core"
 default = "on"
-abilities = ["abilities", "assistant-ask", "assistant-files", "attachments", "browser-folder", "capture", "claude-docs", "data-science", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "new-room", "open-loops", "person-logins", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-files", "room-people", "room-settings", "room-usage", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
+abilities = ["abilities", "assistant-ask", "assistant-files", "attachments", "browser-folder", "capture", "claude-docs", "data-science", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "new-room", "open-loops", "person-logins", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-admin", "room-files", "room-people", "room-settings", "room-usage", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
 needs = []

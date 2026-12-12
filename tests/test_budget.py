@@ -378,7 +378,8 @@ def test_claude_codes_parts_as_the_rooms_send_them_fit_their_lines_and_what_is_l
     # 2026-12-10, need-2026-12-09-167's fix: 145,701 to 145,674, that entry in new words (769 as a room's JSON spaces it)
     # 2026-12-11, need-2026-12-10-175: 145,674 to 146,500, Yerk AI's `codes` tool (826 as a room's JSON spaces its entry)
     # 2026-12-11, need-2026-12-11-179: 146,500 to 147,229, Yerk AI's `ask` tool (729 as a room's JSON spaces its entry)
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 147229
+    # 2026-12-12, need-2026-12-12-184: 147,229 to 147,428, the `worker` and `schedule` tools' words on `room` (199 as a room's JSON spaces them)
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 147428
 
 
 def room_sent(tmp_path, tools, file="# Yerk AI mechanics\n- an example line"):

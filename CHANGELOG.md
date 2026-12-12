@@ -9,6 +9,28 @@ files into pieces changes.
 
 ## 2026-12-12
 
+### need-2026-12-12-184 (an owner room runs every room of the install with its own tools: jobs, workers and each room's own files)
+
+- A room told to run every room of the install could not: `schedule` and `worker` refused another room ("a room starts
+  workers for itself only"), and another room's persona, rulebook and voice sat outside its Read, so the step went
+  through the owner's command line instead.
+- Now an owner room that is not sealed books a job of any kind (a note, an agent job, a script or a watch that tells the
+  room) for any room with `schedule`'s `room`, and starts a worker for any room with `worker`'s `room`.
+- A worker or an agent job for a room whose privacy is not owner runs behind that room's walls: its layer, its own model
+  and add-ons, one at a time, at most the people cap, as a timed job for it always has. An account, a model, a brief file
+  or add-ons named for it, a second while one runs and a room with no walls of its own are each refused in a line naming
+  the room.
+- Its Read, Grep and Glob reach each other room's own files, read only, beside that room's work folder: the room's layer
+  whole when it is a folder of its own, else only the persona, rulebook and voice files rooms.toml names, so the rest of
+  the private folder stays shut to a room whose own layer is narrower. Rules, never an added folder; the secrets' denies
+  still beat them.
+- The gates are as they were: a send into another room, an email, a text, a payment and a delete for good wait for the
+  owner's word where the install's `[gates]` say so. A sealed room and a room whose privacy is not owner book, start and
+  read for themselves only.
+
+**Upgrading**: nothing to set. budgets.toml: `yerk_tools` 42,033 to 42,232 and `total` to 147,428 for the two tools' words
+on `room`; `[code] lines` to 48,459.
+
 ### parallel-needs-2026-12-12 (up to [needs] at_once needs built, checked and read cold at once, landed one at a time in order)
 
 - With `[needs] at_once` above 1, up to that many needs are on the road at once: each is built as soon as it is filed,

@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 147229`
+- `total = 147428`
 
 ## [session_start.claude_code]
 
@@ -224,9 +224,11 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-11, need-2026-12-11-179: Yerk's own `ask` tool (an owner room asks the other assistant in the channel it watches for a step only that assistant can do, one post there under a mention of it, and its answer comes back as a turn of its own), 729 as a room's JSON spaces its entry, measured the way the `codes` (826), `usage` (769), `setup` (630) and `new_room` (1,097) lines were, each of those read again at its own figure on this tree: yerk_tools 41,304 to 42,033. No other line was lowered to pay for it, the total rose by the 729 (to 147,229).
 
+2026-12-12, need-2026-12-12-184: the `worker` and `schedule` tools' words on `room` (an owner room names any room; a room with people's worker or agent job runs behind that room's walls), 111 and 88 as a room's JSON spaces the two entries, measured the way the `ask` (729) and `codes` (826) lines were: yerk_tools 42,033 to 42,232. No other line was lowered to pay for it, the total rose by the 199 (to 147,428).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 42033`
+- `yerk_tools = 42232`
 - `deferred_tool_names = 6180`
 - `mcp__hands__ = 14405`
 - `mcp__web-ladder__web_image = 913`
@@ -1417,7 +1419,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, parallel-needs-2026-12-12 fix 1: the line file written on every tick while a head is on the land line and removed at at_once 1 or when the line is empty, a ready need whose pull request a person merged taken down checked's merged road (and a land turn's merge refused on a merged one), a pause cleared at 1 and said to the need that takes the line, not folded to fit: pipeline.py 26 (line() 1 fewer, its docstring 2 more; hand 9, 3 of them its docstring, checked's own road 3 fewer into it; waited 8, 3 of them its docstring; the tick's read of a ready need 2; the refused merge's road 2; the pause cleared at 1 5; the paused line at the take 2; land's docstring 2), words.py 0 (the paused line's words fit the need that takes the line). 48,408: 48,382 plus 26.
 
-- `lines = 48408`
+2026-12-12, need-2026-12-12-184: an owner room that is not sealed runs every room of the install with its own tools, not folded to fit: daemon.py 44 (admin 6, 3 of them its docstring; owner_only's test and docstring 1; worker_there 15, 3 of them its docstring, a room with people's worker behind its walls; the worker tool's route 4, its docstring 1; the schedule tool's docstring 1; layer_reads 19, 6 of them its docstring), mcp_server.py 2 (the two tools' words on `room`), words.py 5 (four lines naming the room, their comment). 48,459: 48,408 plus 51.
+
+- `lines = 48459`
 
 ## Uncapped
 
