@@ -9,6 +9,23 @@ files into pieces changes.
 
 ## 2026-12-12
 
+### need-2026-12-12-183 (an owner room administers the rooms it names in rooms.toml with its own tools)
+
+- `administers` in an owner room's rooms.toml table names the rooms it runs (a person's room it made, say). Its `schedule`
+  books jobs for them and its `worker` starts workers for them, as `yerk schedule add --room` and `yerk worker start
+  --room` do; any other room still gets the line that a room starts workers for itself and the rooms it administers only.
+- Its `send` posts into those rooms with no approve each time; a send to any other room still waits for the owner's word.
+- Its Read, Grep, Glob, Write and Edit reach those rooms' work folders and their layers of their own (voice, persona,
+  rulebook, pinned memory). The secrets and each room's browser sign-ins stay denied, and a layer that is the private
+  folder or another room's, or holds a memory root, secrets/ or the state folder, stays shut.
+- A name that is no room, the room itself, or the key on a room whose privacy is not owner or that is sealed stops the
+  start with one line naming it.
+- A room made like one that administers others (`yerk room add --like`) does not copy the key.
+
+**Upgrading**: nothing changes until you add `administers = ["<room>"]` to an owner room's table and deploy.
+budgets.toml's `[code]` ceiling rises by 62 to 48,470, and `[per_message.on_hit] recall` by 12 to 2,793 for the
+new name in the answer to what Yerk can do (`[per_message] cap` by the same 12).
+
 ### parallel-needs-2026-12-12 (up to [needs] at_once needs built, checked and read cold at once, landed one at a time in order)
 
 - With `[needs] at_once` above 1, up to that many needs are on the road at once: each is built as soon as it is filed,

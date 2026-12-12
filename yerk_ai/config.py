@@ -134,6 +134,9 @@ def state_dir(arg: str | None = None) -> Path:
 # a read past it), and docs/settings.md is written from it (decision 16). A file's path is relative to the room's layer.
 ROOM_WORDS = {
     "accounts": "the accounts the room is tried on, in this order, then the rest of accounts.toml; the settings tool or /model can put it on one first",
+    "administers": "an owner room's: the rooms it administers with its own tools, by name: its schedule and worker tools set jobs and workers "
+    "for them, its send posts into them with no approve, and its Read, Grep, Glob, Write and Edit reach their layer of their own and "
+    "their work folder (unset: none)",
     "allow": "permission rules beyond Read (the tool goes in `tools` too); the gates run first. An owner room carries [defaults] allow unless it sets its own",
     "allow_remove": "tools an owner room does without, out of the allow it inherits from [defaults]",
     "also": "which of yerkd.toml's [memory] also roots reach the room's recall, read_memory and names (unset: all of them)",
@@ -516,7 +519,23 @@ def rooms(private: Path, text: str | None = None, own: bool = False) -> dict[str
         if not isinstance(c.get("watch_audit", False), bool):   # so does a `watch_audit` that is not true or false
             raise SystemExit(f"rooms.toml: {n}: watch_audit must be true or false, like watch_audit = true, not {c['watch_audit']!r}")
         worker_addons(f"{n}:", c)                       # and a `worker_addons` that is not a list of add-on names
+        administers(n, c, rs)                           # and an `administers` that is not a list of other rooms on an owner room
     return rs
+
+
+def administers(name: str, conf: dict[str, Any], rs: dict[str, dict[str, Any]]) -> list[str]:
+    """The rooms an owner room administers with its own tools (`administers`), [] unset: anything but a list of rooms.toml's
+    other rooms by name, or a list on a room whose privacy is not owner or that is sealed (it reads its own lines alone),
+    stops the start with one line naming it."""
+    want = conf.get("administers", [])
+    if not isinstance(want, list) or not all(isinstance(x, str) for x in want):
+        raise SystemExit(f'rooms.toml: {name}: administers must be a list of room names, like administers = ["<room>"], not {want!r}')
+    if want and (str(conf.get("privacy", "owner")) != "owner" or flag(conf.get("sealed"))):
+        raise SystemExit(f"rooms.toml: {name}: administers needs an owner room that is not sealed; a room another person "
+                         "reads, or one that reads its own lines alone, administers no other room")
+    if bad := next((x for x in want if x == name or x not in rs), None):
+        raise SystemExit(f"rooms.toml: {name}: administers names {bad}, which is {'the room itself' if bad == name else 'no room in rooms.toml'}")
+    return want
 
 
 def elsewhere(name: str, conf: dict[str, Any]) -> str:

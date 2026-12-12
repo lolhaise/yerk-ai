@@ -254,6 +254,10 @@ class Yerkd:
             (outbox := rdir / "outbox").mkdir(parents=True, exist_ok=True)
             dirs.append(outbox.resolve())
         settings["permissions"]["allow"] += [f"Edit(/{p}/**)" for p in writes]   # every room's, else Claude Code asks with nobody at the keyboard (need 38)
+        if admin := self.admin_files(name):        # the rooms it administers: read and written by its file tools, never their sign-ins
+            settings["permissions"]["allow"] += [f"{t}(/{p}/**)" for p in admin for t in ("Read", "Edit")]
+            settings["permissions"]["deny"] += [f"Edit(/{p}/browser/profile/**)" for p in admin if p.parent.parent == (
+                self.state / "rooms").resolve()]       # sign_ins denies their Read
         settings.update({"sandbox": shell} if shell is not None else {})    # shell sandbox: a shell room's is on unless its table says
         settings.update({"autoCompactWindow": w} if (w := self.window(name)) else {})
         settings["permissions"].update({} if self.owner(name) else {"blockReadsOutsideWorkingDirectories": True})   # file tools, every mode
@@ -2241,9 +2245,36 @@ class Yerkd:
         if not self.owner(room) and not (action in ("start", "list", "report", "stop") and self.people(room)):
             log.warning("workers: room %s is not an owner room; its worker call was refused", room)
             return {"ok": False, "line": words.WORKERS_OWNER_ONLY}
-        if named and named != room:
+        if named and named != room and named not in self.administered(room):
             return {"ok": False, "line": words.WORKER_OWN_ROOM.format(room=named)}
         return None
+
+    def administered(self, room: str) -> list[str]:
+        """The rooms an owner room that is not sealed administers with its own tools (rooms.toml `administers`, config.administers
+        read it at the start): its schedule and worker tools set jobs and workers for them (owner_only), its send posts into them
+        with no approve (gates.administers) and its file tools reach their files (admin_files); [] for any other room."""
+        if not self.owner(room) or self.reader(room).sealed:
+            return []
+        return [n for n in self.room_confs[room].get("administers") or [] if n in self.room_confs and n != room]
+
+    def admin_files(self, room: str) -> list[Path]:
+        """The folders an owner room's Read, Grep, Glob, Write and Edit reach in each room it administers (rules, never an
+        --add-dir, which Claude Code's sandbox opens to the room's shell for writing): its work folder, but one a link takes out
+        of its room's folder, and its layer when it is one of its own, as the people guard has a person room's (context.walls):
+        no other room's layer that or inside it, and neither the private folder, a memory root, secrets/ nor the state folder
+        in it or around it, so no rule reaches rooms.toml, the memory or another room's files. never_read's denies still beat them."""
+        rooms, private = (self.state / "rooms").resolve(), self.private.resolve()
+        held = (*self.memory.scope.roots, (private / "secrets").resolve(), self.state.resolve())
+        out: list[Path] = []
+        for n in self.administered(room):
+            lay = context.layer_dir(self.private, self.room_confs[n])
+            others = [context.layer_dir(self.private, c) for m, c in self.room_confs.items() if m != n]
+            if not (private.is_relative_to(lay) or any(o.is_relative_to(lay) for o in others)
+                    or any(p.is_relative_to(lay) or lay.is_relative_to(p) for p in held)):
+                out.append(lay)
+            if (w := (rooms / n / "work").resolve()) == rooms / n / "work":
+                out.append(w)
+        return out
 
     async def tool_retire(self, room: str, at: str, why: str) -> dict[str, Any]:
         """`remember` with `retire`: an owner's room deletes a rule that turned out wrong (memory.retire), its words to the day log."""

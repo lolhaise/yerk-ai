@@ -331,7 +331,7 @@ FOLD = ("\"{text}\" came in while you were answering, and your reply does not sa
         "reply again as your final message, naming in its first words what that message asked or changed (the number, the "
         "name, the thing), so the person can see it was read; a correction replaces the question it corrects.")
 FILLER = frozenset("yes no ok okay yeah yep nah nope ty thx thanks pls lol nvm sure cool bet idk wait hmm same".split())   # no content
-WORKER_OWN_ROOM = "a room starts workers for itself only, not for {room}"
+WORKER_OWN_ROOM = "a room starts workers for itself and the rooms it administers only, not for {room}"   # rooms.toml administers
 # a room with people behind its own wall (Yerkd.people) starts its own workers within these limits (Workers.handle)
 WORKER_HERE_ACCOUNT = "a worker from this room takes no account: start it again without one"
 WORKER_HERE_MODEL = "a worker from this room runs on this room's own model: start it again without one"

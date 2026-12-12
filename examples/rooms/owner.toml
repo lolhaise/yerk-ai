@@ -3,7 +3,7 @@
 # is on Discord and is not the machine room): that room's block less `drop`, with [set] written over it,
 # and its channel's permission overwrites copied onto the new channel. {name} and {channel} are filled in.
 room = "{name}-on-yerk"
-drop = ["id", "watch", "role", "people", "pinned_memory", "open_loops"]   # the other room's own, never copied
+drop = ["id", "watch", "role", "people", "pinned_memory", "open_loops", "administers"]   # the other room's own, never copied
 
 [set]
 channel = "discord:{channel}"

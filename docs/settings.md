@@ -9,6 +9,7 @@ Written by `yerk docs own` from yerk_ai/config.py (ROOM_WORDS, DEFAULT_KEYS, YER
 One `[rooms.NAME]` table a room; `yerk doctor` names any other key as a typo.
 
 - `accounts`: the accounts the room is tried on, in this order, then the rest of accounts.toml; the settings tool or /model can put it on one first
+- `administers`: an owner room's: the rooms it administers with its own tools, by name: its schedule and worker tools set jobs and workers for them, its send posts into them with no approve, and its Read, Grep, Glob, Write and Edit reach their layer of their own and their work folder (unset: none)
 - `allow`: permission rules beyond Read (the tool goes in `tools` too); the gates run first. An owner room carries [defaults] allow unless it sets its own
 - `allow_remove`: tools an owner room does without, out of the allow it inherits from [defaults]
 - `also`: which of yerkd.toml's [memory] also roots reach the room's recall, read_memory and names (unset: all of them)

@@ -42,6 +42,7 @@ from pathlib import Path
 from typing import Any
 
 from . import unwrap, words
+from .config import flag
 from .lifted import shellguard
 from .lifted.hardline import hardline
 
@@ -400,6 +401,15 @@ def machine_room(frm: str, to: str, rooms: dict[str, dict[str, Any]]) -> bool:
             and str(rooms.get(frm, {}).get("privacy") or "owner") == "owner")
 
 
+def administers(frm: str, to: str, rooms: dict[str, dict[str, Any]]) -> bool:
+    """An owner room's send into a room rooms.toml has it administer (`administers`, config.administers) is the owner's own
+    room running that room, so it goes with no word; a room that is not the owner's, or is sealed, administers none, and any
+    send to any other room still holds for the word."""
+    c = rooms.get(frm, {})
+    return (str(c.get("privacy") or "owner") == "owner" and not flag(c.get("sealed"))
+            and isinstance(c.get("administers"), list) and to in c["administers"] and to != frm)
+
+
 def external_hit(tool: str, ti: dict[str, Any], room: str, s: Settings,
                  rooms: dict[str, dict[str, Any]] | None = None) -> tuple[str, str, str] | None:
     """(rule, what in plain words, the call in one line) for an action named external, else None. With `rooms`
@@ -413,6 +423,8 @@ def external_hit(tool: str, ti: dict[str, Any], room: str, s: Settings,
         if rule.get("room") == "other" and to == room:      # its own name or channel: never another room
             continue
         if rule.get("room") == "other" and to and machine_room(room, to, rooms or {}):   # the owner's own line to the machine room
+            continue
+        if rule.get("room") == "other" and to and administers(room, to, rooms or {}):    # an owner room's into a room it administers
             continue
         if rule.get("action") and not re.search(rule["action"], str(ti.get("action") or "")):
             continue                                       # an action rule holds only the action it names
