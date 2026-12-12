@@ -26,6 +26,8 @@ KEYS, PACING = ("open", "knows", "night", "reacts", "unanswered_share", "pacing"
     "weekday_day", "weekday_evening", "weekend_day", "weekend_evening", "active", "burst_gap")
 NIGHT, REACTS, OPS, LOG = ("hold", "answer"), ("love", "like"), ("open", "close", "knows", "forget", "release"), "sheets.log"
 KEY = re.compile(r"[a-z0-9_-]{1,40}")    # a key `add` writes: a bare TOML key, as a Discord list's key is
+CC2 = frozenset("20 27 30 31 32 33 34 36 39 40 41 43 44 45 46 47 48 49 51 52 53 54 55 56 57 58 60 61 62 63 64 65 66 81 82 84 86 "
+                "90 91 92 93 94 95 98".split())    # E.164's two-digit country codes (heard): 1 and 7 are one digit, the rest three
 LOCK = threading.Lock()                   # one change at a time: a turn may call the tool twice at once
 
 
@@ -228,13 +230,21 @@ def change(file: Path, key: str, op: str, value: str, source: str) -> tuple[bool
         return True, words.TEXTING_CHANGED.format(first=p.first, op=op, value=v)
 
 
+def code(d: str) -> str:
+    """The country code a whole number's digits `d` (written with their +) start with, as E.164 gives them: 1 and 7 one
+    digit, CC2's two, every other three; no code is the start of another, so it is never in doubt."""
+    return d[:1] if d[:1] in ("1", "7") else d[:2] if d[:2] in CC2 else d[:3]
+
+
 def heard(h: str, text: str) -> bool:
-    """`h` (as norm makes it) in the owner's own words `text`: an address as written, in any case; a number by its digits,
-    one run of seven or more of theirs, however spaced, that it ends with or that ends with it (a country code left off)."""
+    """`h` (as norm makes it) in the owner's own words `text`: an address as written, in any case; a number whole, every
+    digit in one run of theirs however spaced: the same digits, or a side written with its + less its country code (code),
+    which the other left off. Never by its end alone, as its last seven digits: a number the room completed is not heard."""
     if "@" in h:
         return h in text.casefold()
     d = h.lstrip("+")
-    return any(len(r) >= 7 and (d.endswith(r) or r.endswith(d)) for r in (re.sub(r"\D", "", x) for x in texts.PHONE.findall(text)))
+    return any(r == d or h.startswith("+") and d == code(d) + r or x.lstrip().startswith("+") and r == code(r) + d
+               for x in texts.PHONE.findall(text) for r in [re.sub(r"\D", "", x)])
 
 
 def add(file: Path, key: str, value: str, source: str, owner: str) -> tuple[bool, str]:

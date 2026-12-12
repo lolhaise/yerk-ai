@@ -433,3 +433,16 @@ def test_heard_takes_a_number_however_spaced_and_without_its_country_code_and_an
     assert not people.heard("+15550000103", "call 555 0103 or 000")
     assert not people.heard("+15550000103", "she is at +1 555 000" " 0104")
     assert not people.heard(f"casey{AT}example.com", "her address is in the notes")
+
+
+def test_heard_takes_a_number_whole_never_by_its_last_seven_digits_and_leaves_off_only_a_country_code():
+    assert not people.heard(C1, "her number is 000" "-0103")                   # its last seven digits
+    assert not people.heard(C1, "her number is 5" "000" "0103")               # its last eight
+    assert not people.heard(C1, "her number is 55" "000" "0103")              # its last nine: 15 left off is no country code
+    assert people.heard(C1, "her number is 1555000" "0103")                   # whole, the 1 without its +
+    assert people.heard("+44" "2079460958", "it's 20 7946" " 0958")           # two-digit country code (UK)
+    assert people.heard("+353" "861234567", "it's 86 123" " 4567")            # three-digit country code (Ireland)
+    assert not people.heard("+353" "861234567", "it's 1234" "567")            # the last seven again
+    assert people.heard("5550000" "103", "it's +1 555 000" " 0103")           # a value with its code left off: the owner's had +
+    assert not people.heard("5550000" "103", "it's 0000" "103")
+    assert not people.heard("5555" "0103", "it's 415 555" " 0103")             # a run's first digits are a code only after its +

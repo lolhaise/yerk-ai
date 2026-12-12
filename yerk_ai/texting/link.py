@@ -174,10 +174,12 @@ class Link:
 
     def relist(self, people: People) -> None:
         """The reply list as it is now, with a person added on the owner's word: theirs are watched from now on, a chat on the
-        bridge's list at once and one that starts later within REWATCH (_up), and the next connect reads it whole."""
+        bridge's list at once and one that starts later within REWATCH (_up), and the next connect reads it whole. Each chat
+        watched already is its person's on this list (one no longer on it is not taken), so their texts go on as before."""
         now = time.time()
         self.added.update({k: now for k in people.people if k not in self.people.people})
         self.people = people
+        self.chats = {cid: people.people[p.key] for cid, p in self.chats.items() if p.key in people.people}
         self.relisted.set()
 
     async def _lost(self) -> None:
@@ -220,10 +222,11 @@ class Link:
                 "messages.history", {"chat_id": cid, "limit": limit, "attachments": True}) or {}).get("messages", [])]
 
     def take(self, msg: dict[str, Any]) -> str:
-        """One row from the watch: a listed person's 1:1 chat only, by its chat id and, when the row names it, its handle."""
+        """One row from the watch: a listed person's 1:1 chat only, by its chat id and, when the row names it, its handle: one
+        of that person's own, so the list read again (relist) never drops it."""
         cid = msg.get("chat_id")
         p = self.chats.get(int(str(cid))) if str(cid).isdigit() else None
-        if p is None or (msg.get("chat_identifier") and self.people.by_handle(msg["chat_identifier"]) is not p):
+        if p is None or (msg.get("chat_identifier") and norm(msg["chat_identifier"]) not in p.handles):
             return "not ours"
         got = self.take_row(p, msg)
         if got == "them":

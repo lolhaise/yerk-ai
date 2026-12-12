@@ -1415,7 +1415,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, need-2026-12-12-180: the `texting` tool's `add`, a new person on the reply list on the owner's own words, each number or address in their message, since a room asked to text someone new in the owner's name found no op that adds a person and the list a hand edit; not folded to fit: people.py 62 (add 43, its candidate read before a byte is written; heard 7; listed 7, load's body shared with it; KEY 1; the docstring 1, imports 0), texting/link.py 40 (_watch, connect's watch shared with relist 23; _up 14, a new person's new chat read within a minute; relist 7; the state 2, less connect's own 18), daemon.py 13 (the op, its log line and the running link and intake told), words.py 9 (the lines and the help). 48,084: 47,960 plus 124.
 
-- `lines = 48084`
+2026-12-12, need-2026-12-12-180's fix: after an `add` the link dropped every text from the people listed before it until it reconnected (its watched chats kept the old list's people, which take compared by identity), and heard took a number by its last seven digits; not folded to fit: people.py 10 (code and CC2 8, the country code a number written with its + starts with, so only the whole number or it less that code is heard; heard 2), texting/link.py 3 (relist's watched chats on the new list 2, take's docstring 1). 48,097: 48,084 plus 13.
+
+- `lines = 48097`
 
 ## Uncapped
 
