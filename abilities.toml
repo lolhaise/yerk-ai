@@ -247,6 +247,7 @@ how = [
   "A card in the owner's main room for what must wait, answered send, skip or edit <text>; standing release is off for everyone until the owner turns it on for a person.",
   "Health, money, location and the other always-held classes wait for the owner's word unless a person's sheet opens one; the reply list and the sheets are files in the private folder.",
   "At the send time the thread is read again and the text goes only if the owner has not answered and they have not written again; dry writes what would have gone and sends nothing.",
+  "A new person goes on the reply list from the owner's main room through the `texting` tool's `add`, on the owner's own words with each number or address in their message, release off and no sheet; the link watches them from then on, a chat that starts later included, with no restart.",
 ]
 tier = "free"
 needs = "a Mac signed into the owner's Messages with the bridge app and the runner that sends from its outbox, an ssh path from the box ([imessage] host), the reply list and a sheet for each person"

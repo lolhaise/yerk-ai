@@ -1,6 +1,7 @@
 """The link: one read-only connection to the bridge app on the Mac, watching the 1:1 chats of the people on the reply list (iMessage and SMS
 alike), each message handed to the intake and the chat's cursor saved after it, so a reconnect or a restart replays only what is new and a
-first start never replays. Adapted from an earlier iMessage channel of this project, which is not in the repository: the
+first start never replays; a person added to the list while it runs (relist) is watched from then on, without a restart.
+Adapted from an earlier iMessage channel of this project, which is not in the repository: the
 backoff runs 1 s doubling to 60 s and starts over only after a link that held `HELD`; the machine room hears one line
 once the bridge has been away `away`, and one once it has been back `back`, so a short dark wake says nothing."""
 from __future__ import annotations
@@ -14,13 +15,14 @@ from typing import Any, Callable
 
 from .. import words
 from ..config import write_private
-from .bridge import Bridge, BridgeDown, BridgeError
+from .bridge import Bridge, BridgeDown, BridgeError, when_of
 from .people import People, Person, norm
 
 log = logging.getLogger("yerk.texting")
 HELD = 60.0                  # seconds the link holds before the backoff starts over at 1 s
 CHATS = 1000                 # chats.list's limit: a listed person's chat past it is not watched until it is in it
 REREAD = 60.0                # seconds between reads of a cursor file that could not be read, the link held meanwhile
+REWATCH, NEWEST = 60.0, 50   # while a person added since the start has no chat watched: seconds between reads of the newest chats
 
 
 def refusal(chat: dict[str, Any], p: Person) -> str | None:
@@ -49,6 +51,8 @@ class Link:
         self.tasks: dict[str, asyncio.Task[None]] = {}
         self.out: dict[str, Any] = {}               # the sender's: the last text out, how many held, how many unseen
         self.reread, self.held_said = REREAD, False
+        self.added: dict[str, float] = {}           # a person added while the link ran, with no chat watched yet -> when added
+        self.relisted = asyncio.Event()             # set by relist: the link that is up reads the bridge's list again
         self.held = self._read()
 
     def _read(self) -> str:
@@ -95,7 +99,7 @@ class Link:
             try:
                 await self._connect()
                 assert self.bridge is not None and self.bridge.task is not None
-                await asyncio.wait([self.bridge.task])
+                await self._up(self.bridge)
                 if time.time() - self.connected_at >= HELD:
                     delay = 1.0
             except asyncio.CancelledError:
@@ -113,22 +117,9 @@ class Link:
         await b.open()
         self.bridge = b
         try:
-            got = (await b.request("chats.list", {"limit": CHATS}) or {}).get("chats", [])
             self.chats = {}
-            for c in got if isinstance(got, list) else []:
-                if (p := self.people.by_handle(c.get("identifier"))) is None or c.get("id") is None:
-                    continue
-                if (why := refusal(c, p)) is not None:
-                    log.warning("texting: a chat of %s is not watched: %s", p.key, why)
-                    continue
-                self.chats[int(c["id"])] = p
-            for cid in self.chats:
-                if str(cid) not in self.cursor:        # a first start: from the newest row or tapback on one, never a replay
-                    rows = (await b.request("messages.history", {"chat_id": cid, "limit": 20}) or {}).get("messages", [])
-                    self.cursor[str(cid)] = max([int(x.get("id") or 0) for r in rows for x in (r, *(r.get("reactions") or []))] or [0])
-                    self._save()
-                await b.request("watch.subscribe", {"chat_id": cid, "attachments": True, "include_reactions": True,    # none unasked (J97)
-                                                    "since_rowid": self.cursor[str(cid)]})
+            self.relisted.clear()                       # this connect reads the list as it is now
+            await self._watch(b, CHATS)
         except BaseException:
             await b.close()
             raise
@@ -139,6 +130,55 @@ class Link:
         if self.away_said and since is not None:
             self.tasks["back"] = asyncio.ensure_future(self._say(self.back, True, words.TEXTING_BACK))
         self.status()
+
+    async def _watch(self, b: Bridge, limit: int) -> None:
+        """The listed people's 1:1 chats among the bridge's newest `limit` that are not watched yet, each watched from its
+        cursor. One with none: a first start, from the newest row or tapback on it, never a replay; for a person added while
+        the link ran (`added`), from the first row made after they were added, so the text that starts a new chat is theirs."""
+        got = (await b.request("chats.list", {"limit": limit}) or {}).get("chats", [])
+        new: dict[int, Person] = {}
+        for c in got if isinstance(got, list) else []:
+            if (p := self.people.by_handle(c.get("identifier"))) is None or c.get("id") is None or int(c["id"]) in self.chats:
+                continue
+            if (why := refusal(c, p)) is not None:
+                log.warning("texting: a chat of %s is not watched: %s", p.key, why)
+                continue
+            new[int(c["id"])] = p
+        for cid, p in new.items():
+            if str(cid) not in self.cursor:
+                since = self.added.get(p.key)
+                rows = (await b.request("messages.history", {"chat_id": cid, "limit": 20}) or {}).get("messages", [])
+                self.cursor[str(cid)] = max([int(x.get("id") or 0) for r in rows for x in (r, *(r.get("reactions") or []))
+                                             if since is None or (w := when_of(x)) is None or w.timestamp() < since] or [0])
+                self._save()
+            self.chats[cid] = p
+            await b.request("watch.subscribe", {"chat_id": cid, "attachments": True, "include_reactions": True,    # none unasked (J97)
+                                                "since_rowid": self.cursor[str(cid)]})
+        watched = {p.key for p in self.chats.values()}
+        self.added = {k: t for k, t in self.added.items() if k in self.people.people and k not in watched}
+
+    async def _up(self, b: Bridge) -> None:
+        """While the link holds: on relist, the bridge's list read again at once; every REWATCH while a person added since the
+        start has no chat watched yet, its newest NEWEST read for theirs. Until the bridge's connection ends."""
+        assert b.task is not None
+        while not b.task.done():
+            told = asyncio.ensure_future(self.relisted.wait())
+            try:
+                await asyncio.wait([b.task, told], timeout=REWATCH if self.added else None, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                told.cancel()
+            if not b.task.done() and (self.relisted.is_set() or self.added):
+                limit = CHATS if self.relisted.is_set() else NEWEST
+                self.relisted.clear()
+                await self._watch(b, limit)
+
+    def relist(self, people: People) -> None:
+        """The reply list as it is now, with a person added on the owner's word: theirs are watched from now on, a chat on the
+        bridge's list at once and one that starts later within REWATCH (_up), and the next connect reads it whole."""
+        now = time.time()
+        self.added.update({k: now for k in people.people if k not in self.people.people})
+        self.people = people
+        self.relisted.set()
 
     async def _lost(self) -> None:
         if self.connected:

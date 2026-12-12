@@ -801,7 +801,10 @@ TEXTING_MODE_SAID = {"dry": "dry: replies are drafted and checked, and what woul
 TEXTING_ONLY = "this tool works only in the owner's texting room"      # a person's room: no room named, on or off
 TEXTING_HELP = ("Texting as the owner. Read a person's sheet (op `sheet`), a day of their texts and decisions (`log`, `value` "
                 "YYYY-MM-DD, default today) or the newest reason (`why`); or change their sheet: `open` or `close` a class, `knows` "
-                "or `forget` a fact, `release` on or off, each with `said`: the owner's own words in this turn, three or more. `discord`, "
+                "or `forget` a fact, `release` on or off, each with `said`: the owner's own words in this turn, three or more. `add`, "
+                "with `said` too: a new person on the reply list, `person` their new key (a to z, 0 to 9, - or _), `value` their "
+                "first name then each number (with its country code) or address, comma-separated, each in the owner's own message; "
+                "release off and no sheet until a change makes one. `discord`, "
                 "with `said` too: the conversation on the Discord list under `person` read into a DRY card in this room, nothing sent. "
                 "`person` is their key on the reply list (for `discord`, on the Discord list).")
 TEXTING_NOT_SAID = "not changed: no message of the owner's in this turn has those words; `said` is three or more of the owner's own, as they wrote them"
@@ -809,7 +812,13 @@ TEXTING_NO_ONE = "no one on the reply list is {key}; on it: {keys}"
 TEXTING_NOT_CLASS, TEXTING_ON_OFF = "not changed: {value} is not a class; the classes: {classes}", "not changed: release is on or off"
 TEXTING_SAME, TEXTING_CHANGED = "not changed: {first}'s sheet already says {op} {value}", "changed: {first}, {op} {value}; in sheets.log"
 TEXTING_UNREAD = "not changed: {file} did not read back as asked, so it is as it was"
-TEXTING_OPS = "op is help, log, why or sheet, or open, close, knows, forget, release or discord with the owner's words in `said`"
+TEXTING_OPS = "op is help, log, why or sheet, or open, close, knows, forget, release, add or discord with the owner's words in `said`"
+TEXTING_ADDED = "added: {first} is on the reply list as {key}, release off and no sheet yet; their texts are read from now on; in sheets.log"
+TEXTING_ADD_BAD = ("not added: `person` is their new key (a to z, 0 to 9, - or _), `value` their first name then each number "
+                   "or address, comma-separated")
+TEXTING_ADD_UNSAID = "not added: {handle} is not in the owner's own message this turn; each number or address is, as they wrote it"
+TEXTING_ADD_TAKEN, TEXTING_ADD_THEIRS = "not added: {key} is {first} on the reply list already", "not added: {first} on the reply list has that number or address"
+TEXTING_ADD_UNREAD, TEXTING_LIST_BAD = "not added: {file} would not read with them on it, so it is as it was", "not added: the reply list does not load: {why}"
 TEXTING_NO_WHY = "nothing decided for {first} yet"
 TEXTING_LOG_IN, TEXTING_LOG = "{at} {who}: {chars} characters, {state}", "{at} {state}{dry}: {reason}"
 # the writer (texting/writer.py): a decision's reason when the code holds it, and the head of the pack it is handed

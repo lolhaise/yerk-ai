@@ -1413,7 +1413,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, job-week-line fix 2: a run keeps the line it fired under on its own row, so its launch reads the week even when its job has left the jobs file or changed, not folded to fit: jobs.py 12 (launch_line 5, 3 of them its docstring: the run's own line and that of the file's job of its name, kind and room now, the lowest; hold 5, 3 of them its docstring: the run's name and room read from its row, the next try from the file's job or none; jobs.run's row 1; with the papers, KEYS' words for week_under 1), ledger.py 1 (the column), words.py 1 (not tried again). 47,960: 47,946 plus 14.
 
-- `lines = 47960`
+2026-12-12, need-2026-12-12-180: the `texting` tool's `add`, a new person on the reply list on the owner's own words, each number or address in their message, since a room asked to text someone new in the owner's name found no op that adds a person and the list a hand edit; not folded to fit: people.py 62 (add 43, its candidate read before a byte is written; heard 7; listed 7, load's body shared with it; KEY 1; the docstring 1, imports 0), texting/link.py 40 (_watch, connect's watch shared with relist 23; _up 14, a new person's new chat read within a minute; relist 7; the state 2, less connect's own 18), daemon.py 13 (the op, its log line and the running link and intake told), words.py 9 (the lines and the help). 48,084: 47,960 plus 124.
+
+- `lines = 48084`
 
 ## Uncapped
 
