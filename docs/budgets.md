@@ -1441,7 +1441,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, room-races-2026-12-12 (C5e fix 2): main 8d20a2c7 folded in (job-week-line, at 47,960) beside the branch's own, not folded to fit: 48,445, the folded tree counted: 48,283 plus main's 162 (jobs.py 102, workers.py 50, words.py 7, cli.py 2, ledger.py 1), no line both sides wrote alike (schedule_add's fields line takes main's week_under inside the branch's taking kept under the file's lock).
 
-- `lines = 48445`
+2026-12-12, room-races-2026-12-12 (C5e fix 2, a road beside P1): `unsend` with words carries the calling session's comparison to the edit, made right before it, not folded to fit: daemon 2 (the comparison read at the call), discord 2 (take_back's check). 48,449: 48,445 plus 4.
+
+- `lines = 48449`
 
 ## Uncapped
 

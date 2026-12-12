@@ -1423,3 +1423,42 @@ def test_p5_the_plain_road_a_people_worker_starts_its_unit_binding_its_rooms_wor
     props = p.units.sandbox(Path(out["staging"]), p.units.calls[0]["env"])[1::2]
     assert out.get("ok") and f"BindPaths=-{work}" in props, (out, props)
     assert (work / "browser" / "KEEP").is_file() and (work / "browser" / "profile").is_dir() and not (work / "browser").is_symlink()
+
+
+# C5e fix 2, a road beside P1: `unsend` with words edits a post of the room's own to read them, a session's words posted as
+# surely as a send's; the edit carries the calling session's comparison, made on the loop right before the edit.
+def test_unsend_an_edit_made_for_the_owner_is_not_made_once_the_room_answers_another(tmp_path, monkeypatch):
+    from test_audience import joined
+    from test_discord import ROOM_CH
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    ch, edited = client.chans[ROOM_CH], f"an edit: {CANARY}"
+    try:
+        said = asyncio.run(y.tool_send("her-room", "a made-up first line", "", "her-room"))
+        [m] = ch.sent
+        ch.old[m.id] = m
+        real = d._read
+
+        async def read(*a, **k):                           # the edit's own step: the owner adds a person once it is read
+            got = await real(*a, **k)
+            joined(y, 41)
+            return got
+        monkeypatch.setattr(d, "_read", read)
+        out = asyncio.run(y.tool_unsend("her-room", [str(m.id)], edited))
+    finally:
+        room_.shutdown()
+    assert said["ok"] and [e for e in m.edits if CANARY in e] == [], (out, m.edits)
+    assert out == {"ok": False, "error": words.POST_OTHERS}, out
+
+
+def test_unsend_the_plain_road_an_edit_is_made_while_the_room_answers_who_its_session_was_made_for(tmp_path, monkeypatch):
+    from test_discord import ROOM_CH
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    ch = client.chans[ROOM_CH]
+    try:
+        asyncio.run(y.tool_send("her-room", "a made-up first line", "", "her-room"))
+        [m] = ch.sent
+        ch.old[m.id] = m
+        out = asyncio.run(y.tool_unsend("her-room", [str(m.id)], f"an edit: {CANARY}"))
+    finally:
+        room_.shutdown()
+    assert out["ok"] and m.edits == [f"an edit: {CANARY}"], out

@@ -48,13 +48,15 @@ files into pieces changes.
   card, with the steps the session took, is taken down, never kept; a quiet turn's card is compared the same way.
 - A worker's card shows nothing more once its room answers others than the worker was started for: it is closed, its
   later steps and its result never shown there. Its report is kept for the owner as before.
+- `unsend` with new words edits a post only while the room answers who the session asking was made for; once it
+  answers others, the post stays as it was and `unsend` says why.
 - A job add that fails takes out only what it added itself: an add of the same name that came in between keeps its job.
 - The tests: each race a judge found is a test of its own, and a test that waited with no deadline fails in its own words
   after five seconds.
 - The test of a profile run's scratch folder swapped for a link swaps the folder yt-dlp answered in, once it answered and
   before the run writes there, as a room's shell could: on the code before this branch the listing lands outside the room.
 
-**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 485 to 48,445.
+**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 489 to 48,449.
 
 ### job-week-line (an agent job's runs start only while its account's week reads under a line its owner sets)
 
