@@ -1,0 +1,143 @@
+"""The rooms' walls, in one module of their own: what a trusted room's shell is walled from and its sandbox (wall, walled),
+the folders around a room's own (around), the owner's Python libraries re-opened to it (site_packages), and a room with
+people's form browser folder made before anything of the room's starts (room_browser). The daemon (Yerkd.wall, Yerkd.walled,
+Yerkd.spec_for) and the workers (Workers.start, walled_shell) call these; nothing here reads the daemon's state but what it
+is given. Moved whole out of daemon.py and workers.py (BUILD 46 C5e): what they say is unchanged."""
+from __future__ import annotations
+
+import contextlib
+import logging
+import os
+import stat
+from pathlib import Path
+from typing import Any, Iterable
+
+from . import context, nolink, science, words
+
+log = logging.getLogger("yerk.workers")     # the browser setup's lines, as they were said from workers.py
+
+
+# A shell room's sandbox when rooms.toml gives it no [rooms.NAME.sandbox] table: unsandboxed, a Read deny stops `cat` and
+# the Read tool, but a script, grep or redirect read every secret (Claude Code 2.1.304, PR 66's cold read, 2026-10-21)
+SANDBOX = {"enabled": True, "autoAllowBashIfSandboxed": True}
+# A trusted room's (shell = "trusted"): no command retried outside it, no start without it (Claude Code would run unsandboxed)
+WALL = {**SANDBOX, "allowUnsandboxedCommands": False, "failIfUnavailable": True}
+
+
+def around(root: Path, own: list[Path]) -> list[Path]:
+    """`root` whole when it holds none of `own`, else each of its entries the same way (a link by its target); nothing
+    that is one of `own`, inside one or holding one (Claude Code's sandbox would deny the room its own work folder)."""
+    if any(root.is_relative_to(o) for o in own):
+        return []
+    if not any(o.is_relative_to(root) for o in own):
+        return [root]
+    try:
+        kids = sorted(root.iterdir())
+    except OSError:
+        return []
+    out: list[Path] = []
+    for c in kids:
+        t = c.resolve()
+        if not c.is_symlink():
+            out += around(c, own)
+        elif not any(o.is_relative_to(t) or t.is_relative_to(o) for o in own):
+            out.append(t)
+    return out
+
+
+def site_packages() -> list[Path]:
+    """The owner's Python user site-packages (the libraries installed with pip --user, python-docx among them): a
+    trusted room's shell reads them, re-opened (allowRead) inside its wall, which denies it the rest of the home (Yerkd.walled)."""
+    home = Path.home()
+    return sorted({p.resolve() for g in (".local/lib/python3*/site-packages", "Library/Python/3*/lib/python/site-packages")
+                   for p in home.glob(g) if p.is_dir()})
+
+
+def walled(name: str, room_confs: dict[str, dict[str, Any]], private: Path, state: Path, roots: Iterable[Path],
+           read_dirs: dict[str, list[Path]], accounts: Iterable[Any]) -> list[Path]:
+    """What a trusted room's shell never reads or writes, at each process start: the owner's home around the room's own
+    folders (each entry of it that holds none of them whole, so a key, a token, a backup or a history file no list names
+    is walled too), and wherever they are, every entry of the private and state folders but the room's own (the other
+    layers, the memory folder, rooms.toml, imports and backups; every other room's folder, the ledger, the logs, the
+    index), every memory root, every other room's layer and `read` folders, projects/ under every account's config
+    folder (each room's transcripts), and each folder of the home that holds a memory root, a layer or a `read` folder
+    (a link, by its target). One of those inside the room's own folders stops the start with one line."""
+    conf, home = room_confs[name], Path.home().resolve()
+    own = [context.layer_dir(private, conf), (state / "rooms" / name).resolve()]
+    inbox = (state / "rooms" / name / "work" / "inbox").resolve()     # its own uploads, a memory root of its own
+    mine = None if nolink.linked(state / "rooms" / name, "work", "inbox") else inbox     # through a link: none (nolink)
+    theirs = [*(r for r in roots if r != mine), *(context.layer_dir(private, c) for m, c in room_confs.items() if m != name),
+              *(p for m, ps in read_dirs.items() if m != name for p in ps)]
+    known = [private.resolve(), state.resolve(), *theirs, *((state / "rooms" / m).resolve() for m in room_confs if m != name),
+             *(a.config_dir.expanduser().resolve() / "projects" for a in accounts)]
+    if (inside := next((p for p in known if any(p.is_relative_to(o) for o in own)), None)) is not None:
+        raise SystemExit(f'room {name}: shell = "trusted" cannot wall {inside}: it is inside the room\'s own folders')
+    tops = sorted({(home / p.relative_to(home).parts[0]).resolve() for p in theirs if p.is_relative_to(home) and p != home})
+    out: list[Path] = []
+    for p in (q for root in (*known, *tops, home) for q in around(root, own)):
+        if not any(p.is_relative_to(q) for q in out):
+            out = [q for q in out if not q.is_relative_to(p)] + [p]
+    return out
+
+
+def wall(name: str, room_confs: dict[str, dict[str, Any]], state: Path, shut: list[Path], people: bool) -> dict[str, Any]:
+    """A trusted room's sandbox: the daemon's (WALL), its rooms.toml table adding denies and the network allowlist only
+    (config.unwalled refused the rest). The walled folders are denied the shell for reads and writes, the room's outbox
+    for writes (what went out stays as it went), and the owner's Python libraries re-opened to it read only. A room with
+    people's work/browser/profile and its KEEP are denied writes too: the web plug-in's form browser runs on that profile
+    by path, outside the wall, for its whole run, so a link the shell put there would turn it onto another folder (the
+    plug-in's nolink). The sandbox pins each folder above a denied path in place (a mount point is never renamed), so
+    browser/ cannot be moved aside for one with a link in it, and the rest of it stays the shell's: a browser that sees
+    that folder alone (a container's) puts a file on a form from there (need 164). A room with people's shell is denied
+    /mnt whole, whatever is mounted there: WSLg mounts the whole disk again under it and Windows' drives sit there, where
+    the sandbox, which hides each denied path where it is named, lays nothing, so the owner's files would be read there; the
+    resolver's file re-opened read only when it lives there (workers.resolver), as a hidden worker's unit has both
+    (workers.DOORS). Denied reads alone: the sandbox mounts / read only but for the room's own folders."""
+    from . import workers                              # late: workers imports this module
+    own = dict(room_confs[name].get("sandbox") or {})
+    fs = {k: [str(x) for x in v] for k, v in dict(own.get("filesystem") or {}).items()}
+    walled = [str(p) for p in shut]
+    outbox = str((state / "rooms" / name / "outbox").resolve())
+    browser = [str((state / "rooms" / name / "work").resolve() / "browser" / p) for p in ("profile", "KEEP")] if people else []
+    mnt = [workers.MNT] if people else []      # the whole disk again (WSLg), Windows' drives: an owner room's wall as it was
+    fs["denyRead"] = list(dict.fromkeys([*fs.get("denyRead", []), *walled, *map(str, mnt)]))
+    fs["denyWrite"] = list(dict.fromkeys([*fs.get("denyWrite", []), *walled, outbox, *browser]))
+    fs["allowRead"] = [str(p) for p in [*site_packages(), *science.reads(state), *workers.resolver(doors=mnt)]]   # the rooms' data-science Python too, DNS
+    return {**own, **WALL, "autoAllowBashIfSandboxed": own.get("autoAllowBashIfSandboxed", True), "filesystem": fs}
+
+
+def room_browser(work: Path) -> str:
+    """A room with people's work folder `work`, its form browser's folder `browser` in it, that folder's `profile` and the
+    nightly sweep's KEEP (retention.KEEP), made before any process of the room's or of a worker of its starts (Yerkd.spec_for,
+    Workers.start): the web plug-in's form browser runs on the profile by its path, outside every wall, so the room's wall's
+    denies and a people worker's read-only bind of `browser` must land on folders that are there (systemd skips a "-" bind
+    whose path is missing). A link AT `browser` or AT `profile` is removed first, never followed; a missing folder is made
+    0700; KEEP is written private when it is missing or a link. A plain file at either name is left as it is (the plug-in
+    refuses one at the profile's in words) and said, never raised: "" when `browser` is a real folder after, else what is there.
+    Each made and written through its folder held open from the room's own folder (`work`'s, which no shell of the room writes;
+    nolink), so a folder swapped for a link after its check makes and writes nothing through it: Linked (an OSError) at a link
+    met on the way."""
+    with nolink.Folder(work.parent, work.name) as w:
+        if not stat.S_ISDIR(made(w, "browser")):
+            log.warning("workers: %s is not a folder; left as it is", work / "browser")
+            return words.BROWSER_NOT_FOLDER
+    with nolink.Folder(work.parent, work.name, "browser", make=False) as b:
+        if not stat.S_ISDIR(made(b, "profile")):        # a plain file at the profile's name stays: the plug-in refuses it in words
+            log.warning("workers: %s is not a folder; left as it is", b.real / "profile")
+        try:
+            keep = os.stat("KEEP", dir_fd=b.fd, follow_symlinks=False).st_mode
+        except FileNotFoundError:
+            keep = 0
+        if not keep or stat.S_ISLNK(keep):            # the nightly sweep's mark (retention.KEEP): a link at it replaced
+            b.write("KEEP", "this room's own browser profile: its sign-ins\n")
+    return ""
+
+
+def made(at: nolink.Folder, name: str) -> int:
+    """`name` in the folder held: a link there taken out, never followed; made 0700 when missing; the mode of what is there."""
+    with contextlib.suppress(FileNotFoundError):
+        if stat.S_ISLNK(os.stat(name, dir_fd=at.fd, follow_symlinks=False).st_mode):
+            os.unlink(name, dir_fd=at.fd)
+    with contextlib.suppress(FileExistsError):
+        os.mkdir(name, 0o700, dir_fd=at.fd)
+    return os.stat(name, dir_fd=at.fd, follow_symlinks=False).st_mode

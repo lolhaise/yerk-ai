@@ -34,7 +34,8 @@ from zoneinfo import ZoneInfo
 
 from . import (beat, context, curate, deletes, deploy, docs, doctor, due, emails, evidence, gates, github, hooks, inbox, jobs, location, logins, mailcodes,
                mcp_server, memory, mentions, move, needs, nolink, paycards, pictures, pipeline, render, science, shape, signin, status, taste, texts, transcribe, transcripts, usage, voice_note,
-               watch, workers)
+               walls, watch, workers)
+from .walls import SANDBOX, WALL, around, site_packages  # noqa: F401  (moved: walls.py)
 from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
 from .channels import page
 from .channels.page import Page
@@ -67,43 +68,9 @@ USAGE_DAYS = 31        # the most days back one `usage` call sums, a month's
 WHO_MOST = 300         # characters: the new_room tool's sentence on who the person is, written into the new room's persona
 UNSEND_MOST = 20       # the messages one `unsend` call takes back, each read and then deleted or edited on its own
 SAVED_PARTS = {"card": paycards.PARTS, "login": logins.PARTS}   # what the `saved` tool's tap and /saved show of each kind, in order
-# A shell room's sandbox when rooms.toml gives it no [rooms.NAME.sandbox] table: unsandboxed, a Read deny stops `cat` and
-# the Read tool, but a script, grep or redirect read every secret (Claude Code 2.1.304, PR 66's cold read, 2026-10-21)
-SANDBOX = {"enabled": True, "autoAllowBashIfSandboxed": True}
-# A trusted room's (shell = "trusted"): no command retried outside it, no start without it (Claude Code would run unsandboxed)
-WALL = {**SANDBOX, "allowUnsandboxedCommands": False, "failIfUnavailable": True}
 PAST_HITS = 6          # a question about the past: the recall tool's own first six hits, cut to the prompt hook's part
 PACK_HITS = 6          # the text writer's pack: those six, whatever the recall tool's own default is
 NO_KEY_LINE = words.needs("meaning search", "an OpenAI key", "embeddings", "recall matches words only")
-
-
-def around(root: Path, own: list[Path]) -> list[Path]:
-    """`root` whole when it holds none of `own`, else each of its entries the same way (a link by its target); nothing
-    that is one of `own`, inside one or holding one (Claude Code's sandbox would deny the room its own work folder)."""
-    if any(root.is_relative_to(o) for o in own):
-        return []
-    if not any(o.is_relative_to(root) for o in own):
-        return [root]
-    try:
-        kids = sorted(root.iterdir())
-    except OSError:
-        return []
-    out: list[Path] = []
-    for c in kids:
-        t = c.resolve()
-        if not c.is_symlink():
-            out += around(c, own)
-        elif not any(o.is_relative_to(t) or t.is_relative_to(o) for o in own):
-            out.append(t)
-    return out
-
-
-def site_packages() -> list[Path]:
-    """The owner's Python user site-packages (the libraries installed with pip --user, python-docx among them): a
-    trusted room's shell reads them, re-opened (allowRead) inside its wall, which denies it the rest of the home (Yerkd.walled)."""
-    home = Path.home()
-    return sorted({p.resolve() for g in (".local/lib/python3*/site-packages", "Library/Python/3*/lib/python/site-packages")
-                   for p in home.glob(g) if p.is_dir()})
 
 
 def free_port() -> int:
@@ -232,7 +199,7 @@ class Yerkd:
         conf = self.room_confs[name]
         rdir = self.state / "rooms" / name
         (work := rdir / "work").mkdir(parents=True, exist_ok=True)
-        if self.people(name) and (found := workers.room_browser(work)):   # its browser's folder, profile and KEEP first: the wall's denies land on them
+        if self.people(name) and (found := walls.room_browser(work)):   # its browser's folder, profile and KEEP first: the wall's denies land on them
             raise NotADirectoryError(found)     # as the profile's mkdir under a file raised: no process on a browser folder that is none
         layer = context.layer_dir(self.private, conf)
         self.rules_news(name)          # first, the look a new session starts with: a rule filed meanwhile is told twice, never lost
@@ -321,53 +288,12 @@ class Yerkd:
             r.respec("the rooms' data-science Python was built")
 
     def walled(self, name: str) -> list[Path]:
-        """What a trusted room's shell never reads or writes, at each process start: the owner's home around the room's own
-        folders (each entry of it that holds none of them whole, so a key, a token, a backup or a history file no list names
-        is walled too), and wherever they are, every entry of the private and state folders but the room's own (the other
-        layers, the memory folder, rooms.toml, imports and backups; every other room's folder, the ledger, the logs, the
-        index), every memory root, every other room's layer and `read` folders, projects/ under every account's config
-        folder (each room's transcripts), and each folder of the home that holds a memory root, a layer or a `read` folder
-        (a link, by its target). One of those inside the room's own folders stops the start with one line."""
-        conf, home = self.room_confs[name], Path.home().resolve()
-        own = [context.layer_dir(self.private, conf), (self.state / "rooms" / name).resolve()]
-        inbox = (self.state / "rooms" / name / "work" / "inbox").resolve()     # its own uploads, a memory root of its own
-        mine = None if nolink.linked(self.state / "rooms" / name, "work", "inbox") else inbox     # through a link: none (nolink)
-        theirs = [*(r for r in self.memory.scope.roots if r != mine), *(context.layer_dir(self.private, c) for m, c in self.room_confs.items() if m != name),
-                  *(p for m, ps in self.read_dirs.items() if m != name for p in ps)]
-        known = [self.private.resolve(), self.state.resolve(), *theirs, *((self.state / "rooms" / m).resolve() for m in self.room_confs if m != name),
-                 *(a.config_dir.expanduser().resolve() / "projects" for a in self.accounts)]
-        if (inside := next((p for p in known if any(p.is_relative_to(o) for o in own)), None)) is not None:
-            raise SystemExit(f'room {name}: shell = "trusted" cannot wall {inside}: it is inside the room\'s own folders')
-        tops = sorted({(home / p.relative_to(home).parts[0]).resolve() for p in theirs if p.is_relative_to(home) and p != home})
-        out: list[Path] = []
-        for p in (q for root in (*known, *tops, home) for q in around(root, own)):
-            if not any(p.is_relative_to(q) for q in out):
-                out = [q for q in out if not q.is_relative_to(p)] + [p]
-        return out
+        """What a trusted room's shell never reads or writes, at each process start (walls.walled)."""
+        return walls.walled(name, self.room_confs, self.private, self.state, self.memory.scope.roots, self.read_dirs, self.accounts)
 
     def wall(self, name: str) -> dict[str, Any]:
-        """A trusted room's sandbox: the daemon's (WALL), its rooms.toml table adding denies and the network allowlist only
-        (config.unwalled refused the rest). The walled folders are denied the shell for reads and writes, the room's outbox
-        for writes (what went out stays as it went), and the owner's Python libraries re-opened to it read only. A room with
-        people's work/browser/profile and its KEEP are denied writes too: the web plug-in's form browser runs on that profile
-        by path, outside the wall, for its whole run, so a link the shell put there would turn it onto another folder (the
-        plug-in's nolink). The sandbox pins each folder above a denied path in place (a mount point is never renamed), so
-        browser/ cannot be moved aside for one with a link in it, and the rest of it stays the shell's: a browser that sees
-        that folder alone (a container's) puts a file on a form from there (need 164). A room with people's shell is denied
-        /mnt whole, whatever is mounted there: WSLg mounts the whole disk again under it and Windows' drives sit there, where
-        the sandbox, which hides each denied path where it is named, lays nothing, so the owner's files would be read there; the
-        resolver's file re-opened read only when it lives there (workers.resolver), as a hidden worker's unit has both
-        (workers.DOORS). Denied reads alone: the sandbox mounts / read only but for the room's own folders."""
-        own = dict(self.room_confs[name].get("sandbox") or {})
-        fs = {k: [str(x) for x in v] for k, v in dict(own.get("filesystem") or {}).items()}
-        walled = [str(p) for p in self.walled(name)]
-        outbox = str((self.state / "rooms" / name / "outbox").resolve())
-        browser = [str((self.state / "rooms" / name / "work").resolve() / "browser" / p) for p in ("profile", "KEEP")] if self.people(name) else []
-        mnt = [workers.MNT] if self.people(name) else []      # the whole disk again (WSLg), Windows' drives: an owner room's wall as it was
-        fs["denyRead"] = list(dict.fromkeys([*fs.get("denyRead", []), *walled, *map(str, mnt)]))
-        fs["denyWrite"] = list(dict.fromkeys([*fs.get("denyWrite", []), *walled, outbox, *browser]))
-        fs["allowRead"] = [str(p) for p in [*site_packages(), *science.reads(self.state), *workers.resolver(doors=mnt)]]   # the rooms' data-science Python too, DNS
-        return {**own, **WALL, "autoAllowBashIfSandboxed": own.get("autoAllowBashIfSandboxed", True), "filesystem": fs}
+        """A trusted room's sandbox (walls.wall), from what this daemon reads of the room."""
+        return walls.wall(name, self.room_confs, self.state, self.walled(name), self.people(name))
 
     def window(self, name: str) -> int:
         """The tokens a room's session keeps before Claude Code compacts it: rooms.toml `compact_window`, else budgets.toml

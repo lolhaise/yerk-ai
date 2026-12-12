@@ -100,6 +100,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Sequence
 
 from . import hold, nolink, words
+from .walls import WALL, room_browser  # noqa: F401  (moved: walls.py)
 from .accounts import TOKEN_ENV, Account, Cooldowns, account_env, pick
 from .card import ROWS_SHOWN, short
 from .config import EFFORTS, OWNER_AUDIENCE, PACKAGE, audience, clamped_window, room_settings, uncapped, write_private
@@ -311,49 +312,11 @@ def gate_settings(folder: Path, window: int = 0, shell: dict[str, Any] | None = 
     return path
 
 
-def room_browser(work: Path) -> str:
-    """A room with people's work folder `work`, its form browser's folder `browser` in it, that folder's `profile` and the
-    nightly sweep's KEEP (retention.KEEP), made before any process of the room's or of a worker of its starts (Yerkd.spec_for,
-    Workers.start): the web plug-in's form browser runs on the profile by its path, outside every wall, so the room's wall's
-    denies and a people worker's read-only bind of `browser` must land on folders that are there (systemd skips a "-" bind
-    whose path is missing). A link AT `browser` or AT `profile` is removed first, never followed; a missing folder is made
-    0700; KEEP is written private when it is missing or a link. A plain file at either name is left as it is (the plug-in
-    refuses one at the profile's in words) and said, never raised: "" when `browser` is a real folder after, else what is there.
-    Each made and written through its folder held open from the room's own folder (`work`'s, which no shell of the room writes;
-    nolink), so a folder swapped for a link after its check makes and writes nothing through it: Linked (an OSError) at a link
-    met on the way."""
-    with nolink.Folder(work.parent, work.name) as w:
-        if not stat.S_ISDIR(made(w, "browser")):
-            log.warning("workers: %s is not a folder; left as it is", work / "browser")
-            return words.BROWSER_NOT_FOLDER
-    with nolink.Folder(work.parent, work.name, "browser", make=False) as b:
-        if not stat.S_ISDIR(made(b, "profile")):        # a plain file at the profile's name stays: the plug-in refuses it in words
-            log.warning("workers: %s is not a folder; left as it is", b.real / "profile")
-        try:
-            keep = os.stat("KEEP", dir_fd=b.fd, follow_symlinks=False).st_mode
-        except FileNotFoundError:
-            keep = 0
-        if not keep or stat.S_ISLNK(keep):            # the nightly sweep's mark (retention.KEEP): a link at it replaced
-            b.write("KEEP", "this room's own browser profile: its sign-ins\n")
-    return ""
-
-
-def made(at: nolink.Folder, name: str) -> int:
-    """`name` in the folder held: a link there taken out, never followed; made 0700 when missing; the mode of what is there."""
-    with contextlib.suppress(FileNotFoundError):
-        if stat.S_ISLNK(os.stat(name, dir_fd=at.fd, follow_symlinks=False).st_mode):
-            os.unlink(name, dir_fd=at.fd)
-    with contextlib.suppress(FileExistsError):
-        os.mkdir(name, 0o700, dir_fd=at.fd)
-    return os.stat(name, dir_fd=at.fd, follow_symlinks=False).st_mode
-
-
 def walled_shell(conf: dict[str, Any], token: str, work: Path) -> dict[str, Any]:
     """A people room's worker's shell: the daemon's wall for a trusted room (daemon.WALL: no command outside it, no start
     without it), its room's own network allowlist (none: no domain at all), its account's token file denied a read, and its
     room's work folder `work` written as by the room's shell, but its `browser` and the room's own denyWrite (need 163 of
     2026-12-09: the sandbox wrote its own folder alone, which the room never reads, so its browser's files never reached it)."""
-    from .daemon import WALL                           # late: the daemon imports this module
     box = dict(conf.get("sandbox") or {})
     net, own = dict(box.get("network") or {"strictAllowlist": True, "allowedDomains": []}), dict(box.get("filesystem") or {}).get("denyWrite") or []
     return {**WALL, "network": net, "filesystem": {"denyRead": [token] if token else [], "allowWrite": [str(work)],
