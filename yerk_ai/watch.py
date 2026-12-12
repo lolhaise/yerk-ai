@@ -55,7 +55,7 @@ KINDS = (".mp4", ".mov", ".m4v", ".mkv", ".avi", ".3gp", ".mpg", ".mpeg", ".wmv"
 ONE = threading.Lock()       # one download at a time across rooms; a caller waits its turn, never fails for it
 GUARD = threading.Lock()     # held while a call picks its folder
 POSTS: dict[Path, threading.Lock] = {}     # one call at a time a post, so two at once never pay twice for its transcript
-Hear = Callable[[Path], dict[str, Any]]    # transcribe.run on the video, as the daemon calls it
+Hear = Callable[[Path, nolink.Folder], dict[str, Any]]    # transcribe.run on the video in its held folder, as the daemon calls it
 
 
 class Failed(Exception):
@@ -249,7 +249,7 @@ def heard(video: Path, hear: Hear, at: nolink.Folder) -> tuple[str, str, str]:
     which writes it there; read O_NOFOLLOW through the folder's fd, so a link put at its name is never read through."""
     name = f"{video.stem}.transcript.txt"
     if not regular(at, name):
-        r = hear(video)
+        r = hear(video, at)
         if not r.get("ok"):
             return "", "", words.WATCH_NO_TRANSCRIPT.format(why=r.get("error") or words.WATCH_NO_WHY)
     try:
@@ -343,24 +343,28 @@ def pulled(url: str, frames: int, root: Path, hear: Hear, home: Path | None, hol
             "reused": reused, "note": "; ".join(x for x in (lost, said if text else "", why) if x)}, took
 
 
-def run_file(video: Path, frames: int, root: Path, hear: Hear, home: Path | None = None) -> tuple[dict[str, Any], float]:
+def run_file(video: Path, frames: int, root: Path, hear: Hear, home: Path | None = None,
+             at: nolink.Folder | None = None) -> tuple[dict[str, Any], float]:
     """The tool's call on a video file in the room's own folders (`path`, checked by the daemon), blocking, in run's shape:
     nothing pulled, so no captions and no seconds of download; its frames in a folder of their own under `root`, file-<its
     name>-<10 hex of its path's sha1>, so two files of one name never share one, held from `home` as in folder_for (a link
     there stops the call; ffmpeg cuts in a folder of the call's own in `home` and each frame is made new in the folder held,
     through the fds); its transcript beside it, where transcribe
-    writes one, read from that file when it is there, so a video transcribed or watched before is never paid for twice."""
+    writes one, read from that file when it is there, so a video transcribed or watched before is never paid for twice.
+    The file is read, and its transcript written and read, through its folder `at`, which the daemon holds from the room's
+    own folder for the whole call (else its folder opened by its path): never by its name by path."""
     n = max(1, min(MOST, int(frames)))
     folder = root / f"file-{re.sub(r'[^A-Za-z0-9_-]', '', video.stem)[:SLUG] or 'video'}-{hashlib.sha1(str(video).encode()).hexdigest()[:10]}"
     try:
         with GUARD:
             d = held(root, folder.name, home)
             mine = POSTS.setdefault(folder, threading.Lock())
-        with d, mine, nolink.scratch(home or root.parent, SCRATCH) as t, nolink.held(video.parent) as v:
-            seconds, sound, picture = probe(video)
-            shots, lost = d.named(stills(video, seconds, n, d, t)) if picture else ([], words.WATCH_NO_PICTURE)
+        with d, mine, nolink.scratch(home or root.parent, SCRATCH) as t, contextlib.nullcontext(at) if at else nolink.Folder(video.parent, make=False) as v:
+            src = v.path / video.name                   # through the hold: its /proc path, the name opened O_NOFOLLOW in it
+            seconds, sound, picture = probe(src)
+            shots, lost = d.named(stills(src, seconds, n, d, t)) if picture else ([], words.WATCH_NO_PICTURE)
             kept = regular(v, f"{video.stem}.transcript.txt")
-            text, file, why = v.named(heard(video, hear, v)) if sound or kept else ("", "", words.WATCH_NO_SOUND)
+            text, file, why = v.named(heard(src, hear, v)) if sound or kept else ("", "", words.WATCH_NO_SOUND)
     except Failed as e:
         return {"ok": False, "error": str(e)}, 0.0
     except (OSError, subprocess.SubprocessError) as e:

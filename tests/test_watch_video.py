@@ -671,8 +671,8 @@ def test_a_video_file_sent_to_the_room_comes_back_as_its_frames_and_its_transcri
     assert [f["at"] for f in r["frames"]] == ["0m00s", "0m01s", "0m01s", "0m02s", "0m03s", "0m03s"]
     assert sorted(p.name for p in video.parent.iterdir()) == ["clip.mov", "clip.transcript.txt"]     # the inbox keeps the file
     assert SAID in r["transcript"] and folder.stat().st_mode & 0o777 == 0o700 and not (folder / "url.txt").exists()
-    [call] = calls                                # transcribe.run as tool_transcribe calls it, its spend rows under `watch`
-    assert call == {"audio": video, "owner_yes": False,
+    [call] = calls                                # transcribe.run as tool_transcribe calls it, its spend rows under `watch`,
+    assert call == {"audio": Path(held_as(str(call["audio"]))) / "clip.mov", "owner_yes": False,     # the file's folder held (nolink)
                     "keys": (y.memory.embeddings_key, y.private / transcribe.GROQ_KEY, y.private / transcribe.META_KEY,
                              y.private / transcribe.GEMINI_KEY), "scratch": tmp_path / "rooms" / "example-room"}
     assert rows == [{"room": "example-room", "tool": "watch", "engine": "openai/whisper-1", "usd": 0.0004, "note": "chunk 1 of 1, 4 s"}]

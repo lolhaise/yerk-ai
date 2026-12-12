@@ -736,6 +736,22 @@ class Yerkd:
         roots = [context.layer_dir(self.private, self.room_confs[room]), (self.state / "rooms" / room / "work").resolve()]
         return any(p.is_relative_to(r) for r in roots) and not any(p.is_relative_to(d) for d in folders) and p not in files
 
+    def held_file(self, room: str, p: Path) -> nolink.Folder | None:
+        """The folder of `p`, a file of the room's own folders (may_send's), held part by part with O_NOFOLLOW from the room's
+        own folder (its work folder's) or its layer (nolink), when `p` is a plain file there, never a link; else None. The
+        caller closes it, and reads `p` and writes beside it through it alone for the whole of its use."""
+        rdir, layer = self.state / "rooms" / room, context.layer_dir(self.private, self.room_confs[room])
+        tops = [*((rdir, w, ("work",)) for w in dict.fromkeys((rdir / "work", (rdir / "work").resolve()))), (layer, layer, ())]
+        try:
+            at = next(nolink.Folder(b, *first, *p.parent.relative_to(t).parts, make=False) for b, t, first in tops if p.is_relative_to(t))
+        except (StopIteration, OSError):
+            return None
+        with contextlib.suppress(OSError):
+            if (k := at.kind(p.name)) is not None and stat.S_ISREG(k.st_mode):
+                return at
+        at.close()
+        return None
+
     def earlier_blocks(self, room: str) -> dict[str, tuple[str, str]]:
         """The paste rule's view of `room` (memory.earlier_blocks, read as the room's own lines are for its recall pack): built on
         the first fenced text that asks for it each day and kept until the date changes, since a block posted today never
@@ -996,12 +1012,13 @@ class Yerkd:
         p = Path(path).expanduser().resolve()
         if room not in self.rooms or not self.may_send(room, p):
             return {"ok": False, "error": f"{p.name} is outside this room's folders; transcribe reads the files sent to it"}
-        if not p.is_file():                           # not audio: ffmpeg says so before anything is paid
+        if (at := self.held_file(room, p)) is None:   # not audio: ffmpeg says so before anything is paid
             return {"ok": False, "error": f"there is no file {p.name} in this room's folders"}
         whole, paid = uncapped(self.budgets), list[float]()     # [limits] uncapped: no money gate, the cost in the result instead
-        r = await asyncio.to_thread(transcribe.run, p, self.memory.embeddings_key, self.private / transcribe.GROQ_KEY,
-                                    self.booker(room, "transcribe", paid), owner_yes or whole, self.private / transcribe.META_KEY,
-                                    self.private / transcribe.GEMINI_KEY, scratch=self.state / "rooms" / room)
+        with at:                                      # its folder held for the whole run: the read and the transcript's write
+            r = await asyncio.to_thread(transcribe.run, at.path / p.name, self.memory.embeddings_key, self.private / transcribe.GROQ_KEY,
+                                        self.booker(room, "transcribe", paid), owner_yes or whole, self.private / transcribe.META_KEY,
+                                        self.private / transcribe.GEMINI_KEY, scratch=self.state / "rooms" / room, into=at)
         r = {**r, "usd": round(sum(paid), 4)} if whole else r
         log.info("transcribe: %s, %s", room, f"{r['segments']} segments, {r['uncertain']} uncertain" if r["ok"] else r["error"][:160])
         return r
@@ -1042,8 +1059,6 @@ class Yerkd:
             return {"ok": False, "error": words.WATCH_BOTH}
         if p and not self.may_send(room, p):
             return {"ok": False, "error": words.WATCH_NOT_HERE.format(name=p.name)}
-        if p and not p.is_file():
-            return {"ok": False, "error": words.WATCH_NO_FILE.format(name=p.name)}
         if not p and not watch.is_link(url):
             return {"ok": False, "error": words.WATCH_NOT_LINK.format(given=words.no_paths(url.strip())[:120])}
         more, at = "", None if p else watch.message(url)
@@ -1055,12 +1070,16 @@ class Yerkd:
             except watch.Failed as e:
                 return {"ok": False, "error": str(e)}
 
-        def hear(video: Path) -> dict[str, Any]:
+        def hear(video: Path, at: nolink.Folder) -> dict[str, Any]:
             return transcribe.run(video, self.memory.embeddings_key, self.private / transcribe.GROQ_KEY, self.booker(room, "watch"),
-                                  owner_yes, self.private / transcribe.META_KEY, self.private / transcribe.GEMINI_KEY, scratch=home)
+                                  owner_yes, self.private / transcribe.META_KEY, self.private / transcribe.GEMINI_KEY, scratch=home, into=at)
         home = self.state / "rooms" / room                 # its folders held from here, the room's own (nolink)
         root = home / "work" / watch.FOLDER
-        r, took = await (asyncio.to_thread(watch.run_file, p, frames, root, hear, home) if p else asyncio.to_thread(watch.run, url, frames, root, hear, home))
+        own = self.held_file(room, p) if p else None         # the file's folder held for the whole call, its kind read through it
+        if p and own is None:
+            return {"ok": False, "error": words.WATCH_NO_FILE.format(name=p.name)}
+        with own or contextlib.nullcontext():
+            r, took = await (asyncio.to_thread(watch.run_file, p, frames, root, hear, home, own) if p else asyncio.to_thread(watch.run, url, frames, root, hear, home))
         r = {**r, "note": "; ".join(x for x in (r["note"], more) if x)} if more and r["ok"] else r
         if r.pop("shut", False):              # an Instagram post shut to a logged-out reader: the way, by the room's own tools
             r["error"] = words.WATCH_SHUT.format(why=r["error"], way=words.WATCH_SHUT_BROWSER if watch.browses(self.room_confs[room])

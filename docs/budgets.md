@@ -1413,7 +1413,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, room-races-2026-12-12 (C5e fix 1, G2): each name the watch tool reads in a held folder after a check (the transcript, the video ffprobe and ffmpeg read, the audio transcribe cuts) opened O_NOFOLLOW through the hold and the tool given that open file, not folded to fit: nolink 20 (reading, UNREAD), watch 5, transcribe 3. 48,076: 48,048 plus 28.
 
-- `lines = 48076`
+2026-12-12, room-races-2026-12-12 (C5e fix 1, G3): the file road held, a room's own file's folder held from the room's own folder for the whole of a watch or transcribe call (its check, its reads, the transcript's write through the fd), not folded to fit: daemon 19 (held_file and the two tools), transcribe 14 (its folder held for the whole run: run's hold around transcribed), watch 4. 48,113: 48,076 plus 37.
+
+- `lines = 48113`
 
 ## Uncapped
 

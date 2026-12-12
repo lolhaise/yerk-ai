@@ -27,8 +27,10 @@ files into pieces changes.
   pieces transcribe cuts a recording into are made outside the recording's folder too.
 - A watched video, its transcript and a recording transcribe reads are opened once, never through a link put at their
   name after Yerk checked them; ffprobe and ffmpeg read that open file, not the name.
+- A file a room asks `watch` or `transcribe` to read is held through its folder for the whole call, from the check to the
+  transcript written beside it: a folder its shell swaps for a link meanwhile takes nothing out of the room.
 
-**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 274 to 48,076.
+**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 311 to 48,113.
 
 ### room-wall-mounts-2026-12-12 (a room with people's shell is shut out of /mnt, where the disk is mounted again and Windows' drives sit)
 

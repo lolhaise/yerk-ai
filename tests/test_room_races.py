@@ -554,12 +554,13 @@ def test_mine_m1_a_link_put_at_the_transcripts_own_name_after_it_is_written_read
     assert CANARY not in json.dumps(r), r
 
 
-def owners_video(outside: Path) -> Path:
-    """A video of the owner's own outside the room: 7 s at 160x120, so a length or a frame read from it shows (the room's is
-    4 s at 320x240)."""
+def owners_video(outside: Path, name: str = "owners.mp4") -> Path:
+    """A video of the owner's own outside the room: 7 s at 160x120 with a tone, so a length or a frame read from it shows
+    (the room's is 4 s at 320x240)."""
     import subprocess
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=7:size=160x120:rate=10", "-c:v", "mpeg4",
-                    str(v := outside / "owners.mp4")], check=True, capture_output=True)
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=7:size=160x120:rate=10", "-f", "lavfi", "-i",
+                    "sine=frequency=440:duration=7", "-shortest", "-c:v", "mpeg4", "-c:a", "aac", "-f", "mp4", str(v := outside / name)],
+                   check=True, capture_output=True)
     return v
 
 
@@ -614,3 +615,74 @@ def test_a_link_put_at_the_videos_name_after_the_probe_cuts_no_frame_of_the_owne
     r = asyncio.run(y.tool_watch("example-room", REEL, 2))
     assert acted, r
     assert [w for w in widths(post) if w != 320] == [], r
+
+
+def test_mine_m3_a_files_folder_swapped_for_a_link_while_it_is_transcribed_takes_no_transcript_outside(tmp_path, monkeypatch):
+    from yerk_ai import transcribe
+    from test_transcribe import seg, setup
+    outside = outside_of(tmp_path)
+    audio, keys, rows, calls = setup(tmp_path, monkeypatch, [8000 * 30], {("openai", 0): {"segments": [seg(0, 2, "A made-up line.")]}},
+                                     groq=None)
+    real, acted = transcribe.post, []
+
+    def post(*a, **k):                                   # the stand-in shell, while the transcription's call is out
+        if not acted:
+            swapped(audio.parent, outside)
+            acted.append(1)
+        return real(*a, **k)
+    monkeypatch.setattr(transcribe, "post", post)
+    r = transcribe.run(audio, keys[0], keys[1], lambda *a: rows.append(a))
+    assert acted, r
+    assert landed(outside) == [], r
+
+
+def test_the_transcribe_tools_file_folder_swapped_for_a_link_while_it_is_transcribed_takes_no_transcript_outside(tmp_path, monkeypatch):
+    """The transcribe tool holds the room's own file's folder from the room's own folder for the whole run (the daemon's
+    held_file): the folder swapped for a link while the transcription's call is out takes nothing outside, and the
+    transcript is in the folder held."""
+    from yerk_ai import transcribe
+    from test_transcribe import seg, setup
+    outside = outside_of(tmp_path)
+    (keys := tmp_path / "keys").mkdir()
+    setup(keys, monkeypatch, [8000 * 30], {("openai", 0): {"segments": [seg(0, 2, "A made-up line.")]}}, groq=None)
+    (box := tmp_path / "state" / "rooms" / "example-room" / "work" / "inbox" / "5").mkdir(parents=True)
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path / "state")
+    y.add_room("example-room", ConsoleChannel())
+    (box / "memo.ogg").write_bytes(b"OggS")
+    monkeypatch.setattr(transcribe, "key", lambda p: "sk-a-made-up-key" if p == y.memory.embeddings_key else "")
+    real, acted = transcribe.post, []
+
+    def post(*a, **k):                                   # the stand-in shell: the daemon checked the file; its folder swapped
+        if not acted:
+            swapped(box, outside)
+            acted.append(1)
+        return real(*a, **k)
+    monkeypatch.setattr(transcribe, "post", post)
+    r = asyncio.run(y.tool_transcribe("example-room", str(box / "memo.ogg")))
+    assert acted, r
+    assert landed(outside) == [], r
+    assert r["ok"] and r["file"] == str(box / "memo.transcript.txt") and (box.with_name("5-aside") / "memo.transcript.txt").is_file(), r
+
+
+@FFMPEG
+def test_a_watched_files_folder_swapped_for_a_link_while_it_is_watched_takes_no_transcript_outside(tmp_path, monkeypatch, clips):  # noqa: F811
+    """watch's file road (`path`): its folder in the inbox was read and written by path, held by nothing. Now the daemon
+    holds it from the room's own folder for the whole call: a swap for a link to a folder of the owner's holding a file of
+    the same name reads nothing of it and puts no transcript there."""
+    from test_watch_video import hearing
+    y, work, _ = room(tmp_path, monkeypatch, clips)
+    outside, p = outside_of(tmp_path), sent(work, clips)
+    owners_video(outside, "clip.mov")                    # the owner's file of the same name
+    hearing(monkeypatch)
+    real, acted = watch.probe, []
+
+    def probe(video):                                    # the stand-in shell: the daemon checked the file; its folder swapped
+        if not acted:
+            swapped(p.parent, outside)
+            acted.append(1)
+        return real(video)
+    monkeypatch.setattr(watch, "probe", probe)
+    r = look(y, p, 2)
+    assert acted, r
+    assert [f for f in landed(outside) if f != "clip.mov"] == [] and r.get("seconds") != 7.0, r
+    assert r["ok"] and r["transcript"] and (p.parent.with_name(f"{p.parent.name}-aside") / "clip.transcript.txt").is_file(), r

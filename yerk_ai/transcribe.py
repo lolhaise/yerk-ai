@@ -46,7 +46,6 @@ from pathlib import Path
 from typing import Any, Callable, TypeGuard
 
 from . import nolink, words
-from .config import write_private
 
 EXTS = (".ogg", ".oga", ".opus", ".m4a", ".mp3", ".wav", ".webm")     # with any audio/* type: a voice note or recording
 CHUNK = 840                  # seconds: 14 min of 64 kbit/s mono mp3 is 6.7 MB, under both providers' 25 MB upload cap
@@ -541,7 +540,7 @@ def line(s: dict[str, Any]) -> str:
 
 
 def run(audio: Path, openai_key: Path, groq_key: Path, book: Book, owner_yes: bool = False, meta_key: Path | None = None,
-        gemini_key: Path | None = None, *, scratch: Path | None = None) -> dict[str, Any]:
+        gemini_key: Path | None = None, *, scratch: Path | None = None, into: nolink.Folder | None = None) -> dict[str, Any]:
     """The tool's whole call, blocking (the daemon runs it off the loop): {"ok": False, "error"} on any stop, else the
     transcript's file, text and counts. Pass 2 runs when the Groq key is there; a chunk it failed on stays unchecked.
     The speakers run when the Meta key is there; a window that failed leaves every line unlabelled, so no window starts
@@ -549,14 +548,29 @@ def run(audio: Path, openai_key: Path, groq_key: Path, book: Book, owner_yes: bo
     Muse says so (bridge); a bridge that fails joins nothing. The tone runs when the Gemini key is there, beside the
     speakers' last steps; a chunk it failed on has no notes, and the file's tone line says why, as it does with no key.
     Its scratch (the chunks and the windows ffmpeg cuts) is a folder of its own made 0700 in `scratch`, the room's own
-    folder, which no shell of the room writes (the system's temp folder when none is given), never the audio's folder; the
-    audio is opened O_NOFOLLOW once and ffmpeg given that open file (nolink.reading), never its name."""
+    folder, which no shell of the room writes (the system's temp folder when none is given), never the audio's folder. The
+    audio's folder is held for the whole run (`into`, the daemon's, held from the room's own folder; else opened by its path
+    at the start): the audio opened O_NOFOLLOW through it once and ffmpeg given that open file, never its name, and the
+    transcript made new in it through its fd (nolink), so a swap of the folder meanwhile takes nothing out of it."""
+    try:
+        folder = into or nolink.Folder(audio.parent, make=False)
+    except OSError as e:
+        return {"ok": False, "error": str(e)}
+    try:
+        return transcribed(audio, folder, openai_key, groq_key, book, owner_yes, meta_key, gemini_key, scratch)
+    finally:
+        if into is None:
+            folder.close()
+
+
+def transcribed(audio: Path, folder: nolink.Folder, openai_key: Path, groq_key: Path, book: Book, owner_yes: bool, meta_key: Path | None,
+                gemini_key: Path | None, scratch: Path | None) -> dict[str, Any]:
     secrets = {e: key(p) for e, p in (("openai", openai_key), ("groq", groq_key), ("meta", meta_key), ("gemini", gemini_key)) if p}
     if not secrets["openai"]:
         return {"ok": False, "error": words.NO_SPEECH_KEY}
     engines, why = [e for e in PASSES if secrets.get(e)], "" if secrets.get("meta") else words.NO_META_KEY     # with a key given
     try:
-        with tempfile.TemporaryDirectory(prefix=".transcribe-", dir=scratch) as tmp, nolink.reading(audio) as src:
+        with tempfile.TemporaryDirectory(prefix=".transcribe-", dir=scratch) as tmp, nolink.given(folder, audio.name) as src:
             parts = chunks(src, Path(tmp))
             secs = [p.stat().st_size / RATE for p in parts]
             at = [] if why else starts(sum(secs))
@@ -638,7 +652,7 @@ def run(audio: Path, openai_key: Path, groq_key: Path, book: Book, owner_yes: bo
             words.NO_TONE.format(why=words.TONE_FAILED.format(chunks=chunk, of=len(parts), error=error)) if len(failed) == sum(map(bool, per)) > 0 else
             words.TONE_READ.format(n=toned, of=len(segs), model=TONE[1]) + (words.TONE_DROPPED.format(n=left, s="s" * (left != 1)) if left else "")
             + (words.TONE_PART.format(chunks=chunk, error=error) if failed else ""))
-    out = write_private(audio.with_name(f"{audio.stem}.transcript.txt"), f"{head}\n{top}{feel}\n{text}\n")
+    out = folder.write(f"{audio.stem}.transcript.txt", f"{head}\n{top}{feel}\n{text}\n")
     shown = text if len(text) <= RESULT_CHARS else text[:text.rfind("\n", 0, RESULT_CHARS)] + "\n" + words.MORE_IN_FILE
     return {"ok": True, "file": str(out), "about": head, "uncertain": n, "segments": len(segs), "text": shown,
             "speakers": {k: round(v) for k, v in sorted(said.items())}, "speakers_how": talk, "speakers_joined": len(joins),
