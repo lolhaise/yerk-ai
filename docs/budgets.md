@@ -1415,7 +1415,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, parallel-needs-2026-12-12: up to [needs] at_once needs on the road at once, built, checked, fixed and read cold side by side and landed one at a time in order (a fold at a need's turn, the carry of its read, merges paused by a failed deploy), the need workers spread over the accounts by their week and counted apart from per_account, and the test slots, not folded to fit: pipeline.py 288 (the road's count, the order key, fill, the land line, ready, fold, carry, the line file, the pause and resume, pick, most and spare, the reach bound, its docstring's paragraph), hold.py 56 (the slots, take, the slot wait, the waiter's run apart), needs.py 26 (fold_brief, the waiter's slots, ROAD, the two states' words), workers.py 19 (busy by kind, limit, most, needy, needs_on, NEED_MOST, the slots' bind), words.py 12, config.py 12 (the six keys' words), cli.py 6 (resume), daemon.py 3 (need_build's account, the fold's end, most). 48,382: 47,960 plus 422.
 
-- `lines = 48382`
+2026-12-12, parallel-needs-2026-12-12 fix 1: the line file written on every tick while a head is on the land line and removed at at_once 1 or when the line is empty, a ready need whose pull request a person merged taken down checked's merged road (and a land turn's merge refused on a merged one), a pause cleared at 1 and said to the need that takes the line, not folded to fit: pipeline.py 26 (line() 1 fewer, its docstring 2 more; hand 9, 3 of them its docstring, checked's own road 3 fewer into it; waited 8, 3 of them its docstring; the tick's read of a ready need 2; the refused merge's road 2; the pause cleared at 1 5; the paused line at the take 2; land's docstring 2), words.py 0 (the paused line's words fit the need that takes the line). 48,408: 48,382 plus 26.
+
+- `lines = 48408`
 
 ## Uncapped
 
