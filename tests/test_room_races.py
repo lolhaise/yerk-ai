@@ -111,7 +111,8 @@ def test_a_runs_scratch_folder_swapped_for_a_link_takes_nothing_it_pulls_out_of_
         return write(path, text, *a, **k)
     monkeypatch.setattr(transcripts, "write_private", write_private)
     work = profile_run(tmp_path, monkeypatch, lambda work: None)
-    assert wrote and [w for w in wrote if Path(w).is_relative_to(outside)] == [] and landed(outside) == []
+    assert landed(outside) == [] and [w for w in wrote if Path(w).is_relative_to(outside)] == [], wrote    # whether or not it wrote
+    assert wrote
     assert sorted(p.name for p in next((work / transcripts.FOLDER).iterdir()).iterdir() if not p.name.startswith(".")) == \
         ["all.txt", "tiktok-1.txt", "tiktok-2.txt"]
 
@@ -903,3 +904,31 @@ def test_a_people_workers_browser_folder_swapped_for_a_link_as_its_unit_is_set_u
     out, shown = people_swap(tmp_path, monkeypatch, "unit")
     assert [s for s in shown if any("notes.txt" in f for f in s)] == [], (out, shown)
     assert out.get("ok") and shown == [["KEEP"]], (out, shown)
+
+
+# H1 (the lane's break: nolink.Folder.open without O_NOFOLLOW) lived against every file it touches: their races swap a
+# FOLDER, which the held parts refuse. This one puts a link at the FILE's own name after the walk, before the read: the
+# held folder is the real one, so only Folder.open's own O_NOFOLLOW refuses it
+def test_h1_the_index_reads_nothing_through_a_link_put_at_an_uploads_own_name_after_its_walk(tmp_path, monkeypatch):
+    inbox = tmp_path / "state" / "rooms" / "r" / "work" / "inbox"
+    (inbox / "m1").mkdir(parents=True)
+    (note := inbox / "m1" / "notes.md").write_text("a made-up plain note\n")
+    outside = outside_of(tmp_path)
+    (secret := outside / "notes.md").write_text(CANARY + "\n")
+    idx = memindex.Index(tmp_path / "index.sqlite", memindex.Scope(roots=(inbox.resolve(),)))
+    real, acted = memindex.Index.update, []
+
+    def update(self, path, stat):                        # the stand-in shell: after the walk, before the read, a link at the
+        if not acted:                                    # file's own name in its (real, held) folder
+            note.unlink()
+            note.symlink_to(secret)
+            acted.append(1)
+        return real(self, path, stat)
+    monkeypatch.setattr(memindex.Index, "update", update)
+    try:
+        idx.sync()
+        bodies = [b for (b,) in idx.conn.execute("SELECT body FROM chunks")]
+    finally:
+        idx.close()
+    assert acted
+    assert not any(CANARY in b for b in bodies), bodies

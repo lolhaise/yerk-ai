@@ -2844,7 +2844,11 @@ def test_a_second_transcripts_call_is_told_the_runs_name_and_count_only_by_who_s
 
     async def go():
         first = asyncio.ensure_future(y.tool_transcripts("example-room", url, [], False, 3))
+        until = time.monotonic() + 5                  # a deadline: a first call that never gets there fails here, named
         while not started.is_set():
+            if time.monotonic() > until:
+                release.set()
+                pytest.fail(f"the first transcripts call never reached its held {phase} in 5 s")
             await asyncio.sleep(0.01)
         if case == "owner_to_family":
             change(conf, FAMILY)                  # the room switched while the run is going

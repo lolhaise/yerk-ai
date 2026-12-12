@@ -34,6 +34,8 @@ files into pieces changes.
   are read the same way.
 - A worker of a room with people binds its room's browser folder from that folder held open since its start, never by its
   name: a folder the room's shell swapped for a link before that refuses the start, and one swapped after it is not followed.
+- The tests: each race a judge found is a test of its own, and a test that waited with no deadline fails in its own words
+  after five seconds.
 
 **Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 344 to 48,146.
 
