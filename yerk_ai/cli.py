@@ -215,7 +215,10 @@ def cmd_files(a: argparse.Namespace) -> int:
 def cmd_needs(a: argparse.Namespace) -> int:
     """list and done read and write <state>/needs.json and the day's page, so they answer with the daemon down (done lands the
     need's plug-in branches, needs.land); build goes through the running yerkd, which owns the workers and their cards."""
-    from . import memory, needs, words
+    from . import memory, needs, pipeline, words
+    if a.action == "resume":                             # the land line's pause, a failed deploy's (pipeline.resume)
+        print(words.NEED_LINE_RESUMED if pipeline.resume(state_dir(a.state)) else "the needs' land line is not paused")
+        return 0
     if a.action == "list":
         try:
             print("\n".join(needs.listing(state_dir(a.state))) or "no needs filed")
@@ -236,6 +239,8 @@ def cmd_needs(a: argparse.Namespace) -> int:
         print(r["error"], file=sys.stderr)
         return 1
     print(f"need {a.n} of {a.day}: {needs.said(r)}" if r else words.NEED_NONE.format(day=a.day, n=a.n))
+    if r and pipeline.resume(state, f"{a.day} {a.n}"):  # its deploy had paused the land line: released with it
+        print(words.NEED_LINE_RESUMED)
     whys = {k: needs.land(k, p) for k, p in dict((r or {}).get("plugins") or {}).items()}       # its plug-in branches land too
     print("".join(f"{w or f'the {k} plug-in landed'}\n" for k, w in whys.items()), end="")
     return 1 if any(whys.values()) else 0 if r else 2
@@ -1094,8 +1099,9 @@ def parser() -> argparse.ArgumentParser:
     fl.add_argument("--dry-run", action="store_true", help="list each text file it would write; write nothing")
     fl.add_argument("--root", help="a folder the room lists in rooms.toml (read or also): its files in place of the inbox's")
     nd = sub.add_parser("needs", help="what the rooms could not do and filed with `need`: list (each one's state), build DAY N "
-                        "(a builder worker on [needs] account, its card in the machine room; needs a running yerkd), done DAY N PR")
-    nd.add_argument("action", choices=["list", "build", "done"])
+                        "(a builder worker on [needs] account, its card in the machine room; needs a running yerkd), done DAY N PR, "
+                        "resume (the land line a failed deploy paused merges again)")
+    nd.add_argument("action", choices=["list", "build", "done", "resume"])
     nd.add_argument("day", nargs="?", default="", help="build, done: the day it was filed (YYYY-MM-DD), as list shows it")
     nd.add_argument("n", nargs="?", type=int, default=0, help="build, done: its number that day")
     nd.add_argument("pr", nargs="?", type=int, default=0, help="done: the pull request that merged it")

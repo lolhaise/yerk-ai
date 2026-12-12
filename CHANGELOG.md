@@ -9,6 +9,28 @@ files into pieces changes.
 
 ## 2026-12-12
 
+### parallel-needs-2026-12-12 (up to [needs] at_once needs built, checked and read cold at once, landed one at a time in order)
+
+- With `[needs] at_once` above 1, up to that many needs are on the road at once: each is built as soon as it is filed,
+  and its checks, fixes and cold read run while other needs run theirs. A need stuck on its checks or held holds no other
+  need back. Past the count a need is queued, its line saying how many are on the road.
+- A cold read's `merge` makes the need ready instead of merging it; the needs merge and deploy one at a time in order, the
+  next only once the one before is live. A need whose head does not hold main at its turn gets a fold worker that folds
+  main in and settles the shared papers (no fix counted); its read stands when its own change is the one read, else it is
+  read cold again. A deploy that fails pauses the merges (not builds, checks, fixes or reads) until `yerk needs resume`, or
+  `yerk needs done` for that need. Each step is one line in the machine room.
+- `[needs] first` names rooms whose needs start, land and are tested first. Above 1 the need workers spread over the
+  accounts: the fewest need workers and the lowest week first, none past `[needs] week_stop`, a second only under
+  `[needs] second_under`, never a third. A need worker no longer waits behind a job's worker on its account, nor a
+  job's behind a need's. `[needs] test_slots` lets that many need workers' test commands run at once, one slot kept for the need
+  landing now. `<state>/needs-line.json` lists the landing head first, then the ready ones, for a CI to test in that order.
+- The line file is written on each tick while a head is on the land line; it is removed at at_once 1 or when empty.
+- A ready need whose pull request a person merged is merged, deployed and live in its turn, never held.
+- At at_once 1 a pause is cleared and said once; above it, a need that takes a paused line is told so with its number.
+
+**Upgrading**: [needs] at_once is 1 by default (one need at a time, as before); set it, with accounts, first and
+test_slots, to run more at once; budgets.toml's [code] ceiling rises by 448.
+
 ### job-week-line (an agent job's runs start only while its account's week reads under a line its owner sets)
 
 - An agent job takes `week_under`, a whole number from 1 to 99: a run starts only while the weekly meter of the account it
