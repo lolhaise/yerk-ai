@@ -221,7 +221,7 @@ def test_a_one_shot_held_by_its_line_is_spent_as_a_one_shot_that_fired_and_the_l
 # A9 to A15: the line read again at the launch. A start that waits (its account busy, the PC held) was read under the line at its
 # fire; its unit starts later, on any of the roads to it, and only once the line is read again then, from the files.
 PAST = "job {name}: not started, a0 reads {pct}% of its week, its line is 70%; next try Mar 4 05:06"
-NONE = "job apply: not started, a0 has no reading of its week from the last 30 minutes, its line is 70%; next try Mar 4 05:06"
+NONE = "job {name}: not started, a0 has no reading of its week from the last 30 minutes, its line is 70%; next try Mar 4 05:06"
 
 
 def units(p):
@@ -276,14 +276,14 @@ def test_a9_a_job_worker_that_waited_for_its_account_starts_only_if_its_week_rea
 
 
 def test_a10_a_job_worker_held_for_the_pc_starts_no_unit_when_the_hold_ends_with_its_only_reading_31_minutes_old(tmp_path, monkeypatch):
-    p, ops, fam = lined(tmp_path, monkeypatch, account="a0")
+    p, ops, fam = lined(tmp_path, monkeypatch, WIDE, account="a0")
     monkeypatch.setattr(hold, "OWN_TMP", ())                  # the hold file in the test's own scratch folder, as test_worker_hold's
     pc = tmp_path / "pc" / "hold"
     pc.parent.mkdir()
     pc.write_text(f"{int(time.time())}\n")
     w = p.y.workers
     w.conf = dataclasses.replace(w.conf, hold=str(pc), hold_key="[workers] hold", hold_minutes=10.0)
-    run = waits(p, tmp_path)                                   # read under its line at the fire; in line while the PC is held
+    run = waits(p, tmp_path, WIDE)                             # read under its line at the fire; in line while the PC is held
     assert units(p) == [] and w.live[run["worker"]]["held"], "the PC's hold was not driven"
     kept(p, a0=(10, 31))                                       # its only reading now 31 minutes old
     pc.unlink()                                                # the hold ends: the loop's round starts the line
@@ -291,7 +291,8 @@ def test_a10_a_job_worker_held_for_the_pc_starts_no_unit_when_the_hold_ends_with
     assert units(p) == [], "a job's worker started with no reading of its account's week from the last 30 minutes"
     assert held_at_launch(p, run, words.JOB_WEEK_NONE)
     go(w.look())
-    assert ops.notified == [("work-room", NONE)] and fam.notified == fam.sent == []
+    line = NONE.format(name=WIDE)
+    assert ops.notified == [("work-room", line)] and len(line) <= jobs.ALERT_MAX and fam.notified == fam.sent == []
 
 
 def test_a11_after_a_restart_a_job_worker_back_in_line_starts_no_unit_when_its_account_frees_past_its_line(tmp_path, monkeypatch):
