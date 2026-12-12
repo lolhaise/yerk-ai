@@ -2076,9 +2076,10 @@ class Yerkd:
         """test-sender-make, each step its own: the secrets folder's `name`.webhook reserved first (O_EXCL, O_NOFOLLOW, 0600,
         empty: one there already, or any error, refuses with nothing made); then a webhook named `name` made by the bot's own
         client on room `to`'s Discord channel (a make that fails takes the reservation back); then its address written into
-        the reservation, the one open of that file in the call (a write that fails takes back the reservation and, on its own
-        address, the webhook); then added as test-sender-add adds one. An add refused after the make is no refused call:
-        "made", the webhook and its key kept and said. Discord's refusal for want of Manage Webhooks names that permission."""
+        the reservation, the one open of that file in the call (a write that fails, or a name another file took meanwhile,
+        takes back the reservation and, on its own address, the webhook); then added as test-sender-add adds one. An add
+        refused after the make is no refused call: "made", the webhook and its key kept and said. Discord's refusal for want
+        of Manage Webhooks names that permission."""
         try:
             conf = (load_toml(self.private / "rooms.toml").get("rooms") or {}).get(to)
         except (OSError, ValueError):
@@ -2110,13 +2111,15 @@ class Yerkd:
             raise
         try:
             fill(fd, (address + "\n").encode())
-        except OSError:
+            if not os.path.samestat(os.fstat(fd), os.lstat(kept)):     # another file took the name while Discord made it
+                raise FileExistsError(errno.EEXIST, "taken")
+        except OSError as e:
             unmade(fd, kept, made)
             try:                             # its address kept nowhere: the webhook taken back on that address
                 await self.webhook_drop(address)
             except Exception:                # its text never said
                 return False, words.CONFIG_HOOK_LEFT.format(name=name, room=to), key
-            return False, words.CONFIG_NOT_WRITTEN, key
+            return False, words.CONFIG_HOOK_THERE.format(name=name) if isinstance(e, FileExistsError) else words.CONFIG_NOT_WRITTEN, key
         with contextlib.suppress(OSError):
             os.close(fd)
         ok, line, what = await self.sender_add(address)

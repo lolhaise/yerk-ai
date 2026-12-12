@@ -584,7 +584,7 @@ def hook_address(host="discord.com", wid=HOOK_ID):
     return "/".join(["https:", "", host, "api", "webhooks", wid, TOKEN])
 
 
-def test_t19_q3_the_reservation_is_there_empty_and_0600_at_the_make_and_a_file_there_before_is_never_written_over(box, caplog):
+def test_t19_q3_the_reservation_is_there_empty_and_0600_at_the_make_and_a_file_there_before_is_never_written_over(box, caplog, monkeypatch):
     caplog.set_level(logging.INFO)
     kept, make, seen = box.priv / "secrets" / "tryout.webhook", box.fake.create_webhook, []
 
@@ -600,7 +600,22 @@ def test_t19_q3_the_reservation_is_there_empty_and_0600_at_the_make_and_a_file_t
     assert config(box, "test-sender-make", to="her-room", name="other") == {"ok": False, "line": words.CONFIG_HOOK_THERE.format(name="other")}
     assert other.read_bytes() == THEIRS and box.fake.made == [(ROOM_CH, "tryout")] and len(seen) == 1   # nothing made, nothing written over
     assert rows(box.y)[1] == ("example-room", "config", "refused", TOOL, "test-sender-make", "test-sender-make, room example-room, key other.webhook")
-    said_nowhere(got, caplog, box)
+    dropped = []
+
+    async def drop(address):
+        dropped.append(address)
+
+    async def landing(cid, *, name):                                          # another file takes the name while Discord makes it
+        (p := box.priv / "secrets" / f"{name}.webhook").unlink()
+        p.write_bytes(THEIRS)
+        return await make(cid, name=name)
+    box.fake.create_webhook = landing
+    monkeypatch.setattr(box.y, "webhook_drop", drop, raising=False)
+    last = config(box, "test-sender-make", to="her-room", name="landed")
+    assert last == {"ok": False, "line": words.CONFIG_HOOK_THERE.format(name="landed")}
+    assert (box.priv / "secrets" / "landed.webhook").read_bytes() == THEIRS and dropped == [ADDRESS + "-again"]   # its webhook taken back
+    assert box.dc.test_senders == {55, 22} and len(box.fake.made) == 2
+    said_nowhere(got, caplog, box, json.dumps(last))
 
 
 def test_t19_m2_an_address_on_any_other_host_is_refused_and_never_asked(box):
