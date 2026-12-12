@@ -315,3 +315,34 @@ def test_t11_a_write_that_would_not_read_or_moves_another_key_is_put_back_and_re
         assert config(box, "test-sender-add", file="hook.url") == {"ok": False, "line": words.CONFIG_PUT_BACK}
         assert (box.priv / "yerkd.toml").read_bytes() == YERKD.encode() and box.dc.test_senders == {55}
     assert words.CONFIG_PUT_BACK == "not changed: yerkd.toml did not read back as it was with only test_senders changed, so it is put back as it was"
+
+
+def test_t9_the_restart_keeps_its_line_before_its_change_leaves_the_list_and_before_it_restarts_again(box, monkeypatch):
+    """say_told waits only while a change is listed, so a line must be on file before its change leaves the list; a put back's
+    line before the restart after it, whose start reads the file."""
+    quiet = Quiet(monkeypatch)
+    monkeypatch.setattr(setup.deploy, "quiet", lambda *a, **k: (True, ""))
+    monkeypatch.setattr(setup.status, "ask", lambda st, *a, **k: {"rooms": []})
+    keep, seen = setup.keep_waits, []
+
+    def watched(folder, d):
+        if not d.get("changes"):
+            seen.append([t["line"] for t in setup.told_lines(folder)])
+        keep(folder, d)
+    assert config(box, "restart")["ok"]
+    monkeypatch.setattr(setup, "keep_waits", watched)
+    assert setup.restart(box.priv, box.state, say=lambda line: None, sleep=lambda s: None) == 0
+    assert seen == [[f"{words.DONE} restarted yerkd-standin: yerkd answers its status"]]
+    (box.state / setup.TOLD).unlink()
+    restarts, at = setup.deploy.Systemd.restart, []
+
+    def restart(sd):
+        at.append([t["line"] for t in setup.told_lines(box.state)])
+        return restarts(sd)
+    monkeypatch.setattr(setup.deploy.Systemd, "restart", restart)
+    monkeypatch.setattr(setup.status, "ask", lambda st, *a, **k: None)
+    monkeypatch.setattr(setup, "keep_waits", keep)
+    assert config(box, "restart")["ok"]
+    assert setup.restart(box.priv, box.state, say=lambda line: None, sleep=lambda s: None, proof=0) == 1
+    assert at[0] == [] and len(at[1]) == 1 and at[1][0].startswith(f"{words.NOT_DONE} restarted yerkd-standin and yerkd gave no status")
+    assert quiet.restarts == ["yerkd-standin", "yerkd-standin", "yerkd-standin"]
