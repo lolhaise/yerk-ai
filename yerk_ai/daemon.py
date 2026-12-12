@@ -122,13 +122,14 @@ def taken_back(gone: bool, line: str, what: str) -> tuple[bool | str, str]:
 async def written(fn: Callable[..., Any], *args: Any) -> Any:
     """`fn(*args)` on a thread, as asyncio.to_thread, for a write of Yerk's own files: awaited to its end even when the config
     call is cancelled meanwhile (yerkd's own stop past its cap), so the call goes on with what it wrote and ends with its row
-    under the lock it holds; a write is never cut off from its row. Every step after one is on the event loop's own thread."""
-    job = asyncio.ensure_future(asyncio.to_thread(fn, *args))
+    under the lock it holds; a write is never cut off from its row. Every step after one is on the event loop's own thread.
+    The thread's future is no task, so even the loop's own end, which cancels every task, waits for it."""
+    job = asyncio.get_running_loop().run_in_executor(None, functools.partial(contextvars.copy_context().run, fn, *args))
     while True:
         try:
             return await asyncio.shield(job)
         except asyncio.CancelledError:
-            if job.cancelled():              # the loop's own end: the thread runs on, the cancel goes on
+            if job.cancelled():
                 raise
 
 

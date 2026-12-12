@@ -3323,8 +3323,8 @@ secs = 60
 # refused, and only done and made answer ok (a webhook Discord would not take back, a make answered without its address, a
 # put back that failed, a refused call's own file that could not be removed again); a cancelled call still ends in its row
 # (the call past its checks on a task of its own, a write run to its end, yerkd's stop letting it end first); the address
-# written only while the reservation is its one link and 0600; not folded to fit: daemon.py 106 (written, refusal,
-# taken_back and unmade's answer, 32; config_run, config_said, config_ended and configs_end, 40; sender_make's steps, 19,
+# written only while the reservation is its one link and 0600; not folded to fit: daemon.py 107 (written, refusal,
+# taken_back and unmade's answer, 33; config_run, config_said, config_ended and configs_end, 40; sender_make's steps, 19,
 # and webhook_unmake, 7; the cap, the cut and its import, 3; senders_write, 2; until_stopped, 2; the calls in flight, 1),
-# words.py 7 (the new lines). 48,325: 48,212 plus 113.
-lines = 48325
+# words.py 7 (the new lines). 48,326: 48,212 plus 114.
+lines = 48326

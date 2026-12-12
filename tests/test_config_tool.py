@@ -1014,6 +1014,23 @@ def test_t23_yerkd_s_stop_lets_a_config_call_in_flight_end_with_its_row_before_t
     assert at_close == [["done"]] and rows(box.y) == [made_row()]
 
 
+def test_t23_a_write_in_flight_at_the_stop_s_cap_runs_to_its_end_and_the_call_ends_in_its_row(box, monkeypatch, caplog):
+    caplog.set_level(logging.INFO)
+    (box.work / "hook.url").write_text(ADDRESS + "\n")
+
+    async def go():
+        reached, free = asyncio.Event(), threading.Event()
+        hold(box, monkeypatch, "written", reached, free)
+        t = asyncio.ensure_future(box.y.tool_config(OWN, "test-sender-add", "", "", "hook.url", "", ASK))
+        await asyncio.wait_for(reached.wait(), 5)
+        asyncio.get_running_loop().call_later(0.2, free.set)                 # yerkd.toml's write ends past the cap
+        await box.y.configs_end(0.05)
+        return await asyncio.wait_for(t, 5)
+    assert asyncio.run(go()) == {"ok": True, "line": added()}
+    assert rows(box.y) == [(OWN, "config", "done", TOOL, "test-sender-add", "test-sender-add, room example-room, id 22, her-room's channel")]
+    assert box.dc.test_senders == {55, 22} and tomllib.loads((box.priv / "yerkd.toml").read_text())["discord"]["test_senders"] == [55, 22]
+
+
 def stopped_at(box, call, hang, cap=0.05):
     """`call` run as a task until `hang` holds it on an await for good, then yerkd's stop's own step for config calls with `cap`
     seconds (configs_end): the call cut. Then a second call (a remove of an id not there) runs: the lock was let go."""
