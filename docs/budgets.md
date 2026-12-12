@@ -352,7 +352,9 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-11, need-2026-12-11-179: 6,416 to 6,431, the recall part's 15 below.
 
-- `cap = 6431`
+2026-12-12, need-2026-12-12-182: 6,431 to 6,442, the recall part's 11 below.
+
+- `cap = 6442`
 
 ## [per_message.parts]
 
@@ -411,7 +413,9 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-11, need-2026-12-11-179: 2,781. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,766 on main bd0a39a6 as the recall part renders it, and 2,781 with this branch's assistant-ask name (an owner room asks the other assistant where it watches for a step only that assistant can do, its answer back as a turn); the census rides whole or not at all, so 15 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 15.
 
-- `recall = 2781`
+2026-12-12, need-2026-12-12-182: 2,792. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,781 on main 42d8aff5 as the recall part renders it, and 2,792 with this branch's mail-tell name (a room told when mail reaches its own codes address, with no job booked); the census rides whole or not at all, so 11 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 11.
+
+- `recall = 2792`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 
@@ -1417,7 +1421,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, parallel-needs-2026-12-12 fix 1: the line file written on every tick while a head is on the land line and removed at at_once 1 or when the line is empty, a ready need whose pull request a person merged taken down checked's merged road (and a land turn's merge refused on a merged one), a pause cleared at 1 and said to the need that takes the line, not folded to fit: pipeline.py 26 (line() 1 fewer, its docstring 2 more; hand 9, 3 of them its docstring, checked's own road 3 fewer into it; waited 8, 3 of them its docstring; the tick's read of a ready need 2; the refused merge's road 2; the pause cleared at 1 5; the paused line at the take 2; land's docstring 2), words.py 0 (the paused line's words fit the need that takes the line). 48,408: 48,382 plus 26.
 
-- `lines = 48408`
+2026-12-12, need-2026-12-12-182: a room told when mail reaches its own codes address, with no job booked (yerkd's beat on the [codes] mailbox reads each new mail's arrival and first Delivered-To alone, and the room reads the mail with `codes`), not folded to fit: daemon.py 88 (tell_codes, codes_beat, codes_ask, the beat's start, the four attributes it keeps), mailcodes.py 78 (session and heads, now shared with the codes look, fresh, mine, first_to, told, keep, the docstring's paragraph), words.py 6 (the told turn and its held line), config.py 2 (tell_seconds' words). 48,582: 48,408 plus 174.
+
+- `lines = 48582`
 
 ## Uncapped
 

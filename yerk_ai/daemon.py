@@ -221,6 +221,10 @@ class Yerkd:
         self.discord_list = Path()                                     # the Discord list's file (texting/discord.py), never the reply list
         self.discord_asked: dict[str, tuple[str, str, str, str]] = {}  # an open naming card's id: (key, first, id, name), its row in the ledger's naming_cards
         self.folders_said: set[str] = set()                            # a person's room whose browser.env is a folder, said once
+        self.codes_lock = threading.Lock()                             # the codes tell's file: its beat and a told turn's end
+        self.codes_asked: set[str] = set()                             # rooms with a codes tell asked and not yet ended
+        self.codes_told: dict[str, list[float]] = {}                   # each room's codes tells in the last hour
+        self.codes_said = ""                                           # the tell's failed look, logged once until one reads
 
     def worker_reach(self) -> list[tuple[Path, str]]:
         """What a worker's unit gets back of a hidden home ([workers] home), read at each start: Yerk's own checkout and each
@@ -522,7 +526,7 @@ class Yerkd:
         so a room that answers more than one has none. The log line counts the mail, never a word of it."""
         if room not in self.rooms:
             return {"ok": False, "line": words.CODES_NO_ROOM}
-        if len(ids := people(room, self.room_confs[room])) > 1:
+        if len(people(room, self.room_confs[room])) > 1:
             return {"ok": False, "line": words.CODES_SHARED}
         if isinstance(minutes, bool) or not isinstance(minutes, int) or not 1 <= minutes <= mailcodes.MOST_MINUTES:
             return {"ok": False, "line": words.CODES_MINUTES.format(most=mailcodes.MOST_MINUTES)}
@@ -536,10 +540,92 @@ class Yerkd:
             k = await asyncio.to_thread(mailcodes.key, self.private)
         except OSError:
             return {"ok": False, "line": words.CODES_NO_KEY}
-        mine = mailcodes.address(user, mailcodes.tag(k, room, str(self.room_confs[room].get("channel") or ""), next(iter(ids), None)))
+        mine = mailcodes.mine(user, k, room, self.room_confs[room])
         r = await mailcodes.answer(dict(self.conf["codes"]), self.private, mine, minutes, wait)
         log.info("codes: %s, %s mail(s) of the last %d min", room, len(r["mail"]) if r["ok"] else "no", minutes)
         return r
+
+    async def tell_codes(self, every: float) -> None:
+        """The codes tell's beat (need 182): every `every` seconds ([codes] tell_seconds; 0 turns it off), one look (codes_beat)
+        from the loop's start. Never a busy loop, and a look that fails is logged and tried at the next beat."""
+        start = time.time()
+        while True:
+            await asyncio.sleep(every)
+            try:
+                await self.codes_beat(start)
+            except Exception:
+                log.exception("codes: the tell's look failed")
+
+    async def codes_beat(self, since: float) -> dict[str, int]:
+        """One look of the codes tell (need 182): the mail new on the [codes] mailbox (mailcodes.fresh: its arrival and first
+        Delivered-To alone), and each room whose own address it was delivered to told how many came and when, to read them with
+        `codes` (words.CODES_TOLD), in a harness turn of its own. Nothing is booked for any room, so a person's room, which can
+        book no watch, hears of its person's mail within a beat. The rooms are the tool's (one person at most; never a person's
+        room when [codes] is the owner's own Gmail). A room whose tell is not yet answered, or told TELLS times in the hour, has
+        its mail wait for a later beat, told then in one turn; mail waiting for an address its room no longer has (a new person,
+        a new channel) is dropped, never told to another. The boxes' place and the waiting mail are kept in the state folder
+        (mailcodes.TOLD) until its turn ends, so a restart loses none; a first look tells only mail arrived since `since`.
+        (the mail told now, by room)."""
+        c = dict(self.conf.get("codes") or {})
+        if not emails.ADDRESS.fullmatch(user := str(c.get("user") or "").strip()) or not (pw := emails.password(c, self.private)):
+            return {}
+        try:
+            k = await asyncio.to_thread(mailcodes.key, self.private)
+        except OSError:
+            return {}
+        own = str(dict(self.conf.get("gmail") or {}).get("user") or "")
+        rooms = {r: a for r in self.rooms if (self.owner(r) or not mailcodes.same(user, own)) and (a := mailcodes.mine(user, k, r, self.room_confs[r]))}
+        if not rooms:                                       # no room has an address: no connection
+            return {}
+        path, now = self.state / mailcodes.TOLD, time.time()
+        with self.codes_lock:
+            kept = mailcodes.told(path)
+        try:
+            got, boxes = await asyncio.to_thread(mailcodes.fresh, c, pw, rooms, kept["boxes"], since, now)
+            self.codes_said = ""
+        except (mailcodes.Refused, mailcodes.Down) as e:
+            if (why := "refused" if isinstance(e, mailcodes.Refused) else mailcodes.DOWN[e.args[0]]) != self.codes_said:
+                log.warning("codes: the tell's look read no mail: %s", why)
+            self.codes_said = why
+            got, boxes = {}, kept["boxes"]
+        with self.codes_lock:
+            waiting = {a: w for a, w in mailcodes.told(path)["waiting"].items() if rooms.get(w["room"]) == a}
+            for room, times in got.items():
+                w = waiting.setdefault(rooms[room], {"room": room, "times": []})
+                w["times"] = sorted(w["times"] + times)[-mailcodes.HELD:]
+            mailcodes.keep(path, {"boxes": boxes, "waiting": waiting})
+        said: dict[str, int] = {}
+        for a, w in waiting.items():
+            room, times = w["room"], list(w["times"])
+            hour = self.codes_told[room] = [t for t in self.codes_told.get(room, []) if t > now - 3600]
+            if room in self.codes_asked or len(hour) >= mailcodes.TELLS:
+                continue
+            self.codes_asked.add(room)
+            hour.append(now)
+            self.codes_ask(room, a, times, now)
+            said[room] = len(times)
+        if said:
+            log.info("codes: told %s", ", ".join(f"{r} {n} mail(s)" for r, n in said.items()))
+        return said
+
+    def codes_ask(self, room: str, address: str, times: list[float], now: float) -> None:
+        """The tell's turn in `room`: how many mails came to its address and when; at its end they leave the file's waiting."""
+        path, mid = self.state / mailcodes.TOLD, f"codes-{uuid.uuid4().hex[:12]}"
+        text = words.CODES_TOLD.format(n=len(times), s="s" * (len(times) > 1), ago=words.ago(now - max(times)), them="them" if len(times) > 1
+                                       else "it", minutes=min(mailcodes.MOST_MINUTES, int((now - min(times)) // 60) + 2),
+                                       under=words.under(self.workers.conf.relay_reply))
+
+        def then(state: str, ids: list[str], chars: int) -> None:        # on the room's thread
+            with self.codes_lock:
+                k = mailcodes.told(path)
+                if (w := k["waiting"].get(address)) and w["room"] == room:
+                    w["times"] = [t for t in w["times"] if t not in times]
+                    k["waiting"] = {a: x for a, x in k["waiting"].items() if x["times"]}
+                    mailcodes.keep(path, k)
+            self.codes_asked.discard(room)
+        self.ledger.inbound_add(mid, room, "codes", HARNESS, len(text))
+        self.workers.ask(room, Inbound(mid, HARNESS, text, cap=self.workers.conf.relay_reply, then=then, alone=True,
+                                       made=self.workers.answering(room), held=words.CODES_TOLD_HELD))
 
     async def card_save(self, room: str, name: str, number: str, expiry: str, cvc: str, holder: str = "", postal: str = "") -> dict[str, Any]:
         """/card (need 140): a card the owner approves for buying, saved as NAME.card in the private folder's secrets, which no
@@ -3175,6 +3261,8 @@ class Yerkd:
         self.link = dc
         poll = float(dict(self.conf.get("imessage") or {}).get("poll_seconds", inbox.POLL))
         checks = [self.refresh_inbox(poll)] if poll > 0 else []      # [imessage] poll_seconds = 0: the texts copy is off
+        if (tell := float(dict(self.conf.get("codes") or {}).get("tell_seconds", mailcodes.TELL))) > 0:   # 0: the codes tell is off
+            checks.append(self.tell_codes(tell))
         self.discord_start()                             # [texting.discord]: a reader run on the owner's word, never a task
         tasks = [asyncio.create_task(c) for c in (self.serve_http(), self.reap(min(60.0, self.idle_seconds / 2)),
                                                    self.beat.tick(self.listening), self.keep_meters(), self.pipeline.watch(), *checks,

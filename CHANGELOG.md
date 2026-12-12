@@ -9,6 +9,19 @@ files into pieces changes.
 
 ## 2026-12-12
 
+### need-2026-12-12-182 (a room is told when mail reaches its own codes address, with no job booked)
+
+- With `[codes]` set up, yerkd looks at that mailbox every minute and tells each room whose own address got new mail how
+  many came and when, in a turn of its own; the room reads them with `codes`. Nothing is booked, so a person's room, which
+  cannot book a watch, hears of its person's mail within a minute. Before, such a watch was a script job, which a person's
+  room cannot book and an owner's room books for itself alone.
+- The look reads each new mail's arrival and its first Delivered-To, nothing else. The told turn carries no word of any
+  mail. A room has one such turn waiting at a time, the mail landing meanwhile told together after it, and 12 an hour at
+  most. Mail waiting for a room whose person or channel changed is dropped. The waiting mail is kept in the state folder
+  until its turn ends, so a restart loses none.
+- **Upgrading**: `[codes] tell_seconds` in yerkd.toml sets the beat (default 60; 0 turns the tell off, the `codes` tool
+  alone). A first look after the upgrade tells only mail that arrived since yerkd started.
+
 ### parallel-needs-2026-12-12 (up to [needs] at_once needs built, checked and read cold at once, landed one at a time in order)
 
 - With `[needs] at_once` above 1, up to that many needs are on the road at once: each is built as soon as it is filed,
