@@ -1001,7 +1001,7 @@ class Yerkd:
         whole, paid = uncapped(self.budgets), list[float]()     # [limits] uncapped: no money gate, the cost in the result instead
         r = await asyncio.to_thread(transcribe.run, p, self.memory.embeddings_key, self.private / transcribe.GROQ_KEY,
                                     self.booker(room, "transcribe", paid), owner_yes or whole, self.private / transcribe.META_KEY,
-                                    self.private / transcribe.GEMINI_KEY)
+                                    self.private / transcribe.GEMINI_KEY, scratch=self.state / "rooms" / room)
         r = {**r, "usd": round(sum(paid), 4)} if whole else r
         log.info("transcribe: %s, %s", room, f"{r['segments']} segments, {r['uncertain']} uncertain" if r["ok"] else r["error"][:160])
         return r
@@ -1057,7 +1057,7 @@ class Yerkd:
 
         def hear(video: Path) -> dict[str, Any]:
             return transcribe.run(video, self.memory.embeddings_key, self.private / transcribe.GROQ_KEY, self.booker(room, "watch"),
-                                  owner_yes, self.private / transcribe.META_KEY, self.private / transcribe.GEMINI_KEY)
+                                  owner_yes, self.private / transcribe.META_KEY, self.private / transcribe.GEMINI_KEY, scratch=home)
         home = self.state / "rooms" / room                 # its folders held from here, the room's own (nolink)
         root = home / "work" / watch.FOLDER
         r, took = await (asyncio.to_thread(watch.run_file, p, frames, root, hear, home) if p else asyncio.to_thread(watch.run, url, frames, root, hear, home))

@@ -22,8 +22,11 @@ files into pieces changes.
 - A room with people starts one worker of its own at a time even when a start waits for the PC or for its line: a second,
   from the room's own tool or a job, is refused as before while the first is starting.
 - The rooms' walls are in `yerk_ai/walls.py`; what they allow and deny is unchanged.
+- The watch tool's downloads, caption tracks and frames are written in a folder of the call's own outside the work folder
+  and then moved into the post's folder, so a link put at a file's name there is replaced, never written through; the
+  pieces transcribe cuts a recording into are made outside the recording's folder too.
 
-**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 204 to 48,002.
+**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 250 to 48,048.
 
 ### room-wall-mounts-2026-12-12 (a room with people's shell is shut out of /mnt, where the disk is mounted again and Windows' drives sit)
 

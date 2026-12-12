@@ -14,9 +14,12 @@ import contextlib
 import errno
 import io
 import os
+import re
+import shutil
 import stat
+import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 LINKED = "a folder on the way, or the file's own name, is a link or not a plain folder, so nothing was written there"
 NO_PROC = "this machine names no open folder by its fd (/proc), so nothing was written there"
@@ -137,6 +140,12 @@ class Folder:
         with contextlib.suppress(OSError):
             os.unlink(plain(tmp), dir_fd=self.fd)
 
+    def take(self, src: Folder, name: str) -> str:
+        """`name` in `src` (an external tool's output in a scratch folder of the run's own) made new here: renamed through the
+        two fds, so a link at `name` here is replaced, never followed, and nothing here is opened by its name by path."""
+        os.rename(plain(name), plain(name), src_dir_fd=src.fd, dst_dir_fd=self.fd)
+        return name
+
     def write(self, name: str, data: str | bytes) -> Path:
         """`data` written to `name` through a temp of its own, then renamed (write_private's way, in the held folder)."""
         tmp, f = self.temp(name)
@@ -186,6 +195,33 @@ class Folder:
         if isinstance(value, (list, tuple)):
             return type(value)(self.named(v) for v in value)
         return value
+
+
+@contextlib.contextmanager
+def scratch(home: Path, prefix: str) -> Iterator[Folder]:
+    """A folder of the run's own, made 0700 in `home` (the room's own folder, which no shell of the room writes, on the
+    work folder's filesystem) and held, removed whole at the end: an external tool writes there by path, and each output
+    is then made new in a held folder by `Folder.take`."""
+    made = Path(tempfile.mkdtemp(prefix=prefix, dir=home))
+    try:
+        with Folder(made.parent, made.name, make=False) as t:
+            yield t
+    finally:
+        shutil.rmtree(made, ignore_errors=True)
+
+
+@contextlib.contextmanager
+def given(at: Folder, name: str) -> Iterator[Path]:
+    """The regular file `name` in the held folder `at` opened O_NOFOLLOW through its fd (Folder.open: Linked at a link), as
+    the path a child reads it by, /proc/self/fd/<n>, the child passed that fd (fds): never the name by path."""
+    with at.open(name) as f:
+        yield Path(f"/proc/self/fd/{f.fileno()}")
+
+
+def fds(path: Path | str) -> tuple[int, ...]:
+    """The fd a child is passed (pass_fds) to read `path` when it is an open file's own (/proc/self/fd/<n>), else none."""
+    m = re.fullmatch(r"/proc/self/fd/(\d+)", str(path))
+    return (int(m[1]),) if m else ()
 
 
 def held(where: Folder | Path) -> Folder:

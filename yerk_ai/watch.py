@@ -18,6 +18,7 @@ it signed in and saves its video in the room's work folder (the hands plug-in's 
 from __future__ import annotations
 
 import contextlib
+import fnmatch
 import hashlib
 import json
 import os
@@ -42,6 +43,7 @@ SLUG = 48                    # the most characters of a post's own id its folder
 CAP = "300M"                 # yt-dlp's --max-filesize: a video past it is skipped, nothing saved
 FORMAT = "bv*[height<=720]+ba/b[height<=720]/b"    # the best picture at 720 lines or under with the best sound, else one file
 SOURCE = "url.txt"           # the link a folder's post was pulled from
+SCRATCH = ".watch-"          # a call's own folder in the room's own folder: yt-dlp and ffmpeg write there, never in the post's
 MOST_BYTES = 300 << 20       # CAP in bytes: a video attached to a Discord message past it is not saved
 DISCORD = re.compile(r"https://(?:(?:www|ptb|canary)\.)?discord(?:app)?\.com/channels/(?:\d+|@me)/(\d+)/(\d+)/?")
 INSTAGRAM = re.compile(r"(?:(?:www|m)\.)?instagram\.com|instagr\.am", re.I)    # a host and a path (a post, a reel or a tv link,
@@ -212,26 +214,28 @@ def probe(video: Path) -> tuple[float, bool, bool]:
     raise Failed(words.WATCH_NOT_READ.format(name=video.name, why=why))
 
 
-def stills(video: Path, seconds: float, n: int, into: Path | None = None) -> tuple[list[dict[str, str]], str]:
-    """`n` still pictures spread evenly through the video, at seconds * (i + 0.5) / n, in `into` (else the video's folder),
-    the ones an earlier call left there removed first: each a JPEG at most 1280 wide, named by its number and its time; and
-    the note for any that did not come."""
+def stills(video: Path, seconds: float, n: int, at: nolink.Folder, tmp: nolink.Folder) -> tuple[list[dict[str, str]], str]:
+    """`n` still pictures spread evenly through the video, at seconds * (i + 0.5) / n, in the held folder `at`, the ones an
+    earlier call left there removed first: each a JPEG at most 1280 wide, named by its number and its time, cut by ffmpeg
+    into the run's own folder `tmp` and made new in `at` through the two fds (nolink: a link at its name replaced, never
+    written through); and the note for any that did not come."""
     if not (exe := shutil.which("ffmpeg")):
         raise Failed(words.WATCH_NO_FFMPEG)
-    for old in (into := into or video.parent).glob("frame-*.jpg"):
-        old.unlink()
+    for old in fnmatch.filter(os.listdir(at.fd), "frame-*.jpg"):
+        os.unlink(old, dir_fd=at.fd)
     out, why = [], ""
     for i in range(n):
         t = seconds * (i + 0.5) / n
-        f = into / f"frame-{i + 1:02d}-{int(t) // 60:02d}m{int(t) % 60:02d}s.jpg"
+        name = f"frame-{i + 1:02d}-{int(t) // 60:02d}m{int(t) % 60:02d}s.jpg"
         try:
             p = subprocess.run([exe, "-y", "-v", "error", "-ss", f"{t:.3f}", "-i", str(video), "-frames:v", "1", "-vf",
-                                "scale='min(1280,iw)':-2", "-q:v", "4", str(f)], capture_output=True, text=True, timeout=FRAME_TIMEOUT)
+                                "scale='min(1280,iw)':-2", "-q:v", "4", str(tmp.real / name)], capture_output=True, text=True,
+                               timeout=FRAME_TIMEOUT, pass_fds=nolink.fds(video))
             said = last(p.stderr)
         except subprocess.TimeoutExpired:
             said = words.WATCH_SLOW.format(seconds=FRAME_TIMEOUT)
-        if f.is_file():
-            out.append({"at": f"{int(t) // 60}m{int(t) % 60:02d}s", "file": str(f)})
+        if regular(tmp, name):
+            out.append({"at": f"{int(t) // 60}m{int(t) % 60:02d}s", "file": str(at.path / at.take(tmp, name))})
         else:
             why = words.no_paths(said)[:160] or words.WATCH_NO_WHY
     return out, words.WATCH_FRAMES_LOST.format(got=len(out), of=n, why=why) if why else ""
@@ -253,15 +257,16 @@ def heard(video: Path, hear: Hear) -> tuple[str, str, str]:
     return text, str(kept), ""
 
 
-def captioned(exe: str, url: str, video: Path) -> tuple[dict[str, Any], str]:
+def captioned(exe: str, url: str, video: Path, tmp: Path) -> tuple[dict[str, Any], str]:
     """The captions step, before the download and outside ONE: the page's facts by captions.probe, and its one caption
     track written as the transcript beside `video`, so heard() reads it and nothing is paid; and the words for the note,
-    what came or why none did. A missing track or a step that fails never stops the call."""
+    what came or why none did. The -J answer and the track yt-dlp saves are in the run's own folder `tmp`, never the
+    post's. A missing track or a step that fails never stops the call."""
     info: dict[str, Any] = {}
     try:
-        info = captions.probe(exe, url, video.parent)
+        info = captions.probe(exe, url, tmp)
         kind, key = captions.track(info)
-        if not kind or not key or not (said := captions.lines(captions.pull(exe, video.with_name(captions.INFO), key, video.parent))):
+        if not kind or not key or not (said := captions.lines(captions.pull(exe, tmp / captions.INFO, key, tmp))):
             return info, words.WATCH_NO_CAPTIONS
         captions.write(video, said, info, kind)
         return info, words.WATCH_FROM_CAPTIONS if kind == "manual" else words.WATCH_FROM_AUTO_CAPTIONS
@@ -270,7 +275,7 @@ def captioned(exe: str, url: str, video: Path) -> tuple[dict[str, Any], str]:
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         return info, words.WATCH_CAPTIONS_FAILED.format(why=getattr(e, "strerror", None) or words.WATCH_NO_WHY)
     finally:
-        video.with_name(captions.INFO).unlink(missing_ok=True)
+        (tmp / captions.INFO).unlink(missing_ok=True)
 
 
 def run(url: str, frames: int, root: Path, hear: Hear, home: Path | None = None) -> tuple[dict[str, Any], float]:
@@ -279,8 +284,9 @@ def run(url: str, frames: int, root: Path, hear: Hear, home: Path | None = None)
     its download took. With no transcript beside the video, the page's captions are tried first, and a download that
     fails with a transcript there returns the transcript alone, its note saying why there is no video. An Instagram post
     shut to a logged-out reader is {"ok": False, "error": yt-dlp's first sentence, "shut": True}, for the daemon's words.
-    The post's folder held from `home`, the room's own folder (folder_for), for the whole call: yt-dlp, ffprobe, ffmpeg and
-    the transcript are given its /proc path, and the answer names the real one."""
+    The post's folder held from `home`, the room's own folder (folder_for), for the whole call: yt-dlp and ffmpeg write in a
+    folder of the call's own made in `home` (SCRATCH, which no shell of the room writes), each output then made new in the
+    post's folder through the two fds; ffprobe and the transcript are given its /proc path, and the answer names the real one."""
     holds: list[nolink.Folder] = []
     try:
         r, took = pulled(url, frames, root, hear, home, holds)
@@ -297,18 +303,19 @@ def pulled(url: str, frames: int, root: Path, hear: Hear, home: Path | None, hol
         with GUARD:
             holds.append(d := folder_for(root, url, home))
             mine = POSTS.setdefault(d.real, threading.Lock())
-        with mine:
+        with mine, nolink.scratch(home or root.parent, SCRATCH) as t:      # the tools write there; each output then made new in d
             folder = d.proc()
             kept = folder / "video.transcript.txt"
             if not kept.is_file() and (exe := shutil.which("yt-dlp")):
-                info, said = captioned(exe, url, saved(folder) or folder / "video.mp4")
+                info, said = captioned(exe, url, saved(folder) or folder / "video.mp4", t.real)
             with ONE:
                 reused = (video := saved(folder)) is not None
                 if video is None:
                     if not (exe := shutil.which("yt-dlp")):
                         return {"ok": False, "error": words.WATCH_NO_YTDLP}, took
                     try:
-                        video, took = pull(exe, url, folder)
+                        got, took = pull(exe, url, t.real)
+                        video = folder / d.take(t, got.name)
                     except Failed as e:
                         if not kept.is_file() or kept.is_symlink():
                             raise
@@ -318,7 +325,7 @@ def pulled(url: str, frames: int, root: Path, hear: Hear, home: Path | None, hol
                                 "transcript_file": file, "source": captions.source(text), "reused": False,
                                 "note": "; ".join(x for x in (str(e), said) if x)}, took
             seconds, sound, picture = probe(video)
-            shots, lost = stills(video, seconds, n) if picture else ([], words.WATCH_NO_PICTURE)
+            shots, lost = stills(video, seconds, n, d, t) if picture else ([], words.WATCH_NO_PICTURE)
             text, file, why = heard(video, hear) if sound or kept.is_file() else ("", "", words.WATCH_NO_SOUND)
     except Shut as e:
         return {"ok": False, "error": str(e), "shut": True}, took
@@ -335,7 +342,8 @@ def run_file(video: Path, frames: int, root: Path, hear: Hear, home: Path | None
     """The tool's call on a video file in the room's own folders (`path`, checked by the daemon), blocking, in run's shape:
     nothing pulled, so no captions and no seconds of download; its frames in a folder of their own under `root`, file-<its
     name>-<10 hex of its path's sha1>, so two files of one name never share one, held from `home` as in folder_for (a link
-    there stops the call; ffmpeg cuts in the folder held, by its /proc path); its transcript beside it, where transcribe
+    there stops the call; ffmpeg cuts in a folder of the call's own in `home` and each frame is made new in the folder held,
+    through the fds); its transcript beside it, where transcribe
     writes one, read from that file when it is there, so a video transcribed or watched before is never paid for twice."""
     n = max(1, min(MOST, int(frames)))
     folder = root / f"file-{re.sub(r'[^A-Za-z0-9_-]', '', video.stem)[:SLUG] or 'video'}-{hashlib.sha1(str(video).encode()).hexdigest()[:10]}"
@@ -343,9 +351,9 @@ def run_file(video: Path, frames: int, root: Path, hear: Hear, home: Path | None
         with GUARD:
             d = held(root, folder.name, home)
             mine = POSTS.setdefault(folder, threading.Lock())
-        with d, mine:
+        with d, mine, nolink.scratch(home or root.parent, SCRATCH) as t:
             seconds, sound, picture = probe(video)
-            shots, lost = d.named(stills(video, seconds, n, d.proc())) if picture else ([], words.WATCH_NO_PICTURE)
+            shots, lost = d.named(stills(video, seconds, n, d, t)) if picture else ([], words.WATCH_NO_PICTURE)
             kept = video.with_name(f"{video.stem}.transcript.txt").is_file()
             text, file, why = heard(video, hear) if sound or kept else ("", "", words.WATCH_NO_SOUND)
     except Failed as e:

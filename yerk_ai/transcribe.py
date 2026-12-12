@@ -539,19 +539,21 @@ def line(s: dict[str, Any]) -> str:
 
 
 def run(audio: Path, openai_key: Path, groq_key: Path, book: Book, owner_yes: bool = False, meta_key: Path | None = None,
-        gemini_key: Path | None = None) -> dict[str, Any]:
+        gemini_key: Path | None = None, *, scratch: Path | None = None) -> dict[str, Any]:
     """The tool's whole call, blocking (the daemon runs it off the loop): {"ok": False, "error"} on any stop, else the
     transcript's file, text and counts. Pass 2 runs when the Groq key is there; a chunk it failed on stays unchecked.
     The speakers run when the Meta key is there; a window that failed leaves every line unlabelled, so no window starts
     after it, and the file says why. A voice given a new letter after a silence is joined back to its earlier one where
     Muse says so (bridge); a bridge that fails joins nothing. The tone runs when the Gemini key is there, beside the
-    speakers' last steps; a chunk it failed on has no notes, and the file's tone line says why, as it does with no key."""
+    speakers' last steps; a chunk it failed on has no notes, and the file's tone line says why, as it does with no key.
+    Its scratch (the chunks and the windows ffmpeg cuts) is a folder of its own made 0700 in `scratch`, the room's own
+    folder, which no shell of the room writes (the system's temp folder when none is given), never the audio's folder."""
     secrets = {e: key(p) for e, p in (("openai", openai_key), ("groq", groq_key), ("meta", meta_key), ("gemini", gemini_key)) if p}
     if not secrets["openai"]:
         return {"ok": False, "error": words.NO_SPEECH_KEY}
     engines, why = [e for e in PASSES if secrets.get(e)], "" if secrets.get("meta") else words.NO_META_KEY     # with a key given
     try:
-        with tempfile.TemporaryDirectory(prefix=".transcribe-", dir=audio.parent) as tmp:
+        with tempfile.TemporaryDirectory(prefix=".transcribe-", dir=scratch) as tmp:
             parts = chunks(audio, Path(tmp))
             secs = [p.stat().st_size / RATE for p in parts]
             at = [] if why else starts(sum(secs))

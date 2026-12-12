@@ -431,3 +431,102 @@ def test_a_second_start_of_a_rooms_own_worker_while_the_first_waits_in_its_start
     mine = [r["id"] for r in p.y.ledger.workers(running=True) if r["room"] == ROOM]
     assert first.get("ok") and len(mine) == 1, (first, second, mine)
     assert second == [{"ok": False, "line": words.WORKER_HERE_ONE.format(id=first["id"])}], second
+
+
+# BUILD 46 C5e fix 1: no tool of a room's site opens a name by path in a room's folder. The post's folder was pinned by its
+# fd, but each name inside it that an external tool opened by path was looked up at the open: a link the room's shell put
+# at that name after the sweep was followed with the owner's rights. Each tool now writes in a folder of the call's own in
+# the room's own folder (nolink.scratch), each output made new in the held folder by a rename through the two fds; each
+# name read after a check is opened O_NOFOLLOW through the held fd. The judge's tests (O1, O2, O4, O5, M1, M2, M3, H1) and
+# this build's own.
+def holding(root: Path, line: str) -> list[str]:
+    """Every file under `root` (links not followed) whose bytes carry `line`."""
+    return sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file() and not p.is_symlink() and line.encode() in p.read_bytes())
+
+
+@FFMPEG
+def test_o1_a_link_put_at_the_videos_own_name_after_the_sweep_takes_no_byte_of_the_pull_outside(tmp_path, monkeypatch, clips):  # noqa: F811
+    y, work, _ = room(tmp_path, monkeypatch, clips)
+    outside, post = outside_of(tmp_path), work / watch.FOLDER / watch.slug(REEL)
+    real, planted = watch.saved, []
+
+    def saved(folder):                                   # the stand-in shell: after the sweep, before the pull, a link at the
+        if not planted:                                  # name the stand-in yt-dlp writes by path (-o video.%(ext)s)
+            (post / "video.mp4").symlink_to(outside / "pulled.mp4")
+            planted.append(1)
+        return real(folder)
+    monkeypatch.setattr(watch, "saved", saved)
+    r = asyncio.run(y.tool_watch("example-room", REEL, 2))
+    assert planted
+    assert landed(outside) == [], r
+
+
+@FFMPEG
+def test_o1_a_link_put_at_the_next_frames_own_name_after_the_old_frames_went_takes_no_picture_outside(tmp_path, monkeypatch, clips):  # noqa: F811
+    y, work, _ = room(tmp_path, monkeypatch, clips)
+    outside, post = outside_of(tmp_path), work / watch.FOLDER / watch.slug(REEL)
+    real, planted = watch.last, []
+
+    def last(text):                                      # the stand-in shell: once frame 1 is cut (stills' sweep of old frames
+        if not planted and list(post.glob("frame-01-*.jpg")):    # long done), a link at frame 2's name, which ffmpeg -y writes by path
+            seconds = watch.probe(post / "video.mp4")[0]
+            t = seconds * 1.5 / 2
+            (post / f"frame-02-{int(t) // 60:02d}m{int(t) % 60:02d}s.jpg").symlink_to(outside / "frame.jpg")
+            planted.append(1)
+        return real(text)
+    monkeypatch.setattr(watch, "last", last)
+    r = asyncio.run(y.tool_watch("example-room", REEL, 2))
+    assert planted
+    assert landed(outside) == [], r
+
+
+@FFMPEG
+def test_a_link_put_at_the_caption_tracks_own_name_after_the_sweep_takes_no_track_outside(tmp_path, monkeypatch, clips):  # noqa: F811
+    """The captions' yt-dlp (-o <folder>/captions, its captions.<lang>.json3): a link at the track's name in the post's folder,
+    put after the sweep and before the track is saved, takes nothing outside; the track is saved in the call's own folder."""
+    from yerk_ai import captions
+    from test_watch_video import CUES, TALK, page
+    y, work, _ = room(tmp_path, monkeypatch, clips, info=page(manual=("en",)), json3=CUES)
+    outside, post = outside_of(tmp_path), work / watch.FOLDER / watch.slug(TALK)
+    real, planted = captions.track, []
+
+    def track(info):                                     # the stand-in shell: after the -J answer, before the track's pull
+        planted.append((post / "captions.en.json3").symlink_to(outside / "track.json3"))
+        return real(info)
+    monkeypatch.setattr(captions, "track", track)
+    r = asyncio.run(y.tool_watch("example-room", TALK, 1))
+    assert planted
+    assert landed(outside) == [], r
+    assert r["ok"] and r["source"] == "captions" and (post / "video.transcript.txt").is_file() and not (post / "video.transcript.txt").is_symlink()
+
+
+@FFMPEG
+def test_mine_m2_transcribes_scratch_made_in_the_held_post_folder_swapped_for_a_link_takes_no_chunk_outside(tmp_path, monkeypatch, clips):  # noqa: F811
+    """The judge's M2: transcribe's scratch was made inside the audio's own folder (dir=audio.parent), from watch.run the
+    post's folder held, which the room's shell writes; ffmpeg cut the chunks into it by path. The stand-in swaps the scratch
+    for a link where the shell can reach it (in the post's folder); it is now made elsewhere, so it swaps nothing there."""
+    import shutil
+    from yerk_ai import transcribe
+    outside = outside_of(tmp_path)
+    (home := tmp_path / "rooms" / "example-room" / "work").mkdir(parents=True)
+    (key := tmp_path / "openai.key").write_text("a-made-up-key\n")
+    real, acted, r = transcribe.chunks, [], None
+
+    def chunks(audio, into):                             # the stand-in shell: the run's scratch, once made, swapped for a link
+        if (held.real / into.name).exists():             # where the shell writes: in the post's folder
+            swapped(held.real / into.name, outside)
+        acted.append(into.name)
+        return real(audio, into)
+
+    def post(*a, **k):
+        raise transcribe.Failed("no network here")
+    monkeypatch.setattr(transcribe, "chunks", chunks)
+    monkeypatch.setattr(transcribe, "post", post)
+    with nolink.Folder(home.parent, "work", "videos", "post", mode=0o700) as held:     # the post's folder, held as watch.held holds it
+        shutil.copy(clips["sound"], held.proc() / "video.mp4")
+        try:
+            r = transcribe.run(held.proc() / "video.mp4", key, tmp_path / "none.key", lambda *a: None)
+        except Exception as e:                           # whatever the scratch's cleanup through a link raises: the landing is what counts
+            r = {"raised": type(e).__name__}
+    assert acted, r
+    assert landed(outside) == [], r
