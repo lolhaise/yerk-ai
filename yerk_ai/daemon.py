@@ -2275,13 +2275,26 @@ class Yerkd:
         no walls of its own. Each refusal one line naming the room."""
         if not self.people(room):
             return {"ok": False, "line": words.WORKER_THERE_NO_WALLS.format(room=room)}
-        if any(req.get(k) for k in ("account", "model", "brief_file", "addons")):
-            return {"ok": False, "line": words.WORKER_THERE_ASKS.format(room=room)}
+        if line := self.there_asks(room, req):
+            return {"ok": False, "line": line}
         if busy := next((r["id"] for r in self.ledger.workers(running=True) if r["room"] == room), ""):
             return {"ok": False, "line": words.WORKER_THERE_ONE.format(room=room, id=busy)}
         out = await self.workers.start(room, str(req.get("brief") or ""), cap_minutes=float(req.get("cap_minutes") or 0),
-                                       tasks=list(req.get("tasks") or []), effort=str(req.get("effort") or ""), people=True)
+                                       tasks=list(req.get("tasks") or []), effort=str(req.get("effort") or ""),
+                                       addons=[str(a) for a in req.get("addons") or []], people=True)
         return {**out, "line": words.WORKER_THERE_BROWSER.format(room=room)} if out.get("line") == words.WORKER_HERE_BROWSER else out
+
+    def there_asks(self, room: str, req: dict[str, Any], job: bool = False) -> str:
+        """What that room's own start may not take, asked of an admin room's worker (worker_there) or agent job (tool_schedule)
+        for a room whose privacy is not the owner's, refused at the start or the booking, never first at a fire: an account, a
+        model, a worker's brief file, an add-on outside that room's own (Workers.start's people pick). The one line naming the room, or ""."""
+        if any(req.get(k) for k in ("account", "model", *(() if job else ("brief_file",)))):
+            return (words.JOB_THERE_ASKS if job else words.WORKER_THERE_ASKS).format(room=room)
+        if not (want := [str(a) for a in req.get("addons") or []]):
+            return ""
+        own = workers.served(workers.with_defaults(conf := self.room_confs[room], ({}, []), "", Path(), room))
+        bad = workers.picked(conf, want, own, "", Path())
+        return words.WORKER_THERE_ADDON.format(room=room, addons=", ".join(own[1]) or "none", name=bad) if bad else ""
 
     async def tool_retire(self, room: str, at: str, why: str) -> dict[str, Any]:
         """`remember` with `retire`: an owner's room deletes a rule that turned out wrong (memory.retire), its words to the day log."""
@@ -2352,11 +2365,16 @@ class Yerkd:
         script job runs as the owner's user (a worker; a shell command with no sandbox at all), so an
         owner's room adds one by the worker rule (for itself; an admin room's for any room, a room with people's agent job then
         run behind that room's walls, Jobs.fire) and lists or removes any. A note runs nothing (its room
-        is told its text when due), so a room that is not the owner's keeps its own notes and nothing else."""
+        is told its text when due), so a room that is not the owner's keeps its own notes and nothing else. An agent job for a
+        room whose privacy is not the owner's takes what that room's own start takes, the rest refused before it is written (there_asks)."""
         if room and not self.owner(room):
             return await self.jobs.notes(room, req)
-        refused = self.owner_only(room, str(req.get("room") or "") if req.get("action") == "add" else "")
-        return refused or await self.jobs.handle(room, req)
+        if refused := self.owner_only(room, named := str(req.get("room") or "") if req.get("action") == "add" else ""):
+            return refused
+        if room and named in self.room_confs and not self.owner(named) and str(req.get("kind") or "agent") == "agent" and (
+                line := self.there_asks(named, req, job=True)):
+            return {"ok": False, "line": line}
+        return await self.jobs.handle(room, req)
 
     async def tool_hold(self, room: str, wait_for: str, reason: str) -> dict[str, Any]:
         if room not in self.rooms:

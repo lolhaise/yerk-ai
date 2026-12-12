@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 
 from test_jobs import FakeSystemd
-from test_people_workers import go, people
+from test_people_workers import BROWSER, go, people
 from test_room_scope import install
 from test_room_work_read import opened
 from test_trusted_room import layout
@@ -58,8 +58,8 @@ def test_an_owner_room_books_every_kind_of_job_for_another_room_and_a_sealed_one
 def test_an_owner_rooms_worker_for_another_room_starts_there_and_one_for_a_room_with_people_behind_its_walls(tmp_path, monkeypatch):
     """A worker an owner room starts for another owner room runs as that room's, its card and result there. One for a room
     with people is that room's own people worker, as a timed job's run for it is: its layer alone, hidden, its cap at most
-    the people cap, one at a time; an account, a model, a brief file or add-ons named for it are refused in a line naming the
-    room, and so is a second while one runs. A sealed owner room still starts for itself only."""
+    the people cap, one at a time; an account, a model, a brief file or an add-on not that room's own named for it is refused
+    in a line naming the room, and so is a second while one runs. A sealed owner room still starts for itself only."""
     p = people(tmp_path, monkeypatch)
     p.y.workers.conf.per_account = 5
     p.y.rooms["example-room"] = Busy()                                # live, as the fixture's two rooms are
@@ -71,15 +71,71 @@ def test_an_owner_rooms_worker_for_another_room_starts_there_and_one_for_a_room_
     spec = json.loads((Path(theirs["staging"]) / "worker.json").read_text())
     assert spec["people"] is True and spec["layer"] == str((p.private / "mom").resolve()) and spec["hidden"] is True
     assert spec["cap"] == workers.PEOPLE_CAP * 60 and theirs["cap_minutes"] == workers.PEOPLE_CAP
-    for named in ({"account": p.y.accounts[0].name}, {"model": "m"}, {"brief_file": "/x"}, {"addons": ["web"]}):
+    for named in ({"account": p.y.accounts[0].name}, {"model": "m"}, {"brief_file": "/x"}):
         out, = go(p.y.tool_worker("work-room", {"action": "start", "brief": "x", "room": "family-room", **named}))
         assert out == {"ok": False, "line": W.WORKER_THERE_ASKS.format(room="family-room")}, named
+    out, = go(p.y.tool_worker("work-room", {"action": "start", "brief": "x", "room": "family-room", "addons": ["web"]}))
+    assert out == {"ok": False, "line": W.WORKER_THERE_ADDON.format(room="family-room", addons="none", name="web")}
     again, = go(p.y.tool_worker("work-room", {"action": "start", "brief": "x", "room": "family-room"}))
     assert again == {"ok": False, "line": W.WORKER_THERE_ONE.format(room="family-room", id=theirs["id"])}
     p.y.room_confs["example-quiet"]["sealed"] = True
     sealed, = go(p.y.tool_worker("example-quiet", {"action": "start", "brief": "x", "room": "work-room"}))
     assert sealed == {"ok": False, "line": W.WORKER_OWN_ROOM.format(room="work-room")}
     assert len(p.units.calls) == 2
+
+
+def own_and_other(confs, *names):
+    """Each named room's table gives two add-ons (`browser` and `web`), and its worker add-ons name `browser` alone."""
+    for name in names:
+        conf = confs[name]
+        confs[name] = {**conf, "allow": [*conf.get("allow", []), "mcp__browser", "mcp__web"], "mcp": {"browser": BROWSER, "web": BROWSER},
+                       "worker_addons": ["browser"]}
+
+
+def test_a_worker_for_a_room_with_people_takes_that_rooms_own_add_ons_and_one_not_its_own_is_refused_naming_the_room(tmp_path, monkeypatch):
+    """need 184's cold read: an owner room's worker for a room with people refused every add-on, though that room's own start
+    names its own. It now takes what that room's own start takes: one of its own worker add-ons starts it, served from outside
+    its unit as that room's own worker's are; one the room's table gives outside its worker add-ons is refused in one line
+    naming the room, and nothing is started or served."""
+    p = people(tmp_path, monkeypatch)
+    own_and_other(p.y.room_confs, "family-room")
+    out, = go(p.y.tool_worker("work-room", {"action": "start", "brief": "Sort the recipes.", "room": "family-room", "addons": ["web"]}))
+    assert out == {"ok": False, "line": W.WORKER_THERE_ADDON.format(room="family-room", addons="mcp__browser", name="web")}
+    assert p.units.calls == [] and p.units.served == []
+    out, = go(p.y.tool_worker("work-room", {"action": "start", "brief": "Sort the recipes.", "room": "family-room", "addons": ["browser"]}))
+    assert out["ok"] and out["room"] == "family-room", out
+    assert set(json.loads((Path(out["staging"]) / "mcp.json").read_text())["mcpServers"]) == {"browser"} and len(p.units.served) == 1
+
+
+def test_an_agent_job_for_a_room_with_people_takes_what_that_rooms_own_start_takes_and_the_rest_is_refused_at_booking(tmp_path):
+    """need 184's cold read: an agent job an owner room booked for a room with people took an account, a model and any add-on
+    of that room's table, each failing or dropped only at its fire, while a worker started for it refused them. Both ways in
+    now take what that room's own start takes: one of its own add-ons is booked; an account, a model or an add-on not its own
+    is refused at the booking in one line naming the room, and nothing is written to the jobs file. An agent job for another
+    owner room takes the same fields as before."""
+    y = install(tmp_path, family=True)
+    y.jobs.units = FakeSystemd(tmp_path / "units")
+    path, model = y.jobs.path, next(iter(y.workers.models))             # a model on the install's list
+    rooms = y.private / "rooms.toml"                                   # each sync reads the add-ons there again
+    text = rooms.read_text()
+    for name in ("family-room", "example-room"):
+        text = text.replace(f"[rooms.{name}]\n", f'[rooms.{name}]\nallow = ["mcp__browser", "mcp__web"]\nworker_addons = ["browser"]\n')
+        text += "".join(f'\n[rooms.{name}.mcp.{s}]\ntype = "stdio"\ncommand = "{BROWSER["command"]}"\n' for s in ("browser", "web"))
+    rooms.write_text(text)
+    y.room_confs.update(jobs.room_confs(y.private) or {})
+
+    def book(room, **more):
+        return asyncio.run(y.tool_schedule("live-room", {"action": "add", "name": f"sort-{room}", "kind": "agent", "when": "2099-01-03 10:00",
+                                                         "what": "Sort the example shelf.", "room": room, **more}))
+    asks = W.JOB_THERE_ASKS.format(room="family-room")
+    for more, line in (({"account": "example"}, asks), ({"model": model}, asks),
+                       ({"addons": ["web"]}, W.WORKER_THERE_ADDON.format(room="family-room", addons="mcp__browser", name="web"))):
+        assert book("family-room", **more) == {"ok": False, "line": line}, more
+        assert "sort-family-room" not in (path.read_text() if path.is_file() else ""), more
+    assert book("family-room", addons=["browser"])["ok"] and jobs.load(path)[0]["sort-family-room"].addons == ("browser",)
+    assert book("example-room", account="example", model=model, addons=["web"])["ok"]
+    job = jobs.load(path)[0]["sort-example-room"]
+    assert (job.room, job.account, job.model, job.addons) == ("example-room", "example", model, ("web",))
 
 
 def test_a_room_with_people_and_no_walls_of_its_own_gets_no_worker_from_an_owner_room(tmp_path, monkeypatch):

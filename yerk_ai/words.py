@@ -342,7 +342,9 @@ BROWSER_NOT_FOLDER = "something that is not a folder stands where this room's fo
 WORKER_HERE_BROWSER = "a worker from this room cannot start: this room's form browser folder is not a plain folder, so the owner has to put that right first"
 # an admin room's worker for a room with people runs behind that room's walls (Yerkd.worker_there), so these name the room
 WORKER_THERE_NO_WALLS = "no worker for {room}: it has people and no walls of its own for a worker"
-WORKER_THERE_ASKS = "a worker for {room} runs on that room's own model and add-ons and takes no account: start it again with the brief alone"
+WORKER_THERE_ASKS = "a worker for {room} runs on that room's own model and takes no account or brief file: start it again without them"
+JOB_THERE_ASKS = "an agent job for {room} runs on that room's own model and takes no account: set it again without them"
+WORKER_THERE_ADDON = "{room} gives its workers only these add-ons: {addons}; {name} is not one of them"     # its worker's or agent job's
 WORKER_THERE_ONE = "{room} has worker {id} running or waiting already: one at a time, so wait for it or stop it first"
 WORKER_THERE_BROWSER = "no worker for {room}: its form browser folder is not a plain folder, so the owner has to put that right first"
 # a start whose brief names a path the worker's unit hides (Systemd.unseen): said to the caller, never on a card (2026-11-18:
