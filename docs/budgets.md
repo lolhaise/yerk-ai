@@ -1413,7 +1413,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, owner-config-2026-12-12: the owner's rooms change Yerk's own settings on the owner's word (the `config` tool: a test sender added to yerkd.toml's test_senders and to the running channel at once, taken out, or made on a room's channel first; a key put in the secrets folder; a quiet restart whose outcome is said in the room that asked it), not folded to fit: daemon.py 233 (tool_config and its steps, 228; tomllib, the kinds, the sizes, the address's shape and the start's step, 5), setup.py 38 (senders, 17; told and told_lines, 15; TOLD and restart keeping its lines, 6), words.py 31 (the tool's lines), mcp_server.py 13 (the tool and its stub). 48,113: 47,798 plus 315.
 
-- `lines = 48113`
+2026-12-12, owner-config-2026-12-12 fix 1: a refused config call leaves nothing (a make reserves its key first and an add refused after it is "made"; a put back takes its backup out; a write that fails is a refused call), yerkd.toml's bytes kept as they are, a told line said only in a room of the owner's, and a config call's card row from its kind alone, not folded to fit: daemon.py 82 (fill and unmade, 22; sender_make's steps, 23, and webhook_drop, 7; senders_write, 17; key_put, 8; tool_config's made, 3; say_told's owner check, 2), words.py 11 (the new lines, 6; the card's table, 5), card.py 2, setup.py 1 (an inserted test_senders line takes its header's line ending). 48,209: 48,113 plus 96.
+
+- `lines = 48209`
 
 ## Uncapped
 
