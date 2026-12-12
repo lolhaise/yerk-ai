@@ -1130,8 +1130,11 @@ class Yerkd:
             return {"ok": False, "error": (words.TRANSCRIPTS_LISTING if busy[1] < 0 else words.TRANSCRIPTS_RUNNING).format(name=busy[0], n=busy[1])}
         most = max(1, min(transcripts.MOST, int(most) or transcripts.MOST))
         if p:
+            if (at := self.held_file(room, p)) is None:       # its folder held from the room's own: the list read through it alone
+                return {"ok": False, "error": words.TRANSCRIPTS_NO_FILE.format(name=p.name)}
             try:
-                got: dict[str, Any] = await asyncio.to_thread(transcripts.from_file, p, most)
+                with at:
+                    got: dict[str, Any] = await asyncio.to_thread(transcripts.from_file, p, most, at)
             except OSError as e:
                 return {"ok": False, "error": words.TRANSCRIPTS_NOT_LISTED.format(why=words.no_paths(str(e))[:160] or words.WATCH_NO_WHY)}
         elif links:

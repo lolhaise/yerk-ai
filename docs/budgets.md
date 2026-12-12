@@ -1443,7 +1443,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, room-races-2026-12-12 (C5e fix 2, a road beside P1): `unsend` with words carries the calling session's comparison to the edit, made right before it, not folded to fit: daemon 2 (the comparison read at the call), discord 2 (take_back's check). 48,449: 48,445 plus 4.
 
-- `lines = 48449`
+2026-12-12, room-races-2026-12-12, the lane's close by hand after judge 2 (W1, W2): a profile's video files read at their own names (own_text) and the tool's list read through its held folder, not folded to fit: transcripts.py 13, daemon.py 3. 48,465: 48,449 plus 16.
+
+- `lines = 48465`
 
 ## Uncapped
 

@@ -15,6 +15,8 @@ files into pieces changes.
   for the whole of its use: a watched post's folder and a file's frames, a profile's transcripts for their whole run, a
   rendered document's PDF or picture, a voice note, the nightly sweep's moves and removals and a room's own trash, and a
   room with people's browser folder at a start. A folder its shell swaps for a link meanwhile takes nothing out of the room.
+- A profile's transcripts run reads each video's file at its own name, never through a link there, and the transcripts
+  tool reads a list of links through the list's folder held from the room's own, so a link put at either is read as none.
 - LibreOffice converts a copy of the document in a folder of its own; the PDF is then made beside the document.
 - The memory index and `yerk files backfill` read a file sent to a room through its folder held, never through a link.
 - A scheduled job's run is made with the stamp of its own taking, and adding, ending or removing a job reads the jobs file

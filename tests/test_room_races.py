@@ -1462,3 +1462,57 @@ def test_unsend_the_plain_road_an_edit_is_made_while_the_room_answers_who_its_se
     finally:
         room_.shutdown()
     assert out["ok"] and m.edits == [f"an edit: {CANARY}"], out
+
+
+def test_w1_a_link_at_a_videos_transcript_name_in_its_profiles_folder_reads_nothing_of_the_owners_into_all_txt(tmp_path, monkeypatch):
+    """The run reads each video's file of its held profile folder (whether it is done, then all.txt's parts) at its own name,
+    never through a link there: a link the room's shell put at a video's transcript name, its target a file of the owner's,
+    is read as no file of that video, so the video is heard and its file written over the link, and all.txt holds nothing
+    of the owner's."""
+    outside = outside_of(tmp_path)                         # a folder of the owner's user, outside the room
+    (secret := outside / "notes.txt").write_text(f"{CANARY}: a made-up figure 4417\n")
+    planted = []
+
+    def plant(work):                                       # the room's shell, before the run reads its folder: a link at the
+        folder = next((work / transcripts.FOLDER).iterdir())   # first video's transcript name, its target the owner's file
+        (folder / "tiktok-1.txt").symlink_to(secret)
+        planted.append(folder.name)
+    work = profile_run(tmp_path, monkeypatch, plant)
+    folder = work / transcripts.FOLDER / planted[0]
+    got = (folder / "all.txt").read_text() if (folder / "all.txt").is_file() else ""
+    assert planted and CANARY not in got, f"all.txt in the room's work folder holds the owner's line ({len(got)} chars)"
+
+
+def test_w2_a_list_file_swapped_for_a_link_after_its_check_reads_no_link_of_the_owners_into_the_room(tmp_path, monkeypatch):
+    """The transcripts tool's `path` is read through its folder held from the room's own (the daemon's held_file), O_NOFOLLOW
+    at its name: the list swapped for a link to a file of the owner's between the daemon's checks and the read is read as
+    none, so no link of the owner's is pulled and nothing of it lands in the room's profile folder."""
+    from test_transcripts import VIDEO, fake_ytdlp
+    bin_ = fake_ytdlp(tmp_path, monkeypatch, captioned=("1", "2"))
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    y.add_room("example-room", ConsoleChannel())
+    monkeypatch.setattr(y.workers, "ask", lambda room, msg: None)
+    work = tmp_path / "rooms" / "example-room" / "work"
+    work.mkdir(parents=True, exist_ok=True)
+    (listed := work / "list.txt").write_text(VIDEO.format(n=1) + "\n")
+    (theirs := outside_of(tmp_path) / "links.txt").write_text(VIDEO.format(n=2) + "\n")    # a link of the owner's own
+    real, fired = transcripts.from_file, []
+
+    def from_file(p, most=transcripts.MOST, *rest):      # the shell, after the daemon's checks, before the read
+        if not fired:
+            fired.append(1)
+            listed.unlink()
+            listed.symlink_to(theirs)
+        return real(p, most, *rest)
+    monkeypatch.setattr(transcripts, "from_file", from_file)
+
+    async def go():
+        started = await y.tool_transcripts("example-room", "", [], False, 0, str(listed))
+        while y.later:
+            await asyncio.gather(*list(y.later))
+        return started
+    started = asyncio.run(go())
+    names = sorted(p.name for p in (work / transcripts.FOLDER).rglob("*.txt")) if (work / transcripts.FOLDER).is_dir() else []
+    asked = (bin_ / "runs.jsonl").read_text() if (bin_ / "runs.jsonl").is_file() else ""
+    theirs_id = watch.slug(VIDEO.format(n=2))
+    assert fired and f"{theirs_id}.txt" not in names and "video/2" not in asked, f"started {started}; files {names}"
