@@ -88,7 +88,9 @@ SHORTER = (                                      # (what, how it is set, its own
 CHECKS = {"Yerkd.serve_http": "http", "Yerkd.reap": "reaper", "Beat.tick": "beat", "Yerkd.keep_meters": "keeper",
           "Pipeline.watch": "pipeline", "Yerkd.refresh_inbox": "inbox", "DiscordChannel.start": "gateway",
           "Workers._pumper": "pump"}
-NOT_CHECKED: dict[str, str] = {}                 # name -> why its first piece of work cannot be seen without a package change
+NOT_CHECKED: dict[str, str] = {                  # name -> why its first piece of work cannot be seen without a package change
+    "Yerkd.tell_codes": "the codes tell's beat, started only with [codes] set: its first piece of work is a look at that "
+                        "mailbox, which an offline run has none of (tests/test_mail_tell.py runs the beat on a stand-in)"}
 DEADLINE = 20.0                                  # seconds any one wait may take; a run that is well is far under it
 LIST_TIMERS = 'case "$*" in *list-timers*) echo "[]"; exit 0;; esac\nexit 1'   # systemd with no job timers installed
 READS = ("list-timers", "list-units", "is-active", "show", "status", "is-enabled")   # a systemctl call that changes nothing

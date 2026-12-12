@@ -151,3 +151,42 @@ def test_a_look_that_fails_keeps_the_place_and_says_so_once(y, tell, caplog):  #
     assert beat(y) == {} and y.codes_said == "refused"
     Server.fail = ""
     assert beat(y) == {ROOM: 1} and y.codes_said == ""
+
+
+def test_a_tell_that_runs_late_names_a_window_that_still_reaches_its_mail(y, tell, monkeypatch):  # noqa: F811
+    """A tell runs only once its room is idle, so in a busy room the beat asks it minutes before the room takes it. Its text
+    is built again then (Workers.pump), and the `codes` window it names reaches its mail; the ask's own window, kept, would
+    read none of it, and the turn's end would take the mail off the file all the same."""
+    room = address(y, ROOM)
+    Server.boxes = {"INBOX": {1: (NOW - 30, mail(room))}}
+    assert beat(y) == {ROOM: 1}
+    ((_, msg),) = tell
+    under = words.under(y.workers.conf.relay_reply)
+    assert msg.text == words.CODES_TOLD.format(n=1, s="", ago="just now", them="it", minutes=2, under=under)
+    late, taken = NOW + 600, []                                   # a conversation's ten minutes later the room is idle
+    monkeypatch.setattr("yerk_ai.daemon.time.time", lambda: late)
+    monkeypatch.setattr(mailcodes, "NOW", lambda: late)
+    monkeypatch.setattr(y.workers.rooms[ROOM], "idle_reason", lambda seconds: "")
+    monkeypatch.setattr(y.workers.rooms[ROOM], "submit", taken.append)
+    y.workers.waiting[ROOM] = [msg]
+    y.workers.pump(ROOM)
+    assert taken == [msg] and msg.text == words.CODES_TOLD.format(n=1, s="", ago="10 min ago", them="it", minutes=12, under=under)
+    assert len(asyncio.run(y.tool_codes(ROOM, 12))["mail"]) == 1 and asyncio.run(y.tool_codes(ROOM, 2))["mail"] == []
+
+
+def test_a_failed_tell_keeps_its_mail_and_an_answered_one_takes_only_the_mail_it_told(y, tell):  # noqa: F811
+    """A told turn that fails leaves its mail waiting, so the next beat tells it again (TELLS in the hour still holds). One
+    that is answered takes off the file as many mails as it told and no more, so a mail that came after the ask in the same
+    second as a told one is told at the next beat, never lost."""
+    room = address(y, ROOM)
+    Server.boxes = {"INBOX": {1: (NOW - 30, mail(room))}}
+    assert beat(y) == {ROOM: 1}
+    tell.pop()[1].then("failed", [], 0)
+    assert beat(y) == {ROOM: 1} and len(y.codes_told[ROOM]) == 2
+    Server.boxes["INBOX"][2] = (NOW - 30, mail(room))             # after the ask, in the told mail's own second
+    assert beat(y) == {} and json.loads((y.state / mailcodes.TOLD).read_text())["waiting"][room]["times"] == [NOW - 30] * 2
+    tell.pop()[1].then("answered", ["9"], 10)
+    assert json.loads((y.state / mailcodes.TOLD).read_text())["waiting"][room]["times"] == [NOW - 30]
+    assert beat(y) == {ROOM: 1}
+    tell.pop()[1].then("answered", ["10"], 10)
+    assert beat(y) == {} and json.loads((y.state / mailcodes.TOLD).read_text())["waiting"] == {}

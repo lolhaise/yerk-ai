@@ -609,23 +609,33 @@ class Yerkd:
         return said
 
     def codes_ask(self, room: str, address: str, times: list[float], now: float) -> None:
-        """The tell's turn in `room`: how many mails came to its address and when; at its end they leave the file's waiting."""
+        """The tell's turn in `room`: how many mails came to its address and when. It runs only once the room is idle, so its
+        text is built again as the room takes it (Inbound.retext): the `codes` window it names reaches the first of them then,
+        never only at the ask. At its end the mails it told leave the file's waiting by count, so one that came in the same
+        second stays; a failed turn leaves them waiting for the next beat (TELLS in the hour keeps a flood off)."""
         path, mid = self.state / mailcodes.TOLD, f"codes-{uuid.uuid4().hex[:12]}"
-        text = words.CODES_TOLD.format(n=len(times), s="s" * (len(times) > 1), ago=words.ago(now - max(times)), them="them" if len(times) > 1
-                                       else "it", minutes=min(mailcodes.MOST_MINUTES, int((now - min(times)) // 60) + 2),
-                                       under=words.under(self.workers.conf.relay_reply))
+
+        def text(at: float) -> str:
+            return words.CODES_TOLD.format(n=len(times), s="s" * (len(times) > 1), ago=words.ago(at - max(times)), them="them" if
+                                           len(times) > 1 else "it", minutes=min(mailcodes.MOST_MINUTES, int((at - min(times)) // 60) + 2),
+                                           under=words.under(self.workers.conf.relay_reply))
 
         def then(state: str, ids: list[str], chars: int) -> None:        # on the room's thread
             with self.codes_lock:
                 k = mailcodes.told(path)
-                if (w := k["waiting"].get(address)) and w["room"] == room:
-                    w["times"] = [t for t in w["times"] if t not in times]
+                if state != "failed" and (w := k["waiting"].get(address)) and w["room"] == room:
+                    left = list(w["times"])
+                    for t in times:
+                        if t in left:
+                            left.remove(t)
+                    w["times"] = left
                     k["waiting"] = {a: x for a, x in k["waiting"].items() if x["times"]}
                     mailcodes.keep(path, k)
             self.codes_asked.discard(room)
-        self.ledger.inbound_add(mid, room, "codes", HARNESS, len(text))
-        self.workers.ask(room, Inbound(mid, HARNESS, text, cap=self.workers.conf.relay_reply, then=then, alone=True,
-                                       made=self.workers.answering(room), held=words.CODES_TOLD_HELD))
+        first = text(now)
+        self.ledger.inbound_add(mid, room, "codes", HARNESS, len(first))
+        self.workers.ask(room, Inbound(mid, HARNESS, first, cap=self.workers.conf.relay_reply, then=then, alone=True,
+                                       made=self.workers.answering(room), held=words.CODES_TOLD_HELD, retext=lambda: text(time.time())))
 
     async def card_save(self, room: str, name: str, number: str, expiry: str, cvc: str, holder: str = "", postal: str = "") -> dict[str, Any]:
         """/card (need 140): a card the owner approves for buying, saved as NAME.card in the private folder's secrets, which no

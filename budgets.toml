@@ -3345,4 +3345,9 @@ secs = 60
 # not folded to fit: daemon.py 88 (tell_codes, codes_beat, codes_ask, the beat's start, the four attributes it keeps),
 # mailcodes.py 78 (session and heads, now shared with the codes look, fresh, mine, first_to, told, keep, the docstring's
 # paragraph), words.py 6 (the told turn and its held line), config.py 2 (tell_seconds' words). 48,582: 48,408 plus 174.
-lines = 48582
+# 2026-12-12, need-2026-12-12-182 fix 1: the told turn's text built again as the room takes it, so the `codes` window it
+# names covers the wait for an idle room, a failed told turn keeping its mail waiting, and an answered one taking off as
+# many mails as it told, not every mail of the same second, not folded to fit: daemon.py 10 (codes_ask's text built at
+# either time 2, its end's count 4 and the failed turn 0, its docstring 3, the first text's name 1), workers.py 2 (the
+# pump builds it), room.py 1 (Inbound.retext). 48,595: 48,582 plus 13.
+lines = 48595
