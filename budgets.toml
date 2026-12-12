@@ -3322,9 +3322,9 @@ secs = 60
 # 2026-12-12, parallel-needs-2026-12-12: up to [needs] at_once needs on the road at once, built, checked, fixed and read
 # cold side by side and landed one at a time in order (a fold at a need's turn, the carry of its read, merges paused by a
 # failed deploy), the need workers spread over the accounts by their week and counted apart from per_account, and the test
-# slots, not folded to fit: pipeline.py 283 (the road's count, the order key, fill, the land line, ready, fold, carry, the
-# line file, the pause and resume, pick and spare, the reach bound, its docstring's paragraph), hold.py 56 (the slots, take,
+# slots, not folded to fit: pipeline.py 288 (the road's count, the order key, fill, the land line, ready, fold, carry, the
+# line file, the pause and resume, pick, most and spare, the reach bound, its docstring's paragraph), hold.py 56 (the slots, take,
 # the slot wait, the waiter's run apart), needs.py 26 (fold_brief, the waiter's slots, ROAD, the two states' words),
-# workers.py 14 (busy by kind, needy, needs_on, NEED_MOST, the slots' bind), words.py 12, config.py 12 (the six keys'
-# words), cli.py 6 (resume), daemon.py 2 (need_build's account, the fold's end). 48,371: 47,960 plus 411.
-lines = 48371
+# workers.py 19 (busy by kind, limit, most, needy, needs_on, NEED_MOST, the slots' bind), words.py 12, config.py 12 (the six
+# keys' words), cli.py 6 (resume), daemon.py 3 (need_build's account, the fold's end, most). 48,382: 47,960 plus 422.
+lines = 48382

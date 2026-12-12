@@ -19,14 +19,14 @@ files into pieces changes.
   main in and settles the shared papers (no fix counted); its read stands when its own change is the one read, else it is
   read cold again. A deploy that fails pauses the merges (not builds, checks, fixes or reads) until `yerk needs resume`, or
   `yerk needs done` for that need. Each step is one line in the machine room.
-- `[needs] first` names rooms whose needs start, land and are tested first. The need workers spread over the accounts:
-  the fewest need workers and the lowest week first, none past `[needs] week_stop`, a second only under `[needs]
-  second_under`, never a third, and a need worker no longer waits behind a job's worker on its account, nor a job's
-  behind a need's. `[needs] test_slots` lets that many need workers' test commands run at once, one slot kept for the need
+- `[needs] first` names rooms whose needs start, land and are tested first. Above 1 the need workers spread over the
+  accounts: the fewest need workers and the lowest week first, none past `[needs] week_stop`, a second only under
+  `[needs] second_under`, never a third. A need worker no longer waits behind a job's worker on its account, nor a
+  job's behind a need's. `[needs] test_slots` lets that many need workers' test commands run at once, one slot kept for the need
   landing now. `<state>/needs-line.json` lists the landing head first, then the ready ones, for a CI to test in that order.
 
 **Upgrading**: [needs] at_once is 1 by default (one need at a time, as before); set it, with accounts, first and
-test_slots, to run more at once; budgets.toml's [code] ceiling rises by 411.
+test_slots, to run more at once; budgets.toml's [code] ceiling rises by 422.
 
 ### job-week-line (an agent job's runs start only while its account's week reads under a line its owner sets)
 
