@@ -38,14 +38,18 @@ KEY = b"made-up-key-bytes-0123\n"
 
 
 class Discord:
-    """Discord's answer on a webhook's own address (the daemon's webhook_get), and the bot's REST client making one."""
+    """Discord's answer on a webhook's own address (the daemon's webhook_get, and webhook_drop taking one back), and the bot's
+    REST client making one: no test reaches Discord."""
 
     def __init__(self):
-        self.channel, self.asked, self.made, self.refuse = ROOM_CH, [], [], None
+        self.channel, self.asked, self.made, self.refuse, self.dropped = ROOM_CH, [], [], None, []
 
     async def get(self, address):
         self.asked.append(address)
         return {"id": HOOK_ID, "type": 1, "channel_id": str(self.channel), "name": "a-hook", "token": TOKEN}
+
+    async def drop(self, address):                   # the daemon's webhook_drop: a webhook taken back on its own address
+        self.dropped.append(address)
 
     async def create_webhook(self, cid, *, name):
         self.made.append((cid, name))
@@ -69,6 +73,7 @@ def box(tmp_path, monkeypatch):
     y.link, fake, begun = dc, Discord(), []
     dc.client.http = fake
     monkeypatch.setattr(y, "webhook_get", fake.get, raising=False)
+    monkeypatch.setattr(y, "webhook_drop", fake.drop, raising=False)
     monkeypatch.setattr(setup, "begin", lambda argv: begun.append(argv))
     home.busy, home.inflight = True, [Inbound("m-9", "owner", ASK)]
     (work := state / "rooms" / "example-room" / "work").mkdir(parents=True, exist_ok=True)
