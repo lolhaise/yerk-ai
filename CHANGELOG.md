@@ -17,7 +17,11 @@ files into pieces changes.
 - The Mac's side is a small app of the plug-in's own, built and signed on the Mac by the plug-in and started for each
   call, so the Screen Recording and Accessibility switches are that app's, each turned on once by the owner; one that
   is off is said with where to turn it on. Acts wait for the owner's word (hands' branch need-2026-12-12-185).
-- **Upgrading:** budgets.toml's `mcp__hands__` rises by 1,124 to 15,670 and `total` with it to 148,833, the desktop
+- An act in a named window goes only where that window is in front: a spot another window, a banner or the menu bar
+  covers is refused with nothing pressed, and a window's picture says when something covers part of it. Words naming
+  more than one window, and no app by its whole name, are refused with those windows listed. Typing can be named to a
+  window and then goes only while it is in front. A picture of the Mac is kept ten minutes, here and on the Mac.
+- **Upgrading:** budgets.toml's `mcp__hands__` rises by 1,189 to 15,735 and `total` with it to 148,898, the desktop
   entry's Mac side and the mac entry's clause on it as a room sends them, and the per-message recall part and its cap
   by 12 (the census's new name), to 2,819 and 6,469 (each over need-2026-12-12-181's raise below), each with its dated
   note; an install with its own budgets.toml takes the same lines. The Mac needs Apple's Command Line Tools.

@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 148833`
+- `total = 148898`
 
 ## [session_start.claude_code]
 
@@ -230,11 +230,13 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-12, need-2026-12-12-185, folded over need-2026-12-12-181: the hands plug-in's desktop entry gains its Mac side (where, window, to, direction, amount, scroll and drag, and its words on HandsEye), and its mac entry a clause sending the Mac's screen to desktop's where: mac. Measured the hands-line way, each entry built from the plug-in's own list as a room's JSON holds it plus Claude Code's own key (31 an entry), a build that gives desktop, mac, mail and applied at the plug-in's main exactly as the fixture holds them: at its branch need-2026-12-12-185 desktop 1,381 to 2,469 and mac 1,309 to 1,345, 1,124 more, so 14,546 to 15,670 over need-2026-12-12-181's browser (the plug-in's own count, 14,428 to 15,508 bytes, has no space after a comma or a colon). No other line was lowered to pay for it, the total rose by the 1,124 (folded over need-2026-12-12-181: 147,709 to 148,833).
 
+2026-12-13, need-2026-12-12-185's fix (its deeper check's answer): the desktop entry's `window` words name the match (an app's whole name wins) and typing (type types only while the window is in front). Measured the same way, at the hands plug-in's branch need-2026-12-12-185 desktop 2,469 to 2,534, 65 more, so 15,670 to 15,735 (the plug-in's own count, 15,508 to 15,573 bytes). No other line was lowered to pay for it, the total rose by the 65: 148,833 to 148,898.
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
 - `yerk_tools = 42372`
 - `deferred_tool_names = 6180`
-- `mcp__hands__ = 15670`
+- `mcp__hands__ = 15735`
 - `mcp__web-ladder__web_image = 913`
 - `skills = 0`
 

@@ -876,9 +876,10 @@ state = "described"
 what = "Sees the owner's Mac screen, a part of it or one window (iPhone Mirroring, say), and clicks, scrolls, drags and types there, as the desktop tool does on the PC."
 how = [
   "A small app of the plug-in's own on the Mac, built and signed there by the plug-in and started for each call, so the screen and control switches are that app's, each turned on once by the owner; plain ssh holds neither.",
-  "One pixel a point: a window's picture takes a click, a scroll or a drag at a spot read off it, the window found again where it is.",
+  "One pixel a point: a window's picture takes a click, a scroll or a drag at a spot read off it, the window found again where it is; a spot of it another window covers is refused, nothing pressed.",
   "A switch that is off, a locked screen and a window not on screen are each said, with where the owner turns the switch on.",
-  "Acts take the owner's real pointer and keyboard, so each waits for the owner's word; a hold on the Mac's browser stops them.",
+  "Acts take the owner's real pointer and keyboard, so each waits for the owner's word; typing named to a window goes only while it is in front, and a hold on the Mac's browser stops them.",
+  "A picture of the Mac is kept ten minutes, then deleted, here and on the Mac.",
 ]
 tier = "free"
 needs = "the hands plug-in's desktop tool with its Mac side, a Mac reached by ssh with Apple's Command Line Tools, and its two switches turned on once"
