@@ -490,6 +490,8 @@ test("when neither the emptying nor the blank runs and the server still does, th
   assert.equal(got.toClient.find((m) => m.id === 3).result.isError, true);
   await snapshot(p, 4);
   assert.ok(!got.lines.some((m) => m.id === 4));
+  await p.client(call(7, HAND));
+  assert.match(textOf(got.toClient.find((m) => m.id === 7)), /^browser_hand: the person's view of the tab ended, but what they typed/);
   broken = false;
   await p.client(call(5, HAND, { action: "take" }));
   assert.match(textOf(got.toClient.find((m) => m.id === 5)), /^the tab is back: the person's view of it ended; what the person typed and the page did not take was emptied: 1 field\(s\)/);
@@ -610,4 +612,37 @@ test("the words are true: none says the room reads while the tab is handed, and 
   await p.client(call(2, HAND, { action: "take" }));
   const take = textOf(got.toClient.find((m) => m.id === 2));
   assert.equal(take, "the tab is back: the person's view of it ended. Read it with browser_snapshot to see whether the form went, never taken as sent before that");
+});
+
+test("hand-proxy.mjs at the server's end with a hand live exits at once: no emptying or blank is waited for", async () => {
+  const { spawn } = await import("node:child_process");
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  // a stand-in server that ends a moment after the person's first text, as a browser that crashed
+  const server = `const rl = require("node:readline").createInterface({ input: process.stdin });
+const mark = ["YERK", "HAND"].join("");
+rl.on("line", (l) => { const m = JSON.parse(l); const out = (result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }) + "\\n");
+  if (m.method === "tools/list") return out({ tools: [{ name: "${DRIVE}" }] });
+  const code = m.params.arguments.code;
+  if (code.includes("insertText")) setTimeout(() => process.exit(0), 50);
+  out({ content: [{ type: "text", text: JSON.stringify(mark + ":" + (code.includes("page.screenshot") ? "1280:720:" + Buffer.from("a frame").toString("base64") : "ok") + ":" + mark) }] }); });`;
+  const priv = mkdtempSync(join(tmpdir(), "pwhand-"));
+  writeFileSync(join(priv, "web.json"), JSON.stringify({ fetch: { browserHandListen: "127.0.0.1" } }));
+  const p = spawn(process.execPath, [new URL("../hand-proxy.mjs", import.meta.url).pathname, "--private", priv, "--", process.execPath, "-e", server], { stdio: ["pipe", "pipe", "pipe"] });
+  let out = "";
+  p.stdout.on("data", (b) => (out += b));
+  const exited = new Promise((r) => p.on("exit", (code) => r({ code, at: Date.now() })));
+  try {
+    p.stdin.write(`${call(1, HAND)}\n`);
+    await until(() => out.includes('"id":1'), 5000);
+    const link = textOf(JSON.parse(out.split("\n").find((l) => l.includes('"id":1')))).split("\n")[1];
+    const t0 = Date.now();
+    assert.equal((await ask(link, "POST", "/hand/input", { text: "made-up words" })).status, 204);
+    const { code, at } = await Promise.race([exited, new Promise((r) => setTimeout(() => r({ code: "still running", at: Date.now() }), 5000))]);
+    assert.equal(code, 0);
+    assert.ok(at - t0 < 3000, `${at - t0} ms`);
+  } finally {
+    p.kill();
+  }
 });
