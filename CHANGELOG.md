@@ -32,9 +32,60 @@ files into pieces changes.
 **Upgrading:** a room whose browser is a Playwright MCP server gets the hand with `hand = true` in that server's
 `[rooms.NAME.mcp.SERVER]` table and `mcp__SERVER__browser_hand` in its allow, then its next start; node must be on the
 daemon's PATH, as the web plug-in's. Nothing changes for a table without the key. budgets.toml's `[code]` ceiling
-rises by 17 to 48,766 (over need-2026-12-12-187's 48,749), and the recall part's line and the per-message cap by 14
-each, to 2,848 and 6,498 (each over need-2026-12-12-187's raise below), for browser-hand's name in the answer to
+rises by 17 to 49,382 (over owner-config-2026-12-12's 49,365), and the recall part's line and the per-message cap by 14
+each, to 2,879 and 6,529 (each over owner-config-2026-12-12's raise below), for browser-hand's name in the answer to
 "what can you do". An install that keeps its own budgets.toml raises them the same.
+
+### owner-config-2026-12-12 (an owner room changes Yerk's own settings on the owner's word: a test sender, a key, a restart it hears the outcome of)
+
+- The owner's own rooms get a `config` tool, which on the owner's own words of that turn makes one named change of Yerk's
+  own settings: a test sender (a webhook whose posts Yerk accepts as a sender in test mode) added to yerkd.toml's
+  `[discord] test_senders` and live at once with no restart, taken out by its id, or made on a room's Discord channel
+  first; a key a script caught moved from the room's work folder into the secrets folder; or Yerk's quiet restart.
+- A make keeps the file for its webhook's address before it asks Discord, so a make that is refused leaves nothing, and
+  a file of that name is never written over; when the add after a make is refused, the webhook and its file stay, the
+  answer says so, and the test sender is added later by its name.
+- A make asks Discord once and never sends that request again, so a make is told not made only when Discord answered no
+  to that one request.
+- A restart asked this way is said in the room that asked once Yerk is back, when that room is the owner's alone at that
+  start: restarted, or put back when the new start gave no status. Otherwise it is said in the machine room when that is
+  the owner's, else only in Yerk's log; never in a room with people.
+- yerkd.toml is changed by its one `test_senders` line, every other byte and line ending as it was, after a copy in the
+  private folder's backups/; when it would read any other way it is put back byte for byte and that copy taken out
+  again. A call that is refused, a write that fails among them, leaves nothing behind. No answer, log line or ledger row
+  holds a webhook's address, a token or a key.
+- A config call's line on the room's progress card names only the kind of change, never anything passed to it.
+- A room with people never gets the tool; a call from any room but the owner's is refused with nothing written.
+- A call that leaves what it cannot take back (a webhook Discord will not take back or answered without its address, a
+  make whose answer never came back, a yerkd.toml that cannot be put back, a file of its own or a restart's waiting
+  record that cannot be removed again) is never told as refused: its row reads left and its answer names what stays
+  and the one way to remove it; only a done or made call answers ok.
+- A cancelled call still ends in its row: it runs on to its end, holding its lock until its last write ends, and Yerk's
+  own stop lets a call in flight end before the channel closes (five seconds; past them its row says what it reached).
+
+**Upgrading**: nothing to set. Making a test sender on a channel needs the bot's Manage Webhooks there. budgets.toml:
+the recall part 2,851 to 2,865 and the per-message `cap` 6,501 to 6,515 for the new name in "what can you do" (each 14
+over need-2026-12-12-188's); `[code] lines` 48,804 to 49,365 (this build's 561 over need-2026-12-12-188's).
+
+### need-2026-12-12-188 (a room attaches a file of its work folder to a form when its browser sees its own folder alone)
+
+- Yerk's new `form_file` tool, in every room: a file of the room's work folder, 20 MB at most, is copied into
+  `work/browser/uploads/` and the tool answers the path the room's own browser gives its file upload. A browser that
+  sees that folder alone (one run in a container with it mounted) cannot read the rest of the work folder, and a room
+  with no shell had no way to put the file there, so a form that needed a file could not be sent.
+- The file is read and written part by part from the room's own folder: a link anywhere on the way is refused, never
+  followed. A file already in the browser folder is named without a copy. A room whose browser reads its work folder
+  itself (the web plug-in's form browser, the owner's browser) is told so.
+- A folder's path is refused with none of the daemon's open files left behind: the file is opened by `open()`'s own
+  opener, so the descriptor it refuses as a folder is closed there, where one from `os.open` stayed open on every call.
+
+**Upgrading**: set `browser_folder` in rooms.toml for each room whose browser add-on sees its `work/browser` folder
+alone, as the path it sees it at (such as `/data`); unset, the tool says the room's browser reads its work folder.
+budgets.toml's `yerk_tools` rises by 619 and the session start's total with it (148,581 over need-2026-12-12-184's
+147,962), the per-message recall part by 17 (the "what can you do" census with the new ability's name, 2,851 over
+need-2026-12-12-187's 2,834) and its cap with it (6,501 over need-2026-12-12-187's 6,484), and its `[code]` ceiling by
+55 (48,804 over need-2026-12-12-187's 48,749). The recall part at 2,851 holds the same lines of a room's own on a
+message's topic as main's 2,834.
 
 ### need-2026-12-12-187 (a person's room creates and changes files in its own work folder)
 

@@ -134,6 +134,16 @@ needs = "a room with people, shell = \"trusted\" and a shell in its tools (the t
 free_path = "this is the free path"
 asked_as = ["the browser folder is read-only", "copy a file into the browser folder", "where the browser reads uploads"]
 
+# need-2026-12-12-188: a room whose browser sees its browser folder alone (a container's) could not attach a file of its
+# work folder to a form: that browser's upload reads no other folder, and the form browser that does was not the room's.
+[abilities.browser-uploads]
+state = "built"
+what = "A file of the room's work folder put on a form by a browser that sees its own folder alone, such as one run in a container with work/browser mounted: the room's `form_file` tool copies the file, 20 MB at most, into work/browser/uploads/ and answers the path that browser's file upload takes, so a room with no shell attaches a resume or a letter as one with a shell does, and no room needs a rule on where to copy it. The file is read and written part by part from the room's own folder, a link anywhere on the way refused, never followed; a file already in the browser folder is named without a copy. A room whose browser reads the work folder itself (the web plug-in's form browser, the owner's browser) is told so, and its upload takes the file's own path."
+tier = "free"
+needs = "a browser add-on that sees the room's work/browser folder alone, and the room's rooms.toml `browser_folder` naming where it sees it (such as /data)"
+free_path = "this is the free path"
+asked_as = ["upload a file from the work folder", "the browser cannot read my file", "put my resume on the form", "the browser cannot attach the file"]
+
 [abilities.bank-balances]
 state = "described"
 what = "Reads the owner's bank and card balances, read-only, and keeps one net worth number a day with a private dashboard."
@@ -2148,6 +2158,14 @@ needs = "a person room on Discord to make it like, and Yerk's bot with Manage Ch
 free_path = "this is the free path"
 asked_as = ["make a new room", "a new channel", "a room for someone new", "a test room", "a room for a new person"]
 
+[abilities.owner-config]
+state = "built"
+what = "Changes Yerk's own settings when the owner asks an owner room, on the owner's own words of that turn, one named change at a time, the room's turn going on: its `config` tool adds a test sender (a Discord webhook whose posts Yerk accepts as a sender in test mode) to yerkd.toml's [discord] test_senders and to the running Discord channel at once, with no restart, from a file of one line of its address in the room's work folder (read with no link on the way, 1 KB at most) or a key test-sender-make keeps, once Discord says the webhook posts in a room's channel; takes one out by its id; makes one on a room's channel with the bot's own client, its address kept 0600 in the secrets folder as NAME.webhook, then adds it; moves a key a script caught from the room's work folder into the secrets folder (0600, read back equal, its file removed; a name there already or one of Yerk's own keys refused); or starts the quiet restart `yerk setup on` uses, whose outcome is said in the room that asked once Yerk is back, a put back too. yerkd.toml is changed by its one test_senders line after a 0600 copy in backups/, read back and put back as it was when anything else moved. Its answer, log line and ledger row hold no address, token or key. Only in the owner's own rooms, the tool on no other room's allow."
+tier = "free"
+needs = "Yerk's bot with Manage Webhooks on a room's channel, to make a test sender there; nothing to set"
+free_path = "this is the free path"
+asked_as = ["add a test sender", "a test webhook for this room", "put this key where yerk reads it", "restart yerk now", "change yerkd.toml"]
+
 [abilities.retention]
 state = "built"
 what = "Keeps the state folder from growing forever: `yerk retention` runs each night (units/yerk-retention.timer) and keeps a room's stream log and assembled log 14 days, gzipped a day at a time; a room's Claude Code transcripts 30 days after their last write, and never the session the room is on, one written in the last 24 hours or one of a room mid-turn or with a message waiting; the ledger's timing rows 90 days; a finished worker's folder and its transcript 30 days; a room's scratch, its work folder but the person's files and any top folder holding a file named KEEP, and the copies of what it sent, 2 days, and past 500 MB its oldest files first, never one written in the last hour or while the room has a turn running; a swept room finds what went where, and for how long, in its work/RETENTION.md. Nothing is deleted on the spot: what leaves waits 7 days in the state folder's trash, a room's scratch 1 day, so a wrong rule costs a week (scratch: a day), not data. It never touches the memory tree, the private folder, a room's attachments, a KEEP folder or a file still open. The days are [retention] in yerkd.toml; `yerk retention --dry-run` says what would go and how much, and the morning diff says what went and from which room's folders."
@@ -2905,5 +2923,5 @@ needs = ["later", "key:github"]
 what = "always on: memory, rooms, jobs, workers, the gates and the docs"
 group = "core"
 default = "on"
-abilities = ["abilities", "assistant-ask", "assistant-files", "attachments", "browser-folder", "capture", "claude-docs", "data-science", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "new-room", "open-loops", "person-logins", "person-writes", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-admin", "room-files", "room-people", "room-settings", "room-sites", "room-usage", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
+abilities = ["abilities", "assistant-ask", "assistant-files", "attachments", "browser-folder", "browser-uploads", "capture", "claude-docs", "data-science", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "new-room", "open-loops", "owner-config", "person-logins", "person-writes", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-admin", "room-files", "room-people", "room-settings", "room-sites", "room-usage", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
 needs = []
