@@ -7,6 +7,28 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-12-13
+
+### recall-context-2026-12-11 (a room finds what a message meant: a short follow-up is searched with the reply it answers, and the lines handed are the ones that matter)
+
+- A message of twelve words or fewer (links and mentions aside), or of attachments alone, is searched with the room's
+  last reply as well: its names and its topic lines, the message's own words first. A follow-up that shares no word
+  with the fact it needs now gets it; a long message is searched as before.
+- The room's topic lines are weighed by how rare each shared word is in the room's own last 14 days and by the line's
+  length, and a line comes in only on a word no more common than the room's median word, notes and automations' too:
+  six long notes no longer fill the part on any message. A small room keeps the old rule.
+- A day word ("Saturday", "yesterday") in a message is read as its date: that day's lines come in, never a line that
+  only holds the word.
+- A topic line that reads as a decision carries `[decided]`.
+- A card handed for a name brings its file's last line beside it when that line is not the card's own, so the newest
+  fact filed by `remember` rides with the card it changes, in the name's share. No file is rewritten.
+- One card a fact file a message, however many of its keys the message names; a key that is one word the room says
+  more often than its median word names no card on that word alone.
+- A name's lines are read with the message's other words: the line on what was asked comes in among them.
+- A fact line that opens with a label (a privacy label, "Correction:", "Per <name>:", the room's note mark) is keyed by
+  the name after the label; a line that is only a label has no key. Its class stays its file's.
+- **Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 184 to 50,071.
+
 ## 2026-12-12
 
 ### need-2026-12-12-185 (the Mac's screen, and a click, a scroll or a swipe in a Mac window, as the desktop tool does on the PC)
