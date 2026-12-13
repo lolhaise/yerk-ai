@@ -3,12 +3,15 @@
 // message between the room's Claude Code and that server through as it came and adds one tool, browser_hand: the server's
 // current tab put on the person's own screen as the live view web_browser's hand serves (hand.mjs), so the person passes a
 // robot check in front of a form the room filled there and presses its send themselves. The browser never solves a check.
-// The view draws and drives the tab through the server's own browser_run_code_unsafe, with code this proxy writes from five
-// fixed shapes (a frame, a tap at a point, text typed, one named key, a scroll), the person's text and the point as data in
-// them, never code of the room's; that tool stays out of the room's allow. One hand a process, browserHandMinutes at most
-// (web.json's fetch section, as web_browser's); it ends on take, the person's Done, its time or the server's end. While it
-// is live every browser_ call of the room's but a read is refused in words, and the first answer after an end says why it
-// ended. A worker never hands: it has no person to hand to.
+// The view draws and drives the tab through the server's own browser_run_code_unsafe, with code this proxy writes from
+// fixed shapes (a frame, a tap at a point, text typed, one named key, a scroll, and at the end the emptying or the blank),
+// the person's text and the point as data in them, never code of the room's; that tool stays out of the room's allow. One
+// hand a process, browserHandMinutes at most (web.json's fetch section, as web_browser's); it ends on take, the person's
+// Done, its time or either side's end. While it holds the tab, starting, live or ending, every call of the room's but
+// browser_hand is refused in words, its reads too, and so is the answer to one already on its way. Each text or key the
+// person sends marks its field first, that field's autocomplete off; at the end the marked fields still on the page are
+// emptied, or the tab sent to about:blank when that cannot run, before the tab is the room's again, and the first answer
+// after an end says why it ended and which of the two. A worker never hands: it has no person to hand to.
 import { handHost, startHand, tailnet } from "./hand.mjs";
 
 export const HAND = "browser_hand";
@@ -17,7 +20,7 @@ export const CALL_MS = 15000;
 export const HAND_TOOL = {
   name: HAND,
   description:
-    "Hands this browser's current tab to the person's own screen when a robot check (a picture puzzle) stands in front of a form's send: a live view of the tab at a link you give the person in this room, which passes their own taps, typing, a few named keys and scrolling to it, so they pass the check and press the send themselves; the browser never solves a check. action hand (the default) starts it, take ends it; one tab at a time, 15 minutes at most, and it ends on the person's Done too. Until it ends this browser's other tools wait, but for its reads; after, browser_snapshot says whether the form went, never taken as sent before that. Never from a worker.",
+    "Hands this browser's current tab to the person's own screen when a robot check (a picture puzzle) stands in front of a form's send: a live view of the tab at a link you give the person in this room, which passes their own taps, typing, a few named keys and scrolling to it, so they pass the check and press the send themselves; the browser never solves a check. action hand (the default) starts it, take ends it; one tab at a time, 15 minutes at most, and it ends on the person's Done too. Until the tab is back this browser's every other tool waits, its reads too. What the person typed and the page did not take is emptied when the tab comes back, so the person presses the form's own send before Done; after, browser_snapshot says whether the form went, never taken as sent before that. Never from a worker.",
   inputSchema: { type: "object", properties: { action: { type: "string", enum: ["hand", "take"] } }, additionalProperties: false },
 };
 export const TAKEN = "the room took it back";
@@ -127,9 +130,9 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
     return p;
   };
 
-  // How the end left the tab, in words the room reads: "" when nothing the person typed was left on the page (or the server
-  // is gone, and the page with it), else that it was emptied, one call, or that the page was blanked because it could not
-  // be, one call more; null when neither ran.
+  // How the end left the tab, in words the room reads: "" when nothing the person typed was left on the page (or the
+  // server is gone, and the page with it), else that it was emptied, one call, or that the page was blanked because it
+  // could not be, one call more; null when neither ran.
   async function clear() {
     if (gone) return "";
     try {
@@ -214,7 +217,7 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
     return said([
       `the browser's tab is on the person's screen for ${left} min at most. Give the person whose form it is this link, in this room, to open ${where}:`,
       hand.link,
-      "It shows the tab live and passes their own taps, typing and scrolling to it, so they pass its robot check and press its send themselves; Done there hands it back. Until then this browser's other tools wait, but for its reads (browser_hand take ends it now); browser_snapshot after says whether it went, never taken as sent before that.",
+      "It shows the tab live and passes their own taps, typing and scrolling to it, so they pass its robot check and press its send themselves; Done there hands it back. What they typed and the page did not take is emptied when the tab comes back, so they press the form's own send before Done. Until then this browser's every other tool waits, its reads too (browser_hand with action take ends it now); browser_snapshot after says whether it went, never taken as sent before that.",
     ].join("\n"));
   }
 
@@ -305,7 +308,7 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
   }
 
   // The client or the server went away: a live hand ends as at any end, and this waits for it. When the server is gone
-  // nothing is sent to it or waited for: every call of this proxy's own still waiting is refused, and the page went with it.
+  // nothing is sent to it or waited for: every call of this proxy's own still waiting is refused; the page went with it.
   async function end(why, { serverGone = false } = {}) {
     if (serverGone) {
       gone = true;

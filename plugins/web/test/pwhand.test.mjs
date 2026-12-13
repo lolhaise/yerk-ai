@@ -278,7 +278,7 @@ test("the code shapes: data as literals, a point as numbers, and the mark only a
   const a = "made-up words", b = `"); throw new Error("no"); ("`;
   assert.equal(CODE.text(a).replace(JSON.stringify(a), "@"), CODE.text(b).replace(JSON.stringify(b), "@"));
   assert.equal(CODE.key(a).replace(JSON.stringify(a), "@"), CODE.key(b).replace(JSON.stringify(b), "@"));
-  // the emptying and the blank are fixed code: every frame, the native setter, input then change, the old autocomplete back
+  // the emptying and the blank are fixed code: every frame, the native setter, input then change, autocomplete put back
   const e = CODE.empty();
   assert.equal(CODE.empty.length + CODE.blank.length, 0);
   for (const part of ["for (const f of page.frames()) n += await f.evaluate(", 'window[Symbol.for("yerk.typed")]', "if (!e.isConnected) continue;", '.prototype, "value").set.call(e, "")', 'e.textContent = ""', 'new InputEvent("input", { bubbles: true, composed: true, inputType: "deleteContent" })', 'new Event("change", { bubbles: true })', 'a === null ? e.removeAttribute("autocomplete") : e.setAttribute("autocomplete", a)', "s?.clear()"]) {
@@ -596,4 +596,18 @@ rl.on("line", (l) => { const m = JSON.parse(l); const out = (result) => process.
   assert.ok(out.length > 0);
   assert.ok(!out.includes(SENTINEL), "the typed text is in a message the client side got");
   assert.ok(!err.includes(SENTINEL), "the typed text is in the proxy's stderr");
+});
+
+test("the words are true: none says the room reads while the tab is handed, and each says what the person typed is emptied", async () => {
+  const { p, got } = wired({ count: 0 });
+  await p.client(call(1, HAND));
+  const handed = textOf(got.toClient.find((m) => m.id === 1));
+  for (const t of [HAND_TOOL.description, handed]) {
+    assert.ok(!/but for its reads|only reads/.test(t), t);
+    assert.match(t, /every other tool waits, its reads too/);
+    assert.match(t, /typed and the page did not take is emptied when the tab comes back, so (the person presses|they press) the form's own send before Done/);
+  }
+  await p.client(call(2, HAND, { action: "take" }));
+  const take = textOf(got.toClient.find((m) => m.id === 2));
+  assert.equal(take, "the tab is back: the person's view of it ended. Read it with browser_snapshot to see whether the form went, never taken as sent before that");
 });
