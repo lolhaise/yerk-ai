@@ -51,7 +51,7 @@ from .shape import PINS
 log = logging.getLogger("yerk.http")
 HEADER = "x-yerk-secret"
 PAGE = "/page"                             # a room's live page (channels/page.py); its calls under PAGE + "/"
-Auth = dict[str, str]                      # {"kind": install | room | worker, "room": the bound room or ""}
+Auth = dict[str, str]                      # {"kind": install | room | worker, "room": the bound room or ""; a room's: session_id, audience}
 RECALL = ("Search the owner's memory (daily logs, fact files, the curated file, open loops) by keywords\n"
           "and, where the install has a provider key, by meaning too, so a paraphrase finds the line.\n"
           "Each hit is the lines that carry the match and a `cite` (file:line). Cite every fact you use\n"
@@ -74,8 +74,8 @@ READ_MEMORY = (f"Exact lines of a memory file, `lines` of them (default {READ_LI
 
 
 class Daemon(Protocol):
-    async def tool_send(self, room: str, text: str, file: str, caller: str) -> dict[str, Any]: ...
-    async def tool_unsend(self, room: str, messages: list[str], text: str = "") -> dict[str, Any]: ...
+    async def tool_send(self, room: str, text: str, file: str, caller: str, made: str | None = None) -> dict[str, Any]: ...
+    async def tool_unsend(self, room: str, messages: list[str], text: str = "", made: str | None = None) -> dict[str, Any]: ...
     async def tool_hold(self, room: str, wait_for: str, reason: str) -> dict[str, Any]: ...
     async def tool_recall(self, room: str, query: str, k: int, since: str = "", until: str = "") -> dict[str, Any]: ...
     async def tool_read_memory(self, room: str, path: str, start: int, lines: int) -> dict[str, Any]: ...
@@ -126,17 +126,28 @@ def caller_room(ctx: Context) -> str:
     return str(auth.get("room", "")) if isinstance(auth, dict) else ""
 
 
+def caller_made(ctx: Context) -> str | None:
+    """Who the session whose token made the call was made for, as its row gave it at the token check (Guard, with the room:
+    SessionTable.session_of_token), never a read of the room's process after it; None for a call no session's token made
+    (the install's own: the owner's command line)."""
+    req = ctx.request_context.request
+    auth = getattr(req.state, "yerk_auth", None) if req is not None else None
+    return str(auth["audience"]) if isinstance(auth, dict) and auth.get("kind") == "room" and "audience" in auth else None
+
+
 Handler = Callable[[dict[str, Any], Auth], Awaitable[dict[str, Any]]]
 Check = Callable[[str, str], Auth | None]   # (path, header value) -> who this is, or None: refused
 
 
-def checker(install: str, worker: str, room_of_token: Callable[[str], str | None],
+def checker(install: str, worker: str, session_of_token: Callable[[str], dict[str, str] | None],
             page_of_key: Callable[[str], str | None] | None = None, worker_room: Callable[[str], str | None] | None = None) -> Check:
     """The one rule for every endpoint, compared in constant time; an empty secret never matches. A
     room's own token opens /hook and /mcp only: /control and /status show every room, not a room's to read.
     A page's calls (/page/...) open with that room's page key and nothing else, and the key opens nothing but them;
     /page itself, the page with no data in it, and /page/open, whose route checks its one-time ticket, open with no header.
-    A people room's worker's own memory token (`worker_room`, Workers.token_room) opens /control as a worker of that room."""
+    A people room's worker's own memory token (`worker_room`, Workers.token_room) opens /control as a worker of that room.
+    A room's token gives its session's row in the one read (SessionTable.session_of_token): the room, the session and who it
+    was made for, so a tool call is compared as the session whose token made it (caller_made), whatever process runs later."""
     def check(path: str, value: str) -> Auth | None:
         if path in (PAGE, PAGE + "/open"):          # the page itself, and its one-time ticket's trade, which its route checks
             return {"kind": "open", "room": ""}
@@ -149,8 +160,8 @@ def checker(install: str, worker: str, room_of_token: Callable[[str], str | None
             return {"kind": "worker", "room": ""}
         if value and worker_room is not None and path.startswith("/control") and (room := worker_room(value)):
             return {"kind": "worker", "room": room}
-        room = room_of_token(value) if value and not path.startswith(("/control", "/status")) else None
-        return {"kind": "room", "room": room} if room else None
+        found = session_of_token(value) if value and not path.startswith(("/control", "/status")) else None
+        return {"kind": "room", "room": found["room"], "session_id": found["session_id"], "audience": found["audience"]} if found else None
     return check
 
 
@@ -199,7 +210,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         """Post to a room now, before your reply: text, or a file (absolute path) with the text as its
         caption; a voice_note file goes as a voice message. `room` is a room's name; this room's own name or its
         channel id both mean this room. Returns the posted message ids."""
-        return json.dumps(await daemon.tool_send(room, text, file, caller_room(ctx)))
+        return json.dumps(await daemon.tool_send(room, text, file, caller_room(ctx), made=caller_made(ctx)))
 
     @mcp.tool()
     async def unsend(messages: list[str], text: str = "", *, ctx: Context) -> str:
@@ -207,7 +218,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         deleted, or with `text` edited to read that instead (the rest kept, a part taken out). `messages`: each one's id, as
         `send` returned it or the [m:] of its day-log line, or its link. Only Yerk's own posts there, never a person's message
         or another channel's. Returns what was taken back and why any was not."""
-        return json.dumps(await daemon.tool_unsend(caller_room(ctx), messages, text))
+        return json.dumps(await daemon.tool_unsend(caller_room(ctx), messages, text, made=caller_made(ctx)))
 
     @mcp.tool()
     async def saved(name: str = "", part: str = "", *, ctx: Context) -> str:

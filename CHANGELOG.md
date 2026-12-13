@@ -7,6 +7,26 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-12-13
+
+### post-roads-2026-12-13 (a session's words are compared at every post, by the session that made them, after a restart too)
+
+- A room's `send` and `unsend` are compared as the session whose token made the call: its row, read once at the token
+  check, says who it was made for, never whatever process the room runs by the time the call is read. A call while the room
+  has no process, its people just changed, is compared the same and posts nothing; a room's call whose token names no
+  session is refused in words. The owner's own command line is no session's and posts as before.
+- A refused file's notice names the file only while the room answers who the calling session was made for: an outside
+  file, a file that cannot go, and one a restart cannot send again. Once it answers others, the room is told in Yerk's own
+  line, which names nothing of the session's.
+- What a crash left unposted keeps who its session was made for, and a restart posts none of it once the room answers
+  others: its parts, a file, its caption and its notice, each part's row closed as not posted. A part kept from before this
+  release is read as the owner's alone, so it still posts in a room that answers only the owner, never in one with people.
+- A picture's text file is made private through its room's folder held open and at its own name, so a link put there
+  changes nothing it points to.
+- **Upgrading:** the ledger migrates itself at the next start (a column for who a part's words were made for); nothing to
+  set. budgets.toml's `[code] lines` rises by 126 to 50,013, with its dated note; an install with its own budgets.toml
+  takes the same line.
+
 ## 2026-12-12
 
 ### need-2026-12-12-185 (the Mac's screen, and a click, a scroll or a swipe in a Mac window, as the desktop tool does on the PC)

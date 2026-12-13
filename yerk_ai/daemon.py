@@ -794,7 +794,8 @@ class Yerkd:
         return memory.reader_of(room, self.room_confs.get(room))
 
     def check(self) -> mcp_server.Check:
-        return mcp_server.checker(self.secret, self.worker_secret, self.sessions.by_token, self.page.room_of, self.workers.token_room)
+        return mcp_server.checker(self.secret, self.worker_secret, self.sessions.session_of_token, self.page.room_of,
+                                  self.workers.token_room)
 
     def add_room(self, name: str, channel: Channel) -> Room:
         conf = self.room_confs[name]
@@ -870,20 +871,33 @@ class Yerkd:
             return None
         return await asyncio.to_thread(room.paste_check, active, text, lambda: self.earlier_blocks(at))
 
-    async def tool_send(self, room: str, text: str, file: str, caller: str) -> dict[str, Any]:
+    async def tool_send(self, room: str, text: str, file: str, caller: str, made: str | None = None) -> dict[str, Any]:
+        """The `send` tool. `made`: who the session whose token made the call was made for, as its row gave it at the token
+        check (mcp_server.caller_made), None for a call no session made (the owner's command line, `caller` ""). A send to the
+        room's own channel is compared with THAT audience, never with whatever process the room runs at the read; a room's call
+        with no session row is refused and posts nothing."""
         room = gates.room_named(room, self.room_confs) or room       # a room's name, or its channel id (the gate reads it so)
+        if caller in self.rooms and made is None:     # a room's call whose token named no session: whose words, none can say
+            return {"ok": False, "error": words.SEND_NO_SESSION}
         if caller in self.rooms and not self.owner(caller) and room != caller:     # a room that is not the owner's posts to itself only
             return {"ok": False, "error": f"room {caller} posts to itself only; it is not one of the owner's rooms"}
         if room not in self.rooms:
             return {"ok": False, "error": f"no room {room!r}; rooms: {', '.join(self.rooms)}"}
         if not text and not file:
             return {"ok": False, "error": "nothing to send: give text, a file, or both"}
-        ch = self.channels[room]
-        if file and not self.may_send(caller if caller in self.rooms else room, Path(file)):
-            await ch.notify(room, f"{words.NOT_DONE} {words.NOT_SENT.format(name=Path(file).name, why=words.file_why('outside'))}")
+        ch, src = self.channels[room], self.rooms.get(caller) or self.rooms[room]
+        fits = src.fits_kept(made) if caller == room and made is not None else None   # made for whom: the calling session's row
+        check = getattr(ch, "post_check", None) if fits is not None else None
+
+        def compared(k: str) -> str:                          # each post to its own channel (the text, a voice note, the words
+            if check is not None and fits is not None:        # after it, a file with its caption, a refusal's notice) under
+                check(room, k, fits)                          # its own key: compared on the loop inside that post's coroutine
+            return k                                          # right before its send
+        if file and not self.may_send(caller if caller in self.rooms else room, Path(file)):   # said under the comparison: a
+            said = f"{words.NOT_DONE} {words.NOT_SENT.format(name=Path(file).name, why=words.file_why('outside'))}"   # difference
+            await (ch.notify(room, said, key=compared(f"x{uuid.uuid4().hex[:11]}-notice")) if check is not None else  # says Yerk's
+                   ch.notify(room, said))                                                                           # own line
             return {"ok": False, "error": f"{file} is outside this room's folders; only files from them can be sent; " "the room was told"}
-        src = self.rooms.get(caller) or self.rooms[room]
-        fits = src.fits(src.rp.spec.audience) if caller == room and src.rp is not None else None   # made for whom: read at the call
         if bounce := await self.turned_back(caller, room, text, file):
             return {"ok": False, "error": bounce}
         self.sends += 1
@@ -893,12 +907,6 @@ class Yerkd:
         key = f"{turn}-s{self.sends}"                         # and this send's number: unique across restarts
         voice, why = voice_note.meta(Path(file)) if file else None, ""     # a note voice_note made goes as a voice message
         from .channels.discord import DeliveryFailed          # a post lost twice is the tool's error, as a lost one was
-        check = getattr(ch, "post_check", None) if fits is not None else None
-
-        def compared(k: str) -> str:                          # each post to its own channel (the text, a voice note, the words
-            if check is not None and fits is not None:        # after it, a file with its caption) under its own key: compared
-                check(room, k, fits)                          # on the loop inside that post's coroutine right before its send
-            return k
         try:
             if voice:                                         # Discord takes no words beside one, so they follow it
                 ids, why = await ch.send_voice(room, Path(file), voice, key=compared(key), inbound=inbound)
@@ -937,14 +945,17 @@ class Yerkd:
                  f"a fenced block posted on an earlier day ({found})" if rule == "paste" else found)
         return bounce
 
-    async def tool_unsend(self, room: str, messages: list[str], text: str = "") -> dict[str, Any]:
+    async def tool_unsend(self, room: str, messages: list[str], text: str = "", made: str | None = None) -> dict[str, Any]:
         """The `unsend` tool: posts of Yerk's own in the calling room's own channel taken back by its adapter (take_back),
         deleted, or with `text` edited to read it once those words meet the rules a send's do (turned_back). Each message by
         its id (its day-log [m:] too) or its link; one that is not the room's own post there is said by itself, and the
-        rest still go. Free: no spend row."""
+        rest still go. Free: no spend row. `made`, as tool_send's: an edit is compared with who the calling session was made
+        for, its row's at the token check; a call with no session row is refused."""
         from .channels.discord import MAX                     # what one Discord message holds
         if room not in self.rooms:
             return {"ok": False, "error": words.UNSEND_NO_ROOM.format(room=room)}
+        if made is None:                                      # a room's call whose token named no session: refused, none taken
+            return {"ok": False, "error": words.SEND_NO_SESSION}
         given, text = list(dict.fromkeys(str(m).strip() for m in messages or [] if str(m).strip())), text.strip()
         at = {g: watch.message(g) or ((None, int(d[1])) if (d := re.fullmatch(r"\[?(?:m:)?(\d{1,20})(?:\.e[0-9a-f]{8})?\]?", g)) else None)
               for g in given}
@@ -957,7 +968,7 @@ class Yerkd:
         if (take_back := getattr(self.channels.get(room), "take_back", None)) is None:
             return {"ok": False, "error": words.WATCH_NO_DISCORD}
         src = self.rooms[room]                                # the edit's words, with who the calling session was made for,
-        said = CardText.of(text, src.fits(src.rp.spec.audience)) if text and src.rp is not None else text   # read at the call
+        said = CardText.of(text, src.fits_kept(made)) if text else text   # its row's at the token check, never the room's process
         if text and (bounce := await self.turned_back(room, room, text, tool="unsend")):
             return {"ok": False, "error": bounce}
         done, missed = [], []
@@ -2571,11 +2582,8 @@ class Yerkd:
         if (job := self.backfill(row)) is None:
             return False
         room, n, of, rest = str(job["room"]), int(job["n"]), int(job["of"]), list(job["rest"])
-        mine = [Path(p) for p in rest[0]]
-        for side in (pictures.sidecar(p) for p in mine if pictures.sidecar(p).is_file()):
-            with contextlib.suppress(OSError):           # the worker's Write leaves its umask's mode; a private file is 0600
-                side.chmod(0o600)
-        filed, left = sum(pictures.sidecar(p).is_file() for p in mine), rest[1:]
+        mine, top = [Path(p) for p in rest[0]], Path(str(job["root"])) if job.get("root") else self.state / "rooms" / room
+        filed, left = sum(pictures.kept_private(top, p) for p in mine), rest[1:]   # 0600, never through a link
         then = words.PICTURES_DONE
         if left and end["exit"] == "done" and room in self.rooms:
             started = await self.picture_batch(room, left, n + 1, str(job.get("root") or ""),     # what its first batch was given

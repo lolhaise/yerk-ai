@@ -221,6 +221,17 @@ class SessionTable:
         return next((room for room, row in self.load().items()
                      if hmac.compare_digest(str(row.get("token_sha256") or "").encode(), want)), None)
 
+    def session_of_token(self, token: str) -> dict[str, str] | None:
+        """The session whose live process holds `token`, as its row gives it in one read: {room, session_id, audience}, the
+        audience that session was made for (made_for: "" for a row from before audiences), or None (an unbound call). The
+        caller's value is hashed and each row's hash compared in constant time, as by_token does (cold read F7)."""
+        if not token:
+            return None
+        want = token_hash(token).encode()
+        return next(({"room": room, "session_id": str(row.get("session_id") or ""), "audience": made_for(row)}
+                     for room, row in self.load().items()
+                     if hmac.compare_digest(str(row.get("token_sha256") or "").encode(), want)), None)
+
     def by_session(self, session_id: str) -> str | None:
         if not session_id:
             return None

@@ -15,7 +15,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from yerk_ai import context, hooks, mcp_server, words
-from yerk_ai.config import EXAMPLE_PRIVATE, REPO, budgets, rooms
+from yerk_ai.config import EXAMPLE_PRIVATE, REPO, audience, budgets, rooms
 from yerk_ai.daemon import OWNER_TOOLS, YERK_TOOLS, Yerkd
 from fake_channel import ConsoleChannel
 from yerk_ai.engine import SessionTable
@@ -183,16 +183,16 @@ def test_the_package_readme_counts_the_servers_tools_and_names_the_owner_rooms_o
 
 def test_send_and_hold(tmp_path, capsys):
     y = daemon(tmp_path)
-    ok = asyncio.run(y.tool_send("example-room", "PING", "", "example-room"))
+    ok = asyncio.run(y.tool_send("example-room", "PING", "", "example-room", made=audience("example-room", y.room_confs["example-room"])))
     assert ok["ok"] and ok["message_ids"] and '"send": "PING"' in capsys.readouterr().out
     assert not asyncio.run(y.tool_send("not-a-room", "x", "", ""))["ok"]
     assert not asyncio.run(y.tool_send("example-room", "", str(tmp_path / "missing.png"), ""))["ok"]
     inside = context.layer_dir(y.private, y.room_confs["example-room"]) / "memory" / "pinned.md"
-    assert asyncio.run(y.tool_send("example-room", "pinned", str(inside), "example-room"))["ok"]
+    assert asyncio.run(y.tool_send("example-room", "pinned", str(inside), "example-room", made=audience("example-room", y.room_confs["example-room"])))["ok"]
     outside = tmp_path / "token.txt"
     outside.write_text("not for the room")
     capsys.readouterr()
-    refused = asyncio.run(y.tool_send("example-room", "", str(outside), "example-room"))
+    refused = asyncio.run(y.tool_send("example-room", "", str(outside), "example-room", made=audience("example-room", y.room_confs["example-room"])))
     assert not refused["ok"] and "outside this room's folders" in refused["error"]
     said = capsys.readouterr().out                                                  # said in the room
     assert "not sent: token.txt" in said and "it is outside this room's folders" in said
@@ -220,7 +220,7 @@ def test_a_send_outside_a_turn_has_a_key_of_its_own_across_restarts(tmp_path):
         y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
         ch = KeyedChannel()
         y.add_room("example-room", ch)
-        assert asyncio.run(y.tool_send("example-room", "PING", "", "example-room"))["ok"]
+        assert asyncio.run(y.tool_send("example-room", "PING", "", "example-room", made=audience("example-room", y.room_confs["example-room"])))["ok"]
         keys += ch.keys
     assert len({k for k, _ in keys}) == 2 and all(k.endswith("-s1") for k, _ in keys)   # never "send-s1" twice
     room = y.rooms["example-room"]
@@ -229,7 +229,7 @@ def test_a_send_outside_a_turn_has_a_key_of_its_own_across_restarts(tmp_path):
     inside = context.layer_dir(y.private, y.room_confs["example-room"]) / "memory" / "pinned.md"
     room.evidence.observe({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "w1", "name": "Write",
                                                                          "input": {"file_path": "/w/claims.md"}}]}})   # its sheet
-    assert asyncio.run(y.tool_send("example-room", "pinned", str(inside), "example-room"))["ok"]
+    assert asyncio.run(y.tool_send("example-room", "pinned", str(inside), "example-room", made=audience("example-room", y.room_confs["example-room"])))["ok"]
     assert ch.keys[-1] == ("abc123def456-s2", "501")
 
 
@@ -244,7 +244,7 @@ def test_a_send_discord_never_took_is_the_tools_error(tmp_path):
     async def lost(room, text, key=None, inbound=""):
         raise DeliveryFailed(f"{key}:0: ClientOSError: [Errno 1] ssl/tls alert bad record mac")
     ch.send_text = lost
-    said = asyncio.run(y.tool_send("example-room", "PING", "", "example-room"))
+    said = asyncio.run(y.tool_send("example-room", "PING", "", "example-room", made=audience("example-room", y.room_confs["example-room"])))
     assert said["ok"] is False and "ClientOSError" in said["error"]
 
 

@@ -14,7 +14,7 @@ from test_observe import NOW, layer
 
 from yerk_ai import memory, morning, status, words
 from yerk_ai.card import FAILED, OK, Card
-from yerk_ai.config import EXAMPLE_PRIVATE, REPO
+from yerk_ai.config import EXAMPLE_PRIVATE, REPO, audience
 from yerk_ai.daemon import Yerkd
 from yerk_ai.ledger import Ledger
 
@@ -46,7 +46,7 @@ def posted(y, room, text, days_ago, at=(19, 22, 19), mid=None):
 
 
 def send(y, text, to="example-room", caller="example-room"):
-    return asyncio.run(y.tool_send(to, text, "", caller))
+    return asyncio.run(y.tool_send(to, text, "", caller, made=audience(caller, y.room_confs[caller])))
 
 
 def test_1_2_5_the_real_pairs_shape_is_turned_back_once_in_send_and_once_at_stop_in_the_same_words(tmp_path):
@@ -129,7 +129,8 @@ def test_8_a_restart_builds_the_view_again_from_a_two_day_log(tmp_path):
     room2 = y2.add_room("example-room", ch)
     assert y2.pastes == {}
     human_turn(room2)
-    assert asyncio.run(y2.tool_send("example-room", AGAIN, "", "example-room"))["error"] == words.PASTE.format(when=f"{day} at 19:22")
+    assert asyncio.run(y2.tool_send("example-room", AGAIN, "", "example-room", made=audience("example-room", y2.room_confs["example-room"])))["error"] \
+        == words.PASTE.format(when=f"{day} at 19:22")
 
 
 def test_9_a_send_to_another_room_is_compared_with_that_rooms_log(tmp_path):

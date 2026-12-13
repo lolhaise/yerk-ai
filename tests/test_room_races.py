@@ -18,7 +18,7 @@ import pytest
 from openpyxl import Workbook
 
 from yerk_ai import files, memindex, nolink, render, retention, transcripts, voice_note, watch, words, workers
-from yerk_ai.config import EXAMPLE_PRIVATE
+from yerk_ai.config import EXAMPLE_PRIVATE, audience
 from yerk_ai.daemon import Yerkd
 from fake_channel import ConsoleChannel
 from test_discord import dc  # noqa: F401  (the Discord adapter on a stand-in client: the module's fixture)
@@ -1121,7 +1121,7 @@ def test_p1_a_voice_note_and_its_words_made_for_the_owner_go_out_of_the_room_not
     y, room_, d, client, voice, ogg, _ = _send_room(tmp_path, monkeypatch)
     try:
         seen = _added_at_a_post(y, d, monkeypatch)
-        out = asyncio.run(y.tool_send("her-room", f"the words of a note: {CANARY}", str(ogg), "her-room"))
+        out = asyncio.run(y.tool_send("her-room", f"the words of a note: {CANARY}", str(ogg), "her-room", made=audience("her-room", y.room_confs["her-room"])))
     finally:
         room_.shutdown()
     assert seen
@@ -1132,7 +1132,7 @@ def test_p1_the_words_after_a_voice_note_are_compared_under_their_own_key_right_
     y, room_, d, client, voice, ogg, _ = _send_room(tmp_path, monkeypatch)
     try:
         seen = _added_at_a_post(y, d, monkeypatch, nth=2)     # the note went, made for who the room answered then
-        out = asyncio.run(y.tool_send("her-room", f"the words of a note: {CANARY}", str(ogg), "her-room"))
+        out = asyncio.run(y.tool_send("her-room", f"the words of a note: {CANARY}", str(ogg), "her-room", made=audience("her-room", y.room_confs["her-room"])))
     finally:
         room_.shutdown()
     assert len(seen) == 2 and len(voice) == 1
@@ -1143,7 +1143,7 @@ def test_p1_a_file_and_its_caption_made_for_the_owner_go_out_of_the_room_not_onc
     y, room_, d, client, _, _, doc = _send_room(tmp_path, monkeypatch)
     try:
         seen = _added_at_a_post(y, d, monkeypatch)
-        out = asyncio.run(y.tool_send("her-room", f"a caption: {CANARY}", str(doc), "her-room"))
+        out = asyncio.run(y.tool_send("her-room", f"a caption: {CANARY}", str(doc), "her-room", made=audience("her-room", y.room_confs["her-room"])))
     finally:
         room_.shutdown()
     from test_discord import ROOM_CH
@@ -1164,7 +1164,7 @@ def test_p1_a_voice_note_refused_as_voice_is_compared_again_before_it_goes_as_th
         raise discord.HTTPException(NS(status=400, reason="Bad Request"), {"code": 50035, "message": "Invalid Form Body"})
     client.http = NS(send_message=refuse)
     try:
-        out = asyncio.run(y.tool_send("her-room", "", str(ogg), "her-room"))
+        out = asyncio.run(y.tool_send("her-room", "", str(ogg), "her-room", made=audience("her-room", y.room_confs["her-room"])))
     finally:
         room_.shutdown()
     from test_discord import ROOM_CH
@@ -1183,7 +1183,7 @@ def test_p1_a_text_lost_on_the_connection_is_compared_again_before_it_is_sent_on
         raise OSError("connection reset")
     ch.send = lost
     try:
-        out = asyncio.run(y.tool_send("her-room", f"a made-up line: {CANARY}", "", "her-room"))
+        out = asyncio.run(y.tool_send("her-room", f"a made-up line: {CANARY}", "", "her-room", made=audience("her-room", y.room_confs["her-room"])))
     finally:
         room_.shutdown()
     assert _said(client) == [] and out == {"ok": False, "error": words.POST_OTHERS}, out
@@ -1192,9 +1192,9 @@ def test_p1_a_text_lost_on_the_connection_is_compared_again_before_it_is_sent_on
 def test_p1_the_plain_road_a_voice_note_its_words_a_file_and_a_text_all_go(tmp_path, monkeypatch):
     y, room_, d, client, voice, ogg, doc = _send_room(tmp_path, monkeypatch)
     try:
-        notes = asyncio.run(y.tool_send("her-room", f"the words of a note: {CANARY}", str(ogg), "her-room"))
-        filed = asyncio.run(y.tool_send("her-room", f"a caption: {CANARY}", str(doc), "her-room"))
-        said = asyncio.run(y.tool_send("her-room", f"a line: {CANARY}", "", "her-room"))
+        notes = asyncio.run(y.tool_send("her-room", f"the words of a note: {CANARY}", str(ogg), "her-room", made=audience("her-room", y.room_confs["her-room"])))
+        filed = asyncio.run(y.tool_send("her-room", f"a caption: {CANARY}", str(doc), "her-room", made=audience("her-room", y.room_confs["her-room"])))
+        said = asyncio.run(y.tool_send("her-room", f"a line: {CANARY}", "", "her-room", made=audience("her-room", y.room_confs["her-room"])))
     finally:
         room_.shutdown()
     assert notes["ok"] and filed["ok"] and said["ok"], (notes, filed, said)
@@ -1434,7 +1434,7 @@ def test_unsend_an_edit_made_for_the_owner_is_not_made_once_the_room_answers_ano
     y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
     ch, edited = client.chans[ROOM_CH], f"an edit: {CANARY}"
     try:
-        said = asyncio.run(y.tool_send("her-room", "a made-up first line", "", "her-room"))
+        said = asyncio.run(y.tool_send("her-room", "a made-up first line", "", "her-room", made=audience("her-room", y.room_confs["her-room"])))
         [m] = ch.sent
         ch.old[m.id] = m
         real = d._read
@@ -1444,7 +1444,7 @@ def test_unsend_an_edit_made_for_the_owner_is_not_made_once_the_room_answers_ano
             joined(y, 41)
             return got
         monkeypatch.setattr(d, "_read", read)
-        out = asyncio.run(y.tool_unsend("her-room", [str(m.id)], edited))
+        out = asyncio.run(y.tool_unsend("her-room", [str(m.id)], edited, made=audience("her-room", y.room_confs["her-room"])))
     finally:
         room_.shutdown()
     assert said["ok"] and [e for e in m.edits if CANARY in e] == [], (out, m.edits)
@@ -1456,10 +1456,10 @@ def test_unsend_the_plain_road_an_edit_is_made_while_the_room_answers_who_its_se
     y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
     ch = client.chans[ROOM_CH]
     try:
-        asyncio.run(y.tool_send("her-room", "a made-up first line", "", "her-room"))
+        asyncio.run(y.tool_send("her-room", "a made-up first line", "", "her-room", made=audience("her-room", y.room_confs["her-room"])))
         [m] = ch.sent
         ch.old[m.id] = m
-        out = asyncio.run(y.tool_unsend("her-room", [str(m.id)], f"an edit: {CANARY}"))
+        out = asyncio.run(y.tool_unsend("her-room", [str(m.id)], f"an edit: {CANARY}", made=audience("her-room", y.room_confs["her-room"])))
     finally:
         room_.shutdown()
     assert out["ok"] and m.edits == [f"an edit: {CANARY}"], out

@@ -16,7 +16,7 @@ from test_gates import Rec, call, human_turn, setup, turn_of
 from test_observe import layer
 
 from yerk_ai import context, memory, morning, status, words
-from yerk_ai.config import EXAMPLE_PRIVATE
+from yerk_ai.config import EXAMPLE_PRIVATE, audience
 from yerk_ai.daemon import Yerkd
 from fake_channel import ConsoleChannel
 from yerk_ai.engine import SessionTable
@@ -32,7 +32,7 @@ def work_of(tmp_path, room="example-room"):
 
 
 def send(y, text, file="", room="example-room"):
-    return asyncio.run(y.tool_send(room, text, str(file), room))
+    return asyncio.run(y.tool_send(room, text, str(file), room, made=audience(room, y.room_confs[room])))
 
 
 def next_turn(room):
