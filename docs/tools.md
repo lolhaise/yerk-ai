@@ -236,13 +236,17 @@ a new session starts; with none it says what the room runs now. Say its `line`.
 ```text
 Who this room answers in its channel besides the owner, and the owner's change to it ("answer them here too"): op
 `add` with `person` one of their messages in this channel, by the id in the [m:ID] that ends its day-log line or by
-its link, answers them from their next message on; `drop` with their handle or id stops one so added; no op says who
-is answered. `said` is the owner's own words in this turn asking it, three or more. Say its `line`.
+its link, answers them from their next message on; op `site` with `person` a message a website's webhook sent here
+(a site posting the room's person's words) answers that webhook as the room's person from its next message on;
+`drop` with their handle or id stops one so added; no op says who is answered. `room`, from the owner's rooms
+alone: another room by its name, read or changed in this one's place. `said` is the owner's own words in this
+turn asking it, three or more. Say its `line`.
 ```
 
 - `op`: string, default ""
 - `person`: string, default ""
 - `said`: string, default ""
+- `room`: string, default ""
 
 ## logins
 

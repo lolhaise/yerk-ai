@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 147482`
+- `total = 147821`
 
 ## [session_start.claude_code]
 
@@ -224,13 +224,15 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-11, need-2026-12-11-179: Yerk's own `ask` tool (an owner room asks the other assistant in the channel it watches for a step only that assistant can do, one post there under a mention of it, and its answer comes back as a turn of its own), 729 as a room's JSON spaces its entry, measured the way the `codes` (826), `usage` (769), `setup` (630) and `new_room` (1,097) lines were, each of those read again at its own figure on this tree: yerk_tools 41,304 to 42,033. No other line was lowered to pay for it, the total rose by the 729 (to 147,229).
 
-2026-12-12, need-2026-12-12-184: the `worker` and `schedule` tools' words on `room` (an owner room names any room; a room with people's worker or agent job runs behind that room's walls), 111 and 88 as a room's JSON spaces the two entries, measured the way the `ask` (729) and `codes` (826) lines were: yerk_tools 42,033 to 42,232. No other line was lowered to pay for it, the total rose by the 199 (to 147,428).
+2026-12-12, need-2026-12-12-186: the `people` tool's `site` (a webhook a website posts a person's words through, answered in that person's room as its person, never the owner) and its `room` (another room's people, from the owner's rooms alone), its entry 759 to 1,098 as a room's JSON spaces it, 339 more, measured the way the `ask` (729), `codes` (826), `usage` (769), `setup` (630) and `new_room` (1,097) lines were, each of those read again at its own figure on this tree: yerk_tools 42,033 to 42,372. No other line was lowered to pay for it, the total rose by the 339 (to 147,568).
 
-2026-12-12, need-2026-12-12-184's fix: the same two tools' words say an owner room that is not sealed names any room (a sealed one gets the own-room line), 19 and 35 as a room's JSON spaces the two entries, measured the way the 111 and 88 above were: yerk_tools 42,232 to 42,286. No other line was lowered to pay for it, the total rose by the 54 (to 147,482).
+2026-12-12, need-2026-12-12-184: the `worker` and `schedule` tools' words on `room` (an owner room names any room; a room with people's worker or agent job runs behind that room's walls), 111 and 88 as a room's JSON spaces the two entries, measured the way the `ask` (729) and `codes` (826) lines were: yerk_tools 42,033 to 42,232. No other line was lowered to pay for it, the total rose by the 199 (to 147,428); folded over need-2026-12-12-186's 339 above, yerk_tools 42,372 to 42,571 and the total 147,568 to 147,767.
+
+2026-12-12, need-2026-12-12-184's fix: the same two tools' words say an owner room that is not sealed names any room (a sealed one gets the own-room line), 19 and 35 as a room's JSON spaces the two entries, measured the way the 111 and 88 above were: yerk_tools 42,571 to 42,625 on main's 186 folded in. No other line was lowered to pay for it, the total rose by the 54 (to 147,821).
 
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 42286`
+- `yerk_tools = 42625`
 - `deferred_tool_names = 6180`
 - `mcp__hands__ = 14405`
 - `mcp__web-ladder__web_image = 913`
@@ -356,9 +358,11 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-11, need-2026-12-11-179: 6,416 to 6,431, the recall part's 15 below.
 
-2026-12-12, need-2026-12-12-184: 6,431 to 6,443, the recall part's 12 below.
+2026-12-12, need-2026-12-12-186: 6,431 to 6,443, the recall part's 12 below.
 
-- `cap = 6443`
+2026-12-12, need-2026-12-12-184 folded over need-2026-12-12-186: 6,443 to 6,455, the recall part's 12 below.
+
+- `cap = 6455`
 
 ## [per_message.parts]
 
@@ -417,9 +421,13 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-11, need-2026-12-11-179: 2,781. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,766 on main bd0a39a6 as the recall part renders it, and 2,781 with this branch's assistant-ask name (an owner room asks the other assistant where it watches for a step only that assistant can do, its answer back as a turn); the census rides whole or not at all, so 15 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 15.
 
+2026-12-12, need-2026-12-12-186: 2,793. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,781 on main 42d8aff5 as the recall part renders it, and 2,793 with this branch's room-sites name (a person's room takes its person's words from a website that posts them through a webhook on its channel, as that person); the census rides whole or not at all, so 12 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 12.
+
 2026-12-12, need-2026-12-12-184: 2,793. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,781 on main 42d8aff5 as the recall part renders it, and 2,793 with this branch's room-admin name (an owner room runs every room of the install with its own tools); the census rides whole or not at all, so 12 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 12.
 
-- `recall = 2793`
+2026-12-12, need-2026-12-12-184 folded over need-2026-12-12-186: 2,805. The census carries both names, room-sites and room-admin, 12 each as the recall part renders them, so 2,793 with either alone and 2,805 with both; no other ability's words cut, and the cap above rose by the same 12.
+
+- `recall = 2805`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 
@@ -1425,11 +1433,13 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, parallel-needs-2026-12-12 fix 1: the line file written on every tick while a head is on the land line and removed at at_once 1 or when the line is empty, a ready need whose pull request a person merged taken down checked's merged road (and a land turn's merge refused on a merged one), a pause cleared at 1 and said to the need that takes the line, not folded to fit: pipeline.py 26 (line() 1 fewer, its docstring 2 more; hand 9, 3 of them its docstring, checked's own road 3 fewer into it; waited 8, 3 of them its docstring; the tick's read of a ready need 2; the refused merge's road 2; the pause cleared at 1 5; the paused line at the take 2; land's docstring 2), words.py 0 (the paused line's words fit the need that takes the line). 48,408: 48,382 plus 26.
 
-2026-12-12, need-2026-12-12-184: an owner room that is not sealed runs every room of the install with its own tools, not folded to fit: daemon.py 44 (admin 6, 3 of them its docstring; owner_only's test and docstring 1; worker_there 15, 3 of them its docstring, a room with people's worker behind its walls; the worker tool's route 4, its docstring 1; the schedule tool's docstring 1; layer_reads 19, 6 of them its docstring), mcp_server.py 2 (the two tools' words on `room`), words.py 5 (four lines naming the room, their comment). 48,459: 48,408 plus 51.
+2026-12-12, need-2026-12-12-186: a person's room answers the webhook a website posts its person's words through, as that person, set from an owner's room with no settings edit and no restart (the people tool's `site` and `room`), not folded to fit: daemon.py 45 (tool_people's site, its other room and its lines said of that room 23, sites_on 11, elsewhere 7, joined's sites 3, the start's 1), channels/discord.py 28 (site, the webhook's message read and refused in words, 15; hear 5; add_room's sites 3; sender_of's site 3; the table and the docstring's line 2), words.py 20 (the site's lines, the other room's and in_room), mcp_server.py 3 (the people entry's `site` and `room`), config.py 0 (added's key). 48,504: 48,408 plus 96.
 
-2026-12-12, need-2026-12-12-184's fix (its cold read: a job or a worker for another room reached it with no word, and the two ways into a room with people took different fields), not folded to fit: daemon.py 18 (there_asks 12, 3 of them its docstring, what a room with people's own start takes; worker_there's add-ons on to the start 1; the schedule tool's booking check 4, its docstring 1), gates.py 4 (the two rules and their comment), words.py 2 (the job's line and the add-on line naming the room), mcp_server.py 0 (the two tools' words reflowed). 48,483: 48,459 plus 24.
+2026-12-12, need-2026-12-12-184: an owner room that is not sealed runs every room of the install with its own tools, not folded to fit: daemon.py 44 (admin 6, 3 of them its docstring; owner_only's test and docstring 1; worker_there 15, 3 of them its docstring, a room with people's worker behind its walls; the worker tool's route 4, its docstring 1; the schedule tool's docstring 1; layer_reads 19, 6 of them its docstring), mcp_server.py 2 (the two tools' words on `room`), words.py 5 (four lines naming the room, their comment). 48,459: 48,408 plus 51; on main's 186 folded in, 48,555: 48,504 plus 51.
 
-- `lines = 48483`
+2026-12-12, need-2026-12-12-184's fix (its cold read: a job or a worker for another room reached it with no word, and the two ways into a room with people took different fields), not folded to fit: daemon.py 18 (there_asks 12, 3 of them its docstring, what a room with people's own start takes; worker_there's add-ons on to the start 1; the schedule tool's booking check 4, its docstring 1), gates.py 4 (the two rules and their comment), words.py 2 (the job's line and the add-on line naming the room), mcp_server.py 0 (the two tools' words reflowed). 48,579: 48,555 plus 24, the merged tree as the budget test counts it.
+
+- `lines = 48579`
 
 ## Uncapped
 

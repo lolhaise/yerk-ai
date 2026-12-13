@@ -1718,8 +1718,28 @@ PEOPLE_NOT_HERE = "not added: that message is outside this room's own channel; a
 PEOPLE_BOT = "not added: that message is a bot's, a webhook's or another assistant's, never answered as a person"
 PEOPLE_THE_OWNER = "not changed: that message is the owner's, and the owner is answered in every room"
 PEOPLE_NO_ONE, PEOPLE_IN_TOML = "not changed: no one added here is {given}; added: {who}", "not changed: {who} is in rooms.toml, which only the owner edits"
-PEOPLE_OPS, PEOPLE_NOT_SAID, PEOPLE_NONE = "op is add or drop, or none for who is answered here", TEXTING_NOT_SAID, "none"
+PEOPLE_OPS, PEOPLE_NOT_SAID, PEOPLE_NONE = "op is add, site or drop, or none for who is answered here", TEXTING_NOT_SAID, "none"
 PERSON_BY = "[sent by {who}, one of the {n} people this room answers]"   # above each one's message, in a room with more than one
+# another room's people, from an owner's room (the people tool's `room`): its lines say that room's name (in_room)
+PEOPLE_ELSEWHERE, PEOPLE_NO_ROOM = "not changed: only the owner's own rooms read or change who another room answers", "not changed: no room is named {room}"
+# a site that posts a person's words into their room's own channel through a webhook (the people tool's `site`): answered
+# there as the room's person from its next message on, never as the owner; kept in the daemon's override, as people are
+SITE_ADDED = "added: {who}, a site's webhook, answered here as the room's person from its next message on"
+SITE_ALREADY, SITE_ONE = "not changed: {who}, a site's webhook, is answered here already", ", {who} (a site's webhook, added {day})"
+SITE_DROPPED = "dropped: {who}, a site's webhook, not answered here from its next message on"
+SITE_NO_PERSON = "not added: this room answers no person yet\na site's webhook is answered as the person a room answers"
+SITE_NOT_MESSAGE = ("not added: \"{given}\" is not a message; name one its webhook sent in this room by its id, the [m:ID] that "
+                    "ends its line in the day log, or its link")
+SITE_NOT_THERE = "not added: that message is outside this room's own channel; a site is added by a message its webhook sent here"
+SITE_NOT_WEBHOOK = "not added: no webhook sent that message; a site is added by a message its webhook sent"
+SITE_TEST_SENDER = "not added: that webhook is a test sender in yerkd.toml, which answers it as the owner"
+
+
+def in_room(line: str, room: str) -> str:
+    """A people tool's line said of another room (its `room`, from an owner's room): "this room" and "here" become its name."""
+    return re.sub(r"\bhere\b", f"in {room}", re.sub(r"\bthis room\b", room, line))
+
+
 # a new room for a person, made from an owner room (the new_room tool, daemon.tool_new_room), on the owner's own words
 NEW_ROOM_OWNER_ONLY = "not made: new_room answers in the owner's own rooms only"
 NEW_ROOM_NAME = ("not made: {name} is no new name; a room's name is lowercase letters, digits and hyphens, not a room or a folder "
