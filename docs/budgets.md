@@ -1551,7 +1551,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-13, disk-churn-2026-12-13 (A): a finished worker's built and pytest trees deleted where they stand, never through the trash (delete beside move, DELETED said deleted), not folded to fit: retention.py 13. 49,900: 49,887 plus 13.
 
-- `lines = 49900`
+2026-12-13, disk-churn-2026-12-13 (B): a worker's uv cache linked by symlink (UV_LINK_MODE beside UV_CACHE_DIR, kept for claude's shell), not folded to fit: workers.py 2. 49,902: 49,900 plus 2.
+
+- `lines = 49902`
 
 ## Uncapped
 
