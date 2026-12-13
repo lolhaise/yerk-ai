@@ -9,6 +9,25 @@ files into pieces changes.
 
 ## 2026-12-13
 
+### follow-up-at-once-2026-12-13 (a follow-up is taken into the running reply at once, seen and turned to)
+
+- A message sent while a room is writing a reply shows an inbox mark on it the moment Claude Code takes it into that
+  reply, and one that waits behind the reply shows an hourglass until it is written. The line ahead of a follow-up says
+  who sent it (the owner or a person, never a name), that they can see it reached the room, and to turn to it now, before
+  the next step: change course, answer it in the reply, or answer it at once with `send` when the work left is long.
+  A follow-up answered by such a `send` passes the Stop rule that asks the reply to name it.
+- The owner's message reaches the running reply in any room, a person's room too. In a turn that holds a person's
+  message, nothing that needs the owner's own turn runs: who the room answers, texting's changes, a new room, Yerk's
+  settings, a saved card or login, and a paid step past its cap (`owner_yes` now counts in the owner's own turn alone, in
+  every room). The session is told so in the line ahead of the owner's message.
+- In a room that answers two or more people, one person's message never joins another person's turn: each is told
+  apart by who sent it on Discord, not only as "a person".
+- A message waits only behind one of its own sender, and one that came while a room's process was starting is written
+  into the turn as it starts, not held for a turn of its own.
+- **Upgrading:** nothing to set. A follow-up taken into a reply shows an inbox mark on its message, and a waiting one an
+  hourglass. budgets.toml's `[code] lines` rises to the new count, with its dated note; an install with its own
+  budgets.toml takes the same line.
+
 ### need-2026-12-13-191 (a handed tab's live view that a person on any network opens, through the owner's own front)
 
 - A hand's link (`web_browser`'s `hand`, `browser_hand`) was the view's own address: the box's tailnet address or a LAN

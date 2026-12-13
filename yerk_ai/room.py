@@ -5,8 +5,15 @@ adapter's `progress`, `reply` and `notice`. Turns run on one thread per busy roo
 adapter's event loop.
 
 - A message for an idle room starts a turn; a message for a busy room goes straight to the
-  process's stdin (the fold) and is answered inside the running turn, a line ahead of it saying it
-  came in while the room was answering and that the reply names it (words.FOLDED).
+  process's stdin (the fold) and is answered inside the running turn, a line ahead of it (words.FOLDED)
+  saying who sent it by class (the owner, a person; never a name), that they can see it reached the room,
+  and to turn to it now, before the next step. The owner's message folds into any turn (folds_into), a
+  person's only into a turn of that same person (joins compares key: the sender's class and, for a person,
+  which person), and never past a waiting message of its own sender; a turn holding a person's message runs
+  nothing that needs the owner's own turn (owner_turn). Claude Code's replay of a fold marks it taken on the
+  sender's message (Channel.taken); a message queued behind a running turn is marked waiting until it is
+  written (Channel.waiting, unwait), and one that waited while the turn's process started is written into
+  that turn as it begins reading (_drain).
 - Each `result` covers every message Claude Code replayed (accepted) before it, and one replay may
   carry several waiting messages joined with newlines (seen live on 2.1.316). A message written
   but not yet accepted when a result lands gets the next result, which Claude Code starts by itself.
@@ -46,7 +53,7 @@ adapter's event loop.
   room posted on an earlier day is turned back once, in `send` before it posts and in the final text at Stop (paste); a
   document or a pasted block an owner's room ships with no claims sheet written that turn is turned back once the same
   way (sheet); a person's message that folded into the result and was taken in, whose content (its numbers, a short
-  one's words) the final never names, bounces once (fold).
+  one's words) neither the final nor a `send` posted after it was taken in names, bounces once (fold).
 - A message from the harness itself (sender `yerk`: a worker's relay) runs like any other but is
   not a human message for the clock line or the idle rule; it may cap its reply and name a line the
   reply must carry, and it hears how its turn ended.
