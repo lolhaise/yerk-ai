@@ -662,6 +662,17 @@ def added(state: Path, name: str, key: str = "people") -> list[dict[str, str]]:
     return [{k: str(v) for k, v in p.items()} for p in raw if isinstance(p, dict) and discord_id(p.get("id"))] if isinstance(raw, list) else []
 
 
+def joined(name: str, listed: frozenset[int], state: Path, conf: dict[str, Any], why: str = "") -> list[int]:
+    """The people room `name` answers: rooms.toml's (`listed`, people) joined to those the owner had it answer by asking (added),
+    none of those while it can answer no one but the owner (`why`, context.unpeopled) and no [watch] assistant of yerkd.toml's
+    `conf`. The one rule for the daemon's conf (Yerkd.join_added) and every job's stamp, set from the command line too."""
+    try:
+        bots = assistants(conf)
+    except SystemExit:                       # not a list of ids: the Discord start stops on it in its own words
+        bots = frozenset()
+    return [*sorted(listed), *(i for i in dict.fromkeys(int(p["id"]) for p in added(state, name)) if i not in listed | bots and not why)]
+
+
 def room_settings(conf: dict[str, Any], state: Path, name: str, listed: dict[str, str]) -> dict[str, tuple[str, str]]:
     """A room's model and effort, each with where it comes from: the room's override over rooms.toml. A value
     off the models list (`listed`) or the levels is ignored, logged once: a stale or planted file never runs."""
