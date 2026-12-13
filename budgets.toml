@@ -3619,4 +3619,8 @@ secs = 60
 # memindex.py 14, transcripts.py 10, files.py 7, voice_note.py 4, pictures.py 3, words.py 1, workers.py -2,
 # daemon.py -35), no line both sides wrote alike; the one place both changed, daemon.py's above free_port, holds main's
 # config helpers (fill to refusal) and not around and site_packages, which the branch moved whole into walls.py.
-lines = 49887
+# 2026-12-13, recall-context-2026-12-11: a short follow-up searched with the reply it answers, topic lines weighed by the
+# room's rare stems and a day word read as its date, a decision marked, a card's newest line beside it, one card a fact
+# file and none for a common word, a name's lines on the message's topic, a fact line keyed past its label, not folded
+# to fit: memory.py 113, daemon.py 37, mentions.py 31, hooks.py 3. 50,071: 49,887 plus 184.
+lines = 50071

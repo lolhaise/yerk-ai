@@ -3077,7 +3077,10 @@ class Yerkd:
         on file (every one for an owner room; for any other, those in files it may read now, R2), each with its best lines from
         the room's whole scope (memory.lines_on), as each name or topic the message asks about gets (words.asked), or the absence
         line when it has none; the room's own lines on the topic; a question about the past (words.PAST): the recall tool's own search.
-        None of them reads the docs root: a room reaches the docs by its own recall and read_memory. Off the loop."""
+        A short follow-up (memory.follows) is searched with the reply it answers (memory.last_reply) after its own words, names and
+        topic lines both; one card a fact file, none on a word the room says often (Stems.common), each with its newest line
+        (cards_of); a name's lines read with the message's other words (lines_on `about`). None of them reads the docs root: a room
+        reaches the docs by its own recall and read_memory. Off the loop."""
         conf, s, rd = self.room_confs.get(room, {}), self.scoped.get(room, self.memory), self.reader(room)
         names: list[dict[str, Any]] = []
         deep: list[dict[str, Any]] = []
@@ -3085,27 +3088,61 @@ class Yerkd:
         r = self.rooms.get(room)
         mine = r.current_ids() if r else set()            # the messages this turn answers: filed already, never their own answer
         back = conf.get("topic_recall", True) and words.PAST.search(prompt)     # beside it a card shows its first line: no deep search
+        rid, owned = room_id(room, conf), self.owner(room)
+        said, theirs = memory.last_reply(self.memory, room, mine, rid=rid, owner=owned) if memory.follows(prompt) else ("", set())
+        query = f"{prompt}\n{said}" if said else prompt   # a short follow-up: the reply it answers after its own words, both searched
+        view = memory.topic_view(self.memory, room, prompt, mine | theirs, rid=rid, owner=owned)     # the room's words, read once
+        st = view[1]
         if conf.get("mention_recall", True):
             try:            # a room's own `also`: the entries from its roots only (a cite is relative in Yerk's own tree, which sealed skips)
-                names = self.names.load().match(prompt, keep=lambda e: (rd.owner or memory.may_read(rd, *memory.file_class(s.root / e["cite"].rpartition(":")[0])))
+                names = self.names.load().match(query, keep=lambda e: (rd.owner or memory.may_read(rd, *memory.file_class(s.root / e["cite"].rpartition(":")[0])))
                                                 and (not (s.scoped or rd.sealed) or s.scope.contains(s.root / e["cite"].rpartition(":")[0])
                                                      and (Path(e["cite"].rpartition(":")[0]).is_absolute() or not rd.sealed)), strict=not rd.owner)
             except (OSError, ValueError, KeyError) as e:
                 log.warning("mention recall skipped: %s", e)
+            names = self.cards_of(s, [e for e in names if not st.common(e["named"])])      # a common word alone names no card
             keyed, cards = list(dict.fromkeys(e["named"] for e in names)), {e["cite"] if e["cite"].startswith("/") else f"{s.root}/{e['cite']}" for e in names}
             for what in ([] if back else keyed) + [a for a in words.asked(prompt) if " ".join(mentions.tokens(a, True)) not in keyed]:
                 try:            # a read that did not finish proves no absence; when eight chunks hold none, twenty are read once
-                    got = memory.lines_on(s, what, rd, exclude=mine) or memory.lines_on(s, what, rd, 20, exclude=mine)
+                    got = memory.lines_on(s, what, rd, exclude=mine, about=prompt) or memory.lines_on(s, what, rd, 20, exclude=mine, about=prompt)
                 except LookupError:
                     continue
                 deep += [{"key": "", "text": x["text"], "cite": x["cite"], "named": what} for x in got if x["at"] not in cards]
                 absent += [] if got or what in keyed else [what]
-        topics = memory.topic_hits(self.memory, room, prompt, mine, rid=room_id(room, conf),
-                                   owner=self.owner(room)) if conf.get("topic_recall", True) else []
+        topics = memory.topic_hits(self.memory, room, prompt, mine | theirs, rid=rid, owner=owned,
+                                   also=said, view=view) if conf.get("topic_recall", True) else []
         hits = context.NONE if uncapped(self.budgets) else int(self.budgets["per_message"]["on_hit"]["recall"])
         past = [h for h in self.search(room, prompt, PAST_HITS, hits, 2.0, 3.0, docs=False)
                 .get("hits", []) if not any(f"[m:{m}" in h["text"] for m in mine)] if back else []
         return abilities.asked(prompt, self.memory) + names + deep, topics, past, absent     # "can you do voice": the manifest's answer
+
+    @staticmethod
+    def cards_of(s: memory.Settings, names: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The names part's entries as handed: one a fact file (the key that matched it first), and beside each card, a fact file's
+        entry at its first body line, its file's last line when that is not the card itself, as read_memory shows it: remember
+        appends, so the last line is the newest filed fact (none past its until, nor a moved card's pointer). Never rewrites a file."""
+        out: list[dict[str, Any]] = []
+        files: set[str] = set()
+        today = memory.local_day(s)
+        for e in names:
+            f, _, at = e["cite"].rpartition(":")
+            if (path := s.root / f).parent.name != "facts":
+                out.append(e)
+                continue
+            if f in files:
+                continue
+            files.add(f)
+            out.append(e)
+            try:
+                body = mentions.body_lines(path)
+            except OSError:
+                continue
+            if body and str(body[0][0]) == at and (n := body[-1][0]) != body[0][0] and not memory.ended(raw := body[-1][1], today) \
+                    and not memory.MOVED.fullmatch(raw.strip()) and re.sub(r"\s+", " ", mentions.strip_md(raw.strip().removeprefix("- "))) not in e["text"]:
+                text = memory.marked(raw.strip(), True).removeprefix("- ")          # cut as an entry is (mentions.ENTRY_CHARS)
+                out.append({"key": "", "text": text if len(text) <= mentions.ENTRY_CHARS else text[:mentions.ENTRY_CHARS - 1] + "…",
+                            "cite": f"{f}:{n}", "named": e["named"]})
+        return out
 
     def day_cite(self, mid: str, when: float) -> str:
         """The day-log cite (file:line) of message `mid`, sent at `when`, "" when its line is not there (Room._tail)."""

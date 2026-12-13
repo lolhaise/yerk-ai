@@ -17,9 +17,11 @@ import re
 import sqlite3
 import threading
 import time
+from collections import Counter
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone, tzinfo
+from itertools import takewhile
 from pathlib import Path
 from typing import Any, Callable, Iterator
 from zoneinfo import ZoneInfo
@@ -730,6 +732,19 @@ def days_in(text: str, today: date) -> set[str]:
                 near.append(date(year, mo, d))
         days |= {min(near, key=lambda x: (abs(x - today), x < today)).isoformat()} if near else set()
     return days
+
+
+DAY_WORDS = ("today", "tonight", "yesterday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+DAY_WORD = re.compile(r"\b(" + "|".join(DAY_WORDS) + r")\b", re.I)
+
+
+def days_said(text: str, today: date) -> tuple[set[str], set[str]]:
+    """(the days, their words' stems) of the day words `text` says, read back from `today` as topic recall reads a past day: today and
+    tonight today, yesterday the day before, a weekday its last day on or before today; with every day days_in reads off an explicit
+    form. days_named reads days still to come and never a weekday or a relative word, so the past ones are read here."""
+    said = {w.lower() for w in DAY_WORD.findall(text)}
+    back = {"today": 0, "tonight": 0, "yesterday": 1} | {d: (today.weekday() - n) % 7 for n, d in enumerate(DAY_WORDS[3:])}
+    return {(today - timedelta(days=back[w])).isoformat() for w in said} | days_in(text, today), {w[:5] for w in said}
 
 
 # the clock times a filing's words name (times_in): noon, midnight, H:MM or HH:MM, an hour with AM or PM (either case, a space and
@@ -1522,15 +1537,21 @@ def recall(s: Settings, query: str, k: int = 6, deadline_s: float = 5.0, reader:
 
 
 def lines_on(s: Settings, what: str, reader: Reader | None = None, k: int = 8, exclude: set[str] | None = None,
-             best: int = 6, now: datetime | None = None) -> list[dict[str, Any]]:
+             best: int = 6, now: datetime | None = None, about: str = "") -> list[dict[str, Any]]:
     """Deep recall (decision 42): the `best` lines on `what`, a name or a topic, in the reader's scope less the docs root, in the order
     of the k chunks the keyword rank gives, unweighed (a name is its words: no meaning search), each holding every word of it; then a standing file's
     lines first, the day logs' newest first. Never a line of the message being answered (`exclude`, its ids), a corrected line, one
     that asks about it (words.ASKED): an ask is not on file, or a fact file's bullet or a day log's note past its until on `now`'s day
-    (ended), or a fact file's pointer line (MOVED). A keyword read that did not finish raises LookupError: it proves no absence."""
+    (ended), or a fact file's pointer line (MOVED). A keyword read that did not finish raises LookupError: it proves no absence.
+    `about`: the message's other words; the chunks holding them with `what` are read first, and the lines holding the most of
+    them stay when `best` cuts, so a name brings its lines on what was asked."""
     want, today = {t for t in mentions.tokens(what, True) if len(t) > 1 and t not in memindex.STOP}, local_day(s, now)
+    on = {t for t in mentions.tokens(about, True) if len(t) > 1 and t not in memindex.STOP | mentions.KEY_STOP} - want if want else set()
     out: list[dict[str, Any]] = []
     r: dict[str, Any] = ranked(s, what, k, 2.0, reader, wide=False, docs=False, weigh=False) if want else {"ok": True}
+    if on and r["ok"]:                     # the name with the message's other words: its chunks on them first, then the name's own
+        both = ranked(s, " ".join([what, *sorted(on)]), k, 2.0, reader, wide=False, docs=False, weigh=False)
+        r = {**r, "hits": list({(h["path"], h["line"]): h for h in [*both.get("hits", []), *r.get("hits", [])]}.values())} if both["ok"] else r
     if not r["ok"]:
         raise LookupError(f"the keyword read on {what!r} did not finish: {r['status']}")
     heads: dict[str, set[int]] = {}
@@ -1555,6 +1576,7 @@ def lines_on(s: Settings, what: str, reader: Reader | None = None, k: int = 8, e
                                                      marked(raw.strip(), fact, mark_of(h["path"])).removeprefix("- "))
             out.append({"cite": f"{h['cite'].rpartition(':')[0]}:{h['line'] + i}", "at": f"{h['path']}:{h['line'] + i}", "day": day, "n": h["line"] + i,
                         "text": text if len(text) <= ITEM_CHARS else _cut(text, {_root(t): 1.0 for t in want}, ITEM_CHARS - 2)})
+    out.sort(key=lambda x: -len(on & set(mentions.tokens(x["text"], True))))      # on what was asked first, else the rank's order
     out = [x for n, x in enumerate(out) if x["text"] not in {y["text"] for y in out[:n]}][:best]     # a snapshot's copy of a line: once
     return [x for x in out if not x["day"]] + sorted((x for x in out if x["day"]), key=lambda x: (x["day"], x["n"]), reverse=True)
 
@@ -1772,25 +1794,116 @@ def room_lines(s: Settings, room: str, now: datetime | None = None,
                 yield day, n, ln, lines
 
 
+RARE_FLOOR = 120         # a room whose last 14 days say fewer distinct stems is too small to tell a rare stem from a common one
+K1, B = 1.2, 0.75        # the BM25 weight's two constants: how fast a shared stem's worth saturates, how much a line's length weighs
+
+
+def line_stems(text: str) -> frozenset[str]:
+    """The stems topic recall weighs a line by: each word's first five letters, its terms' (memindex.terms) with no cap."""
+    return frozenset(w[:5] for w in memindex.WORD.findall(memindex.norm(text)) if len(w) > 1 and w not in memindex.STOP)
+
+
+@dataclass(frozen=True)
+class Stems:
+    """A room's own words over its last 14 days (topic_view): how many of its lines hold each stem, the lines counted, their mean
+    stem count and the room's median stem, the count of lines holding the stem at the middle of all its lines' stems."""
+    df: dict[str, int]
+    lines: int
+    mean: float
+    median: int
+
+    def rare(self, stem: str) -> bool:
+        """No more common than the room's median stem; in a room too small to tell (RARE_FLOOR), every stem."""
+        return len(self.df) < RARE_FLOOR or self.df.get(stem, 0) <= self.median
+
+    def common(self, key: str) -> bool:
+        """A mention key that is one word the room says often (rare fails it): matched on that word alone, it names no card."""
+        return len(ks := {w[:5] for w in memindex.terms(key)}) == 1 and not self.rare(next(iter(ks)))
+
+    def weight(self, stem: str, n: int | None = None) -> float:
+        """A shared stem's worth, the rarer the more (memindex.rarity); `n`: the count of lines holding it, when not the stem's own."""
+        return memindex.rarity(self.lines, self.df.get(stem, 0) if n is None else n)
+
+
+def stems_of(rows: list[frozenset[str]]) -> Stems:
+    df, run, median = Counter(x for r in rows for x in r), 0, 0
+    half = (sum(df.values()) - 1) // 2
+    for median in sorted(df.values()):           # a stem in n lines is n of the lines' stems: the lower median of them all
+        if (run := run + median) > half:
+            break
+    return Stems(dict(df), len(rows), sum(map(len, rows)) / len(rows) if rows else 1.0, median)
+
+
+Rows = list[tuple[str, int, Line, frozenset[str]]]
+
+
+def topic_view(s: Settings, room: str, text: str = "", exclude: set[str] | None = None, now: datetime | None = None,
+               rid: str | None = None, owner: bool = True) -> tuple[Rows, Stems]:
+    """The room's lines a topic hit may be, each with its stems: of the last 14 days, never the message (filed before the turn, by id
+    or by its words), a corrected line nor a note past its until (ended); and the room's own words over them (Stems), what tells a
+    rare stem from a common one, the names part's floor too (Yerkd.recall_for reads them once a message, for both)."""
+    body, today = one_line(text), local_day(s, now)
+    rows = [(day, n, ln, line_stems(ln.body)) for day, n, ln, lines in room_lines(s, room, now, rid, owner)
+            if not (ln.mid.split(".e")[0] in (exclude or set()) or ln.body.strip() == body or mentions.OLD in ln.body or ended(lines[n], today, day))]
+    return rows, stems_of([x[3] for x in rows])
+
+
 def topic_hits(s: Settings, room: str, text: str, exclude: set[str] | None = None,
                now: datetime | None = None, limit: int = 6, rid: str | None = None,
-               owner: bool = True) -> list[dict[str, Any]]:
-    """The message's key terms against this room's own lines of the last 14 days, best first:
-    ranked by how many of the terms a line holds, newer first on a tie. The message itself
-    (filed before the turn), lines sharing too few terms and a note past its until (ended) never come back."""
-    if not (want := memindex.stems(text)):                                # a term's stem: its first five letters
+               owner: bool = True, also: str = "", view: tuple[Rows, Stems] | None = None) -> list[dict[str, Any]]:
+    """The message's key terms against this room's own lines of the last 14 days, best first: each line scored by the rarity of each
+    stem it shares (a BM25 weight over the room's own lines: a rare stem counts more), normalised by its own number of stems, newer
+    first on a tie. A line comes in only on a rare stem (Stems.rare: no more common than the room's median stem), the room's notes
+    and its automations' lines as every other; in a room too small to tell, on the share of terms it held before (a long message 30%).
+    A day word ("Saturday", "yesterday") is its date (days_said), never its word: that day's lines come in on it. `also`: the
+    terms of the reply a short follow-up answers (Yerkd.recall_for), after the message's own, both counted; `view`: topic_view's,
+    read already. The message itself (filed before the turn), a note past its until (ended) and a corrected line never come back."""
+    today = local_day(s, now)
+    days, said = days_said(text, today)
+    own = [x for x in dict.fromkeys(w[:5] for w in memindex.terms(text)) if x not in said]      # a term's stem: its first five letters
+    want = set(own) | {w[:5] for w in memindex.terms(also)} - said
+    if not want and not days:
         return []
-    need = 1 if len(want) <= 2 else max(2, -(-len(want) * 3 // 10))     # a long message needs 30% of its terms
-    body, today = one_line(text), local_day(s, now)
+    rows, st = view or topic_view(s, room, text, exclude, now, rid, owner)
+    need = 1 if len(own) <= 2 else max(2, -(-len(own) * 3 // 10))      # a small room's rule, a long message 30% of its own terms
+    small, on = len(st.df) < RARE_FLOOR, Counter(day for day, *_ in rows)
     hits = []
-    for day, n, ln, lines in room_lines(s, room, now, rid, owner):
-        if ln.mid.split(".e")[0] in (exclude or set()) or ln.body.strip() == body or mentions.OLD in ln.body or ended(lines[n], today, day):
+    for day, n, ln, have in rows:
+        shared, dated = want & have, day in days
+        if not (dated or (shared and (len(shared) >= need if small else any(st.rare(x) for x in shared)))):
             continue
-        cover = len(want & memindex.stems(ln.body, True))
-        if cover >= need:
-            hits.append({"day": day, "time": ln.time[:5], "role": ln.role, "who": ln.who, "text": shown(ln),
-                         "cite": f"daily/{day}.md:{n + 1}", "cover": cover})
-    return sorted(hits, key=lambda h: (h["cover"], h["day"], h["time"]), reverse=True)[:limit]
+        worth = sum(st.weight(x) for x in shared) + (st.weight("", on[day]) if dated else 0.0)
+        score = worth * (K1 + 1) / (1 + K1 * (1 - B + B * len(have) / (st.mean or 1.0)))
+        hits.append({"day": day, "time": ln.time[:5], "role": ln.role, "who": ln.who, "text": shown(ln),
+                     "cite": f"daily/{day}.md:{n + 1}", "cover": len(shared), "score": round(score, 4)})
+    return sorted(hits, key=lambda h: (h["score"], h["day"], h["time"]), reverse=True)[:limit]
+
+
+REPLY = "yerk"           # the role of the room's own posts in its day log (the channel files each as it posts it)
+FOLLOW_WORDS = 12        # a message of this many words or fewer, links and mentions dropped, is a follow-up (follows)
+LINKED = re.compile(r"https?://\S+|www\.\S+|<[@#][!&]?\d+>|@[\w.-]+")
+
+
+def follows(text: str) -> bool:
+    """A short follow-up, searched with the reply it answers (Yerkd.recall_for): its own words, the lines the harness wrote into it
+    ([attachment], [a reply to ...]), links and mentions dropped, FOLLOW_WORDS or fewer; a message of attachments alone has none."""
+    said = " ".join(x for x in text.splitlines() if not x.lstrip().startswith("["))
+    return len(LINKED.sub(" ", said).split()) <= FOLLOW_WORDS
+
+
+def last_reply(s: Settings, room: str, exclude: set[str] | None = None, now: datetime | None = None, rid: str | None = None,
+               owner: bool = True) -> tuple[str, set[str]]:
+    """(its words, its ids) of the room's last reply before the message this turn answers (`exclude`, filed already), today's or
+    yesterday's: the run of the room's own posts (REPLY) the newest line of anyone else follows; ("", set()) when there is none."""
+    two, run = window(s, now)[:2], list[Line]()
+    for _, _, ln, _ in sorted(takewhile(lambda x: x[0] in two, room_lines(s, room, now, rid, owner)), key=lambda r: (r[0], r[1]), reverse=True):
+        if ln.mid.split(".e")[0] in (exclude or set()):
+            continue
+        if ln.role == REPLY:
+            run.append(ln)
+        elif run:
+            break
+    return " ".join(x.body for x in reversed(run)), {x.mid.split(".e")[0] for x in run}
 
 
 def room_items(s: Settings, room: str, now: datetime | None = None,

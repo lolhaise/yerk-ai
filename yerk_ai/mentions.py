@@ -29,6 +29,10 @@ OLD = "[superseded"                 # a corrected line (memory.remember): never 
 TOKEN = re.compile(r"[a-z0-9][a-z0-9'.\-]*")
 BOLD = re.compile(r"\*\*(.+?)\*\*")
 SPLIT = re.compile(r"\s+[—–-]\s+|\s*[(,:=;]|\s+→\s+")
+LABELS = (r"privacy wall(?:,[^.:\n]*\.|\s*[:.;\u2014\u2013])",        # a fact line's leading label, never its key (key_of): a privacy label
+          r"corrections?\s*[:.,;\u2014\u2013]", r"per (?-i:[A-Z])[\w'-]*\s*[:,;\u2014\u2013]",       # and the rooms it keeps the line to, a correction, a
+          r"the room's note(?:, not their words\])?\s*[:,]?")          # source ("Per <name>:"), the room's note mark (memory.MARKS)
+LABEL = re.compile(r"^(?:" + "|".join(LABELS) + r")\s*", re.I)
 HEADING = re.compile(r"^(#{1,4})\s+(.*\S)\s*$")
 BULLET = re.compile(r"^\s*[-*]\s+(.*\S)\s*$")
 SENTENCEY = frozenset("is are was were be he she it they we i you my his her their our this that these "
@@ -56,8 +60,18 @@ def strip_md(s: str) -> str:
     return re.sub(r"^[^\w\"']+", "", s).strip()
 
 
+def unlabelled(text: str) -> str:
+    """`text` past its leading labels (LABELS), one after another: what a line keyed under its label names."""
+    while (m := LABEL.match(text)) and m.end():
+        text = text[m.end():]
+    return text
+
+
 def key_of(text: str) -> str | None:
-    """A bullet's or heading's leading name run, or None when it reads as a sentence or is too long."""
+    """A bullet's or heading's leading name run, or None when it reads as a sentence or is too long. A leading label (LABELS)
+    is no name: the run after it is the key, and a line that is only a label has none."""
+    if (rest := unlabelled(full := strip_md(text))) != full:
+        return key_of(rest) if rest.strip() else None
     bold = BOLD.match(text.strip())
     raw = strip_md(bold.group(1) if bold else text)
     head = SPLIT.split(raw, 1)[0].strip().rstrip(".;:!?")
@@ -69,6 +83,28 @@ def key_of(text: str) -> str | None:
     return head if re.search(r"[A-Za-z]", head) else None
 
 
+def marks(lines: list[str]) -> list[bool]:
+    """Each line's do-not-surface mark (DROP): its own, or that of a heading or bullet it sits under."""
+    marked, up = [False] * len(lines), [(0, False)]      # up: the headings and bullets open above, by depth, and their mark
+    for i, ln in enumerate(lines):
+        d = len(h.group(1)) if (h := HEADING.match(ln)) else 9 + len(ln) - len(ln.lstrip()) if ln.strip() else 999
+        up = [u for u in up if u[0] < d]
+        marked[i] = bool(DROP.search(ln)) or up[-1][1]
+        up.append((d, marked[i]))
+    return marked
+
+
+def body_lines(path: Path) -> list[tuple[int, str]]:
+    """A fact file's lines an entry may hold, (line number, the line), in file order: never its front matter, a heading, a blank, a
+    corrected line (OLD) or a marked one (DROP). The first is where the file's own name keys it (entries_of: its card); the last, as
+    remember appends, its newest filed line."""
+    lines = ["" if OLD in x else x for x in path.read_text(errors="replace").splitlines()]
+    if lines[:1] == ["---"] and "---" in lines[1:]:
+        lines = [""] * (end := lines.index("---", 1) + 1) + lines[end:]
+    marked = marks(lines)
+    return [(i + 1, ln) for i, ln in enumerate(lines) if ln.strip() and not HEADING.match(ln) and not marked[i]]
+
+
 def entries_of(path: Path, cite: str, curated: bool, cls: str = "private", room: str = "") -> tuple[list[dict[str, Any]], int]:
     """(entries, dropped) for one file: headings always; for a fact file also its name and bullets; each with the file's class
     and room (memory.file_class), which the daemon keeps a room that is not an owner room to. The front matter is no entry. A bullet
@@ -77,12 +113,7 @@ def entries_of(path: Path, cite: str, curated: bool, cls: str = "private", room:
     if lines[:1] == ["---"] and "---" in lines[1:]:
         lines = [""] * (end := lines.index("---", 1) + 1) + lines[end:]
     out: list[dict[str, Any]] = []
-    dropped, marked, up = 0, [False] * len(lines), [(0, False)]      # up: the headings and bullets open above, by depth, and their mark
-    for i, ln in enumerate(lines):                                       # a line's mark: its own, or that of one it sits under
-        d = len(h.group(1)) if (h := HEADING.match(ln)) else 9 + len(ln) - len(ln.lstrip()) if ln.strip() else 999
-        up = [u for u in up if u[0] < d]
-        marked[i] = bool(DROP.search(ln)) or up[-1][1]
-        up.append((d, marked[i]))
+    dropped, marked = 0, marks(lines)
 
     def add(key: str | None, text: str, line: int) -> None:          # no key of its own: the Builder lists it under a name, or drops it
         nonlocal dropped
@@ -167,7 +198,7 @@ class Builder:
         for n, entry in enumerate(entries):
             t = tokens(entry["key"], True)
             if len(t) != 1:                                    # no key of its own, or a longer one: listed under each name its first words
-                for name in names.intersection(tokens(" ".join(x for x in entry["text"].split()[:KEY_WORDS] if x[:1].isupper()), True)):
+                for name in names.intersection(tokens(" ".join(x for x in unlabelled(entry["text"]).split()[:KEY_WORDS] if x[:1].isupper()), True)):
                     keys[name].append(n)                       # write as a name ("Ada lives" under ada, never "Ada's car" under car)
 
         def once(order: list[int]) -> list[int]:               # within one file, a text that starts another listed one, or starts with it, once
