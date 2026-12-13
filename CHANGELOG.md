@@ -9,6 +9,18 @@ files into pieces changes.
 
 ## 2026-12-13
 
+### web-lock-2026-12-13 (the web add-on's lockfile takes the fixed cross-spawn and css-what)
+
+- `plugins/web/package-lock.json` moves cross-spawn 7.0.6 to 7.1.2 (GHSA-w3gc-668g-rf8f, a command injection on Windows
+  when the command is not a plain program name or path, fixed from 7.1.1) and css-what 8.0.0 to 8.1.0, the version its
+  advisory names as fixed. Both fit what the add-on's dependencies already ask for (`^7.0.5` by the MCP SDK, `^8.0.0` by
+  css-select), so package.json is unchanged and nothing else in the lock moved.
+- Neither could fire in the add-on as it runs here: it runs on Linux, and it never loads the SDK's stdio client, the one
+  file there that uses cross-spawn. The update clears the repository's open dependency alerts.
+
+**Upgrading:** in `plugins/web`, `npm install --ignore-scripts` takes the two versions; `yerk deploy` does not install
+the add-on's modules. Nothing to set.
+
 ### need-2026-12-13-193 (a signed-in site's own data pages, such as its JSON API, read by the page's own request with the headers its pages send)
 
 - In a room with the hands plug-in's browser, a site's own JSON API that answers only a request carrying the header its
