@@ -815,10 +815,11 @@ TEXTING_UNREAD = "not changed: {file} did not read back as asked, so it is as it
 TEXTING_OPS = "op is help, log, why or sheet, or open, close, knows, forget, release, add or discord with the owner's words in `said`"
 TEXTING_ADDED = "added: {first} is on the reply list as {key}, release off and no sheet yet; their texts are read from now on; in sheets.log"
 TEXTING_ADD_BAD = ("not added: `person` is their new key (a to z, 0 to 9, - or _), `value` their first name then each number "
-                   "or address, comma-separated")
+                   "(with its + and country code) or address, comma-separated")
 TEXTING_ADD_UNSAID = "not added: {handle} is not in the owner's own message this turn; each number or address is, as they wrote it"
 TEXTING_ADD_TAKEN, TEXTING_ADD_THEIRS = "not added: {key} is {first} on the reply list already", "not added: {first} on the reply list has that number or address"
-TEXTING_ADD_UNREAD, TEXTING_LIST_BAD = "not added: {file} would not read with them on it, so it is as it was", "not added: the reply list does not load: {why}"
+TEXTING_ADD_SHEET = "not added: {sheet} is there already, a sheet add did not write, so it is not made theirs; the list is as it was"
+TEXTING_ADD_UNREAD, TEXTING_LIST_BAD ="not added: {file} would not read with them on it, so it is as it was", "not added: the reply list does not load: {why}"
 TEXTING_NO_WHY = "nothing decided for {first} yet"
 TEXTING_LOG_IN, TEXTING_LOG = "{at} {who}: {chars} characters, {state}", "{at} {state}{dry}: {reason}"
 # the writer (texting/writer.py): a decision's reason when the code holds it, and the head of the pack it is handed

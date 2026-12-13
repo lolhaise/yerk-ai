@@ -441,8 +441,79 @@ def test_heard_takes_a_number_whole_never_by_its_last_seven_digits_and_leaves_of
     assert not people.heard(C1, "her number is 55" "000" "0103")              # its last nine: 15 left off is no country code
     assert people.heard(C1, "her number is 1555000" "0103")                   # whole, the 1 without its +
     assert people.heard("+44" "2079460958", "it's 20 7946" " 0958")           # two-digit country code (UK)
-    assert people.heard("+353" "861234567", "it's 86 123" " 4567")            # three-digit country code (Ireland)
-    assert not people.heard("+353" "861234567", "it's 1234" "567")            # the last seven again
+    assert people.heard("+353" "209101234", "it's 20 910" " 1234")            # three-digit country code (Ireland's drama range)
+    assert not people.heard("+353" "209101234", "it's 910" "1234")            # the last seven again
     assert people.heard("5550000" "103", "it's +1 555 000" " 0103")           # a value with its code left off: the owner's had +
     assert not people.heard("5550000" "103", "it's 0000" "103")
     assert not people.heard("5555" "0103", "it's 415 555" " 0103")             # a run's first digits are a code only after its +
+
+
+def test_heard_takes_an_address_whole_never_a_cut_short_one_or_its_tail():
+    said = f"her address is casey{AT}example.com."
+    assert people.heard(f"casey{AT}example.com", said)                        # whole, the full stop after it left off
+    assert not people.heard(f"casey{AT}example.co", said)                     # cut short
+    assert not people.heard(f"y{AT}example.com", said)                        # its tail
+    assert not people.heard(f"casey{AT}example.com", f"her address is casey{AT}example.com.au")
+    assert people.heard(f"casey{AT}example.com", f"write to (Casey{AT}Example.com), she reads it")
+
+
+def test_add_refuses_a_number_without_its_plus_and_country_code_and_takes_it_with_them_as_the_link_reads_it(tmp_path):
+    from yerk_ai.room import Inbound
+    y, rooms, f, tool = daemon(tmp_path)
+    rooms["owner-room"].inflight = [Inbound("m8", "owner", "put Dana on texting, she is (555) 000" "-0103, or +1 555 000" " 0103")]
+    before, said = files(f), "put Dana on texting"
+    assert tool("owner-room", "add", "dana", "Dana, (555) 000" "-0103", said=said) == {"ok": False, "line": words.TEXTING_ADD_BAD}
+    assert tool("owner-room", "add", "dana", "Dana, 1555000" "0103", said=said) == {"ok": False, "line": words.TEXTING_ADD_BAD}
+    assert files(f) == before and not (f.parent / "sheets.log").exists()
+    assert tool("owner-room", "add", "dana", "Dana, +1 555 000" " 0103", said=said)["ok"] is True
+    assert people.load(f).by_handle(C1).key == "dana"                         # the chat's identifier, as the link looks it up
+
+
+def test_add_never_makes_a_sheet_on_file_theirs_and_changes_nothing(tmp_path):
+    from yerk_ai.room import Inbound
+    y, rooms, f, tool = daemon(tmp_path)
+    rooms["owner-room"].inflight = [Inbound("m8", "owner", ADD)]
+    (f.parent / "people").mkdir(exist_ok=True)
+    left = f.parent / "people" / "casey.toml"                                 # a leftover: no one on the list names it
+    left.write_text('open = ["location"]\n')
+    left.chmod(0o600)
+    before = files(f)
+    assert tool("owner-room", "add", "casey", f"Casey, {C1}", said="please put Casey on texting") == {
+        "ok": False, "line": words.TEXTING_ADD_SHEET.format(sheet="people/casey.toml")}
+    assert files(f) == before and "casey" not in people.load(f).people and not (f.parent / "sheets.log").exists()
+
+
+def test_add_with_a_sheet_on_the_list_that_does_not_read_is_refused_before_a_byte_is_written(tmp_path, monkeypatch):
+    from yerk_ai.room import Inbound
+    y, rooms, f, tool = daemon(tmp_path)
+    rooms["owner-room"].inflight = [Inbound("m8", "owner", ADD)]
+    (f.parent / "people").mkdir(exist_ok=True)
+    bad = f.parent / "people" / "alex.toml"                                   # Alex's sheet, malformed by a hand edit
+    bad.write_text('open = ["no such class"]\n')
+    bad.chmod(0o600)
+    with pytest.raises(ValueError) as was:
+        people.load(f)
+    before = files(f)
+    monkeypatch.setattr(people, "write_private", lambda *a, **k: pytest.fail("written"))
+    got = tool("owner-room", "add", "casey", f"Casey, {C1}", said="please put Casey on texting")
+    assert got["ok"] is False and got["line"].startswith(words.TEXTING_LIST_BAD.format(why="")) and "alex.toml" in got["line"]
+    assert files(f) == before and not (f.parent / "sheets.log").exists()
+    with pytest.raises(ValueError) as now:                                    # load with sheets reads the list as before
+        people.load(f)
+    assert str(now.value) == str(was.value) and people.load(f, sheets=False).people.keys() == {"alex", "beta"}
+
+
+def test_an_add_tells_the_running_link_and_intake_the_list_with_the_new_person(tmp_path):
+    from types import SimpleNamespace
+
+    from yerk_ai.room import Inbound
+    y, rooms, f, tool = daemon(tmp_path)
+    rooms["owner-room"].inflight = [Inbound("m8", "owner", ADD)]
+    old = people.load(f, sheets=False)
+    told: list[people.People] = []
+    link, intake = SimpleNamespace(relist=told.append), SimpleNamespace(people=old)
+    y.texting_link = (link, intake)                                           # the running pair, as start sets it
+    assert tool("owner-room", "add", "casey", f"Casey, {C1}", said="please put Casey on texting")["ok"] is True
+    [who] = told
+    assert intake.people is who and who.people["casey"] == people.Person("casey", "Casey", (C1,))
+    assert who.people.keys() == {*old.people, "casey"} and who.by_handle(C1).key == "casey"

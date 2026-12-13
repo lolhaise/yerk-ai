@@ -237,11 +237,12 @@ def code(d: str) -> str:
 
 
 def heard(h: str, text: str) -> bool:
-    """`h` (as norm makes it) in the owner's own words `text`: an address as written, in any case; a number whole, every
-    digit in one run of theirs however spaced: the same digits, or a side written with its + less its country code (code),
-    which the other left off. Never by its end alone, as its last seven digits: a number the room completed is not heard."""
+    """`h` (as norm makes it) in the owner's own words `text`: an address whole, one texts.EMAIL finds there less the
+    punctuation around it, in any case, never a part of one; a number whole, every digit in one run of theirs however
+    spaced: the same digits, or a side written with its + less its country code (code), which the other left off. Never
+    by its end alone, as its last seven digits: a number the room completed or cut short is not heard."""
     if "@" in h:
-        return h in text.casefold()
+        return any(x.strip(".,;:!?()[]{}<>'\"‘’“”").casefold() == h.casefold() for x in texts.EMAIL.findall(text))
     d = h.lstrip("+")
     return any(r == d or h.startswith("+") and d == code(d) + r or x.lstrip().startswith("+") and r == code(r) + d
                for x in texts.PHONE.findall(text) for r in [re.sub(r"\D", "", x)])
@@ -249,13 +250,15 @@ def heard(h: str, text: str) -> bool:
 
 def add(file: Path, key: str, value: str, source: str, owner: str) -> tuple[bool, str]:
     """One person the owner ordered onto the list (`source`: where they said it, `owner`: that message's words): `key` new,
-    `value` their first name then each number or address, comma-separated, each in `owner` (heard) and on no one else. Their
-    table goes after the list's last line, every other line as it was, and the list as it would be is read as load reads it
-    before a byte is written; then written through write_private in the file's own mode, read back, and one line of
-    sheets.log. No sheet is written (none on file: no voice card, every class held) and release is off. (False, the one
-    line why) changes nothing."""
+    `value` their first name then each number (with its + and country code, as the link reads one) or address,
+    comma-separated, each in `owner` (heard) and on no one else. A sheet already at their key's path (people/<key>.toml),
+    which add did not write, is never made theirs: refused. Their table goes after the list's last line, every other line
+    as it was, and the list as it would be is read as load reads it, its sheets too, before a byte is written; then
+    written through write_private in the file's own mode, read back, and one line of sheets.log. No sheet is written (none
+    on file: no voice card, every class held) and release is off. (False, the one line why) changes nothing."""
     first, *given = [" ".join(x.split()) for x in value.split(",")]
-    if not KEY.fullmatch(key) or not 0 < len(first) <= 40 or not given or not all(norm(g) for g in given):
+    if not KEY.fullmatch(key) or not 0 < len(first) <= 40 or not given or not all(
+            (n := norm(g)) and ("@" in n or n.startswith("+")) for g in given):
         return False, words.TEXTING_ADD_BAD
     if (deaf := next((g for g in given if not heard(norm(g), owner)), None)) is not None:
         return False, words.TEXTING_ADD_UNSAID.format(handle=deaf)
@@ -270,13 +273,20 @@ def add(file: Path, key: str, value: str, source: str, owner: str) -> tuple[bool
         if (other := next((p for h in hs if (p := who.by_handle(h)) is not None), None)) is not None:
             return False, words.TEXTING_ADD_THEIRS.format(first=other.first)
         text, want = before.decode(), Person(key, first, tuple(hs))
+        if os.path.lexists(to := sheet_file(file, want)):     # a sheet add did not write is never made theirs
+            return False, words.TEXTING_ADD_SHEET.format(sheet=to.relative_to(file.parent))
         new = f"{text}{'' if text.endswith(chr(10)) or not text else chr(10)}{chr(10) if text.strip() else ''}[people.{key}]\n" \
               f"first = {toml_value(first)}\nhandles = {toml_value(hs)}\n"
         try:                                      # read as it would be, before a byte is written: a list that loads, theirs as asked
-            if listed(tomllib.loads(new), file) != {**who.people, key: want}:
+            if (got := listed(tomllib.loads(new), file)) != {**who.people, key: want}:
                 raise ValueError(file.name)
         except (tomllib.TOMLDecodeError, ValueError):
             return False, words.TEXTING_ADD_UNREAD.format(file=file.name)
+        try:                                      # and with its sheets, as load(file) reads it: one that does not read stops texting for all
+            for p in got.values():
+                sheet(sheet_file(file, p))
+        except (OSError, ValueError) as e:
+            return False, words.TEXTING_LIST_BAD.format(why=words.no_paths(str(getattr(e, "strerror", None) or e)))
         write_private(file, new, stat.S_IMODE(file.stat().st_mode))
         try:                                      # read back: what does not load, or not as asked, is put back
             if load(file, sheets=False).people != {**who.people, key: want}:
