@@ -9,6 +9,29 @@ files into pieces changes.
 
 ## 2026-12-13
 
+### need-2026-12-13-193 (a signed-in site's own data pages, such as its JSON API, read by the page's own request with the headers its pages send)
+
+- In a room with the hands plug-in's browser, a site's own JSON API that answers only a request carrying the header its
+  own pages send (an app's id, say) met `open` with Page Not Found, since a page load sends no header; a list the page
+  shows a screen at a time could then be had only by scrolling it. Now the browser's `fetch` runs a GET inside one of
+  the room's tabs on that site, by `tab` and `url` (an address or a path) with `headers`, with the site's session: its
+  cookies go with the request as with any of the page's, and none is given, read or returned (`site-data` in
+  `yerk abilities`).
+- The tab's own site only: the address is resolved against the tab's address as the browser itself lists it, another
+  scheme, host or port is refused before the page is asked, and the page asks in the browser's same-origin mode, so a
+  redirect to another site fails in the browser itself. GET only. Refused by name: a Cookie header, a header the browser
+  sets itself and a method override; refused on sight: a tab on Discord's own app (the door to direct messages too), on
+  a payment service's host, one a saved login or card was typed into, and a held tab.
+- The answer, as text up to 2 MB, is saved whole in the room's work folder (`hands-fetch/`), scrubbed of every secret
+  the plug-in keeps, walked a part at a time and never through a link; the reply names its path and shows, inside the
+  untrusted wrap, its first 2,000 characters (`max_chars`) and a JSON answer's top level, so the room reads the file
+  with its shell and fetches the next page. The site's refusal (its answer shown), an answer that is no text, an empty
+  one and a request the page could not make are said with nothing saved (hands' branch need-2026-12-13-193).
+- **Upgrading:** budgets.toml: `mcp__hands__` 15,735 to 16,284 and `total` by 549 to 150,599 (over
+  need-2026-12-13-192's 150,050) for the browser entry's `fetch`; the recall part (`recall` in `[per_message.on_hit]`)
+  by 11 to 2,932 and the per-message `cap` by 11 to 6,582 (over need-2026-12-13-192's 2,921 and 6,571) for the new
+  name in "what can you do", each with its dated note; an install with its own budgets.toml takes the same lines.
+
 ### need-2026-12-13-192 (the owner's standing word that one of their rooms books jobs in a room it names with no approve each time)
 
 - A room that runs other rooms waited for the owner's approve on every job it booked in another room: the gates hold each
