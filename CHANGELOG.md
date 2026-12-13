@@ -9,6 +9,27 @@ files into pieces changes.
 
 ## 2026-12-13
 
+### need-2026-12-13-192 (the owner's standing word that one of their rooms books jobs in a room it names with no approve each time)
+
+- A room that runs other rooms waited for the owner's approve on every job it booked in another room: the gates hold each
+  one (`schedule-elsewhere`), and the `schedule` tool took no standing word, so one job in each of several rooms meant one
+  approve a room.
+- Now `schedule` takes `action` "standing" (`yerk explain standing-word`): with `room` and `said`, three or more of the
+  owner's own words in the running turn, it keeps the owner's standing word that every job this room books in that room,
+  of any kind, runs with no hold. `what` "off" takes it back the same way, and with no `room` it lists the rooms held and
+  the day each was given. Only an owner room that is not sealed keeps one, the one kind that books in another room; never
+  for its own room, whose jobs never wait, or for a name that is no room.
+- Each job that passes on it is a row in the gates ledger, decision `standing`, naming the owner's message. A worker
+  started there, a send there and a job in a room not named still wait for the word, and a job held in another room tells
+  the room the standing word is there to offer.
+- It is kept in the booking room's override, the daemon's own file in the state folder (rooms.toml is never written), and
+  read at each call: a room rooms.toml no longer names, or a booking room sealed since, holds none.
+
+**Upgrading:** nothing to set; a room keeps one only on the owner's own words. budgets.toml: `yerk_tools` and the session
+`total` rise by 280 for the `schedule` tool's `standing` and `said` (43,524 and 150,050), the recall part and the
+per-message `cap` by 15 for the new name in "what can you do" (2,921 and 6,571), and `[code] lines` by 65 to 50,127 (over
+job-week-harden-2026-12-12's 50,062). An install that keeps its own budgets.toml raises them the same.
+
 ### job-week-harden-2026-12-12 (a job set from the command line runs in a room with people added, a hand edit to a one-shot is kept, and a card there names no account)
 
 - `yerk schedule add` stamps a job for who its room answers as the daemon answers it, the people a room's people tool
