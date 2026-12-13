@@ -2375,6 +2375,24 @@ free_path = "this is the free path"
 asked_as = ["a live view of the browser", "show me the browser on my phone", "let me solve the captcha on my phone",
             "i'll pass the robot check myself", "hand me the form to submit", "send me the filled form to submit myself"]
 
+# need-2026-12-12-190: a room filling a job application with a Playwright MCP server's browser_ tools met a picture puzzle
+# at the send, and that server had no way to put its tab on the person's screen, as web_browser's hand does.
+[abilities.browser-hand]
+state = "built"
+what = "Hands a form the room filled with a Playwright MCP server's browser_ tools to the person's own screen: with hand = true in that server's rooms.toml table, Yerk runs it behind the web plug-in's hand proxy, which adds browser_hand, so when a robot check stands in front of the send the room gives the person a link to that tab live, the view form-hand serves, and they pass the check and press the send themselves; the browser never solves a check."
+how = [
+  "The proxy passes every message between the room and the server through as it came and answers browser_hand itself: action hand starts the view on the server's current tab, take ends it.",
+  "The view draws and drives the tab through the server's own browser_run_code_unsafe, with code of five fixed shapes (a frame, a tap at a point, text typed, a named key, a scroll), the person's input as literals in them; that tool stays out of the room's allow.",
+  "One tab at a time, browserHandMinutes (15) at most, on the address and ports web.json's browserHand settings name, as form-hand's; it ends on the person's Done, take, its time or the server's end, and the next answer says why.",
+  "Until it ends the room's other browser_ calls wait, but for its reads; browser_snapshot after says whether the form went, never taken as sent before that. A worker never hands, and a worker's copy of the server runs without the proxy.",
+]
+tier = "free"
+needs = "a stdio Playwright MCP server in the room's mcp tables with hand = true and mcp__SERVER__browser_hand in its allow, node on the daemon's PATH, and the person's device on the box's tailnet (or its network, with browserHandListen set), as form-hand's"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["hand the browser tab to the person", "captcha in the browser_ tools", "hcaptcha at submit", "picture puzzle at submit",
+            "let me pass the captcha in that tab"]
+
 [abilities.web-watch]
 state = "built"
 what = "A watch that asks the web one yes or no question and tells its room once: a script job with deliver \"tell\" whose line is `yerk web-watch \"QUESTION\"` makes one paid search a run and no model call, prints nothing until the search engine reads the answer as yes at or above its line, then prints one line with the reading and at most three site names, never a page's own words, and stops searching. It is a search engine's reading and not a fact, so the room looks before it tells anyone."
@@ -2763,7 +2781,7 @@ asked_as = ["ask the other assistant", "ask the box", "ask the other bot", "a st
 what = "pages, search and pictures from the web, and a browser that opens, reads and fills pages"
 group = "reach"
 default = "on"
-abilities = ["web", "web-documents", "room-browser", "room-chrome", "form-hand", "bookings-guest", "commons-answers", "oebb-trains", "worker-web"]
+abilities = ["web", "web-documents", "room-browser", "room-chrome", "form-hand", "browser-hand", "bookings-guest", "commons-answers", "oebb-trains", "worker-web"]
 needs = ["node", "chromium"]
 server = "web"
 allow = ["web_fetch", "web_search", "web_image", "web_browser"]

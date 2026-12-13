@@ -798,7 +798,8 @@ typical = 1500
 # 2026-12-12, need-2026-12-12-186: 6,431 to 6,443, the recall part's 12 below.
 # 2026-12-12, need-2026-12-12-181, folded over need-2026-12-12-186: 6,443 to 6,457, the recall part's 14 below.
 # 2026-12-12, need-2026-12-12-184, folded over need-2026-12-12-186 and need-2026-12-12-181: 6,457 to 6,469, the recall part's 12 below.
-cap = 6469
+# 2026-12-12, need-2026-12-12-190: 6,469 to 6,483, the recall part's 14 below.
+cap = 6483
 
 # The parts every message carries, one cap each: the clock line, the metadata line and, in an owner room, the place line.
 [per_message.parts]
@@ -928,7 +929,12 @@ output_cap = 10000
 # room-admin, 12 each as the recall part renders them, so 2,793 with either alone and 2,805 with both; no other ability's
 # words cut, and the cap above rose by the same 12.
 # 2026-12-12, need-2026-12-12-184 folded over need-2026-12-12-181 too: 2,819 (181's 2,807 and room-admin's 12).
-recall = 2819
+# 2026-12-12, need-2026-12-12-190: 2,833. On a fresh install (no key, none of the programs) the answer to "what can you
+# do" needs 2,819 on main 3d821083 as the recall part renders it, and 2,833 with this branch's browser-hand name (a
+# Playwright MCP server's tab put on the person's own screen behind the web plug-in's hand proxy); the census rides whole
+# or not at all, so 14 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions'
+# finding at 2,000 stands; the cap above rose by the same 14.
+recall = 2833
 # Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook
 # or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 rules = 1500
@@ -3395,4 +3401,9 @@ secs = 60
 # booking check 4, its docstring 1), gates.py 4 (the two rules and their comment), words.py 2 (the job's line and the
 # add-on line naming the room), mcp_server.py 0 (the two tools' words reflowed). 48,579: 48,555 plus 24, the merged
 # tree as the budget test counts it.
-lines = 48579
+# 2026-12-12, need-2026-12-12-190: a room's Playwright MCP server whose table says hand = true runs behind the web
+# plug-in's hand proxy (browser_hand), not folded to fit: mcp_server.py 16 (handed 13, 3 of them its docstring and 2 the
+# blank lines around it; room_config's `private` and its docstring's line 2; room_servers' tables 1), config.py 1 (the mcp
+# key's words on hand), daemon.py 0 (the private folder passed on), workers.py 0 (a worker's table without the key).
+# 48,596: 48,579 plus 17.
+lines = 48596
