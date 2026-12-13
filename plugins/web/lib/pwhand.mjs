@@ -127,7 +127,7 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
   let pending = ""; // why the last hand ended, for the next answer
   let n = 0;
   let gone = false; // the server ended: nothing more is sent to it or waited for
-  let slot = null; // { hand, cut, why, off, starting, flying, ending, how, shut }
+  let slot = null; // { hand, cut, why, off, starting, flying, ending, how, shut, tried }
 
   // One call of the proxy's own; its answer never reaches the client, a late one neither (server below).
   function run(code) {
@@ -151,18 +151,22 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
     return p;
   };
 
-  // How the end left the tab, in words the room reads: "" when nothing the person typed was left on the page (or the
-  // server is gone, and the page with it), else that it was emptied, one call, with the frames the sweep could not reach,
-  // or that the page was blanked because it could not be, one call more; null when neither ran.
-  async function clear() {
+  // How the end of hand s left the tab, in words the room reads: "" when nothing the person typed was left on the page (or
+  // the server is gone, and the page with it), else that it was emptied, one call, with the frames the sweep could not
+  // reach, or that the page was blanked because it could not be, one call more; null when neither ran. A blank sent at
+  // an end of s is kept: a later end of s that finds nothing to empty on about:blank says the page was blanked, since a
+  // blank that answered late went through.
+  async function clear(s) {
     if (gone) return "";
     try {
       const got = marked(await run(CODE.empty())).split(":");
       if (got.length !== 4 || !got.every((v) => /^[0-9]+$/.test(v)) || !["0", "1"].includes(got[3])) throw new Error("the emptying gave no count");
-      const [n, w, u] = got.map(Number);
+      const [n, w, u, b] = got.map(Number);
       const k = n + w;
+      if (!k && b && s.tried) return BLANKED;
       return k || u ? `${EMPTIED(k)}${u ? `; ${u} frame(s) the browser could not reach were not swept` : ""}` : "";
     } catch {
+      if (!gone) s.tried = true;
       return run(CODE.blank()).then(marked).then(() => BLANKED, () => (gone ? "" : null));
     }
   }
@@ -172,7 +176,7 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
   // the tab stays shut, every call of the room's but browser_hand refused, and a take runs this again.
   async function finish(s, why) {
     await Promise.allSettled([...s.flying]);
-    const how = await clear();
+    const how = await clear(s);
     if (slot !== s) return;
     if (how === null) {
       s.shut = why;
@@ -196,7 +200,7 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
   }
 
   function claim() {
-    const s = { hand: null, cut: "", why: "", off: "", flying: new Set(), ending: null, how: "", shut: "" };
+    const s = { hand: null, cut: "", why: "", off: "", flying: new Set(), ending: null, how: "", shut: "", tried: false };
     slot = s;
     pending = ""; // a new hand's start: the end the kept note tells of is over, never said while this one is live or starting
     s.starting = (async () => {

@@ -609,6 +609,32 @@ test("a sweep the browser refuses fails the end's call as a whole: the blank fol
   assert.equal(await noteOf(p, got, 2), `the tab is back from the person's screen: the person pressed Done; ${BLANKED_WORDS}; ${BACK}`);
 });
 
+test("after a tab that stayed shut, the take that finds it at about:blank with nothing to empty says the page was blanked", async () => {
+  let broken = true;
+  const { p, got } = wired({ count: 0, flag: (g) => (g.codes.includes(CODE.blank()) ? 1 : 0), fail: (c) => broken && (c === CODE.empty?.() || c === CODE.blank?.()) });
+  await p.client(call(1, HAND));
+  assert.equal((await ask(linkOf(got, 1), "POST", "/hand/input", { text: "made-up words" })).status, 204);
+  assert.equal((await ask(linkOf(got, 1), "POST", "/hand/done", {})).status, 204);
+  await until(() => got.codes.includes(CODE.blank?.()));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(p.live(), true); // shut: neither ran
+  broken = false; // the blank that answered late went through: the tab is at about:blank
+  await p.client(call(2, HAND, { action: "take" }));
+  assert.equal(got.codes.filter((c) => c === CODE.empty()).length, 2);
+  assert.equal(textOf(got.toClient.find((m) => m.id === 2)), `the tab is back: the person's view of it ended; ${BLANKED_WORDS}. Read it with browser_snapshot to see whether the form went, never taken as sent before that`);
+  assert.equal(p.live(), false);
+});
+
+test("a hand on a page that was at about:blank before it, with no blank tried: its end says no blank", async () => {
+  const { p, got } = wired({ count: 0, flag: () => 1 });
+  assert.deepEqual(await handDone(p, got), [CODE.empty()]);
+  assert.equal(await noteOf(p, got, 2), `the tab is back from the person's screen: the person pressed Done; ${BACK}`);
+  const t = wired({ count: 0, flag: () => 1 });
+  await t.p.client(call(1, HAND));
+  await t.p.client(call(2, HAND, { action: "take" }));
+  assert.equal(textOf(t.got.toClient.find((m) => m.id === 2)), "the tab is back: the person's view of it ended. Read it with browser_snapshot to see whether the form went, never taken as sent before that");
+});
+
 test("at the server's end with a hand live, or ending, the proxy ends at once: no emptying or blank is sent or waited for", async () => {
   for (const when of ["live", "ending"]) {
     let holding = false;
