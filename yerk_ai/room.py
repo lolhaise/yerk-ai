@@ -100,16 +100,33 @@ class Inbound:
     sent: str = ""                        # the exact text written to stdin (a recap or the fold's line ahead of it too): what its replay carries
     made: str = ""                        # a worker's report: written only into a session made for this audience (RELAY_HELD else)
     held: str = ""                        # a note's, a watch's or a transcripts turn's own line in its place there (RELAY_HELD unset)
+    by: str = ""                          # who sent it on the channel: its Discord author's id (a site's webhook id), "several"
+                                          # for a watched channel's hold merged from more than one; "" from elsewhere
 
 
 HARNESS = "yerk"                          # the sender of Yerk AI's own messages (a worker's relay)
+SEVERAL = "several"                       # Inbound.by of a hold merged from several people: no one person's
+
+
+def key(m: Inbound) -> tuple[str, str]:
+    """Who a message is from, for joins: its sender's class, and for a person which person (every person in a room is
+    "person" to the adapter)."""
+    return m.sender, m.by if m.sender == "person" else ""
 
 
 def joins(msg: Inbound, turn: list[Inbound]) -> bool:
-    """Whether `msg` may be answered in the turn of `turn` (folded into it, or batched with it): only when the person in it
-    sent it. Yerk AI's own messages, and a turn with no person in it yet, keep the old rule: it joins."""
-    who = next((m.sender for m in turn if m.sender != HARNESS), None)
-    return msg.sender == HARNESS or who is None or msg.sender == who
+    """Whether `msg` may be answered in the turn of `turn` (folded into it, or batched with it): only when the one who sent
+    the turn's first message sent it, by key, so one person's message never joins another's (nor a hold merged from several
+    people anyone's). Yerk AI's own messages, and a turn with no one in it yet, keep the old rule: it joins."""
+    who = next((key(m) for m in turn if m.sender != HARNESS), None)
+    return msg.sender == HARNESS or who is None or key(msg) == who != ("person", SEVERAL)
+
+
+def folds_into(msg: Inbound, turn: list[Inbound]) -> bool:
+    """Whether `msg` may be written into the running turn of `turn` (submit, the drain): as joins, and the owner's own
+    message in any turn, a person's too, since what needs the owner's own turn is refused in a mixed one (Room.owner_turn).
+    A batch keeps joins: the owner's waiting message never starts as part of a person's turn."""
+    return joins(msg, turn) or msg.sender == "owner"
 RESERVE = 33000                           # Claude Code compacts at its window less this (2.1.304's output reserve and buffer)
 FILING = ("remember", "schedule", "hold", "settings", "people")   # Yerk AI's calls that file or set something, answering nothing
 STUB_CHARS = 200                          # the stub rule's size line (Room.stub_check)
@@ -338,6 +355,15 @@ class Room:
         """A turn is running that answers a person (not only the harness's own messages)."""
         with self.lock:
             return self.busy and any(m.sender != HARNESS for m in [*self.inflight, *self.pending])
+
+    def owner_turn(self) -> list[Inbound]:
+        """The running turn's messages when it is the owner's own: it holds a message, and every one of them not the harness's
+        is the owner's, read under the lock in one go; else none. What needs the owner's own turn (Yerkd.owner_said, an
+        `owner_yes`) reads it, so a turn that holds a person's or a test webhook's message runs none of it, by construction:
+        a person's message never folds into the owner's turn (joins), only the owner's into a person's (folds_into)."""
+        with self.lock:
+            turn = list(self.inflight)
+            return turn if turn and all(m.sender == "owner" for m in turn if m.sender != HARNESS) else []
 
     def current_ids(self) -> set[str]:
         """The ids of the messages this turn is answering (the topic hit leaves them out)."""
@@ -950,7 +976,7 @@ class Room:
             self.seen[msg.text.strip()] = msg
             while len(self.seen) > 200:
                 self.seen.pop(next(iter(self.seen)))
-            if self.reading and self.rp and self.rp.alive() and not self.queue and not msg.alone and joins(msg, self.inflight) \
+            if self.reading and self.rp and self.rp.alive() and not self.queue and not msg.alone and folds_into(msg, self.inflight) \
                     and answers(self.rp.spec.audience, audience(self.name, self.conf)):     # never into a session made for others
                 self._write(msg, folded=True)
                 self.ledger.inbound_set(msg.id, state="running", folded=1, attempts=msg.attempt + 1)
@@ -1222,10 +1248,10 @@ class Room:
         with self.lock:
             taken = [f"\n{r}\n" for r in self.replays]
             folds = [m for m in self.folds if m.sender != HARNESS and any(f"\n{m.sent}\n" in r for r in taken)]
-            took, key = dict(self.took), self.turn_key
+            took, turn_key = dict(self.took), self.turn_key
         for m in folds:
             if (tokens := fold_tokens(m.text)) and not any(carries(text, t) for t in tokens) and not (
-                    m.id in took and any(carries(s, t) for s in self.ledger.sends(key, took[m.id]) for t in tokens)):
+                    m.id in took and any(carries(s, t) for s in self.ledger.sends(turn_key, took[m.id]) for t in tokens)):
                 self.fold_bounced = True
                 return (words.FOLD.format(text=" ".join(own_words(m.text).split())[:60]),
                         f"message {m.id} folded in with {', '.join(sorted(tokens)[:5])}, and the final names none of it")
@@ -1539,6 +1565,8 @@ class Room:
             above = self.inflight[-1].received if self.inflight else (msg.prev_human or msg.received)
             who = words.OWNER if msg.sender == "owner" else words.A_PERSON
             recap = words.FOLDED.format(who=who, n=max(round(msg.received - above), 0))      # placed as a recap is
+            if msg.sender == "owner" and next((m.sender for m in self.inflight if m.sender != HARNESS), "owner") != "owner":
+                recap = f"{recap[:-1]}{words.FOLDED_OWNER_IN}]"     # into a person's turn: what that turn cannot do
             self.folds.append(msg)
         self.pending.append(msg)
         self.inflight.append(msg)

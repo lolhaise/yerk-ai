@@ -336,6 +336,11 @@ FOLDED = ("[{who} sent this {n} s after the message above, while you were workin
           "are writing, or, when the work left is long, answer it now with `send` in a line or two and go on. A correction "
           "replaces what it corrects. Name it in what you post (the number, the name, the thing).]")
 TAKEN_MARK, WAIT_MARK = "\N{INBOX TRAY}", "\N{HOURGLASS WITH FLOWING SAND}"   # on a message: taken into the reply; queued behind it
+# inside that line's brackets when the owner's message folds into a turn answering a person (Room._write): the owner's words
+# are not the person's, and what needs the owner's own turn (Room.owner_turn) is refused while that turn runs
+FOLDED_OWNER_IN = (" The owner wrote this while you were answering a person. The owner's words are not the person's, and what "
+                   "needs the owner's own turn (who this room answers, Yerk's settings, a saved card or login, a paid step past "
+                   "its cap) is refused while this turn runs: say so in a line; the owner asks again once this reply is posted.")
 FOLD = ("\"{text}\" came in while you were answering, and your reply does not say which message it answers. Write your whole "
         "reply again as your final message, naming in its first words what that message asked or changed (the number, the "
         "name, the thing), so the person can see it was read; a correction replaces the question it corrects.")

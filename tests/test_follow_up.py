@@ -8,12 +8,17 @@ import asyncio
 import time
 from types import SimpleNamespace
 
-from test_discord import HOOK, OWNER, ROOM_CH, Client, Room as DiscordRoom, run
+import pytest
+from fake_channel import ConsoleChannel
+from test_discord import HOOK, OWNER, PERSON, ROOM_CH, Client, Msg, Room as DiscordRoom, run
 from test_room import Chan, env, sent_by, wait_idle  # noqa: F401  (env: the room fixture)
 
-from yerk_ai import words
+from yerk_ai import room as roommod, transcribe, transcripts, voice_note, watch, words
+from yerk_ai.accounts import Account
 from yerk_ai.channels import discord as dmod
 from yerk_ai.channels.discord import ACK, DiscordChannel
+from yerk_ai.config import EXAMPLE_PRIVATE
+from yerk_ai.daemon import Yerkd
 from yerk_ai.engine import Turn
 from yerk_ai.ledger import Ledger
 from yerk_ai.room import HARNESS, Inbound
@@ -153,3 +158,222 @@ def test_a_fold_a_send_answered_after_it_was_taken_in_passes_and_one_answered_on
     sent(3, "unrelated", 1001.0)
     assert room.fold_check(False, WRONG) is None
     assert ledger.sends("tk-1", 1000.0) == ["On it: EX-41, not 40.", "unrelated"] and ledger.sends("", 0) == []
+
+
+# part 2: the owner's message reaches the running reply in any room; one person's never joins another's turn
+
+def one(sender, by="", mid="m", text="a placeholder message"):
+    """A message from `sender` (for a person, `by`: which one), as the adapter hands it."""
+    m = Inbound(mid, sender, text)
+    m.by = by                                          # set after: main's Inbound has no `by`, so its run reads each test's own red
+    return m
+
+
+@pytest.mark.parametrize("turn, msg, joined, folded", [
+    (["owner"], "owner", True, True),
+    (["owner"], ("person", "p1"), False, False),
+    ([("person", "p1")], ("person", "p1"), True, True),
+    ([("person", "p1")], ("person", "p2"), False, False),            # two people of one room: never one turn
+    ([("person", "p1")], "owner", False, True),                      # the owner's, into a person's turn: folded, never batched
+    (["test-webhook"], ("person", "p1"), False, False),
+    (["owner"], HARNESS, True, True), ([("person", "p1")], HARNESS, True, True),
+    ([HARNESS], ("person", "p1"), True, True), ([], "owner", True, True), ([HARNESS], "test-webhook", True, True),
+    ([("person", "several")], ("person", "several"), False, False),  # two holds each merged from several people (SEVERAL)
+])
+def test_joins_and_folds_into_by_the_turn_s_first_sender_and_the_message_s(turn, msg, joined, folded):
+    """T5: joins compares who sent it by key (the class, and for a person which person); folds_into adds the owner's
+    message into any turn."""
+    def made(x):
+        return one(*x) if isinstance(x, tuple) else one(x)
+    t, m = [made(x) for x in turn], made(msg)
+    assert (roommod.joins(m, t), roommod.folds_into(m, t)) == (joined, folded)
+
+
+def test_a_discord_message_carries_its_author_and_a_site_its_webhook(tmp_path):
+    """T5's input: the adapter sets Inbound.by at intake, a person's author id, a webhook's id for a webhook."""
+    client, got = Client(), DiscordRoom(tmp_path)
+    d = DiscordChannel("token", OWNER, [HOOK], Ledger(tmp_path / "l.sqlite"), client=client, state=tmp_path)
+    d.add_room(ROOM_CH, got, people=frozenset({PERSON}))
+    ch = client.chans[ROOM_CH]
+    for mid, kw in ((5, {"author": PERSON}), (6, {"webhook_id": HOOK}), (7, {})):
+        run(d.on_message(Msg(ch, mid, "hi", **kw)))
+    assert [(m.sender, m.by) for m in got.got] == [("person", str(PERSON)), ("test-webhook", str(HOOK)), ("owner", str(OWNER))]
+
+
+def test_the_owner_s_message_folds_into_a_person_s_running_turn_and_one_reply_covers_both(env):  # noqa: F811
+    """T6: a person's turn running, the owner's message is written into it (on main: queued), with its line."""
+    make, ledger, _ = env
+    chan = Marked()
+    room = make(chan)
+    assert sent_by(room, ledger, "1", "person", "SLOW first") == "started"
+    time.sleep(0.4)
+    assert sent_by(room, ledger, "2", "owner", "and the owner's line") == "folded"
+    wait_idle(room)
+    assert [ids for _, ids in chan.replies] == [["1", "2"]] and ledger.inbound_get("2")["folded"] == 1
+    assert chan.marks == [("taken", "2")]
+    room.rp.close()
+
+
+def test_a_person_s_message_then_the_owner_s_waiting_at_a_turn_s_end_are_never_one_batch(env):  # noqa: F811
+    """T6b: what a turn's batch takes keeps joins: the owner's message waiting behind a person's never starts in the
+    person's batch."""
+    make, ledger, _ = env
+    chan = Chan()
+    room = make(chan)
+    batches, turn = [], room._turn
+    room._turn = lambda batch: (batches.append([m.id for m in batch]), turn(batch))[1]
+    room.busy = True                                   # held (a start, a compaction): all three wait
+    for mid, who, by in (("1", "person", "31"), ("2", "owner", ""), ("3", "person", "41")):
+        ledger.inbound_add(mid, "r", "c", who, 5)
+        assert room.submit(one(who, by, mid, f"message {mid}")) == "queued"
+    room._run()
+    assert batches == [["1"], ["2"], ["3"]] and [ids for _, ids in chan.replies] == [["1"], ["2"], ["3"]]
+    room.rp.close()
+
+
+MIXED = [one("person", "31", "p-1", "hello there")]                  # a person's turn, the owner's message folded in after it
+HOOKED = [one("test-webhook", "55", "t-1", "hello there")]          # a test webhook's turn, the same
+
+
+def turns(owner_text):
+    """The turns T7 and T9 read: (name, messages, whether it is the owner's own)."""
+    own = one("owner", str(OWNER), "m-9", owner_text)
+    return [("mixed", [*MIXED, own], False), ("test webhook", [*HOOKED, own], False), ("person only", [*MIXED], False),
+            ("owner's own", [own], True)]
+
+
+def test_what_needs_the_owner_s_own_turn_is_refused_in_a_mixed_turn_and_runs_in_the_owner_s(tmp_path):
+    """T7: people (add, drop, site), texting's change, new_room and config each read owner_said, which reads the owner's
+    message only in a turn that is the owner's own (Room.owner_turn): refused with their own NOT_SAID line in a turn
+    holding a person's or a test webhook's message, run in the owner's own."""
+    from test_gates import setup
+    from test_people import ASK as PEOPLE_ASK, start
+    from test_texting_people import ORDER, daemon
+    for sub in ("people", "texting", "gates"):
+        (tmp_path / sub).mkdir()
+    y, _, _, her, _ = start(tmp_path / "people")
+    _, trooms, _, texting = daemon(tmp_path / "texting")
+    gy, groom, _ = setup(tmp_path / "gates")
+    said = "make a room for my friend please"
+    calls = [
+        ("people add", her, PEOPLE_ASK, lambda s: asyncio.run(y.tool_people("her-room", "add", "501", s)), words.PEOPLE_NOT_SAID),
+        ("people drop", her, PEOPLE_ASK, lambda s: asyncio.run(y.tool_people("her-room", "drop", "@newcomer", s)), words.PEOPLE_NOT_SAID),
+        ("people site", her, PEOPLE_ASK, lambda s: asyncio.run(y.tool_people("her-room", "site", "504", s)), words.PEOPLE_NOT_SAID),
+        ("texting", trooms["owner-room"], ORDER, lambda s: texting("owner-room", "release", value="on", said=s), words.TEXTING_NOT_SAID),
+        ("new_room", groom, said, lambda s: asyncio.run(gy.tool_new_room("example-room", "tryout", "not-an-id", "", "a friend of mine", s)),
+         words.PEOPLE_NOT_SAID),
+        ("config", groom, said, lambda s: asyncio.run(gy.tool_config("example-room", "no-such-kind", said=s)), words.PEOPLE_NOT_SAID),
+    ]
+    for name, room, text, call, refused in calls:
+        for kind, turn, own in turns(text):
+            room.busy, room.inflight = True, turn
+            got = call(text)
+            assert (got == {"ok": False, "line": refused}) is not own, (name, kind, got)
+
+
+def test_saved_is_refused_in_a_mixed_turn(tmp_path, monkeypatch):
+    """T8, a pin (green on main too): saved_refusal, left as it is, refuses a turn holding a person's message ahead of the
+    owner's."""
+    from test_saved import card, on_discord, saved, turn
+    monkeypatch.setenv("YERK_CLAUDE", "/bin/false")
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path, only_account=Account("one", tmp_path / "cfg1"))
+    y.private = tmp_path / "private"
+    card(y)
+    _, room, client = on_discord(y)
+    turn(room, ("41", "person"), ("44", "owner"))
+    got = saved(y, name="everyday", part="cvc")
+    assert got["ok"] is False and got["error"].startswith("not shown: ") and client.posts == []
+
+
+def test_owner_yes_is_the_owner_s_in_the_owner_s_own_turn_alone(tmp_path, monkeypatch):
+    """T9: transcribe, watch, transcripts and voice_note take `owner_yes` only in a turn that is the owner's own; in a
+    mixed turn and a person's turn it is false, so the paid layer (or the tool's own line) refuses over the cap."""
+    asked: list[bool] = []
+
+    def heard(audio, openai_key, groq_key, book, owner_yes=False, meta_key=None, gemini_key=None, **_):
+        asked.append(owner_yes)
+        return {"ok": False, "error": "over the cap" if not owner_yes else "heard"}
+
+    def spoke(script, name, folder, private, key, book, owner_yes=False):
+        asked.append(owner_yes)
+        return {"ok": False, "error": "over the cap" if not owner_yes else "spoken"}
+
+    async def nothing(*a, **k):
+        return None
+    monkeypatch.setattr(transcribe, "run", heard)
+    monkeypatch.setattr(voice_note, "run", spoke)
+    monkeypatch.setattr(watch, "run", lambda url, frames, root, hear, home=None: (hear(root / "v.mp4", None), ({"ok": False, "error": "x"}, 0.0))[1])
+    monkeypatch.setattr(transcripts, "estimate", lambda todo, name: 5.0)
+    monkeypatch.setattr(transcripts, "engine", lambda *keys: ("groq", "placeholder"))
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    room = y.add_room("example-room", ConsoleChannel())
+    monkeypatch.setattr(y, "transcripts_run", nothing)
+    (inbox := tmp_path / "rooms" / "example-room" / "work" / "inbox" / "5").mkdir(parents=True)
+    (inbox / "memo.ogg").write_bytes(b"OggS")
+    link = "https://x.com/example_user/status/1001"
+
+    def over(r):
+        return r.get("error") == words.TRANSCRIPTS_OVER_GATE.format(n=1, minutes=round(transcripts.GUESS / 60), usd=5.0, engine="groq/"
+                                                                + transcribe.PASSES["groq"][1])
+    tools = [("transcribe", lambda: asyncio.run(y.tool_transcribe("example-room", str(inbox / "memo.ogg"), True)) and asked.pop()),
+             ("watch", lambda: asyncio.run(y.tool_watch("example-room", link, 1, True)) and asked.pop()),
+             ("voice_note", lambda: asyncio.run(y.tool_voice_note("example-room", "a short script", "", True)) and asked.pop()),
+             ("transcripts", lambda: (y.transcribing.clear(), not over(asyncio.run(y.tool_transcripts("example-room", "", [link], True)))
+                                      )[1])]
+    for name, call in tools:
+        for kind, turn, own in turns("yes, go ahead"):
+            room.busy, room.inflight = True, turn
+            assert call() is own, (name, kind)
+
+
+def test_a_person_s_approve_approves_nothing_and_the_owner_s_approves_the_hold_made_before_it_alone(tmp_path):
+    """T10: the approval word stays the message's own: in a mixed turn a person's "approve" is no approver's, and the
+    owner's approves the hold made before it was written, never a person's call held after it."""
+    from test_gates import call, setup
+    y, room, _ = setup(tmp_path)
+    before = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git push origin main"}}
+    after = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git push origin other"}}
+    room.busy, room.turn_key, room.inflight = True, "tk-1", [one("person", "31", "p-1", "push it please")]
+    assert call(y, before)["hookSpecificOutput"]["permissionDecision"] == "deny"            # held, before the owner's word
+    time.sleep(0.02)
+    room.inflight.append(one("owner", str(OWNER), "m-2", "approve"))                       # the owner's word, folded in
+    time.sleep(0.02)
+    assert call(y, after)["hookSpecificOutput"]["permissionDecision"] == "deny"             # a person's call, held after it
+    room.inflight.append(one("person", "31", "p-3", "Approve."))
+    call(y, {"hook_event_name": "UserPromptSubmit", "prompt": "Approve."})                  # the person's: nothing
+    assert y.ledger._select("SELECT count(*) AS n FROM approvals WHERE approved IS NOT NULL", ()) == [{"n": 0}]
+    call(y, {"hook_event_name": "UserPromptSubmit", "prompt": "approve"})                   # the owner's
+    assert [(r["call"], bool(r["approved"]), r["approved_by"]) for r in y.ledger._select("SELECT * FROM approvals ORDER BY id", ())] == [
+        ("git push origin main", True, "owner"), ("git push origin other", False, None)]
+    assert call(y, before) == {} and call(y, after)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_the_owner_s_fold_into_a_person_s_turn_alone_says_what_that_turn_cannot_do(env):  # noqa: F811
+    """T11: FOLDED_OWNER_IN rides the owner's fold into a turn whose first sender (not the harness) is a person or a test
+    webhook, and no other fold."""
+    make, _, _ = env
+    room = make(Chan())
+    for first, sender, has in ((("person", "hi"), "owner", True), (("test-webhook", "hi"), "owner", True),
+                               (("owner", "hi"), "owner", False), (("person", "hi"), "person", False),
+                               ((HARNESS, "a relay"), "owner", False), (("owner", "hi"), "person", False)):
+        _, (fold,) = written(room, first, ("2", sender, "the follow-up"))
+        assert (words.FOLDED_OWNER_IN in fold.sent) is has, (first, sender)
+        assert fold.sent.split("\n\n")[0].endswith("]") and fold.sent.endswith("\n\nthe follow-up")
+
+
+def test_a_session_made_for_others_takes_nothing_in_not_even_the_owner_s(env):  # noqa: F811
+    """T12: a person's turn running on a session made for whom the room answered then: once the room answers others, the
+    owner's message waits for its own turn too, never written into that session."""
+    make, ledger, _ = env
+    room = make(Chan())
+    assert sent_by(room, ledger, "1", "person", "SLOW first") == "started"
+    time.sleep(0.4)
+    assert sent_by(room, ledger, "2", "owner", "the owner's line") == "folded"     # while it answers them: taken in
+    wait_idle(room)
+    assert sent_by(room, ledger, "3", "person", "SLOW again") == "started"
+    time.sleep(0.4)
+    room.conf["privacy"] = "family"                    # who the room answers changed under the running turn
+    assert sent_by(room, ledger, "4", "owner", "and the owner's next line") == "queued"
+    room.conf.pop("privacy")
+    wait_idle(room)
+    room.rp.close()

@@ -79,7 +79,7 @@ from ..ledger import OPEN, Ledger
 from ..lifted.loopguard import LoopGuard
 from ..lifted.split import split_message
 from ..memory import ASSISTANT
-from ..room import HARNESS, OWN, Inbound, OtherAudience, Room
+from ..room import HARNESS, OWN, SEVERAL, Inbound, OtherAudience, Room
 
 log = logging.getLogger("yerk.discord")
 T = TypeVar("T")
@@ -254,6 +254,12 @@ def stamp(m: Any, edit: bool = False) -> float:
     """A message's own time (with `edit`, its last edit's) in epoch seconds; now, for one that carries none."""
     at: Any = (getattr(m, "edited_at", None) if edit else None) or getattr(m, "created_at", None)
     return at.timestamp() if hasattr(at, "timestamp") else time.time()
+
+
+def author_of(m: Any) -> str:
+    """Who sent a message, as Inbound.by carries it (Room's key: one person's message never joins another's turn): a site's
+    webhook id, else its author's Discord id."""
+    return str(m.webhook_id) if getattr(m, "webhook_id", None) else str(m.author.id)
 
 
 def replied(m: Any) -> str | None:
@@ -619,7 +625,7 @@ class DiscordChannel:
                 files = unfetched(m, e)
             if ahead is not None:
                 await asyncio.shield(ahead)
-            room.submit(Inbound(str(m.id), sender, self.inbound_text(room, m, files), files=files))
+            room.submit(Inbound(str(m.id), sender, self.inbound_text(room, m, files), files=files, by=author_of(m)))
         except Exception as e:                    # never unrun in silence: said under it, then ended, as _again ends one
             log.warning("room %s: message %s not taken: %s", room.name, m.id, fault(e))
             with contextlib.suppress(Exception):  # its notice not posted: open for the next start (recover), never ended unsaid
@@ -736,9 +742,10 @@ class DiscordChannel:
             for mid in ids if note else []:
                 self.ledger.inbound_set(mid, note=note)
             senders = {s for _, s, _, _ in group}               # mixed: the least trusted, so no one's words ride as the owner's
+            by = {author_of(m) for m, s, *_ in group if s != HARNESS}   # and from several people, no one person's (SEVERAL)
             room.submit(Inbound(ids[0], next(s for s in ("person", "test-webhook", "owner", HARNESS) if s in senders), text,
                                 attempt=max(a for *_, a in group), files=[f for fs in staged for f in fs], then=then if note else None,
-                                alone=senders == {HARNESS}))
+                                alone=senders == {HARNESS}, by=by.pop() if len(by) == 1 else SEVERAL if by else ""))
         except Exception:
             log.exception("room %s: a held message from the watched channel did not reach it", room.name)
         finally:
@@ -820,7 +827,7 @@ class DiscordChannel:
             return
         self.ledger.inbound_set(mid, state="received", attempts=0, note=f"edited after it ran ({row['state']})")
         await self._react(m.channel.id, m.id, ACK)
-        room.submit(Inbound(mid, sender, f"[an earlier message was edited; it now reads:]\n{text}", files=files))
+        room.submit(Inbound(mid, sender, f"[an earlier message was edited; it now reads:]\n{text}", files=files, by=author_of(m)))
 
     async def on_raw_message_delete(self, p: Any) -> None:
         """A message deleted while it still waits (held too) never runs; one already run keeps its answer. Another assistant's,
@@ -1217,7 +1224,8 @@ class DiscordChannel:
                 self._offer(room.name, x)
             return
         files = await self.stage(room, m)
-        room.submit(Inbound(str(m.id), str(row["sender"]), self.inbound_text(room, m, files) + extra, attempt=attempts, files=files))
+        room.submit(Inbound(str(m.id), str(row["sender"]), self.inbound_text(room, m, files) + extra, attempt=attempts, files=files,
+                            by=author_of(m)))
 
     async def _again(self, ch: Any, cid: int, room: Room, mid: str) -> None:
         """recover's second try at a message whose first raised, unless it was ended meanwhile. One that raises again is said
