@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { test } from "node:test";
-import { CODE, DRIVE, HAND, HAND_TOOL, marked, mcpPage, proxy, READS } from "../lib/pwhand.mjs";
+import { CODE, DRIVE, HAND, HAND_TOOL, marked, mcpPage, proxy } from "../lib/pwhand.mjs";
 
 const MARK = ["YERK", "HAND"].join("");
 const JPEG = Buffer.from("a frame's bytes");
@@ -42,6 +42,10 @@ function wired({ drives, worker = false, settings = {}, startHand } = {}) {
 
 const call = (id, name, args = {}) => JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } });
 const textOf = (reply) => reply.result.content.map((c) => c.text).join("\n");
+// waits until ok() holds, two seconds at most
+async function until(ok, ms = 2000) {
+  for (const t0 = Date.now(); !ok(); await new Promise((r) => setTimeout(r, 5))) if (Date.now() - t0 > ms) throw new Error("it did not come in time");
+}
 
 function ask(link, method, path, body) {
   const u = new URL(link);
@@ -88,11 +92,12 @@ test("the wall the room met: its browser's tab goes on the person's screen, draw
   const typed = await ask(link, "POST", "/hand/input", { text: `a "quoted" line\nand </script>` });
   assert.equal(typed.status, 204);
   assert.ok(got.codes.some((c) => c.includes(`page.keyboard.insertText(${JSON.stringify(`a "quoted" line\nand </script>`)})`)));
-  // while it is live: an act of the room's waits, a read goes on to the server
+  // while it is live: an act of the room's waits, and a read waits too
   await p.client(call(8, "browser_click", { target: "Submit" }));
   assert.match(textOf(got.toClient.find((m) => m.id === 8)), /browser_click waits: the tab is on the person's screen/);
   await p.client(call(9, "browser_snapshot"));
-  assert.ok(got.lines.some((m) => m.id === 9));
+  assert.match(textOf(got.toClient.find((m) => m.id === 9)), /browser_snapshot waits: the tab is on the person's screen/);
+  assert.ok(!got.lines.some((m) => m.id === 9));
   assert.ok(!got.lines.some((m) => m.id === 8));
   await p.client(call(10, HAND, { action: "take" }));
   assert.match(textOf(got.toClient.find((m) => m.id === 10)), /the tab is back/);
@@ -116,19 +121,78 @@ test("an end the room did not make is said before the next answer", async () => 
   assert.equal(got.toClient.find((m) => m.id === 3).result.content.length, 1);
 });
 
-test("a new hand drops the note of the one before it: a read while the tab is on the person's screen again says no end", async () => {
+test("a new hand drops the note of the one before it: the first answer after the room takes the tab back says no end", async () => {
   const { p, got } = wired();
   await p.client(call(1, HAND));
   const link = textOf(got.toClient.find((m) => m.id === 1)).split("\n")[1];
   assert.equal((await ask(link, "POST", "/hand/done", {})).status, 204);
+  await until(() => !p.live());
   await p.client(call(2, HAND));
   assert.match(textOf(got.toClient.find((m) => m.id === 2)), /the browser's tab is on the person's screen/);
   assert.equal(p.live(), true);
+  await p.client(call(4, HAND, { action: "take" }));
+  assert.equal(p.live(), false);
   await p.client(call(3, "browser_snapshot"));
   p.server(JSON.stringify({ jsonrpc: "2.0", id: 3, result: { content: [{ type: "text", text: "the page" }] } }));
   assert.deepEqual(got.toClient.find((m) => m.id === 3).result.content, [{ type: "text", text: "the page" }]);
-  await p.client(call(4, HAND, { action: "take" }));
-  assert.equal(p.live(), false);
+});
+
+// A view that serves nothing: its start held until go(), its end the proxy's onEnd, as hand.mjs calls it.
+function heldHand() {
+  let go;
+  const ready = new Promise((r) => (go = r));
+  let gone = "";
+  const startHand = async (_page, o) => {
+    await ready;
+    return { link: "http://127.0.0.1:9/hand#key=k", host: "127.0.0.1", until: Date.now() + 60000, ended: () => gone, end: (w) => void (gone || ((gone = w), o.onEnd(w))), close: async () => {} };
+  };
+  return { startHand, go: () => go() };
+}
+
+const READ_TOOLS = ["browser_snapshot", "browser_take_screenshot", "browser_console_messages", "browser_network_requests", "browser_wait_for"];
+
+test("the tab is the person's until it is back: each read is refused while the hand starts and while it is live, and passes after", async () => {
+  const h = heldHand();
+  const { p, got } = wired({ startHand: h.startHand });
+  let id = 100;
+  const refused = async (when) => {
+    for (const name of READ_TOOLS) {
+      const i = ++id;
+      await p.client(call(i, name));
+      const r = got.toClient.find((m) => m.id === i);
+      assert.ok(r && !got.lines.some((m) => m.id === i), `${name} ${when} went on to the server`);
+      assert.equal(r.result.isError, true);
+      assert.equal(textOf(r), `${name} waits: the tab is on the person's screen. browser_hand with action take ends that now; until then this browser's every other tool waits, its reads too`);
+    }
+  };
+  const handing = p.client(call(1, HAND));
+  await refused("while the hand starts");
+  h.go();
+  await handing;
+  assert.equal(got.toClient.find((m) => m.id === 1).result.isError, undefined);
+  await refused("while the hand is live");
+  await p.client(call(2, HAND, { action: "take" }));
+  for (const name of READ_TOOLS) {
+    await p.client(call(++id, name));
+    assert.ok(got.lines.some((m) => m.id === id), `${name} after the take`);
+  }
+});
+
+test("an answer to a call the room sent before the hand, coming while the hand is live, is the refusal and never the answer", async () => {
+  const { p, got } = wired();
+  await p.client(call(1, "browser_wait_for", { time: 30 }));
+  assert.ok(got.lines.some((m) => m.id === 1));
+  await p.client(call(2, HAND));
+  assert.equal(p.live(), true);
+  p.server(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "the page as it stands" }] } }));
+  const r = got.toClient.find((m) => m.id === 1);
+  assert.equal(r.result.isError, true);
+  assert.match(textOf(r), /^browser_wait_for waits: the tab is on the person's screen\. browser_hand with action take ends that now/);
+  assert.ok(!JSON.stringify(got.toClient).includes("the page as it stands"));
+  await p.client(call(3, HAND, { action: "take" }));
+  await p.client(call(4, "browser_snapshot"));
+  p.server(JSON.stringify({ jsonrpc: "2.0", id: 4, result: { content: [{ type: "text", text: "the page" }] } }));
+  assert.deepEqual(got.toClient.find((m) => m.id === 4).result.content, [{ type: "text", text: "the page" }]);
 });
 
 test("a worker never hands, and nothing reaches the server for it", async () => {
@@ -199,7 +263,6 @@ test("the code shapes: data as literals, a point as numbers, and the mark only a
   assert.equal(marked({ content: [{ type: "text", text: `x\n"${MARK}:ok:${MARK}"` }] }), "ok");
   assert.throws(() => marked({ content: [{ type: "text", text: "Error: page closed" }] }), /page closed/);
   assert.throws(() => marked({ content: [{ type: "text", text: `${MARK}:ok:${MARK}` }], isError: true }));
-  assert.ok(READS.has("browser_snapshot") && !READS.has("browser_click"));
 });
 
 test("a point or a scroll that is no finite number never goes into the code", () => {

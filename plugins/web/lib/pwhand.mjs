@@ -14,8 +14,6 @@ import { handHost, startHand, tailnet } from "./hand.mjs";
 export const HAND = "browser_hand";
 export const DRIVE = "browser_run_code_unsafe";
 export const CALL_MS = 15000;
-// the room's calls that only look, let through while the tab is on the person's screen
-export const READS = new Set(["browser_snapshot", "browser_take_screenshot", "browser_console_messages", "browser_network_requests", "browser_wait_for", "browser_find"]);
 export const HAND_TOOL = {
   name: HAND,
   description:
@@ -85,6 +83,7 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
   const lists = new Set(); // the client's tools/list calls, whose answers get browser_hand
   const mine = new Map(); // this proxy's own calls, by id: { resolve, reject, timer }
   const notes = new Map(); // a client call's id: the note put before its answer
+  const asked = new Map(); // the room's calls on their way to the server, by id: the tool's name
   let pending = ""; // why the last hand ended, for the next answer
   let n = 0;
   let slot = null; // { hand, cut, why, starting }
@@ -177,6 +176,9 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
   }
 
   const answer = (id, result) => toClient(JSON.stringify({ jsonrpc: "2.0", id, result }));
+  // While a hand holds the tab, starting, live or ending, every call of the room's but browser_hand is refused, its reads
+  // too, and so is the answer to one already on its way: no word of the page is in it.
+  const waits = (name) => said(`${name} waits: the tab is on the person's screen. browser_hand with action take ends that now; until then this browser's every other tool waits, its reads too`, true);
 
   async function client(line) {
     let msg;
@@ -194,7 +196,8 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
         const out = await hand(msg.params?.arguments).catch((err) => said(`browser_hand: ${firstLine(err?.message || err) || "it failed"}`, true));
         return answer(msg.id, out);
       }
-      if (slot && !READS.has(name)) return answer(msg.id, said(`${name} waits: the tab is on the person's screen. browser_hand take ends that now; until then this browser only reads`, true));
+      if (slot) return answer(msg.id, waits(name));
+      asked.set(msg.id, String(name));
       if (pending) notes.set(msg.id, pending);
       pending = "";
     }
@@ -214,6 +217,12 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
       mine.delete(msg.id);
       clearTimeout(timer);
       return msg.error ? reject(new Error(String(msg.error.message ?? "the browser's server refused the call"))) : resolve(msg.result);
+    }
+    const name = reply ? asked.get(msg.id) : undefined;
+    if (name !== undefined) asked.delete(msg.id);
+    if (name !== undefined && slot) {
+      notes.delete(msg.id); // the note of an end before this hand, over now
+      return answer(msg.id, waits(name));
     }
     if (reply && lists.delete(msg.id) && Array.isArray(msg.result?.tools) && !msg.result.tools.some((t) => t?.name === HAND)) {
       msg.result.tools.push(HAND_TOOL);
