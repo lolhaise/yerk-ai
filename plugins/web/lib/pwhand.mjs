@@ -107,6 +107,7 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
   function claim() {
     const s = { hand: null, cut: "", why: "" };
     slot = s;
+    pending = ""; // a new hand's start: the end the kept note tells of is over, never said while this one is live or starting
     s.starting = (async () => {
       let no = "";
       let hand = null;

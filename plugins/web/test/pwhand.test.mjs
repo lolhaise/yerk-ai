@@ -116,6 +116,21 @@ test("an end the room did not make is said before the next answer", async () => 
   assert.equal(got.toClient.find((m) => m.id === 3).result.content.length, 1);
 });
 
+test("a new hand drops the note of the one before it: a read while the tab is on the person's screen again says no end", async () => {
+  const { p, got } = wired();
+  await p.client(call(1, HAND));
+  const link = textOf(got.toClient.find((m) => m.id === 1)).split("\n")[1];
+  assert.equal((await ask(link, "POST", "/hand/done", {})).status, 204);
+  await p.client(call(2, HAND));
+  assert.match(textOf(got.toClient.find((m) => m.id === 2)), /the browser's tab is on the person's screen/);
+  assert.equal(p.live(), true);
+  await p.client(call(3, "browser_snapshot"));
+  p.server(JSON.stringify({ jsonrpc: "2.0", id: 3, result: { content: [{ type: "text", text: "the page" }] } }));
+  assert.deepEqual(got.toClient.find((m) => m.id === 3).result.content, [{ type: "text", text: "the page" }]);
+  await p.client(call(4, HAND, { action: "take" }));
+  assert.equal(p.live(), false);
+});
+
 test("a worker never hands, and nothing reaches the server for it", async () => {
   const { p, got } = wired({ worker: true });
   await p.client(call(1, HAND));
