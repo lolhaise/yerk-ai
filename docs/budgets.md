@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 147229`
+- `total = 148581`
 
 ## [session_start.claude_code]
 
@@ -224,11 +224,27 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-11, need-2026-12-11-179: Yerk's own `ask` tool (an owner room asks the other assistant in the channel it watches for a step only that assistant can do, one post there under a mention of it, and its answer comes back as a turn of its own), 729 as a room's JSON spaces its entry, measured the way the `codes` (826), `usage` (769), `setup` (630) and `new_room` (1,097) lines were, each of those read again at its own figure on this tree: yerk_tools 41,304 to 42,033. No other line was lowered to pay for it, the total rose by the 729 (to 147,229).
 
+2026-12-12, need-2026-12-12-186: the `people` tool's `site` (a webhook a website posts a person's words through, answered in that person's room as its person, never the owner) and its `room` (another room's people, from the owner's rooms alone), its entry 759 to 1,098 as a room's JSON spaces it, 339 more, measured the way the `ask` (729), `codes` (826), `usage` (769), `setup` (630) and `new_room` (1,097) lines were, each of those read again at its own figure on this tree: yerk_tools 42,033 to 42,372. No other line was lowered to pay for it, the total rose by the 339 (to 147,568).
+
+2026-12-12, need-2026-12-12-181 (a checkout that showed the card a store keeps drew its form for another card only behind its own button, which no click on a payment page took): the hands plug-in's browser entry gains, in its pay clause, the store's own control for another card, clicked by label on the owner's word: the plug-in's own count of its entries 14,287 to 14,428 bytes (its branch need-2026-12-12-181), the entry as a room's JSON spaces it 7,883 to 8,024 before Claude Code's own key, 141 more (description words only), so 14,405 to 14,546. No other line was lowered to pay for it, the total rose by the 141 (folded over need-2026-12-12-186: 147,568 to 147,709).
+
+2026-12-12, need-2026-12-12-184: the `worker` and `schedule` tools' words on `room` (an owner room names any room; a room with people's worker or agent job runs behind that room's walls), 111 and 88 as a room's JSON spaces the two entries, measured the way the `ask` (729) and `codes` (826) lines were: yerk_tools 42,033 to 42,232. No other line was lowered to pay for it, the total rose by the 199 (to 147,428); folded over need-2026-12-12-186's 339 above, yerk_tools 42,372 to 42,571 and the total 147,568 to 147,767.
+
+2026-12-12, need-2026-12-12-184's fix: the same two tools' words say an owner room that is not sealed names any room (a sealed one gets the own-room line), 19 and 35 as a room's JSON spaces the two entries, measured the way the 111 and 88 above were: yerk_tools 42,571 to 42,625 on main's 186 folded in. No other line was lowered to pay for it, the total rose by the 54 (to 147,821; folded over need-2026-12-12-181's 141 above, 147,962).
+
+2026-12-12, need-2026-12-12-188: Yerk's own `form_file` tool (a file of a room's work folder put where the room's own browser reads a form's file from, when that browser sees its browser folder alone, a container's, and its file upload cannot read the work folder; every room's), 619 as a room's JSON spaces its entry, measured the way the `ask` (729), `codes` (826) and `usage` (769) lines were, each of those read again at its own figure on this tree: yerk_tools 42,033 to 42,652. No other line was lowered to pay for it, the total rose by the 619 (to 147,848).
+
+2026-12-12, need-2026-12-12-188: main 9719814c folded in (need-2026-12-12-186's 339 on the `people` entry, to 42,372) beside this branch's 619 on the `form_file` entry, each measured again on the merged tree at its own figure: yerk_tools 42,991, the total the sum of the merged parts, 148,187.
+
+2026-12-12, need-2026-12-12-188: main e075b4ac folded in (need-2026-12-12-181's 141 on the `mcp__hands__` line, to 14,546) beside this branch's 619 on the `form_file` entry: yerk_tools 42,991 as before, the total the sum of the merged parts, 148,328.
+
+2026-12-12, need-2026-12-12-188: main 3d821083 folded in (need-2026-12-12-184's 253 on the `worker` and `schedule` entries, to 42,625) beside this branch's 619 on the `form_file` entry, each measured again on the merged tree at its own figure: yerk_tools 43,244, the total the sum of the merged parts, 148,581.
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 42033`
+- `yerk_tools = 43244`
 - `deferred_tool_names = 6180`
-- `mcp__hands__ = 14405`
+- `mcp__hands__ = 14546`
 - `mcp__web-ladder__web_image = 913`
 - `skills = 0`
 
@@ -352,9 +368,19 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-11, need-2026-12-11-179: 6,416 to 6,431, the recall part's 15 below.
 
-2026-12-12, owner-config-2026-12-12: 6,431 to 6,445, the recall part's 14 below.
+2026-12-12, need-2026-12-12-186: 6,431 to 6,443, the recall part's 12 below.
 
-- `cap = 6445`
+2026-12-12, need-2026-12-12-181, folded over need-2026-12-12-186: 6,443 to 6,457, the recall part's 14 below.
+
+2026-12-12, need-2026-12-12-184, folded over need-2026-12-12-186 and need-2026-12-12-181: 6,457 to 6,469, the recall part's 12 below.
+
+2026-12-12, need-2026-12-12-187, folded over need-2026-12-12-184: 6,469 to 6,484, the recall part's 15 below.
+
+2026-12-13, need-2026-12-12-188, folded over need-2026-12-12-187: 6,484 to 6,501, the recall part's 17 below.
+
+2026-12-13, owner-config-2026-12-12, folded over need-2026-12-12-188 (main 6b274868): 6,501 to 6,515, the recall part's 14 below.
+
+- `cap = 6515`
 
 ## [per_message.parts]
 
@@ -413,9 +439,27 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-11, need-2026-12-11-179: 2,781. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,766 on main bd0a39a6 as the recall part renders it, and 2,781 with this branch's assistant-ask name (an owner room asks the other assistant where it watches for a step only that assistant can do, its answer back as a turn); the census rides whole or not at all, so 15 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 15.
 
-2026-12-12, owner-config-2026-12-12: 2,795. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,781 on main 71462e0d as the recall part renders it, and 2,795 with this branch's owner-config name (an owner room changes Yerk's own settings on the owner's word: a test sender, a key, a quiet restart); the census rides whole or not at all, so 14 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 14.
+2026-12-12, need-2026-12-12-186: 2,793. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,781 on main 42d8aff5 as the recall part renders it, and 2,793 with this branch's room-sites name (a person's room takes its person's words from a website that posts them through a webhook on its channel, as that person); the census rides whole or not at all, so 12 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 12.
 
-- `recall = 2795`
+2026-12-12, need-2026-12-12-181, folded over need-2026-12-12-186: 2,807 (its 2,793 and these 14). On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,781 on main 42d8aff5 as the recall part renders it, and 2,795 with this branch's another-card name (a store's checkout paid with another card the owner saved when the store shows the card it keeps first); the census rides whole or not at all, so 14 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 14.
+
+2026-12-12, need-2026-12-12-184: 2,793. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,781 on main 42d8aff5 as the recall part renders it, and 2,793 with this branch's room-admin name (an owner room runs every room of the install with its own tools); the census rides whole or not at all, so 12 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 12.
+
+2026-12-12, need-2026-12-12-184 folded over need-2026-12-12-186: 2,805. The census carries both names, room-sites and room-admin, 12 each as the recall part renders them, so 2,793 with either alone and 2,805 with both; no other ability's words cut, and the cap above rose by the same 12.
+
+2026-12-12, need-2026-12-12-184 folded over need-2026-12-12-181 too: 2,819 (181's 2,807 and room-admin's 12).
+
+2026-12-12, need-2026-12-12-187, folded over need-2026-12-12-184: 2,834 (its 2,819 and these 15). On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,819 on main 3d821083 as the recall part renders it, and 2,834 with this branch's person-writes name (a person's room creates and changes files in its own work folder with Write and Edit); the census rides whole or not at all, so 15 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 15.
+
+2026-12-12, need-2026-12-12-188, main e075b4ac folded in: 2,824. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,807 on main e075b4ac as the recall part renders it, and 2,824 with this branch's browser-uploads name (a file of a room's work folder put where its own container browser reads a form's file from); the census rides whole or not at all, so 17 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 17.
+
+2026-12-12, need-2026-12-12-188, main 3d821083 folded in: 2,836, need-2026-12-12-184's 2,819 and the browser-uploads name's 17; the census carries both names, no other ability's words cut, and the cap above rose by the same 17.
+
+2026-12-13, need-2026-12-12-188 folded over need-2026-12-12-187 (main f1d81285): 2,851, need-2026-12-12-187's 2,834 and the browser-uploads name's 17; the census carries both names, person-writes and browser-uploads, no other ability's words cut, and the cap above rose by the same 17.
+
+2026-12-13, owner-config-2026-12-12, folded over need-2026-12-12-188 (main 6b274868): 2,865 (main's 2,851 and these 14). On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,851 on main 6b274868 as the recall part renders it, and 2,865 with this branch's owner-config name (an owner room changes Yerk's own settings on the owner's word: a test sender, a key, a quiet restart); the census rides whole or not at all, so 14 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 14.
+
+- `recall = 2865`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 
@@ -1423,13 +1467,49 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, job-week-line fix 2: a run keeps the line it fired under on its own row, so its launch reads the week even when its job has left the jobs file or changed, not folded to fit: jobs.py 12 (launch_line 5, 3 of them its docstring: the run's own line and that of the file's job of its name, kind and room now, the lowest; hold 5, 3 of them its docstring: the run's name and room read from its row, the next try from the file's job or none; jobs.run's row 1; with the papers, KEYS' words for week_under 1), ledger.py 1 (the column), words.py 1 (not tried again). 47,960: 47,946 plus 14.
 
+2026-12-12, parallel-needs-2026-12-12: up to [needs] at_once needs on the road at once, built, checked, fixed and read cold side by side and landed one at a time in order (a fold at a need's turn, the carry of its read, merges paused by a failed deploy), the need workers spread over the accounts by their week and counted apart from per_account, and the test slots, not folded to fit: pipeline.py 288 (the road's count, the order key, fill, the land line, ready, fold, carry, the line file, the pause and resume, pick, most and spare, the reach bound, its docstring's paragraph), hold.py 56 (the slots, take, the slot wait, the waiter's run apart), needs.py 26 (fold_brief, the waiter's slots, ROAD, the two states' words), workers.py 19 (busy by kind, limit, most, needy, needs_on, NEED_MOST, the slots' bind), words.py 12, config.py 12 (the six keys' words), cli.py 6 (resume), daemon.py 3 (need_build's account, the fold's end, most). 48,382: 47,960 plus 422.
+
+2026-12-12, parallel-needs-2026-12-12 fix 1: the line file written on every tick while a head is on the land line and removed at at_once 1 or when the line is empty, a ready need whose pull request a person merged taken down checked's merged road (and a land turn's merge refused on a merged one), a pause cleared at 1 and said to the need that takes the line, not folded to fit: pipeline.py 26 (line() 1 fewer, its docstring 2 more; hand 9, 3 of them its docstring, checked's own road 3 fewer into it; waited 8, 3 of them its docstring; the tick's read of a ready need 2; the refused merge's road 2; the pause cleared at 1 5; the paused line at the take 2; land's docstring 2), words.py 0 (the paused line's words fit the need that takes the line). 48,408: 48,382 plus 26.
+
+2026-12-12, need-2026-12-12-180: the `texting` tool's `add`, a new person on the reply list on the owner's own words, each number or address in their message, since a room asked to text someone new in the owner's name found no op that adds a person and the list a hand edit; not folded to fit: people.py 62 (add 43, its candidate read before a byte is written; heard 7; listed 7, load's body shared with it; KEY 1; the docstring 1, imports 0), texting/link.py 40 (_watch, connect's watch shared with relist 23; _up 14, a new person's new chat read within a minute; relist 7; the state 2, less connect's own 18), daemon.py 13 (the op, its log line and the running link and intake told), words.py 9 (the lines and the help). 48,084: 47,960 plus 124.
+
+2026-12-12, need-2026-12-12-180's fix: after an `add` the link dropped every text from the people listed before it until it reconnected (its watched chats kept the old list's people, which take compared by identity), and heard took a number by its last seven digits; not folded to fit: people.py 10 (code and CC2 8, the country code a number written with its + starts with, so only the whole number or it less that code is heard; heard 2), texting/link.py 3 (relist's watched chats on the new list 2, take's docstring 1). 48,097: 48,084 plus 13.
+
+2026-12-12, need-2026-12-12-180: main 42d8aff5 folded in (parallel-needs-2026-12-12, at 48,408) beside the branch's own 137 (48,097 less 8d20a2c7's 47,960), not folded to fit: 48,545, the folded tree counted: 48,408 plus the branch's 137 (people.py 72, texting/link.py 43, daemon.py 13, words.py 9), no line both sides wrote alike.
+
+2026-12-12, need-2026-12-12-186: a person's room answers the webhook a website posts its person's words through, as that person, set from an owner's room with no settings edit and no restart (the people tool's `site` and `room`), not folded to fit: daemon.py 45 (tool_people's site, its other room and its lines said of that room 23, sites_on 11, elsewhere 7, joined's sites 3, the start's 1), channels/discord.py 28 (site, the webhook's message read and refused in words, 15; hear 5; add_room's sites 3; sender_of's site 3; the table and the docstring's line 2), words.py 20 (the site's lines, the other room's and in_room), mcp_server.py 3 (the people entry's `site` and `room`), config.py 0 (added's key). 48,504: 48,408 plus 96.
+
+2026-12-12, need-2026-12-12-184: an owner room that is not sealed runs every room of the install with its own tools, not folded to fit: daemon.py 44 (admin 6, 3 of them its docstring; owner_only's test and docstring 1; worker_there 15, 3 of them its docstring, a room with people's worker behind its walls; the worker tool's route 4, its docstring 1; the schedule tool's docstring 1; layer_reads 19, 6 of them its docstring), mcp_server.py 2 (the two tools' words on `room`), words.py 5 (four lines naming the room, their comment). 48,459: 48,408 plus 51; on main's 186 folded in, 48,555: 48,504 plus 51.
+
+2026-12-12, need-2026-12-12-184's fix (its cold read: a job or a worker for another room reached it with no word, and the two ways into a room with people took different fields), not folded to fit: daemon.py 18 (there_asks 12, 3 of them its docstring, what a room with people's own start takes; worker_there's add-ons on to the start 1; the schedule tool's booking check 4, its docstring 1), gates.py 4 (the two rules and their comment), words.py 2 (the job's line and the add-on line naming the room), mcp_server.py 0 (the two tools' words reflowed). 48,579: 48,555 plus 24, the merged tree as the budget test counts it.
+
+2026-12-12, need-2026-12-12-180's third fix: add hears an address only whole, refuses a number without its + and country code and a sheet already at the new key's path, and reads the list with its sheets before a byte is written, so it never adopts or breaks on a file it did not write; not folded to fit: people.py 10 (add's read of the sheets 5, the sheet on file 2, the + 1, its docstring 1; heard's docstring 1), words.py 1 (the sheet's line). Main e075b4ac folded in beside it (need-2026-12-12-186, at 48,504), no line both sides wrote alike: 48,652, the folded tree counted: 48,504 plus the branch's 148 (its 137 and this fix's 11).
+
+2026-12-12, need-2026-12-12-180 folded over need-2026-12-12-184 (at 48,579): 48,727, the folded tree counted, 48,579 plus the branch's 148.
+
+2026-12-12, need-2026-12-12-189: a sealed room is told what changed in its own persona, rulebook and voice file and in the mechanics on its next message, as an unsealed room is, never the shared rules, not folded to fit: context.py 4 (news's sealed: the rules file and the lessons left out, and a sealed session kept while it was told nothing read off its kept start; 3 of them its docstring), daemon.py 1 fewer (rules_news's early return out, its docstring a line more). 48,507: 48,504 plus 3; on main's need-2026-12-12-184 folded in, 48,582: 48,579 plus 3; on main's need-2026-12-12-180 folded in, 48,730: 48,727 plus 3, the merged tree counted, no line both sides wrote alike.
+
+2026-12-12, need-2026-12-12-187: a room with people that lists Read starts with Write and Edit after its own tools, so a person's room, made with Read, Grep and Glob alone (trusted when the room it is made like is), keeps files in its own work folder, where the daemon's Edit rule already lands them, and a trusted room's rule on its layer comes with a tool of its own list that writes, so the two added reach no further, not folded to fit: config.py 19 (room_tools 10, 5 of them its docstring; writes_own 4, 2 of them its docstring; the blank lines before each 4; the tools key's words 1), daemon.py 0 (the spec's tools from room_tools, the layer's rule on writes_own). 48,523: 48,504 plus 19; folded over need-2026-12-12-184, 48,598: 48,579 plus 19, the merged tree as the budget test counts it.
+
+2026-12-12, need-2026-12-12-187 folded over need-2026-12-12-189 (at 48,730): 48,749, the folded tree counted, 48,730 plus the branch's 19.
+
+2026-12-12, need-2026-12-12-188: the form_file tool (a file of a room's work folder put in its browser folder's uploads/, read and written part by part from the room's own folder, and named as the room's own browser sees that folder), not folded to fit: daemon.py 39 (tool_form_file 38, 5 of them its docstring; FORM_MOST 1; YERK_TOOLS on its own line), mcp_server.py 9 (the tool 7, 4 of them its description; the protocol's line 1; the docstring's reason 1), words.py 5, config.py 2 (browser_folder's words). With main 9719814c folded in (need-2026-12-12-186 at 48,504), 48,559: 48,504 plus 55.
+
+2026-12-12, need-2026-12-12-188: main 3d821083 folded in (need-2026-12-12-184 at 48,579), 48,634: 48,579 plus 55.
+
+2026-12-12, need-2026-12-12-188: main b74d306d folded in (need-2026-12-12-180 at 48,727), 48,782: 48,727 plus 55.
+
+2026-12-13, need-2026-12-12-188 folded over need-2026-12-12-189 and need-2026-12-12-187 (main f1d81285, at 48,749): 48,804, the folded tree counted, 48,749 plus the branch's 55.
+
 2026-12-12, owner-config-2026-12-12 fix 2: main 8d20a2c7 folded in (job-week-line, at 47,960) beside the branch's own, not folded to fit: 48,492, the folded tree counted: 48,330 plus main's 162 (jobs.py 102, workers.py 50, words.py 7, cli.py 2, ledger.py 1), no line both sides wrote alike.
 
 2026-12-12, owner-config-2026-12-12, the lane's fix by hand after fix 2: a make whose answer never came back as Discord's own no (an answer in the 400s) is left and says the webhook may be there, not folded to fit: daemon.py 4, words.py 2. 48,498: 48,492 plus 6.
 
 2026-12-12, owner-config-2026-12-12, the lane's fix by hand after re-judge 3: a make asks Discord once and never sends its request again (webhook_make, WebhookNo), not folded to fit: daemon.py 23. 48,521: 48,498 plus 23.
 
-- `lines = 48521`
+2026-12-13, owner-config-2026-12-12 folded over need-2026-12-12-188 (main 6b274868, at 48,804): 49,365, the folded tree counted, 48,804 plus the branch's 561 (its 48,521 less 8d20a2c7's 47,960: daemon.py 454, words.py 53, setup.py 39, mcp_server.py 13, card.py 2), no line both sides wrote alike; the one line both changed, the end of daemon.py's YERK_TOOLS, holds both names.
+
+- `lines = 49365`
 
 ## Uncapped
 

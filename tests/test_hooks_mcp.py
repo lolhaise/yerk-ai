@@ -87,14 +87,15 @@ def test_the_hook_endpoint_answers_over_http(tmp_path):
     assert other.json() == {}
 
 
-def test_thirty_four_preloaded_tools_with_slim_schemas(tmp_path):
+def test_thirty_five_preloaded_tools_with_slim_schemas(tmp_path):
     y = daemon(tmp_path)
     tools = {t.name: t for t in asyncio.run(mcp_server.build(y, y.port, y.hook).list_tools())}
     assert set(tools) == {"send", "unsend", "hold", "recall", "read_memory", "remember", "worker", "schedule", "settings", "transcribe",
                           "voice_note", "seen", "render", "watch", "transcripts", "need", "text", "email", "delete",
                           "github_state", "page", "texts", "texting", "attachments", "zoom", "show", "people", "saved",
-                          "logins", "setup", "new_room", "usage", "codes", "ask", "config"}
+                          "logins", "setup", "new_room", "usage", "codes", "ask", "form_file", "config"}
     assert list(tools["ask"].inputSchema["properties"]) == ["text"]
+    assert list(tools["form_file"].inputSchema["properties"]) == ["path"]
     assert list(tools["setup"].inputSchema["properties"]) == ["op", "name"]
     assert list(tools["usage"].inputSchema["properties"]) == ["room", "days"]
     assert list(tools["codes"].inputSchema["properties"]) == ["minutes", "wait"]
@@ -103,7 +104,7 @@ def test_thirty_four_preloaded_tools_with_slim_schemas(tmp_path):
     assert list(tools["logins"].inputSchema["properties"]) == ["op", "name", "site", "user", "length", "symbols"]
     assert list(tools["unsend"].inputSchema["properties"]) == ["messages", "text"]
     assert list(tools["saved"].inputSchema["properties"]) == ["name", "part"]
-    assert list(tools["people"].inputSchema["properties"]) == ["op", "person", "said"]
+    assert list(tools["people"].inputSchema["properties"]) == ["op", "person", "said", "room"]   # room: another room's, from an owner's room
     assert list(tools["zoom"].inputSchema["properties"]) == ["path", "x0", "y0", "x1", "y1"] and "`zoom`" in context.MECHANICS.read_text()
     assert list(tools["attachments"].inputSchema["properties"]) == ["message", "name"]
     assert list(tools["page"].inputSchema["properties"]) == ["code", "tests", "marks", "hint", "bar", "timer", "stall", "chat", "open", "where",

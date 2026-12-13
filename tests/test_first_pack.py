@@ -521,8 +521,13 @@ def test_the_morning_stamp_holds_the_pack_under_its_own_key_and_the_start_size_l
     # 2026-12-10, need-2026-12-09-167: 144,905 to 145,701, Yerk AI's `usage` tool (796 as a room's JSON spaces its entry)
     # 2026-12-11, need-2026-12-10-175: 145,674 to 146,500, Yerk AI's `codes` tool (826 as a room's JSON spaces its entry)
     # 2026-12-11, need-2026-12-11-179: 146,500 to 147,229, Yerk AI's `ask` tool (729 as a room's JSON spaces its entry)
-    assert b["session_start"]["total"] == 147229 and context.PACK not in b["session_start"]["appended"]
-    assert b[context.FIRST] == {context.PACK: 6000, "due": 2400} and b["per_message"]["cap"] == 6445   # need-2026-12-04-146, need-2026-12-06-152 (need-2026-12-05-151 on the same 100) and need-2026-12-07-159 (need-2026-12-07-158 on the same 100): the recall line's 100 each; need-2026-12-09-166 folded over need-2026-12-09-169: its 5; and over need-2026-12-09-170: its 10; need-2026-12-09-167: its 12; need-2026-12-10-174: its 13; need-2026-12-10-175 folded over it: its 12; need-2026-12-10-172: its 14; need-2026-12-11-179: its 15; owner-config-2026-12-12: its 14
+    # 2026-12-12, need-2026-12-12-186: 147,229 to 147,568, the `people` tool's `site` and `room` (339 as a room's JSON spaces its entry)
+    # 2026-12-12, need-2026-12-12-181 folded over it: 147,568 to 147,709, the hands browser's pay clause on another card (141 as a room's JSON spaces it)
+    # 2026-12-12, need-2026-12-12-184 folded over both: 147,709 to 147,908, the `worker` and `schedule` tools' words on `room` (199)
+    # 2026-12-12, need-2026-12-12-184's fix: 147,908 to 147,962, those words' "that is not sealed" (54)
+    # 2026-12-12, need-2026-12-12-188 folded over need-2026-12-12-184: 147,962 to 148,581, Yerk AI's `form_file` tool (619 as a room's JSON spaces its entry)
+    assert b["session_start"]["total"] == 148581 and context.PACK not in b["session_start"]["appended"]
+    assert b[context.FIRST] == {context.PACK: 6000, "due": 2400} and b["per_message"]["cap"] == 6515   # need-2026-12-04-146, need-2026-12-06-152 (need-2026-12-05-151 on the same 100) and need-2026-12-07-159 (need-2026-12-07-158 on the same 100): the recall line's 100 each; need-2026-12-09-166 folded over need-2026-12-09-169: its 5; and over need-2026-12-09-170: its 10; need-2026-12-09-167: its 12; need-2026-12-10-174: its 13; need-2026-12-10-175 folded over it: its 12; need-2026-12-10-172: its 14; need-2026-12-11-179: its 15; need-2026-12-12-186: its 12; need-2026-12-12-181 folded over it: its 14; need-2026-12-12-184 folded over both: its 12; need-2026-12-12-187 folded over that: its 15; need-2026-12-12-188 folded over need-2026-12-12-187: its 17; owner-config-2026-12-12: its 14
 
 
 def test_the_start_size_counts_every_part_of_a_start_and_leaves_out_the_first_messages_key_alone():

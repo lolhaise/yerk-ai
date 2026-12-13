@@ -362,3 +362,71 @@ def test_texting_is_off_by_default_and_with_mode_off(tmp_path, monkeypatch):
             for c in got:
                 c.close()
     assert opened == []
+
+
+C1 = "+15550000103"
+
+
+def test_a_person_added_while_the_link_runs_is_watched_from_then_on_their_chat_at_once_and_a_new_one_from_its_first_row(sock, tmp_path, monkeypatch):
+    import yerk_ai.texting.link as tlink
+    monkeypatch.setattr(tlink, "REWATCH", 0.05)
+
+    async def go() -> None:
+        fb = FakeBridge(sock)
+        fb.chat(1, A1)
+        fb.chat(7, C1)                                              # Casey's chat, there before she is listed
+        fb.add(7, "before the add", ago=60)
+        await fb.start()
+        took: list[tuple[str, str]] = []
+        link = Link(listed(tmp_path), tmp_path, lambda p, m: took.append((p.key, m["text"])) or "them", unix=sock)
+        task = asyncio.create_task(link.start())
+        await until(lambda: link.connected)
+        assert [x["params"]["chat_id"] for x in fb.lines if x["method"] == "watch.subscribe"] == [1]
+        f = tmp_path / "people.toml"
+        f.write_text(LIST + f'\n[people.casey]\nfirst = "Casey"\nhandles = ["{C1}"]\n\n[people.dee]\nfirst = "Dee"\n'
+                     'handles = ["+15550000104"]\n')
+        link.relist(people.load(f))
+        await until(lambda: 7 in link.chats)
+        fb.push(fb.add(7, "hi from casey"))
+        await until(lambda: took)
+        assert took == [("casey", "hi from casey")]                  # her chat from its newest row: never a replay
+        assert link.added.keys() == {"dee"}                           # Dee has no chat yet: the newest chats read again for hers
+        fb.chat(8, "+15550000104")
+        fb.add(8, "first text, a new chat")                           # made after the add, before the link saw the chat
+        await until(lambda: len(took) == 2)
+        assert took[1] == ("dee", "first text, a new chat") and link.added == {}
+        lists = [x["params"]["limit"] for x in fb.lines if x["method"] == "chats.list"]
+        assert lists[:2] == [tlink.CHATS, tlink.CHATS] and set(lists[2:]) == {tlink.NEWEST}
+        n = len(fb.lines)
+        await asyncio.sleep(0.2)
+        assert len(fb.lines) == n                                     # no one waiting: the list is not read again
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await fb.stop()
+    asyncio.run(go())
+
+
+def test_after_an_add_the_people_already_listed_are_still_read_with_no_reconnect_each_chat_theirs_on_the_list_as_it_is_now(sock, tmp_path):
+    async def go() -> None:
+        fb = FakeBridge(sock)
+        fb.chat(1, A1)
+        fb.chat(2, B1)
+        await fb.start()
+        took: list[tuple[str, str]] = []
+        link = Link(listed(tmp_path), tmp_path, lambda p, m: took.append((p.key, m["text"])) or "them", unix=sock)
+        task = asyncio.create_task(link.start())
+        await until(lambda: link.connected)
+        f = tmp_path / "people.toml"
+        f.write_text(LIST + f'\n[people.casey]\nfirst = "Casey"\nhandles = ["{C1}"]\n')
+        link.relist(people.load(f, False))                          # the list read again, as the texting tool's add does
+        fb.push(fb.add(1, "still alex"))
+        fb.push(fb.add(2, "still beta"))
+        await until(lambda: len(took) == 2)
+        assert took == [("alex", "still alex"), ("beta", "still beta")]
+        assert link.chats == {1: link.people.people["alex"], 2: link.people.people["beta"]}
+        assert all(link.chats[c] is link.people.people[k] for c, k in ((1, "alex"), (2, "beta")))
+        assert [x["method"] for x in fb.lines].count("watch.subscribe") == 2     # the same link: no reconnect, no second watch
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await fb.stop()
+    asyncio.run(go())

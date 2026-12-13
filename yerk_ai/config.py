@@ -137,6 +137,8 @@ ROOM_WORDS = {
     "allow": "permission rules beyond Read (the tool goes in `tools` too); the gates run first. An owner room carries [defaults] allow unless it sets its own",
     "allow_remove": "tools an owner room does without, out of the allow it inherits from [defaults]",
     "also": "which of yerkd.toml's [memory] also roots reach the room's recall, read_memory and names (unset: all of them)",
+    "browser_folder": "where the room's own browser add-on sees the room's work/browser folder when it sees that folder alone (a "
+    "container's, such as /data): form_file puts a file there and names it by this path (unset: the room's browser reads its work folder)",
     "card": "count: a room with people shows its newest holding line and a step count, never a step's words "
     "(unset, steps or any other value: the owner rooms' card, the model's newest line and one row per step, done or not done)",
     "channel": "the chat the room is, discord:<channel id>",
@@ -181,7 +183,8 @@ ROOM_WORDS = {
     "allowlist, its memory tools reading this room's lines alone",
     "thinking_panel": "owner-only rooms: a thinking line on the card, about 5 s a reply (default false)",
     "timezone": "the room's IANA zone: its clock line (default UTC) and its jobs (else [memory] timezone)",
-    "tools": "the built-in tools the room's Claude Code gets (--tools); a shell tool brings the sandbox",
+    "tools": "the built-in tools the room's Claude Code gets (--tools); a shell tool brings the sandbox; a room with people that lists "
+    "Read gets Write and Edit too, which, added so, land in its own work folder alone",
     "topic_recall": "the room's own lines on the message's topic, and the search of a question about the past, in its recall part (default true)",
     "voice": "the room's voice file, the session start's room_voice part",
     "watch": "discord:<channel id> of a channel the room watches: [watch] assistants' messages there go in its day log, never answered",
@@ -345,7 +348,19 @@ YERKD_WORDS = {
                              "held before any model reads it (default none)",
                 "hold_hours": "hours a held text's card waits for the owner's word; past it the card says expired, not sent, "
                               "and nothing can send it (default 6)"},
-    "needs": {"account": "the account `yerk needs build` runs on (default [curate] account, else the workers' pick)",
+    "needs": {"account": "the account `yerk needs build` runs on (default [curate] account, else the workers' pick); with at_once "
+                         "above 1 the pipeline's need workers run on it alone too, as before (default unset: the accounts key)",
+              "at_once": "how many needs may be on the road at once, each built, checked, fixed and read cold as soon as it can be, "
+                         "then merged and deployed one at a time in order, each caught up with main at its turn by a fold worker "
+                         "(default 1: one need at a time, the rest queued)",
+              "accounts": "with at_once above 1, the accounts a need's worker may run on, a list: each one not resting and under "
+                          "week_stop, the fewest need workers and the lowest week first (default every account in accounts.toml)",
+              "week_stop": "with at_once above 1, the percent of its week past which an account takes no need worker (default 90)",
+              "second_under": "with at_once above 1, the percent of its week under which an account takes a second need worker; "
+                              "never a third (default 50)",
+              "first": "rooms whose needs go first, a list: they start, land and are tested before any other's (default none)",
+              "test_slots": "how many need workers' test commands run at once, 2 or more, slot 0 kept for the need landing now; "
+                            "one past them waits, up to hold_wait_minutes, then exits 75 with nothing run (default none: no slots)",
               "cap_minutes": "a builder's minutes before it is stopped (default 60)",
               "auto": "the pipeline: a filed need is built, checked, read cold, merged, deployed and live with no person, one at a "
                       "time, and one filed before it and never built is queued on its next tick (default true when the private "
@@ -532,6 +547,24 @@ def trusted(conf: dict[str, Any]) -> bool:
     return conf.get("shell") == "trusted"
 
 
+def room_tools(name: str, conf: dict[str, Any]) -> list[str]:
+    """The built-in tools a room's Claude Code gets (--tools): rooms.toml's, and Write and Edit after them for a room with
+    people that reads files (Read), where its list leaves them out (a person's room is made with Read, Grep and Glob alone,
+    trusted when the room it is made like is), so it keeps files of its own: they land in its work folder alone, the one
+    folder the daemon's Edit rule covers when its own list writes nothing (writes_own), and a write anywhere else is asked with
+    nobody at the keyboard to say yes. An owner room and a room with no Read get their list as written."""
+    tools = [str(t) for t in conf.get("tools") or []]
+    if "Read" not in tools or not people(name, conf):
+        return tools
+    return tools + [t for t in ("Write", "Edit") if t not in tools]
+
+
+def writes_own(conf: dict[str, Any]) -> bool:
+    """Whether a room's own tools (rooms.toml's) write a file: a file tool that writes or a shell. A trusted room's Edit
+    rule on its layer comes with them alone, so Write and Edit that room_tools adds reach its work folder and no further."""
+    return bool(set(conf.get("tools") or []) & {*EDITS, *SHELLS})
+
+
 def unwalled(conf: dict[str, Any]) -> str:
     """What in a trusted room's rooms.toml would undo the daemon's wall, "" for nothing: a sandbox key past the denies and
     the network allowlist (turning it off, a command run outside it, a folder re-opened or made writable), or an `allow`
@@ -621,10 +654,10 @@ def override(state: Path, name: str) -> dict[str, Any]:
         return {}
 
 
-def added(state: Path, name: str) -> list[dict[str, str]]:
+def added(state: Path, name: str, key: str = "people") -> list[dict[str, str]]:
     """The people the owner had a room answer by asking (the people tool), from its override: each {"id", "name", "day",
-    "by"} whose id is a Discord user id; [] when none."""
-    raw = override(state, name).get("people")
+    "by"} whose id is a Discord user id; [] when none. `key` "sites": the webhooks it answers as its person (`site`)."""
+    raw = override(state, name).get(key)
     return [{k: str(v) for k, v in p.items()} for p in raw if isinstance(p, dict) and discord_id(p.get("id"))] if isinstance(raw, list) else []
 
 

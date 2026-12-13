@@ -10,6 +10,10 @@ epoch, the time its writer last wrote it; a second line, when there, is a few wo
   status; held, it looks again every LOOK seconds up to W minutes ([needs] hold_wait_minutes) and, still held, prints one
   line and exits WAITED without running COMMAND. Started with PYTHONPATH the daemon's checkout for its own import, it hands
   COMMAND the caller's own PYTHONPATH back (CALLER, needs.waiter), so a test run through it imports the worker's tree.
+- The test slots ([needs] test_slots K, `--slots DIR --of K`): before COMMAND, after the hold, one of K slot files in DIR
+  held by flock (an open fd is enough, so a read-only bind serves) for as long as COMMAND runs; slot 0 only for a waiter
+  started with `--kept` (the workers of the need landing now), so its checks never wait behind the road's. None free within
+  --wait minutes: one line and WAITED, COMMAND never run. A DIR that is not there holds nothing (`take`).
 - The path's own check (`usable`): one a unit's property, a shell or a bind could split, misread or widen holds nothing,
   and so does one the daemon would read somewhere else than its writer writes it (OWN_TMP) and one that is there and is
   not a regular file (the reader opens only such a file, never waiting on it). It alone decides whether the pipeline reads
@@ -23,6 +27,7 @@ import argparse
 import codecs
 import contextlib
 import contextvars
+import fcntl
 import os
 import re
 import shlex
@@ -37,6 +42,7 @@ from typing import Callable, Iterable, Iterator, Sequence
 from . import words
 
 MINUTES, WAIT_MINUTES, LOOK, WAITED = 10.0, 15.0, 30.0, 75   # [needs] hold_minutes, hold_wait_minutes; a look; EX_TEMPFAIL
+SLOT_LOOK, SLOT, SLOTS = 5.0, "slot-{}", "needs-slots"   # a look for a free test slot; a slot file's name; their folder in the state folder
 WHOLE = re.compile(r"[0-9]{1,20}")            # a first line of more digits is no time: it holds nothing
 BAD = re.compile(r"[\s'\"\\:,]")              # a unit property's separator, a shell's word end or quote: never in a hold's path
 CALLER = "YERK_HOLD_PYTHONPATH"                  # the caller's own PYTHONPATH, handed back to COMMAND (needs.waiter)
@@ -166,6 +172,37 @@ def minutes(value: object, default: float) -> float:
     return m if m >= 0 else default
 
 
+def slots(value: object) -> int:
+    """[needs] test_slots as a whole number of slots, 2 or more (slot 0 is the landing need's alone); 0, none, for anything else."""
+    try:
+        k = int(str(value)) if value not in (None, "", True, False) else 0
+    except (TypeError, ValueError):
+        return 0
+    return k if k >= 2 else 0
+
+
+def take(folder: str, k: int, kept: bool) -> int | None:
+    """One of the `k` slot files in `folder` held by flock, its fd (the slot is held while it is open): slot 0 first and only
+    for `kept`, else 1 to k-1; None while each it may take is held. A slot file not there is made where the folder may be
+    written, else opened read-only, as a unit shown the folder read-only opens the daemon's."""
+    for i in ([0] if kept else []) + list(range(1, k)):
+        path = os.path.join(folder, SLOT.format(i))
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_CREAT | os.O_CLOEXEC, 0o600)
+        except OSError:
+            try:
+                fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
+            except OSError:
+                continue
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(fd)
+            continue
+        return fd
+    return None
+
+
 def first(data: bytes) -> str:
     """The first line of the bytes the reader read, stripped, and nothing after it ever decoded, so a why of any encoding or
     length (cut mid-character at FIRST) never garbles the time: a UTF-16 file read by its BOM, else UTF-8 with its BOM
@@ -207,6 +244,9 @@ def main(argv: Sequence[str], sleep: Callable[[float], None] = time.sleep, clock
     ap.add_argument("--file", default="", help="the hold file ([needs] hold); empty: never held")
     ap.add_argument("--minutes", default=str(MINUTES), help="how old the file's time may be and still hold ([needs] hold_minutes)")
     ap.add_argument("--wait", default=str(WAIT_MINUTES), help="minutes to wait for the hold to end ([needs] hold_wait_minutes)")
+    ap.add_argument("--slots", default="", help="the test slots' folder ([needs] test_slots); empty: no slot taken")
+    ap.add_argument("--of", default="0", help="how many test slots there are ([needs] test_slots)")
+    ap.add_argument("--kept", action="store_true", help="the landing need's worker: slot 0, kept for it, first")
     ap.add_argument("command", nargs=argparse.REMAINDER, help="-- then the command")
     a = ap.parse_args(list(argv))
     cmd = a.command[1:] if a.command[:1] == ["--"] else a.command
@@ -219,6 +259,22 @@ def main(argv: Sequence[str], sleep: Callable[[float], None] = time.sleep, clock
             print(words.HOLD_WAITED.format(span=words.span(wait * 60), code=WAITED), flush=True)
             return WAITED
         sleep(min(LOOK, left))
+    k = slots(a.of)
+    slot: int | None = None
+    while k and a.slots and os.path.isdir(a.slots) and (slot := take(a.slots, k, a.kept)) is None:
+        if (left := end - clock()) <= 0:
+            print(words.HOLD_NO_SLOT.format(span=words.span(wait * 60), code=WAITED), flush=True)
+            return WAITED
+        sleep(min(SLOT_LOOK, left))
+    try:
+        return run(cmd)
+    finally:
+        if slot is not None:
+            os.close(slot)
+
+
+def run(cmd: list[str]) -> int:
+    """COMMAND run with the caller's own PYTHONPATH, its status as a shell gives it."""
     env = dict(os.environ)
     if CALLER in env:                            # needs.waiter's: COMMAND gets the caller's own PYTHONPATH, never the daemon's
         env.pop("PYTHONPATH", None)
