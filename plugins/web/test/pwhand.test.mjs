@@ -210,3 +210,14 @@ test("hand-proxy.mjs with no server named says how it is run", async () => {
   assert.equal(r.status, 2);
   assert.match(r.stderr, /usage: node plugins\/web\/hand-proxy.mjs/);
 });
+
+test("a fault inside the hand is its answer's refusal, and the proxy and the room's browser go on", async () => {
+  const { p, got } = wired({ startHand: async (_page, o) => ({ ended() { throw new Error("a fault in the view"); }, end: (w) => o.onEnd(w), close: async () => {} }) });
+  await p.client(call(1, HAND));
+  assert.match(textOf(got.toClient[0]), /browser_hand: a fault in the view/);
+  assert.equal(got.toClient[0].result.isError, true);
+  await p.client(call(2, HAND, { action: "take" }));
+  assert.match(textOf(got.toClient[1]), /the tab is back/);
+  await p.client(call(3, "browser_click", { target: "Next" }));
+  assert.ok(got.lines.some((m) => m.id === 3));
+});

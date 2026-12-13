@@ -181,7 +181,11 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
     if (asks && msg.method === "tools/list") lists.add(msg.id);
     if (asks && msg.method === "tools/call") {
       const name = msg.params?.name;
-      if (name === HAND) return answer(msg.id, await hand(msg.params?.arguments));
+      if (name === HAND) {
+        // whatever the hand meets is its answer's refusal, never a fault that ends the proxy and the room's browser with it
+        const out = await hand(msg.params?.arguments).catch((err) => said(`browser_hand: ${firstLine(err?.message || err) || "it failed"}`, true));
+        return answer(msg.id, out);
+      }
       if (slot && !READS.has(name)) return answer(msg.id, said(`${name} waits: the tab is on the person's screen. browser_hand take ends that now; until then this browser only reads`, true));
       if (pending) notes.set(msg.id, pending);
       pending = "";

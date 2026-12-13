@@ -23,7 +23,7 @@ const child = spawn(argv[at + 1], argv.slice(at + 2), { stdio: ["pipe", "pipe", 
 const line = (out) => (text) => out.write(`${text}\n`);
 const p = proxy({ toClient: line(process.stdout), toServer: line(child.stdin), settings: resolveSettings(rest), worker: Boolean(here.worker) });
 child.stdin.on("error", () => {});
-readline.createInterface({ input: process.stdin, crlfDelay: Infinity }).on("line", (l) => void p.client(l)).on("close", async () => {
+readline.createInterface({ input: process.stdin, crlfDelay: Infinity }).on("line", (l) => void p.client(l).catch(() => {})).on("close", async () => {
   await p.end("the room's session ended");
   child.stdin.end();
 });
