@@ -8,7 +8,7 @@
 # The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and
 # Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 [session_start]
-total = 148581
+total = 149770
 
 # Load order, most stable first, so the cached start of the prompt survives.
 # The first parts are Claude Code's own (its default prompt, the built-in tools
@@ -626,12 +626,30 @@ total = 148581
 # 2026-12-12, need-2026-12-12-188: main 3d821083 folded in (need-2026-12-12-184's 253 on the `worker` and `schedule`
 # entries, to 42,625) beside this branch's 619 on the `form_file` entry, each measured again on the merged tree at its
 # own figure: yerk_tools 43,244, the total the sum of the merged parts, 148,581.
+# 2026-12-12, need-2026-12-12-185, folded over need-2026-12-12-188: the hands plug-in's desktop entry gains its Mac
+# side (where, window, to, direction, amount, scroll and drag, and its words on HandsEye), and its mac entry a clause
+# sending the Mac's screen to desktop's where: mac. Measured the hands-line way, each entry built from the plug-in's own
+# list as a room's JSON holds it plus Claude Code's own key (31 an entry), a build that gives desktop, mac, mail and
+# applied at the plug-in's main exactly as the fixture holds them: at its branch need-2026-12-12-185 desktop 1,381 to
+# 2,469 and mac 1,309 to 1,345, 1,124 more, so 14,546 to 15,670 over need-2026-12-12-181's browser (the plug-in's own
+# count, 14,428 to 15,508 bytes, has no space after a comma or a colon). No other line was lowered to pay for it, the
+# total rose by the 1,124 (folded over need-2026-12-12-188: 148,581 to 149,705).
+# 2026-12-13, need-2026-12-12-185's fix (its deeper check's answer): the desktop entry's `window` words name the match (an
+# app's whole name wins) and typing (type types only while the window is in front). Measured the same way, at the hands
+# plug-in's branch need-2026-12-12-185 desktop 2,469 to 2,534, 65 more, so 15,670 to 15,735 (the plug-in's own count,
+# 15,508 to 15,573 bytes). No other line was lowered to pay for it, the total rose by the 65: 149,705 to 149,770.
+# 2026-12-13, need-2026-12-12-185: main 6fba8b47 folded in (need-2026-12-12-184's 253 and need-2026-12-12-188's 619 on
+# Yerk AI's tools, to 43,244, and the total to 148,581) beside this branch's 1,189 on the `mcp__hands__` line, each
+# measured again on the merged tree at its own figure: mcp__hands__ 15,735 (the hands entries built from the plug-in's
+# own list at its branch need-2026-12-12-185 give 15,724, desktop, mac, mail and applied exactly as they stand here, the
+# browser and discord 6 and 5 under their lines, which this branch never moved), yerk_tools 43,244 as main has it, the
+# total the sum of the merged parts, 149,770.
 [session_start.claude_code]
 claude_code_prompt = 10966
 builtin_tools = 12132
 yerk_tools = 43244
 deferred_tool_names = 6180
-mcp__hands__ = 14546
+mcp__hands__ = 15735
 mcp__web-ladder__web_image = 913
 skills = 0
 
@@ -816,7 +834,8 @@ typical = 1500
 # 2026-12-13, need-2026-12-12-188, folded over need-2026-12-12-187: 6,484 to 6,501, the recall part's 17 below.
 # 2026-12-13, owner-config-2026-12-12, folded over need-2026-12-12-188 (main 6b274868): 6,501 to 6,515, the recall part's 14 below.
 # 2026-12-13, need-2026-12-12-190, folded over owner-config-2026-12-12 (main 5f3eb2d7): 6,515 to 6,529, the recall part's 14 below.
-cap = 6529
+# 2026-12-13, need-2026-12-12-185, folded over need-2026-12-12-190 (main 6fba8b47): 6,529 to 6,541, the recall part's 12 below.
+cap = 6541
 
 # The parts every message carries, one cap each: the clock line, the metadata line and, in an owner room, the place line.
 [per_message.parts]
@@ -973,7 +992,13 @@ output_cap = 10000
 # own screen behind the web plug-in's hand proxy); the census rides whole or not at all, so 14 more, exactly what the name
 # needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the
 # same 14.
-recall = 2879
+# 2026-12-13, need-2026-12-12-185, folded over need-2026-12-12-190 (main 6fba8b47): 2,891 (main's 2,879 and these 12).
+# On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,879 on main 6fba8b47 as the
+# recall part renders it, and 2,891 with this branch's mac-screen name (the Mac's screen seen, and a click, a scroll or a
+# drag in a Mac window, through the hands plug-in's desktop); the census rides whole or not at all, so 12 more, exactly
+# what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap
+# above rose by the same 12.
+recall = 2891
 # Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook
 # or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 rules = 1500

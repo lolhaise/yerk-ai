@@ -9,6 +9,24 @@ files into pieces changes.
 
 ## 2026-12-12
 
+### need-2026-12-12-185 (the Mac's screen, and a click, a scroll or a swipe in a Mac window, as the desktop tool does on the PC)
+
+- The hands plug-in's `desktop` takes `where: mac`: windows, health, a screenshot of the Mac's screen, a part of it or one
+  window by words of its app or title (iPhone Mirroring, say), and click, type, scroll and drag there. Before, the `mac`
+  tool's plain ssh held no grant of the Mac's own, so its screencapture made no picture and nothing could be clicked.
+- The Mac's side is a small app of the plug-in's own, built and signed on the Mac by the plug-in and started for each
+  call, so the Screen Recording and Accessibility switches are that app's, each turned on once by the owner; one that
+  is off is said with where to turn it on. Acts wait for the owner's word (hands' branch need-2026-12-12-185).
+- An act in a named window goes only where that window is in front: a spot another window, a banner or the menu bar
+  covers is refused with nothing pressed, and a window's picture says when something covers part of it. Words naming
+  more than one window, and no app by its whole name, are refused with those windows listed. Typing can be named to a
+  window and then goes only while it is in front. A picture of the Mac is kept ten minutes, here and on the Mac.
+- **Upgrading:** budgets.toml's `mcp__hands__` rises by 1,189 to 15,735 and `total` with it to 149,770 (over
+  need-2026-12-12-188's 148,581 below), the desktop entry's Mac side and the mac entry's clause on it as a room sends
+  them, and the per-message recall part and its cap by 12 (the census's new name), to 2,891 and 6,541 (each over
+  need-2026-12-12-190's raise below), each with its dated note; an install with its own budgets.toml takes the same
+  lines. The Mac needs Apple's Command Line Tools.
+
 ### room-races-2026-12-12 (no folder of a room can be swapped for a link between Yerk's check and its write or read, and the rooms' walls live in a module of their own)
 
 - What Yerk writes in a room's work folder, or reads from it, goes through the folder held open from the room's own folder
