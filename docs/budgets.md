@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 147229`
+- `total = 147568`
 
 ## [session_start.claude_code]
 
@@ -224,9 +224,11 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-11, need-2026-12-11-179: Yerk's own `ask` tool (an owner room asks the other assistant in the channel it watches for a step only that assistant can do, one post there under a mention of it, and its answer comes back as a turn of its own), 729 as a room's JSON spaces its entry, measured the way the `codes` (826), `usage` (769), `setup` (630) and `new_room` (1,097) lines were, each of those read again at its own figure on this tree: yerk_tools 41,304 to 42,033. No other line was lowered to pay for it, the total rose by the 729 (to 147,229).
 
+2026-12-12, need-2026-12-12-186: the `people` tool's `site` (a webhook a website posts a person's words through, answered in that person's room as its person, never the owner) and its `room` (another room's people, from the owner's rooms alone), its entry 759 to 1,098 as a room's JSON spaces it, 339 more, measured the way the `ask` (729), `codes` (826), `usage` (769), `setup` (630) and `new_room` (1,097) lines were, each of those read again at its own figure on this tree: yerk_tools 42,033 to 42,372. No other line was lowered to pay for it, the total rose by the 339 (to 147,568).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 42033`
+- `yerk_tools = 42372`
 - `deferred_tool_names = 6180`
 - `mcp__hands__ = 14405`
 - `mcp__web-ladder__web_image = 913`
@@ -352,9 +354,11 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-11, need-2026-12-11-179: 6,416 to 6,431, the recall part's 15 below.
 
-2026-12-12, need-2026-12-12-187: 6,431 to 6,446, the recall part's 15 below.
+2026-12-12, need-2026-12-12-186: 6,431 to 6,443, the recall part's 12 below.
 
-- `cap = 6446`
+2026-12-12, need-2026-12-12-187: 6,443 to 6,458, the recall part's 15 below.
+
+- `cap = 6458`
 
 ## [per_message.parts]
 
@@ -413,9 +417,11 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-11, need-2026-12-11-179: 2,781. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,766 on main bd0a39a6 as the recall part renders it, and 2,781 with this branch's assistant-ask name (an owner room asks the other assistant where it watches for a step only that assistant can do, its answer back as a turn); the census rides whole or not at all, so 15 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 15.
 
-2026-12-12, need-2026-12-12-187: 2,796. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,781 on main 42d8aff5 as the recall part renders it, and 2,796 with this branch's person-writes name (a person's room creates and changes files in its own work folder with Write and Edit); the census rides whole or not at all, so 15 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 15.
+2026-12-12, need-2026-12-12-186: 2,793. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,781 on main 42d8aff5 as the recall part renders it, and 2,793 with this branch's room-sites name (a person's room takes its person's words from a website that posts them through a webhook on its channel, as that person); the census rides whole or not at all, so 12 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 12.
 
-- `recall = 2796`
+2026-12-12, need-2026-12-12-187: 2,808. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,793 on main 9719814c as the recall part renders it, and 2,808 with this branch's person-writes name (a person's room creates and changes files in its own work folder with Write and Edit); the census rides whole or not at all, so 15 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 15.
+
+- `recall = 2808`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 
@@ -1421,9 +1427,11 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, parallel-needs-2026-12-12 fix 1: the line file written on every tick while a head is on the land line and removed at at_once 1 or when the line is empty, a ready need whose pull request a person merged taken down checked's merged road (and a land turn's merge refused on a merged one), a pause cleared at 1 and said to the need that takes the line, not folded to fit: pipeline.py 26 (line() 1 fewer, its docstring 2 more; hand 9, 3 of them its docstring, checked's own road 3 fewer into it; waited 8, 3 of them its docstring; the tick's read of a ready need 2; the refused merge's road 2; the pause cleared at 1 5; the paused line at the take 2; land's docstring 2), words.py 0 (the paused line's words fit the need that takes the line). 48,408: 48,382 plus 26.
 
-2026-12-12, need-2026-12-12-187: a room with people that lists Read starts with Write and Edit after its own tools, so a person's room, made with Read, Grep and Glob alone (trusted when the room it is made like is), keeps files in its own work folder, where the daemon's Edit rule already lands them, and a trusted room's rule on its layer comes with a tool of its own list that writes, so the two added reach no further, not folded to fit: config.py 19 (room_tools 10, 5 of them its docstring; writes_own 4, 2 of them its docstring; the blank lines before each 4; the tools key's words 1), daemon.py 0 (the spec's tools from room_tools, the layer's rule on writes_own). 48,427: 48,408 plus 19.
+2026-12-12, need-2026-12-12-186: a person's room answers the webhook a website posts its person's words through, as that person, set from an owner's room with no settings edit and no restart (the people tool's `site` and `room`), not folded to fit: daemon.py 45 (tool_people's site, its other room and its lines said of that room 23, sites_on 11, elsewhere 7, joined's sites 3, the start's 1), channels/discord.py 28 (site, the webhook's message read and refused in words, 15; hear 5; add_room's sites 3; sender_of's site 3; the table and the docstring's line 2), words.py 20 (the site's lines, the other room's and in_room), mcp_server.py 3 (the people entry's `site` and `room`), config.py 0 (added's key). 48,504: 48,408 plus 96.
 
-- `lines = 48427`
+2026-12-12, need-2026-12-12-187: a room with people that lists Read starts with Write and Edit after its own tools, so a person's room, made with Read, Grep and Glob alone (trusted when the room it is made like is), keeps files in its own work folder, where the daemon's Edit rule already lands them, and a trusted room's rule on its layer comes with a tool of its own list that writes, so the two added reach no further, not folded to fit: config.py 19 (room_tools 10, 5 of them its docstring; writes_own 4, 2 of them its docstring; the blank lines before each 4; the tools key's words 1), daemon.py 0 (the spec's tools from room_tools, the layer's rule on writes_own). 48,523: 48,504 plus 19.
+
+- `lines = 48523`
 
 ## Uncapped
 

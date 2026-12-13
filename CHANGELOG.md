@@ -22,9 +22,29 @@ files into pieces changes.
 - An owner room starts with the tools rooms.toml lists, as before; so does a room with people that lists no Read.
 
 **Upgrading**: nothing to set: a room with people that lists Read has Write and Edit from its next process start.
-budgets.toml's `[per_message.on_hit] recall` rises by 15 to 2,796 and `[per_message] cap` by the same 15 to 6,446, for
-the person-writes name in the answer to "what can you do"; `[code] lines` by 19 to 48,427. An install that keeps its own
+budgets.toml's `[per_message.on_hit] recall` rises by 15 to 2,808 and `[per_message] cap` by the same 15 to 6,458, for
+the person-writes name in the answer to "what can you do"; `[code] lines` by 19 to 48,523. An install that keeps its own
 budgets.toml raises them the same.
+
+### need-2026-12-12-186 (a person's room takes its person's words from a website, set up from an owner's room, no restart)
+
+- A website that posts a person's words into their room's channel through a webhook got no turn: Yerk answered a webhook
+  only when yerkd.toml's `test_senders` named it, a list read once at the start and answered as the owner, the `people`
+  tool refused a webhook, and no room edits yerkd.toml or restarts Yerk, so each new person's site waited on both.
+- Now the `people` tool takes op `site`: `person` names a message the site's webhook sent in the room's own channel (its id,
+  the [m:ID] that ends its day-log line, or its link), and from its next message on that webhook is answered there as the
+  room's person, never as the owner, at every start after too. `drop` by the webhook's name or id stops it, and with no op
+  the tool lists it. Only on the owner's own words of that turn.
+- The tool's new `room` lets an owner's room read or change another room's people and sites in that room's place, so the
+  room that made a person's room sets up its site too; its lines name that room. No other room may name one.
+- A site's webhook is never a test sender's, Yerk's own, a bot's or another assistant's message, and never added in a room
+  that answers no person or where rooms.toml's `people` is refused at the start (each said in words); a room whose person
+  is dropped answers its site no more. Its messages pass the webhook loop guard as a test sender's do. It is kept in the
+  daemon's override under the state folder beside the people the room answers; yerkd.toml and rooms.toml are never
+  written, and `test_senders` stays the owner's test list.
+
+**Upgrading**: nothing to do. budgets.toml's `yerk_tools` rises by 339 (the `people` entry) with the session total, the
+per-message recall part and its cap by 12 (the census's new name), and the [code] ceiling by 96.
 
 ### parallel-needs-2026-12-12 (up to [needs] at_once needs built, checked and read cold at once, landed one at a time in order)
 
