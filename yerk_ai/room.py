@@ -180,6 +180,24 @@ REFUSAL_RECAP = ("(Yerk AI: this is a new session. The previous one was moved to
                  "so its messages are not in this context.)")
 NEW_RECAP = "(Yerk AI: the owner asked for a new session with /new, so this is a new one. The last reply here began: \"{last}\")"
 AUDIENCE_RECAP = "(Yerk AI: who this room answers changed, so this is a new session; nothing of the earlier one is in this context.)"
+
+
+class OtherAudience(Exception):
+    """A post refused on the channel's loop right before its send (Room.fits, DiscordChannel.post_check): who the room answers is
+    not who the session that made its words was made for. Nothing of it was posted."""
+
+
+class CardText(str):
+    """A card's text and its own comparison (`fits`: Room._card_fits for a turn's card, a worker's for its card; None: the
+    harness's words alone) as one value, from the call that hands it over to the edit that shows it (DiscordChannel._edit),
+    which makes that comparison right before the edit and never another text's. A channel with no guard reads the text."""
+    fits: Callable[[], bool] | None = None
+
+    @classmethod
+    def of(cls, text: str, fits: Callable[[], bool] | None) -> CardText:
+        said = cls(text)
+        said.fits = fits
+        return said
 CARRY = ("seed.json", "copy-tail", "back-tail", "fresh-next", "freshen")   # what would carry a session's words into the next (_new_audience)
 TAIL_HEAD = ("## Said after the summary above was written\n(Yerk AI: while the summary above was being written, this room "
              "went on talking. Here is each message and the room's reply since, word for word and in order, with their times. "
@@ -202,7 +220,7 @@ MIDTURN = ("off", "log", "on")            # [session] precompact_midturn: a copy
 
 class Channel(Protocol):
     def open_card(self, room: str, text: str) -> None: ...   # post the turn's card
-    def progress(self, room: str, text: str) -> None: ...            # edit the room's card
+    def progress(self, room: str, text: str) -> None: ...            # edit the room's card (a CardText: its comparison with it)
     def reply(self, room: str, text: str, inbound: list[str],          # card off (or kept with `card`), reply on
               card: str | None = None, key: str | None = None) -> list[str]: ...
     def notice(self, room: str, text: str, inbound: list[str],        # a visible failure: the card kept with
@@ -239,6 +257,7 @@ class Room:
         self.fresh_next: str | None = None        # a recap: the next turn starts a fresh session
         self.fresh_for = ""                       # who the session whose reply it carries was made for ("": none)
         self.card = Card()
+        self.card_made: set[str] = set()          # who each session whose words are on the card was made for (_card_fits)
         self.turn_key = ""                        # the idempotency key of the result being produced
         self.fast_state, self.fast_told = "", False   # fast_mode_state Claude Code last reported; a refusal said already
         self.to_open: dict[str, str] = {}         # path -> name: images, voice notes and videos sent in since the last result
@@ -1157,13 +1176,13 @@ class Room:
         privacy = str(self.conf.get("privacy", "owner"))
         self.card = Card(thinking=flag(self.conf.get("thinking_panel")) and privacy == "owner",
                          people=self.name if self.conf.get("people") and self.conf.get("card") == "count" else "")   # only "count": the short card
-        self.card.narration = note                # a harness line from the first post, until the model's first words
+        self.card.narration, self.card_made = note, set()   # a harness line from the first post, until the model's first words
         self.turn_key, self.bounced, self.silent_bounced, self.stub_bounced = uuid.uuid4().hex[:12], False, False, False
         self.note_bounced = self.board_bounced = self.retired_bounced = self.paste_bounced = self.sheet_bounced = self.said_bounced = False
         self.filing_bounced = False
         self.fold_bounced = False
-        if edit:                                  # the card its message got while it waited on a compaction (submit)
-            self.channel.progress(self.name, self.card.render())
+        if edit:                                  # the card its message got while it waited on a compaction (submit): a new
+            self.channel.progress(self.name, self.card.render())   # card's harness line, no session's words, so no comparison
         else:
             self.channel.open_card(self.name, self.card.render())   # state first from the first post
 
@@ -1587,8 +1606,9 @@ class Room:
                 self._midturn(turn)
             except Exception:                     # a copy is never worth the turn it would be made in
                 log.exception("room %s: the copy mid-turn could not start", self.name)
+        self.card_made.add(self.rp.spec.audience if self.rp else "")   # this turn's thread: the process whose stream it reads
         if self.card.feed(ev):
-            self.channel.progress(self.name, self.card.render())
+            self._show()
 
     def _midturn(self, turn: Turn) -> None:
         """A call of the running turn started at more tokens than any before it in the turn (`reached`, from its message_start;
@@ -1617,7 +1637,32 @@ class Room:
     def _note(self, line: str) -> None:
         """A harness line on the card (a hop, a compaction) until the model's next words."""
         self.card.narration = line
-        self.channel.progress(self.name, self.card.render())
+        self._show()                              # the line is the harness's; the rows under it are the sessions'
+
+    def _show(self) -> None:
+        """The card to the channel with its own comparison (_card_fits) as one value (CardText), so the edit that shows the
+        text makes the comparison that came with it, never the room's newest."""
+        self.channel.progress(self.name, CardText.of(self.card.render(), self._card_fits()))
+
+    def fits(self, made: str) -> Callable[[], bool]:
+        """The comparison a post of a session's words meets right before its send: the session was made for `made` (its spec's
+        audience; unstamped, "", never a change, as _answers_run reads one) and the room answers that now."""
+        return lambda: not made or answers(made, audience(self.name, self.conf))
+
+    def _card_fits(self) -> Callable[[], bool]:
+        """The card's comparison: every session whose words are on it (card_made: a run that changed audience mid-turn leaves
+        the earlier session's rows there) and the running one were made for who the room answers now."""
+        each = [self.fits(m) for m in {*self.card_made, self.rp.spec.audience if self.rp else ""}]
+        return lambda: all(f() for f in each)
+
+    def _guard(self, key: str, fits: Callable[[], bool] | None = None) -> None:
+        """Before a post of the running session's words under `key` (its reply; with `fits`, _card_fits, a post of its card:
+        the silent card, the owed one): the comparison handed to the channel, which makes it on its own loop inside the post's
+        coroutine right before each send (DiscordChannel.post_check), where join_added changes who the room answers, so the
+        two never interleave; a difference posts nothing of the session's (OtherAudience; a notice's own line alone). A
+        channel with no guard posts as it did."""
+        if (check := getattr(self.channel, "post_check", None)) is not None:
+            check(self.name, key, fits or self.fits(self.rp.spec.audience if self.rp else ""))
 
     def _turn(self, batch: list[Inbound]) -> None:
         with self.lock:
@@ -1768,7 +1813,8 @@ class Room:
         it ended."""
         own = [m for m in resend if m.id in self.answering or state != "failed"] or resend[:1]
         asked = own[0].text if own else ""
-        notice_ids = self.channel.notice(self.name, f"{words.NOT_DONE} {words.NOT_ANSWERED}\n{plain}",
+        self._guard(self.turn_key, self._card_fits())   # the owed card renders the card, the sessions' rows on it; `plain`
+        notice_ids = self.channel.notice(self.name, f"{words.NOT_DONE} {words.NOT_ANSWERED}\n{plain}",   # is the harness's
                                          [m.id for m in own], card=self.card.owed(plain, asked), key=self.turn_key)
         for m in own:
             self.ledger.inbound_set(m.id, state=state, note=why, reply_ids=",".join(notice_ids))
@@ -1842,12 +1888,21 @@ class Room:
             text = turn.text
             if covered and all(m.cap for m in covered):         # harness messages only: held to their cap
                 text = fit(text, min(m.cap for m in covered), [m.must for m in covered])
-            if quiet := text.strip() == words.NO_REPLY:       # read, nothing to add (a watched channel's message): no post
-                head = f"{words.NOT_DONE} {words.NO_VERDICT}" if self._owed_verdict(ids) else f"{words.DONE} {words.QUIET}"
-                reply_ids = self.channel.silent(self.name, ids, self.card.render(head=head), key=self.turn_key)
-            else:
-                reply_ids = self.channel.reply(self.name, text, ids, card, key=self.turn_key)
-                self.last_reply, self.reply_for = text.strip().split("\n")[0][:160], self.rp.spec.audience
+            quiet = text.strip() == words.NO_REPLY            # read, nothing to add (a watched channel's message): no post
+            try:
+                self._guard(self.turn_key, self._card_fits() if quiet else None)   # a silent turn's post is its card
+                if quiet:
+                    head = f"{words.NOT_DONE} {words.NO_VERDICT}" if self._owed_verdict(ids) else f"{words.DONE} {words.QUIET}"
+                    reply_ids = self.channel.silent(self.name, ids, self.card.render(head=head), key=self.turn_key)
+                else:
+                    reply_ids = self.channel.reply(self.name, text, ids, card, key=self.turn_key)
+                    self.last_reply, self.reply_for = text.strip().split("\n")[0][:160], self.rp.spec.audience
+            except OtherAudience:                 # the room answers others now: nothing posted; its messages run fresh for them (D7)
+                log.info("room %s: turn %s not posted, who the room answers changed since its session was made", self.name, self.turn_key)
+                with self.lock:
+                    self.pending.extendleft(reversed(covered))
+                    self.inflight, self.to_open, self.reading = list(self.pending), {}, False
+                return "fresh", turn
             now = time.time()
             for m in covered:
                 self.ledger.inbound_set(m.id, state="answered", answered=now, turn_id=turn_id, reply_ids=",".join(reply_ids),

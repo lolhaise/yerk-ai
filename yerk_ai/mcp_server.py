@@ -2,14 +2,14 @@
 # official Python SDK) and the send tool's shape are adapted from Hermes Agent v0.22.2,
 # mcp_serve.py (create_mcp_server, messages_send), https://github.com/NousResearch/hermes-agent
 # Copyright (c) 2025 Nous Research. MIT License. See NOTICE.
-"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: thirty-four tools (send,
+"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: thirty-five tools (send,
 unsend, hold, recall, read_memory, remember, worker, schedule, settings, transcribe, voice_note, seen, render, watch, transcripts, need, text, email, delete, github_state,
-page, texts, texting, attachments, zoom, show, people, saved, logins, setup, new_room, usage, codes, ask; setup, new_room, usage and ask the owner's rooms' alone,
+page, texts, texting, attachments, zoom, show, people, saved, logins, setup, new_room, usage, codes, ask, form_file; setup, new_room, usage and ask the owner's rooms' alone,
 new_room because no room writes rooms.toml or acts as the bot, usage because it shows every room and every account and no room reads the ledger, ask because
 the other assistant it asks acts as the owner). Transcribe, voice_note, watch, transcripts, text, email, github_state, attachments, unsend, ask
 and saved are here and not plug-ins because the daemon has the network (github_state the token, unsend, ask and saved the bot) and a room's shell has none, saved
 also because only the daemon reads the secrets and no room may, codes for both (the mailbox's login is a secret), logins because no room
-writes the secrets folder, seen because no owner
+writes the secrets folder, form_file because a room may have no shell to copy a file where its browser reads it, seen because no owner
 room has a Write tool, render because LibreOffice needs a writable /tmp a room's sandbox does not give (and LaTeX a sandbox of its own, a shell or
 none), delete because that sandbox mounts all but the room's folders read-only, zoom because ffmpeg in a room's shell waits on an approval no
 one gives mid-turn, and show because that shell reaches no screen. A worker gets none of it: with [workers] yerk_tools its own stdio server
@@ -104,6 +104,7 @@ class Daemon(Protocol):
     async def tool_texting(self, room: str, op: str, person: str, value: str, said: str) -> dict[str, Any]: ...
     async def tool_attachments(self, room: str, message: str, name: str) -> dict[str, Any]: ...
     async def tool_zoom(self, room: str, path: str, x0: float, y0: float, x1: float, y1: float) -> dict[str, Any]: ...
+    async def tool_form_file(self, room: str, path: str) -> dict[str, Any]: ...
     async def tool_show(self, room: str, path: str, screen: str = "") -> dict[str, Any]: ...
     async def tool_people(self, room: str, op: str, person: str = "", said: str = "", of: str = "") -> dict[str, Any]: ...
     async def tool_saved(self, room: str, name: str = "", part: str = "") -> dict[str, Any]: ...
@@ -111,6 +112,8 @@ class Daemon(Protocol):
                           symbols: bool = True) -> dict[str, Any]: ...
     async def tool_setup(self, room: str, op: str = "list", name: str = "") -> dict[str, Any]: ...
     async def tool_new_room(self, room: str, name: str, person: str, voice: str, who: str, said: str, like: str = "") -> dict[str, Any]: ...
+    async def tool_config(self, room: str, kind: str, to: str = "", name: str = "", file: str = "", hook: str = "",
+                          said: str = "") -> dict[str, Any]: ...
     async def tool_usage(self, room: str, of: str = "", days: int = 7) -> dict[str, Any]: ...
     async def tool_codes(self, room: str, minutes: int = CODE_MINUTES, wait: int = 0) -> dict[str, Any]: ...
     async def tool_ask(self, room: str, text: str) -> dict[str, Any]: ...
@@ -290,7 +293,8 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         report. action "start": `brief` is the whole job (what done looks like, where it ends, what to
         leave alone); optional `tasks` (its checklist rows), `cap_minutes` (default 65), `account`, `model`,
         `effort` (low, medium, high, xhigh, max; default the room's live level), `now` (true: it starts even while the PC is
-        held busy, a run the owner wants started at once; else it waits for room), `room` (default this room), `addons` (your own
+        held busy, a run the owner wants started at once; else it waits for room), `room` (default this room; an owner room
+        that is not sealed names any room, a room with people's worker then running behind that room's walls on its model), `addons` (your own
         add-on tools it gets too, as named here or by server, such as a browser; unnamed it has a shell, files, the web and the
         add-ons this room gives every worker, and reads this room's memory with recall and read_memory where the install gives
         workers those; a step needing `confirmed` it leaves ready for you). Returns its id, folder
@@ -319,7 +323,8 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         workers those, never send, text or email, so a light timed check needing your tools is a note); "script", the shell
         line to run (no model call, its output posted as is, exit 0 with no output posts nothing, a failure alerts the ops room). Any room
         adds, lists and removes its own notes; an agent or script job runs as the owner, so only the owner's
-        rooms set one. `deliver` "announce" (default), "silent" (run and ledger, never post) or, for a script, "tell" (a watch:
+        rooms set one; an owner room that is not sealed names any room by `room` (a room with people's agent job runs behind that room's walls). `deliver`
+        "announce" (default), "silent" (run and ledger, never post) or, for a script, "tell" (a watch:
         this room is told its output when there is any, at most `wakes` turns an hour, default 6). A thing the web will say plainly one
         day ("tell me when X is announced") is such a watch, its line `yerk web-watch "Has X been announced?"`: each run is one paid
         search and no model, this room is told once when the answer turns yes and it then stops searching, so that is never an agent
@@ -404,6 +409,17 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         who the person is to the owner. It answers after Yerk's quiet restart. `said`: the owner's own words in this turn
         asking it, three or more. Say its `line`."""
         return json.dumps(await daemon.tool_new_room(caller_room(ctx), name, person, voice, who, said, like))
+
+    @mcp.tool()
+    async def config(kind: str, room: str = "", name: str = "", file: str = "", id: str = "", said: str = "", *, ctx: Context) -> str:
+        """Changes Yerk's own settings when the owner asks, in the owner's own rooms only. `kind`: test-sender-add, a Discord
+        webhook whose posts Yerk takes as the owner's tests, from `file` (one line of its address, in your work folder) or
+        `name` (its key test-sender-make keeps); test-sender-remove, by its webhook `id`; test-sender-make, a webhook made on
+        `room`'s channel, kept as key `name`, then added; key-put, the key in `file` (in your work folder) moved into the
+        secrets folder as `name`; restart, Yerk's quiet restart, whose outcome is said here after it. A test sender is live at
+        once. `said`: the owner's own words in this turn asking it, three or more. Never write an address, a token or a key
+        in a message. Say its `line`."""
+        return json.dumps(await daemon.tool_config(caller_room(ctx), kind, room, name, file, id, said))
 
     @mcp.tool()
     async def usage(room: str = "", days: int = 7, *, ctx: Context) -> str:
@@ -541,6 +557,14 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         return json.dumps(await daemon.tool_zoom(caller_room(ctx), path, x0, y0, x1, y1))
 
     @mcp.tool()
+    async def form_file(path: str, *, ctx: Context) -> str:
+        """Puts a file of this room's work folder (a resume, a letter, a picture; 20 MB at most) where this room's own browser
+        reads a form's file from, when that browser sees its own folder alone and its file upload cannot read the work folder:
+        `path` the file's path. Returns the path to give that browser's file upload. A room whose browser reads the work folder
+        itself is told so, and its upload takes the file's own path."""
+        return json.dumps(await daemon.tool_form_file(caller_room(ctx), path))
+
+    @mcp.tool()
     async def github_state(branch_or_pr: str, *, ctx: Context) -> str:
         """A branch or a pull request of Yerk's own repository as GitHub has it now, read on the daemon's own token, so a
         room needs no GitHub login and no web fetch for it: `branch_or_pr` is a branch's name (a worker's) or a pull
@@ -661,20 +685,36 @@ def pages(mcp: FastMCP, page: Any) -> None:
         bind(name)
 
 
-def room_config(url: str, room: str, path: Path, token: str = "", servers: dict[str, Any] | None = None) -> Path:
+def room_config(url: str, room: str, path: Path, token: str = "", servers: dict[str, Any] | None = None,
+                private: Path | None = None) -> Path:
     """The per-room --mcp-config file (0600): this server, preloaded, its token as its secret header (the daemon knows the room by
     the token's binding), its `timeout` (10 min) letting a call that answers when done, as transcribe, past Claude Code's 60 s for HTTP;
-    and the room's `mcp` servers from rooms.toml, never as yerk, each stdio one told its own `timeout` in YERK_TOOL_TIMEOUT (need 49)."""
+    and the room's `mcp` servers from rooms.toml, never as yerk, each stdio one told its own `timeout` in YERK_TOOL_TIMEOUT (need 49),
+    and one whose table says `hand = true` run behind the hand proxy (handed), its settings from `private`'s web.json."""
     from .config import write_private
-    write_private(path, json.dumps({"mcpServers": room_servers(url, token, servers)}, indent=1))
+    write_private(path, json.dumps({"mcpServers": room_servers(url, token, servers, private)}, indent=1))
     return path
 
 
-def room_servers(url: str, token: str = "", servers: dict[str, Any] | None = None) -> dict[str, Any]:
+def handed(table: dict[str, Any], private: Path | None = None) -> dict[str, Any]:
+    """A room's server table as Claude Code is given it (need 190): one that says `hand = true`, a stdio Playwright MCP server (its
+    browser_ tools), runs behind the web plug-in's hand-proxy.mjs, which adds browser_hand, the tab put on the person's own screen as
+    web_browser's hand puts one; the key itself never reaches Claude Code. Any other table is as it came, the key taken out."""
+    from .config import REPO
+    own = {k: v for k, v in table.items() if k != "hand"}
+    if table.get("hand") is not True or own.get("type", "stdio") != "stdio" or not own.get("command"):
+        return own
+    args = [str(a) for a in own.get("args") or []] if isinstance(own.get("args", []), list) else []
+    proxy = [str(REPO / "plugins" / "web" / "hand-proxy.mjs"), *(["--private", str(private)] if private else []), "--"]
+    return {**own, "command": "node", "args": [*proxy, str(own["command"]), *args]}
+
+
+def room_servers(url: str, token: str = "", servers: dict[str, Any] | None = None, private: Path | None = None) -> dict[str, Any]:
     """A room's MCP servers by name, as its --mcp-config names them (room_config): its `mcp` table's, then this server as yerk."""
     yerk = {"type": "http", "url": url, "headers": {HEADER: token}, "alwaysLoad": True, "timeout": 600_000}
+    tables = {s: handed(v, private) if isinstance(v, dict) else v for s, v in dict(servers or {}).items()}
     own = {s: {**v, "env": {**v.get("env", {}), "YERK_TOOL_TIMEOUT": str(v["timeout"])}} if v.get("type", "stdio") == "stdio"
-           and isinstance(v.get("timeout"), int) and isinstance(v.get("env", {}), dict) else v for s, v in dict(servers or {}).items()}
+           and isinstance(v.get("timeout"), int) and isinstance(v.get("env", {}), dict) else v for s, v in tables.items()}
     return {**own, "yerk": yerk}
 
 

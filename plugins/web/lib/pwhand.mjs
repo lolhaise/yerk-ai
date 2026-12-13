@@ -1,0 +1,339 @@
+// The browser_ tools' hand (need 190): a room whose browser is a Playwright MCP server (browser_navigate, browser_click,
+// browser_fill_form and the rest, as Microsoft's @playwright/mcp names them) runs it behind this proxy, which passes every
+// message between the room's Claude Code and that server through as it came and adds one tool, browser_hand: the server's
+// current tab put on the person's own screen as the live view web_browser's hand serves (hand.mjs), so the person passes a
+// robot check in front of a form the room filled there and presses its send themselves. The browser never solves a check.
+// The view draws and drives the tab through the server's own browser_run_code_unsafe, with code this proxy writes from
+// fixed shapes (a frame, a tap at a point, text typed, one named key, a scroll, and at the end the emptying or the blank),
+// the person's text and the point as data in them, never code of the room's; that tool stays out of the room's allow. One
+// hand a process, browserHandMinutes at most (web.json's fetch section, as web_browser's); it ends on take, the person's
+// Done, its time or either side's end. While it holds the tab, starting, live or ending, every call of the room's but
+// browser_hand is refused in words, its reads too, and so is the answer to one already on its way; and a hand starts only
+// once the room's other calls have answered, since one still running would end, and the server write its page, while the
+// tab is the person's. Each text or key the person sends marks its field first, that field's autocomplete off; at the end
+// the marked fields still on the page are emptied, or the tab sent to about:blank when that cannot run, before the tab is
+// the room's again, and the first answer after an end says why it ended and which of the two. A worker never hands: it has
+// no person to hand to.
+import { handHost, startHand, tailnet } from "./hand.mjs";
+
+export const HAND = "browser_hand";
+export const DRIVE = "browser_run_code_unsafe";
+export const CALL_MS = 15000;
+export const ASKED_MS = 600000; // a call of the room's with no answer in this long no longer holds a hand back
+export const HAND_TOOL = {
+  name: HAND,
+  description:
+    "Hands this browser's current tab to the person's own screen when a robot check (a picture puzzle) stands in front of a form's send: a live view of the tab at a link you give the person in this room, which passes their own taps, typing, a few named keys and scrolling to it, so they pass the check and press the send themselves; the browser never solves a check. action hand (the default) starts it, take ends it; one tab at a time, 15 minutes at most, and it ends on the person's Done too. Until the tab is back this browser's every other tool waits, its reads too. What the person typed and the page did not take is emptied when the tab comes back, so the person presses the form's own send before Done; after, browser_snapshot says whether the form went, never taken as sent before that. Never from a worker.",
+  inputSchema: { type: "object", properties: { action: { type: "string", enum: ["hand", "take"] } }, additionalProperties: false },
+};
+export const TAKEN = "the room took it back";
+const MARK = "YERK" + "HAND"; // the answer's mark: the code below builds it at run time, so an echo of the code never holds it
+
+const num = (v) => {
+  const n = Number(v);
+  if (!Number.isFinite(n)) throw new Error("not a number");
+  return String(n);
+};
+const shape = (body) => `async (page) => { const m = ["YERK", "HAND"].join(""); ${body} }`;
+const OK = `return m + ":ok:" + m;`;
+// The person's text or key marks, before it goes in and in the same call, the field it goes to: in whichever frame has the
+// focus, its focused element through open shadow roots, when that is an input that takes text, a textarea or a
+// contenteditable. The mark is a map on that frame's window, the field's own autocomplete kept in it; an input's or a
+// textarea's autocomplete is off from its first mark until the end, so Chrome saves none of what is typed there into the
+// tab's history or the profile's session files. A frame that cannot be read fails the input: no text lands unmarked.
+const TYPED = `for (const f of page.frames()) await f.evaluate(() => { let e = document.hasFocus() ? document.activeElement : null; while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement; const field = e instanceof HTMLTextAreaElement || (e instanceof HTMLInputElement && !["checkbox", "radio", "button", "submit", "reset", "file", "image", "range", "color", "hidden"].includes(e.type)); if (e && (field || e.isContentEditable)) { const s = (window[Symbol.for("yerk.typed")] ??= new Map()); if (!s.has(e)) s.set(e, e.getAttribute("autocomplete")); if (field) e.setAttribute("autocomplete", "off"); } });`;
+// The shapes, each a function of page: data goes in as a number or a JSON string, which JavaScript reads as a literal.
+export const CODE = {
+  frame: () => shape(`const b = await page.screenshot({ type: "jpeg", quality: 60, timeout: 10000 }); const v = page.viewportSize() || await page.evaluate(() => ({ width: innerWidth, height: innerHeight })); return m + ":" + v.width + ":" + v.height + ":" + b.toString("base64") + ":" + m;`),
+  tap: (x, y) => shape(`await page.mouse.click(${num(x)}, ${num(y)}); ${OK}`),
+  text: (t) => shape(`${TYPED} await page.keyboard.insertText(${JSON.stringify(String(t))}); ${OK}`),
+  key: (k) => shape(`${TYPED} await page.keyboard.press(${JSON.stringify(String(k))}); ${OK}`),
+  scroll: (n) => shape(`await page.mouse.wheel(0, ${num(n)}); ${OK}`),
+  // every marked field still on the page, in every frame, emptied as the page's own code follows: the native value setter
+  // (a framework's own setter on the element is passed by), then input and change; a contenteditable's text removed; then
+  // its autocomplete as it was. Answers how many.
+  empty: () => shape(`let n = 0; for (const f of page.frames()) n += await f.evaluate(() => { let k = 0; const s = window[Symbol.for("yerk.typed")]; for (const [e, a] of s ?? []) { if (!e.isConnected) continue; const field = e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement; if (field) Object.getOwnPropertyDescriptor((e instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement).prototype, "value").set.call(e, ""); else e.textContent = ""; e.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "deleteContent" })); e.dispatchEvent(new Event("change", { bubbles: true })); if (field) a === null ? e.removeAttribute("autocomplete") : e.setAttribute("autocomplete", a); k++; } s?.clear(); return k; }); return m + ":" + n + ":" + m;`),
+  // the tab sent to about:blank, its old document gone at the commit, when the emptying cannot run
+  blank: () => shape(`await page.goto("about:blank", { waitUntil: "commit", timeout: 10000 }); ${OK}`),
+};
+const OWN = "yerk-hand-"; // the ids of the proxy's own calls
+const EMPTIED = (k) => `what the person typed and the page did not take was emptied: ${k} field(s)`;
+const BLANKED = "what the person typed and the page did not take could not be emptied, so the page was blanked (the tab sent to about:blank)";
+const SHUT = "the person's view of the tab ended, but what they typed and the page did not take could not be emptied, and the tab could not be sent to about:blank, so the tab is not this room's: browser_hand with action take tries both again";
+
+// The reason a text gives, 200 characters at most: its first non-blank line that is no markdown header (one or more #,
+// then a space), as the server's error answers open with one over the line that says why; when every line is a header,
+// the first one's own words.
+const HEADER = /^#+ /;
+const firstLine = (t) => {
+  const lines = String(t ?? "").split("\n").map((l) => l.trimStart()).filter((l) => l.trim()); // a header's space kept to read
+  return (lines.find((l) => !HEADER.test(l)) ?? lines[0]?.replace(HEADER, "") ?? "").trim().slice(0, 200);
+};
+
+// What one answer of the server's carries between the marks; a refusal, an error or an answer with no mark throws.
+export function marked(result) {
+  const text = (result?.content ?? []).filter((c) => c?.type === "text").map((c) => String(c.text)).join("\n");
+  const m = new RegExp(`${MARK}:(.*?):${MARK}`, "s").exec(text);
+  if (result?.isError || !m) throw new Error(firstLine(text) || "the browser's server gave no answer");
+  return m[1];
+}
+
+// A page as hand.mjs's view asks one (screenshot, evaluate for its size, mouse and keyboard), over `run`, one call of
+// browser_run_code_unsafe with the code given; the size is the frame's own, read with it.
+export function mcpPage(run) {
+  let size = [0, 0];
+  const act = async (code) => void marked(await run(code));
+  return {
+    async screenshot() {
+      const [w, h, b64] = marked(await run(CODE.frame())).split(":");
+      size = [Number(w), Number(h)];
+      return Buffer.from(String(b64 ?? ""), "base64");
+    },
+    async evaluate() {
+      return size;
+    },
+    mouse: { click: (x, y) => act(CODE.tap(x, y)), wheel: (_x, y) => act(CODE.scroll(y)) },
+    keyboard: { insertText: (t) => act(CODE.text(t)), press: (k) => act(CODE.key(k)) },
+  };
+}
+
+const said = (text, refused = false) => ({ content: [{ type: "text", text }], ...(refused ? { isError: true } : {}) });
+
+// The proxy: `toClient(line)` and `toServer(line)` write one message each; `client(line)` and `server(line)` take one
+// line from each side. Returns { client, server, end(why, { serverGone }), live() }, serverGone true when the server's
+// own process ended. A line that is no JSON goes on as it came.
+export function proxy({ toClient, toServer, settings = {}, worker = false, deps = {} }) {
+  const lists = new Set(); // the client's tools/list calls, whose answers get browser_hand
+  const mine = new Map(); // this proxy's own calls, by id: { resolve, reject, timer }
+  const notes = new Map(); // a client call's id: the note put before its answer
+  const asked = new Map(); // the room's calls on their way to the server, by id: the tool's name and when it was sent
+  const now = deps.now ?? Date.now;
+  let pending = ""; // why the last hand ended, for the next answer
+  let n = 0;
+  let gone = false; // the server ended: nothing more is sent to it or waited for
+  let slot = null; // { hand, cut, why, starting, flying, ending, how, shut }
+
+  // One call of the proxy's own; its answer never reaches the client, a late one neither (server below).
+  function run(code) {
+    if (gone) return Promise.reject(new Error("the browser's server ended"));
+    const id = `${OWN}${++n}`;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => (mine.delete(id), reject(new Error(`the browser did not answer in ${CALL_MS / 1000} s`))), deps.callMs ?? CALL_MS);
+      timer.unref?.();
+      mine.set(id, { resolve, reject, timer });
+      toServer(JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: DRIVE, arguments: { code } } }));
+    });
+  }
+
+  // The view's calls for hand s, each kept until it settles, which the hand's end waits for; none once that end has begun,
+  // so an input still on its way through the view when Done came never lands after the emptying.
+  const drive = (s) => (code) => {
+    if (s.ending) return Promise.reject(new Error("the hand has ended"));
+    const p = run(code);
+    s.flying.add(p);
+    p.finally(() => s.flying.delete(p)).catch(() => {});
+    return p;
+  };
+
+  // How the end left the tab, in words the room reads: "" when nothing the person typed was left on the page (or the
+  // server is gone, and the page with it), else that it was emptied, one call, or that the page was blanked because it
+  // could not be, one call more; null when neither ran.
+  async function clear() {
+    if (gone) return "";
+    try {
+      const k = Number(marked(await run(CODE.empty())));
+      if (!Number.isInteger(k) || k < 0) throw new Error("the emptying gave no count");
+      return k ? EMPTIED(k) : "";
+    } catch {
+      return run(CODE.blank()).then(marked).then(() => BLANKED, () => (gone ? "" : null));
+    }
+  }
+
+  // The hand's end, however it came: the tab stays the person's while every input already sent lands and what they typed
+  // is cleared; only then is it the room's again. When neither the emptying nor the blank runs and the server still does,
+  // the tab stays shut, every call of the room's but browser_hand refused, and a take runs this again.
+  async function finish(s, why) {
+    await Promise.allSettled([...s.flying]);
+    const how = await clear();
+    if (slot !== s) return;
+    if (how === null) {
+      s.shut = why;
+      return;
+    }
+    s.how = how;
+    slot = null;
+    if (why !== TAKEN) pending = `the tab is back from the person's screen: ${why}${how ? `; ${how}` : ""}; read it with browser_snapshot to see whether the form went, never taken as sent before that`;
+  }
+
+  function ended(s, why) {
+    if (slot !== s || s.ending) return;
+    s.ending = finish(s, why);
+  }
+
+  async function cut(s, why) {
+    if (s.hand) s.hand.end(why);
+    else s.cut ||= why;
+    await s.starting;
+    await s.ending;
+  }
+
+  function claim() {
+    const s = { hand: null, cut: "", why: "", flying: new Set(), ending: null, how: "", shut: "" };
+    slot = s;
+    pending = ""; // a new hand's start: the end the kept note tells of is over, never said while this one is live or starting
+    s.starting = (async () => {
+      let no = "";
+      let hand = null;
+      try {
+        const page = (deps.page || mcpPage)(drive(s));
+        try {
+          await page.screenshot(); // the first frame before any link: the server draws the tab, or the hand is refused with why
+        } catch (err) {
+          throw new Error(`the browser's server did not draw its tab through ${DRIVE}: ${firstLine(err?.message || err)}`);
+        }
+        const { host, why } = await handHost(settings.browserHandListen, deps.tailnet);
+        s.why = why ?? "";
+        const port = Number(settings.browserHandPort) || 0;
+        const last = port && Math.min(65535, port + (Number(settings.browserHandPortCount) || 8) - 1);
+        if (!s.cut) hand = await (deps.startHand || startHand)(page, { host, port, last, minutes: Number(settings.browserHandMinutes) || 15, onEnd: (w) => ended(s, w) });
+      } catch (err) {
+        no = `browser_hand: the view did not start: ${firstLine(err?.message || err)}`;
+      }
+      if (s.cut) {
+        await hand?.close();
+        hand = null;
+        no = `browser_hand: the tab was not handed: ${s.cut} before its view started`;
+      }
+      s.hand = hand;
+      if (!hand && slot === s) slot = null;
+      return no;
+    })();
+    return s;
+  }
+
+  function handed(s) {
+    const { hand, why } = s;
+    const gone = hand.ended();
+    if (gone) return said(`browser_hand: the tab was not handed: its view ended before the room was told of its link: ${gone}`, true);
+    const left = Math.max(1, Math.round((hand.until - Date.now()) / 60000));
+    const where = hand.host === "127.0.0.1"
+      ? `on this machine alone (${why || "it has no tailnet address: tailscale is not up, or web.json's browserHandListen keeps it there"})`
+      : `on a phone or computer on this machine's ${tailnet(hand.host) ? "tailnet" : "network"}`;
+    return said([
+      `the browser's tab is on the person's screen for ${left} min at most. Give the person whose form it is this link, in this room, to open ${where}:`,
+      hand.link,
+      "It shows the tab live and passes their own taps, typing and scrolling to it, so they pass its robot check and press its send themselves; Done there hands it back. What they typed and the page did not take is emptied when the tab comes back, so they press the form's own send before Done. Until then this browser's every other tool waits, its reads too (browser_hand with action take ends it now); browser_snapshot after says whether it went, never taken as sent before that.",
+    ].join("\n"));
+  }
+
+  async function hand(args) {
+    const keys = Object.keys(args ?? {});
+    const action = args?.action ?? "hand";
+    if (keys.some((k) => k !== "action") || !["hand", "take"].includes(action)) return said("browser_hand: action is hand or take, and nothing else", true);
+    if (action === "take") {
+      const s = slot;
+      if (!s) return said("browser_hand take: no tab is on the person's screen", true);
+      if (s.shut) {
+        s.shut = "";
+        s.ending = finish(s, TAKEN); // the end again: the emptying, else the blank
+      }
+      await cut(s, TAKEN);
+      if (slot === s) return said(`browser_hand take: ${SHUT}`, true);
+      return said(`the tab is back: the person's view of it ended${s.how ? `; ${s.how}` : ""}. Read it with browser_snapshot to see whether the form went, never taken as sent before that`);
+    }
+    if (worker) return said("browser_hand: a tab is never handed from a worker: a worker has no person to hand it to; leave this form's send to the room's own turn, where the person is", true);
+    if (slot?.ending) await slot.ending;
+    if (slot?.shut) return said(`browser_hand: ${SHUT}`, true);
+    // a call of the room's still running would end, and the server write its page, while the tab is the person's
+    if (!slot && running()) return said("browser_hand: another call of this browser's has not answered yet, and it would end while the tab is on the person's screen: ask again once it has answered", true);
+    const s = slot ?? claim();
+    const no = await s.starting;
+    return no ? said(no, true) : handed(s);
+  }
+
+  const answer = (id, result) => toClient(JSON.stringify({ jsonrpc: "2.0", id, result }));
+  // While a hand holds the tab, starting, live or ending, every call of the room's but browser_hand is refused, its reads
+  // too, and so is the answer to one already on its way: no word of the page is in it.
+  // Whether a call of the room's is still on its way: one sent less than ASKED_MS ago with no answer yet.
+  const running = () => {
+    const t = now() - ASKED_MS;
+    for (const a of asked.values()) if (a.at >= t) return true;
+    return false;
+  };
+  const waits = (name) => said(slot?.shut ? `${name} waits: ${SHUT}` : `${name} waits: the tab is on the person's screen. browser_hand with action take ends that now; until then this browser's every other tool waits, its reads too`, true);
+
+  async function client(line) {
+    let msg;
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      return toServer(line);
+    }
+    const asks = msg && typeof msg === "object" && msg.id !== undefined && msg.id !== null;
+    if (asks && msg.method === "tools/list") lists.add(msg.id);
+    if (asks && msg.method === "tools/call") {
+      const name = msg.params?.name;
+      if (name === HAND) {
+        // whatever the hand meets is its answer's refusal, never a fault that ends the proxy and the room's browser with it
+        const out = await hand(msg.params?.arguments).catch((err) => said(`browser_hand: ${firstLine(err?.message || err) || "it failed"}`, true));
+        return answer(msg.id, out);
+      }
+      if (slot) return answer(msg.id, waits(name));
+      asked.set(msg.id, { name: String(name), at: now() });
+      if (pending) notes.set(msg.id, pending);
+      pending = "";
+    }
+    return toServer(line);
+  }
+
+  function server(line) {
+    let msg;
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      return toClient(line);
+    }
+    const reply = msg && typeof msg === "object" && msg.id !== undefined && msg.id !== null && msg.method === undefined;
+    if (reply && typeof msg.id === "string" && msg.id.startsWith(OWN)) {
+      if (!mine.has(msg.id)) return; // an answer to a call of the proxy's own whose time ran out: it reaches no client
+      const { resolve, reject, timer } = mine.get(msg.id);
+      mine.delete(msg.id);
+      clearTimeout(timer);
+      return msg.error ? reject(new Error(String(msg.error.message ?? "the browser's server refused the call"))) : resolve(msg.result);
+    }
+    const name = reply ? asked.get(msg.id)?.name : undefined;
+    if (name !== undefined) asked.delete(msg.id);
+    if (name !== undefined && slot) {
+      notes.delete(msg.id); // the note of an end before this hand, over now
+      return answer(msg.id, waits(name));
+    }
+    if (reply && lists.delete(msg.id) && Array.isArray(msg.result?.tools) && !msg.result.tools.some((t) => t?.name === HAND)) {
+      msg.result.tools.push(HAND_TOOL);
+      return toClient(JSON.stringify(msg));
+    }
+    if (reply && notes.has(msg.id)) {
+      const note = notes.get(msg.id);
+      notes.delete(msg.id);
+      if (Array.isArray(msg.result?.content)) msg.result.content.unshift({ type: "text", text: note });
+      return toClient(JSON.stringify(msg));
+    }
+    return toClient(line);
+  }
+
+  // The client or the server went away: a live hand ends as at any end, and this waits for it. When the server is gone
+  // nothing is sent to it or waited for: every call of this proxy's own still waiting is refused; the page went with it.
+  async function end(why, { serverGone = false } = {}) {
+    if (serverGone) {
+      gone = true;
+      for (const [id, { reject, timer }] of mine) {
+        clearTimeout(timer);
+        mine.delete(id);
+        reject(new Error(why));
+      }
+    }
+    if (slot) await cut(slot, why);
+    if (gone) slot = null;
+  }
+
+  return { client, server, end, live: () => Boolean(slot?.hand) };
+}

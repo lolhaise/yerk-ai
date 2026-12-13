@@ -1,0 +1,667 @@
+// The browser_ tools' hand (lib/pwhand.mjs): the proxy between a room and a stand-in Playwright MCP server, its view served
+// on loopback through hand.mjs and asked through a plain node http client; no browser, no network, no tailscale.
+import assert from "node:assert/strict";
+import http from "node:http";
+import { test } from "node:test";
+import { ASKED_MS, CODE, DRIVE, HAND, HAND_TOOL, marked, mcpPage, proxy } from "../lib/pwhand.mjs";
+
+const MARK = ["YERK", "HAND"].join("");
+const JPEG = Buffer.from("a frame's bytes");
+
+// A stand-in server: each browser_run_code_unsafe call it is sent is written down and answered as the code asks, a frame
+// as 1280 by 720, the emptying with `count` fields; `drives` false answers that tool as unknown, as a server without it
+// does; `fail(code)` answers it as a page that threw, and `hold(code)` keeps the answer in got.held until the test sends
+// it. Every other line is kept, and got.order has every message in the order it came, a code as its text.
+function standIn({ drives = true, count = 1, fail = () => false, hold = () => false } = {}) {
+  const got = { codes: [], lines: [], toClient: [], order: [], held: [] };
+  let p;
+  const toServer = (line) => {
+    let msg;
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      return got.lines.push({ raw: line });
+    }
+    if (msg.params?.name !== DRIVE) return got.order.push(msg), got.lines.push(msg);
+    const code = msg.params.arguments.code;
+    got.order.push(code);
+    got.codes.push(code);
+    const out = code.includes("page.screenshot") ? `${MARK}:1280:720:${JPEG.toString("base64")}:${MARK}` : code === CODE.empty?.() ? `${MARK}:${count}:${MARK}` : `${MARK}:ok:${MARK}`;
+    const result = drives && !fail(code)
+      ? { content: [{ type: "text", text: `### Ran Playwright code\n${code}\n### Result\n${JSON.stringify(out)}` }] }
+      : { content: [{ type: "text", text: drives ? "### Error\nError: the page threw" : `Tool "${DRIVE}" not found` }], isError: true };
+    const send = () => p.server(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }));
+    if (hold(code)) return got.held.push({ id: msg.id, code, send });
+    setImmediate(send);
+  };
+  const toClient = (line) => got.toClient.push(JSON.parse(line));
+  return { got, toServer, toClient, bind: (x) => (p = x) };
+}
+
+function wired({ drives, worker = false, settings = {}, startHand, page, callMs, count, fail, hold, now } = {}) {
+  const s = standIn({ drives, count, fail, hold });
+  const deps = { tailnet: async () => "", ...(startHand ? { startHand } : {}), ...(page ? { page } : {}), ...(callMs ? { callMs } : {}), ...(now ? { now } : {}) };
+  const p = proxy({ toClient: s.toClient, toServer: s.toServer, settings, worker, deps });
+  s.bind(p);
+  return { p, got: s.got };
+}
+
+const call = (id, name, args = {}) => JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } });
+const textOf = (reply) => reply.result.content.map((c) => c.text).join("\n");
+// waits until ok() holds, two seconds at most
+async function until(ok, ms = 2000) {
+  for (const t0 = Date.now(); !ok(); await new Promise((r) => setTimeout(r, 5))) if (Date.now() - t0 > ms) throw new Error("it did not come in time");
+}
+
+function ask(link, method, path, body) {
+  const u = new URL(link);
+  const key = u.hash.slice("#key=".length);
+  return new Promise((resolve, reject) => {
+    const headers = { host: u.host, "x-yerk-hand": key, ...(body ? { "content-type": "application/json" } : {}) };
+    const r = http.request({ host: u.hostname, port: u.port, method, path, headers, agent: false }, (res) => {
+      const parts = [];
+      res.on("data", (b) => parts.push(b));
+      res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(parts) }));
+    });
+    r.on("error", reject);
+    r.end(body ? JSON.stringify(body) : undefined);
+  });
+}
+
+test("the server's tool list gains browser_hand, and every other line goes on as it came", async () => {
+  const { p, got } = wired();
+  await p.client(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }));
+  await p.client("not json at all");
+  assert.deepEqual(got.lines.map((m) => m.method ?? m.raw), ["tools/list", "not json at all"]);
+  p.server(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { tools: [{ name: "browser_click" }, { name: DRIVE }] } }));
+  p.server(JSON.stringify({ jsonrpc: "2.0", method: "notifications/message", params: { level: "info" } }));
+  assert.deepEqual(got.toClient[0].result.tools.map((t) => t.name), ["browser_click", DRIVE, HAND]);
+  assert.equal(got.toClient[1].method, "notifications/message");
+  assert.equal(HAND_TOOL.inputSchema.additionalProperties, false);
+});
+
+test("the wall the room met: its browser's tab goes on the person's screen, drawn and tapped through the server", async () => {
+  const { p, got } = wired({ settings: { browserHandMinutes: 15 } });
+  await p.client(call(7, HAND, { action: "hand" }));
+  const reply = got.toClient.find((m) => m.id === 7);
+  assert.equal(reply.result.isError, undefined, textOf(reply));
+  const link = textOf(reply).split("\n").find((l) => l.startsWith("http://127.0.0.1:"));
+  assert.match(textOf(reply), /on this machine alone/);
+  assert.match(link, /\/hand#key=/);
+  const frame = await ask(link, "GET", "/hand/frame");
+  assert.equal(frame.status, 200);
+  assert.deepEqual(frame.body, JPEG);
+  assert.equal(frame.headers["x-yerk-width"], "1280");
+  const tap = await ask(link, "POST", "/hand/input", { tap: [640, 360] });
+  assert.equal(tap.status, 204);
+  assert.ok(got.codes.some((c) => c.includes("page.mouse.click(640, 360)")));
+  const typed = await ask(link, "POST", "/hand/input", { text: `a "quoted" line\nand </script>` });
+  assert.equal(typed.status, 204);
+  assert.ok(got.codes.some((c) => c.includes(`page.keyboard.insertText(${JSON.stringify(`a "quoted" line\nand </script>`)})`)));
+  // while it is live: an act of the room's waits, and a read waits too
+  await p.client(call(8, "browser_click", { target: "Submit" }));
+  assert.match(textOf(got.toClient.find((m) => m.id === 8)), /browser_click waits: the tab is on the person's screen/);
+  await p.client(call(9, "browser_snapshot"));
+  assert.match(textOf(got.toClient.find((m) => m.id === 9)), /browser_snapshot waits: the tab is on the person's screen/);
+  assert.ok(!got.lines.some((m) => m.id === 9));
+  assert.ok(!got.lines.some((m) => m.id === 8));
+  await p.client(call(10, HAND, { action: "take" }));
+  assert.match(textOf(got.toClient.find((m) => m.id === 10)), /the tab is back/);
+  assert.equal((await ask(link, "GET", "/hand/frame")).status, 410);
+  await p.client(call(11, "browser_click", { target: "Submit" }));
+  assert.ok(got.lines.some((m) => m.id === 11));
+});
+
+test("an end the room did not make is said before the next answer, with nothing more when nothing typed was left", async () => {
+  const { p, got } = wired({ count: 0 });
+  await p.client(call(1, HAND));
+  const link = textOf(got.toClient.find((m) => m.id === 1)).split("\n")[1];
+  assert.equal((await ask(link, "POST", "/hand/done", {})).status, 204);
+  await until(() => !p.live());
+  await p.client(call(2, "browser_snapshot"));
+  p.server(JSON.stringify({ jsonrpc: "2.0", id: 2, result: { content: [{ type: "text", text: "the page" }] } }));
+  const after = got.toClient.find((m) => m.id === 2);
+  assert.match(after.result.content[0].text, /the tab is back from the person's screen: the person pressed Done; read it with browser_snapshot/);
+  assert.equal(after.result.content[1].text, "the page");
+  await p.client(call(3, "browser_snapshot"));
+  p.server(JSON.stringify({ jsonrpc: "2.0", id: 3, result: { content: [{ type: "text", text: "the page" }] } }));
+  assert.equal(got.toClient.find((m) => m.id === 3).result.content.length, 1);
+});
+
+test("a new hand drops the note of the one before it: the first answer after the room takes the tab back says no end", async () => {
+  const { p, got } = wired();
+  await p.client(call(1, HAND));
+  const link = textOf(got.toClient.find((m) => m.id === 1)).split("\n")[1];
+  assert.equal((await ask(link, "POST", "/hand/done", {})).status, 204);
+  await until(() => !p.live());
+  await p.client(call(2, HAND));
+  assert.match(textOf(got.toClient.find((m) => m.id === 2)), /the browser's tab is on the person's screen/);
+  assert.equal(p.live(), true);
+  await p.client(call(4, HAND, { action: "take" }));
+  assert.equal(p.live(), false);
+  await p.client(call(3, "browser_snapshot"));
+  p.server(JSON.stringify({ jsonrpc: "2.0", id: 3, result: { content: [{ type: "text", text: "the page" }] } }));
+  assert.deepEqual(got.toClient.find((m) => m.id === 3).result.content, [{ type: "text", text: "the page" }]);
+});
+
+// A view that serves nothing: its start held until go(), its end the proxy's onEnd, as hand.mjs calls it.
+function heldHand() {
+  let go;
+  const ready = new Promise((r) => (go = r));
+  let gone = "";
+  const startHand = async (_page, o) => {
+    await ready;
+    return { link: "http://127.0.0.1:9/hand#key=k", host: "127.0.0.1", until: Date.now() + 60000, ended: () => gone, end: (w) => void (gone || ((gone = w), o.onEnd(w))), close: async () => {} };
+  };
+  return { startHand, go: () => go() };
+}
+
+const READ_TOOLS = ["browser_snapshot", "browser_take_screenshot", "browser_console_messages", "browser_network_requests", "browser_wait_for"];
+
+test("the tab is the person's until it is back: each read is refused while the hand starts and while it is live, and passes after", async () => {
+  const h = heldHand();
+  const { p, got } = wired({ startHand: h.startHand });
+  let id = 100;
+  const refused = async (when) => {
+    for (const name of READ_TOOLS) {
+      const i = ++id;
+      await p.client(call(i, name));
+      const r = got.toClient.find((m) => m.id === i);
+      assert.ok(r && !got.lines.some((m) => m.id === i), `${name} ${when} went on to the server`);
+      assert.equal(r.result.isError, true);
+      assert.equal(textOf(r), `${name} waits: the tab is on the person's screen. browser_hand with action take ends that now; until then this browser's every other tool waits, its reads too`);
+    }
+  };
+  const handing = p.client(call(1, HAND));
+  await refused("while the hand starts");
+  h.go();
+  await handing;
+  assert.equal(got.toClient.find((m) => m.id === 1).result.isError, undefined);
+  await refused("while the hand is live");
+  await p.client(call(2, HAND, { action: "take" }));
+  for (const name of READ_TOOLS) {
+    await p.client(call(++id, name));
+    assert.ok(got.lines.some((m) => m.id === id), `${name} after the take`);
+  }
+});
+
+test("a hand is not started while a call of the room's has not answered: it would end on the person's screen; once it has answered the hand starts", async () => {
+  const { p, got } = wired();
+  await p.client(call(1, "browser_wait_for", { time: 30 }));
+  await p.client(call(2, HAND));
+  const no = got.toClient.find((m) => m.id === 2);
+  assert.equal(no.result.isError, true);
+  assert.match(textOf(no), /^browser_hand: another call of this browser's has not answered yet, and it would end while the tab is on the person's screen: ask again once it has answered$/);
+  assert.equal(p.live(), false);
+  assert.equal(got.codes.length, 0); // no frame was asked for: the hand never started
+  p.server(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "the page as it stands" }] } }));
+  assert.deepEqual(got.toClient.find((m) => m.id === 1).result.content, [{ type: "text", text: "the page as it stands" }]); // no hand held the tab
+  await p.client(call(3, HAND));
+  assert.equal(p.live(), true);
+  await p.client(call(4, HAND, { action: "take" }));
+  assert.equal(p.live(), false);
+});
+
+test("an answer to a call the room sent before the hand, coming while the hand is live, is the refusal and never the answer", async () => {
+  let t = 1_000_000;
+  const { p, got } = wired({ now: () => t });
+  await p.client(call(1, "browser_wait_for", { time: 30 }));
+  assert.ok(got.lines.some((m) => m.id === 1));
+  t += ASKED_MS + 1; // a call with no answer in this long no longer holds a hand back, and its answer may still come
+  await p.client(call(2, HAND));
+  assert.equal(p.live(), true);
+  p.server(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "the page as it stands" }] } }));
+  const r = got.toClient.find((m) => m.id === 1);
+  assert.equal(r.result.isError, true);
+  assert.match(textOf(r), /^browser_wait_for waits: the tab is on the person's screen\. browser_hand with action take ends that now/);
+  assert.ok(!JSON.stringify(got.toClient).includes("the page as it stands"));
+  await p.client(call(3, HAND, { action: "take" }));
+  await p.client(call(4, "browser_snapshot"));
+  p.server(JSON.stringify({ jsonrpc: "2.0", id: 4, result: { content: [{ type: "text", text: "the page" }] } }));
+  assert.deepEqual(got.toClient.find((m) => m.id === 4).result.content, [{ type: "text", text: "the page" }]);
+});
+
+test("a worker never hands, and nothing reaches the server for it", async () => {
+  const { p, got } = wired({ worker: true });
+  await p.client(call(1, HAND));
+  assert.match(textOf(got.toClient[0]), /never handed from a worker/);
+  assert.equal(got.toClient[0].result.isError, true);
+  assert.equal(got.codes.length, 0);
+});
+
+test("a server with no browser_run_code_unsafe is named, and no view starts", async () => {
+  let started = false;
+  const { p, got } = wired({ drives: false, startHand: async () => ((started = true), {}) });
+  await p.client(call(1, HAND));
+  assert.match(textOf(got.toClient[0]), /did not draw its tab through browser_run_code_unsafe/);
+  assert.equal(started, false);
+  await p.client(call(2, "browser_click", { target: "Submit" }));
+  assert.ok(got.lines.some((m) => m.id === 2));
+});
+
+test("a refusal names the server's reason, never its section header", async () => {
+  const shaped = "### Error\nError: page.screenshot: Target page, context or browser has been closed"; // as the real server answers
+  const out = [];
+  const p = proxy({
+    toClient: (l) => out.push(JSON.parse(l)),
+    toServer: (l) => {
+      const { id } = JSON.parse(l);
+      setImmediate(() => p.server(JSON.stringify({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: shaped }], isError: true } })));
+    },
+    deps: { tailnet: async () => "" },
+  });
+  await p.client(call(1, HAND));
+  const said = textOf(out[0]);
+  assert.match(said, /did not draw its tab through browser_run_code_unsafe: Error: page\.screenshot: Target page, context or browser has been closed$/);
+  assert.ok(!said.includes("###"), said);
+  assert.equal(out[0].result.isError, true);
+  assert.equal(p.live(), false);
+});
+
+test("the reason is the first line that is no markdown header: blank lines first, only headers, 200 characters at most", () => {
+  const refused = (text) => () => marked({ content: [{ type: "text", text }], isError: true });
+  assert.throws(refused("\n  \n### Error\n\n  the tab was closed  \n"), { message: "the tab was closed" });
+  assert.throws(refused("\n### Error\n## Result\n"), { message: "Error" });
+  const long = "a reason ".repeat(30);
+  assert.throws(refused(`### Error\n${long}`), { message: long.slice(0, 200) });
+  assert.throws(refused("#hashtag, no header\n### Error"), { message: "#hashtag, no header" });
+  assert.throws(refused("### \n  ##   \nthe tab was closed"), { message: "the tab was closed" }); // a header with no words is a header still
+});
+
+test("browser_hand takes action hand or take alone; a take with no hand says so", async () => {
+  const { p, got } = wired();
+  await p.client(call(1, HAND, { action: "solve" }));
+  await p.client(call(2, HAND, { action: "hand", url: "https://example.org" }));
+  await p.client(call(3, HAND, { action: "take" }));
+  assert.match(textOf(got.toClient[0]), /action is hand or take/);
+  assert.match(textOf(got.toClient[1]), /action is hand or take/);
+  assert.match(textOf(got.toClient[2]), /no tab is on the person's screen/);
+  assert.equal(got.codes.length, 0);
+});
+
+test("the code shapes: data as literals, a point as numbers, and the mark only at run time", () => {
+  for (const code of [CODE.frame(), CODE.tap(1, 2), CODE.text("x"), CODE.key("Enter"), CODE.scroll(400), CODE.empty(), CODE.blank()]) {
+    assert.ok(!code.includes(MARK));
+    assert.match(code, /^async \(page\) => \{/);
+  }
+  // the person's text or key marks its field first, in the same call: the mark, then autocomplete off, then the input
+  for (const [code, act] of [[CODE.text("x"), "await page.keyboard.insertText("], [CODE.key("Tab"), "await page.keyboard.press("]]) {
+    const at = (part) => code.indexOf(part);
+    assert.ok(at("for (const f of page.frames()) await f.evaluate(") > 0, code);
+    assert.ok(at('document.hasFocus() ? document.activeElement : null') > 0 && at("e.shadowRoot.activeElement") > 0, code);
+    assert.ok(at('window[Symbol.for("yerk.typed")] ??= new Map()') > 0 && at('s.set(e, e.getAttribute("autocomplete"))') > 0, code);
+    assert.ok(at('e.setAttribute("autocomplete", "off")') > at('s.set(e, e.getAttribute("autocomplete"))'), code);
+    assert.ok(at(act) > at('e.setAttribute("autocomplete", "off")'), code);
+  }
+  // the text only as a literal: two texts give the same code but for it
+  const a = "made-up words", b = `"); throw new Error("no"); ("`;
+  assert.equal(CODE.text(a).replace(JSON.stringify(a), "@"), CODE.text(b).replace(JSON.stringify(b), "@"));
+  assert.equal(CODE.key(a).replace(JSON.stringify(a), "@"), CODE.key(b).replace(JSON.stringify(b), "@"));
+  // the emptying and the blank are fixed code: every frame, the native setter, input then change, autocomplete put back
+  const e = CODE.empty();
+  assert.equal(CODE.empty.length + CODE.blank.length, 0);
+  for (const part of ["for (const f of page.frames()) n += await f.evaluate(", 'window[Symbol.for("yerk.typed")]', "if (!e.isConnected) continue;", '.prototype, "value").set.call(e, "")', 'e.textContent = ""', 'new InputEvent("input", { bubbles: true, composed: true, inputType: "deleteContent" })', 'new Event("change", { bubbles: true })', 'a === null ? e.removeAttribute("autocomplete") : e.setAttribute("autocomplete", a)', "s?.clear()"]) {
+    assert.ok(e.includes(part), part);
+  }
+  assert.ok(e.indexOf('set.call(e, "")') < e.indexOf('new InputEvent("input"') && e.indexOf('new Event("change"') < e.indexOf("e.removeAttribute"));
+  assert.match(CODE.blank(), /await page\.goto\("about:blank", \{ waitUntil: "commit", timeout: 10000 \}\);/);
+  assert.throws(() => CODE.tap("1); process.exit(", 2));
+  assert.equal(CODE.key("Tab").includes(`page.keyboard.press("Tab")`), true);
+  assert.equal(marked({ content: [{ type: "text", text: `x\n"${MARK}:ok:${MARK}"` }] }), "ok");
+  assert.throws(() => marked({ content: [{ type: "text", text: "Error: page closed" }] }), /page closed/);
+  assert.throws(() => marked({ content: [{ type: "text", text: `${MARK}:ok:${MARK}` }], isError: true }));
+});
+
+test("a point or a scroll that is no finite number never goes into the code", () => {
+  for (const bad of [Infinity, -Infinity, NaN, "1e999", "x"]) {
+    assert.throws(() => CODE.tap(bad, 1), /not a number/);
+    assert.throws(() => CODE.tap(1, bad), /not a number/);
+    assert.throws(() => CODE.scroll(bad), /not a number/);
+  }
+});
+
+test("the page over the server: a frame's size is its own, and a refused input throws", async () => {
+  const page = mcpPage(async (code) => (code.includes("screenshot")
+    ? { content: [{ type: "text", text: `${MARK}:800:600:${JPEG.toString("base64")}:${MARK}` }] }
+    : { content: [{ type: "text", text: "Error: target closed" }], isError: true }));
+  assert.deepEqual(await page.screenshot(), JPEG);
+  assert.deepEqual(await page.evaluate(), [800, 600]);
+  await assert.rejects(page.mouse.click(1, 1), /target closed/);
+});
+
+test("the server's end ends a live hand and refuses a call still waiting", async () => {
+  const sent = [];
+  const p = proxy({ toClient: () => {}, toServer: (l) => sent.push(JSON.parse(l)), deps: { tailnet: async () => "", callMs: 60000 } });
+  const waiting = p.client(call(1, HAND));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(sent.length, 1);
+  await p.end("the browser's server ended", { serverGone: true });
+  await waiting;
+  assert.equal(p.live(), false);
+});
+
+test("the server's end ends a live hand: its view closes and its link answers no more", async () => {
+  const { p, got } = wired();
+  await p.client(call(1, HAND));
+  const link = textOf(got.toClient.find((m) => m.id === 1)).split("\n")[1];
+  assert.equal(p.live(), true);
+  try {
+    await p.end("the browser's server ended", { serverGone: true });
+    assert.equal(p.live(), false);
+    assert.equal((await ask(link, "GET", "/hand/frame")).status, 410);
+  } finally {
+    await p.client(call(2, HAND, { action: "take" })); // a hand an end left live is taken here, so a red never holds the run open
+  }
+});
+
+test("hand-proxy.mjs runs the server as its child: its tools listed with browser_hand, its own calls answered, its end the proxy's", async () => {
+  const { spawn } = await import("node:child_process");
+  const { mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const server = `const rl = require("node:readline").createInterface({ input: process.stdin });
+rl.on("line", (l) => { const m = JSON.parse(l); const out = (result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }) + "\\n");
+  if (m.method === "tools/list") out({ tools: [{ name: "browser_click" }, { name: "${DRIVE}" }] });
+  else if (m.method === "tools/call") out({ content: [{ type: "text", text: "clicked " + m.params.arguments.target }] }); });`;
+  const priv = mkdtempSync(join(tmpdir(), "pwhand-"));
+  const p = spawn(process.execPath, [new URL("../hand-proxy.mjs", import.meta.url).pathname, "--private", priv, "--", process.execPath, "-e", server], { stdio: ["pipe", "pipe", "pipe"] });
+  const lines = [];
+  let buf = "";
+  p.stdout.on("data", (b) => {
+    buf += b;
+    for (let i; (i = buf.indexOf("\n")) >= 0; buf = buf.slice(i + 1)) lines.push(JSON.parse(buf.slice(0, i)));
+  });
+  p.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })}\n${call(2, "browser_click", { target: "Next" })}\n`);
+  for (let i = 0; i < 100 && lines.length < 2; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(lines.find((m) => m.id === 1).result.tools.map((t) => t.name), ["browser_click", DRIVE, HAND]);
+  assert.equal(textOf(lines.find((m) => m.id === 2)), "clicked Next");
+  const code = new Promise((r) => p.on("exit", r));
+  p.stdin.end();
+  assert.equal(await code, 0);
+});
+
+test("hand-proxy.mjs with no server named says how it is run", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const r = spawnSync(process.execPath, [new URL("../hand-proxy.mjs", import.meta.url).pathname, "--private", "/nonexistent"], { encoding: "utf8" });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /usage: node plugins\/web\/hand-proxy.mjs/);
+});
+
+test("a fault inside the hand is its answer's refusal, and the proxy and the room's browser go on", async () => {
+  const { p, got } = wired({ startHand: async (_page, o) => ({ ended() { throw new Error("a fault in the view"); }, end: (w) => o.onEnd(w), close: async () => {} }) });
+  await p.client(call(1, HAND));
+  assert.match(textOf(got.toClient[0]), /browser_hand: a fault in the view/);
+  assert.equal(got.toClient[0].result.isError, true);
+  await p.client(call(2, HAND, { action: "take" }));
+  assert.match(textOf(got.toClient[1]), /the tab is back/);
+  await p.client(call(3, "browser_click", { target: "Next" }));
+  assert.ok(got.lines.some((m) => m.id === 3));
+});
+
+const linkOf = (got, id) => textOf(got.toClient.find((m) => m.id === id)).split("\n")[1];
+const orderOf = (got, want) => got.order.findIndex((x) => (typeof want === "string" ? x === want : x?.id === want));
+const snapshot = (p, id) => p.client(call(id, "browser_snapshot"));
+const answerWith = (p, id, text) => p.server(JSON.stringify({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text }] } }));
+
+test("after the person's text and Done the emptying runs before the room's next call passes; a call meanwhile is refused", async () => {
+  let holding = true;
+  const { p, got } = wired({ hold: (c) => holding && c === CODE.empty?.() });
+  await p.client(call(1, HAND));
+  const link = linkOf(got, 1);
+  assert.equal((await ask(link, "POST", "/hand/input", { text: "made-up words" })).status, 204);
+  assert.equal((await ask(link, "POST", "/hand/done", {})).status, 204);
+  await until(() => got.held.length === 1);
+  await snapshot(p, 2);
+  assert.match(textOf(got.toClient.find((m) => m.id === 2)), /^browser_snapshot waits: the tab is on the person's screen/);
+  assert.ok(!got.lines.some((m) => m.id === 2));
+  assert.equal(p.live(), true);
+  holding = false;
+  got.held[0].send();
+  await until(() => !p.live());
+  await snapshot(p, 3);
+  assert.ok(orderOf(got, CODE.empty()) >= 0 && orderOf(got, CODE.empty()) < orderOf(got, 3));
+  answerWith(p, 3, "the page");
+  const after = got.toClient.find((m) => m.id === 3).result.content;
+  assert.equal(after[0].text, "the tab is back from the person's screen: the person pressed Done; what the person typed and the page did not take was emptied: 1 field(s); read it with browser_snapshot to see whether the form went, never taken as sent before that");
+  assert.equal(after[1].text, "the page");
+});
+
+test("a take empties what the person typed before its answer, and the room's next call passes after", async () => {
+  const { p, got } = wired({ count: 2 });
+  await p.client(call(1, HAND));
+  const link = linkOf(got, 1);
+  assert.equal((await ask(link, "POST", "/hand/input", { text: "made-up words" })).status, 204);
+  assert.equal((await ask(link, "POST", "/hand/input", { key: "Tab" })).status, 204);
+  await p.client(call(2, HAND, { action: "take" }));
+  assert.ok(orderOf(got, CODE.empty()) > orderOf(got, CODE.key("Tab")));
+  assert.match(textOf(got.toClient.find((m) => m.id === 2)), /^the tab is back: the person's view of it ended; what the person typed and the page did not take was emptied: 2 field\(s\)\. /);
+  await snapshot(p, 3);
+  assert.ok(orderOf(got, CODE.empty()) < orderOf(got, 3));
+});
+
+test("at the end of the hand's time what the person typed is emptied before the room's next call passes", async () => {
+  const { p, got } = wired({ settings: { browserHandMinutes: 0.01 } });
+  await p.client(call(1, HAND));
+  assert.equal((await ask(linkOf(got, 1), "POST", "/hand/input", { text: "made-up words" })).status, 204);
+  await until(() => !p.live(), 3000);
+  assert.ok(got.codes.includes(CODE.empty()));
+  await snapshot(p, 2);
+  assert.ok(orderOf(got, CODE.empty()) < orderOf(got, 2));
+  answerWith(p, 2, "the page");
+  assert.match(got.toClient.find((m) => m.id === 2).result.content[0].text, /^the tab is back from the person's screen: its 0\.01 minutes ran out; what the person typed and the page did not take was emptied: 1 field\(s\);/);
+});
+
+test("at the client's end what the person typed is emptied before the proxy's end is over", async () => {
+  const { p, got } = wired();
+  await p.client(call(1, HAND));
+  assert.equal((await ask(linkOf(got, 1), "POST", "/hand/input", { text: "made-up words" })).status, 204);
+  await p.end("the room's session ended");
+  assert.ok(got.codes.includes(CODE.empty()));
+  assert.ok(!got.codes.includes(CODE.blank()));
+  assert.equal(p.live(), false);
+});
+
+test("an input of the view's that comes after the end began never reaches the server", async () => {
+  let view;
+  let holding = true;
+  const { p, got } = wired({ page: (run) => (view = mcpPage(run)), hold: (c) => holding && c === CODE.empty?.() });
+  await p.client(call(1, HAND));
+  assert.equal((await ask(linkOf(got, 1), "POST", "/hand/done", {})).status, 204);
+  await until(() => got.held.length === 1);
+  await assert.rejects(view.keyboard.insertText("made-up late words"));
+  holding = false;
+  got.held[0].send();
+  await until(() => !p.live());
+  await assert.rejects(view.keyboard.press("Enter"));
+  assert.ok(!got.codes.some((c) => c.includes("made-up late words") || c.includes('press("Enter")')));
+});
+
+test("an emptying that answers an error or never answers: the tab is sent to about:blank, and the note says so", async () => {
+  for (const how of ["error", "no answer"]) {
+    const { p, got } = wired({ callMs: 150, fail: (c) => how === "error" && c === CODE.empty?.(), hold: (c) => how === "no answer" && c === CODE.empty?.() });
+    await p.client(call(1, HAND));
+    assert.equal((await ask(linkOf(got, 1), "POST", "/hand/input", { text: "made-up words" })).status, 204);
+    assert.equal((await ask(linkOf(got, 1), "POST", "/hand/done", {})).status, 204);
+    await until(() => !p.live());
+    assert.ok(orderOf(got, CODE.empty()) < orderOf(got, CODE.blank()), how);
+    await snapshot(p, 2);
+    assert.ok(orderOf(got, CODE.blank()) < orderOf(got, 2), how);
+    answerWith(p, 2, "the page");
+    assert.match(got.toClient.find((m) => m.id === 2).result.content[0].text, /the person pressed Done; what the person typed and the page did not take could not be emptied, so the page was blanked \(the tab sent to about:blank\); read it/, how);
+  }
+});
+
+test("when neither the emptying nor the blank runs and the server still does, the tab stays shut until a take runs the end again", async () => {
+  let broken = true;
+  const { p, got } = wired({ fail: (c) => broken && (c === CODE.empty?.() || c === CODE.blank?.()) });
+  await p.client(call(1, HAND));
+  assert.equal((await ask(linkOf(got, 1), "POST", "/hand/input", { text: "made-up words" })).status, 204);
+  assert.equal((await ask(linkOf(got, 1), "POST", "/hand/done", {})).status, 204);
+  await until(() => got.codes.includes(CODE.blank?.()));
+  await new Promise((r) => setTimeout(r, 20));
+  await snapshot(p, 2);
+  const shut = got.toClient.find((m) => m.id === 2);
+  assert.equal(shut.result.isError, true);
+  assert.match(textOf(shut), /^browser_snapshot waits: the person's view of the tab ended, but what they typed and the page did not take could not be emptied, and the tab could not be sent to about:blank/);
+  assert.ok(!got.lines.some((m) => m.id === 2));
+  await p.client(call(3, HAND, { action: "take" }));
+  assert.equal(got.codes.filter((c) => c === CODE.empty()).length, 2);
+  assert.equal(got.toClient.find((m) => m.id === 3).result.isError, true);
+  await snapshot(p, 4);
+  assert.ok(!got.lines.some((m) => m.id === 4));
+  await p.client(call(7, HAND));
+  assert.match(textOf(got.toClient.find((m) => m.id === 7)), /^browser_hand: the person's view of the tab ended, but what they typed/);
+  broken = false;
+  await p.client(call(5, HAND, { action: "take" }));
+  assert.match(textOf(got.toClient.find((m) => m.id === 5)), /^the tab is back: the person's view of it ended; what the person typed and the page did not take was emptied: 1 field\(s\)/);
+  await snapshot(p, 6);
+  assert.ok(got.lines.some((m) => m.id === 6));
+});
+
+test("at the server's end with a hand live, or ending, the proxy ends at once: no emptying or blank is sent or waited for", async () => {
+  for (const when of ["live", "ending"]) {
+    let holding = false;
+    const { p, got } = wired({ callMs: 60000, hold: () => holding });
+    await p.client(call(1, HAND));
+    assert.equal((await ask(linkOf(got, 1), "POST", "/hand/input", { text: "made-up words" })).status, 204);
+    holding = true;
+    if (when === "ending") {
+      assert.equal((await ask(linkOf(got, 1), "POST", "/hand/done", {})).status, 204);
+      await until(() => got.held.length === 1);
+    }
+    const sent = got.codes.length;
+    const t0 = Date.now();
+    await p.end("the browser's server ended", { serverGone: true });
+    assert.ok(Date.now() - t0 < 1000, when);
+    assert.equal(p.live(), false, when);
+    assert.deepEqual(got.codes.slice(sent), [], when);
+  }
+});
+
+test("a late answer to a call of the proxy's own, a frame among them, reaches no client", async () => {
+  let holding = false;
+  const { p, got } = wired({ callMs: 100, hold: (c) => holding && c.includes("page.screenshot") });
+  await p.client(call(1, HAND));
+  holding = true;
+  assert.equal((await ask(linkOf(got, 1), "GET", "/hand/frame")).status, 503);
+  assert.equal(got.held.length, 1);
+  const before = got.toClient.length;
+  got.held[0].send();
+  assert.equal(got.toClient.length, before);
+  assert.ok(!got.toClient.some((m) => String(m.id).startsWith("yerk-hand-")));
+  await p.client(call(2, HAND, { action: "take" }));
+});
+
+test("no text the person typed reaches the room: not in any message the client side gets, nor in the proxy's stderr", async () => {
+  const { spawn } = await import("node:child_process");
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  // A stand-in server with a page of one field: the person's text goes into it, the room's reads show it as the real
+  // server's snapshot does, the emptying clears it when it was marked, and the server's own answers echo the code it ran.
+  const server = `const rl = require("node:readline").createInterface({ input: process.stdin });
+const mark = ["YERK", "HAND"].join(""); let value = "", marked = false;
+rl.on("line", (l) => { const m = JSON.parse(l); const out = (result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }) + "\\n");
+  if (m.method === "tools/list") return out({ tools: [{ name: "browser_snapshot" }, { name: "${DRIVE}" }] });
+  if (m.method !== "tools/call") return;
+  if (m.params.name !== "${DRIVE}") return out({ content: [{ type: "text", text: "### Page state\\n- textbox \\"Password\\": " + value }] });
+  const code = m.params.arguments.code; let r = "ok";
+  if (code.includes("page.screenshot")) r = "1280:720:" + Buffer.from("a frame").toString("base64");
+  else if (code.includes("deleteContent")) { r = marked ? "1" : "0"; if (marked) value = ""; marked = false; }
+  else { if (code.includes("yerk.typed")) marked = true; const t = /insertText\\(("(?:[^"\\\\]|\\\\.)*")\\)/.exec(code); if (t) value += JSON.parse(t[1]); }
+  out({ content: [{ type: "text", text: "### Ran Playwright code\\n" + code + "\\n### Result\\n" + JSON.stringify(mark + ":" + r + ":" + mark) }] }); });`;
+  const SENTINEL = "madeUpSecret-not-a-real-one-42";
+  const priv = mkdtempSync(join(tmpdir(), "pwhand-"));
+  writeFileSync(join(priv, "web.json"), JSON.stringify({ fetch: { browserHandListen: "127.0.0.1" } }));
+  const p = spawn(process.execPath, [new URL("../hand-proxy.mjs", import.meta.url).pathname, "--private", priv, "--", process.execPath, "-e", server], { stdio: ["pipe", "pipe", "pipe"] });
+  let out = "";
+  let err = "";
+  p.stdout.on("data", (b) => (out += b));
+  p.stderr.on("data", (b) => (err += b));
+  const reply = async (id) => {
+    await until(() => out.split("\n").some((l) => l && JSON.parse(l).id === id), 5000);
+    return out.split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((m) => m.id === id);
+  };
+  const send = (line) => p.stdin.write(`${line}\n`);
+  try {
+    send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }));
+    await reply(1);
+    send(call(2, HAND));
+    const link = textOf(await reply(2)).split("\n")[1];
+    assert.match(link, /^http:\/\/127\.0\.0\.1:\d+\/hand#key=/);
+    assert.equal((await ask(link, "POST", "/hand/input", { text: SENTINEL })).status, 204);
+    assert.equal((await ask(link, "POST", "/hand/input", { key: "Tab" })).status, 204);
+    assert.equal((await ask(link, "GET", "/hand/frame")).status, 200);
+    send(call(3, "browser_snapshot"));
+    await reply(3);
+    assert.equal((await ask(link, "POST", "/hand/done", {})).status, 204);
+    let id = 10;
+    for (let r; ; ) {
+      send(call(++id, "browser_snapshot"));
+      r = await reply(id);
+      if (!r.result.isError) break;
+    }
+    assert.match(textOf(await reply(id)), /the person pressed Done; what the person typed and the page did not take was emptied: 1 field\(s\)/);
+    send(call(50, HAND));
+    const again = textOf(await reply(50)).split("\n")[1];
+    assert.equal((await ask(again, "POST", "/hand/input", { text: SENTINEL })).status, 204);
+    send(call(51, HAND, { action: "take" }));
+    assert.match(textOf(await reply(51)), /^the tab is back/);
+    send(call(52, "browser_snapshot"));
+    await reply(52);
+  } finally {
+    const code = new Promise((r) => p.on("exit", r));
+    p.stdin.end();
+    assert.equal(await code, 0);
+  }
+  assert.ok(out.length > 0);
+  assert.ok(!out.includes(SENTINEL), "the typed text is in a message the client side got");
+  assert.ok(!err.includes(SENTINEL), "the typed text is in the proxy's stderr");
+});
+
+test("the words are true: none says the room reads while the tab is handed, and each says what the person typed is emptied", async () => {
+  const { p, got } = wired({ count: 0 });
+  await p.client(call(1, HAND));
+  const handed = textOf(got.toClient.find((m) => m.id === 1));
+  for (const t of [HAND_TOOL.description, handed]) {
+    assert.ok(!/but for its reads|only reads/.test(t), t);
+    assert.match(t, /every other tool waits, its reads too/);
+    assert.match(t, /typed and the page did not take is emptied when the tab comes back, so (the person presses|they press) the form's own send before Done/);
+  }
+  await p.client(call(2, HAND, { action: "take" }));
+  const take = textOf(got.toClient.find((m) => m.id === 2));
+  assert.equal(take, "the tab is back: the person's view of it ended. Read it with browser_snapshot to see whether the form went, never taken as sent before that");
+});
+
+test("hand-proxy.mjs at the server's end with a hand live exits at once: no emptying or blank is waited for", async () => {
+  const { spawn } = await import("node:child_process");
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  // a stand-in server that ends a moment after the person's first text, as a browser that crashed
+  const server = `const rl = require("node:readline").createInterface({ input: process.stdin });
+const mark = ["YERK", "HAND"].join("");
+rl.on("line", (l) => { const m = JSON.parse(l); const out = (result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }) + "\\n");
+  if (m.method === "tools/list") return out({ tools: [{ name: "${DRIVE}" }] });
+  const code = m.params.arguments.code;
+  if (code.includes("insertText")) setTimeout(() => process.exit(0), 50);
+  out({ content: [{ type: "text", text: JSON.stringify(mark + ":" + (code.includes("page.screenshot") ? "1280:720:" + Buffer.from("a frame").toString("base64") : "ok") + ":" + mark) }] }); });`;
+  const priv = mkdtempSync(join(tmpdir(), "pwhand-"));
+  writeFileSync(join(priv, "web.json"), JSON.stringify({ fetch: { browserHandListen: "127.0.0.1" } }));
+  const p = spawn(process.execPath, [new URL("../hand-proxy.mjs", import.meta.url).pathname, "--private", priv, "--", process.execPath, "-e", server], { stdio: ["pipe", "pipe", "pipe"] });
+  let out = "";
+  p.stdout.on("data", (b) => (out += b));
+  const exited = new Promise((r) => p.on("exit", (code) => r({ code, at: Date.now() })));
+  try {
+    p.stdin.write(`${call(1, HAND)}\n`);
+    await until(() => out.includes('"id":1'), 5000);
+    const link = textOf(JSON.parse(out.split("\n").find((l) => l.includes('"id":1')))).split("\n")[1];
+    const t0 = Date.now();
+    assert.equal((await ask(link, "POST", "/hand/input", { text: "made-up words" })).status, 204);
+    const { code, at } = await Promise.race([exited, new Promise((r) => setTimeout(() => r({ code: "still running", at: Date.now() }), 5000))]);
+    assert.equal(code, 0);
+    assert.ok(at - t0 < 3000, `${at - t0} ms`);
+  } finally {
+    p.kill();
+  }
+});

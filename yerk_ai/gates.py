@@ -17,8 +17,8 @@ quotes, in a heredoc body or as a word in a string is not a delete; lifted/shell
   plain line to the room;
 - one reading: the hardline, approval and restart rules read a shell command as the delete rules do, as what would really run
   (runs, unwrap), so a held command is held behind a wrapper, in a nested shell or by its full path too;
-- approval: an action named external (a send to another room, an owner room's line to the machine
-  room excepted, a public post, a login, money, a
+- approval: an action named external (a send to another room, a job booked in another room or a worker started for
+  another room, an owner room's line to the machine room excepted, a public post, a login, money, a
   message out through another tool, a text or an email in the owner's name, a delete for good outside the work folder, or a rule in
   yerkd.toml [gates.external]) is held, one plain
   line to the room, until an approver says the word in the room's running turn; then that same call
@@ -64,6 +64,10 @@ WRITES_IN_CODE = re.compile(r"""['"][wax]b?\+?['"]|['"]r\+b?['"]|\.write|write_t
                             r"""|\bos\.(?:replace|rename|remove|unlink|truncate)|\.unlink\(|\.rename\(|shutil\.|\btruncate\b""")
 EXTERNAL: dict[str, dict[str, str]] = {
     "send-elsewhere": {"tool": r"^mcp__yerk__send$", "room": "other", "what": "a send to another room"},
+    # need 184: an owner room that is not sealed books jobs and starts workers for any room, and what they bring lands there (a
+    # script's output, a note's or a watch's turn, a worker's card and result), so each waits for the word as a send there does
+    "schedule-elsewhere": {"tool": r"^mcp__yerk__schedule$", "room": "other", "action": r"^add$", "what": "a job booked in another room"},
+    "worker-elsewhere": {"tool": r"^mcp__yerk__worker$", "room": "other", "action": r"^start$", "what": "a worker started for another room"},
     "public-post": {"tool": r"^Bash$", "what": "a public post",
                     "command": r"^(?:git\s+(?:(?:-C|-c|--git-dir|--work-tree)\s+\S+\s+|--?[\w-]+(?:=\S+)?\s+)*push"
                                r"|gh\s+(?:-R\s+\S+\s+)?(?:issue|pr|release|gist|repo)\s+(?:create|comment|edit|delete"
@@ -394,8 +398,8 @@ def room_named(value: str, rooms: dict[str, dict[str, Any]]) -> str | None:
 
 def machine_room(frm: str, to: str, rooms: dict[str, dict[str, Any]]) -> bool:
     """An owner room's send to the machine room (rooms.toml role = "machine") stays in the in-group: the owner, their
-    agents and the daemon's own cards read it, and the `need` tool already reaches it with no word. A family room's
-    send there, and any send to any other room, still hold for the word."""
+    agents and the daemon's own cards read it, and the `need` tool already reaches it with no word; so does its job booked
+    or worker started there. A family room's send there, and any send, job or worker for any other room, still hold for the word."""
     return (str(rooms.get(to, {}).get("role") or "") == "machine"
             and str(rooms.get(frm, {}).get("privacy") or "owner") == "owner")
 

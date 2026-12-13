@@ -1,6 +1,6 @@
 # Tools
 
-The 34 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
+The 36 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
 
 Written by `yerk docs own` from yerk_ai/mcp_server.py (build) and workers.WORKER_TOOLS; change those and run it again, never this page.
 
@@ -150,7 +150,8 @@ Heavy work leaves the room: a worker is a headless run with its own card in the 
 report. action "start": `brief` is the whole job (what done looks like, where it ends, what to
 leave alone); optional `tasks` (its checklist rows), `cap_minutes` (default 65), `account`, `model`,
 `effort` (low, medium, high, xhigh, max; default the room's live level), `now` (true: it starts even while the PC is
-held busy, a run the owner wants started at once; else it waits for room), `room` (default this room), `addons` (your own
+held busy, a run the owner wants started at once; else it waits for room), `room` (default this room; an owner room
+that is not sealed names any room, a room with people's worker then running behind that room's walls on its model), `addons` (your own
 add-on tools it gets too, as named here or by server, such as a browser; unnamed it has a shell, files, the web and the
 add-ons this room gives every worker, and reads this room's memory with recall and read_memory where the install gives
 workers those; a step needing `confirmed` it leaves ready for you). Returns its id, folder
@@ -186,7 +187,8 @@ only the add-ons this room gives every worker, those `addons` names and recall a
 workers those, never send, text or email, so a light timed check needing your tools is a note); "script", the shell
 line to run (no model call, its output posted as is, exit 0 with no output posts nothing, a failure alerts the ops room). Any room
 adds, lists and removes its own notes; an agent or script job runs as the owner, so only the owner's
-rooms set one. `deliver` "announce" (default), "silent" (run and ledger, never post) or, for a script, "tell" (a watch:
+rooms set one; an owner room that is not sealed names any room by `room` (a room with people's agent job runs behind that room's walls). `deliver`
+"announce" (default), "silent" (run and ledger, never post) or, for a script, "tell" (a watch:
 this room is told its output when there is any, at most `wakes` turns an hour, default 6). A thing the web will say plainly one
 day ("tell me when X is announced") is such a watch, its line `yerk web-watch "Has X been announced?"`: each run is one paid
 search and no model, this room is told once when the answer turns yes and it then stops searching, so that is never an agent
@@ -320,6 +322,25 @@ asking it, three or more. Say its `line`.
 - `who`: string, required
 - `said`: string, required
 - `like`: string, default ""
+
+## config
+
+```text
+Changes Yerk's own settings when the owner asks, in the owner's own rooms only. `kind`: test-sender-add, a Discord
+webhook whose posts Yerk takes as the owner's tests, from `file` (one line of its address, in your work folder) or
+`name` (its key test-sender-make keeps); test-sender-remove, by its webhook `id`; test-sender-make, a webhook made on
+`room`'s channel, kept as key `name`, then added; key-put, the key in `file` (in your work folder) moved into the
+secrets folder as `name`; restart, Yerk's quiet restart, whose outcome is said here after it. A test sender is live at
+once. `said`: the owner's own words in this turn asking it, three or more. Never write an address, a token or a key
+in a message. Say its `line`.
+```
+
+- `kind`: string, required
+- `room`: string, default ""
+- `name`: string, default ""
+- `file`: string, default ""
+- `id`: string, default ""
+- `said`: string, default ""
 
 ## usage
 
@@ -519,6 +540,17 @@ times at most): Read it, then answer. When Read refuses a picture, zoom 0, 0, 1,
 - `y0`: number, required
 - `x1`: number, required
 - `y1`: number, required
+
+## form_file
+
+```text
+Puts a file of this room's work folder (a resume, a letter, a picture; 20 MB at most) where this room's own browser
+reads a form's file from, when that browser sees its own folder alone and its file upload cannot read the work folder:
+`path` the file's path. Returns the path to give that browser's file upload. A room whose browser reads the work folder
+itself is told so, and its upload takes the file's own path.
+```
+
+- `path`: string, required
 
 ## github_state
 

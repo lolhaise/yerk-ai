@@ -26,6 +26,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import fcntl
+import fnmatch
 import json
 import math
 import os
@@ -39,9 +40,9 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
-from . import words
+from . import nolink, words
 
 RENDER_TIMEOUT = 120         # seconds one conversion may take before LibreOffice is killed
 ONE = threading.Lock()       # one conversion at a time across rooms; a caller waits its turn, never fails for it
@@ -58,8 +59,9 @@ class Failed(Exception):
     """A step that stops the call, in words a room can say."""
 
 
-def pages(pdf: Path) -> int:
-    """A PDF's page count by pypdf; one locked only against editing opens with no password (files.pdf's rule)."""
+def pages(pdf: Path | BinaryIO) -> int:
+    """A PDF's page count by pypdf, from its path or a file opened through its held folder (Folder.open, named); one locked
+    only against editing opens with no password (files.pdf's rule)."""
     from pypdf import PdfReader
     try:
         r = PdfReader(pdf)
@@ -72,13 +74,46 @@ def pages(pdf: Path) -> int:
     return n
 
 
+def held(doc: Path) -> nolink.Folder:
+    """The document's folder held open from / part by part with O_NOFOLLOW (nolink): the daemon gives a resolved path, so a
+    link on the way now is one put there since, refused; whatever is written beside the document lands in the folder opened."""
+    return nolink.Folder(Path(doc.anchor or "."), *doc.parent.parts[1 if doc.anchor else 0:], make=False)
+
+
+def beside(d: nolink.Folder, name: str, data: bytes | Path) -> Path:
+    """`data` (bytes, or a file's) written as `name` in the document's folder held (d): a temp of its own made there
+    O_CREAT|O_EXCL|O_NOFOLLOW, then renamed over the name through the fd, so a link there is replaced, never written through."""
+    tmp, f = d.temp(name)
+    try:
+        with f:
+            if isinstance(data, Path):
+                with data.open("rb") as src:
+                    shutil.copyfileobj(src, f)
+            else:
+                f.write(data)
+        return d.settle(tmp, name)
+    except BaseException:
+        d.drop(tmp)
+        raise
+
+
 def convert(exe: str, doc: Path, state: Path) -> float:
-    """One LibreOffice run on `doc` under a fresh profile, removed after whatever happens: the seconds it took, else
-    Failed. Popen and not subprocess.run, since run kills only the launcher at its timeout and keeps its pid to itself."""
+    """One LibreOffice run on a copy of `doc` under a fresh profile, its PDF written in a folder of its own beside the profile,
+    both removed after whatever happens, then made NAME.pdf beside the document: the seconds it took, else Failed. The
+    document's folder held for the whole run (held): the copy read and the PDF written through it, never by a path. Popen
+    and not subprocess.run, since run kills only the launcher at its timeout and keeps its pid to itself."""
+    with held(doc) as d:
+        return converted(exe, doc, state, d)
+
+
+def converted(exe: str, doc: Path, state: Path, d: nolink.Folder) -> float:
     (root := state / "render").mkdir(mode=0o700, parents=True, exist_ok=True)
-    profile = Path(tempfile.mkdtemp(dir=root))            # 0700, a random name
+    profile, out = Path(tempfile.mkdtemp(dir=root)), Path(tempfile.mkdtemp(dir=root))     # 0700, a random name each
+    (src := out / "in").mkdir()
+    with d.open(doc.name) as f, (src / doc.name).open("xb") as c:
+        shutil.copyfileobj(f, c)
     argv = [exe, "--headless", "--norestore", "--nologo", f"-env:UserInstallation={profile.as_uri()}",
-            "--convert-to", "pdf", "--outdir", str(doc.parent), str(doc)]
+            "--convert-to", "pdf", "--outdir", str(out), str(src / doc.name)]
     env = {"PATH": os.environ.get("PATH", os.defpath), "LANG": os.environ.get("LANG", "C.UTF-8"), "HOME": str(profile),
            "XDG_DATA_HOME": os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")}
     start, t0 = time.time(), time.monotonic()
@@ -92,34 +127,38 @@ def convert(exe: str, doc: Path, state: Path) -> float:
                     os.killpg(p.pid, signal.SIGKILL)      # the whole group: soffice.bin and its helpers, not the launcher only
                 p.wait()
                 raise Failed(words.RENDER_TIMED_OUT.format(name=doc.name, seconds=RENDER_TIMEOUT))
+        pdf = out / f"{doc.stem}.pdf"
+        if not pdf.is_file() or pdf.is_symlink() or pdf.stat().st_mtime < start:     # nothing of an older run is this call's
+            said = next((x.strip() for x in reversed(err.splitlines()) if x.strip()), "")
+            raise Failed(words.RENDER_FAILED.format(name=doc.name, why=words.no_paths(said)[-160:] or words.RENDER_NO_WHY))
+        beside(d, pdf.name, pdf)
+        return time.monotonic() - t0
     finally:
         shutil.rmtree(profile, ignore_errors=True)
-    pdf = doc.with_name(f"{doc.stem}.pdf")
-    if not pdf.is_file() or pdf.stat().st_mtime < start:  # an older NAME.pdf left there is not this call's
-        said = next((x.strip() for x in reversed(err.splitlines()) if x.strip()), "")
-        raise Failed(words.RENDER_FAILED.format(name=doc.name, why=words.no_paths(said)[-160:] or words.RENDER_NO_WHY))
-    return time.monotonic() - t0
+        shutil.rmtree(out, ignore_errors=True)
 
 
-def engine(doc: Path) -> str:
+def engine(doc: Path, d: nolink.Folder) -> str:
     """The TeX program a .tex is for: its own `% !TEX program =` line in its first 20, else lualatex when it or a class or
     package file beside it runs Lua, xelatex when one loads fontspec, unicode-math or polyglossia (pdflatex stops at
-    each), else pdflatex, Overleaf's default. Its comments are not read as code."""
-    text = doc.read_text(errors="replace")
+    each), else pdflatex, Overleaf's default. Its comments are not read as code. Each read through its folder held (d)."""
+    text = d.read(doc.name)
     for x in text.splitlines()[:20]:
         if (m := MAGIC.match(x.strip())) and m[1].lower() in TEX:
             return m[1].lower()
-    near = [f for f in sorted(doc.parent.glob("*.cls")) + sorted(doc.parent.glob("*.sty")) if f.is_file() and not f.is_symlink()]
-    body = re.sub(r"(?<!\\)%.*", "", "\n".join([text, *(f.read_text(errors="replace") for f in near[:20])]))
+    near = [f for k in ("*.cls", "*.sty") for f in sorted(fnmatch.filter(os.listdir(d.fd), k)) if d.is_file(f)]
+    body = re.sub(r"(?<!\\)%.*", "", "\n".join([text, *(d.read(f) for f in near[:20])]))
     return next((prog for prog, wants in WANTS if wants.search(body)), "pdflatex")
 
 
-def walls(build: Path, doc: Path, path: str, there: tuple[str, ...] = (), own: Path | None = None) -> list[str] | None:
+def walls(build: Path, doc: Path, path: str, fd: int, there: tuple[str, ...] = (), own: Path | None = None) -> list[str] | None:
     """The bubblewrap command a TeX run and a page run go in (channels/page.py's sandbox, for them): every namespace its own
     (no network; its own PID namespace, so whatever it starts dies with it), /usr, `there` and fontconfig's and the owner's
     font folders read-only, the program's own folder `own` read-only when it lies outside /usr, the document's folder
     read-only, the build folder the one thing writable and its HOME, no home, state or private folder, and no environment
-    but PATH (`path`), HOME, LANG and the fonts' XDG_DATA_HOME. None: no bwrap on the box, so nothing runs."""
+    but PATH (`path`), HOME, LANG and the fonts' XDG_DATA_HOME. The document's folder is bound from its held fd `fd`,
+    passed (--ro-bind-fd: bubblewrap opens a bind's source path when it starts and follows a link on it), at its own path,
+    the run's working folder. None: no bwrap on the box, so nothing runs."""
     if (bwrap := shutil.which("bwrap")) is None:
         return None
     fonts = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "fonts"
@@ -135,16 +174,16 @@ def walls(build: Path, doc: Path, path: str, there: tuple[str, ...] = (), own: P
         args += ["--ro-bind-try", x, x]
     if own is not None and not own.is_relative_to("/usr"):
         args += ["--ro-bind", str(own), str(own)]
-    return args + ["--ro-bind", str(doc.parent), str(doc.parent), "--bind", str(build), str(build), "--chdir", str(doc.parent)]
+    return args + ["--ro-bind-fd", str(fd), str(doc.parent), "--bind", str(build), str(build), "--chdir", str(doc.parent)]
 
 
-def box(tex: Path, doc: Path, build: Path) -> list[str] | None:
+def box(tex: Path, doc: Path, build: Path, fd: int) -> list[str] | None:
     """The walls a TeX run goes in, with TeX's tree, TeX's own /etc and /var folders and libpaper's paper size and table
     (libpaper 2's /etc/paperspecs: xdvipdfmx, XeLaTeX's last step, knows no paper without it) read-only: `tex` is the folder
     of the TeX program's binary, and a TeX Live outside /usr (TinyTeX's ~/.TinyTeX, <its root>/bin/<arch>) has its root
     bound read-only. None: no bwrap on the box, so nothing runs (a .tex can name any file: never bare)."""
     root = tex.parents[1] if len(tex.parents) > 2 and (tex.parents[1] / "texmf-dist").is_dir() else tex
-    return walls(build, doc, f"{tex}{os.pathsep}{os.defpath}", ("/etc/texmf", "/etc/papersize", "/etc/paperspecs", "/var/lib/texmf"), root)
+    return walls(build, doc, f"{tex}{os.pathsep}{os.defpath}", fd, ("/etc/texmf", "/etc/papersize", "/etc/paperspecs", "/var/lib/texmf"), root)
 
 
 def first_error(log: Path) -> str:
@@ -170,20 +209,21 @@ def last_said(said: str) -> str:
     return (before or [x.strip() for x in said.splitlines() if x.strip()] or [""])[-1]
 
 
-def compile_tex(prog: str, tex: Path, doc: Path, state: Path) -> float:
-    """One latexmk run on `doc` in the sandbox (box), its build folder fresh under <state>/render/ and removed after whatever
-    happens; only a clean run's PDF is copied out, a new file over any older NAME.pdf beside the .tex (a link left there is
-    replaced, never written through): the seconds it took, else Failed with TeX's first error and its line, or last_said's."""
+def compile_tex(prog: str, tex: Path, doc: Path, state: Path, d: nolink.Folder) -> float:
+    """One latexmk run on `doc` in the sandbox (box), its folder the one held (d) and bound by its fd, its build folder fresh
+    under <state>/render/ and removed after whatever happens; only a clean run's PDF is copied out, a new file over any older
+    NAME.pdf beside the .tex through the fd (a link left there is replaced, never written through): the seconds it took,
+    else Failed with TeX's first error and its line (its own log, of this compile of the held folder), or last_said's."""
     (root := state / "render").mkdir(mode=0o700, parents=True, exist_ok=True)
     build = Path(tempfile.mkdtemp(dir=root))              # 0700, a random name
     try:
-        if (cmd := box(tex, doc, build)) is None:
+        if (cmd := box(tex, doc, build, d.fd)) is None:
             raise Failed(words.RENDER_NO_TEX_BOX)
         argv = cmd + ["latexmk", "-norc", TEX[prog], "-interaction=nonstopmode", "-halt-on-error", "-file-line-error",
                       "-no-shell-escape", f"-outdir={build}", doc.name]
         t0 = time.monotonic()
         with subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                              errors="replace", env={"PATH": os.defpath}, start_new_session=True) as p:
+                              errors="replace", env={"PATH": os.defpath}, start_new_session=True, pass_fds=(d.fd,)) as p:
             try:
                 said, _ = p.communicate(timeout=RENDER_TIMEOUT)
             except subprocess.TimeoutExpired:
@@ -197,10 +237,7 @@ def compile_tex(prog: str, tex: Path, doc: Path, state: Path) -> float:
         if p.returncode or pdf.is_symlink() or not pdf.is_file():
             why = first_error(build / f"{doc.stem}.log") or last_said(said)
             raise Failed(words.RENDER_TEX_FAILED.format(engine=prog, name=doc.name, why=words.no_paths(why)[:200] or words.RENDER_NO_WHY))
-        fd, tmp = tempfile.mkstemp(dir=doc.parent, prefix=f".{doc.stem}-", suffix=".pdf")
-        with os.fdopen(fd, "wb") as out, pdf.open("rb") as src:
-            shutil.copyfileobj(src, out)
-        os.replace(tmp, doc.with_name(f"{doc.stem}.pdf"))
+        beside(d, f"{doc.stem}.pdf", pdf)                  # through the document's folder held
         return time.monotonic() - t0
     finally:
         shutil.rmtree(build, ignore_errors=True)
@@ -208,14 +245,17 @@ def compile_tex(prog: str, tex: Path, doc: Path, state: Path) -> float:
 
 def latex(doc: Path, state: Path) -> dict[str, Any]:
     """A .tex made a PDF beside it (compile_tex), one run at a time with LibreOffice's: the PDF, its pages, the seconds it
-    took and the TeX program; latexmk and the program both on the daemon's PATH, else said."""
-    prog = engine(doc)
-    if not shutil.which("latexmk") or not (exe := shutil.which(prog)):
-        return {"ok": False, "error": words.RENDER_NO_LATEX}
-    with ONE:
-        took = compile_tex(prog, Path(exe).resolve().parent, doc, state)
-    pdf = doc.with_name(f"{doc.stem}.pdf")
-    return {"ok": True, "pdf": str(pdf), "pages": pages(pdf), "seconds": round(took, 1), "engine": prog}
+    took and the TeX program; latexmk and the program both on the daemon's PATH, else said. The document's folder held
+    before the run for its whole length (held): the program chosen, the sandbox's bind, the PDF made and counted through it."""
+    with held(doc) as d:
+        prog = engine(doc, d)
+        if not shutil.which("latexmk") or not (exe := shutil.which(prog)):
+            return {"ok": False, "error": words.RENDER_NO_LATEX}
+        with ONE:
+            took = compile_tex(prog, Path(exe).resolve().parent, doc, state, d)
+        with d.open(f"{doc.stem}.pdf") as f:
+            n = pages(f)
+    return {"ok": True, "pdf": str(doc.with_name(f"{doc.stem}.pdf")), "pages": n, "seconds": round(took, 1), "engine": prog}
 
 
 PAGE = (".html", ".htm")     # a page: drawn as a picture, never sent to LibreOffice
@@ -241,6 +281,7 @@ SETTLED = ("(async () => { await document.fonts.ready; await Promise.all(documen
            "characterData: true}); t = setTimeout(done, 250); }); await new Promise(r => requestAnimationFrame(() => "
            "requestAnimationFrame(r))); return " + MEASURE + "; })()")
 PNG = b"\x89PNG\r\n\x1a\n"
+HELD = 5                     # the page's folder held, as bubblewrap is given it (--ro-bind-fd): after the pipe's 3 and 4
 
 
 def find_chromium(setting: str = "") -> Path | None:
@@ -263,11 +304,11 @@ def find_chromium(setting: str = "") -> Path | None:
     return None
 
 
-def page_box(exe: Path, doc: Path, build: Path) -> list[str] | None:
+def page_box(exe: Path, doc: Path, build: Path, fd: int) -> list[str] | None:
     """The walls a page run goes in: the browser's own folder read-only when it lies outside /usr (Playwright's, Chrome's
     /opt), the page's folder read-only, the build folder its HOME and profile and the one thing writable. None: no bwrap on
     the box, so nothing runs (a page's scripts run: never bare)."""
-    return walls(build, doc, os.defpath, (), exe.parent)
+    return walls(build, doc, os.defpath, fd, (), exe.parent)
 
 
 class Pipe:
@@ -338,8 +379,9 @@ def said_last(log: Path) -> str:
     return ""
 
 
-def draw(exe: Path, doc: Path, state: Path, width: int, scale: int) -> tuple[bytes, float, bool]:
-    """One headless Chromium run on the page in its sandbox (page_box), its build folder (HOME and profile) fresh under
+def draw(exe: Path, doc: Path, state: Path, width: int, scale: int, d: nolink.Folder) -> tuple[bytes, float, bool]:
+    """One headless Chromium run on the page in its sandbox (page_box), its folder the one held (d), bound by its fd (the
+    sandbox's fd 5), so the page's URL names the held folder in there; its build folder (HOME and profile) fresh under
     <state>/render/ and removed after whatever happens, the browser killed with its group at the end of every run: the
     PNG, the seconds it took and whether the page settled in SETTLE s (one that did not is drawn as it stands), else Failed.
     RENDER_TIMEOUT ends the whole run."""
@@ -347,18 +389,18 @@ def draw(exe: Path, doc: Path, state: Path, width: int, scale: int) -> tuple[byt
     build = Path(tempfile.mkdtemp(dir=root))              # 0700, a random name
     pid, fds = 0, list[int]()
     try:
-        if (cmd := page_box(exe, doc, build)) is None:
+        if (cmd := page_box(exe, doc, build, HELD)) is None:
             raise Failed(words.RENDER_NO_PAGE_BOX)
         argv = cmd + [str(exe), *INSIDE, f"--user-data-dir={build / 'profile'}", "about:blank"]
         fds += (to_r := os.pipe())[0:2]
         fds += (from_r := os.pipe())[0:2]
-        far = [fcntl.fcntl(f, fcntl.F_DUPFD_CLOEXEC, 10) for f in (to_r[0], from_r[1])]   # never 3 or 4 already: each dup2 is real
+        far = [fcntl.fcntl(f, fcntl.F_DUPFD_CLOEXEC, 10) for f in (to_r[0], from_r[1], d.fd)]   # never 3 to 5 already: each dup2 is real
         fds += far + [log := os.open(build / "browser.log", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)]
         t0 = time.monotonic()
         end = t0 + RENDER_TIMEOUT
         pid = os.posix_spawn(argv[0], argv, {"PATH": os.defpath}, setpgroup=0, file_actions=[
             (os.POSIX_SPAWN_OPEN, 0, os.devnull, os.O_RDONLY, 0), (os.POSIX_SPAWN_DUP2, log, 1), (os.POSIX_SPAWN_DUP2, log, 2),
-            (os.POSIX_SPAWN_DUP2, far[0], 3), (os.POSIX_SPAWN_DUP2, far[1], 4)])
+            (os.POSIX_SPAWN_DUP2, far[0], 3), (os.POSIX_SPAWN_DUP2, far[1], 4), (os.POSIX_SPAWN_DUP2, far[2], HELD)])
         for f in (to_r[0], from_r[1], *far, log):          # the browser's ends: closed here, so its exit reads as an end
             os.close(f)
             fds.remove(f)
@@ -422,17 +464,10 @@ def picture(doc: Path, state: Path, width: int, scale: int, setting: str = "") -
         return {"ok": False, "error": words.RENDER_PAGE_SCALE.format(given=scale, least=SCALE[0], most=SCALE[1], default=SCALE[2])}
     if (exe := find_chromium(setting)) is None:
         return {"ok": False, "error": words.RENDER_CHROMIUM_NOT_ONE if setting else words.RENDER_NO_CHROMIUM}
-    with ONE:
-        png, took, settled = draw(exe, doc, state, width, scale)
-    fd, tmp = tempfile.mkstemp(dir=doc.parent, prefix=f".{doc.stem}-", suffix=".png")
-    try:
-        with os.fdopen(fd, "wb") as out:
-            out.write(png)
-        os.replace(tmp, out_ := doc.with_name(f"{doc.stem}.png"))
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        raise
+    with held(doc) as d:                                  # the page's folder held for the whole run: the sandbox's bind, the PNG
+        with ONE:
+            png, took, settled = draw(exe, doc, state, width, scale, d)
+        out_ = beside(d, f"{doc.stem}.png", png)
     w, h = struct.unpack(">II", png[16:24])
     r = {"ok": True, "png": str(out_), "width": w, "height": h, "seconds": round(took, 1)}
     return r if settled else {**r, "note": words.RENDER_PAGE_UNSETTLED.format(seconds=SETTLE)}
@@ -444,18 +479,21 @@ def run(doc: Path, state: Path, width: int = WIDTH[2], scale: int = SCALE[2], ch
     setting, which nothing else reads."""
     kind = doc.suffix.lower()
     try:
-        if kind == ".pdf":
-            return {"ok": True, "pdf": str(doc), "pages": pages(doc)}
+        if kind == ".pdf":                                # counted through its folder held, never by its name
+            with held(doc) as d, d.open(doc.name) as f:
+                return {"ok": True, "pdf": str(doc), "pages": pages(f)}
         if kind == ".tex":
             return latex(doc, state)
         if kind in PAGE:
             return picture(doc, state, width, scale, chromium)
         if not (exe := shutil.which("soffice") or shutil.which("libreoffice")):
             return {"ok": False, "error": words.RENDER_NO_SOFFICE}
-        with ONE:
-            took = convert(exe, doc, state)
-        pdf = doc.with_name(f"{doc.stem}.pdf")
-        return {"ok": True, "pdf": str(pdf), "pages": pages(pdf), "seconds": round(took, 1)}
+        with held(doc) as d:                              # the folder its PDF lands in, held before it runs: counted there
+            with ONE:
+                took = convert(exe, doc, state)
+            with d.open(f"{doc.stem}.pdf") as f:
+                n = pages(f)
+        return {"ok": True, "pdf": str(doc.with_name(f"{doc.stem}.pdf")), "pages": n, "seconds": round(took, 1)}
     except Failed as e:
         return {"ok": False, "error": str(e)}
     except (OSError, subprocess.SubprocessError) as e:

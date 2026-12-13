@@ -146,8 +146,9 @@ def hearing(monkeypatch: pytest.MonkeyPatch, error: str = "", gated: bool = Fals
     calls: list[dict[str, Any]] = []
 
     def fake(audio: Path, openai_key: Path, groq_key: Path, book: transcribe.Book, owner_yes: bool = False,
-             meta_key: Path | None = None, gemini_key: Path | None = None) -> dict[str, Any]:
-        calls.append({"audio": audio, "keys": (openai_key, groq_key, meta_key, gemini_key), "owner_yes": owner_yes})
+             meta_key: Path | None = None, gemini_key: Path | None = None, **given: Any) -> dict[str, Any]:
+        calls.append({"audio": audio, "keys": (openai_key, groq_key, meta_key, gemini_key), "owner_yes": owner_yes,
+                      "scratch": given.get("scratch")})
         if error and not (gated and owner_yes):
             return {"ok": False, "error": error}
         book("openai/whisper-1", 0.0004, "chunk 1 of 1, 4 s")
@@ -161,6 +162,19 @@ def hearing(monkeypatch: pytest.MonkeyPatch, error: str = "", gated: bool = Fals
 
 def ask(y: Yerkd, url: str, frames: int = 6, owner_yes: bool = False) -> dict[str, Any]:
     return asyncio.run(y.tool_watch("example-room", url, frames, owner_yes))
+
+
+def scratch_of(given: str, tmp_path: Path) -> Path:
+    """The folder a tool wrote in: the call's own, made in the room's own folder (watch.SCRATCH) and gone after the call."""
+    assert (d := Path(given).parent).parent == tmp_path / "rooms" / "example-room" and d.name.startswith(watch.SCRATCH), given
+    assert not d.exists(), given
+    return d
+
+
+def held_as(given: str) -> str:
+    """The folder a tool was given: the post's folder as this process holds it open, /proc/<pid>/fd/<n> (nolink)."""
+    assert (m := re.match(rf"(/proc/{os.getpid()}/fd/\d+)/", given)), given
+    return m[1]
 
 
 def frames_in(folder: Path) -> list[str]:
@@ -226,16 +240,18 @@ def test_a_link_comes_back_as_its_video_its_frames_and_its_transcript_in_the_roo
     assert SAID in r["transcript"] and r["transcript"] == (folder / "video.transcript.txt").read_text().strip()
     assert (folder.stat().st_mode & 0o777, (folder / "url.txt").read_text()) == (0o700, REEL + "\n")
     probe, run = runs(bin_)
+    own = scratch_of(run["argv"][run["argv"].index("-o") + 1], tmp_path)    # the call's own folder, the video then made new in the post's
+    [call] = calls
+    held = held_as(str(call["audio"]))                                    # the post's folder held from the room's own (nolink)
     assert probe["argv"] == [str(bin_ / "yt-dlp"), "-J", "--no-playlist", "--no-warnings", "--skip-download", REEL]
     assert probe["env"] == {"PATH": os.environ["PATH"], "LANG": "C.UTF-8", "HOME": os.environ["HOME"]}
     assert run["argv"] == [str(bin_ / "yt-dlp"), "--no-playlist", "--no-warnings", "--no-progress", "--restrict-filenames",
                            "--max-filesize", "300M", "-f", "bv*[height<=720]+ba/b[height<=720]/b", "--merge-output-format", "mp4",
-                           "-o", f"{folder}/video.%(ext)s", "--print", "after_move:filepath", "--no-simulate", REEL]
+                           "-o", f"{own}/video.%(ext)s", "--print", "after_move:filepath", "--no-simulate", REEL]
     assert run["env"] == {"PATH": os.environ["PATH"], "LANG": "C.UTF-8", "HOME": os.environ["HOME"]}
-    [call] = calls                                    # transcribe.run as tool_transcribe calls it, its spend rows under `watch`
-    assert call == {"audio": folder / "video.mp4", "owner_yes": False,
-                    "keys": (y.memory.embeddings_key, y.private / transcribe.GROQ_KEY, y.private / transcribe.META_KEY,
-                             y.private / transcribe.GEMINI_KEY)}
+    assert call == {"audio": Path(held) / "video.mp4", "owner_yes": False,     # transcribe.run as tool_transcribe calls it, its
+                    "keys": (y.memory.embeddings_key, y.private / transcribe.GROQ_KEY, y.private / transcribe.META_KEY,   # spend rows
+                             y.private / transcribe.GEMINI_KEY), "scratch": tmp_path / "rooms" / "example-room"}    # under `watch`
     assert rows == [{"room": "example-room", "tool": "watch", "engine": "openai/whisper-1", "usd": 0.0004, "note": "chunk 1 of 1, 4 s"}]
 
 
@@ -515,11 +531,12 @@ def test_a_page_with_captions_has_them_as_its_transcript_and_its_sound_is_never_
                                                                                    words.WATCH_FROM_CAPTIONS, False, 6)
     assert calls == [] and rows == []                                       # no transcribe.run, no spend row
     probe, track, pull = runs(bin_)
+    own = scratch_of(track["argv"][track["argv"].index("-o") + 1], tmp_path)    # the call's own folder, never the post's
     assert probe["argv"] == [exe, "-J", "--no-playlist", "--no-warnings", "--skip-download", TALK]
-    assert track["argv"] == [exe, "--load-info-json", str(folder / ".info.json"), "--skip-download", "--no-warnings", "--write-subs",
-                             "--write-auto-subs", "--sub-langs", "en", "--sub-format", "json3", "-o", f"{folder}/captions"]
+    assert track["argv"] == [exe, "--load-info-json", f"{own}/.info.json", "--skip-download", "--no-warnings", "--write-subs",
+                             "--write-auto-subs", "--sub-langs", "en", "--sub-format", "json3", "-o", f"{own}/captions"]
     assert pull["argv"] == [exe, "--no-playlist", "--no-warnings", "--no-progress", "--restrict-filenames", "--max-filesize", "300M",
-                            "-f", "bv*[height<=720]+ba/b[height<=720]/b", "--merge-output-format", "mp4", "-o", f"{folder}/video.%(ext)s",
+                            "-f", "bv*[height<=720]+ba/b[height<=720]/b", "--merge-output-format", "mp4", "-o", f"{own}/video.%(ext)s",
                             "--print", "after_move:filepath", "--no-simulate", TALK]
     assert all(x["env"] == {"PATH": os.environ["PATH"], "LANG": "C.UTF-8", "HOME": os.environ["HOME"]} for x in (probe, track, pull))
     assert sorted(p.name for p in folder.iterdir() if not FRAME.fullmatch(p.name)) == ["url.txt", "video.mp4", "video.transcript.txt"]
@@ -654,10 +671,10 @@ def test_a_video_file_sent_to_the_room_comes_back_as_its_frames_and_its_transcri
     assert [f["at"] for f in r["frames"]] == ["0m00s", "0m01s", "0m01s", "0m02s", "0m03s", "0m03s"]
     assert sorted(p.name for p in video.parent.iterdir()) == ["clip.mov", "clip.transcript.txt"]     # the inbox keeps the file
     assert SAID in r["transcript"] and folder.stat().st_mode & 0o777 == 0o700 and not (folder / "url.txt").exists()
-    [call] = calls                                # transcribe.run as tool_transcribe calls it, its spend rows under `watch`
-    assert call == {"audio": video, "owner_yes": False,
+    [call] = calls                                # transcribe.run as tool_transcribe calls it, its spend rows under `watch`,
+    assert call == {"audio": Path(held_as(str(call["audio"]))) / "clip.mov", "owner_yes": False,     # the file's folder held (nolink)
                     "keys": (y.memory.embeddings_key, y.private / transcribe.GROQ_KEY, y.private / transcribe.META_KEY,
-                             y.private / transcribe.GEMINI_KEY)}
+                             y.private / transcribe.GEMINI_KEY), "scratch": tmp_path / "rooms" / "example-room"}
     assert rows == [{"room": "example-room", "tool": "watch", "engine": "openai/whisper-1", "usd": 0.0004, "note": "chunk 1 of 1, 4 s"}]
 
 
