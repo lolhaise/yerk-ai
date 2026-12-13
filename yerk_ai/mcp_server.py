@@ -290,7 +290,8 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         report. action "start": `brief` is the whole job (what done looks like, where it ends, what to
         leave alone); optional `tasks` (its checklist rows), `cap_minutes` (default 65), `account`, `model`,
         `effort` (low, medium, high, xhigh, max; default the room's live level), `now` (true: it starts even while the PC is
-        held busy, a run the owner wants started at once; else it waits for room), `room` (default this room), `addons` (your own
+        held busy, a run the owner wants started at once; else it waits for room), `room` (default this room; an owner room
+        that is not sealed names any room, a room with people's worker then running behind that room's walls on its model), `addons` (your own
         add-on tools it gets too, as named here or by server, such as a browser; unnamed it has a shell, files, the web and the
         add-ons this room gives every worker, and reads this room's memory with recall and read_memory where the install gives
         workers those; a step needing `confirmed` it leaves ready for you). Returns its id, folder
@@ -319,7 +320,8 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         workers those, never send, text or email, so a light timed check needing your tools is a note); "script", the shell
         line to run (no model call, its output posted as is, exit 0 with no output posts nothing, a failure alerts the ops room). Any room
         adds, lists and removes its own notes; an agent or script job runs as the owner, so only the owner's
-        rooms set one. `deliver` "announce" (default), "silent" (run and ledger, never post) or, for a script, "tell" (a watch:
+        rooms set one; an owner room that is not sealed names any room by `room` (a room with people's agent job runs behind that room's walls). `deliver`
+        "announce" (default), "silent" (run and ledger, never post) or, for a script, "tell" (a watch:
         this room is told its output when there is any, at most `wakes` turns an hour, default 6). A thing the web will say plainly one
         day ("tell me when X is announced") is such a watch, its line `yerk web-watch "Has X been announced?"`: each run is one paid
         search and no model, this room is told once when the answer turns yes and it then stops searching, so that is never an agent
