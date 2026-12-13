@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 147428`
+- `total = 147482`
 
 ## [session_start.claude_code]
 
@@ -226,9 +226,11 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-12, need-2026-12-12-184: the `worker` and `schedule` tools' words on `room` (an owner room names any room; a room with people's worker or agent job runs behind that room's walls), 111 and 88 as a room's JSON spaces the two entries, measured the way the `ask` (729) and `codes` (826) lines were: yerk_tools 42,033 to 42,232. No other line was lowered to pay for it, the total rose by the 199 (to 147,428).
 
+2026-12-12, need-2026-12-12-184's fix: the same two tools' words say an owner room that is not sealed names any room (a sealed one gets the own-room line), 19 and 35 as a room's JSON spaces the two entries, measured the way the 111 and 88 above were: yerk_tools 42,232 to 42,286. No other line was lowered to pay for it, the total rose by the 54 (to 147,482).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 42232`
+- `yerk_tools = 42286`
 - `deferred_tool_names = 6180`
 - `mcp__hands__ = 14405`
 - `mcp__web-ladder__web_image = 913`
@@ -1425,7 +1427,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, need-2026-12-12-184: an owner room that is not sealed runs every room of the install with its own tools, not folded to fit: daemon.py 44 (admin 6, 3 of them its docstring; owner_only's test and docstring 1; worker_there 15, 3 of them its docstring, a room with people's worker behind its walls; the worker tool's route 4, its docstring 1; the schedule tool's docstring 1; layer_reads 19, 6 of them its docstring), mcp_server.py 2 (the two tools' words on `room`), words.py 5 (four lines naming the room, their comment). 48,459: 48,408 plus 51.
 
-- `lines = 48459`
+2026-12-12, need-2026-12-12-184's fix (its cold read: a job or a worker for another room reached it with no word, and the two ways into a room with people took different fields), not folded to fit: daemon.py 18 (there_asks 12, 3 of them its docstring, what a room with people's own start takes; worker_there's add-ons on to the start 1; the schedule tool's booking check 4, its docstring 1), gates.py 4 (the two rules and their comment), words.py 2 (the job's line and the add-on line naming the room), mcp_server.py 0 (the two tools' words reflowed). 48,483: 48,459 plus 24.
+
+- `lines = 48483`
 
 ## Uncapped
 

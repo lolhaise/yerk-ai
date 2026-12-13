@@ -34,9 +34,9 @@ files into pieces changes.
   is not owner book, start and read for themselves only.
 
 **Upgrading**: nothing to set: the two new gate rules hold from yerkd's next start, and yerkd.toml's `[gates] off` names
-either to turn it off. budgets.toml: `yerk_tools` 42,033 to 42,232 and `total` to 147,428 for the two tools' words
+either to turn it off. budgets.toml: `yerk_tools` 42,033 to 42,286 and `total` to 147,482 for the two tools' words
 on `room`; the recall part 2,781 to 2,793 and the per-message `cap` to 6,443 for the new name in "what can you do";
-`[code] lines` to 48,459.
+`[code] lines` to 48,483.
 
 ### parallel-needs-2026-12-12 (up to [needs] at_once needs built, checked and read cold at once, landed one at a time in order)
 
