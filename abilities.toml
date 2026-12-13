@@ -247,6 +247,7 @@ how = [
   "A card in the owner's main room for what must wait, answered send, skip or edit <text>; standing release is off for everyone until the owner turns it on for a person.",
   "Health, money, location and the other always-held classes wait for the owner's word unless a person's sheet opens one; the reply list and the sheets are files in the private folder.",
   "At the send time the thread is read again and the text goes only if the owner has not answered and they have not written again; dry writes what would have gone and sends nothing.",
+  "A new person goes on the reply list from the owner's main room through the `texting` tool's `add`, on the owner's own words with each number or address in their message, release off and no sheet; the link watches them from then on, a chat that starts later included, with no restart.",
 ]
 tier = "free"
 needs = "a Mac signed into the owner's Messages with the bridge app and the runner that sends from its outbox, an ssh path from the box ([imessage] host), the reply list and a sheet for each person"
@@ -1987,13 +1988,16 @@ needs = "an owner room; the words are kept on the rule's own line in rules-topic
 free_path = "this is the free path"
 asked_as = ["topic rule triggers", "trigger words", "rule fire on", "rule load on", "rule loads on"]
 
+# need-2026-12-12-189: a sealed room's voice file was written anew in its layer, and its running session, which keeps the
+# start it began with, was told nothing, since a sealed room's note was none: it worked by the old text until a new session.
 [abilities.rules-changed]
 state = "built"
-what = "Tells a running room what changed in the rules it runs on: on its next message, once per version, each line new or replaced in the mechanics, its persona, rulebook or voice file or the shared rules file since its session last looked (a sealed room, which loads no shared rule, hears none). Past the note's 1,500 characters (budgets.toml [per_message.on_hit] rules) the note gives their count and names rules-changed.md in the room's own work folder, written 0600 with each of those lines whole, so every room reads them with its own Read, whatever its privacy; never the mechanics' own file in Yerk's checkout, which only an owner room's Read reaches."
+what = "Tells a running room what changed in the rules it runs on: on its next message, once per version, each line new or replaced in the mechanics, its persona, rulebook or voice file or the shared rules file since its session last looked. A sealed room is told the same of the mechanics and its own persona, rulebook and voice file, never a shared rule or lesson (its start loads none) and none kept in its folder, so a voice file edited in a sealed room's layer is what its next message works by, with no new session. Past the note's 1,500 characters (budgets.toml [per_message.on_hit] rules) the note gives their count and names rules-changed.md in the room's own work folder, written 0600 with each of those lines whole, so every room reads them with its own Read, whatever its privacy; never the mechanics' own file in Yerk's checkout, which only an owner room's Read reaches."
 tier = "free"
 needs = "nothing; it rides on each room's per-message hook"
 free_path = "this is the free path"
-asked_as = ["rules-changed note", "rules changed note", "read the mechanics", "mechanics file"]
+asked_as = ["rules-changed note", "rules changed note", "read the mechanics", "mechanics file", "room's voice file", "edit the voice file",
+            "change the voice file", "update the voice file", "change the persona", "edit the rulebook"]
 
 [abilities.embeddings]
 state = "built"

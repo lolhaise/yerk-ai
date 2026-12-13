@@ -613,6 +613,18 @@ def test_a_room_asked_to_have_a_person_s_room_take_a_website_s_messages_hears_th
     assert hooks.render_recall([e for e in found if e["key"] == "room-sites"], [], int(y.budgets["per_message"]["on_hit"]["recall"]))
 
 
+def test_a_room_asked_to_change_a_sealed_rooms_voice_file_hears_it_reaches_that_rooms_next_message(tmp_path):
+    """need-2026-12-12-189: asked to change a sealed room's voice file and have that room work by it from its next message,
+    a room wrote the file and the sealed room was told nothing. Asked that way, a room gets the rules-changed entry: a sealed
+    room is told what changed in its own files on its next message, never a shared rule."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    found = abilities.asked("please update the voice file of the quiet room so it greets people by name", y.memory, TAB)
+    assert "rules-changed" in [e["key"] for e in found]
+    text = next(e["text"] for e in found if e["key"] == "rules-changed")
+    assert "A sealed room is told the same of the mechanics and its own persona, rulebook and voice file, never a shared rule" in text
+    assert hooks.render_recall([e for e in found if e["key"] == "rules-changed"], [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+
+
 def test_a_room_asked_whether_its_alike_job_cards_are_one_worker_hears_the_job_cards_way(tmp_path):
     """need-2026-11-16-100: asked whether six alike quiet cards were the same worker doing the same thing, a room read each
     id out of the ledger's workers table, since the cards named no job and hid each report's line. Asked that way, a room
