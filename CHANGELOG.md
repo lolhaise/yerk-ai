@@ -9,6 +9,41 @@ files into pieces changes.
 
 ## 2026-12-12
 
+### need-2026-12-12-190 (a Playwright MCP server's tab goes on the person's own screen, so they pass its robot check and send the form)
+
+- A room that fills a form with a Playwright MCP server's `browser_` tools (`browser_navigate`, `browser_click`,
+  `browser_fill_form` and the rest) rather than the web plug-in's `web_browser` had no way past a picture puzzle at the
+  send: `web_browser`'s `hand` serves its own browser's tabs alone, and that server has nothing to put a tab on a
+  person's screen, so the form was left for the person to fill again by hand.
+- Now `hand = true` in that server's table in rooms.toml (a stdio one) runs it behind `plugins/web/hand-proxy.mjs`,
+  which passes every message between the room and the server through as it came and adds one tool, `browser_hand`:
+  `hand` puts the server's current tab on the person's own screen as the live view `web_browser`'s hand serves, on
+  the same address, port range and minutes from web.json's `fetch`, and `take` ends it. The person passes the check
+  and presses the send themselves; the browser never solves one.
+- The view draws and drives the tab through the server's own `browser_run_code_unsafe`, with code of fixed shapes (a
+  frame, a tap at a point, text typed, a named key, a scroll, and at the end the emptying or the blank), the person's
+  input as literals in them, never code of the room's, so that tool stays out of the room's allow. A server without it
+  is named when a hand is asked, and no view starts.
+- While a hand holds the tab, starting, live or ending, every other call of the room's to that server is refused in
+  words, its reads (`browser_snapshot`, `browser_take_screenshot` and the like) too, and so is the answer to a call
+  already on its way; and a hand starts only once the room's other calls have answered, since one still running
+  would end, and the server write its page, while the tab is the person's: what the person types never reaches the
+  room's answers, its transcript or its files.
+- Each text or key the person sends marks the field it goes to, that field's autocomplete off while they type, so the
+  browser saves none of it. At the end (Done, `take`, its time or either side's end) what they typed and the page did
+  not take is emptied before the tab is the room's again, so the person presses the form's own send before Done; when
+  the emptying cannot run the tab is sent to about:blank, and when that fails too the tab stays shut until `take` tries
+  again. The first answer after an end the room did not make says why, and which of the two happened. A worker never
+  hands, and a worker's copy of the server runs without the proxy. `yerk explain browser-hand` has it; docs/GUIDE.md,
+  Web reach, says it whole.
+
+**Upgrading:** a room whose browser is a Playwright MCP server gets the hand with `hand = true` in that server's
+`[rooms.NAME.mcp.SERVER]` table and `mcp__SERVER__browser_hand` in its allow, then its next start; node must be on the
+daemon's PATH, as the web plug-in's. Nothing changes for a table without the key. budgets.toml's `[code]` ceiling
+rises by 17 to 49,382 (over owner-config-2026-12-12's 49,365), and the recall part's line and the per-message cap by 14
+each, to 2,879 and 6,529 (each over owner-config-2026-12-12's raise below), for browser-hand's name in the answer to
+"what can you do". An install that keeps its own budgets.toml raises them the same.
+
 ### owner-config-2026-12-12 (an owner room changes Yerk's own settings on the owner's word: a test sender, a key, a restart it hears the outcome of)
 
 - The owner's own rooms get a `config` tool, which on the owner's own words of that turn makes one named change of Yerk's

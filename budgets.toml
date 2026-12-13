@@ -815,7 +815,8 @@ typical = 1500
 # 2026-12-12, need-2026-12-12-187, folded over need-2026-12-12-184: 6,469 to 6,484, the recall part's 15 below.
 # 2026-12-13, need-2026-12-12-188, folded over need-2026-12-12-187: 6,484 to 6,501, the recall part's 17 below.
 # 2026-12-13, owner-config-2026-12-12, folded over need-2026-12-12-188 (main 6b274868): 6,501 to 6,515, the recall part's 14 below.
-cap = 6515
+# 2026-12-13, need-2026-12-12-190, folded over owner-config-2026-12-12 (main 5f3eb2d7): 6,515 to 6,529, the recall part's 14 below.
+cap = 6529
 
 # The parts every message carries, one cap each: the clock line, the metadata line and, in an owner room, the place line.
 [per_message.parts]
@@ -966,7 +967,13 @@ output_cap = 10000
 # owner's word: a test sender, a key, a quiet restart); the census rides whole or not at all, so 14 more, exactly what the
 # name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by
 # the same 14.
-recall = 2865
+# 2026-12-13, need-2026-12-12-190, folded over owner-config-2026-12-12 (main 5f3eb2d7): 2,879 (main's 2,865 and these 14).
+# On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,865 on main 5f3eb2d7 as the
+# recall part renders it, and 2,879 with this branch's browser-hand name (a Playwright MCP server's tab put on the person's
+# own screen behind the web plug-in's hand proxy); the census rides whole or not at all, so 14 more, exactly what the name
+# needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the
+# same 14.
+recall = 2879
 # Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook
 # or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 rules = 1500
@@ -3514,4 +3521,12 @@ secs = 60
 # counted, 48,804 plus the branch's 561 (its 48,521 less 8d20a2c7's 47,960: daemon.py 454, words.py 53, setup.py 39,
 # mcp_server.py 13, card.py 2), no line both sides wrote alike; the one line both changed, the end of daemon.py's
 # YERK_TOOLS, holds both names.
-lines = 49365
+# 2026-12-12, need-2026-12-12-190: a room's Playwright MCP server whose table says hand = true runs behind the web
+# plug-in's hand proxy (browser_hand), not folded to fit: mcp_server.py 16 (handed 13, 3 of them its docstring and 2 the
+# blank lines around it; room_config's `private` and its docstring's line 2; room_servers' tables 1), config.py 1 (the mcp
+# key's words on hand), daemon.py 0 (the private folder passed on), workers.py 0 (a worker's table without the key).
+# 48,596: 48,579 plus 17; on main's need-2026-12-12-180 folded in (at 48,727), 48,744: 48,727 plus 17; on main's
+# need-2026-12-12-189 folded in (at 48,730), 48,747: 48,730 plus 17; on main's need-2026-12-12-187 folded in (at
+# 48,749), 48,766: 48,749 plus 17; folded over owner-config-2026-12-12 (main 5f3eb2d7, at 49,365), 49,382: 49,365 plus
+# 17, the merged tree counted, no line both sides wrote alike.
+lines = 49382
