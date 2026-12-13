@@ -1433,7 +1433,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, need-2026-12-12-182 fix 1: the told turn's text built again as the room takes it, so the `codes` window it names covers the wait for an idle room, a failed told turn keeping its mail waiting, and an answered one taking off as many mails as it told, not every mail of the same second, not folded to fit: daemon.py 10 (codes_ask's text built at either time 2, its end's count 4 and the failed turn 0, its docstring 3, the first text's name 1), workers.py 2 (the pump builds it), room.py 1 (Inbound.retext). 48,691: 48,678 plus 13.
 
-- `lines = 48691`
+2026-12-12, need-2026-12-12-182 fix 2: a told turn stopped with /stop or failed takes the mail it told off the waiting file as an answered one does, so no later beat asks it again, not folded to fit: daemon.py 1 (codes_ask's docstring says so; its end's test of a failed turn goes). 48,692: 48,691 plus 1.
+
+- `lines = 48692`
 
 ## Uncapped
 

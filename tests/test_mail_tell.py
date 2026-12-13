@@ -174,19 +174,34 @@ def test_a_tell_that_runs_late_names_a_window_that_still_reaches_its_mail(y, tel
     assert len(asyncio.run(y.tool_codes(ROOM, 12))["mail"]) == 1 and asyncio.run(y.tool_codes(ROOM, 2))["mail"] == []
 
 
-def test_a_failed_tell_keeps_its_mail_and_an_answered_one_takes_only_the_mail_it_told(y, tell):  # noqa: F811
-    """A told turn that fails leaves its mail waiting, so the next beat tells it again (TELLS in the hour still holds). One
-    that is answered takes off the file as many mails as it told and no more, so a mail that came after the ask in the same
-    second as a told one is told at the next beat, never lost."""
+def test_an_ended_tell_takes_off_only_the_mail_it_told(y, tell):  # noqa: F811
+    """A told turn's end, failed as much as answered, takes off the file as many mails as it told and no more, so a mail that
+    came after the ask in the same second as a told one is told at the next beat, never lost."""
     room = address(y, ROOM)
     Server.boxes = {"INBOX": {1: (NOW - 30, mail(room))}}
     assert beat(y) == {ROOM: 1}
-    tell.pop()[1].then("failed", [], 0)
-    assert beat(y) == {ROOM: 1} and len(y.codes_told[ROOM]) == 2
     Server.boxes["INBOX"][2] = (NOW - 30, mail(room))             # after the ask, in the told mail's own second
     assert beat(y) == {} and json.loads((y.state / mailcodes.TOLD).read_text())["waiting"][room]["times"] == [NOW - 30] * 2
-    tell.pop()[1].then("answered", ["9"], 10)
+    tell.pop()[1].then("failed", ["9"], 0)
     assert json.loads((y.state / mailcodes.TOLD).read_text())["waiting"][room]["times"] == [NOW - 30]
-    assert beat(y) == {ROOM: 1}
+    assert beat(y) == {ROOM: 1} and len(y.codes_told[ROOM]) == 2
     tell.pop()[1].then("answered", ["10"], 10)
     assert beat(y) == {} and json.loads((y.state / mailcodes.TOLD).read_text())["waiting"] == {}
+
+
+def test_a_stopped_or_failed_tell_ends_its_mail_and_no_beat_asks_it_again(y, tell):  # noqa: F811
+    """/stop ends a told turn for good (Room.stop: never rerun), and Room._end hands its callback "failed" as it does a failed
+    turn's. Either end takes the mail it told off the file, as a watch's or a relay's failed turn is done, so no later beat
+    asks it again: a person's /stop holds, and a room whose turns keep failing gets one notice for that mail, never one a
+    beat. The mail stays in the box for `codes`; mail that comes after is told on its own."""
+    room, r = address(y, ROOM), y.workers.rooms[ROOM]
+    Server.boxes = {"INBOX": {1: (NOW - 30, mail(room))}}
+    for state, end in (("stopped", (words.STOPPED, "/stop", "stopped")), ("failed", (words.why("crash", "failed"), "crash"))):
+        assert beat(y) == {ROOM: 1}
+        ((_, msg),) = tell
+        tell.clear()
+        r._end([msg], *end)                                         # the room's own end of the turn, as room.py runs it
+        assert y.ledger.inbound_get(msg.id)["state"] == state and json.loads((y.state / mailcodes.TOLD).read_text())["waiting"] == {}
+        assert [beat(y) for _ in range(mailcodes.TELLS + 3)] == [{}] * (mailcodes.TELLS + 3) and tell == []
+        Server.boxes["INBOX"][max(Server.boxes["INBOX"]) + 1] = (NOW - 20, mail(room))     # the next mail
+    assert beat(y) == {ROOM: 1} and tell[0][1].text.startswith("[mail to this room's codes address] 1 new email, the newest")

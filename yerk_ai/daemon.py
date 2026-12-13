@@ -561,7 +561,7 @@ class Yerkd:
         Delivered-To alone), and each room whose own address it was delivered to told how many came and when, to read them with
         `codes` (words.CODES_TOLD), in a harness turn of its own. Nothing is booked for any room, so a person's room, which can
         book no watch, hears of its person's mail within a beat. The rooms are the tool's (one person at most; never a person's
-        room when [codes] is the owner's own Gmail). A room whose tell is not yet answered, or told TELLS times in the hour, has
+        room when [codes] is the owner's own Gmail). A room whose tell has not yet ended, or told TELLS times in the hour, has
         its mail wait for a later beat, told then in one turn; mail waiting for an address its room no longer has (a new person,
         a new channel) is dropped, never told to another. The boxes' place and the waiting mail are kept in the state folder
         (mailcodes.TOLD) until its turn ends, so a restart loses none; a first look tells only mail arrived since `since`.
@@ -612,7 +612,8 @@ class Yerkd:
         """The tell's turn in `room`: how many mails came to its address and when. It runs only once the room is idle, so its
         text is built again as the room takes it (Inbound.retext): the `codes` window it names reaches the first of them then,
         never only at the ask. At its end the mails it told leave the file's waiting by count, so one that came in the same
-        second stays; a failed turn leaves them waiting for the next beat (TELLS in the hour keeps a flood off)."""
+        second stays. A turn stopped (/stop: for good) or failed ends them too, as a watch's or a relay's does, so no beat asks
+        them again and a room whose turns fail gets no notice a beat; the mail stays in the box for `codes`."""
         path, mid = self.state / mailcodes.TOLD, f"codes-{uuid.uuid4().hex[:12]}"
 
         def text(at: float) -> str:
@@ -623,7 +624,7 @@ class Yerkd:
         def then(state: str, ids: list[str], chars: int) -> None:        # on the room's thread
             with self.codes_lock:
                 k = mailcodes.told(path)
-                if state != "failed" and (w := k["waiting"].get(address)) and w["room"] == room:
+                if (w := k["waiting"].get(address)) and w["room"] == room:     # answered, stopped or failed alike
                     left = list(w["times"])
                     for t in times:
                         if t in left:

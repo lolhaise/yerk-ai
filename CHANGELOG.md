@@ -20,9 +20,11 @@ files into pieces changes.
   most. Mail waiting for a room whose person or channel changed is dropped. The waiting mail is kept in the state folder
   until its turn ends, so a restart loses none.
 - A told turn runs only once its room is idle, so its words are built as the room takes it: the `codes` window it names
-  reaches back to its first mail then, however long a conversation kept the room busy. A told turn that fails leaves its
-  mail waiting for the next look; one that is answered takes off as many mails as it told, so a mail that came in the
-  same second as a told one is still told.
+  reaches back to its first mail then, however long a conversation kept the room busy. A told turn's end takes off as
+  many mails as it told, so a mail that came in the same second as a told one is still told.
+- A told turn stopped with /stop, or one that fails, ends its mail too, as a watch's or a worker's relay turn does: no
+  later look asks it again, so a /stop holds for good and a room whose turns keep failing gets one notice for that mail,
+  never one a minute. The mail stays in the box for `codes`; mail that comes after is told on its own.
 - **Upgrading**: `[codes] tell_seconds` in yerkd.toml sets the beat (default 60; 0 turns the tell off, the `codes` tool
   alone). A first look after the upgrade tells only mail that arrived since yerkd started.
 

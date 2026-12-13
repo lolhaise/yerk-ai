@@ -334,7 +334,7 @@ how = [
   "The look: one connection a beat to the [codes] mailbox, INBOX and the spam box opened read only, and of the mail new since the last beat (above each box's highest UID read, kept in the state folder) its arrival and its first Delivered-To alone: no sender, subject or body is fetched.",
   "The rooms: the `codes` tool's own, each at its own address; a room that answers more than one person has none, no person's room is looked for when [codes] names the owner's own Gmail, and mail waiting for a room whose person or channel changed is dropped, never told to another.",
   "The turn: how many came and when, never a word of any mail, so a sender's words reach the room only as `codes` gives them, each a record; one turn waiting a room at a time, the mail landing meanwhile told together after it, and 12 turns a room an hour at most, past which the mail waits for the hour to allow.",
-  "None lost, none twice: the waiting mail stays in the state folder until its turn ends, so a restart tells again only a turn it cut short; a first look tells only mail arrived since yerkd started.",
+  "None lost, none twice: the waiting mail stays in the state folder until its turn ends, answered, stopped with /stop or failed, never asked again after (the mail stays in the box for `codes`), so a restart tells again only a turn it cut short; a first look tells only mail arrived since yerkd started.",
 ]
 tier = "free"
 needs = "the mail-codes ability's mailbox ([codes] user and password_file in yerkd.toml); [codes] tell_seconds sets the beat (default 60, 0 turns it off)"
