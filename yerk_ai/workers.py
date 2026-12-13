@@ -2038,6 +2038,8 @@ class Workers:
         if room.idle_reason(self.conf.idle_seconds):
             return
         msg = q.pop(0)
+        if msg.retext:                                   # built now, not when asked: what it names holds when it runs
+            msg.text = msg.retext()
         done = msg.then
 
         def then(state: str, ids: list[str], chars: int) -> None:

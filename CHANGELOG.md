@@ -9,6 +9,25 @@ files into pieces changes.
 
 ## 2026-12-12
 
+### need-2026-12-12-182 (a room is told when mail reaches its own codes address, with no job booked)
+
+- With `[codes]` set up, yerkd looks at that mailbox every minute and tells each room whose own address got new mail how
+  many came and when, in a turn of its own; the room reads them with `codes`. Nothing is booked, so a person's room, which
+  cannot book a watch, hears of its person's mail within a minute. Before, such a watch was a script job, which a person's
+  room cannot book and an owner's room books for itself alone.
+- The look reads each new mail's arrival and its first Delivered-To, nothing else. The told turn carries no word of any
+  mail. A room has one such turn waiting at a time, the mail landing meanwhile told together after it, and 12 an hour at
+  most. Mail waiting for a room whose person or channel changed is dropped. The waiting mail is kept in the state folder
+  until its turn ends, so a restart loses none.
+- A told turn runs only once its room is idle, so its words are built as the room takes it: the `codes` window it names
+  reaches back to its first mail then, however long a conversation kept the room busy. A told turn's end takes off as
+  many mails as it told, so a mail that came in the same second as a told one is still told.
+- A told turn stopped with /stop, or one that fails, ends its mail too, as a watch's or a worker's relay turn does: no
+  later look asks it again, so a /stop holds for good and a room whose turns keep failing gets one notice for that mail,
+  never one a minute. The mail stays in the box for `codes`; mail that comes after is told on its own.
+- **Upgrading**: `[codes] tell_seconds` in yerkd.toml sets the beat (default 60; 0 turns the tell off, the `codes` tool
+  alone). A first look after the upgrade tells only mail that arrived since yerkd started.
+
 ### need-2026-12-12-186 (a person's room takes its person's words from a website, set up from an owner's room, no restart)
 
 - A website that posts a person's words into their room's channel through a webhook got no turn: Yerk answered a webhook

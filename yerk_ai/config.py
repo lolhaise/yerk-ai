@@ -290,7 +290,9 @@ YERKD_WORDS = {
                       "is it with a tag after a plus, its person's filter forwards only the sites' mail there, and the `codes` tool "
                       "reads it (none: no room reads codes)",
               "password_file": "a file holding its app password, never printed",
-              "host": "the mail server the `codes` tool reads from (default imap.gmail.com)"},
+              "host": "the mail server the `codes` tool reads from (default imap.gmail.com)",
+              "tell_seconds": "how often yerkd looks for new mail at each room's own address and tells that room it came, so a "
+                              "person's room hears of its person's mail with no job booked (default 60; 0: off, the tool alone)"},
     "science": {"build": "false keeps yerkd from building the rooms' data-science Python (numpy, pandas, SciPy, scikit-learn, "
                          "matplotlib) after its start (default true)"},
     "imessage": {"host": "the ssh host of the owner's Mac, the `text` tool's way to it (none, with socket: `ssh` and "

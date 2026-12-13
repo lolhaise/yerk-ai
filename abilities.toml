@@ -325,6 +325,24 @@ free_path = "this is the free path"
 asked_as = ["emailed code", "emailed me a code", "email verification code", "security code email", "verification email",
             "code in my email", "code they emailed", "codes job sites email", "read the code from my email", "forward my codes"]
 
+# need-2026-12-12-182: a watch on a person's mail was a script job with deliver "tell", and no room could book it: a person's
+# room books no script (one runs as the owner) and an owner's room books jobs for itself alone.
+[abilities.mail-tell]
+state = "built"
+what = "A room is told when mail reaches its own codes address, with no job booked: yerkd looks at the codes mailbox every minute and tells each room whose address got new mail how many came and when, in a turn of its own, and the room reads them with its `codes` tool, so a person's room hears of its person's mail within a minute though it can book no watch."
+how = [
+  "The look: one connection a beat to the [codes] mailbox, INBOX and the spam box opened read only, and of the mail new since the last beat (above each box's highest UID read, kept in the state folder) its arrival and its first Delivered-To alone: no sender, subject or body is fetched.",
+  "The rooms: the `codes` tool's own, each at its own address; a room that answers more than one person has none, no person's room is looked for when [codes] names the owner's own Gmail, and mail waiting for a room whose person or channel changed is dropped, never told to another.",
+  "The turn: how many came and when, never a word of any mail, so a sender's words reach the room only as `codes` gives them, each a record; one turn waiting a room at a time, the mail landing meanwhile told together after it, and 12 turns a room an hour at most, past which the mail waits for the hour to allow.",
+  "None lost, none twice: the waiting mail stays in the state folder until its turn ends, answered, stopped with /stop or failed, never asked again after (the mail stays in the box for `codes`), so a restart tells again only a turn it cut short; a first look tells only mail arrived since yerkd started.",
+]
+tier = "free"
+needs = "the mail-codes ability's mailbox ([codes] user and password_file in yerkd.toml); [codes] tell_seconds sets the beat (default 60, 0 turns it off)"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["tell the room when mail comes", "mail to a person's address", "each room its own mail", "mail to the room's address",
+            "a person's mail in their room", "told when mail lands"]
+
 [abilities.outreach]
 state = "described"
 what = "Keeps outreach email threads labelled and says when someone replies, without touching drafts."
@@ -2790,7 +2808,7 @@ command = "yerk mail-watch --room {room}"
 what = "the codes sites mail a room's person, read from a mailbox of their own, never their inbox"
 group = "mail"
 default = "off"
-abilities = ["mail-codes"]
+abilities = ["mail-codes", "mail-tell"]
 needs = ["login:codes"]
 ask = [{ field = "address", what = "a Gmail address made for the codes alone", secret = false }, { field = "password", what = "an app password for it, made in that Google account", secret = true, file = "secrets/codes.password" }]
 [menu.mail-codes.yerkd.codes]

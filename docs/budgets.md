@@ -356,7 +356,9 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-12, need-2026-12-12-186: 6,431 to 6,443, the recall part's 12 below.
 
-- `cap = 6443`
+2026-12-12, need-2026-12-12-182: 6,443 to 6,454, the recall part's 11 below.
+
+- `cap = 6454`
 
 ## [per_message.parts]
 
@@ -417,7 +419,9 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-12, need-2026-12-12-186: 2,793. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,781 on main 42d8aff5 as the recall part renders it, and 2,793 with this branch's room-sites name (a person's room takes its person's words from a website that posts them through a webhook on its channel, as that person); the census rides whole or not at all, so 12 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 12.
 
-- `recall = 2793`
+2026-12-12, need-2026-12-12-182: 2,804. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,793 on main 9719814c as the recall part renders it, and 2,804 with this branch's mail-tell name (a room told when mail reaches its own codes address, with no job booked); the census rides whole or not at all, so 11 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 11.
+
+- `recall = 2804`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 
@@ -1425,7 +1429,13 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, need-2026-12-12-186: a person's room answers the webhook a website posts its person's words through, as that person, set from an owner's room with no settings edit and no restart (the people tool's `site` and `room`), not folded to fit: daemon.py 45 (tool_people's site, its other room and its lines said of that room 23, sites_on 11, elsewhere 7, joined's sites 3, the start's 1), channels/discord.py 28 (site, the webhook's message read and refused in words, 15; hear 5; add_room's sites 3; sender_of's site 3; the table and the docstring's line 2), words.py 20 (the site's lines, the other room's and in_room), mcp_server.py 3 (the people entry's `site` and `room`), config.py 0 (added's key). 48,504: 48,408 plus 96.
 
-- `lines = 48504`
+2026-12-12, need-2026-12-12-182: a room told when mail reaches its own codes address, with no job booked (yerkd's beat on the [codes] mailbox reads each new mail's arrival and first Delivered-To alone, and the room reads the mail with `codes`), not folded to fit: daemon.py 88 (tell_codes, codes_beat, codes_ask, the beat's start, the four attributes it keeps), mailcodes.py 78 (session and heads, now shared with the codes look, fresh, mine, first_to, told, keep, the docstring's paragraph), words.py 6 (the told turn and its held line), config.py 2 (tell_seconds' words). 48,678: 48,504 plus 174.
+
+2026-12-12, need-2026-12-12-182 fix 1: the told turn's text built again as the room takes it, so the `codes` window it names covers the wait for an idle room, a failed told turn keeping its mail waiting, and an answered one taking off as many mails as it told, not every mail of the same second, not folded to fit: daemon.py 10 (codes_ask's text built at either time 2, its end's count 4 and the failed turn 0, its docstring 3, the first text's name 1), workers.py 2 (the pump builds it), room.py 1 (Inbound.retext). 48,691: 48,678 plus 13.
+
+2026-12-12, need-2026-12-12-182 fix 2: a told turn stopped with /stop or failed takes the mail it told off the waiting file as an answered one does, so no later beat asks it again, not folded to fit: daemon.py 1 (codes_ask's docstring says so; its end's test of a failed turn goes). 48,692: 48,691 plus 1.
+
+- `lines = 48692`
 
 ## Uncapped
 

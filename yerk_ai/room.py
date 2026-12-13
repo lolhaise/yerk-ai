@@ -100,6 +100,7 @@ class Inbound:
     sent: str = ""                        # the exact text written to stdin (a recap or the fold's line ahead of it too): what its replay carries
     made: str = ""                        # a worker's report: written only into a session made for this audience (RELAY_HELD else)
     held: str = ""                        # a note's, a watch's or a transcripts turn's own line in its place there (RELAY_HELD unset)
+    retext: Callable[[], str] | None = None   # a harness turn's text built again as the room takes it, idle (the codes tell's window)
 
 
 HARNESS = "yerk"                          # the sender of Yerk AI's own messages (a worker's relay)

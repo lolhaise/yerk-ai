@@ -18,7 +18,13 @@ sender, subject and type, and its body's first BODY bytes (BODY.PEEK[TEXT]), its
 (sources.text_of: its plain part with words in it, else its HTML part stripped) and the links its HTML part shows. Nothing
 is marked, moved, copied or deleted, and the mailbox's other mail, every other room's included, is never read past that
 one header. A look that finds none waits
-`EVERY` seconds and looks again, until the call's `wait` is spent."""
+`EVERY` seconds and looks again, until the call's `wait` is spent.
+
+The tell (need 182): a room is told the mail its person's address gets, with nothing booked. A person's room cannot book a
+script job (one runs as the owner) and an owner's room books jobs for itself alone, so a watch on a person's mail had no room
+that could set it. Now the daemon looks at the mailbox on a beat ([codes] tell_seconds) and tells each room whose own address
+got new mail how many came and when (`fresh`: each new mail's arrival and its first Delivered-To, nothing else of any mail).
+The room then reads them with the `codes` tool, so a sender's words reach it only as the tool's records."""
 from __future__ import annotations
 
 import asyncio
@@ -26,13 +32,14 @@ import contextlib
 import hashlib
 import hmac
 import imaplib
+import json
 import os
 import re
 import secrets
 import ssl
 import time
 from base64 import b32encode
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
 from datetime import datetime, timezone
 from email import message_from_bytes, policy
 from email.message import Message
@@ -43,6 +50,7 @@ from pathlib import Path
 from typing import Any
 
 from . import emails, sources, words
+from .config import people, write_private
 from .mailwatch import ARRIVED, DAY, DOWN, UID, Down, Refused, arrival
 
 IMAP, NOW = imaplib.IMAP4_SSL, time.time     # the way in to the mailbox and the clock; the tests put stand-ins here
@@ -51,6 +59,8 @@ MINUTES, MOST_MINUTES = 15, 1440          # how far back a call reads unless it 
 SHOWN, TEXT, LINKS, BODY = 5, 3000, 12, 200_000   # mails an answer gives, newest first; characters of a mail's text; its links; bytes read
 URL = 800                                         # characters of a link; one longer is cut there and says so, since a cut one opens nothing
 KEY, TAG, BATCH = "codes.key", 12, 200    # under secrets/: what every room's tag is drawn from; a tag's characters; UIDs a FETCH
+TOLD, TELL, TELLS, HELD = "codes-told.json", 60, 12, 50   # the tell's file in the state folder; its beat in seconds; the turns
+                                                          # it wakes a room in an hour; the arrivals a room's waiting tell keeps
 HEAD = "(INTERNALDATE BODY.PEEK[HEADER.FIELDS (DELIVERED-TO)])"          # every mail's, to know whose it is
 MORE = f"(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT CONTENT-TYPE CONTENT-TRANSFER-ENCODING)] BODY.PEEK[TEXT]<0.{BODY}>)"   # the room's own
 
@@ -88,6 +98,12 @@ def address(user: str, t: str) -> str:
     return f"{local.partition('+')[0]}+{t}@{domain}"
 
 
+def mine(user: str, k: bytes, room: str, conf: dict[str, Any]) -> str:
+    """The room's own address on the mailbox `user`, under the key: "" for a room that answers more than one person."""
+    ids = people(room, conf)
+    return "" if len(ids) > 1 else address(user, tag(k, room, str(conf.get("channel") or ""), next(iter(ids), None)))
+
+
 def plain(a: str) -> str:
     """An address as one mailbox: lower case, googlemail.com read as gmail.com (one mailbox, two spellings), a Gmail
     address's dots out of its user, and the user's tag after a plus kept."""
@@ -104,12 +120,17 @@ def same(a: str, b: str) -> bool:
     return bool(a.strip() and b.strip()) and box(a) == box(b)
 
 
-def delivered(h: Message, mine: str) -> bool:
-    """The mail was delivered to `mine`: its first Delivered-To, the one the mailbox's own server writes on top, is that
-    address (case and a Gmail address's dots aside). One lower down, which any sender can write, is never read."""
+def first_to(h: Message) -> str:
+    """The address the mail was delivered to, as one mailbox (plain): its first Delivered-To, the one the mailbox's own server
+    writes on top; "" for none. One lower down, which any sender can write, is never read."""
     first = next(iter(h.get_all("Delivered-To", [])), None)
     got = (getaddresses([str(first)]) or [("", "")])[0][1] if first is not None else ""
-    return bool(got) and plain(got) == plain(mine)
+    return plain(got) if got else ""
+
+
+def delivered(h: Message, mine: str) -> bool:
+    """The mail was delivered to `mine` (first_to; case and a Gmail address's dots aside)."""
+    return bool(got := first_to(h)) and got == plain(mine)
 
 
 class Links(HTMLParser):
@@ -147,16 +168,16 @@ def body(h: Message, partial: bytes) -> tuple[str, list[dict[str, str]]]:
     return text[:TEXT], links.found[:LINKS]
 
 
-def look(c: dict[str, Any], pw: str, mine: str, since: float) -> list[dict[str, Any]]:
-    """One connection, read only: the mail delivered to `mine` that arrived since `since`, in INBOX and the spam box (its \\Junk
-    flag), newest first, SHOWN at most, each its arrival, sender, subject, text and links; Refused or Down when it could not."""
+@contextlib.contextmanager
+def session(c: dict[str, Any], pw: str) -> Iterator[tuple[Any, str]]:
+    """One connection to the mailbox, logged in, its boxes listed: (the connection, the spam box's name by its \\Junk flag, ""
+    for none), logged out after; Refused when the login is refused, Down when it is not reached or a step fails."""
     try:
         conn = IMAP(str(c.get("host") or "imap.gmail.com"), 993, ssl_context=ssl.create_default_context(), timeout=WAIT)
     except TimeoutError:
         raise Down("time") from None
     except OSError:
         raise Down("away") from None
-    found: list[dict[str, Any]] = []
     try:
         try:
             conn.login(str(c["user"]), pw)
@@ -167,34 +188,7 @@ def look(c: dict[str, Any], pw: str, mine: str, since: float) -> list[dict[str, 
         if (r := conn.list())[0] != "OK":
             raise Down("step")
         flagged = [m for b in r[1] if isinstance(b, bytes) and (m := re.match(rb"\(([^)]*)\) \S+ (.+)", b))]
-        spam = next((m.group(2).decode() for m in flagged if b"\\Junk" in m.group(1).split()), "")
-        for box in ("INBOX", spam):
-            if not box:
-                continue
-            if conn.select(box, readonly=True)[0] != "OK":
-                raise Down("step")
-            typ, hit = conn.uid("SEARCH", "SINCE", f"{datetime.fromtimestamp(since - DAY, timezone.utc):%d-%b-%Y}")
-            if typ != "OK":
-                raise Down("step")
-            uids, kept = [int(u) for u in (hit[0] or b"").split()], []
-            for i in range(0, len(uids), BATCH):
-                typ, data = conn.uid("FETCH", ",".join(map(str, uids[i:i + BATCH])), HEAD)
-                if typ != "OK":
-                    raise Down("step")
-                for j, d in enumerate(data):
-                    near = d[0] + (data[j + 1] if j + 1 < len(data) and isinstance(data[j + 1], bytes) else b"") if isinstance(d, tuple) else b""
-                    h = BytesHeaderParser(policy=policy.compat32).parsebytes(d[1]) if isinstance(d, tuple) else None
-                    if (u := UID.search(near)) and h is not None and (t := arrival(ARRIVED.search(near), 0.0)) >= since and delivered(h, mine):
-                        kept.append((t, int(u.group(1))))
-            for t, uid in sorted(kept, reverse=True)[:SHOWN]:
-                typ, data = conn.uid("FETCH", str(uid), MORE)
-                if typ != "OK":
-                    raise Down("step")
-                got = [d for d in data if isinstance(d, tuple)]
-                h = BytesHeaderParser(policy=policy.compat32).parsebytes(next((d[1] for d in got if b"HEADER.FIELDS" in d[0]), b""))
-                text, links = body(h, next((d[1] for d in got if b"BODY[TEXT]" in d[0]), b""))
-                found.append({"t": t, "from": parseaddr(str(h.get("From") or ""))[1][:200], "subject": sources.dec(h.get("Subject"))[:300],
-                              "text": text, "links": links, "box": "spam" if box == spam else "inbox"})
+        yield conn, next((m.group(2).decode() for m in flagged if b"\\Junk" in m.group(1).split()), "")
     except (Down, Refused):
         raise
     except TimeoutError:
@@ -204,7 +198,91 @@ def look(c: dict[str, Any], pw: str, mine: str, since: float) -> list[dict[str, 
     finally:
         with contextlib.suppress(Exception):
             conn.logout()
+
+
+def heads(conn: Any, uids: list[int]) -> Iterator[tuple[int, float | None, Message]]:
+    """Each mail of `uids`, its UID, its arrival (None when the server gave none it can read) and its Delivered-To alone."""
+    for i in range(0, len(uids), BATCH):
+        typ, data = conn.uid("FETCH", ",".join(map(str, uids[i:i + BATCH])), HEAD)
+        if typ != "OK":
+            raise Down("step")
+        for j, d in enumerate(data):
+            near = d[0] + (data[j + 1] if j + 1 < len(data) and isinstance(data[j + 1], bytes) else b"") if isinstance(d, tuple) else b""
+            if (u := UID.search(near)) and isinstance(d, tuple):
+                t = arrival(m, 0.0) if (m := ARRIVED.search(near)) else None
+                yield int(u.group(1)), t or None, BytesHeaderParser(policy=policy.compat32).parsebytes(d[1])
+
+
+def look(c: dict[str, Any], pw: str, mine: str, since: float) -> list[dict[str, Any]]:
+    """One connection, read only: the mail delivered to `mine` that arrived since `since`, in INBOX and the spam box (its \\Junk
+    flag), newest first, SHOWN at most, each its arrival, sender, subject, text and links; Refused or Down when it could not."""
+    found: list[dict[str, Any]] = []
+    with session(c, pw) as (conn, spam):
+        for box in ("INBOX", spam):
+            if not box:
+                continue
+            if conn.select(box, readonly=True)[0] != "OK":
+                raise Down("step")
+            typ, hit = conn.uid("SEARCH", "SINCE", f"{datetime.fromtimestamp(since - DAY, timezone.utc):%d-%b-%Y}")
+            if typ != "OK":
+                raise Down("step")
+            kept = [(t, uid) for uid, t, h in heads(conn, [int(u) for u in (hit[0] or b"").split()]) if (t or 0.0) >= since and delivered(h, mine)]
+            for t, uid in sorted(kept, reverse=True)[:SHOWN]:
+                typ, data = conn.uid("FETCH", str(uid), MORE)
+                if typ != "OK":
+                    raise Down("step")
+                got = [d for d in data if isinstance(d, tuple)]
+                h = BytesHeaderParser(policy=policy.compat32).parsebytes(next((d[1] for d in got if b"HEADER.FIELDS" in d[0]), b""))
+                text, links = body(h, next((d[1] for d in got if b"BODY[TEXT]" in d[0]), b""))
+                found.append({"t": t, "from": parseaddr(str(h.get("From") or ""))[1][:200], "subject": sources.dec(h.get("Subject"))[:300],
+                              "text": text, "links": links, "box": "spam" if box == spam else "inbox"})
     return sorted(found, key=lambda m: m["t"], reverse=True)[:SHOWN]
+
+
+def fresh(c: dict[str, Any], pw: str, rooms: dict[str, str], kept: dict[str, list[int]], since: float,
+          now: float) -> tuple[dict[str, list[float]], dict[str, list[int]]]:
+    """The tell's look, one connection read only as a look's is: in INBOX and the spam box, each mail above the highest UID
+    `kept` for the box (a first look, or a box whose UIDVALIDITY changed: each arrived since `since`), its arrival and its
+    first Delivered-To alone, nothing else of any mail. (the arrivals of the mail delivered to each room's own address of
+    `rooms`, by room; each box's UIDVALIDITY and highest UID read); Refused or Down when it could not."""
+    whose, got, boxes = {plain(a): r for r, a in rooms.items() if a}, dict[str, list[float]](), dict[str, list[int]]()
+    with session(c, pw) as (conn, spam):
+        for box, name in (("INBOX", "INBOX"), ("Spam", spam)):
+            if not name:
+                continue
+            if conn.select(name, readonly=True)[0] != "OK":
+                raise Down("step")
+            v, nxt = (int(conn.response(k)[1][-1] or 0) for k in ("UIDVALIDITY", "UIDNEXT"))
+            new = box not in kept or kept[box][0] != v
+            high = 0 if new else kept[box][1]
+            typ, hit = conn.uid("SEARCH", *(["SINCE", f"{datetime.fromtimestamp(since - DAY, timezone.utc):%d-%b-%Y}"] if new else ["UID", f"{high + 1}:*"]))
+            if typ != "OK":
+                raise Down("step")
+            uids = [u for u in map(int, (hit[0] or b"").split()) if u > high]     # n:* names the last UID when none is above
+            for _, t, h in heads(conn, uids):
+                if (room := whose.get(first_to(h))) and (not new or (t or 0.0) >= since):   # a first look: since `since` alone
+                    got.setdefault(room, []).append(t or now)
+            boxes[box] = [v, max([high, *uids, nxt - 1])]
+    return got, boxes
+
+
+def told(path: Path) -> dict[str, Any]:
+    """The tell's file: each box's UIDVALIDITY and highest UID read, and the mail waiting to be told, by address (its room
+    and arrivals); an empty one when there is none or it is not one this wrote."""
+    try:
+        k = json.loads(path.read_text())
+    except (OSError, ValueError):
+        k = None
+    if (isinstance(k, dict) and isinstance(k.get("boxes"), dict) and isinstance(k.get("waiting"), dict)
+            and all(isinstance(b, list) and len(b) == 2 and all(type(x) is int for x in b) for b in k["boxes"].values())
+            and all(isinstance(w, dict) and isinstance(w.get("room"), str) and isinstance(w.get("times"), list)
+                    and all(isinstance(t, (int, float)) for t in w["times"]) for w in k["waiting"].values())):
+        return k
+    return {"boxes": {}, "waiting": {}}
+
+
+def keep(path: Path, k: dict[str, Any]) -> None:
+    write_private(path, json.dumps(k))
 
 
 async def answer(c: dict[str, Any], priv: Path, mine: str, minutes: int, wait: int, clock: Callable[[], float] | None = None,

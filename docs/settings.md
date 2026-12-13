@@ -166,6 +166,7 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 - `user`: a Gmail address kept for the codes sites mail a room's person alone, never your own: each room's own address is it with a tag after a plus, its person's filter forwards only the sites' mail there, and the `codes` tool reads it (none: no room reads codes)
 - `password_file`: a file holding its app password, never printed
 - `host`: the mail server the `codes` tool reads from (default imap.gmail.com)
+- `tell_seconds`: how often yerkd looks for new mail at each room's own address and tells that room it came, so a person's room hears of its person's mail with no job booked (default 60; 0: off, the tool alone)
 
 ### [science]
 
