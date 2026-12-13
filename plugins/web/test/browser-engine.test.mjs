@@ -12,7 +12,9 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
+import vm from "node:vm";
 import { browse, challenge, closeBrowser, launch, scan } from "../lib/browser.mjs";
+import { CODE, marked } from "../lib/pwhand.mjs";
 import { localBrowserPresent } from "../lib/fetch/local.js";
 import { resolveSettings } from "../lib/fetch/util.js";
 import { judgeHost } from "../lib/wall.mjs";
@@ -208,4 +210,202 @@ for (const { engine, settings, opts } of ENGINES) {
     assert.equal(hits.length, 0, hits.join(" "));
     await closeBrowser();
   });
+}
+
+// browser_hand's end on made-up pages (lib/pwhand.mjs): the exact code CODE.empty() gives, run as the browser's MCP server
+// runs it (read in a context of its own, then called with the page) and read as the proxy reads it, after the person's
+// tap and text went in by CODE.tap's and CODE.text's own code. The pages come from a loopback server under two names,
+// 127.0.0.1 and localhost, two sites; nothing leaves this machine.
+const TYPED_PW = "made-up-Secret-4417";
+const TYPED_PW2 = "made-up-Other-2290";
+const SWAP_JS = `window.swap = (id, type = "password") => { const o = document.getElementById(id); const n = document.createElement("input"); n.type = type; n.id = o.id; if (o.name) n.name = o.name; n.value = o.value; o.replaceWith(n); return n.value.length; };`;
+const PW_PAGE = `<input type="password" id="pw" aria-label="Password"><script>${SWAP_JS}</script>`;
+const inAttr = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+let W;
+before(async () => {
+  const pages = {
+    "/swap": PW_PAGE,
+    "/inner": PW_PAGE,
+    "/frames": () => `<iframe id="same" srcdoc="${inAttr(PW_PAGE)}"></iframe><iframe id="other" src="http://localhost:${W}/inner"></iframe>`,
+    "/shadow": `<div id="o"></div><div id="c"></div><script>
+      const roots = { open: document.getElementById("o").attachShadow({ mode: "open" }), closed: document.getElementById("c").attachShadow({ mode: "closed" }) };
+      for (const r of Object.values(roots)) r.innerHTML = '<input type="password" aria-label="Password">';
+      window.field = (k) => roots[k].querySelector("input");
+      window.swapAll = () => { for (const r of Object.values(roots)) { const o = r.querySelector("input"); const n = document.createElement("input"); n.type = "password"; n.value = o.value; o.replaceWith(n); } };</script>`,
+    "/setter": `<input type="password" id="pw" aria-label="Password"><script>
+      const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+      Object.defineProperty(HTMLInputElement.prototype, "value", { get: d.get, set() { throw new Error("this page's own setter refuses"); }, configurable: true });
+      window.forget = () => window[Symbol.for("yerk.typed")]?.clear();</script>`,
+    "/auto": `<input type="text" id="r" aria-label="Room field"><input type="text" id="p" aria-label="Person field">
+      <input type="text" id="a" autocomplete="section-login Current-Password" aria-label="Shown password">
+      <input type="text" id="o" inputmode="numeric" autocomplete="one-time-code" aria-label="Code">
+      <script>window.fillIn = (v, c) => { document.getElementById("a").value = v; document.getElementById("o").value = c; };</script>`,
+    "/named": `<form><input type="password" id="pw" name="newPassword" aria-label="New password">
+      <label><input type="checkbox" name="show_password" value="shown"> Show</label>
+      <input type="hidden" id="user-pwd" name="copy"><input type="text" name="passport" aria-label="Passport number"></form>
+      <script>document.querySelector('[name="show_password"]').onchange = () => { const o = document.getElementById("pw"); const n = document.createElement("input"); n.type = "text"; n.id = "pw"; n.name = "newPassword"; n.value = o.value; o.replaceWith(n); document.getElementById("user-pwd").value = n.value; };</script>`,
+    "/room": `<input type="password" id="rp" aria-label="Room password"><input type="text" id="p" aria-label="Person field">`,
+    "/gone": `<input type="text" id="p" aria-label="Person field">${["a", "b"].map((k) => `<iframe id="${k}" srcdoc="${inAttr(`<input type="password" id="pw" aria-label="Password"><script>document.getElementById("pw").onchange = () => parent.document.getElementById("${k === "a" ? "b" : "a"}")?.remove();</script>`)}"></iframe>`).join("")}`,
+  };
+  const serve = (req, res) => {
+    const body = pages[req.url];
+    res.writeHead(body ? 200 : 404, { "content-type": "text/html" });
+    res.end(body ? `<!doctype html><html><head><title>made-up</title></head><body>${typeof body === "function" ? body() : body}</body></html>` : "");
+  };
+  W = await listen(serve, "127.0.0.1");
+  await listen(serve, "::1", W).catch(() => {}); // localhost on [::1] too, where this machine has it
+});
+
+// A browser of the engine's own, its profile in this run's folder.
+async function sweepBrowser(engine, settings) {
+  const userDataDir = fs.mkdtempSync(path.join(TMP, "sweep-"));
+  if (engine === "cloak") {
+    process.env.CLOAKBROWSER_AUTO_UPDATE ??= "false";
+    if (settings.localCloakCacheDir) process.env.CLOAKBROWSER_CACHE_DIR ??= settings.localCloakCacheDir;
+    return (await import(settings.localCloakModulePath)).launchPersistentContext({ userDataDir, headless: true });
+  }
+  const pw = await import(settings.playwrightCorePath || "playwright-core");
+  return pw.chromium.launchPersistentContext(userDataDir, { headless: true, executablePath: settings.localChromiumPath || undefined });
+}
+// The server's run of a code: the function read in a context of its own, called with the page; the answer as the proxy
+// reads it, and the whole text the server would answer.
+async function asServer(page, code) {
+  const out = await vm.runInContext("(" + code + ")", vm.createContext({}))(page);
+  const text = `### Ran Playwright code\n${code}\n### Result\n${JSON.stringify(out)}`;
+  return { got: marked({ content: [{ type: "text", text }] }), text };
+}
+// The person's tap on the element the page's own world names, then their text, through the hand's own code.
+async function person(page, frame, find, text) {
+  const box = await (await frame.evaluateHandle(find)).asElement().boundingBox();
+  await asServer(page, CODE.tap(box.x + box.width / 2, box.y + box.height / 2));
+  if (text !== undefined) await asServer(page, CODE.text(text));
+}
+const valueIn = (frame, find) => frame.evaluate(find);
+const pwOf = () => document.getElementById("pw").value;
+
+for (const { engine, settings, opts } of ENGINES) {
+  const run = async (body) => {
+    const context = await sweepBrowser(engine, settings);
+    try {
+      await body(context.pages()[0] ?? (await context.newPage()));
+    } finally {
+      await context.close();
+    }
+  };
+
+  test(`${engine}: a hand's end empties a password field the page swapped for a new element holding what was typed, and counts it`, opts, () => run(async (page) => {
+    await page.goto(`http://127.0.0.1:${W}/swap`);
+    await person(page, page.mainFrame(), () => document.getElementById("pw"), TYPED_PW);
+    assert.equal(await page.evaluate(() => window.swap("pw")), TYPED_PW.length);
+    assert.equal(await valueIn(page.mainFrame(), pwOf), TYPED_PW);
+    const { got } = await asServer(page, CODE.empty());
+    assert.equal(await valueIn(page.mainFrame(), pwOf), "");
+    assert.equal(got, "0:1:0:0");
+  }));
+
+  test(`${engine}: the same swap in a frame of its parent's process and in a second site's frame of its own: both emptied`, opts, () => run(async (page) => {
+    await page.goto(`http://127.0.0.1:${W}/frames`);
+    const same = page.frames().find((f) => f.url() === "about:srcdoc");
+    const other = page.frames().find((f) => f.url() === `http://localhost:${W}/inner`);
+    // the srcdoc frame is in its parent's document, the second site's in a process of its own
+    await assert.rejects(page.context().newCDPSession(same), /does not have a separate CDP session/);
+    await (await page.context().newCDPSession(other)).detach();
+    await person(page, same, () => document.getElementById("pw"), TYPED_PW);
+    await person(page, other, () => document.getElementById("pw"), TYPED_PW2);
+    for (const f of [same, other]) await f.evaluate(() => window.swap("pw"));
+    assert.deepEqual([await valueIn(same, pwOf), await valueIn(other, pwOf)], [TYPED_PW, TYPED_PW2]);
+    const { got } = await asServer(page, CODE.empty());
+    assert.equal(await valueIn(same, pwOf), "", "the srcdoc frame");
+    assert.equal(await valueIn(other, pwOf), "", "the second site's frame");
+    assert.equal(got, "0:2:0:0");
+  }));
+
+  test(`${engine}: a password field inside an open shadow root and one inside a closed root, each swapped: both emptied`, opts, () => run(async (page) => {
+    await page.goto(`http://127.0.0.1:${W}/shadow`);
+    const main = page.mainFrame();
+    await person(page, main, () => window.field("open"), TYPED_PW);
+    await person(page, main, () => window.field("closed"), TYPED_PW2);
+    await page.evaluate(() => window.swapAll());
+    assert.deepEqual(await page.evaluate(() => [window.field("open").value, window.field("closed").value]), [TYPED_PW, TYPED_PW2]);
+    const { got } = await asServer(page, CODE.empty());
+    assert.equal(await page.evaluate(() => window.field("open").value), "", "the open root");
+    assert.equal(await page.evaluate(() => window.field("closed").value), "", "the closed root");
+    assert.equal(got, "0:2:0:0");
+  }));
+
+  test(`${engine}: a page whose own value setter throws and whose script cleared the hand's marks: its password field is emptied by the sweep, and the call answers, so no blank`, opts, () => run(async (page) => {
+    const at = `http://127.0.0.1:${W}/setter`;
+    await page.goto(at);
+    assert.equal(await page.evaluate(() => { try { document.getElementById("pw").value = "x"; return "set"; } catch { return "refused"; } }), "refused");
+    await person(page, page.mainFrame(), () => document.getElementById("pw"), TYPED_PW);
+    assert.equal(await page.evaluate(() => window[Symbol.for("yerk.typed")].size), 1);
+    await page.evaluate(() => window.forget());
+    assert.equal(await valueIn(page.mainFrame(), pwOf), TYPED_PW);
+    const { got } = await asServer(page, CODE.empty());
+    assert.equal(await valueIn(page.mainFrame(), pwOf), "");
+    assert.equal(got, "0:1:0:0");
+    assert.equal(page.url(), at);
+  }));
+
+  test(`${engine}: fields the page filled itself whose autocomplete names a password or a one-time code are emptied; a text field the room filled before the hand keeps its value`, opts, () => run(async (page) => {
+    await page.goto(`http://127.0.0.1:${W}/auto`);
+    await page.fill("#r", "made-up room value");
+    await person(page, page.mainFrame(), () => document.getElementById("p"), "made-up person words");
+    await page.evaluate(([v, c]) => window.fillIn(v, c), [TYPED_PW, "246810"]);
+    const { got } = await asServer(page, CODE.empty());
+    const read = () => page.evaluate(() => ["r", "p", "a", "o"].map((id) => document.getElementById(id).value));
+    assert.deepEqual(await read(), ["made-up room value", "", "", ""]);
+    assert.equal(got, "1:2:0:0");
+  }));
+
+  test(`${engine}: a show-password box the page swapped for plain text under a password name, and its hidden copy by id, are emptied and counted; the show box and a passport field the room filled keep theirs`, opts, () => run(async (page) => {
+    await page.goto(`http://127.0.0.1:${W}/named`);
+    await page.fill('[name="passport"]', "made-up passport X1234");
+    const main = page.mainFrame();
+    await person(page, main, () => document.getElementById("pw"), TYPED_PW);
+    await person(page, main, () => document.querySelector('[name="show_password"]'));
+    const read = () => page.evaluate(() => {
+      const pw = document.getElementById("pw"), box = document.querySelector('[name="show_password"]');
+      return [pw.type, pw.getAttribute("autocomplete"), pw.value, document.getElementById("user-pwd").value, box.checked, box.value, document.querySelector('[name="passport"]').value];
+    });
+    assert.deepEqual(await read(), ["text", null, TYPED_PW, TYPED_PW, true, "shown", "made-up passport X1234"]);
+    const { got } = await asServer(page, CODE.empty());
+    assert.deepEqual(await read(), ["text", null, "", "", true, "shown", "made-up passport X1234"]);
+    assert.equal(got, "0:2:0:0");
+  }));
+
+  test(`${engine}: the emptying's answer is four numbers between the marks and no value of the page's: the marks' count, the sweep's, the frames not reached, and 1 only at about:blank`, opts, () => run(async (page) => {
+    await page.goto(`http://127.0.0.1:${W}/frames`);
+    const same = page.frames().find((f) => f.url() === "about:srcdoc");
+    const other = page.frames().find((f) => f.url() === `http://localhost:${W}/inner`);
+    await person(page, same, () => document.getElementById("pw"), TYPED_PW);
+    await person(page, other, () => document.getElementById("pw"), TYPED_PW2);
+    await same.evaluate(() => window.swap("pw"));
+    const { got, text } = await asServer(page, CODE.empty());
+    assert.match(got, /^[0-9]+:[0-9]+:[0-9]+:[01]$/);
+    const [n, w, u, b] = got.split(":").map(Number);
+    assert.deepEqual([n + w, w > 0, u, b], [2, true, 0, 0]);
+    for (const v of [TYPED_PW, TYPED_PW2, "made-up"]) assert.ok(!text.includes(v), v);
+    await page.goto("about:blank");
+    assert.equal((await asServer(page, CODE.empty())).got, "0:0:0:1");
+  }));
+
+  test(`${engine}: a sweep the browser refuses partway, a frame gone under it, fails the whole call, so the proxy's blank follows`, opts, () => run(async (page) => {
+    await page.goto(`http://127.0.0.1:${W}/gone`);
+    await person(page, page.mainFrame(), () => document.getElementById("p"), "made-up person words");
+    const frames = page.frames().filter((f) => f.url() === "about:srcdoc");
+    assert.equal(frames.length, 2);
+    // the page's own script fills both password fields; emptying either takes the other's frame away
+    for (const f of frames) await f.evaluate((v) => (document.getElementById("pw").value = v), TYPED_PW);
+    await assert.rejects(asServer(page, CODE.empty()), /Protocol error \(Page\.createIsolatedWorld\): No frame/);
+  }));
+
+  test(`${engine}: a password field the room filled before the hand, the person typing elsewhere: emptied and counted`, opts, () => run(async (page) => {
+    await page.goto(`http://127.0.0.1:${W}/room`);
+    await page.fill("#rp", "made-up-room-pass");
+    await person(page, page.mainFrame(), () => document.getElementById("p"), "made-up person words");
+    const { got } = await asServer(page, CODE.empty());
+    assert.deepEqual(await page.evaluate(() => [document.getElementById("rp").value, document.getElementById("p").value]), ["", ""]);
+    assert.equal(got, "1:1:0:0");
+  }));
 }

@@ -10,10 +10,12 @@ const MARK = ["YERK", "HAND"].join("");
 const JPEG = Buffer.from("a frame's bytes");
 
 // A stand-in server: each browser_run_code_unsafe call it is sent is written down and answered as the code asks, a frame
-// as 1280 by 720, the emptying with `count` fields; `drives` false answers that tool as unknown, as a server without it
-// does; `fail(code)` answers it as a page that threw, and `hold(code)` keeps the answer in got.held until the test sends
-// it. Every other line is kept, and got.order has every message in the order it came, a code as its text.
-function standIn({ drives = true, count = 1, fail = () => false, hold = () => false } = {}) {
+// as 1280 by 720, the emptying with `count` fields and, when the code sweeps (it names DOM.getDocument), `swept` fields
+// more, `unreached` frames and `flag(got)` (1: the tab is at about:blank); `drives` false answers that tool as unknown,
+// as a server without it does; `fail(code)` answers it as a page that threw, and `hold(code)` keeps the answer in
+// got.held until the test sends it. Every other line is kept, and got.order has every message in the order it came, a
+// code as its text.
+function standIn({ drives = true, count = 1, swept = 0, unreached = 0, flag = () => 0, fail = () => false, hold = () => false } = {}) {
   const got = { codes: [], lines: [], toClient: [], order: [], held: [] };
   let p;
   const toServer = (line) => {
@@ -27,7 +29,8 @@ function standIn({ drives = true, count = 1, fail = () => false, hold = () => fa
     const code = msg.params.arguments.code;
     got.order.push(code);
     got.codes.push(code);
-    const out = code.includes("page.screenshot") ? `${MARK}:1280:720:${JPEG.toString("base64")}:${MARK}` : code === CODE.empty?.() ? `${MARK}:${count}:${MARK}` : `${MARK}:ok:${MARK}`;
+    const emptied = code.includes("DOM.getDocument") ? `${count}:${swept}:${unreached}:${flag(got)}` : `${count}`;
+    const out = code.includes("page.screenshot") ? `${MARK}:1280:720:${JPEG.toString("base64")}:${MARK}` : code === CODE.empty?.() ? `${MARK}:${emptied}:${MARK}` : `${MARK}:ok:${MARK}`;
     const result = drives && !fail(code)
       ? { content: [{ type: "text", text: `### Ran Playwright code\n${code}\n### Result\n${JSON.stringify(out)}` }] }
       : { content: [{ type: "text", text: drives ? "### Error\nError: the page threw" : `Tool "${DRIVE}" not found` }], isError: true };
@@ -39,8 +42,8 @@ function standIn({ drives = true, count = 1, fail = () => false, hold = () => fa
   return { got, toServer, toClient, bind: (x) => (p = x) };
 }
 
-function wired({ drives, worker = false, settings = {}, startHand, page, callMs, count, fail, hold, now } = {}) {
-  const s = standIn({ drives, count, fail, hold });
+function wired({ drives, worker = false, settings = {}, startHand, page, callMs, count, swept, unreached, flag, fail, hold, now } = {}) {
+  const s = standIn({ drives, count, swept, unreached, flag, fail, hold });
   const deps = { tailnet: async () => "", ...(startHand ? { startHand } : {}), ...(page ? { page } : {}), ...(callMs ? { callMs } : {}), ...(now ? { now } : {}) };
   const p = proxy({ toClient: s.toClient, toServer: s.toServer, settings, worker, deps });
   s.bind(p);
@@ -554,6 +557,58 @@ test("when neither the emptying nor the blank runs and the server still does, th
   assert.ok(got.lines.some((m) => m.id === 6));
 });
 
+// The end's sweep (need 190's follow-up), as the proxy reads it: one call, the marks' emptying and then the sweep; its
+// answer counts alone; a sweep refused is the blank; a frame not reached said by its count.
+const BACK = "read it with browser_snapshot to see whether the form went, never taken as sent before that";
+const BLANKED_WORDS = "what the person typed and the page did not take could not be emptied, so the page was blanked (the tab sent to about:blank)";
+async function handDone(p, got) {
+  await p.client(call(1, HAND));
+  const link = linkOf(got, 1);
+  assert.equal((await ask(link, "POST", "/hand/input", { text: "made-up words" })).status, 204);
+  const before = got.codes.length;
+  assert.equal((await ask(link, "POST", "/hand/done", {})).status, 204);
+  await until(() => !p.live());
+  return got.codes.slice(before);
+}
+const noteOf = async (p, got, id) => {
+  await snapshot(p, id);
+  answerWith(p, id, "the page");
+  return got.toClient.find((m) => m.id === id).result.content[0].text;
+};
+
+test("the end's one call empties the marked fields and then sweeps every password field, and the note counts both", async () => {
+  const { p, got } = wired({ count: 1, swept: 2 });
+  const sent = await handDone(p, got);
+  assert.deepEqual(sent, [CODE.empty()]);
+  const e = sent[0];
+  const at = (part) => e.indexOf(part);
+  for (const part of ["page.context().newCDPSession(f === main ? page : f)", "does not have a separate CDP session", 'c.send("DOM.getDocument", { depth: -1, pierce: true })', "x.contentDocument", "x.shadowRoots", 'y.shadowRootType !== "user-agent"', 'c.send("Page.createIsolatedWorld"', 'c.send("DOM.resolveNode", { backendNodeId: id, executionContextId: worlds.get(fr) })', 'c.send("Runtime.callFunctionOn"', "if (r.exceptionDetails) throw", "c.detach()", 'main.url() === "about:blank"']) {
+    assert.ok(at(part) > 0, part);
+  }
+  assert.ok(at('window[Symbol.for("yerk.typed")]') < at("DOM.getDocument"), "the marks first, then the sweep");
+  assert.ok(at("s?.clear(); return k;") < at("newCDPSession"), "the marks' emptying done before any session");
+  assert.ok(at("finally { for (const c of all) await c.detach()") > at("Runtime.callFunctionOn"), "every session detached at the end, whatever came");
+  assert.ok(e.endsWith('return m + ":" + n + ":" + w + ":" + u + ":" + b + ":" + m; }'), "counts and the flag alone between the marks");
+  assert.equal(await noteOf(p, got, 2), `the tab is back from the person's screen: the person pressed Done; what the person typed and the page did not take was emptied: 3 field(s); ${BACK}`);
+});
+
+test("a frame the browser could not reach is said by its count in the note, and no other word of the page", async () => {
+  const { p, got } = wired({ count: 1, unreached: 1 });
+  assert.deepEqual(await handDone(p, got), [CODE.empty()]);
+  assert.equal(await noteOf(p, got, 2), `the tab is back from the person's screen: the person pressed Done; what the person typed and the page did not take was emptied: 1 field(s); 1 frame(s) the browser could not reach were not swept; ${BACK}`);
+  // a take says it as well, and with nothing emptied the count of what was not reached is still said
+  const t = wired({ count: 0, unreached: 2 });
+  await t.p.client(call(1, HAND));
+  await t.p.client(call(2, HAND, { action: "take" }));
+  assert.equal(textOf(t.got.toClient.find((m) => m.id === 2)), "the tab is back: the person's view of it ended; what the person typed and the page did not take was emptied: 0 field(s); 2 frame(s) the browser could not reach were not swept. Read it with browser_snapshot to see whether the form went, never taken as sent before that");
+});
+
+test("a sweep the browser refuses fails the end's call as a whole: the blank follows, and the note says the page was blanked", async () => {
+  const { p, got } = wired({ fail: (c) => c.includes("DOM.getDocument") });
+  assert.deepEqual(await handDone(p, got), [CODE.empty(), CODE.blank()]);
+  assert.equal(await noteOf(p, got, 2), `the tab is back from the person's screen: the person pressed Done; ${BLANKED_WORDS}; ${BACK}`);
+});
+
 test("at the server's end with a hand live, or ending, the proxy ends at once: no emptying or blank is sent or waited for", async () => {
   for (const when of ["live", "ending"]) {
     let holding = false;
@@ -594,7 +649,8 @@ test("no text the person typed reaches the room: not in any message the client s
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   // A stand-in server with a page of one field: the person's text goes into it, the room's reads show it as the real
-  // server's snapshot does, the emptying clears it when it was marked, and the server's own answers echo the code it ran.
+  // server's snapshot does, the emptying clears it when it was marked (a sweep's answer has nothing more swept or out of
+  // reach, and no blank), and the server's own answers echo the code it ran.
   const server = `const rl = require("node:readline").createInterface({ input: process.stdin });
 const mark = ["YERK", "HAND"].join(""); let value = "", marked = false;
 rl.on("line", (l) => { const m = JSON.parse(l); const out = (result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }) + "\\n");
@@ -603,7 +659,7 @@ rl.on("line", (l) => { const m = JSON.parse(l); const out = (result) => process.
   if (m.params.name !== "${DRIVE}") return out({ content: [{ type: "text", text: "### Page state\\n- textbox \\"Password\\": " + value }] });
   const code = m.params.arguments.code; let r = "ok";
   if (code.includes("page.screenshot")) r = "1280:720:" + Buffer.from("a frame").toString("base64");
-  else if (code.includes("deleteContent")) { r = marked ? "1" : "0"; if (marked) value = ""; marked = false; }
+  else if (code.includes("deleteContent")) { r = (marked ? "1" : "0") + (code.includes("DOM.getDocument") ? ":0:0:0" : ""); if (marked) value = ""; marked = false; }
   else { if (code.includes("yerk.typed")) marked = true; const t = /insertText\\(("(?:[^"\\\\]|\\\\.)*")\\)/.exec(code); if (t) value += JSON.parse(t[1]); }
   out({ content: [{ type: "text", text: "### Ran Playwright code\\n" + code + "\\n### Result\\n" + JSON.stringify(mark + ":" + r + ":" + mark) }] }); });`;
   const SENTINEL = "madeUpSecret-not-a-real-one-42";

@@ -42,6 +42,21 @@ const OK = `return m + ":ok:" + m;`;
 // textarea's autocomplete is off from its first mark until the end, so Chrome saves none of what is typed there into the
 // tab's history or the profile's session files. A frame that cannot be read fails the input: no text lands unmarked.
 const TYPED = `for (const f of page.frames()) await f.evaluate(() => { let e = document.hasFocus() ? document.activeElement : null; while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement; const field = e instanceof HTMLTextAreaElement || (e instanceof HTMLInputElement && !["checkbox", "radio", "button", "submit", "reset", "file", "image", "range", "color", "hidden"].includes(e.type)); if (e && (field || e.isContentEditable)) { const s = (window[Symbol.for("yerk.typed")] ??= new Map()); if (!s.has(e)) s.set(e, e.getAttribute("autocomplete")); if (field) e.setAttribute("autocomplete", "off"); } });`;
+// The sweep, after the marks' emptying in the same call: every password field on the page emptied through the browser's
+// own protocol, whatever the page did to it or to the marks. A field is an input whose type is password, whose
+// autocomplete holds current-password, new-password or one-time-code, or whose name or id holds passw, pwd, passcode or
+// passphrase (a box a show-password control put in place drops the type but keeps such a name) and that is no checkbox,
+// radio, button, submit, reset, image, file, range or color; the room's own values are emptied with the person's. A
+// session for the page and one for each frame of a process of its own (a frame of its parent's process is in its
+// parent's document); each session's document read whole, through frames and open and closed shadow roots, the browser's
+// own roots inside a field skipped. Each field with a value is emptied in a world of the sweep's own in its frame, where
+// no script of the page reaches the setter or the function: that world's value setter, then input and change, so a
+// framework's state follows. A refused command or a function that threw fails the call, and the blank follows; a frame
+// whose session cannot be opened is counted, never read. Every session is detached before the call returns, and the
+// document read never leaves it: the answer is counts alone, with whether the tab is at about:blank.
+const WIPE = `function () { const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value"); if (d.get.call(this) === "") return false; d.set.call(this, ""); this.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "deleteContent" })); this.dispatchEvent(new Event("change", { bubbles: true })); return true; }`;
+const SWEEP = `const hit = (list) => { const a = new Map(); for (let i = 0; i + 1 < (list || []).length; i += 2) a.set(String(list[i]).toLowerCase(), String(list[i + 1])); const type = (a.get("type") || "").toLowerCase(); if (type === "password") return true; if ((a.get("autocomplete") || "").toLowerCase().split(/\\s+/).some((t) => ["current-password", "new-password", "one-time-code"].includes(t))) return true; return [a.get("name"), a.get("id")].some((v) => /passw|pwd|passcode|passphrase/i.test(v || "")) && !["checkbox", "radio", "button", "submit", "reset", "image", "file", "range", "color"].includes(type); }; let w = 0, u = 0; const all = []; const main = page.mainFrame(); try { for (const f of page.frames()) { let c; try { c = await page.context().newCDPSession(f === main ? page : f); } catch (e) { if (f === main) throw e; if (!String(e && e.message).includes("does not have a separate CDP session")) u++; continue; } all.push(c); const { root } = await c.send("DOM.getDocument", { depth: -1, pierce: true }); const top = (await c.send("Page.getFrameTree")).frameTree.frame.id; const found = []; const walk = [[root, top]]; while (walk.length) { const [x, fr] = walk.pop(); if (x.nodeName === "INPUT" && hit(x.attributes)) found.push([x.backendNodeId, fr]); for (const y of x.children || []) walk.push([y, fr]); for (const y of x.shadowRoots || []) if (y.shadowRootType !== "user-agent") walk.push([y, fr]); if (x.contentDocument) walk.push([x.contentDocument, x.frameId || fr]); } const worlds = new Map(); for (const [id, fr] of found) { if (!worlds.has(fr)) worlds.set(fr, (await c.send("Page.createIsolatedWorld", { frameId: fr, worldName: "yerk-sweep" })).executionContextId); const { object } = await c.send("DOM.resolveNode", { backendNodeId: id, executionContextId: worlds.get(fr) }); const r = await c.send("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration: ${JSON.stringify(WIPE)}, returnByValue: true }); if (r.exceptionDetails) throw new Error("the sweep's emptying threw"); if (r.result && r.result.value === true) w++; } } } finally { for (const c of all) await c.detach().catch(() => {}); } const b = main.url() === "about:blank" ? 1 : 0;`;
+
 // The shapes, each a function of page: data goes in as a number or a JSON string, which JavaScript reads as a literal.
 export const CODE = {
   frame: () => shape(`const b = await page.screenshot({ type: "jpeg", quality: 60, timeout: 10000 }); const v = page.viewportSize() || await page.evaluate(() => ({ width: innerWidth, height: innerHeight })); return m + ":" + v.width + ":" + v.height + ":" + b.toString("base64") + ":" + m;`),
@@ -51,8 +66,9 @@ export const CODE = {
   scroll: (n) => shape(`await page.mouse.wheel(0, ${num(n)}); ${OK}`),
   // every marked field still on the page, in every frame, emptied as the page's own code follows: the native value setter
   // (a framework's own setter on the element is passed by), then input and change; a contenteditable's text removed; then
-  // its autocomplete as it was. Answers how many.
-  empty: () => shape(`let n = 0; for (const f of page.frames()) n += await f.evaluate(() => { let k = 0; const s = window[Symbol.for("yerk.typed")]; for (const [e, a] of s ?? []) { if (!e.isConnected) continue; const field = e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement; if (field) Object.getOwnPropertyDescriptor((e instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement).prototype, "value").set.call(e, ""); else e.textContent = ""; e.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "deleteContent" })); e.dispatchEvent(new Event("change", { bubbles: true })); if (field) a === null ? e.removeAttribute("autocomplete") : e.setAttribute("autocomplete", a); k++; } s?.clear(); return k; }); return m + ":" + n + ":" + m;`),
+  // its autocomplete as it was. Then the sweep, above. Answers how many the marks emptied, how many the sweep did, how
+  // many frames it could not reach, and 1 when the tab is at about:blank, else 0.
+  empty: () => shape(`let n = 0; for (const f of page.frames()) n += await f.evaluate(() => { let k = 0; const s = window[Symbol.for("yerk.typed")]; for (const [e, a] of s ?? []) { if (!e.isConnected) continue; const field = e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement; if (field) Object.getOwnPropertyDescriptor((e instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement).prototype, "value").set.call(e, ""); else e.textContent = ""; e.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "deleteContent" })); e.dispatchEvent(new Event("change", { bubbles: true })); if (field) a === null ? e.removeAttribute("autocomplete") : e.setAttribute("autocomplete", a); k++; } s?.clear(); return k; }); ${SWEEP} return m + ":" + n + ":" + w + ":" + u + ":" + b + ":" + m;`),
   // the tab sent to about:blank, its old document gone at the commit, when the emptying cannot run
   blank: () => shape(`await page.goto("about:blank", { waitUntil: "commit", timeout: 10000 }); ${OK}`),
 };
@@ -136,14 +152,16 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
   };
 
   // How the end left the tab, in words the room reads: "" when nothing the person typed was left on the page (or the
-  // server is gone, and the page with it), else that it was emptied, one call, or that the page was blanked because it
-  // could not be, one call more; null when neither ran.
+  // server is gone, and the page with it), else that it was emptied, one call, with the frames the sweep could not reach,
+  // or that the page was blanked because it could not be, one call more; null when neither ran.
   async function clear() {
     if (gone) return "";
     try {
-      const k = Number(marked(await run(CODE.empty())));
-      if (!Number.isInteger(k) || k < 0) throw new Error("the emptying gave no count");
-      return k ? EMPTIED(k) : "";
+      const got = marked(await run(CODE.empty())).split(":");
+      if (got.length !== 4 || !got.every((v) => /^[0-9]+$/.test(v)) || !["0", "1"].includes(got[3])) throw new Error("the emptying gave no count");
+      const [n, w, u] = got.map(Number);
+      const k = n + w;
+      return k || u ? `${EMPTIED(k)}${u ? `; ${u} frame(s) the browser could not reach were not swept` : ""}` : "";
     } catch {
       return run(CODE.blank()).then(marked).then(() => BLANKED, () => (gone ? "" : null));
     }
