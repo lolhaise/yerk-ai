@@ -8,7 +8,7 @@ import shutil
 from pathlib import Path
 
 from yerk_ai import context, engine, memory, words
-from yerk_ai.config import EXAMPLE_PRIVATE, REPO, budgets, rooms
+from yerk_ai.config import BUILT, EXAMPLE_PRIVATE, REPO, SIZES, budgets, rooms
 from yerk_ai.daemon import Yerkd
 from fake_channel import ConsoleChannel
 from test_code_read import reaches
@@ -313,7 +313,8 @@ def test_a_sealed_room_never_gets_another_rooms_rule_at_start_on_a_message_or_on
     room = tmp_path / "state" / "rooms" / SEALED
     assert "example browser" not in (room / "context.md").read_text() and "example browser" not in told(y, "sid-s2")
     assert "Open web pages with the example browser, since it draws the page." in (tmp_path / "state" / "rooms" / B / "rules-seen.json").read_text()
-    assert not (room / "rules-seen.json").exists()
+    look = json.loads((room / "rules-seen.json").read_text())         # its own files' look alone (need-2026-12-12-189)
+    assert "example browser" not in json.dumps(look) and set(look["start"]) == set(look["seen"]) == {"mechanics", "persona", "rulebook", "room_voice"}
     assert not asyncio.run(y.tool_read_memory(SEALED, memory.RULES, 1, 50))["ok"]
 
 
@@ -463,15 +464,95 @@ def test_a_kept_start_cut_to_fit_gives_the_lines_it_holds_and_never_a_line_of_an
     assert context.news(rdir / "rules-seen.json", "s1", priv, room, priv / "memory" / memory.RULES, 100_000, rdir / "w.md") == ""
 
 
-def test_a_compactions_copy_hears_a_persona_change_since_the_start_it_kept_and_a_sealed_room_none(tmp_path):
+def test_a_compactions_copy_hears_a_persona_change_since_the_start_it_kept_and_a_sealed_room_the_same_lines(tmp_path):
     y = sealed(tmp_path)
     priv = tmp_path / "private"
     kept(y, A, "parent")
     kept(y, SEALED, "sid-s")                                         # loads the same persona and voice file
     edit(priv)
-    assert "new in example-room.md: Example: a yes or no gets one line." in changed(told(y, "parent"))
+    assert "new in example-room.md: Example: a yes or no gets one line." in (got := changed(told(y, "parent")))
     kept(y, A, "copy", began="parent")                               # a compaction's copy, adopted: its parent's start and texts
     assert json.loads((y.state / "rooms" / A / "starts" / "copy.json").read_text())["persona"] != (priv / "persona.md").read_text().strip()
     assert "new in example-room.md: Example: a yes or no gets one line." in changed(told(y, "copy"))
+    assert changed(told(y, "sid-s")) == got                          # the files it loads are its own (need-2026-12-12-189)
     assert context.NEWS not in told(y, "copy") and context.NEWS not in told(y, "sid-s")
-    assert not (y.state / "rooms" / SEALED / "rules-seen.json").exists()
+    assert "rules" not in json.loads((y.state / "rooms" / SEALED / "starts" / "sid-s.json").read_text())
+
+
+# A sealed room hears what changed in its own files the same way, and never the shared rules (need-2026-12-12-189).
+LAYER = "sealed-layer"
+
+
+def walled(tmp_path) -> Yerkd:
+    """The install with SEALED on a layer of its own, as a person's room is made (examples/rooms/person.toml): its own
+    persona, rulebook and voice file there, sealed; the other rooms load the private folder's."""
+    shutil.copytree(EXAMPLE_PRIVATE, priv := tmp_path / "private")
+    (lay := priv / LAYER / "rooms").mkdir(parents=True)
+    (lay.parent / "persona.md").write_text("# The sealed room\n\n- Short replies in plain words, since the person reads them on a phone.\n")
+    (lay.parent / "rulebook.md").write_text("# Rules\n\n- Example: answer the question first.\n")
+    (lay / f"{SEALED}.md").write_text("# Voice\n\n- Example: greet the person by first name.\n")
+    with (priv / "rooms.toml").open("a") as f:
+        f.write(f'\n[rooms.{SEALED}]\nchannel = "discord:SEALED_ID"\naccounts = ["one"]\nmodel = "claude-fable-5-1"\n'
+                f'tools = ["Read", "Grep", "Glob"]\nprivacy = "family"\ntimezone = "UTC"\nlayer = "{LAYER}"\npersona = "persona.md"\n'
+                f'rulebook = "rulebook.md"\nvoice = "rooms/{SEALED}.md"\nsealed = true\n')
+    y = daemon(tmp_path, priv)
+    y.add_room(SEALED, ConsoleChannel()).inflight = [Inbound("m-2", "owner", "a placeholder message")]
+    return y
+
+
+def test_a_sealed_room_hears_an_edit_of_its_own_voice_rulebook_or_persona_on_its_next_message_once(tmp_path):
+    """The wall: a sealed room's voice file was written anew in its layer, and its running session, which keeps the start it
+    began with, was told nothing (a sealed room's rules block was none), so it went on by the old text. Each line new or
+    replaced in its own voice, rulebook or persona now reaches its next message once, as an unsealed room's does; an edit of
+    another room's files is none of its."""
+    y = walled(tmp_path)
+    kept(y, SEALED, "sid-s")
+    assert context.NEWS not in told(y, "sid-s")                         # nothing changed since its start
+    lay = tmp_path / "private" / LAYER
+    (voice := lay / "rooms" / f"{SEALED}.md").write_text(voice.read_text().replace("first name", "full name") + VOICE)
+    edit(tmp_path / "private")                                          # example-room's persona and voice: another room's files
+    assert changed(got := told(y, "sid-s")) == ["new in sealed-room.md: Example: greet the person by full name.",
+                                                "new in sealed-room.md: Example: a yes or no gets one line.",
+                                                "replaced in sealed-room.md: Example: greet the person by first name."]
+    assert f"{context.NEWS}\nnew in sealed-room.md: " in got and context.NEWS not in told(y, "sid-s")     # once per version
+    for name, line in (("rulebook.md", "- Example: say when a step is done.\n"), ("persona.md", "- Example: keep to the person's words.\n")):
+        (lay / name).write_text((lay / name).read_text() + line)
+    assert changed(told(y, "sid-s")) == ["new in persona.md: Example: keep to the person's words.",
+                                         "new in rulebook.md: Example: say when a step is done."]
+    assert context.NEWS not in told(y, "sid-s")
+
+
+def test_a_sealed_rooms_note_holds_its_own_lines_past_its_size_too_and_no_shared_rule_is_told_or_kept(tmp_path):
+    """A rule filed in an owner's room as a sealed room's voice changed: an unsealed room hears the rule, the sealed room its
+    voice line alone. Past its size the note names rules-changed.md in the sealed room's own work folder, where its process
+    runs and its Read reaches, holding that line whole; no rule's text is there, in its look on file or in its kept start."""
+    y = walled(tmp_path)
+    rdir = kept(y, SEALED, "sid-s")
+    start(y, B, "sid-b")
+    rule(y, A, "Open web pages with the example browser, since it draws the page.")
+    (voice := tmp_path / "private" / LAYER / "rooms" / f"{SEALED}.md").write_text(voice.read_text() + VOICE)
+    assert "example browser" in told(y, "sid-b")                        # the control: an unsealed room hears the rule
+    y.budgets["per_message"]["on_hit"]["rules"] = 40
+    got, note = told(y, "sid-s"), rdir / "work" / context.CHANGED
+    assert f"past the 40 characters this note holds; read them: Read {note}." in got and "example browser" not in got
+    assert note.read_text() == f"{context.NEWS}\nnew in sealed-room.md: Example: a yes or no gets one line.\n"
+    assert y.spec_for(SEALED).cwd == note.parent
+    for name in ("rules-seen.json", "starts/sid-s.json", "starts/sid-s.md", "context.md"):
+        assert "example browser" not in (rdir / name).read_text(), name
+
+
+def test_a_sealed_session_kept_while_it_was_told_nothing_hears_an_edit_made_since_its_start_read_off_that_start(tmp_path):
+    """A sealed session kept before a sealed room was told anything has no look on file and only when it was built and its
+    sizes beside its kept start. Resumed after its voice file was edited (a deploy's restart), its first message is told the
+    lines its start does not hold, read off that start, never the whole file, and then nothing; its unchanged persona and
+    rulebook are no news."""
+    y = walled(tmp_path)
+    rdir = kept(y, SEALED, "sid-s")
+    (rdir / "rules-seen.json").unlink()
+    began = rdir / "starts" / "sid-s.json"
+    began.write_text(json.dumps({k: v for k, v in json.loads(began.read_text()).items() if k in (BUILT, SIZES)}))
+    (voice := tmp_path / "private" / LAYER / "rooms" / f"{SEALED}.md").write_text(voice.read_text() + VOICE)
+    kept(y, SEALED, "sid-s", began="sid-s")                            # the restart resumes it on the start it kept
+    assert not set(json.loads(began.read_text())) - {BUILT, SIZES}         # still no texts beside it
+    assert changed(told(y, "sid-s")) == ["new in sealed-room.md: Example: a yes or no gets one line."]
+    assert context.NEWS not in told(y, "sid-s")

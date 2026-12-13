@@ -3418,4 +3418,10 @@ secs = 60
 # 48,504 plus the branch's 148 (its 137 and this fix's 11).
 # 2026-12-12, need-2026-12-12-180 folded over need-2026-12-12-184 (at 48,579): 48,727, the folded tree counted, 48,579
 # plus the branch's 148.
-lines = 48727
+# 2026-12-12, need-2026-12-12-189: a sealed room is told what changed in its own persona, rulebook and voice file and in
+# the mechanics on its next message, as an unsealed room is, never the shared rules, not folded to fit: context.py 4
+# (news's sealed: the rules file and the lessons left out, and a sealed session kept while it was told nothing read off
+# its kept start; 3 of them its docstring), daemon.py 1 fewer (rules_news's early return out, its docstring a line more).
+# 48,507: 48,504 plus 3; on main's need-2026-12-12-184 folded in, 48,582: 48,579 plus 3; on main's
+# need-2026-12-12-180 folded in, 48,730: 48,727 plus 3, the merged tree counted, no line both sides wrote alike.
+lines = 48730
