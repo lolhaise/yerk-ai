@@ -2721,6 +2721,17 @@ needs = "Write or Edit in the room's tools, or a shell; nothing to set"
 free_path = "this is the free path"
 asked_as = ["write a file", "save a file", "write to the work folder", "output redirection", "redirect needs approval"]
 
+# need-2026-12-12-187: a person's room, made with Read, Grep and Glob alone, was asked to keep a few files in a folder of its
+# work folder and had no tool that writes one, though the Edit rule on that folder was its own.
+[abilities.person-writes]
+state = "built"
+what = "A person's room creates and changes files in its own work folder: a room with people that lists Read starts with Claude Code's Write and Edit after its own tools, since every person's room is made with Read, Grep and Glob alone (trusted or not, as the room it is made like is). A list, a log or a sheet it keeps in a folder there (with a file named KEEP in it, so the nightly sweep leaves it) is written and edited as asked, never filed in memory to copy over later. Added so, they land in its work folder alone, the one folder the daemon's Edit rule covers for them: its layer, its settings, another room's folder and the owner's files are asked, with nobody at the keyboard to say yes, and no shell comes with them; a trusted room's layer is written only by a tool its own list names. An owner room keeps the tools rooms.toml lists."
+tier = "free"
+needs = "a room with people whose tools list Read; nothing to set"
+free_path = "this is the free path"
+asked_as = ["save a file in this room", "keep files in this room's folder", "create a file in this room's folder",
+            "edit a file in this room's folder", "this room cannot write files", "no write or edit tool"]
+
 # need-2026-11-28-139: a room's delete in its own work folder became the trash command, and trash-cli's `trash` never
 # returned in a room's sandbox, where the owner's Trash is read-only and trash-cli retries its .trashinfo without end.
 [abilities.work-deletes]
@@ -2894,5 +2905,5 @@ needs = ["later", "key:github"]
 what = "always on: memory, rooms, jobs, workers, the gates and the docs"
 group = "core"
 default = "on"
-abilities = ["abilities", "assistant-ask", "assistant-files", "attachments", "browser-folder", "capture", "claude-docs", "data-science", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "new-room", "open-loops", "person-logins", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-admin", "room-files", "room-people", "room-settings", "room-sites", "room-usage", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
+abilities = ["abilities", "assistant-ask", "assistant-files", "attachments", "browser-folder", "capture", "claude-docs", "data-science", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "new-room", "open-loops", "person-logins", "person-writes", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-admin", "room-files", "room-people", "room-settings", "room-sites", "room-usage", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
 needs = []

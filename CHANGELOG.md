@@ -32,8 +32,26 @@ files into pieces changes.
 **Upgrading:** a room whose browser is a Playwright MCP server gets the hand with `hand = true` in that server's
 `[rooms.NAME.mcp.SERVER]` table and `mcp__SERVER__browser_hand` in its allow, then its next start; node must be on the
 daemon's PATH, as the web plug-in's. Nothing changes for a table without the key. budgets.toml's `[code]` ceiling
-rises by 17 to 48,747 (over need-2026-12-12-189's 48,730), and the recall part's line and the per-message cap by 14
-each, to 2,833 and 6,483, for browser-hand's name in the answer to "what can you do".
+rises by 17 to 48,766 (over need-2026-12-12-187's 48,749), and the recall part's line and the per-message cap by 14
+each, to 2,848 and 6,498 (each over need-2026-12-12-187's raise below), for browser-hand's name in the answer to
+"what can you do". An install that keeps its own budgets.toml raises them the same.
+
+### need-2026-12-12-187 (a person's room creates and changes files in its own work folder)
+
+- A room with people that lists Read now starts with Claude Code's Write and Edit after its own tools. Every person's
+  room is made with Read, Grep and Glob alone (the person template, through the `new_room` tool and `yerk room add
+  --person`; trusted when the room it is made like is), so one asked to keep a few files in a folder of its work folder
+  could read them and neither create nor change one, though the Edit rule on that folder was already its own.
+- Added so, they land in its work folder alone: its layer, its settings, another room's folder and your files are asked,
+  with nobody at the keyboard to say yes, and no shell comes with them. A trusted room's Edit rule on its layer now comes
+  with a tool of its own list that writes (a shell, Write or Edit), as every trusted room that lists one has it. A folder
+  there holding a file named KEEP is never swept, as in every room.
+- An owner room starts with the tools rooms.toml lists, as before; so does a room with people that lists no Read.
+
+**Upgrading**: nothing to set: a room with people that lists Read has Write and Edit from its next process start.
+budgets.toml's `[per_message.on_hit] recall` rises by 15 to 2,834 and `[per_message] cap` by the same 15 to 6,484, for
+the person-writes name in the answer to "what can you do" (each over need-2026-12-12-184's raise below); `[code] lines`
+by 19 to 48,749 (over need-2026-12-12-189's 48,730). An install that keeps its own budgets.toml raises them the same.
 
 ### need-2026-12-12-180 (a new person goes on the texting reply list from the owner's main room, on their word)
 

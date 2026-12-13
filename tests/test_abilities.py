@@ -589,6 +589,18 @@ def test_a_room_asked_for_a_new_channel_to_try_a_room_in_hears_the_new_room_way(
     assert hooks.render_recall([e for e in found if e["key"] == "new-room"], [], int(y.budgets["per_message"]["on_hit"]["recall"]))
 
 
+def test_a_room_asked_to_keep_files_in_its_own_folder_hears_the_person_writes_way(tmp_path):
+    """need-2026-12-12-187: a person's room, made with Read, Grep and Glob alone, was asked to keep a few files in a folder of
+    its work folder and found no tool that writes one. Asked that way, a room gets the person-writes entry: Write and Edit
+    after its own tools, landing in its work folder alone, with no shell."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    found = abilities.asked("could you keep files in this room's folder for the reading list?", y.memory, TAB)
+    assert "person-writes" in [e["key"] for e in found]
+    text = next(e["text"] for e in found if e["key"] == "person-writes")
+    assert "starts with Claude Code's Write and Edit after its own tools" in text and "no shell comes with them" in text
+    assert hooks.render_recall([e for e in found if e["key"] == "person-writes"], [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+
+
 def test_a_room_asked_to_have_a_person_s_room_take_a_website_s_messages_hears_the_room_sites_way(tmp_path):
     """need-2026-12-12-186: asked to have a person's room take that person's chat from a website, whose words come into the
     room's channel through a webhook, an owner room found Yerk answering a webhook only on yerkd.toml's test senders, read at
