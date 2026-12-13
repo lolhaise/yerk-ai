@@ -3623,4 +3623,9 @@ secs = 60
 # not folded to fit: channels/discord.py 49 (a delivery row's audience, the keyed notice, the redelivery's comparison),
 # room.py 23 (Fits, fits_kept), pictures.py 19 (a sidecar made private through its held folder), engine.py 11
 # (session_of_token), mcp_server.py 11 (caller_made), daemon.py 8, ledger.py 3, words.py 2. 50,013: 49,887 plus 126.
-lines = 50013
+# 2026-12-13, post-roads-2-2026-12-13 (C5g-1b): a gate's line and a job's posts compared right before the send with the
+# audience of who made the words, not folded to fit: daemon.py 34 (the hook's session, its line and held file under keys,
+# the withheld hold closed), jobs.py 19 (post, alert and edit carry the run's stamp to the send), channels/discord.py 12
+# (the notice's line in place, edit_post's comparison), engine.py 8 (session_of_id), ledger.py 6 (hold_withheld),
+# words.py 2 (HELD_OTHERS). 50,094: 50,013 plus 81.
+lines = 50094

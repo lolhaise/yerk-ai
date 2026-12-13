@@ -9,6 +9,21 @@ files into pieces changes.
 
 ## 2026-12-13
 
+### post-roads-2-2026-12-13 (a gate's line in the room and a job's posts are compared right before they post, by who made their words)
+
+- When the approval gate holds a call, the room is shown the call's own words only while it answers who the session that
+  made the call was made for, compared right before the line posts and again before the file that holds a long one. Once
+  it answers others, the room gets one line in its place that names nothing of the call, and that hold is closed: no word
+  releases it, so a yes said for a hold that was shown never runs one that was not. Ask again in the room as it now is to
+  see it. A failed delete's line, which names the files, and a refused restart's line are compared the same.
+- A script job's output, its late output, its alert and the edit of an alert are compared right before each send with
+  who the run was made for. A difference posts none of it: the output reads as held, as one held before the post does, and
+  an alert gets Yerk's own line in its place, which names no job. A run's output cut by a restart keeps who the run was
+  made for and is sent again only where the room still answers that.
+- **Upgrading:** nothing to set, and the ledger keeps its shape: a closed hold is kept as approved at time 0 by
+  `withheld`, a time no approval window reaches, so an earlier release reads it as closed too. budgets.toml's `[code]
+  lines` rises by 81 to 50,094, with its dated note; an install with its own budgets.toml takes the same line.
+
 ### post-roads-2026-12-13 (a session's words are compared at every post, by the session that made them, after a restart too)
 
 - A room's `send` and `unsend` are compared as the session whose token made the call: its row, read once at the token
