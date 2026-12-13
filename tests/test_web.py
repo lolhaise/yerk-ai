@@ -310,3 +310,35 @@ def test_the_mechanics_read_an_x_post_through_fxtwitter_first_never_the_x_com_pa
     line = next(x for x in context.MECHANICS.read_text().splitlines() if "api.fxtwitter.com" in x)
     assert all(w in line for w in ("x.com or twitter.com", "`web_fetch` `https://api.fxtwitter.com/<user>/status/<id>` first",
                                    "never the x.com page, even if that fetch fails, since", "`web_image`"))
+
+
+def test_a_room_s_browser_server_with_hand_runs_behind_the_hand_proxy_and_a_worker_s_never_does(tmp_path):
+    """Need 190's wall as a room met it: a form filled with a Playwright MCP server's browser_ tools met a robot check at its
+    send, and that server had no way to put its tab on the person's screen. A table that says hand = true now runs behind
+    plugins/web/hand-proxy.mjs, which adds browser_hand, its settings from the private folder's web.json; the key never
+    reaches Claude Code, a table without it (or an HTTP one) is as it came, and a worker's copy of the server runs bare."""
+    from yerk_ai import mcp_server, workers
+    pw = {"type": "stdio", "command": "/opt/a-browser/run", "args": ["a-person-room"], "timeout": 120000, "hand": True}
+    servers = {"browser": pw, "plain": {"type": "stdio", "command": "x"}, "far": {"type": "http", "url": "http://127.0.0.1:1/mcp", "hand": True}}
+    priv = tmp_path / "private"
+    got = json.loads(mcp_server.room_config("http://127.0.0.1:1/mcp", "a-person-room", tmp_path / "m.json", "t", servers, priv).read_text())["mcpServers"]
+    proxy = str(REPO / "plugins" / "web" / "hand-proxy.mjs")
+    assert got["browser"]["command"] == "node" and got["browser"]["args"] == [proxy, "--private", str(priv), "--", "/opt/a-browser/run", "a-person-room"]
+    assert "hand" not in got["browser"] and got["browser"]["env"] == {"YERK_TOOL_TIMEOUT": "120000"} and got["browser"]["timeout"] == 120000
+    assert got["plain"] == servers["plain"] and got["far"] == {"type": "http", "url": "http://127.0.0.1:1/mcp"} and pw["hand"] is True
+    assert mcp_server.handed({"command": "y", "hand": "yes"}) == {"command": "y"}      # only true turns it on
+    given = workers.room_addons({"mcp": servers, "allow": ["mcp__browser__browser_click"]}, ["mcp__browser__browser_click"], "abc123", tmp_path)
+    assert not isinstance(given, str) and "hand" not in given[0]["browser"] and given[0]["browser"]["command"] == "/opt/a-browser/run"
+    assert (REPO / "plugins" / "web" / "hand-proxy.mjs").is_file() and 'name: HAND' in (REPO / "plugins" / "web" / "lib" / "pwhand.mjs").read_text()
+
+
+def test_only_a_toml_true_on_a_stdio_table_turns_the_hand_proxy_on():
+    """Need 190's switch, pinned: a hand key that is the string "true" or the number 1, as a table written by hand might say
+    it, turns nothing on and is taken out all the same; an HTTP or SSE table is never wrapped, even one naming a command."""
+    from yerk_ai import mcp_server
+    for said in ("true", 1, 1.0, "yes"):
+        assert mcp_server.handed({"command": "y", "hand": said}) == {"command": "y"}, said
+    for kind in ("http", "sse"):
+        far = {"type": kind, "url": "http://127.0.0.1:1/mcp", "command": "y", "hand": True}
+        assert mcp_server.handed(far) == {"type": kind, "url": "http://127.0.0.1:1/mcp", "command": "y"}, kind
+    assert mcp_server.handed({"command": "y", "hand": True})["command"] == "node"

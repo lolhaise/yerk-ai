@@ -1763,7 +1763,7 @@ def test_a_room_name_that_is_a_path_gets_nothing_back_a_link_out_of_a_hidden_fol
     assert out["unseen"] == [str(one.token_file)] and str(one.token_file) in prompt
 
 
-def test_only_the_owners_rooms_use_workers_each_for_itself_and_the_install_keeps_every_form(tmp_path):
+def test_only_the_owners_rooms_use_workers_and_the_install_keeps_every_form(tmp_path):
     from yerk_ai.config import EXAMPLE_PRIVATE
     from yerk_ai.daemon import Yerkd
     y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
@@ -1799,8 +1799,10 @@ def test_only_the_owners_rooms_use_workers_each_for_itself_and_the_install_keeps
         assert out[key] == {"ok": False, "line": W.WORKERS_OWNER_ONLY}, key
     for key in ("agent job", "script"):                                # a script job runs as the owner too
         assert out[key] == {"ok": False, "line": W.JOBS_OWNER_ONLY}, key
-    assert out["default kind"] == {"ok": True} and jobs == [("family", {**agent, "kind": "note"})]   # no kind here: a note
-    assert out["other room"] == out["other job"] == {"ok": False, "line": W.WORKER_OWN_ROOM.format(room="family")}
+    assert out["default kind"] == {"ok": True} and jobs == [("family", {**agent, "kind": "note"}),   # no kind here: a note
+                                                            ("example-room", {**agent, "room": "family"})]
+    assert out["other room"] == {"ok": False, "line": W.WORKER_THERE_NO_WALLS.format(room="family")}   # an owner room's: its walls (need 184)
+    assert out["other job"] == {"ok": True}
     assert out["no unit yet"] == []
     assert out["own"]["ok"] and out["own"]["room"] == "example-room"
     assert out["control"]["ok"] and out["control"]["room"] == "family"          # `yerk worker`: any room

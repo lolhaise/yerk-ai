@@ -116,6 +116,11 @@ STEP = {"bash": "running a command", "read": "reading {what}", "read_memory": "r
 WORKER_STEP = {"start": "starting a worker", "list": "listing the workers", "stop": "stopping worker {id}",
                "report": "reading worker {id}'s report"}
 JOB_STEP = {"add": "scheduling job {name}", "remove": "removing job {name}", "list": "listing the jobs"}
+# a config call's row, by its kind alone: no argument's text is ever on it (a `file` or a `name` can hold an address or a key)
+CONFIG_STEP = {"test-sender-add": "adding a test sender", "test-sender-remove": "taking out a test sender",
+               "test-sender-make": "making a test sender's webhook", "key-put": "putting a key in the secrets folder",
+               "restart": "restarting Yerk quietly"}
+CONFIG_STEP_ANY = "changing Yerk's settings"      # any other kind, or none
 WATCH_FILE = "watching the video {what}"  # a watch call on a video file sent to the room, by its plain name
 TRANSCRIPTS_LINKS_STEP = "listing {n} video link(s)"     # a transcripts call with `links` in place of a profile's url
 TRANSCRIPTS_FILE_STEP = "listing the video links in {what}"     # a transcripts call with `path`, a file of links, by its plain name
@@ -341,6 +346,13 @@ WORKER_HERE_ADDON = "this room gives its workers only these add-ons: {addons}; {
 BROWSER_NOT_FOLDER = "something that is not a folder stands where this room's form browser keeps its folder"   # workers.room_browser
 POST_OTHERS = "not posted: who the room answers changed since its session made it"   # a delivery's row, a card's close
 WORKER_HERE_BROWSER = "a worker from this room cannot start: this room's form browser folder is not a plain folder, so the owner has to put that right first"
+# an admin room's worker for a room with people runs behind that room's walls (Yerkd.worker_there), so these name the room
+WORKER_THERE_NO_WALLS = "no worker for {room}: it has people and no walls of its own for a worker"
+WORKER_THERE_ASKS = "a worker for {room} runs on that room's own model and takes no account or brief file: start it again without them"
+JOB_THERE_ASKS = "an agent job for {room} runs on that room's own model and takes no account: set it again without them"
+WORKER_THERE_ADDON = "{room} gives its workers only these add-ons: {addons}; {name} is not one of them"     # its worker's or agent job's
+WORKER_THERE_ONE = "{room} has worker {id} running or waiting already: one at a time, so wait for it or stop it first"
+WORKER_THERE_BROWSER = "no worker for {room}: its form browser folder is not a plain folder, so the owner has to put that right first"
 # a start whose brief names a path the worker's unit hides (Systemd.unseen): said to the caller, never on a card (2026-11-18:
 # a brief named another room's work folder as a source, the start said nothing, and the worker ran one source short)
 WORKER_UNSEEN = ("this worker cannot see {paths}, and it runs without them: of the rooms' folders a worker sees only its own "
@@ -724,6 +736,11 @@ ZOOM_BOX = ("the box {box} is {why}: x0, y0, x1, y1 are fractions of the picture
             "x1 and y0 below y1, 0, 0 its top left (0, 0, 1, 1 is the whole picture)")
 ZOOM_WHY = {"outside": "past the picture's edge", "inverted": "the wrong way round", "empty": "too small to hold a pixel"}
 ZOOM_NEXT = "Read it, then answer"
+# a file of a room's work folder put where its own browser, one that sees its browser folder alone, reads a form's file from
+FORM_FILE_NO_BROWSER = "this room's browser reads its work folder itself: give its upload the file's own path"
+FORM_FILE_NOT_HERE = "{name} is outside this room's work folder; form_file takes a file of it"
+FORM_FILE_BIG = "{name} is {mb} MB, past the {most} MB a form's file takes here"
+FORM_FILE_PUT = "{name} is in this room's browser folder: give the browser's file upload {path}"
 # a branch or a pull request of Yerk's own repository on GitHub (github.look): why none was read, and what a result says next
 GITHUB_OWNER_ROOMS = "Yerk's repository is the owner's, so only the owner's rooms read it"
 GITHUB_NO_TOKEN = ("no GitHub token in the private folder (secrets/github.token), so GitHub was not asked: tell the owner that "
@@ -802,7 +819,10 @@ TEXTING_MODE_SAID = {"dry": "dry: replies are drafted and checked, and what woul
 TEXTING_ONLY = "this tool works only in the owner's texting room"      # a person's room: no room named, on or off
 TEXTING_HELP = ("Texting as the owner. Read a person's sheet (op `sheet`), a day of their texts and decisions (`log`, `value` "
                 "YYYY-MM-DD, default today) or the newest reason (`why`); or change their sheet: `open` or `close` a class, `knows` "
-                "or `forget` a fact, `release` on or off, each with `said`: the owner's own words in this turn, three or more. `discord`, "
+                "or `forget` a fact, `release` on or off, each with `said`: the owner's own words in this turn, three or more. `add`, "
+                "with `said` too: a new person on the reply list, `person` their new key (a to z, 0 to 9, - or _), `value` their "
+                "first name then each number (with its country code) or address, comma-separated, each in the owner's own message; "
+                "release off and no sheet until a change makes one. `discord`, "
                 "with `said` too: the conversation on the Discord list under `person` read into a DRY card in this room, nothing sent. "
                 "`person` is their key on the reply list (for `discord`, on the Discord list).")
 TEXTING_NOT_SAID = "not changed: no message of the owner's in this turn has those words; `said` is three or more of the owner's own, as they wrote them"
@@ -810,7 +830,14 @@ TEXTING_NO_ONE = "no one on the reply list is {key}; on it: {keys}"
 TEXTING_NOT_CLASS, TEXTING_ON_OFF = "not changed: {value} is not a class; the classes: {classes}", "not changed: release is on or off"
 TEXTING_SAME, TEXTING_CHANGED = "not changed: {first}'s sheet already says {op} {value}", "changed: {first}, {op} {value}; in sheets.log"
 TEXTING_UNREAD = "not changed: {file} did not read back as asked, so it is as it was"
-TEXTING_OPS = "op is help, log, why or sheet, or open, close, knows, forget, release or discord with the owner's words in `said`"
+TEXTING_OPS = "op is help, log, why or sheet, or open, close, knows, forget, release, add or discord with the owner's words in `said`"
+TEXTING_ADDED = "added: {first} is on the reply list as {key}, release off and no sheet yet; their texts are read from now on; in sheets.log"
+TEXTING_ADD_BAD = ("not added: `person` is their new key (a to z, 0 to 9, - or _), `value` their first name then each number "
+                   "(with its + and country code) or address, comma-separated")
+TEXTING_ADD_UNSAID = "not added: {handle} is not in the owner's own message this turn; each number or address is, as they wrote it"
+TEXTING_ADD_TAKEN, TEXTING_ADD_THEIRS = "not added: {key} is {first} on the reply list already", "not added: {first} on the reply list has that number or address"
+TEXTING_ADD_SHEET = "not added: {sheet} is there already, a sheet add did not write, so it is not made theirs; the list is as it was"
+TEXTING_ADD_UNREAD, TEXTING_LIST_BAD ="not added: {file} would not read with them on it, so it is as it was", "not added: the reply list does not load: {why}"
 TEXTING_NO_WHY = "nothing decided for {first} yet"
 TEXTING_LOG_IN, TEXTING_LOG = "{at} {who}: {chars} characters, {state}", "{at} {state}{dry}: {reason}"
 # the writer (texting/writer.py): a decision's reason when the code holds it, and the head of the pack it is handed
@@ -1157,7 +1184,7 @@ NEED_DEEPER_PLUGIN = "the {name} plug-in"
 NEED_LATE = WORKING + " need {n}: PR {pr} checks all came in late, so it goes on"
 NEED_NO_BUILDER = "its builder did not start: {error}"
 NEED_CUT = WORKING + " need {n}: {what} on PR {pr} was cut off by a stop nobody asked for, so it starts again"
-NEED_CUT_WHAT = {"read": "the cold read", "fix": "the fix"}
+NEED_CUT_WHAT = {"read": "the cold read", "fix": "the fix", "fold": "the fold"}
 NEED_CUT_BUILD = WORKING + " need {n}: its builder was cut off by a stop nobody asked for, so it starts again: {ability}"
 WORKTREE_KEPT = "its worktree {name} stays: {why}"                  # a need worker's note, after its line's
 WORKTREE_CHANGES, WORKTREE_REFUSED = "it has changes", "git would not remove it"
@@ -1170,6 +1197,17 @@ NEED_FOLD = ("origin/main moved while this need waited on its checks, and its he
              "branch in a new commit, keeping both sides of every conflict in the bookkeeping files (CHANGELOG.md, budgets.toml), "
              "and change nothing else")                                          # a revived need's fold (Pipeline.late)
 NEED_FOLD_HELD = "its head does not hold origin/main, and its fixes are spent"
+# [needs] at_once above 1 (pipeline.py): up to that many needs on the road at once, each landed one at a time in order
+NEED_QUEUED_FULL = WORKING + " need {n} from {room}: {ability}; queued, the road is full ({on} needs on it)"
+NEED_READY = WORKING + " need {n}: PR {pr} read cold at {sha}, so it waits its turn to land, {ahead} ahead of it"
+NEED_LANDING = WORKING + " need {n}: PR {pr} takes its turn to land"
+NEED_FOLDING = WORKING + " need {n}: PR {pr} does not hold origin/main at its turn, so main is folded in (no fix counted)"
+NEED_FOLDED = WORKING + " need {n}: PR {pr} holds origin/main again, its checks run again"
+NEED_LINE_PAUSED = (NOT_DONE + " need {n}: the land line is paused (a deploy failed), so no need merges until a person runs "
+                    "`yerk needs resume` or `yerk needs done` for the need whose deploy failed; builds, checks, fixes and cold reads go on")
+NEED_LINE_RESUMED = DONE + " the needs' land line goes on: merges start again by themselves"
+NEED_NO_ACCOUNT = (WORKING + " no account has room for a need's worker now (each rests, is past [needs] week_stop or runs "
+                   "its need workers), so the next one waits and starts by itself")
 # [needs] hold (hold.py): the machine is in use, so the pipeline starts nothing of its own; each line said once a hold
 NEED_HOLD_BEGIN = WORKING + " the machine is held: no need's builder, fix, cold read or deploy starts, each waits and starts by itself once the hold ends"
 NEED_HOLD_END = WORKING + " the machine's hold ended: the needs that waited start again by themselves"
@@ -1186,6 +1224,7 @@ NEED_HOLD_UNKEPT = (NOT_DONE + " the needs pipeline's record of the hold ({name}
 NEED_HOLD_UNREAD = (WORKING + " the needs pipeline's record of the hold ({name} in the state folder) could not be read, so it "
                     "was written anew and each need's checks clocks start again")
 HOLD_WAITED = "nothing was started: the machine is held, and still was after {span} of waiting (exit {code})"   # the waiter's one line
+HOLD_NO_SLOT = "nothing was started: every test slot was taken, and still was after {span} of waiting (exit {code})"   # [needs] test_slots
 HOLD_NOT_FOUND = "nothing was run: the command {command} was not found (exit {code})"   # a shell's 127, never a traceback
 HOLD_NOT_RUN = "nothing was run: the command {command} cannot be run: {why} (exit {code})"   # a shell's 126
 NEED_MERGED = DONE + " need {n}: PR {pr} merged; the deploy is next"
@@ -1380,6 +1419,54 @@ SETUP_PUT_BACK = ("restarted {unit} and yerkd gave no status in {s} s: put back 
                   "again")
 SETUP_GAVE_UP = "no quiet in {cap}: not restarted; the files stay as written and yerkd's next start reads them"
 SETUP_NONE_WAITS = "nothing waits for a restart"
+# the `config` tool (daemon.tool_config): an owner room changes Yerk's own settings on the owner's word; no line holds an
+# address, a token or a key's bytes
+CONFIG_OWNER_ONLY = "not changed: config answers in the owner's own rooms only"
+CONFIG_KINDS = "not changed: kind is test-sender-add, test-sender-remove, test-sender-make, key-put or restart"
+CONFIG_FILE_WHERE = "not changed: file is a path inside this room's own work folder, with no `..` in it"
+CONFIG_FILE_NONE = "not changed: no plain file of bytes there, reached with no link on the way"
+CONFIG_FILE_SIZE = "not changed: the file is longer than {most:,} bytes"
+CONFIG_FROM = "not changed: a test sender is added from `file`, a file in this room's work folder, or `name`, a key of the secrets folder"
+CONFIG_NO_KEY = "not changed: the secrets folder has no key {name}.webhook, as test-sender-make keeps one"
+CONFIG_NOT_HOOK = "not changed: that is not one line of a Discord webhook's address"
+CONFIG_HOOK_UNKNOWN, CONFIG_HOOK_DOWN = "not changed: Discord does not know that webhook", "not changed: Discord did not answer on that webhook; try again in a while"
+CONFIG_NO_ROOM = "not changed: that webhook posts in a channel no room of rooms.toml has"
+CONFIG_NO_DISCORD, CONFIG_NO_TABLE = "not changed: this yerkd runs no Discord channel", "not changed: yerkd.toml has no [discord] table that reads"
+CONFIG_SENDER_THERE = "not changed: test sender {id} is in yerkd.toml's test_senders already"
+CONFIG_PUT_BACK = "not changed: yerkd.toml did not read back as it was with only test_senders changed, so it is put back as it was"
+CONFIG_ADDED = "added: test sender {id}, a webhook on the channel of {room}; in yerkd.toml's test_senders and live now, with no restart"
+CONFIG_PERSON = "{room}, a person's room"
+CONFIG_ID, CONFIG_NOT_SENDER = "not changed: id is a test sender's webhook id, its digits", "not changed: {id} is not in yerkd.toml's test_senders"
+CONFIG_REMOVED = "removed: test sender {id}, from yerkd.toml's test_senders and live now, with no restart"
+CONFIG_NAME = "not changed: name is lowercase letters, digits and hyphens, 41 at most"
+CONFIG_NO_CHANNEL = "not made: room is a room of rooms.toml on a Discord channel"
+CONFIG_HOOK_THERE = "not made: the secrets folder has {name}.webhook already; give another name"
+CONFIG_NO_WEBHOOKS = "not made: Discord would not let Yerk's bot make a webhook on {room}'s channel; it needs Manage Webhooks there"
+CONFIG_DISCORD_NO = "not made: Discord did not make the webhook; try again in a while"
+CONFIG_MADE = "made: webhook {name} on {room}'s channel, its address kept in the secrets folder as {name}.webhook"
+CONFIG_ADD_LATER = "the webhook and its key stay: test-sender-add with name {name} adds it later"
+CONFIG_NOT_WRITTEN = "not changed: a file of this change could not be written, so nothing of it is kept; try again in a while"
+CONFIG_NOT_PUT_BACK = ("not changed in the running set: yerkd.toml could not be put back as it was; its copy from before this change "
+                       "stays in the private folder's backups: put it back by hand before Yerk restarts")
+CONFIG_HOOK_LEFT = ("not made: its address could not be kept, and Discord did not take back webhook {name} on {room}'s channel: "
+                    "remove it in that channel's settings")
+CONFIG_HOOK_HALF = "not made: Discord made webhook {name} but answered without its address, so Yerk took it back; try again in a while"
+CONFIG_HOOK_UNSAID = ("not made: Discord made webhook {name} on {room}'s channel but answered without its address, and Yerk could not "
+                      "take it back: remove it in that channel's settings")
+CONFIG_STOPPED = "not changed: Yerk stopped before this change was made"
+CONFIG_WAIT_LEFT = ("not started: the quiet restart could not start, and its waiting record could not be taken out again: remove "
+                    "setup-restart.json from Yerk's state folder by hand before the next restart")
+CONFIG_STAYS, CONFIG_COPY = "left: {what} could not be taken out again; remove it by hand", "this change's copy of yerkd.toml in the private folder's backups"
+CONFIG_STOPPED_MAKE = ("not made: Yerk stopped while Discord made webhook {name} on {room}'s channel: if it is there, remove it in that "
+                       "channel's settings")
+CONFIG_HOOK_MAYBE = ("not made as far as Yerk knows: Discord's answer to making webhook {name} on {room}'s channel never came back: "
+                     "if it is there, remove it in that channel's settings")
+CONFIG_KEY_OWN = "not put: {name} is the name of one of Yerk's own keys; give another"
+CONFIG_KEY_THERE = "not put: the secrets folder has a key {name} already; give another name"
+CONFIG_KEY_UNEQUAL = "not put: the key read back was not the file's bytes, so it is not kept"
+CONFIG_KEY_PUT = "put: key {name}, {n:,} bytes, in the secrets folder, read at its next call; its file in the work folder removed"
+CONFIG_KEY_LEFT = "put: key {name}, {n:,} bytes, in the secrets folder, read at its next call; its file in the work folder could not be removed: remove it"
+CONFIG_BY_HAND = "restart yerkd by hand: it runs as no unit a quiet restart can restart"
 # /setup's card in Discord (channels/discord.py) and the `setup` tool (daemon.tool_setup): the owner's, in an owner room alone
 SETUP_TURN = {"on": "Turn on {name}", "off": "Turn off {name}"}      # a button's label, by the entry's state
 SETUP_POSTED, SETUP_AGAIN = "the setup card is posted in this room: a button each", "/setup brings this back"
@@ -1700,8 +1787,28 @@ PEOPLE_NOT_HERE = "not added: that message is outside this room's own channel; a
 PEOPLE_BOT = "not added: that message is a bot's, a webhook's or another assistant's, never answered as a person"
 PEOPLE_THE_OWNER = "not changed: that message is the owner's, and the owner is answered in every room"
 PEOPLE_NO_ONE, PEOPLE_IN_TOML = "not changed: no one added here is {given}; added: {who}", "not changed: {who} is in rooms.toml, which only the owner edits"
-PEOPLE_OPS, PEOPLE_NOT_SAID, PEOPLE_NONE = "op is add or drop, or none for who is answered here", TEXTING_NOT_SAID, "none"
+PEOPLE_OPS, PEOPLE_NOT_SAID, PEOPLE_NONE = "op is add, site or drop, or none for who is answered here", TEXTING_NOT_SAID, "none"
 PERSON_BY = "[sent by {who}, one of the {n} people this room answers]"   # above each one's message, in a room with more than one
+# another room's people, from an owner's room (the people tool's `room`): its lines say that room's name (in_room)
+PEOPLE_ELSEWHERE, PEOPLE_NO_ROOM = "not changed: only the owner's own rooms read or change who another room answers", "not changed: no room is named {room}"
+# a site that posts a person's words into their room's own channel through a webhook (the people tool's `site`): answered
+# there as the room's person from its next message on, never as the owner; kept in the daemon's override, as people are
+SITE_ADDED = "added: {who}, a site's webhook, answered here as the room's person from its next message on"
+SITE_ALREADY, SITE_ONE = "not changed: {who}, a site's webhook, is answered here already", ", {who} (a site's webhook, added {day})"
+SITE_DROPPED = "dropped: {who}, a site's webhook, not answered here from its next message on"
+SITE_NO_PERSON = "not added: this room answers no person yet\na site's webhook is answered as the person a room answers"
+SITE_NOT_MESSAGE = ("not added: \"{given}\" is not a message; name one its webhook sent in this room by its id, the [m:ID] that "
+                    "ends its line in the day log, or its link")
+SITE_NOT_THERE = "not added: that message is outside this room's own channel; a site is added by a message its webhook sent here"
+SITE_NOT_WEBHOOK = "not added: no webhook sent that message; a site is added by a message its webhook sent"
+SITE_TEST_SENDER = "not added: that webhook is a test sender in yerkd.toml, which answers it as the owner"
+
+
+def in_room(line: str, room: str) -> str:
+    """A people tool's line said of another room (its `room`, from an owner's room): "this room" and "here" become its name."""
+    return re.sub(r"\bhere\b", f"in {room}", re.sub(r"\bthis room\b", room, line))
+
+
 # a new room for a person, made from an owner room (the new_room tool, daemon.tool_new_room), on the owner's own words
 NEW_ROOM_OWNER_ONLY = "not made: new_room answers in the owner's own rooms only"
 NEW_ROOM_NAME = ("not made: {name} is no new name; a room's name is lowercase letters, digits and hyphens, not a room or a folder "

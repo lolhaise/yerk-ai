@@ -12,6 +12,7 @@ One `[rooms.NAME]` table a room; `yerk doctor` names any other key as a typo.
 - `allow`: permission rules beyond Read (the tool goes in `tools` too); the gates run first. An owner room carries [defaults] allow unless it sets its own
 - `allow_remove`: tools an owner room does without, out of the allow it inherits from [defaults]
 - `also`: which of yerkd.toml's [memory] also roots reach the room's recall, read_memory and names (unset: all of them)
+- `browser_folder`: where the room's own browser add-on sees the room's work/browser folder when it sees that folder alone (a container's, such as /data): form_file puts a file there and names it by this path (unset: the room's browser reads its work folder)
 - `card`: count: a room with people shows its newest holding line and a step count, never a step's words (unset, steps or any other value: the owner rooms' card, the model's newest line and one row per step, done or not done)
 - `channel`: the chat the room is, discord:<channel id>
 - `class`: the class the room's day-log lines carry: private, room or shared (default: private in an owner room, room in any other)
@@ -24,7 +25,7 @@ One `[rooms.NAME]` table a room; `yerk doctor` names any other key as a typo.
 - `idle_compact_at`: the share of compact_window past which an idle session is compacted between turns (unset: budgets.toml [session]; 0: never)
 - `idle_compact_within`: the share of compact_window under Claude Code's own line (the window less 33,000) within which a session is compacted as soon as a turn ends with nothing waiting, not idle_compact_after later (unset: budgets.toml [session]; 0: never)
 - `layer`: the folder the room's files come from, in the private folder (default: the private folder itself)
-- `mcp`: the room's own MCP servers, one [rooms.NAME.mcp.SERVER] table each; an owner room carries each [defaults] server it does not set
+- `mcp`: the room's own MCP servers, one [rooms.NAME.mcp.SERVER] table each; an owner room carries each [defaults] server it does not set; hand = true in a stdio Playwright MCP server's table runs it behind the web plug-in's hand proxy, which adds browser_hand (browser-hand)
 - `mention_recall`: the people and things a message names, with their best lines, in its recall part (default true)
 - `model`: the model the room runs on, an alias or id from the install's model list; also what a turn runs on while every account is out of the one the settings tool put it on
 - `open_loops`: the open commitments file, kept whole in the recall pack a session's first message carries
@@ -44,7 +45,7 @@ One `[rooms.NAME]` table a room; `yerk doctor` names any other key as a typo.
 - `shell`: trusted: a room with people that runs the owner rooms' tools, its shell inside the daemon's wall (`yerk explain trusted`), Write and Edit on its layer and work folder only. Its workers are its own (start, list, report, stop): one at a time, 45 minutes at most, each in a unit hiding the home but its folder, the room's work folder and layer and Yerk's code, its shell in the room's wall and network allowlist, its memory tools reading this room's lines alone
 - `thinking_panel`: owner-only rooms: a thinking line on the card, about 5 s a reply (default false)
 - `timezone`: the room's IANA zone: its clock line (default UTC) and its jobs (else [memory] timezone)
-- `tools`: the built-in tools the room's Claude Code gets (--tools); a shell tool brings the sandbox
+- `tools`: the built-in tools the room's Claude Code gets (--tools); a shell tool brings the sandbox; a room with people that lists Read gets Write and Edit too, which, added so, land in its own work folder alone
 - `topic_recall`: the room's own lines on the message's topic, and the search of a question about the past, in its recall part (default true)
 - `voice`: the room's voice file, the session start's room_voice part
 - `watch`: discord:<channel id> of a channel the room watches: [watch] assistants' messages there go in its day log, never answered
@@ -212,7 +213,13 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 
 ### [needs]
 
-- `account`: the account `yerk needs build` runs on (default [curate] account, else the workers' pick)
+- `account`: the account `yerk needs build` runs on (default [curate] account, else the workers' pick); with at_once above 1 the pipeline's need workers run on it alone too, as before (default unset: the accounts key)
+- `at_once`: how many needs may be on the road at once, each built, checked, fixed and read cold as soon as it can be, then merged and deployed one at a time in order, each caught up with main at its turn by a fold worker (default 1: one need at a time, the rest queued)
+- `accounts`: with at_once above 1, the accounts a need's worker may run on, a list: each one not resting and under week_stop, the fewest need workers and the lowest week first (default every account in accounts.toml)
+- `week_stop`: with at_once above 1, the percent of its week past which an account takes no need worker (default 90)
+- `second_under`: with at_once above 1, the percent of its week under which an account takes a second need worker; never a third (default 50)
+- `first`: rooms whose needs go first, a list: they start, land and are tested before any other's (default none)
+- `test_slots`: how many need workers' test commands run at once, 2 or more, slot 0 kept for the need landing now; one past them waits, up to hold_wait_minutes, then exits 75 with nothing run (default none: no slots)
 - `cap_minutes`: a builder's minutes before it is stopped (default 60)
 - `auto`: the pipeline: a filed need is built, checked, read cold, merged, deployed and live with no person, one at a time, and one filed before it and never built is queued on its next tick (default true when the private folder holds a GitHub login, secrets/github.token, else false; false: `yerk needs build` by hand, as before)
 - `fix_cap`: fix workers a need's PR gets for red checks or a cold read's fix first before it is held (default 2)

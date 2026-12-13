@@ -12,9 +12,10 @@
 - One read past those channels: the message whose link `watch` or `attachments` is handed, in an owner's room anywhere
   in its own server, read once for the files attached to it (pull, files), which are saved as a person's files are.
 - Only the owner, the people a room lists (`people` in rooms.toml, and those the owner had it answer by asking, the
-  people tool), and in test mode the listed webhooks, are answered; in a room that answers more than one person, a line
-  above each one's message names who sent it (said). Webhook senders pass a loop guard (lifted/loopguard.py) so a
-  runaway script cannot run the room.
+  people tool), in test mode the listed webhooks, and in a person's room's own channel the webhooks of a site that posts
+  its person's words (the people tool's `site`, answered as that person, never the owner), are answered; in a room that
+  answers more than one person, a line above each one's message names who sent it (said). Webhook senders pass a loop
+  guard (lifted/loopguard.py) so a runaway script cannot run the room.
 - A message is ledgered by its Discord id before anything runs, then acked with a reaction. Its
   files are staged in the room's inbox under their own names, a ledger row each; a file that
   cannot be fetched gets a visible "could not fetch NAME" and the turn still runs. Every notice
@@ -321,6 +322,7 @@ class DiscordChannel:
         self.recovered = False
         self.edits: dict[str, str] = {}           # message id -> the edit already taken (its edited_at)
         self.people: dict[int, frozenset[int]] = {}   # channel id -> the user ids answered there besides the owner
+        self.sites: dict[int, frozenset[int]] = {}    # a room's own channel id -> the webhooks answered there as its person
         self.known: dict[int, str] = {}           # user id -> the name the server shows them by (_meet), once fetched
         self.after_recover: list[Callable[[], Awaitable[None]]] = [self.resume_offers]   # once, after the rooms recovered
         self.typing: dict[str, asyncio.Task[None]] = {}   # room name -> its typing refresh, while nothing is visible
@@ -337,17 +339,40 @@ class DiscordChannel:
         client.event(self.on_raw_message_delete)
         client.event(self.on_interaction)
 
-    def add_room(self, channel_id: int, room: Room, watch: int | None = None, people: frozenset[int] = frozenset()) -> None:
-        """The room's own channel, the one it watches (read as its own), and the people it answers there besides the owner."""
+    def add_room(self, channel_id: int, room: Room, watch: int | None = None, people: frozenset[int] = frozenset(),
+                 sites: frozenset[int] = frozenset()) -> None:
+        """The room's own channel, the one it watches (read as its own), the people it answers there besides the owner, and
+        the webhooks it answers in its own channel alone as its person (`sites`, Yerkd.sites_on)."""
         self.names[room.name] = channel_id
         for cid in (channel_id, watch) if watch else (channel_id,):
             self.rooms[cid], self.people[cid] = room, people
+        self.sites[channel_id] = sites
 
     def answer(self, room: str, people: frozenset[int]) -> None:
         """The people `room` answers besides the owner from its next message on, in both channels add_room gave it (the
         people tool's change, Yerkd.tool_people)."""
         for cid in (c for c, r in self.rooms.items() if r.name == room):
             self.people[cid] = people
+
+    def hear(self, room: str, sites: frozenset[int]) -> None:
+        """The webhooks `room` answers as its person from their next message on, in its own channel alone (the people tool's
+        `site` and `drop`, Yerkd.tool_people)."""
+        self.sites[self.names[room]] = sites
+
+    async def site(self, room: str, cid: int | None, mid: int) -> tuple[int, str]:
+        """Which webhook sent message `mid` in `room`'s own channel (`cid`, from a link, must be it), for the people tool's
+        `site`: its id and the name it posted under; watch.Failed in words for a message elsewhere, not there or unread, one
+        no webhook sent (a person's, a bot's, Yerk's own answer to a slash command, another assistant's), or a test sender's,
+        which yerkd.toml has answered as the owner."""
+        if cid not in (None, self.names[room]):
+            raise watch.Failed(words.SITE_NOT_THERE)
+        m = await self._read(room, self.names[room], mid, False, words.SITE_NOT_THERE)
+        a, hook = m.author, getattr(m, "webhook_id", None)
+        if not hook or a.id == self._me() or a.id in self.assistants or getattr(m, "interaction_metadata", None) is not None:
+            raise watch.Failed(words.SITE_NOT_WEBHOOK)
+        if hook in self.test_senders:
+            raise watch.Failed(words.SITE_TEST_SENDER)
+        return int(hook), str(getattr(a, "name", "") or "")
 
     async def author(self, room: str, cid: int | None, mid: int) -> tuple[int, str]:
         """Who wrote message `mid` in `room`'s own channel (`cid`, from a link, must be it), for the people tool: their user
@@ -371,11 +396,14 @@ class DiscordChannel:
 
     # inbound
     def sender_of(self, m: Any) -> str | None:
-        """owner, person (a user id in this room's `people`) or test-webhook; None: not answered, whoever it is."""
+        """owner, person (a user id in this room's `people`, or a webhook its own channel answers as its person: `sites`) or
+        test-webhook; None: not answered, whoever it is."""
         if getattr(m, "type", discord.MessageType.default) not in SAID and m.channel.id not in self.names.values():
             return None                           # watched: a system line (a thread's name) is not the owner's words
         if getattr(m, "webhook_id", None):
-            return "test-webhook" if m.webhook_id in self.test_senders else None
+            if m.webhook_id in self.test_senders:
+                return "test-webhook"
+            return "person" if m.webhook_id in self.sites.get(m.channel.id, ()) and m.author.id != self._me() else None
         if self.client.user is not None and m.author.id == self.client.user.id or m.author.id in self.assistants:
             return None
         if self.owner is not None and m.author.id == self.owner:
@@ -534,7 +562,7 @@ class DiscordChannel:
         """`live` False: read from history (catch_up), whose reader starts a held message's wait once it has read on."""
         if (sender := self.sender_of(m)) is None:
             return
-        if sender == "test-webhook" and not self.guard.admit(m.channel.id)[0]:
+        if getattr(m, "webhook_id", None) and not self.guard.admit(m.channel.id)[0]:   # a test sender's or a site's
             log.warning("room %s: loop guard holding webhook messages", room.name)
             return
         if not (m.content or getattr(m, "attachments", None)):

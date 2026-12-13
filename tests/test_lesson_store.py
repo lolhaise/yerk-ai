@@ -234,6 +234,23 @@ def test_a_session_from_before_the_conversion_hears_only_a_lesson_changed_since(
     assert context.topics(told, "s1", "example-room", rules, "book the hall", 4000) == ("", [])    # its start holds the rule
 
 
+def test_a_lesson_filed_since_a_session_began_is_news_to_an_unsealed_room_and_never_to_a_sealed_one(tmp_path):
+    """A sealed room's note tells the mechanics and its own files alone, as its start loads no lesson (need-2026-12-12-189):
+    a lesson filed after both sessions began reaches the unsealed room's next message, and neither the sealed room's nor
+    its look on file."""
+    m, log = store(tmp_path)
+    rules, rdir = m.root / memory.RULES, tmp_path / "state" / "rooms"
+    rooms = {"open": {}, "sealed": {"sealed": True}}
+
+    def look(name: str, sid: str) -> str:
+        return context.news(rdir / f"{name}.json", sid, EXAMPLE_PRIVATE, rooms[name], rules, 10_000, rdir / name / context.CHANGED, "example-room")
+    assert [look(name, "") for name in rooms] == ["", ""]                                         # each process start's look
+    memory.rule(m, "example-room", "m1", "open web pages", WEB, log=log)
+    web = lessons.parse(m.root / "rules" / "open-web-pages.md")
+    assert {name: look(name, "s1") for name in rooms} == {"open": f"{context.NEWS}\nnew in rules.md: {web.whole[2:]}", "sealed": ""}
+    assert WEB[:30] in (rdir / "open.json").read_text() and WEB[:30] not in (rdir / "sealed.json").read_text()
+
+
 def test_a_lesson_is_one_chunk_in_the_recall_index_from_its_summary_its_front_matter_out(tmp_path):
     from yerk_ai import memindex
     m, log = store(tmp_path)
