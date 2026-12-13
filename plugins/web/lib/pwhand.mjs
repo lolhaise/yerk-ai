@@ -30,14 +30,30 @@ const num = (v) => {
 };
 const shape = (body) => `async (page) => { const m = ["YERK", "HAND"].join(""); ${body} }`;
 const OK = `return m + ":ok:" + m;`;
-// The five shapes, each a function of page: data goes in as a number or a JSON string, which JavaScript reads as a literal.
+// The person's text or key marks, before it goes in and in the same call, the field it goes to: in whichever frame has the
+// focus, its focused element through open shadow roots, when that is an input that takes text, a textarea or a
+// contenteditable. The mark is a map on that frame's window, the field's own autocomplete kept in it; an input's or a
+// textarea's autocomplete is off from its first mark until the end, so Chrome saves none of what is typed there into the
+// tab's history or the profile's session files. A frame that cannot be read fails the input: no text lands unmarked.
+const TYPED = `for (const f of page.frames()) await f.evaluate(() => { let e = document.hasFocus() ? document.activeElement : null; while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement; const field = e instanceof HTMLTextAreaElement || (e instanceof HTMLInputElement && !["checkbox", "radio", "button", "submit", "reset", "file", "image", "range", "color", "hidden"].includes(e.type)); if (e && (field || e.isContentEditable)) { const s = (window[Symbol.for("yerk.typed")] ??= new Map()); if (!s.has(e)) s.set(e, e.getAttribute("autocomplete")); if (field) e.setAttribute("autocomplete", "off"); } });`;
+// The shapes, each a function of page: data goes in as a number or a JSON string, which JavaScript reads as a literal.
 export const CODE = {
   frame: () => shape(`const b = await page.screenshot({ type: "jpeg", quality: 60, timeout: 10000 }); const v = page.viewportSize() || await page.evaluate(() => ({ width: innerWidth, height: innerHeight })); return m + ":" + v.width + ":" + v.height + ":" + b.toString("base64") + ":" + m;`),
   tap: (x, y) => shape(`await page.mouse.click(${num(x)}, ${num(y)}); ${OK}`),
-  text: (t) => shape(`await page.keyboard.insertText(${JSON.stringify(String(t))}); ${OK}`),
-  key: (k) => shape(`await page.keyboard.press(${JSON.stringify(String(k))}); ${OK}`),
+  text: (t) => shape(`${TYPED} await page.keyboard.insertText(${JSON.stringify(String(t))}); ${OK}`),
+  key: (k) => shape(`${TYPED} await page.keyboard.press(${JSON.stringify(String(k))}); ${OK}`),
   scroll: (n) => shape(`await page.mouse.wheel(0, ${num(n)}); ${OK}`),
+  // every marked field still on the page, in every frame, emptied as the page's own code follows: the native value setter
+  // (a framework's own setter on the element is passed by), then input and change; a contenteditable's text removed; then
+  // its autocomplete as it was. Answers how many.
+  empty: () => shape(`let n = 0; for (const f of page.frames()) n += await f.evaluate(() => { let k = 0; const s = window[Symbol.for("yerk.typed")]; for (const [e, a] of s ?? []) { if (!e.isConnected) continue; const field = e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement; if (field) Object.getOwnPropertyDescriptor((e instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement).prototype, "value").set.call(e, ""); else e.textContent = ""; e.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "deleteContent" })); e.dispatchEvent(new Event("change", { bubbles: true })); if (field) a === null ? e.removeAttribute("autocomplete") : e.setAttribute("autocomplete", a); k++; } s?.clear(); return k; }); return m + ":" + n + ":" + m;`),
+  // the tab sent to about:blank, its old document gone at the commit, when the emptying cannot run
+  blank: () => shape(`await page.goto("about:blank", { waitUntil: "commit", timeout: 10000 }); ${OK}`),
 };
+const OWN = "yerk-hand-"; // the ids of the proxy's own calls
+const EMPTIED = (k) => `what the person typed and the page did not take was emptied: ${k} field(s)`;
+const BLANKED = "what the person typed and the page did not take could not be emptied, so the page was blanked (the tab sent to about:blank)";
+const SHUT = "the person's view of the tab ended, but what they typed and the page did not take could not be emptied, and the tab could not be sent to about:blank, so the tab is not this room's: browser_hand with action take tries both again";
 
 // The reason a text gives, 200 characters at most: its first non-blank line that is no markdown header (one or more #,
 // then a space), as the server's error answers open with one over the line that says why; when every line is a header,
@@ -86,10 +102,13 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
   const asked = new Map(); // the room's calls on their way to the server, by id: the tool's name
   let pending = ""; // why the last hand ended, for the next answer
   let n = 0;
-  let slot = null; // { hand, cut, why, starting }
+  let gone = false; // the server ended: nothing more is sent to it or waited for
+  let slot = null; // { hand, cut, why, starting, flying, ending, how, shut }
 
+  // One call of the proxy's own; its answer never reaches the client, a late one neither (server below).
   function run(code) {
-    const id = `yerk-hand-${++n}`;
+    if (gone) return Promise.reject(new Error("the browser's server ended"));
+    const id = `${OWN}${++n}`;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => (mine.delete(id), reject(new Error(`the browser did not answer in ${CALL_MS / 1000} s`))), deps.callMs ?? CALL_MS);
       timer.unref?.();
@@ -98,27 +117,67 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
     });
   }
 
-  function ended(s, why) {
+  // The view's calls for hand s, each kept until it settles, which the hand's end waits for; none once that end has begun,
+  // so an input still on its way through the view when Done came never lands after the emptying.
+  const drive = (s) => (code) => {
+    if (s.ending) return Promise.reject(new Error("the hand has ended"));
+    const p = run(code);
+    s.flying.add(p);
+    p.finally(() => s.flying.delete(p)).catch(() => {});
+    return p;
+  };
+
+  // How the end left the tab, in words the room reads: "" when nothing the person typed was left on the page (or the server
+  // is gone, and the page with it), else that it was emptied, one call, or that the page was blanked because it could not
+  // be, one call more; null when neither ran.
+  async function clear() {
+    if (gone) return "";
+    try {
+      const k = Number(marked(await run(CODE.empty())));
+      if (!Number.isInteger(k) || k < 0) throw new Error("the emptying gave no count");
+      return k ? EMPTIED(k) : "";
+    } catch {
+      return run(CODE.blank()).then(marked).then(() => BLANKED, () => (gone ? "" : null));
+    }
+  }
+
+  // The hand's end, however it came: the tab stays the person's while every input already sent lands and what they typed
+  // is cleared; only then is it the room's again. When neither the emptying nor the blank runs and the server still does,
+  // the tab stays shut, every call of the room's but browser_hand refused, and a take runs this again.
+  async function finish(s, why) {
+    await Promise.allSettled([...s.flying]);
+    const how = await clear();
     if (slot !== s) return;
+    if (how === null) {
+      s.shut = why;
+      return;
+    }
+    s.how = how;
     slot = null;
-    if (why !== TAKEN) pending = `the tab is back from the person's screen: ${why}; read it with browser_snapshot to see whether the form went, never taken as sent before that`;
+    if (why !== TAKEN) pending = `the tab is back from the person's screen: ${why}${how ? `; ${how}` : ""}; read it with browser_snapshot to see whether the form went, never taken as sent before that`;
+  }
+
+  function ended(s, why) {
+    if (slot !== s || s.ending) return;
+    s.ending = finish(s, why);
   }
 
   async function cut(s, why) {
     if (s.hand) s.hand.end(why);
     else s.cut ||= why;
     await s.starting;
+    await s.ending;
   }
 
   function claim() {
-    const s = { hand: null, cut: "", why: "" };
+    const s = { hand: null, cut: "", why: "", flying: new Set(), ending: null, how: "", shut: "" };
     slot = s;
     pending = ""; // a new hand's start: the end the kept note tells of is over, never said while this one is live or starting
     s.starting = (async () => {
       let no = "";
       let hand = null;
       try {
-        const page = (deps.page || mcpPage)(run);
+        const page = (deps.page || mcpPage)(drive(s));
         try {
           await page.screenshot(); // the first frame before any link: the server draws the tab, or the hand is refused with why
         } catch (err) {
@@ -166,10 +225,17 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
     if (action === "take") {
       const s = slot;
       if (!s) return said("browser_hand take: no tab is on the person's screen", true);
+      if (s.shut) {
+        s.shut = "";
+        s.ending = finish(s, TAKEN); // the end again: the emptying, else the blank
+      }
       await cut(s, TAKEN);
-      return said("the tab is back: the person's view of it ended. Read it with browser_snapshot to see whether the form went, never taken as sent before that");
+      if (slot === s) return said(`browser_hand take: ${SHUT}`, true);
+      return said(`the tab is back: the person's view of it ended${s.how ? `; ${s.how}` : ""}. Read it with browser_snapshot to see whether the form went, never taken as sent before that`);
     }
     if (worker) return said("browser_hand: a tab is never handed from a worker: a worker has no person to hand it to; leave this form's send to the room's own turn, where the person is", true);
+    if (slot?.ending) await slot.ending;
+    if (slot?.shut) return said(`browser_hand: ${SHUT}`, true);
     const s = slot ?? claim();
     const no = await s.starting;
     return no ? said(no, true) : handed(s);
@@ -178,7 +244,7 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
   const answer = (id, result) => toClient(JSON.stringify({ jsonrpc: "2.0", id, result }));
   // While a hand holds the tab, starting, live or ending, every call of the room's but browser_hand is refused, its reads
   // too, and so is the answer to one already on its way: no word of the page is in it.
-  const waits = (name) => said(`${name} waits: the tab is on the person's screen. browser_hand with action take ends that now; until then this browser's every other tool waits, its reads too`, true);
+  const waits = (name) => said(slot?.shut ? `${name} waits: ${SHUT}` : `${name} waits: the tab is on the person's screen. browser_hand with action take ends that now; until then this browser's every other tool waits, its reads too`, true);
 
   async function client(line) {
     let msg;
@@ -212,7 +278,8 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
       return toClient(line);
     }
     const reply = msg && typeof msg === "object" && msg.id !== undefined && msg.id !== null && msg.method === undefined;
-    if (reply && mine.has(msg.id)) {
+    if (reply && typeof msg.id === "string" && msg.id.startsWith(OWN)) {
+      if (!mine.has(msg.id)) return; // an answer to a call of the proxy's own whose time ran out: it reaches no client
       const { resolve, reject, timer } = mine.get(msg.id);
       mine.delete(msg.id);
       clearTimeout(timer);
@@ -237,14 +304,19 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
     return toClient(line);
   }
 
-  // The server or the client went away: a live hand ends, and every call of this proxy's own still waiting is refused.
-  async function end(why) {
-    for (const [id, { reject, timer }] of mine) {
-      clearTimeout(timer);
-      mine.delete(id);
-      reject(new Error(why));
+  // The client or the server went away: a live hand ends as at any end, and this waits for it. When the server is gone
+  // nothing is sent to it or waited for: every call of this proxy's own still waiting is refused, and the page went with it.
+  async function end(why, { serverGone = false } = {}) {
+    if (serverGone) {
+      gone = true;
+      for (const [id, { reject, timer }] of mine) {
+        clearTimeout(timer);
+        mine.delete(id);
+        reject(new Error(why));
+      }
     }
     if (slot) await cut(slot, why);
+    if (gone) slot = null;
   }
 
   return { client, server, end, live: () => Boolean(slot?.hand) };
