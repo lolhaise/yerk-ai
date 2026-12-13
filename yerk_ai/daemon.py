@@ -2415,7 +2415,7 @@ class Yerkd:
             return await self.jobs.notes(room, req)
         if refused := self.owner_only(room, named := str(req.get("room") or "") if req.get("action") == "add" else ""):
             return refused
-        if room and named in self.room_confs and not self.owner(named) and str(req.get("kind") or "agent") == "agent" and (
+        if named and room and named in self.room_confs and not self.owner(named) and str(req.get("kind") or "agent") == "agent" and (
                 line := self.there_asks(named, req, job=True)):
             return {"ok": False, "line": line}
         return await self.jobs.handle(room, req)
