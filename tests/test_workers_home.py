@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from yerk_ai import workers
+from yerk_ai.accounts import Account
 
 
 def _walled(home: Path) -> tuple[Path, Path, Path, tuple[Path, ...]]:
@@ -270,7 +271,8 @@ def test_a_hidden_worker_has_a_config_folder_and_a_uv_cache_of_its_own_never_its
     state, keys, folder, hidden = _walled(home)
     env, s = _env(home, keys), workers.Systemd(state, hidden, workers.MEMORY_MAX, "hidden", reach)
     mine = s.own(folder, env)
-    assert mine == {**env, "CLAUDE_CONFIG_DIR": str(folder / workers.OWN_CONFIG), "UV_CACHE_DIR": str(home / ".cache" / "yerk" / "uv")}
+    assert mine == {**env, "CLAUDE_CONFIG_DIR": str(folder / workers.OWN_CONFIG), "UV_CACHE_DIR": str(home / ".cache" / "yerk" / "uv"),
+                    "UV_LINK_MODE": "symlink"}
     for d in (folder / workers.OWN_CONFIG, home / ".cache" / "yerk" / "uv"):
         assert d.is_dir() and oct(d.stat().st_mode & 0o777) in ("0o700", "0o775", "0o755") and not d.is_symlink()
     assert oct((folder / workers.OWN_CONFIG).stat().st_mode & 0o777) == "0o700" and s.own(folder, env) == mine      # made once, kept
@@ -280,9 +282,28 @@ def test_a_hidden_worker_has_a_config_folder_and_a_uv_cache_of_its_own_never_its
     named = [p.split("=", 1)[1].lstrip("-") for p in props]
     assert str(home / ".claude-acct2") not in named and str(home / ".cache" / "uv") not in named and str(home / ".cache") not in named
     assert f"BindPaths={home / '.cache' / 'yerk' / 'uv'}" in props and f"BindPaths={folder}" in props
-    assert "UV_CACHE_DIR" in workers.ENV_KEEP                                       # claude's shell gets it
+    assert "UV_CACHE_DIR" in workers.ENV_KEEP and "UV_LINK_MODE" in workers.ENV_KEEP   # claude's shell gets them
     with pytest.raises(OSError, match="no token file"):                               # its only login: without it nothing starts
         s.own(folder, {"CLAUDE_CONFIG_DIR": str(home / ".claude-acct2")})
+
+
+def test_each_kind_of_workers_environment_links_from_its_uv_cache_by_symlink_and_nothing_else_of_it_moved(tmp_path, monkeypatch):
+    """uv links from its cache by hardlink, a hardlink across the cache's bind and the worker's fails, and uv then copies each
+    package whole. Each environment a uv cache is given in (the workers' shared one, a people room's worker's own) says
+    UV_LINK_MODE=symlink beside it, claude's shell keeps it, and the rest of the environment is as it was (an open home's
+    worker, given no cache, gets neither: test_workers' start test)."""
+    home, reach = _home(tmp_path, monkeypatch)
+    state, keys, folder, hidden = _walled(home)
+    env, s = _env(home, keys), workers.Systemd(state, hidden, workers.MEMORY_MAX, "hidden", reach)
+    shared, people = s.own(folder, env), s.own(folder, env, {"people": True})
+    was = {**env, "CLAUDE_CONFIG_DIR": str(folder / workers.OWN_CONFIG)}
+    assert shared == {**was, "UV_CACHE_DIR": str(workers.uv_cache()), "UV_LINK_MODE": "symlink"}
+    assert people == {**was, "UV_CACHE_DIR": str(folder / workers.OWN_UV), "UV_LINK_MODE": "symlink"}
+    for k, v in {**people, "STRAY": "x"}.items():
+        monkeypatch.setenv(k, v)
+    acct = Account("two", home / ".claude-acct2", token_file=keys / "claude-two.token")
+    got = workers.claude_env({}, acct)
+    assert got["UV_LINK_MODE"] == "symlink" and got["UV_CACHE_DIR"] == str(folder / workers.OWN_UV) and "STRAY" not in got
 
 
 def test_a_hidden_unit_makes_no_socket_past_the_families_it_needs_and_is_walled_from_the_owners_other_processes():

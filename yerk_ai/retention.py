@@ -14,8 +14,8 @@ built `built` days (below); a room's scratch
 (scratch(): its work folder but the person's files and a top folder holding a file named KEEP, and the copies of
 the files it sent) is kept `scratch` days, and past `scratch_mb` a room loses its oldest files first, never one
 written in the last hour and never while it has a turn in flight; the room finds what went where in its
-work/RETENTION.md, and the morning diff names the room and its top folders. What leaves moves to
-<state>/trash/YYYY-MM-DD/ first (a cut log's original, a table's rows as gzipped JSON lines; a room's scratch
+work/RETENTION.md, and the morning diff names the room and its top folders. What leaves, a worker's built and pytest
+trees aside (below), moves to <state>/trash/YYYY-MM-DD/ first (a cut log's original, a table's rows as gzipped JSON lines; a room's scratch
 under trash/scratch/), and only the trash past `trash` days is deleted, scratch's past `scratch_trash`, so a
 wrong rule costs a week (scratch: a day), not data; a room's own trash too, what its deletes became (work/.trash/<day>/,
 gates.moved), a day's folder past `trash` days, a real folder only and never while the room has a turn in flight. A
@@ -23,11 +23,11 @@ trash's day folder goes whole, a folder in it left read-only given its owner's w
 still will not go fails the sweep without keeping the rest of the trash from emptying. Never touched: the memory tree,
 the private layer (yerkd.toml and accounts.toml are read), attachments in work/inbox and the KEEP folders (their size
 is said), anything a process holds open or runs in (from /proc), anything else outside the state folder. What a
-finished worker's run built
-leaves its folder after `built` days, found in the one walk that finds its pytest trees: a virtual environment (a folder
-holding a regular file named pyvenv.cfg, never the worker's own folder) and a folder named __pycache__, .mypy_cache,
-.ruff_cache, .pytest_cache or node_modules, each anywhere in the folder, moved whole and never walked into, a link never
-followed or moved."""
+finished worker's run built leaves its folder after `built` days, found in the one walk that finds its pytest trees: a
+virtual environment (a folder holding a regular file named pyvenv.cfg, never the worker's own folder) and a folder named
+__pycache__, .mypy_cache, .ruff_cache, .pytest_cache or node_modules, each anywhere in the folder, never walked into, a
+link never followed or removed. These are rebuildable, so each is deleted whole where it stands (DELETED), never through
+the trash, as a trash's day folder is (opened first); one that will not go stays and fails the sweep after the rest."""
 from __future__ import annotations
 
 import contextlib
@@ -60,6 +60,7 @@ DAY = 86400.0
 DAYS = {"logs": 14, "assembled": 14, "transcripts": 30, "ledger": 90, "jobs": 14, "workers": 30, "pytest": 1, "built": 1, "scratch": 2,
         "trash": 7, "scratch_trash": 1}
 BUILT = ("__pycache__", ".mypy_cache", ".ruff_cache", ".pytest_cache", "node_modules")   # built trees by name; an environment by pyvenv.cfg
+DELETED = ("built", "pytest")         # rebuildable: deleted where they stand, never through the trash; their bytes the disk freed
 CAP = {"scratch_mb": 500}             # past this a room's scratch loses its oldest files first
 TIMED = {"outbound": "sent", "hook_calls": "t", "tool_times": "t", "evidence": "t", "shadow": "t"}
 SESSION = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -190,11 +191,11 @@ def in_flight(state: Path, ledger: Ledger, rooms: list[str]) -> set[str]:
 
 def run(private: Path, state: Path, dry: bool = False, now: float | None = None, proc: Path = PROC) -> dict[str, Any]:
     """One sweep: {"at", "dry", "kinds": {kind: [items, bytes]}, "scratch": {room: {top: [files, bytes]}}, "kept": bytes,
-    "error", "why"}; with `dry` nothing moves. A kind's bytes are what moved to the trash; trash's and scratch_trash's,
+    "error", "why"}; with `dry` nothing moves. A kind's bytes are what moved to the trash; DELETED's, trash's and scratch_trash's,
     the disk their delete gave back (freed). A top is a top entry of work/ the room's scratch left, or ../outbox (the sent copies)."""
     now = time.time() if now is None else now
     out: dict[str, Any] = {"at": now, "dry": dry, "kinds": {}, "scratch": {}, "kept": 0}
-    trash, busy = state / "trash" / day(now), set[tuple[int, int]]()
+    trash, busy, stuck = state / "trash" / day(now), set[tuple[int, int]](), list[OSError]()   # stuck: said after the rest went
     rooms = sorted(p for p in (state / "rooms").glob("*") if p.is_dir())
 
     def tally(kind: str, n: int, nbytes: int) -> None:
@@ -224,6 +225,19 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
                 return Path(shutil.move(path, dest))
             os.rename(path.name, dest, src_dir_fd=at.fd)      # the trash is the state's own: no shell of a room writes there
             return dest
+
+    def delete(kind: str, path: Path) -> None:
+        """A DELETED kind's tree gone where it stands, as a trash's day folder goes: opened, then removed whole (rmtree removes
+        no link as a tree); one a process holds stays, one that will not go stays and is said after the rest (stuck)."""
+        try:
+            if not dry:
+                opened(path)
+            if free(found := tree(path)):
+                if not dry:
+                    shutil.rmtree(path)
+                tally(kind, 1, freed(found))                  # counted once gone
+        except OSError as e:
+            stuck.append(e)
     try:
         conf = load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
         days, ledger, busy = keep(conf), Ledger(state / "ledger.sqlite"), held(proc)
@@ -275,11 +289,11 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
                 for at, ds, fs in os.walk(folder):                        # one walk for both; the rest of the folder waits its days
                     if "built" in due and at != str(folder) and "pyvenv.cfg" in fs and venv(at):
                         ds.clear()                                        # an environment, its own caches with it
-                        move("built", Path(at), f"workers/{folder.name}/{os.path.relpath(at, folder)}")
+                        delete("built", Path(at))
                     for name in [x for x in ds if x.startswith("pytest-of-") or "built" in due and x in BUILT]:
-                        ds.remove(name)                                   # moved whole, never walked into; a link stays
+                        ds.remove(name)                                   # deleted whole, never walked into; a link stays
                         if (kind := "pytest" if name.startswith("pytest-of-") else "built") in due and not os.path.islink(tmp := os.path.join(at, name)):
-                            move(kind, Path(tmp), f"workers/{folder.name}/{os.path.relpath(tmp, folder)}")
+                            delete(kind, Path(tmp))
         runs = (state / "jobs").resolve()
         for j in ledger.job_runs(limit=10**6):           # ended and delivered past its days; one marked undelivered stays, and
             folder = Path(str(j["folder"] or ""))        # a watch's finding held (its output is what its room is told)
@@ -321,7 +335,6 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
             with contextlib.suppress(OSError):            # none there, or a link on the way: never followed
                 trashes.append(nolink.Folder(r, "work", BIN, make=False))
         bins = {b.real / x: b for b in trashes for x in os.listdir(b.fd) if fnmatch.fnmatch(x, "????-??-??") and isdir_at(b.fd, x)}
-        stuck: list[OSError] = []
         try:
             for d in sorted([*(state / "trash").glob("????-??-??"), *(state / "trash" / "scratch").glob("????-??-??"), *bins]):
                 if d.name >= day(now - days[(k := "scratch_trash" if d.parent.name == "scratch" else "trash")] * DAY):
@@ -370,7 +383,7 @@ def main(private: Path, state: Path, dry: bool = False, now: float | None = None
     r = run(private, state, dry, now, proc)
     for kind in DAYS if dry else r["kinds"]:                         # a dry run names every kind, zeros too
         n, nbytes = r["kinds"].get(kind, (0, 0))
-        verb = ("would be " if dry else "") + ("deleted" if kind.endswith("trash") else "moved to the trash")
+        verb = ("would be " if dry else "") + ("deleted" if kind.endswith("trash") or kind in DELETED else "moved to the trash")
         print(f"{kind}: {n} {verb}, {words.size(nbytes)}")
     if dry or r["kinds"]:
         print(f"inbox and KEEP folders: {words.size(r['kept'])}, kept")
@@ -382,7 +395,7 @@ def main(private: Path, state: Path, dry: bool = False, now: float | None = None
 
 
 def line(state: Path, now: float) -> tuple[str, str] | None:
-    """The morning diff's (finding key, line) for a sweep inside the last day: its failure, else what moved by kind, then
+    """The morning diff's (finding key, line) for a sweep inside the last day: its failure, else what left by kind (DELETED's said deleted), then
     the rooms its scratch left with their top folders and files, each the biggest first, SHOWN top folders and the count
     of the rest (a sweep kept before that says its kinds alone); None when it moved nothing."""
     try:
@@ -394,7 +407,7 @@ def line(state: Path, now: float) -> tuple[str, str] | None:
     if r.get("error"):
         return "retention failed", words.line(f"{words.NOT_DONE} {words.SWEEP_FAILED.format(why=r['why'])}")
     kinds = sorted(r["kinds"].items(), key=lambda kv: -kv[1][1])
-    said = words.SWEPT.format(kinds=", ".join(f"{k} {words.size(b)}" for k, (_, b) in kinds))
+    said = words.SWEPT.format(kinds=", ".join(f"{k} {words.size(b)}" + " deleted" * (k in DELETED) for k, (_, b) in kinds))
     tops = [(room, top, n) for room, t in sorted(r.get("scratch", {}).items(), key=lambda kv: (-sum(b for _, b in kv[1].values()), kv[0]))
             for top, (n, _) in sorted(t.items(), key=lambda kv: (-kv[1][1], kv[0]))]
     rooms: dict[str, list[str]] = {}

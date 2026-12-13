@@ -120,7 +120,7 @@ WORKTREES = ("wt", "*-wt")
 COMMITS = 10                                   # the newest commits the report reads on a worktree's branch (branch)
 TOOLS = ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "WebFetch", "WebSearch", "TodoWrite"]
 ENV_KEEP = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "TMPDIR",
-            "XDG_RUNTIME_DIR", "UV_CACHE_DIR")  # what claude gets from the unit's environment; the rest stays out
+            "XDG_RUNTIME_DIR", "UV_CACHE_DIR", "UV_LINK_MODE")  # what claude gets from the unit's environment; the rest stays out
 TICK = re.compile(r"^\s*[-*+]\s*\[([ xX])\]\s*(.+?)\s*$")
 WORKER_TOOLS = ("recall", "read_memory")       # the only Yerk AI tools a worker may get: read-only
 ADDON = re.compile(r"^mcp__([A-Za-z0-9_-]+?)(?:__([A-Za-z0-9_-]+))?$")   # a room's add-on tool, or all of its server's
@@ -527,12 +527,14 @@ class Systemd:
         """A hidden worker's environment, its two folders made: a Claude config folder of its own and the workers' uv cache (a
         people room's worker's, `spec` says, one in its own folder: the shared one is never bound back to it). Its
         account's config folder is not there for it: that one holds every room's transcripts on the account, and the settings and
-        wrapper other programs run. Its login is its account's token file alone, so without one it does not start (OSError)."""
+        wrapper other programs run. Its login is its account's token file alone, so without one it does not start (OSError). uv
+        links from its cache by symlink: a hardlink across the cache's bind and the one an environment is built in fails, and uv
+        then copies every package whole."""
         if not env.get("YERK_TOKEN_FILE"):
             raise OSError("its account has no token file (accounts.toml, token), and a worker whose home is hidden has no other login")
         (folder / OWN_CONFIG).mkdir(mode=0o700, exist_ok=True)
         (cache := folder / OWN_UV if (spec or {}).get("people") else uv_cache()).mkdir(mode=0o700, parents=True, exist_ok=True)
-        return {**env, "CLAUDE_CONFIG_DIR": str(folder / OWN_CONFIG), "UV_CACHE_DIR": str(cache)}
+        return {**env, "CLAUDE_CONFIG_DIR": str(folder / OWN_CONFIG), "UV_CACHE_DIR": str(cache), "UV_LINK_MODE": "symlink"}
 
     def sandbox(self, folder: Path, env: dict[str, str]) -> list[str]:
         """The state folder read-only; the worker's own folder writable, and its account's config

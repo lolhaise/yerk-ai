@@ -187,7 +187,7 @@ def test_a_people_workers_unit_binds_back_its_folders_layer_and_yerks_code_alone
     assert f"TemporaryFileSystem={p.repo / '.git'}:ro" in props
     assert not any(".git" in x for x in binds) and not any(str(p.y.worker_secret_file) in x for x in props)
     assert not any(x.endswith((str(p.home / ".cache" / "yerk" / "uv"), str(p.state / "docs"), str(p.home / "plug"), "pr-check")) for x in binds)
-    assert env["UV_CACHE_DIR"] == str(folder / workers.OWN_UV) and (folder / workers.OWN_UV).is_dir()
+    assert env["UV_CACHE_DIR"] == str(folder / workers.OWN_UV) and (folder / workers.OWN_UV).is_dir() and env["UV_LINK_MODE"] == "symlink"
     gone = [Path(re.sub(r"^\w+=-?|:ro$|:mode=0700$", "", x)) for x in props if x.startswith(("TemporaryFileSystem=", "InaccessiblePaths="))]
     back = [Path(x.split("=", 1)[1].lstrip("-")) for x in binds]
     samples = [p.home, p.home / ".ssh" / "id_ed25519", p.state / "ledger.sqlite", p.state / "docs" / "GUIDE.md", folder / "x.md", work / "a.md",
@@ -407,7 +407,7 @@ def test_an_owner_rooms_worker_under_needs_is_as_it_was(tmp_path, monkeypatch):
     folder, env = Path(out["staging"]), p.units.calls[0]["env"]
     spec = json.loads((folder / "worker.json").read_text())
     assert not p.units.hides(spec) and "people" not in spec and "hidden" not in spec and spec["tools"] == workers.TOOLS
-    assert env["CLAUDE_CONFIG_DIR"] != str(folder / workers.OWN_CONFIG) and "UV_CACHE_DIR" not in env
+    assert env["CLAUDE_CONFIG_DIR"] != str(folder / workers.OWN_CONFIG) and "UV_CACHE_DIR" not in env and "UV_LINK_MODE" not in env
     props = p.units.sandbox(folder, env)[1::2]
     assert f"ReadOnlyPaths={p.state}" in props and f"TemporaryFileSystem={p.home}:ro" not in props
     cfg = json.loads((folder / "mcp.json").read_text())["mcpServers"]
@@ -614,7 +614,7 @@ def test_w5_an_owner_rooms_agent_job_starts_its_worker_as_it_was(tmp_path, monke
     assert spec["cap"] == 90 * 60 and p.units.calls[-1]["cap"] == 90 * 60 and row["room"] == "work-room"
     props = p.units.sandbox(folder, env)[1::2]
     assert f"ReadOnlyPaths={p.state}" in props and f"TemporaryFileSystem={p.home}:ro" not in props
-    assert env["CLAUDE_CONFIG_DIR"] != str(folder / workers.OWN_CONFIG) and "UV_CACHE_DIR" not in env and rc == 0
+    assert env["CLAUDE_CONFIG_DIR"] != str(folder / workers.OWN_CONFIG) and "UV_CACHE_DIR" not in env and "UV_LINK_MODE" not in env and rc == 0
 
 
 @pytest.mark.parametrize("case", ["untrusted", "layer", "no_test"])
