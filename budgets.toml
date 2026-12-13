@@ -8,7 +8,7 @@
 # The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and
 # Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 [session_start]
-total = 148344
+total = 148683
 
 # Load order, most stable first, so the cached start of the prompt survives.
 # The first parts are Claude Code's own (its default prompt, the built-in tools
@@ -592,15 +592,20 @@ total = 148344
 # own), 729 as a room's JSON spaces its entry, measured the way the `codes` (826), `usage` (769), `setup` (630) and
 # `new_room` (1,097) lines were, each of those read again at its own figure on this tree: yerk_tools 41,304 to 42,033. No
 # other line was lowered to pay for it, the total rose by the 729 (to 147,229).
+# 2026-12-12, need-2026-12-12-186: the `people` tool's `site` (a webhook a website posts a person's words through, answered
+# in that person's room as its person, never the owner) and its `room` (another room's people, from the owner's rooms
+# alone), its entry 759 to 1,098 as a room's JSON spaces it, 339 more, measured the way the `ask` (729), `codes` (826),
+# `usage` (769), `setup` (630) and `new_room` (1,097) lines were, each of those read again at its own figure on this tree:
+# yerk_tools 42,033 to 42,372. No other line was lowered to pay for it, the total rose by the 339 (to 147,568).
 # 2026-12-12, need-2026-12-12-185: the hands plug-in's desktop entry gains its Mac side (where, window, to, direction,
 # amount, scroll and drag, and its words on HandsEye), the plug-in's own count of its entries 14,287 to 15,367 bytes (its
 # branch need-2026-12-12-185), so 14,405 to 15,520 as a room's JSON spaces them (the 1,080 and a space after each of the
 # about 35 commas and colons the change adds; not measured against a room's request shape in this run). No other line
-# was lowered to pay for it, the total rose by the 1,115 (to 148,344).
+# was lowered to pay for it, the total rose by the 1,115 (to 148,683).
 [session_start.claude_code]
 claude_code_prompt = 10966
 builtin_tools = 12132
-yerk_tools = 42033
+yerk_tools = 42372
 deferred_tool_names = 6180
 mcp__hands__ = 15520
 mcp__web-ladder__web_image = 913
@@ -780,7 +785,8 @@ typical = 1500
 # 2026-12-11, need-2026-12-10-175 folded over need-2026-12-10-174: 6,390 to 6,402, the recall part's 12 below.
 # 2026-12-11, need-2026-12-10-172: 6,402 to 6,416, the recall part's 14 below.
 # 2026-12-11, need-2026-12-11-179: 6,416 to 6,431, the recall part's 15 below.
-cap = 6431
+# 2026-12-12, need-2026-12-12-186: 6,431 to 6,443, the recall part's 12 below.
+cap = 6443
 
 # The parts every message carries, one cap each: the clock line, the metadata line and, in an owner room, the place line.
 [per_message.parts]
@@ -891,7 +897,12 @@ output_cap = 10000
 # owner room asks the other assistant where it watches for a step only that assistant can do, its answer back as a
 # turn); the census rides whole or not at all, so 15 more, exactly what the name needs, no other ability's words cut.
 # The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 15.
-recall = 2781
+# 2026-12-12, need-2026-12-12-186: 2,793. On a fresh install (no key, none of the programs) the answer to "what can you
+# do" needs 2,781 on main 42d8aff5 as the recall part renders it, and 2,793 with this branch's room-sites name (a person's
+# room takes its person's words from a website that posts them through a webhook on its channel, as that person); the
+# census rides whole or not at all, so 12 more, exactly what the name needs, no other ability's words cut. The twenty
+# episodic questions' finding at 2,000 stands; the cap above rose by the same 12.
+recall = 2793
 # Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook
 # or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 rules = 1500
@@ -3339,4 +3350,11 @@ secs = 60
 # own road 3 fewer into it; waited 8, 3 of them its docstring; the tick's read of a ready need 2; the refused merge's road
 # 2; the pause cleared at 1 5; the paused line at the take 2; land's docstring 2), words.py 0 (the paused line's words
 # fit the need that takes the line). 48,408: 48,382 plus 26.
-lines = 48408
+# 2026-12-12, need-2026-12-12-186: a person's room answers the webhook a website posts its person's words through, as that
+# person, set from an owner's room with no settings edit and no restart (the people tool's `site` and `room`), not folded
+# to fit: daemon.py 45 (tool_people's site, its other room and its lines said of that room 23, sites_on 11, elsewhere 7,
+# joined's sites 3, the start's 1), channels/discord.py 28 (site, the webhook's message read and refused in words, 15;
+# hear 5; add_room's sites 3; sender_of's site 3; the table and the docstring's line 2), words.py 20 (the site's lines,
+# the other room's and in_room), mcp_server.py 3 (the people entry's `site` and `room`), config.py 0 (added's key).
+# 48,504: 48,408 plus 96.
+lines = 48504

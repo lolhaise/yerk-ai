@@ -589,6 +589,18 @@ def test_a_room_asked_for_a_new_channel_to_try_a_room_in_hears_the_new_room_way(
     assert hooks.render_recall([e for e in found if e["key"] == "new-room"], [], int(y.budgets["per_message"]["on_hit"]["recall"]))
 
 
+def test_a_room_asked_to_have_a_person_s_room_take_a_website_s_messages_hears_the_room_sites_way(tmp_path):
+    """need-2026-12-12-186: asked to have a person's room take that person's chat from a website, whose words come into the
+    room's channel through a webhook, an owner room found Yerk answering a webhook only on yerkd.toml's test senders, read at
+    the start. Asked that way, a room gets the room-sites entry: the people tool's `site`, from the owner's room by `room`."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    found = abilities.asked("can her room take the messages from the website she signs in to?", y.memory, TAB)
+    assert "room-sites" in [e["key"] for e in found]
+    text = next(e["text"] for e in found if e["key"] == "room-sites")
+    assert "the `people` tool's `site` names the webhook by a message it sent there" in text and "never as the owner" in text
+    assert hooks.render_recall([e for e in found if e["key"] == "room-sites"], [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+
+
 def test_a_room_asked_whether_its_alike_job_cards_are_one_worker_hears_the_job_cards_way(tmp_path):
     """need-2026-11-16-100: asked whether six alike quiet cards were the same worker doing the same thing, a room read each
     id out of the ledger's workers table, since the cards named no job and hid each report's line. Asked that way, a room
