@@ -9,6 +9,19 @@ files into pieces changes.
 
 ## 2026-12-13
 
+### room-doors-2026-12-12 (a room with people's shell is shut out of the doors its workers are shut out of)
+
+- A room with people's shell is denied every door a worker started from it is shut out of, read from the same list each
+  time the room's wall is built: /run with the user's runtime folder, /mnt, /dev/shm, the journals' /var/log and the
+  devices a worker's unit takes away, each when it is there, and /var/tmp. A door added to that list later is shut to
+  both; a door that holds the room's own folders is denied around them, as the home is. The file that says where DNS is,
+  when it lives under one of them, is re-opened read only, so the room's names still resolve. An owner room's wall is as
+  it was.
+- /tmp stays as it was: Claude Code keeps its per-user temp folder there, which it binds back inside a denied /tmp as the
+  room's own write path, and the sockets of its network bridge, which a denied /tmp would hide.
+- **Upgrading:** nothing to set; a room with people takes its new wall at its next start. budgets.toml's `[code] lines`
+  rises by 12 to 50,025, with its dated note; an install with its own budgets.toml takes the same line.
+
 ### post-roads-2026-12-13 (a session's words are compared at every post, by the session that made them, after a restart too)
 
 - A room's `send` and `unsend` are compared as the session whose token made the call: its row, read once at the token

@@ -1561,7 +1561,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-13, post-roads-2026-12-13 (C5g-1): a session's words compared at every post by the session that made them, not folded to fit: channels/discord.py 49 (a delivery row's audience, the keyed notice, the redelivery's comparison), room.py 23 (Fits, fits_kept), pictures.py 19 (a sidecar made private through its held folder), engine.py 11 (session_of_token), mcp_server.py 11 (caller_made), daemon.py 8, ledger.py 3, words.py 2. 50,013: 49,887 plus 126.
 
-- `lines = 50013`
+2026-12-13, room-doors-2026-12-12 (C5c-1): a room with people's shell denied each door of workers.DOORS that is there and /var/tmp, read from DOORS as the wall is built and around the room's own folders, the resolver's file re-opened under any of them, not folded to fit: walls.py 12 (VAR_TMP and the three lines of why /tmp is not denied, owned, the wall's docstring 5). 50,025: 50,013 plus 12.
+
+- `lines = 50025`
 
 ## Uncapped
 
