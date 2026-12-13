@@ -1058,6 +1058,42 @@ def test_a_room_whose_order_form_was_refused_as_a_payment_page_hears_the_order_f
     assert abilities.HOW["described"] in lines
 
 
+def test_a_room_whose_checkout_shows_the_card_the_store_keeps_hears_the_another_card_way(tmp_path):
+    """need-2026-12-12-181: a room asked to pay with another of the owner's cards reached a checkout that showed the card the
+    store keeps on file, its form for another card behind the store's own button, and the browser refused that button on the
+    payment page, where a click took a box or a choice alone. Asked that way, a room gets another-card whole under the recall
+    cap (it rides on the hands browser plug-in, whose test/run.mjs has the rule and the wall's case): the store's own control
+    by its whole words, pressed by its label on the owner's word, never one that sends the checkout's form, then a new
+    picture and pay as buy does. It is built, beside buy in the desktop browser's menu entry; an ask to buy still gets buy
+    alone, and an everyday line about a card gets none."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    for ask in ("the checkout only shows the saved card, can you use a different card?",
+                "pay with another card, not the card on file", "it should use a different payment method than that one"):
+        found = abilities.asked(ask, y.memory, TAB)
+        assert [e["key"] for e in found] == ["another-card"], (ask, [e["key"] for e in found])
+    ab = TAB["another-card"]
+    assert ab["state"] == "built" and "why_not" not in ab and ab["tier"] == "free"
+    text = found[0]["text"]
+    assert text.startswith(f"another-card, a Yerk AI ability ({abilities.state('another-card', ab, TAB, y.memory)[1]}): Pays a "
+                           "store's checkout with another card the owner saved with /card when the store shows a card it keeps")
+    assert ("The store's own control, by its whole words; Pressed on the owner's word, by its label only; Never one that sends "
+            "the checkout's form; Then a new picture; No card of the owner's on file yet") in text
+    assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+    told = abilities.explain("another-card", ab, TAB, y.memory)
+    pressed = next(x for x in told if x.startswith("- Pressed on the owner's word"))
+    assert all(w in pressed for w in ("judges the control and presses it in one page call", "a button that sends no form or a link",
+                                      "asked by position it is refused")), pressed
+    sends = next(x for x in told if x.startswith("- Never one that sends the checkout's form"))
+    assert all(w in sends for w in ("can pay with the card the store keeps", "the owner's word or not", "by the tab hold",
+                                    "a radio or a checkbox with those words stays a choice")), sends
+    assert "a new shot" in next(x for x in told if x.startswith("- Then a new picture"))
+    assert not life(text_of(ab)) and not [w for w in DEV if w in text_of(ab)]
+    menu = tomllib.loads(table("abilities.toml").read_text())["menu"]
+    assert [n for n, e in menu.items() if "another-card" in e["abilities"]] == ["desktop-browser"]
+    assert [e["key"] for e in abilities.asked("buy it for me with the card i saved", y.memory, TAB)] == ["buy"]
+    assert not abilities.asked("my library card expired last week", y.memory, TAB)
+
+
 def test_the_guide_counts_the_manifest_as_it_stands():
     """docs/GUIDE.md says how many abilities abilities.toml holds, how many are built and described, the described ones' tiers, and names
     four described ones before "and N more". It said 139, 76 and 63 while the file held 144, 80 and 64, since nothing compared the two:
