@@ -776,6 +776,26 @@ def test_a_room_asked_for_the_words_of_a_text_the_owner_sent_hears_the_blank_tex
     assert not abilities.asked("she sent the photo again", y.memory, TAB)
 
 
+def test_a_room_asked_for_a_handed_tab_a_person_opens_from_home_hears_the_front_way(tmp_path):
+    """need-2026-12-13-191: a room was to hand a tab to a person who reaches it from a website, on a device of their own at
+    home, and the hand's link was the view's own address, the box's tailnet or its network, which that device is on
+    neither of; a tunnel alone did not mend it, since the link named the view's own address and a port that moves inside
+    its range. Asked that way, a room gets hand-anywhere whole: the link on the owner's own front with the view's port in
+    its path, browserHandPort needed, a setting not taken named; and form-hand's and browser-hand's needs name the front
+    where they named the tailnet alone."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    found = abilities.asked("the person is on a laptop of their own, can they open the live view from home?", y.memory, TAB)
+    assert [e["key"] for e in found] == ["hand-anywhere"]
+    text = found[0]["text"]
+    assert "browserHandPublic" in text and "The link on the owner's front, its port in its path;" in text
+    assert "Needs: form-hand or browser-hand in the room, browserHandPort set, and the owner's own front" in text
+    assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+    for name in ("form-hand", "browser-hand"):
+        assert "or on any network through the owner's own front (hand-anywhere)" in TAB[name]["needs"], name
+    assert "hand-anywhere" in tomllib.loads(table("abilities.toml").read_text())["menu"]["browser"]["abilities"]
+    assert not abilities.asked("we watched the game from home on the laptop", y.memory, TAB)
+
+
 def test_a_room_asked_to_text_a_group_chat_hears_the_group_way(tmp_path):
     """need-2026-12-02-145: a room asked to post the owner's words into a group chat they already have had a text tool that
     took one number or address. Asked that way, a room gets the text entry whole, with the group chat named by its people

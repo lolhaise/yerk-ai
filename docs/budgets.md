@@ -390,7 +390,9 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-13, need-2026-12-12-185, folded over need-2026-12-12-190 (main 6fba8b47): 6,529 to 6,541, the recall part's 12 below.
 
-- `cap = 6541`
+2026-12-13, need-2026-12-13-191 (main 2430aa66): 6,541 to 6,556, the recall part's 15 below.
+
+- `cap = 6556`
 
 ## [per_message.parts]
 
@@ -473,7 +475,9 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-13, need-2026-12-12-185, folded over need-2026-12-12-190 (main 6fba8b47): 2,891 (main's 2,879 and these 12). On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,879 on main 6fba8b47 as the recall part renders it, and 2,891 with this branch's mac-screen name (the Mac's screen seen, and a click, a scroll or a drag in a Mac window, through the hands plug-in's desktop); the census rides whole or not at all, so 12 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 12.
 
-- `recall = 2891`
+2026-12-13, need-2026-12-13-191 (main 2430aa66): 2,906 (main's 2,891 and these 15). On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,891 on main 2430aa66 as the recall part renders it, and 2,906 with this branch's hand-anywhere name (a handed tab's live view opened on any network, its link on the owner's own front); the census rides whole or not at all, so 15 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 15.
+
+- `recall = 2906`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 
@@ -1566,6 +1570,8 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 2026-12-13, job-week-harden-2026-12-12 (H1 to H3): a one-shot taken out of the jobs file only while its table is the one it fired, the hold's not-tried-again said only of the run's own one-shot, and no account on a card in a room with people, not folded to fit: jobs.py 23 (table_of, remove's content check, jobs.run's table at the fire and an edited one-shot kept and told once, the kept hand-off, hold's own one-shot), words.py 3 (the kept line, the card's line in a room with people), workers.py 1 (the card). 49,936: 49,909 plus 27.
 
 2026-12-13, job-week-harden-2026-12-12 folded over post-roads-2026-12-13 (main 2430aa66, at 50,013): 50,062, the folded tree counted, 50,013 plus the branch's 49 (its 49,936 less a7e9ac25's 49,887: jobs.py 23, context.py 21, config.py 11, words.py 3, workers.py 1, cli.py 0, daemon.py -10), no line both sides wrote alike; the two files both changed, daemon.py (main 8, the branch -10) and words.py (main 2, the branch 3), merged by themselves.
+
+2026-12-13, job-week-harden-2026-12-12 folded over need-2026-12-13-191 (main 65b225eb, at 50,013): 50,062, the folded tree counted, 50,013 plus the branch's 49 (its 50,062 less 2430aa66's 50,013: jobs.py 23, context.py 21, config.py 11, words.py 3, workers.py 1, cli.py 0, daemon.py -10), no line both sides wrote alike; main's side changed no file under yerk_ai/.
 
 - `lines = 50062`
 

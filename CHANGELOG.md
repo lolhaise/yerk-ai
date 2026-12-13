@@ -21,6 +21,29 @@ files into pieces changes.
 - **Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 49 to 50,062 (over
   post-roads-2026-12-13's 50,013).
 
+### need-2026-12-13-191 (a handed tab's live view that a person on any network opens, through the owner's own front)
+
+- A hand's link (`web_browser`'s `hand`, `browser_hand`) was the view's own address: the box's tailnet address or a LAN
+  one, so a person on neither (a phone or a laptop at their own home) could not open it. A tunnel alone did not mend it:
+  the link named the view's own address and a port that moves inside `browserHandPort`'s range.
+- Now `browserHandPublic` in web.json's `fetch` names the owner's own front, the https address of a host alone that a
+  Cloudflare tunnel or a reverse proxy of the owner's answers. With `browserHandPort` set, the link is
+  `https://FRONT/PORT/hand` with its key in the fragment, the view's port the first part of its path, so one address
+  serves every room's view; the front forwards `/PORT/` to the view on each port of the range, its path as it came
+  and in Host the front's host or the view's own address, and the room's answer says the link opens on any phone or
+  computer, on any network. The front reads the view, its key and the form's frames as it carries them.
+- The view still listens on its one address (`browserHandListen` 127.0.0.1 keeps it on loopback, where a front on the
+  box reaches it); it answers under `/PORT/` and takes the front's host in Host beside its own address, its calls now
+  relative to its own page. Its key, Done, minutes, the wrong-key end and every other limit are as before. A
+  `browserHandPublic` that is no https address of a host alone, or one without `browserHandPort`, is named in the
+  room's answer, and the link stays the view's own. `yerk explain hand-anywhere` has it; docs/GUIDE.md, Web reach,
+  says it whole, a cloudflared ingress rule a port included.
+
+**Upgrading:** nothing changes until web.json's `fetch` sets `browserHandPublic` (with `browserHandPort`), and the
+owner's front forwards `/PORT/` to the view on each port of the range. budgets.toml's recall part's line and the
+per-message cap rise by 15 each, to 2,906 and 6,556, for hand-anywhere's name in the answer to "what can you do". An
+install that keeps its own budgets.toml raises them the same.
+
 ### post-roads-2026-12-13 (a session's words are compared at every post, by the session that made them, after a restart too)
 
 - A room's `send` and `unsend` are compared as the session whose token made the call: its row, read once at the token
