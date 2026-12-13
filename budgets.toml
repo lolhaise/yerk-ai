@@ -3398,6 +3398,21 @@ secs = 60
 # own road 3 fewer into it; waited 8, 3 of them its docstring; the tick's read of a ready need 2; the refused merge's road
 # 2; the pause cleared at 1 5; the paused line at the take 2; land's docstring 2), words.py 0 (the paused line's words
 # fit the need that takes the line). 48,408: 48,382 plus 26.
+# 2026-12-12, need-2026-12-12-180: the `texting` tool's `add`, a new person on the reply list on the owner's own words,
+# each number or address in their message, since a room asked to text someone new in the owner's name found no op that
+# adds a person and the list a hand edit; not folded to fit: people.py 62 (add 43, its candidate read before a byte is
+# written; heard 7; listed 7, load's body shared with it; KEY 1; the docstring 1, imports 0), texting/link.py 40 (_watch,
+# connect's watch shared with relist 23; _up 14, a new person's new chat read within a minute; relist 7; the state 2,
+# less connect's own 18), daemon.py 13 (the op, its log line and the running link and intake told), words.py 9 (the
+# lines and the help). 48,084: 47,960 plus 124.
+# 2026-12-12, need-2026-12-12-180's fix: after an `add` the link dropped every text from the people listed before it
+# until it reconnected (its watched chats kept the old list's people, which take compared by identity), and heard took
+# a number by its last seven digits; not folded to fit: people.py 10 (code and CC2 8, the country code a number written
+# with its + starts with, so only the whole number or it less that code is heard; heard 2), texting/link.py 3 (relist's
+# watched chats on the new list 2, take's docstring 1). 48,097: 48,084 plus 13.
+# 2026-12-12, need-2026-12-12-180: main 42d8aff5 folded in (parallel-needs-2026-12-12, at 48,408) beside the branch's
+# own 137 (48,097 less 8d20a2c7's 47,960), not folded to fit: 48,545, the folded tree counted: 48,408 plus the branch's
+# 137 (people.py 72, texting/link.py 43, daemon.py 13, words.py 9), no line both sides wrote alike.
 # 2026-12-12, need-2026-12-12-186: a person's room answers the webhook a website posts its person's words through, as that
 # person, set from an owner's room with no settings edit and no restart (the people tool's `site` and `room`), not folded
 # to fit: daemon.py 45 (tool_people's site, its other room and its lines said of that room 23, sites_on 11, elsewhere 7,
@@ -3417,10 +3432,19 @@ secs = 60
 # booking check 4, its docstring 1), gates.py 4 (the two rules and their comment), words.py 2 (the job's line and the
 # add-on line naming the room), mcp_server.py 0 (the two tools' words reflowed). 48,579: 48,555 plus 24, the merged
 # tree as the budget test counts it.
+# 2026-12-12, need-2026-12-12-180's third fix: add hears an address only whole, refuses a number without its + and
+# country code and a sheet already at the new key's path, and reads the list with its sheets before a byte is written,
+# so it never adopts or breaks on a file it did not write; not folded to fit: people.py 10 (add's read of the sheets 5,
+# the sheet on file 2, the + 1, its docstring 1; heard's docstring 1), words.py 1 (the sheet's line). Main e075b4ac
+# folded in beside it (need-2026-12-12-186, at 48,504), no line both sides wrote alike: 48,652, the folded tree counted:
+# 48,504 plus the branch's 148 (its 137 and this fix's 11).
+# 2026-12-12, need-2026-12-12-180 folded over need-2026-12-12-184 (at 48,579): 48,727, the folded tree counted, 48,579
+# plus the branch's 148.
 # 2026-12-12, need-2026-12-12-188: the form_file tool (a file of a room's work folder put in its browser folder's uploads/,
 # read and written part by part from the room's own folder, and named as the room's own browser sees that folder), not
 # folded to fit: daemon.py 39 (tool_form_file 38, 5 of them its docstring; FORM_MOST 1; YERK_TOOLS on its own line),
 # mcp_server.py 9 (the tool 7, 4 of them its description; the protocol's line 1; the docstring's reason 1), words.py 5,
 # config.py 2 (browser_folder's words). With main 9719814c folded in (need-2026-12-12-186 at 48,504), 48,559: 48,504 plus 55.
 # 2026-12-12, need-2026-12-12-188: main 3d821083 folded in (need-2026-12-12-184 at 48,579), 48,634: 48,579 plus 55.
-lines = 48634
+# 2026-12-12, need-2026-12-12-188: main b74d306d folded in (need-2026-12-12-180 at 48,727), 48,782: 48,727 plus 55.
+lines = 48782

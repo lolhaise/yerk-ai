@@ -368,3 +368,167 @@ def test_op_why_reads_the_writers_whole_reason_also_after_the_text_went_and_op_l
     assert tool("owner-room", "why")["line"].endswith(" expired: nothing they already know says: he moved")
     y.ledger.texting_set(rid, verdict=__import__("json").dumps({"release": True, "reason": ""}))       # one it released: the writer's
     assert tool("owner-room", "why")["line"].endswith(" expired: it fits")
+
+
+C1 = "+15550000103"
+ADD = "please put Casey on texting, her number is +1 (555) 000" "-0103"     # split: the repository scan reads no fixture
+
+
+def test_add_puts_a_new_person_on_the_list_on_the_owners_words_with_their_number_and_one_line_of_sheets_log(tmp_path):
+    import hashlib
+
+    from yerk_ai.room import Inbound
+    y, rooms, f, tool = daemon(tmp_path)
+    rooms["owner-room"].inflight = [Inbound("m8", "owner", ADD)]
+    said, before = {"said": "please put Casey on texting"}, f.read_bytes()
+    assert tool("owner-room", "add", "casey", f"Casey, {C1}", **said) == {
+        "ok": True, "line": words.TEXTING_ADDED.format(first="Casey", key="casey")}
+    assert f.read_text() == REPLY + f'\n[people.casey]\nfirst = "Casey"\nhandles = ["{C1}"]\n'     # every other line as it was
+    who = people.load(f)
+    assert who.people["casey"] == people.Person("casey", "Casey", (C1,)) and who.by_handle("+1 555 000" " 0103").key == "casey"
+    assert not who.people["casey"].release and who.sheets["casey"] == people.Sheet()             # no sheet: every class held
+    assert not (f.parent / "people" / "casey.toml").exists() and os.stat(f).st_mode & 0o777 == 0o600
+    [row] = [json.loads(x) for x in (f.parent / "sheets.log").read_text().splitlines()]
+    assert (row["person"], row["op"], row["value"], row["file"]) == ("casey", "add", f"Casey, {C1}", "people.toml")
+    assert row["before"] == hashlib.sha256(before).hexdigest() and row["after"] == hashlib.sha256(f.read_bytes()).hexdigest()
+    assert row["source"].startswith("owner-room m:m8 ")
+    assert tool("owner-room", "sheet", "casey")["on_file"] is False                                # the read ops know them at once
+
+
+@pytest.mark.parametrize("value, want", [
+    ("Dana, +15550000199", words.TEXTING_ADD_UNSAID.format(handle="+15550000199")),               # a number the owner never wrote
+    (f"Dana, dana.q{AT}example.com", words.TEXTING_ADD_UNSAID.format(handle=f"dana.q{AT}example.com")),
+    ("Dana", words.TEXTING_ADD_BAD), ("Dana, Casey", words.TEXTING_ADD_BAD), ("", words.TEXTING_ADD_BAD),
+    (f", {C1}", words.TEXTING_ADD_BAD), (f"Alexandra, {C1}", words.TEXTING_ADD_TAKEN.format(key="alex", first="Alex")),
+    (f"Beth, {B1}", words.TEXTING_ADD_THEIRS.format(first="Beta"))])
+def test_add_refuses_a_handle_not_in_the_owners_message_a_bad_value_and_a_key_or_handle_taken_and_changes_nothing(tmp_path, value, want):
+    from yerk_ai.room import Inbound
+    y, rooms, f, tool = daemon(tmp_path)
+    rooms["owner-room"].inflight = [Inbound("m8", "owner", f"{ADD}; and Beth is {B1}")]
+    before = files(f)
+    key = "alex" if value.startswith("Alexandra") else "dana"
+    assert tool("owner-room", "add", key, value, said="please put Casey on texting") == {"ok": False, "line": want}
+    assert tool("owner-room", "add", "Dana Q", f"Dana, {C1}", said="please put Casey on texting")["line"] == words.TEXTING_ADD_BAD
+    assert tool("owner-room", "add", "dana", f"Dana, {C1}", said="put Dana on") == {"ok": False, "line": words.TEXTING_NOT_SAID}
+    assert files(f) == before and not (f.parent / "sheets.log").exists()
+
+
+def test_add_never_writes_a_list_that_would_not_load_and_a_persons_room_cannot_add(tmp_path):
+    from yerk_ai.room import Inbound
+    y, rooms, f, tool = daemon(tmp_path)
+    for room in ("owner-room", "person-room"):
+        rooms[room].inflight = [Inbound("m8", "owner", ADD)]
+    assert tool("person-room", "add", "casey", f"Casey, {C1}", said="please put Casey on texting") == {"ok": False, "line": words.TEXTING_ONLY}
+    f.write_text(f'people = {{alex = {{first = "Alex", handles = ["{A1}"]}}}}\n\n[owner]\nname = "Sam"\n')   # an inline table:
+    assert people.load(f).people.keys() == {"alex"}                       # a table after it would not parse
+    before = files(f)
+    got = tool("owner-room", "add", "casey", f"Casey, {C1}", said="please put Casey on texting")
+    assert got["ok"] is False and files(f) == before and not (f.parent / "sheets.log").exists()
+
+
+def test_heard_takes_a_number_however_spaced_and_without_its_country_code_and_an_address_in_any_case():
+    assert people.heard("+15550000103", "it's (555) 000" "-0103")
+    assert people.heard("+15550000103", "text +1 555 000" " 0103 tonight")
+    assert people.heard(f"casey{AT}example.com", f"her address is Casey{AT}Example.com")
+    assert not people.heard("+15550000103", "call 555 0103 or 000")
+    assert not people.heard("+15550000103", "she is at +1 555 000" " 0104")
+    assert not people.heard(f"casey{AT}example.com", "her address is in the notes")
+
+
+def test_heard_takes_a_number_whole_never_by_its_last_seven_digits_and_leaves_off_only_a_country_code():
+    assert not people.heard(C1, "her number is 000" "-0103")                   # its last seven digits
+    assert not people.heard(C1, "her number is 5" "000" "0103")               # its last eight
+    assert not people.heard(C1, "her number is 55" "000" "0103")              # its last nine: 15 left off is no country code
+    assert people.heard(C1, "her number is 1555000" "0103")                   # whole, the 1 without its +
+    assert people.heard("+44" "2079460958", "it's 20 7946" " 0958")           # two-digit country code (UK)
+    assert people.heard("+353" "209101234", "it's 20 910" " 1234")            # three-digit country code (Ireland's drama range)
+    assert not people.heard("+353" "209101234", "it's 910" "1234")            # the last seven again
+    assert people.heard("5550000" "103", "it's +1 555 000" " 0103")           # a value with its code left off: the owner's had +
+    assert not people.heard("5550000" "103", "it's 0000" "103")
+    assert not people.heard("5555" "0103", "it's 415 555" " 0103")             # a run's first digits are a code only after its +
+
+
+def test_heard_takes_an_address_whole_never_a_cut_short_one_or_its_tail():
+    said = f"her address is casey{AT}example.com."
+    assert people.heard(f"casey{AT}example.com", said)                        # whole, the full stop after it left off
+    assert not people.heard(f"casey{AT}example.co", said)                     # cut short
+    assert not people.heard(f"y{AT}example.com", said)                        # its tail
+    assert not people.heard(f"casey{AT}example.com", f"her address is casey{AT}example.com.au")
+    assert people.heard(f"casey{AT}example.com", f"write to (Casey{AT}Example.com), she reads it")
+
+
+def test_add_refuses_a_number_without_its_plus_and_country_code_and_takes_it_with_them_as_the_link_reads_it(tmp_path):
+    from yerk_ai.room import Inbound
+    y, rooms, f, tool = daemon(tmp_path)
+    rooms["owner-room"].inflight = [Inbound("m8", "owner", "put Dana on texting, she is (555) 000" "-0103, or +1 555 000" " 0103")]
+    before, said = files(f), "put Dana on texting"
+    assert tool("owner-room", "add", "dana", "Dana, (555) 000" "-0103", said=said) == {"ok": False, "line": words.TEXTING_ADD_BAD}
+    assert tool("owner-room", "add", "dana", "Dana, 1555000" "0103", said=said) == {"ok": False, "line": words.TEXTING_ADD_BAD}
+    assert files(f) == before and not (f.parent / "sheets.log").exists()
+    assert tool("owner-room", "add", "dana", "Dana, +1 555 000" " 0103", said=said)["ok"] is True
+    assert people.load(f).by_handle(C1).key == "dana"                         # the chat's identifier, as the link looks it up
+
+
+def test_add_never_makes_a_sheet_on_file_theirs_and_changes_nothing(tmp_path):
+    from yerk_ai.room import Inbound
+    y, rooms, f, tool = daemon(tmp_path)
+    rooms["owner-room"].inflight = [Inbound("m8", "owner", ADD)]
+    (f.parent / "people").mkdir(exist_ok=True)
+    left = f.parent / "people" / "casey.toml"                                 # a leftover: no one on the list names it
+    left.write_text('open = ["location"]\n')
+    left.chmod(0o600)
+    before = files(f)
+    assert tool("owner-room", "add", "casey", f"Casey, {C1}", said="please put Casey on texting") == {
+        "ok": False, "line": words.TEXTING_ADD_SHEET.format(sheet="people/casey.toml")}
+    assert files(f) == before and "casey" not in people.load(f).people and not (f.parent / "sheets.log").exists()
+
+
+def test_add_never_writes_through_a_link_left_at_the_new_keys_sheet_path(tmp_path):
+    """A link at people/<key>.toml that points nowhere counts as a sheet there (lexists, never exists, which reads such a
+    link as no file), so the add is refused in the sheet's own line and nothing is written through it."""
+    from yerk_ai.room import Inbound
+    y, rooms, f, tool = daemon(tmp_path)
+    rooms["owner-room"].inflight = [Inbound("m8", "owner", ADD)]
+    (f.parent / "people").mkdir(exist_ok=True)
+    outside = tmp_path / "outside-the-list.toml"
+    (f.parent / "people" / "casey.toml").symlink_to(outside)
+    before = files(f)
+    assert tool("owner-room", "add", "casey", f"Casey, {C1}", said="please put Casey on texting") == {
+        "ok": False, "line": words.TEXTING_ADD_SHEET.format(sheet="people/casey.toml")}
+    assert files(f) == before and not outside.exists() and "casey" not in people.load(f, False).people
+
+
+def test_add_with_a_sheet_on_the_list_that_does_not_read_is_refused_before_a_byte_is_written(tmp_path, monkeypatch):
+    from yerk_ai.room import Inbound
+    y, rooms, f, tool = daemon(tmp_path)
+    rooms["owner-room"].inflight = [Inbound("m8", "owner", ADD)]
+    (f.parent / "people").mkdir(exist_ok=True)
+    bad = f.parent / "people" / "alex.toml"                                   # Alex's sheet, malformed by a hand edit
+    bad.write_text('open = ["no such class"]\n')
+    bad.chmod(0o600)
+    with pytest.raises(ValueError) as was:
+        people.load(f)
+    before = files(f)
+    monkeypatch.setattr(people, "write_private", lambda *a, **k: pytest.fail("written"))
+    got = tool("owner-room", "add", "casey", f"Casey, {C1}", said="please put Casey on texting")
+    assert got["ok"] is False and got["line"].startswith(words.TEXTING_LIST_BAD.format(why="")) and "alex.toml" in got["line"]
+    assert files(f) == before and not (f.parent / "sheets.log").exists()
+    with pytest.raises(ValueError) as now:                                    # load with sheets reads the list as before
+        people.load(f)
+    assert str(now.value) == str(was.value) and people.load(f, sheets=False).people.keys() == {"alex", "beta"}
+
+
+def test_an_add_tells_the_running_link_and_intake_the_list_with_the_new_person(tmp_path):
+    from types import SimpleNamespace
+
+    from yerk_ai.room import Inbound
+    y, rooms, f, tool = daemon(tmp_path)
+    rooms["owner-room"].inflight = [Inbound("m8", "owner", ADD)]
+    old = people.load(f, sheets=False)
+    told: list[people.People] = []
+    link, intake = SimpleNamespace(relist=told.append), SimpleNamespace(people=old)
+    y.texting_link = (link, intake)                                           # the running pair, as start sets it
+    assert tool("owner-room", "add", "casey", f"Casey, {C1}", said="please put Casey on texting")["ok"] is True
+    [who] = told
+    assert intake.people is who and who.people["casey"] == people.Person("casey", "Casey", (C1,))
+    assert who.people.keys() == {*old.people, "casey"} and who.by_handle(C1).key == "casey"
