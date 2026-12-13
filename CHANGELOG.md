@@ -20,14 +20,20 @@ files into pieces changes.
   `hand` puts the server's current tab on the person's own screen as the live view `web_browser`'s hand serves, on
   the same address, port range and minutes from web.json's `fetch`, and `take` ends it. The person passes the check
   and presses the send themselves; the browser never solves one.
-- The view draws and drives the tab through the server's own `browser_run_code_unsafe`, with code of five fixed shapes
-  (a frame, a tap at a point, text typed, a named key, a scroll), the person's input as literals in them, never code
-  of the room's, so that tool stays out of the room's allow. A server without it is named when a hand is asked, and no
-  view starts.
-- While a hand is live the room's other `browser_` calls but its reads (`browser_snapshot`, `browser_take_screenshot`
-  and the like) are refused in words; Done, `take`, its time or the server's end ends it, and the first answer after
-  an end the room did not make says why. A worker never hands, and a worker's copy of the server runs without the
-  proxy. `yerk explain browser-hand` has it; docs/GUIDE.md, Web reach, says it whole.
+- The view draws and drives the tab through the server's own `browser_run_code_unsafe`, with code of fixed shapes (a
+  frame, a tap at a point, text typed, a named key, a scroll, and at the end the emptying or the blank), the person's
+  input as literals in them, never code of the room's, so that tool stays out of the room's allow. A server without it
+  is named when a hand is asked, and no view starts.
+- While a hand holds the tab, starting, live or ending, every other call of the room's to that server is refused in
+  words, its reads (`browser_snapshot`, `browser_take_screenshot` and the like) too, and so is the answer to a call
+  already on its way: what the person types never reaches the room's answers, its transcript or its files.
+- Each text or key the person sends marks the field it goes to, that field's autocomplete off while they type, so the
+  browser saves none of it. At the end (Done, `take`, its time or either side's end) what they typed and the page did
+  not take is emptied before the tab is the room's again, so the person presses the form's own send before Done; when
+  the emptying cannot run the tab is sent to about:blank, and when that fails too the tab stays shut until `take` tries
+  again. The first answer after an end the room did not make says why, and which of the two happened. A worker never
+  hands, and a worker's copy of the server runs without the proxy. `yerk explain browser-hand` has it; docs/GUIDE.md,
+  Web reach, says it whole.
 
 **Upgrading:** a room whose browser is a Playwright MCP server gets the hand with `hand = true` in that server's
 `[rooms.NAME.mcp.SERVER]` table and `mcp__SERVER__browser_hand` in its allow, then its next start; node must be on the
