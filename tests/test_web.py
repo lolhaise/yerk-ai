@@ -330,3 +330,15 @@ def test_a_room_s_browser_server_with_hand_runs_behind_the_hand_proxy_and_a_work
     given = workers.room_addons({"mcp": servers, "allow": ["mcp__browser__browser_click"]}, ["mcp__browser__browser_click"], "abc123", tmp_path)
     assert not isinstance(given, str) and "hand" not in given[0]["browser"] and given[0]["browser"]["command"] == "/opt/a-browser/run"
     assert (REPO / "plugins" / "web" / "hand-proxy.mjs").is_file() and 'name: HAND' in (REPO / "plugins" / "web" / "lib" / "pwhand.mjs").read_text()
+
+
+def test_only_a_toml_true_on_a_stdio_table_turns_the_hand_proxy_on():
+    """Need 190's switch, pinned: a hand key that is the string "true" or the number 1, as a table written by hand might say
+    it, turns nothing on and is taken out all the same; an HTTP or SSE table is never wrapped, even one naming a command."""
+    from yerk_ai import mcp_server
+    for said in ("true", 1, 1.0, "yes"):
+        assert mcp_server.handed({"command": "y", "hand": said}) == {"command": "y"}, said
+    for kind in ("http", "sse"):
+        far = {"type": kind, "url": "http://127.0.0.1:1/mcp", "command": "y", "hand": True}
+        assert mcp_server.handed(far) == {"type": kind, "url": "http://127.0.0.1:1/mcp", "command": "y"}, kind
+    assert mcp_server.handed({"command": "y", "hand": True})["command"] == "node"

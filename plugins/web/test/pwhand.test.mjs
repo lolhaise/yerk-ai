@@ -201,6 +201,14 @@ test("the code shapes: data as literals, a point as numbers, and the mark only a
   assert.ok(READS.has("browser_snapshot") && !READS.has("browser_click"));
 });
 
+test("a point or a scroll that is no finite number never goes into the code", () => {
+  for (const bad of [Infinity, -Infinity, NaN, "1e999", "x"]) {
+    assert.throws(() => CODE.tap(bad, 1), /not a number/);
+    assert.throws(() => CODE.tap(1, bad), /not a number/);
+    assert.throws(() => CODE.scroll(bad), /not a number/);
+  }
+});
+
 test("the page over the server: a frame's size is its own, and a refused input throws", async () => {
   const page = mcpPage(async (code) => (code.includes("screenshot")
     ? { content: [{ type: "text", text: `${MARK}:800:600:${JPEG.toString("base64")}:${MARK}` }] }
@@ -219,6 +227,20 @@ test("the server's end ends a live hand and refuses a call still waiting", async
   await p.end("the browser's server ended");
   await waiting;
   assert.equal(p.live(), false);
+});
+
+test("the server's end ends a live hand: its view closes and its link answers no more", async () => {
+  const { p, got } = wired();
+  await p.client(call(1, HAND));
+  const link = textOf(got.toClient.find((m) => m.id === 1)).split("\n")[1];
+  assert.equal(p.live(), true);
+  try {
+    await p.end("the browser's server ended");
+    assert.equal(p.live(), false);
+    assert.equal((await ask(link, "GET", "/hand/frame")).status, 410);
+  } finally {
+    await p.client(call(2, HAND, { action: "take" })); // a hand an end left live is taken here, so a red never holds the run open
+  }
 });
 
 test("hand-proxy.mjs runs the server as its child: its tools listed with browser_hand, its own calls answered, its end the proxy's", async () => {
