@@ -86,6 +86,7 @@ T = TypeVar("T")
 LIMIT = 1950          # Discord's 2,000 less room for the redelivery label
 MAX = 2000
 ACK, DONE, FAILED = "\N{EYES}", "\N{WHITE HEAVY CHECK MARK}", "\N{WARNING SIGN}"
+TAKEN, WAIT = words.TAKEN_MARK, words.WAIT_MARK    # taken into the running reply; queued behind it
 REDELIVERED = words.SUB + words.SENT_AGAIN    # the line above a part posted again after a restart
 MIN_EDIT = 1.0        # seconds between card edits after the first
 TYPING_EVERY = 8.0    # the typing signal is refreshed this often while nothing is visible (Discord shows it ~10 s)
@@ -322,6 +323,7 @@ class DiscordChannel:
         self.shown: dict[str, str] = {}
         self.edited: dict[str, float] = {}        # room name -> when its card was last edited
         self.locks: dict[str, asyncio.Lock] = {}
+        self.marking: dict[str, asyncio.Lock] = {}    # a room's marks on messages, in the order asked (_mark)
         self.order: dict[str, asyncio.Future[None]] = {}   # room name -> the last message taken, until it is in the room
         self.guard = guard or LoopGuard()
         self.loop: asyncio.AbstractEventLoop | None = None
@@ -1367,6 +1369,29 @@ class DiscordChannel:
         """A final of exactly NO_REPLY: nothing posted; the turn's card kept and edited to `card`, its row kind `silent`."""
         return self._call(self._finish(room, "", inbound, DONE, kind="silent", card=card, key=key, instead=True)) or []
 
+    def taken(self, room: str, message_id: str) -> None:
+        """A message folded into the running reply, taken in by Claude Code (Room._taken): TAKEN beside ACK, which the
+        reply's swap takes off as before."""
+        self._mark(room, message_id, TAKEN)
+
+    def waiting(self, room: str, message_id: str) -> None:
+        """A message queued behind the running turn (Room.submit): WAIT, until unwait."""
+        self._mark(room, message_id, WAIT)
+
+    def unwait(self, room: str, message_id: str) -> None:
+        """The message queued behind a turn is written now (its own turn, or the drain): WAIT off."""
+        self._mark(room, message_id, "", remove=WAIT)
+
+    def _mark(self, room: str, mid: str, emoji: str, remove: str | None = None) -> None:
+        """A mark on a Discord message alone (a relay's or a page's id has none, as at the reply), never waited for: each
+        room's marks run in the order asked, so a WAIT is never taken off before it is put on."""
+        if mid.isdigit() and room in self.names:
+            self._call(self._marked(room, int(mid), emoji, remove), wait=False)
+
+    async def _marked(self, room: str, mid: int, emoji: str, remove: str | None) -> None:
+        async with self.marking.setdefault(room, asyncio.Lock()):
+            await self._react(self.names[room], mid, emoji, remove=remove)
+
     # outbound: on the loop
     def _lock(self, room: str) -> asyncio.Lock:
         return self.locks.setdefault(room, asyncio.Lock())
@@ -1385,7 +1410,8 @@ class DiscordChannel:
         try:
             if remove:
                 await pm.remove_reaction(remove, self.client.user)
-            await pm.add_reaction(emoji)
+            if emoji:                             # "": a mark taken off alone (unwait)
+                await pm.add_reaction(emoji)
         except discord.HTTPException as e:
             log.warning("reaction on %s failed: %s", mid, e)
 

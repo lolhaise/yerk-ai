@@ -91,6 +91,15 @@ class Chan:
     def open_card(self, room, text, kind="turn"):
         pass
 
+    def taken(self, room, message_id):
+        pass
+
+    def waiting(self, room, message_id):
+        pass
+
+    def unwait(self, room, message_id):
+        pass
+
     def progress(self, room, text):
         pass
 
@@ -1182,7 +1191,7 @@ def test_a_human_message_during_the_relay_turn_is_answered_inside_it(setup):
         time.sleep(0.05)
     (text, inbound), = s.chan.replies
     assert inbound == ["relay-ccc333", "h2"] and text == f"echo: SLOW [worker ccc333 finished] done + {h2.sent}"
-    assert h2.sent == f"{W.FOLDED.format(n=round(h2.received - relay.received))}\n\nand?"     # its seconds since the relay above it
+    assert h2.sent == f"{W.FOLDED.format(who=W.OWNER, n=round(h2.received - relay.received))}\n\nand?"     # its seconds since the relay above it
     assert seen == [("answered", ["m1"])] and s.ledger.inbound_get("h2")["state"] == "answered"
     assert room.last_human is not None and s.ledger.last_received("r") == s.ledger.inbound_get("h2")["received"]
 

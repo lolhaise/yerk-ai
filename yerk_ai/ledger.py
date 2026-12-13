@@ -363,6 +363,14 @@ class Ledger:
         r = self._select(f"SELECT {one} + {one} AS n", (f"{turn_key}:", f"{turn_key};", f"{turn_key}-s", f"{turn_key}-t"))
         return int(r[0]["n"])
 
+    def sends(self, turn_key: str, since: float) -> list[str]:
+        """The words of a turn's sends in the room posted at or after `since` (a fold's take-in time: Room.fold_check), by
+        the sends' key range landed reads."""
+        if not turn_key:
+            return []
+        return [str(r["body"] or "") for r in self._select("SELECT body FROM deliveries WHERE key >= ? AND key < ? AND +state = 'sent' "
+                                                           "AND sent >= ?", (f"{turn_key}-s", f"{turn_key}-t", since))]
+
     def said(self, room: str, session_id: str, before: float) -> str:
         """The replies `room` posted in session `session_id` before `before`, its turn's start: what the Stop check read.
         Its narration before a tool call, its sends, captions and notes were never checked, so they are not here.

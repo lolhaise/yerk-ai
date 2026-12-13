@@ -1068,7 +1068,8 @@ class Mirror:
     """A room's channel with its page beside it: every call goes to the channel as before, and the room's replies, notices and
     sends to itself also render on the page, each with the messages it answers (`inbound`; a send's, its turn's, comma-joined
     as send_file takes them), so only its answers to what was said there are bubbles, and a turn's end, said or silent, takes
-    the page's typing mark away (Page.said, Page.ended)."""
+    the page's typing mark away (Page.said, Page.ended). The marks on a message (taken, waiting, unwait) are no-ops on the
+    page, which draws none: they go to the channel under it as every other call does, which marks only its own messages."""
 
     def __init__(self, inner: Any, page: Page):
         self.inner, self.page = inner, page
