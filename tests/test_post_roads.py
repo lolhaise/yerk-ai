@@ -611,3 +611,125 @@ def test_f1_a_restart_refusals_line_names_no_link_the_session_chose_once_the_roo
     assert out["hookSpecificOutput"]["permissionDecision"] == "deny", out
     assert not any("a-made-up-plan-link" in p for p in _posted(client)), _posted(client)
     assert _posted(client) == [f"{words.NOT_DONE} {words.POST_OTHERS}"], _posted(client)
+
+# C5g-1b F2: a script job's output, its late output, its alert and the alert's edit meet the gate's comparison on the channel's
+# loop right before the send, with the run's stamp; its delivery rows keep that stamp, so a restart compares it again
+JOB = "made-up-nightly-job"                         # a job's name: never in a post once the room answers others
+
+
+def _run(y, made, **kw):
+    """A made-up script run of her-room, its row as jobs.run writes it at the run's making (its stamp `made`)."""
+    import time
+    return y.ledger.job_run_add(job=JOB, kind="script", room="her-room", unit=f"yerk-job-{JOB}", planned=time.time() - 60,
+                                fired=time.time() - 60, made=made, deliver="announce", **kw)
+
+
+def _family_with(y, *ids):
+    """Who her-room would answer as a family room with these people: a stamp naming people (config.audience over a copy)."""
+    return audience("her-room", {**y.room_confs["her-room"], "privacy": "family", "people": list(ids)})
+
+
+def test_f2_a_script_jobs_output_cut_by_a_restart_is_not_sent_once_the_room_answers_a_person(tmp_path, monkeypatch):
+    from test_audience import joined
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    made = audience("her-room", y.room_confs["her-room"])
+    run = {"id": 7, "job": JOB, "room": "her-room", "made": made}
+    try:
+        _crashed(d, y.jobs.post(run, f"a made-up job output: {CANARY}", "job-7-out"))
+        before = [(r["key"], r["state"], r["audience"]) for r in y.ledger.deliveries_of("her-room", "job-7-out")]
+        joined(y, 41)                                      # while the daemon was down
+        _restarted(y, room_, client)
+    finally:
+        room_.shutdown()
+    assert before == [("job-7-out:0", "pending", made)], before
+    assert [p for p in _posted(client) if CANARY in p] == [], _posted(client)
+    assert [(r["state"], r["error"]) for r in y.ledger.deliveries_of("her-room", "job-7-out")] == [("failed", words.POST_OTHERS)]
+
+
+def test_f2_a_jobs_output_is_compared_right_before_its_send_never_only_before_the_rooms_lock(tmp_path, monkeypatch):
+    from test_room_races import _added_at_a_post
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    rid = _run(y, audience("her-room", y.room_confs["her-room"]))
+    seen = _added_at_a_post(y, d, monkeypatch)            # who the room answers changes at the adapter's step before the send
+    try:
+        out = asyncio.run(y.jobs.result({"run": rid, "exit": 0, "timed_out": False, "output": f"a made-up output: {CANARY}",
+                                         "stderr_tail": ""}))
+    finally:
+        room_.shutdown()
+    assert seen and [p for p in _posted(client) if CANARY in p] == [], _posted(client)
+    assert out["delivery"] == words.JOB_HELD and y.ledger.job_run_get(rid)["delivery"] == words.JOB_HELD, out
+    assert [(r["state"], r["error"]) for r in y.ledger.deliveries_of("her-room", f"job-{rid}-out")] == [("failed", words.POST_OTHERS)]
+
+
+def test_f2_a_job_output_made_for_people_cut_by_a_restart_where_the_room_now_answers_the_owner_alone_is_not_sent_again(
+        tmp_path, monkeypatch):
+    y, room_, d, client, _, _, _ = _owners_send_room(tmp_path, monkeypatch)
+    made = _family_with(y, 41)                            # the run's stamp names a person; her-room answers the owner alone
+    run = {"id": 7, "job": JOB, "room": "her-room", "made": made}
+    try:
+        _crashed(d, y.jobs.post(run, f"a made-up job output: {CANARY}", "job-7-out"))
+        before = [(r["key"], r["state"], r["audience"]) for r in y.ledger.deliveries_of("her-room", "job-7-out")]
+        _restarted(y, room_, client)
+    finally:
+        room_.shutdown()
+    assert before == [("job-7-out:0", "pending", made)], before
+    assert [p for p in _posted(client) if CANARY in p] == [], _posted(client)
+    assert [(r["state"], r["error"]) for r in y.ledger.deliveries_of("her-room", "job-7-out")] == [("failed", words.POST_OTHERS)]
+
+
+def test_f2_the_plain_road_a_jobs_output_cut_by_a_restart_is_sent_again_labelled_where_the_room_is_unchanged(tmp_path, monkeypatch):
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    run = {"id": 7, "job": JOB, "room": "her-room", "made": audience("her-room", y.room_confs["her-room"])}
+    try:
+        _crashed(d, y.jobs.post(run, f"a made-up job output: {CANARY}", "job-7-out"))
+        _restarted(y, room_, client)
+    finally:
+        room_.shutdown()
+    assert _posted(client) == [f"{REDELIVERED}\na made-up job output: {CANARY}"], _posted(client)
+
+
+def test_f2_the_plain_road_a_job_made_for_people_posts_live_where_its_room_now_answers_the_owner_alone(tmp_path, monkeypatch):
+    y, room_, d, client, _, _, _ = _owners_send_room(tmp_path, monkeypatch)
+    run = {"id": 7, "job": JOB, "room": "her-room", "made": _family_with(y, 41)}
+    try:
+        ids = asyncio.run(y.jobs.post(run, f"a made-up job output: {CANARY}", "job-7-out"))
+    finally:
+        room_.shutdown()
+    assert ids and _posted(client) == [f"a made-up job output: {CANARY}"], (ids, _posted(client))
+
+
+def test_f2_a_jobs_alert_is_compared_right_before_its_send(tmp_path, monkeypatch):
+    from test_room_races import _added_at_a_post
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    rid = _run(y, audience("her-room", y.room_confs["her-room"]))
+    seen = _added_at_a_post(y, d, monkeypatch)
+    try:
+        ids = asyncio.run(y.jobs.alert(None, f"{words.NOT_DONE} {JOB} failed: exit 1", rid))
+    finally:
+        room_.shutdown()
+    assert seen and not any(JOB in p for p in _posted(client)), _posted(client)
+    assert _posted(client) == [f"{words.NOT_DONE} {words.POST_OTHERS}"] and len(ids) == 1, _posted(client)
+
+
+def test_f2_a_jobs_streak_edit_is_compared_right_before_the_edit(tmp_path, monkeypatch):
+    from test_audience import joined
+    import test_discord
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    made = audience("her-room", y.room_confs["her-room"])
+    first, rid = _run(y, made, message_ids="900", result="exit 1", delivery="alert"), _run(y, made)
+    edits: list[tuple[int, str]] = []
+
+    async def edit(self, content):                        # the stand-in's partial message, as discord.py's edits one
+        edits.append((self.mid, content))
+    monkeypatch.setattr(test_discord.Partial, "edit", edit, raising=False)
+    real = d._channel
+
+    async def channel(room):                              # on the loop, after the runner's gate and before the edit
+        joined(y, 41)
+        return await real(room)
+    monkeypatch.setattr(d, "_channel", channel)
+    try:
+        ok = asyncio.run(y.jobs.edit(rid, [y.ledger.job_run_get(first)], f"{words.NOT_DONE} {JOB} failed again"))
+    finally:
+        room_.shutdown()
+    assert ok is False and edits == [], edits

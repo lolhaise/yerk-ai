@@ -1818,9 +1818,14 @@ class DiscordChannel:
         self.keep_offers([r for r in self.offers() if r.get("token") != row.get("token")])
         return True
 
-    async def edit_post(self, room: str, message_id: str, text: str) -> None:
-        """A post of its own in `room`'s channel edited by its id, after a restart too (a text card, texting/holds.py)."""
-        await (await self._channel(room)).get_partial_message(int(message_id)).edit(content=text[:MAX])
+    async def edit_post(self, room: str, message_id: str, text: str, fits: Callable[[], bool] | None = None) -> None:
+        """A post of its own in `room`'s channel edited by its id, after a restart too (a text card, texting/holds.py). With
+        `fits` (a job's alert post, Jobs.edit), the comparison is made on the loop right before the edit, with no await
+        between: a difference edits nothing and raises OtherAudience."""
+        ch = await self._channel(room)
+        if fits is not None and not fits():
+            raise OtherAudience()
+        await ch.get_partial_message(int(message_id)).edit(content=text[:MAX])
         self.ledger.outbound(room=room, channel=str(self.names[room]), kind="card-edit", message_id=str(message_id), chars=len(text), body=text[:MAX])
 
     # worker cards (workers.py), on the event loop
