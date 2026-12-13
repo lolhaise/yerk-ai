@@ -232,6 +232,14 @@ class SessionTable:
                      for room, row in self.load().items()
                      if hmac.compare_digest(str(row.get("token_sha256") or "").encode(), want)), None)
 
+    def session_of_id(self, session_id: str) -> dict[str, str] | None:
+        """The row whose session is `session_id`, in session_of_token's shape: {room, session_id, audience} (made_for), or None
+        when no row has it: a hook call that came with no room's token is compared as the session its payload names."""
+        if not session_id:
+            return None
+        return next(({"room": room, "session_id": session_id, "audience": made_for(row)}
+                     for room, row in self.load().items() if row.get("session_id") == session_id), None)
+
     def by_session(self, session_id: str) -> str | None:
         if not session_id:
             return None

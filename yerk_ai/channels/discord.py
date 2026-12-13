@@ -2024,20 +2024,27 @@ class DiscordChannel:
         """A send's rows answer no message (a redelivery marks none answered); `inbound`, its turn's, is for the page (page.Mirror)."""
         return await self._post(room, text, "send", [], key)
 
-    async def notify(self, room: str, text: str, key: str | None = None) -> list[str]:
+    async def notify(self, room: str, text: str, key: str | None = None, in_place: str = "",
+                     withheld: Callable[[], None] | None = None) -> list[str]:
         """A visible notice that answers no message (a refused send); under `key`, one that carries a session's words with the
-        comparison its caller handed for that key (post_check): a difference posts Yerk's own line in its place (_notice)."""
-        return await (self._notice(room, text, key) if key else self._post(room, text, "notice", []))
+        comparison its caller handed for that key (post_check): a difference posts Yerk's own line in its place (_notice),
+        `in_place` when given (a gate's hold line's: words.HELD_OTHERS), and calls `withheld` first."""
+        return await (self._notice(room, text, key, in_place, withheld) if key else self._post(room, text, "notice", []))
 
-    async def _notice(self, room: str, text: str, key: str) -> list[str]:
-        """A notice that carries a session's words (the name of a file it chose: NOT_SENT, NOT_SENT_AGAIN) under `key`, whose
-        comparison (the post it speaks of, registered where the key is made) is made on the loop right before its send
-        (_deliver): a difference posts Yerk's own line in its place, which names nothing of the session's. With none registered
+    async def _notice(self, room: str, text: str, key: str, in_place: str = "",
+                      withheld: Callable[[], None] | None = None) -> list[str]:
+        """A notice that carries a session's words (the name of a file it chose: NOT_SENT, NOT_SENT_AGAIN; a gate's line that
+        quotes its call) under `key`, whose comparison (the post it speaks of, registered where the key is made) is made on the
+        loop right before its send (_deliver): a difference posts Yerk's own line in its place (`in_place`, else NOT_DONE
+        POST_OTHERS), which names nothing of the session's, and tells the caller so by `withheld`, called once before that line
+        (Yerkd._notice closes the hold whose line it was), never by a second read of the comparison. With none registered
         it posts as any notice."""
         try:
             return await self._post(room, text, "notice", [], key=key)
         except OtherAudience:
-            return await self._post(room, f"{words.NOT_DONE} {words.POST_OTHERS}", "notice", [])
+            if withheld is not None:
+                withheld()
+            return await self._post(room, in_place or f"{words.NOT_DONE} {words.POST_OTHERS}", "notice", [])
 
     def file_problem(self, ch: Any, path: Path) -> str | None:
         """Why a file cannot go to this room, or None."""

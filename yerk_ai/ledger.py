@@ -319,6 +319,12 @@ class Ledger:
         """One hold approved by its id (a text hold, by the owner's word on its card), never the room's newest."""
         self._update("approvals", "id", hold_id, {"approved": time.time(), "approved_by": by})
 
+    def hold_withheld(self, hold_id: int) -> None:
+        """A hold whose line was never shown (who the room answers changed since its session made it): closed, so a word said
+        for a hold that was shown never releases this one. Approved at 0 by `withheld`, a time no window reaches: approve and
+        holds_open take only a hold never approved, and release only one approved inside its window, an earlier release's too."""
+        self._update("approvals", "id", hold_id, {"approved": 0.0, "approved_by": "withheld"})
+
     def holds_open(self, room: str, since: float) -> list[dict[str, Any]]:
         """The room's holds made after `since` and not approved yet: what a word said there could still approve."""
         return self._select("SELECT * FROM approvals WHERE room = ? AND approved IS NULL AND held > ? ORDER BY id", (room, since))

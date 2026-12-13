@@ -368,3 +368,246 @@ def test_t10_a_link_at_a_pictures_sidecar_name_is_never_followed_when_its_batch_
     asyncio.run(y.workers.complete(r["id"]))
     assert owners.stat().st_mode & 0o777 == 0o644 and pictures.sidecar(pic).is_symlink()
     assert ops.lines == ["pictures backfill example-room: batch 1 of 1 finished clean, 0 of 1 filed; done"], ops.lines
+
+
+# C5g-1b F1: a gate's line in the room (a hold's, a failed delete's) is compared as the session whose hook call it is, right
+# before its send; a hold whose line was withheld is closed, so the owner's word releases only a hold that was shown
+PLAN = "the owner plan"                             # the call's own words, the start of what CANARY's line holds
+SHOWN = "a made-up line of the owner"               # CANARY up to its apostrophe, which the shell's quoting keeps apart
+
+
+def _gh(sid, body=f"{PLAN}: {CANARY}", n=12, cwd=None, tid=""):
+    """A PreToolUse of a call the approval gate holds, as her-room's session makes it."""
+    return {"session_id": sid, "hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": str(cwd), "tool_use_id": tid,
+            "tool_input": {"command": f'gh issue comment {n} --body "{body}"', "description": "a made-up comment"}}
+
+
+def _hooked(y, payload, auth=None):
+    """One hook call as the route hands it (`auth`, the token check's), every gate line it posts awaited (Yerkd.later)."""
+    async def go():
+        out = await y.hook(payload, auth)
+        while y.later:
+            await asyncio.gather(*list(y.later))
+        return out
+    return asyncio.run(go())
+
+
+def _work(y):
+    return y.state / "rooms" / "her-room" / "work"
+
+
+def _owners_send_room(tmp_path, monkeypatch):
+    """_send_room with her-room answering the owner alone (privacy owner, no people; install keeps the first folder it makes),
+    its session made for that."""
+    from test_people import install
+    install(tmp_path, privacy="owner", listed="")
+    out = _send_room(tmp_path, monkeypatch)
+    from yerk_ai.config import OWNER_AUDIENCE
+    assert audience("her-room", out[0].room_confs["her-room"]) == OWNER_AUDIENCE == out[1].rp.spec.audience
+    return out
+
+
+def test_f1_a_held_calls_words_are_not_posted_once_the_room_answers_a_person(tmp_path, monkeypatch):
+    from test_audience import joined
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    sid, token = room_.rp.session_id, room_.rp.spec.token
+    try:
+        joined(y, 41)                                      # inside the session's run: the room answers a person now
+        out = _hooked(y, _gh(sid, cwd=_work(y)))
+        held = list(_posted(client))
+        sent = over_the_server(y, token, "send", {"room": "her-room", "text": f"a line: {CANARY}"}, lambda: None)
+    finally:
+        room_.shutdown()
+    assert not any(SHOWN in p or PLAN in p or "gh issue" in p for p in held), held
+    assert held == [f"{words.WORKING} {words.HELD_OTHERS}"], held
+    assert sent == {"ok": False, "error": words.POST_OTHERS}
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny", out
+    assert y.ledger.holds_open("her-room", 0) == []        # the withheld hold is closed: no word releases it
+
+
+@pytest.mark.parametrize("case", ["changed", "the payload names no row"])
+def test_f1_over_the_hook_route_the_hold_is_compared_as_the_session_whose_token_made_the_call(tmp_path, monkeypatch, case):
+    from test_audience import joined
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    sid, token = room_.rp.session_id, room_.rp.spec.token
+    try:
+        if case == "changed":
+            auth = y.check()("/hook", token)
+            joined(y, 41)                                  # after the token check, before the line's send
+        else:                                              # a session made for who the room answers now (a person in it)
+            joined(y, 41)
+            y.sessions.bind("her-room", "sid-made-for-b", "one", token="tok-made-for-b",
+                            audience=audience("her-room", y.room_confs["her-room"]))
+            auth, sid = y.check()("/hook", "tok-made-for-b"), "sid-no-row-has"
+        assert auth and auth["kind"] == "room", auth
+        _hooked(y, _gh(sid, cwd=_work(y)), auth)
+    finally:
+        room_.shutdown()
+    held = _posted(client)
+    if case == "changed":
+        assert not any(SHOWN in p or PLAN in p or "gh issue" in p for p in held), held
+        assert held == [f"{words.WORKING} {words.HELD_OTHERS}"], held
+    else:
+        assert len(held) == 1 and held[0].startswith(f"{words.WORKING} held:") and SHOWN in held[0], held
+
+
+def test_f1_the_plain_road_a_hold_line_shows_the_call_where_the_room_answers_who_its_session_was_made_for(tmp_path, monkeypatch):
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    sid, token = room_.rp.session_id, room_.rp.spec.token
+    try:
+        out = _hooked(y, _gh(sid, cwd=_work(y)), y.check()("/hook", token))
+    finally:
+        room_.shutdown()
+    held = _posted(client)
+    assert len(held) == 1 and held[0].startswith(f"{words.WORKING} held:") and SHOWN in held[0], held
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny" and len(y.ledger.holds_open("her-room", 0)) == 1
+
+
+def test_f1_a_held_calls_file_is_not_sent_once_the_room_answers_a_person(tmp_path, monkeypatch):
+    from test_audience import joined
+    from test_discord import ROOM_CH
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    sid = room_.rp.session_id
+    long = " ".join([f"{PLAN} part {i}" for i in range(140)])
+    assert len(long) > 1500
+    try:
+        joined(y, 41)
+        _hooked(y, _gh(sid, body=long, cwd=_work(y)))
+    finally:
+        room_.shutdown()
+    sent = client.chans[ROOM_CH].sent
+    assert [m.file.filename for m in sent if m.file is not None] == [], [m.content[:60] for m in sent]
+    assert not any(PLAN in (m.content or "") for m in sent) and _posted(client) == [f"{words.WORKING} {words.HELD_OTHERS}"]
+    [row] = [r for r in y.ledger.deliveries("her-room") if r["kind"] == "file"]
+    assert row["state"] == "failed" and row["error"] == words.POST_OTHERS, row
+
+
+def test_f1_a_failed_deletes_line_names_no_file_once_the_room_answers_a_person(tmp_path, monkeypatch):
+    from test_audience import joined
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    sid = room_.rp.session_id
+    (_work(y) / SECRET_NAME).write_text("a made-up file\n")
+    pre = {"session_id": sid, "hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": str(_work(y)), "tool_use_id": "tu-f1-5",
+           "tool_input": {"command": f"rm {SECRET_NAME}", "description": "a made-up delete"}}
+    try:
+        out = _hooked(y, pre)
+        assert "updatedInput" in out["hookSpecificOutput"] and _posted(client) == [], (out, _posted(client))
+        joined(y, 41)                                      # before the trash's failure comes back
+        _hooked(y, {**pre, "hook_event_name": "PostToolUseFailure", "error": "Exit code 1\nmv: cannot move: Permission denied"})
+    finally:
+        room_.shutdown()
+    assert _posted(client) == [f"{words.NOT_DONE} {words.POST_OTHERS}"], _posted(client)
+
+
+@pytest.mark.parametrize("who", ["person", "owner"])
+def test_f1_a_hook_from_a_session_no_row_has_is_compared_as_unknown(tmp_path, monkeypatch, who):
+    from test_audience import joined
+    y, room_, d, client, _, _, _ = (_send_room if who == "person" else _owners_send_room)(tmp_path, monkeypatch)
+    try:
+        if who == "person":
+            joined(y, 41)
+        _hooked(y, _gh("sid-no-row-has", cwd=_work(y)))  # no token: the room by its cwd, no row for its session
+    finally:
+        room_.shutdown()
+    held = _posted(client)
+    if who == "person":
+        assert not any(SHOWN in p or PLAN in p or "gh issue" in p for p in held), held
+        assert held == [f"{words.WORKING} {words.HELD_OTHERS}"], held
+    else:
+        assert len(held) == 1 and held[0].startswith(f"{words.WORKING} held:") and SHOWN in held[0], held
+
+
+def test_f1_a_withheld_hold_is_closed_and_the_owners_word_approves_only_a_hold_that_was_shown(tmp_path, monkeypatch):
+    from test_audience import joined
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    sid = room_.rp.session_id
+    first, second = _gh(sid, body=f"{PLAN} one", n=12, cwd=_work(y)), _gh(sid, body=f"{PLAN} two", n=13, cwd=_work(y))
+    try:
+        _hooked(y, first)                                  # shown: the room answers who the session was made for
+        joined(y, 41)
+        _hooked(y, second)                                 # withheld: its line is HELD_OTHERS
+        held = _posted(client)
+        rows = y.ledger._select("SELECT * FROM approvals WHERE room = ?", ("her-room",))      # both holds, before the word
+        got = y.ledger.approve("her-room", "owner", y.gates.window_s)
+        again = y.ledger.approve("her-room", "owner", y.gates.window_s)
+        out = _hooked(y, second)                           # the withheld call made again: held again, never released
+    finally:
+        room_.shutdown()
+    one, two = sorted(r["id"] for r in rows)
+    assert got is not None and got["id"] == one, ("the word took", got and got["id"], "the holds", one, two, "shown", held)
+    assert again is None
+    assert len(held) == 2 and PLAN in held[0] and held[1] == f"{words.WORKING} {words.HELD_OTHERS}", held
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny", out
+    assert [r["decision"] for r in y.ledger._select("SELECT * FROM gates WHERE gate = 'approval' ORDER BY id", ())] == ["hold"] * 3
+    assert y.ledger.approval(two)["approved_by"] == "withheld"
+
+
+MAIN_APPROVE = ("SELECT * FROM approvals WHERE room = ? AND approved IS NULL AND held > ? AND held <= ? AND rule != 'text-thread' "
+                "ORDER BY id DESC LIMIT 1")      # main's own reads of a hold (ledger.approve, holds_open, release) at 2430aa66
+MAIN_OPEN = "SELECT * FROM approvals WHERE room = ? AND approved IS NULL AND held > ? ORDER BY id"
+MAIN_RELEASE = ("SELECT * FROM approvals WHERE room = ? AND rule = ? AND call = ? AND cwd = ? AND approved > ? "
+                "AND released IS NULL ORDER BY id DESC LIMIT 1")
+
+
+def test_f1_a_ledger_from_before_the_close_keeps_its_holds_approvable(tmp_path):
+    """Main's ledger, its hold made as main's hold_add makes it, opened by this code: no column is added (the close is the
+    `approved` and `approved_by` main already has), and the hold made before stays approvable, then released once."""
+    import time
+    path = tmp_path / "ledger.db"
+    db = sqlite3.connect(path)
+    db.executescript(ledger_mod.SCHEMA)
+    db.execute("INSERT INTO approvals (room, rule, what, held, gate_id, call, cwd) VALUES "
+               "('example-room', 'gh-write', 'a made-up comment', ?, 1, 'gh issue comment 3', '/w')", (time.time() - 5,))
+    db.execute(f"PRAGMA user_version = {ledger_mod.MIGRATIONS[-1][0]}")
+    db.commit()
+    db.close()
+    led = Ledger(path)
+    try:
+        got = led.approve("example-room", "owner", 600)
+        assert got is not None and got["call"] == "gh issue comment 3"
+        assert led.release("example-room", "gh-write", "gh issue comment 3", "/w", 600) is not None
+    finally:
+        led.close()
+
+
+def test_f1_a_closed_hold_read_by_mains_code_is_never_approved_listed_or_released(tmp_path):
+    """This code's ledger with a withheld hold, read as main reads a hold (its three SELECTs, as they stand at 2430aa66): main
+    lists it as no open hold, a word said after the close approves none (the older shown hold, when there is one), and the
+    call made again is never released."""
+    import time
+    led = Ledger(tmp_path / "ledger.db")
+    try:
+        shown = led.hold_add("example-room", "gh-write", "a made-up comment", 1, "gh issue comment 3", "/w")
+        closed = led.hold_add("example-room", "gh-write", "a made-up comment", 2, "gh issue comment 4", "/w")
+        led.hold_withheld(closed)
+    finally:
+        led.close()
+    db = sqlite3.connect(tmp_path / "ledger.db")
+    db.row_factory = sqlite3.Row
+    now = time.time() + 1
+    assert [r["id"] for r in db.execute(MAIN_OPEN, ("example-room", 0))] == [shown]
+    assert [r["id"] for r in db.execute(MAIN_APPROVE, ("example-room", now - 600, now))] == [shown]
+    db.execute("UPDATE approvals SET approved = ?, approved_by = 'owner' WHERE id = ?", (now, shown))   # main's word takes it
+    assert [r["id"] for r in db.execute(MAIN_APPROVE, ("example-room", now - 600, now))] == []
+    assert [r["id"] for r in db.execute(MAIN_RELEASE, ("example-room", "gh-write", "gh issue comment 4", "/w", now - 600))] == []
+    assert [r["id"] for r in db.execute(MAIN_RELEASE, ("example-room", "gh-write", "gh issue comment 3", "/w", now - 600))] == [shown]
+    db.close()
+
+
+def test_f1_a_restart_refusals_line_names_no_link_the_session_chose_once_the_room_answers_a_person(tmp_path, monkeypatch):
+    """The one other line a PreToolUse gate posts: the restart refusal's names the file written (restart_hit), and a link the
+    session made to a start-up file is named by the link's own name, a word the session chose; compared as the hold's line is."""
+    from test_audience import joined
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    link = _work(y) / "a-made-up-plan-link.toml"
+    os.symlink(y.private / "yerkd.toml", link)
+    monkeypatch.setattr(y, "rebuild_running", lambda: True)          # a restart is refused now, in words
+    try:
+        joined(y, 41)
+        out = _hooked(y, {"session_id": room_.rp.session_id, "hook_event_name": "PreToolUse", "tool_name": "Write",
+                          "cwd": str(_work(y)), "tool_input": {"file_path": str(link), "content": "x = 1\n"}})
+    finally:
+        room_.shutdown()
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny", out
+    assert not any("a-made-up-plan-link" in p for p in _posted(client)), _posted(client)
+    assert _posted(client) == [f"{words.NOT_DONE} {words.POST_OTHERS}"], _posted(client)

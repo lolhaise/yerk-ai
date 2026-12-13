@@ -519,6 +519,8 @@ SENT_AGAIN = "sent again after a restart"
 # the gates (gates.py): the room hears one notice, state first, and only when it must act or know
 HELD = "held: {what}\nsay {word} here to let it run once"
 HELD_ATTACHED, HELD_FILE = "the exact text is in the file below", "the exact text held for approval"
+HELD_OTHERS = ("held: an action this room's session asked for, not shown here: who the room answers changed since that session "
+               "made it. It is closed and no word runs it: ask for it again to see it")   # a hold's line in its place (daemon _notice)
 REFUSED = "not done: {what}\nit would restart Yerk AI\n{why}"
 REBUILDING = "the memory index is rebuilding"
 IN_PROGRESS = "a conversation is in progress"
