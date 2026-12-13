@@ -1,0 +1,39 @@
+#!/usr/bin/env node
+// The browser_ tools' hand (lib/pwhand.mjs): a room's Playwright MCP server run behind it, over stdio, as Yerk runs a
+// server whose rooms.toml table says hand = true:
+//   node plugins/web/hand-proxy.mjs [--private <private folder>] -- <the server's command> [its args...]
+// The server is this process's child, its stderr the room's; every message goes on as it came but browser_hand's. The
+// hand's settings are web.json's fetch section (browserHandListen, browserHandPort, browserHandPortCount,
+// browserHandMinutes), as web_browser's are. It ends when either side does, the server's own exit status its own.
+import { spawn } from "node:child_process";
+import readline from "node:readline";
+import { readSettings, section, where } from "./lib/common.mjs";
+import { resolveSettings } from "./lib/fetch/util.js";
+import { proxy } from "./lib/pwhand.mjs";
+
+const argv = process.argv.slice(2);
+const at = argv.indexOf("--");
+if (at < 0 || !argv[at + 1]) {
+  process.stderr.write("usage: node plugins/web/hand-proxy.mjs [--private FOLDER] -- COMMAND [ARGS...]\n");
+  process.exit(2);
+}
+const here = where(argv.slice(0, at));
+const { browserbaseApiKey, browserbaseProjectId, ...rest } = section(readSettings(here).conf, "fetch");
+const child = spawn(argv[at + 1], argv.slice(at + 2), { stdio: ["pipe", "pipe", "inherit"] });
+const line = (out) => (text) => out.write(`${text}\n`);
+const p = proxy({ toClient: line(process.stdout), toServer: line(child.stdin), settings: resolveSettings(rest), worker: Boolean(here.worker) });
+child.stdin.on("error", () => {});
+readline.createInterface({ input: process.stdin, crlfDelay: Infinity }).on("line", (l) => void p.client(l)).on("close", async () => {
+  await p.end("the room's session ended");
+  child.stdin.end();
+});
+readline.createInterface({ input: child.stdout, crlfDelay: Infinity }).on("line", (l) => p.server(l));
+child.on("error", (err) => {
+  process.stderr.write(`hand-proxy: the server did not start: ${err.message}\n`);
+  process.exit(1);
+});
+child.on("exit", async (code, sig) => {
+  await p.end("the browser's server ended");
+  process.exit(code ?? (sig ? 1 : 0));
+});
+for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(sig, () => child.kill(sig));
