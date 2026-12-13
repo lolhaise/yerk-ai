@@ -3594,4 +3594,6 @@ secs = 60
 # memindex.py 14, transcripts.py 10, files.py 7, voice_note.py 4, pictures.py 3, words.py 1, workers.py -2,
 # daemon.py -35), no line both sides wrote alike; the one place both changed, daemon.py's above free_port, holds main's
 # config helpers (fill to refusal) and not around and site_packages, which the branch moved whole into walls.py.
-lines = 49887
+# 2026-12-13, disk-churn-2026-12-13 (A): a finished worker's built and pytest trees deleted where they stand, never through
+# the trash (delete beside move, DELETED said deleted), not folded to fit: retention.py 13. 49,900: 49,887 plus 13.
+lines = 49900
