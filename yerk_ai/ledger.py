@@ -51,7 +51,10 @@ ADDED = {"turns": {"inbound": "TEXT", "source": "TEXT", "hop": "TEXT", "recap": 
          "workers": {"job": "TEXT"},                        # the scheduled job a worker runs for (jobs.py)
          "evidence": {"tool_use_id": "TEXT"},               # joins a call to its time (tool_times)
          "approvals": {"call": "TEXT", "cwd": "TEXT"},      # the held call an approval releases, exactly
-         "inbound": {"created": "REAL"}}                   # the message's own time on its channel (ordering)
+         "inbound": {"created": "REAL"},                   # the message's own time on its channel (ordering)
+         # who the session whose words a part holds was made for (config.audience; room.OWN: no session's words), compared
+         # again before a redelivery after a restart; NULL, a row from before the column, read as the owner's alone
+         "deliveries": {"audience": "TEXT"}}
 COMPACTED_IN_TURN = "compacted in the turn"   # the note on an ordinary turn's row inside which Claude Code compacted the session
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS turns (

@@ -187,6 +187,9 @@ class OtherAudience(Exception):
     not who the session that made its words was made for. Nothing of it was posted."""
 
 
+OWN = "own"      # a delivery row's audience when its post met no comparison: no session's words (Yerk's own line, the CLI's)
+
+
 class Fits:
     """A post's comparison (Room.fits, Room.fits_kept), called right before each send, with the audience it compares (`made`):
     the channel writes that on the delivery's rows, so a redelivery after a restart compares the same (DiscordChannel.redeliver)."""

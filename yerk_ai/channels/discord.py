@@ -79,7 +79,7 @@ from ..ledger import OPEN, Ledger
 from ..lifted.loopguard import LoopGuard
 from ..lifted.split import split_message
 from ..memory import ASSISTANT
-from ..room import HARNESS, Inbound, OtherAudience, Room
+from ..room import HARNESS, OWN, Inbound, OtherAudience, Room
 
 log = logging.getLogger("yerk.discord")
 T = TypeVar("T")
@@ -161,6 +161,13 @@ def revealed(kind: str, name: str, parts: dict[str, str], wait: float) -> str:
 def upload_limit(ch: Any) -> int:
     """The largest file this room takes, in bytes."""
     return max(BOT_UPLOAD, int(getattr(getattr(ch, "guild", None), "filesize_limit", 0) or 0))
+
+
+def made_of(fits: Callable[[], bool] | None) -> str | None:
+    """The audience a delivery's rows keep (its `audience` column): their post's comparison's (room.Fits), so a redelivery
+    after a restart compares the same (redeliver); OWN for a post that meets none (Yerk's own line, the owner's command line);
+    None, read as made for the owner alone, for a comparison that names no one audience."""
+    return OWN if fits is None else getattr(fits, "made", None)
 
 
 def nonce_for(key: str) -> str:
@@ -1233,7 +1240,9 @@ class DiscordChannel:
 
     async def redeliver(self, ch: Any, room: Room) -> None:
         """Parts a crash left unconfirmed: posted once, labelled, unless the room already shows
-        them (posted before the crash, never confirmed); their messages are then answered."""
+        them (posted before the crash, never confirmed); their messages are then answered. Each post meets the comparison of
+        who its rows' session was made for, as the rows keep it, with who the room answers now (_kept), right before its send:
+        a difference posts none of that key's words, its rows failed POST_OTHERS, and its messages are left for the start."""
         pending = self.ledger.deliveries(room.name, "pending")
         if not (keys := list(dict.fromkeys(r["key"].rsplit(":", 1)[0] for r in pending))):
             return
@@ -1250,15 +1259,19 @@ class DiscordChannel:
             rows = sorted(self.ledger.deliveries_of(room.name, key),
                           key=lambda r: int(r["key"].rsplit(":", 1)[1]) if r["key"].rsplit(":", 1)[1].isdigit() else 0)
             if rows[0]["kind"] == "file":
-                await self._redeliver_file(ch, room.name, rows[0], files, claimed)
+                await self._redeliver_file(ch, room.name, rows[0], files, claimed, self._kept(room, rows[:1]))
                 continue
             for r in rows:
                 found = mine.get((r["body"] or "").strip())
                 if r["state"] == "pending" and found:
                     self.ledger.delivery_set(r["key"], state="sent", message_id=found, sent=time.time(),
                                              note="found in the room after a restart")
-            async with self._lock(room.name):
-                ids = await self._deliver(room.name, key, label=True)
+            try:
+                async with self._lock(room.name):
+                    ids = await self._deliver(room.name, key, label=True, fits=self._kept(room, self.ledger.deliveries_of(room.name, key)))
+            except OtherAudience:                 # its rows failed POST_OTHERS (_deliver); nothing of it posted
+                log.info("room %s: %s not redelivered after a restart: %s", room.name, key, words.POST_OTHERS)
+                continue
             inbound = [x for x in str(rows[0]["inbound"] or "").split(",") if x]
             turn_id = self.ledger.turn_for_key(key.split("-")[0])
             for mid in inbound:
@@ -1267,16 +1280,31 @@ class DiscordChannel:
                 await self._react(ch.id, mid, DONE, remove=ACK)
             log.info("room %s: %s redelivered after a restart (%d part(s))", room.name, key, len(ids))
 
-    async def _redeliver_file(self, ch: Any, room: str, r: dict[str, Any], seen: list[tuple[str, str, int]], claimed: set[str]) -> None:
+    def _kept(self, room: Room, rows: list[dict[str, Any]]) -> Callable[[], bool] | None:
+        """The comparison a redelivery's posts meet right before each send: each pending row's words with who its session was
+        made for, as the row keeps it (Room.fits_kept: a row from before the column as made for the owner alone, since where
+        no audience is known none of the words is posted); None when every one holds no session's words (OWN)."""
+        each = [room.fits_kept(m) for m in dict.fromkeys(str(r.get("audience") or "") for r in rows
+                                                       if r["state"] == "pending" and r.get("audience") != OWN)]
+        return each[0] if len(each) == 1 else (lambda: all(f() for f in each)) if each else None   # one: its audience kept
+
+    async def _redeliver_file(self, ch: Any, room: str, r: dict[str, Any], seen: list[tuple[str, str, int]], claimed: set[str],
+                              fits: Callable[[], bool] | None = None) -> None:
         """A file a crash left unconfirmed: in the room already (a bot post since it was planned with
         an attachment of its name and size that no other delivery holds), it is recorded; absent, it
-        is sent once from its outbox snapshot, labelled; with no snapshot, the room is told."""
+        is sent once from its outbox snapshot, labelled; with no snapshot, the room is told. `fits`, its row's comparison
+        (_kept), is made before it is sent or said and again right before each send: a difference posts none of it, its
+        caption, its name or its notice, the row failed POST_OTHERS."""
         key, name, size = str(r["key"]), str(r["file"] or ""), r["size"]
         hit = next((mid for mid, n, s in seen if n == name and (size is None or s == int(size)) and mid not in claimed), None)
         if hit:
             claimed.add(hit)
             self.ledger.delivery_set(key, state="sent", message_id=hit, sent=time.time(), note="found in the room after a restart")
             log.info("room %s: file %s (%s) found in the room after a restart", room, name, key)
+            return
+        if fits is not None and not fits():       # who the room answers changed since its session made it
+            self.ledger.delivery_set(key, state="failed", error=words.POST_OTHERS)
+            log.info("room %s: file %s not redelivered after a restart: %s", room, key, words.POST_OTHERS)
             return
         base = key.rsplit(":", 1)[0]
         snaps = sorted((self.state / "rooms" / room / "outbox").glob(f"*-{base}-{name}")) if self.state else []
@@ -1287,12 +1315,18 @@ class DiscordChannel:
         if why is None and snap is not None:
             try:
                 async with self._lock(room):
+                    await self._debug_pause("before-post")
+                    if fits is not None and not fits():   # on the loop, no await before the send
+                        self.ledger.delivery_set(key, state="failed", error=words.POST_OTHERS)
+                        return
                     m = await ch.send(content=caption[:MAX], file=discord.File(str(snap), filename=name), nonce=nonce_for(key))
             except discord.HTTPException as e:
                 why = refusal(e, upload_limit(ch))
         if m is None:
             self.ledger.delivery_set(key, state="failed", error=f"not confirmed before a restart; {why}")
-            await self._post(room, f"{words.NOT_DONE} {words.NOT_SENT_AGAIN.format(name=name, why=why)}", "notice", [], key=f"{base}-notice")
+            if fits is not None:                  # its notice names the file: the row's comparison, under the notice's key
+                self.checks[(room, f"{base}-notice")] = fits
+            await self._notice(room, f"{words.NOT_DONE} {words.NOT_SENT_AGAIN.format(name=name, why=why)}", f"{base}-notice")
             return
         self.ledger.delivery_set(key, state="sent", message_id=str(m.id), sent=time.time(),
                                  attempts=int(r["attempts"] or 0) + 1, note=REDELIVERED)
@@ -1848,9 +1882,10 @@ class DiscordChannel:
         fits = self.checks.pop((room, key), None) if key else None    # the room's comparison, run here right before each send
         key = key or f"x{uuid.uuid4().hex[:12]}"
         self._typing_end(room)                    # the reply (or the notice) is what becomes visible now
+        made = made_of(None if kind == "notice" else fits)   # what its rows keep: the comparison their post meets (_deliver)
         if not instead:                           # every part on the ledger before the first post
             for i, part in enumerate(split_message(text.strip() or "(empty reply)", LIMIT)):
-                self.ledger.delivery_plan(f"{key}:{i}", room, kind, part, ",".join(inbound))
+                self.ledger.delivery_plan(f"{key}:{i}", room, kind, part, ",".join(inbound), audience=made)
         async with self._lock(room):
             self.want.pop(room, None)
             msg = self.cards.pop(room, None)
@@ -1858,7 +1893,7 @@ class DiscordChannel:
             if instead and msg is None and kind == "notice":   # no card to keep: the notice is posted (a silent turn's
                 instead = False                                 # line is posted as its card)
                 for i, part in enumerate(split_message(text.strip(), LIMIT)):
-                    self.ledger.delivery_plan(f"{key}:{i}", room, kind, part, ",".join(inbound))
+                    self.ledger.delivery_plan(f"{key}:{i}", room, kind, part, ",".join(inbound), audience=OWN)
             if not instead:                       # a notice's text is the harness's own line (Room._end): its card is compared
                 try:
                     ids = await self._deliver(room, key, fits=None if kind == "notice" else fits)
@@ -1877,7 +1912,7 @@ class DiscordChannel:
                     raise OtherAudience()
                 if instead:                       # a turn that ends unanswered: the harness's own line alone in its place
                     for i, part in enumerate(split_message(text.strip(), LIMIT)):
-                        self.ledger.delivery_plan(f"{key}:{i}", room, kind, part, ",".join(inbound))
+                        self.ledger.delivery_plan(f"{key}:{i}", room, kind, part, ",".join(inbound), audience=OWN)
                     ids = await self._deliver(room, key)
                 card = msg = None
             try:
@@ -1889,7 +1924,7 @@ class DiscordChannel:
                                          body=card[:MAX])
                     self.ledger.card_close(str(msg.id), "kept: " + card.split("\n")[0][:80])
                     if instead:
-                        self.ledger.delivery_plan(f"{key}:0", room, kind, card, ",".join(inbound))
+                        self.ledger.delivery_plan(f"{key}:0", room, kind, card, ",".join(inbound), audience=made_of(fits))
                         self.ledger.delivery_set(f"{key}:0", state="sent", message_id=str(msg.id), sent=time.time(),
                                                  note="the turn's card, kept")
                         ids = [str(msg.id)]
@@ -1981,7 +2016,7 @@ class DiscordChannel:
         fits = self.checks.pop((room, key), None) if key else None    # a room's send to its own channel: its comparison
         key = key or f"{kind[0]}{uuid.uuid4().hex[:12]}"
         for i, part in enumerate(split_message(text.strip() or "(empty)", LIMIT)):
-            self.ledger.delivery_plan(f"{key}:{i}", room, kind, part, ",".join(inbound))
+            self.ledger.delivery_plan(f"{key}:{i}", room, kind, part, ",".join(inbound), audience=made_of(fits))
         async with self._lock(room):
             return await self._deliver(room, key, fits=fits)
 
@@ -2065,7 +2100,8 @@ class DiscordChannel:
                 if r["file"] == name and r["size"] == size:
                     log.info("room %s: %s is in the room already for this message (%s); not sent again", room, name, r["message_id"])
                     return [str(r["message_id"])]
-        row = self.ledger.delivery_plan(f"{key}:0", room, "file", caption, inbound, file=name, size=size, type=file_type(name))
+        row = self.ledger.delivery_plan(f"{key}:0", room, "file", caption, inbound, file=name, size=size, type=file_type(name),
+                                        audience=made_of(fits))
         if row["state"] == "sent":                # this key went out already
             return [str(row["message_id"])]
         why = self.file_problem(ch, path)

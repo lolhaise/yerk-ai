@@ -7,15 +7,24 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
 
 import pytest
 from starlette.testclient import TestClient
 
+from yerk_ai import ledger as ledger_mod
 from yerk_ai import mcp_server, words
 from yerk_ai.config import audience
+from yerk_ai.channels.discord import REDELIVERED
+from yerk_ai.ledger import Ledger
+from test_discord import dc  # noqa: F401  (the Discord adapter on a stand-in client: the module's fixture)
 from test_room_races import CANARY, _send_room
 
 SECRET_NAME = "made-up-plan-of-the-owner.txt"      # a file name a session chose: never in a post once the room answers others
+
+
+class Crash(BaseException):
+    """The daemon dying between a delivery's plan and its post: its rows stay pending for the next start."""
 
 
 def over_the_server(y, token, tool, arguments, between):
@@ -168,3 +177,168 @@ def test_t5_a_files_failure_notice_once_the_room_answers_others_names_no_file(tm
     assert _posted(client) == [f"{words.NOT_DONE} {words.POST_OTHERS}"], _posted(client)
     [row] = [r for r in y.ledger.deliveries("her-room") if r["key"].endswith("-notice:0")]
     assert row["state"] == "failed" and row["error"] == words.POST_OTHERS
+
+
+# road 2: the audience a delivery row keeps, compared before each post after a restart
+def _crashed(d, post):
+    """`post` (a coroutine of the adapter `d`'s, its comparison registered as the room's guard registers it) dies at the
+    adapter's step right before its send: what a daemon killed there leaves, its rows pending. `d` is not used after."""
+    async def crash(point):
+        if point == "before-post":
+            raise Crash()
+    d._debug_pause = crash
+    with pytest.raises(Crash):
+        asyncio.run(post)
+
+
+def _restarted(y, room_, client):
+    """The next start's adapter on the same ledger, its catch-up run for her-room's own channel (recover, then redeliver)."""
+    from test_discord import HOOK, OWNER, ROOM_CH
+    from yerk_ai.channels.discord import DiscordChannel
+    again = DiscordChannel("token", OWNER, [HOOK], y.ledger, client=client, state=y.state)
+    again.add_room(ROOM_CH, room_)
+    y.channels["her-room"] = again
+    asyncio.run(again.recover(ROOM_CH, room_))
+    return again
+
+
+def test_t6_pending_text_parts_after_a_restart_with_who_the_room_answers_changed_post_none_each_row_failed(tmp_path, monkeypatch):
+    from test_audience import joined
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    made, text = room_.rp.spec.audience, "\n".join(f"a made-up line {i} of the session's own: {CANARY}" for i in range(120))
+    try:
+        d.post_check("her-room", "x6-s1", room_.fits(made))
+        _crashed(d, d.send_text("her-room", text, key="x6-s1"))
+        rows = y.ledger.deliveries("her-room", "pending")
+        assert len(rows) >= 2, rows
+        joined(y, 41)                                     # while the daemon was down
+        _restarted(y, room_, client)
+    finally:
+        room_.shutdown()
+    assert [c for c in _posted(client) if CANARY in c] == [], _posted(client)
+    assert {(r["state"], r["error"]) for r in y.ledger.deliveries_of("her-room", "x6-s1")} == {("failed", words.POST_OTHERS)}
+
+
+def test_t6_the_plain_road_pending_text_parts_after_a_restart_post_once_labelled(tmp_path, monkeypatch):
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    made = room_.rp.spec.audience
+    try:
+        d.post_check("her-room", "x6-s2", room_.fits(made))
+        _crashed(d, d.send_text("her-room", f"a made-up line: {CANARY}", key="x6-s2"))
+        _restarted(y, room_, client)
+    finally:
+        room_.shutdown()
+    assert _posted(client) == [f"{REDELIVERED}\na made-up line: {CANARY}"], _posted(client)
+
+
+@pytest.mark.parametrize("snapshot", ["kept", "gone"])
+def test_t7_a_pending_file_after_a_restart_with_who_the_room_answers_changed_posts_none_of_it_its_notice_included(
+        tmp_path, monkeypatch, snapshot):
+    from test_audience import joined
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    (doc := y.state / "rooms" / "her-room" / "work" / SECRET_NAME).write_text("a made-up file\n")
+    made = room_.rp.spec.audience
+    try:
+        d.post_check("her-room", "x7-s1", room_.fits(made))
+        _crashed(d, d.send_file("her-room", doc, f"a caption: {CANARY}", key="x7-s1"))
+        if snapshot == "gone":
+            for snap in (y.state / "rooms" / "her-room" / "outbox").glob(f"*-x7-s1-{SECRET_NAME}"):
+                snap.unlink()
+        joined(y, 41)
+        _restarted(y, room_, client)
+    finally:
+        room_.shutdown()
+    from test_discord import ROOM_CH
+    assert client.chans[ROOM_CH].sent == [], _posted(client)       # neither the file, its caption nor a notice naming it
+    [row] = y.ledger.deliveries_of("her-room", "x7-s1")
+    assert row["state"] == "failed" and row["error"] == words.POST_OTHERS, row
+
+
+def test_t7_a_pending_files_notice_after_a_restart_is_compared_as_its_row_right_before_its_send(tmp_path, monkeypatch):
+    """1c: the comparison holds when the file is found gone, then the owner adds a person at the notice's own step right before
+    its send: the notice that names the file is not posted; Yerk's own line is, naming nothing of the session's."""
+    from test_audience import joined
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    (doc := y.state / "rooms" / "her-room" / "work" / SECRET_NAME).write_text("a made-up file\n")
+    made = room_.rp.spec.audience
+    try:
+        d.post_check("her-room", "x7-s2", room_.fits(made))
+        _crashed(d, d.send_file("her-room", doc, "", key="x7-s2"))
+        for snap in (y.state / "rooms" / "her-room" / "outbox").glob(f"*-x7-s2-{SECRET_NAME}"):
+            snap.unlink()
+        from test_discord import HOOK, OWNER, ROOM_CH
+        from yerk_ai.channels.discord import DiscordChannel
+        again = DiscordChannel("token", OWNER, [HOOK], y.ledger, client=client, state=y.state)
+        again.add_room(ROOM_CH, room_)
+        seen = []
+
+        async def pause(point):
+            if point == "before-post" and not seen:
+                seen.append(1)
+                joined(y, 41)
+        again._debug_pause = pause
+        asyncio.run(again.recover(ROOM_CH, room_))
+    finally:
+        room_.shutdown()
+    assert seen and _posted(client) == [f"{words.NOT_DONE} {words.POST_OTHERS}"], _posted(client)
+
+
+def test_t7_a_pending_file_is_compared_again_right_before_its_send_after_a_restart(tmp_path, monkeypatch):
+    """The comparison holds at the start's catch-up, then the owner adds a person at the file's own step right before its
+    send: none of it is posted, its row failed POST_OTHERS."""
+    from test_audience import joined
+    from test_discord import HOOK, OWNER, ROOM_CH
+    from yerk_ai.channels.discord import DiscordChannel
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    (doc := y.state / "rooms" / "her-room" / "work" / SECRET_NAME).write_text("a made-up file\n")
+    try:
+        d.post_check("her-room", "x7-s3", room_.fits(room_.rp.spec.audience))
+        _crashed(d, d.send_file("her-room", doc, f"a caption: {CANARY}", key="x7-s3"))
+        again, seen = DiscordChannel("token", OWNER, [HOOK], y.ledger, client=client, state=y.state), []
+        again.add_room(ROOM_CH, room_)
+
+        async def pause(point):
+            if point == "before-post" and not seen:
+                seen.append(1)
+                joined(y, 41)
+        again._debug_pause = pause
+        asyncio.run(again.recover(ROOM_CH, room_))
+    finally:
+        room_.shutdown()
+    assert seen and client.chans[ROOM_CH].sent == [], _posted(client)
+    [row] = y.ledger.deliveries_of("her-room", "x7-s3")
+    assert row["state"] == "failed" and row["error"] == words.POST_OTHERS, row
+
+
+def test_t8_a_row_from_before_the_column_posts_in_an_owners_room_and_never_in_a_room_that_answers_people(dc):  # noqa: F811
+    from test_discord import PERSON, ROOM_CH, run
+    d, client, room = dc
+    ch = client.chans[ROOM_CH]
+    d.ledger.delivery_plan("t8a:0", "test-room", "reply", f"an old row's words: {CANARY}", "")   # no audience: before it
+    run(d.recover(ROOM_CH, room))                         # the stand-in room answers the owner alone
+    assert [m.content for m in ch.sent] == [f"{REDELIVERED}\nan old row's words: {CANARY}"]
+    room.conf = {"privacy": "family", "people": [PERSON]}   # a room that answers people now
+    d.ledger.delivery_plan("t8b:0", "test-room", "reply", f"another old row's words: {CANARY}", "")
+    run(d.recover(ROOM_CH, room))
+    assert len(ch.sent) == 1, [m.content for m in ch.sent]
+    [row] = d.ledger.deliveries_of("test-room", "t8b")
+    assert row["state"] == "failed" and row["error"] == words.POST_OTHERS, row
+
+
+def test_t9_a_ledger_from_before_the_column_migrates_itself_the_column_there_its_old_rows_empty(tmp_path):
+    path = tmp_path / "ledger.db"
+    db = sqlite3.connect(path)
+    db.executescript(ledger_mod.SCHEMA)                   # the shape before the column, at the version the code stands at
+    db.execute("INSERT INTO deliveries (key, room, kind, body, state, created) VALUES ('t9:0', 'example-room', 'reply', "
+               "'a made-up old part', 'pending', 1.0)")
+    db.execute(f"PRAGMA user_version = {ledger_mod.MIGRATIONS[-1][0]}")
+    db.commit()
+    db.close()
+    led = Ledger(path)                                    # nothing refused: the column added at the open
+    try:
+        have = {r[1] for r in led.db.execute("PRAGMA table_info(deliveries)")}
+        [row] = led.deliveries("example-room")
+        assert "audience" in have and row["audience"] is None and row["body"] == "a made-up old part", row
+        assert led.version() == ledger_mod.MIGRATIONS[-1][0]
+    finally:
+        led.close()
