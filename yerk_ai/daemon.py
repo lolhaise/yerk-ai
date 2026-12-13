@@ -39,8 +39,8 @@ from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
 from .channels import page
 from .channels.page import Page
 from .config import (EFFORTS, REPO, SHELLS, STARTS, account_and_model, account_named, added, assistants, audience, budgets, clamped_window, discord_id, fast_on,
-                     flag, load_toml, models, override, people, pinned, private_dir, read_secret, room_id, room_settings, rooms, state_dir, table, trusted,
-                     uncapped, write_private)
+                     flag, load_toml, models, override, people, pinned, private_dir, read_secret, room_id, room_settings, room_tools, rooms, state_dir, table, trusted,
+                     uncapped, write_private, writes_own)
 from .engine import FAST_MODELS, RoomSpec, SessionTable, answers, fast_probe, made_for
 from .ledger import Ledger
 from .lifted.classify import FailureTable
@@ -250,8 +250,8 @@ class Yerkd:
                                                     "deny": [*self.never_read(), *self.sign_ins(name)]}, "hooks": hooks.settings_for(f"{self.url}/hook", header)}
         shell = conf.get("sandbox", dict(SANDBOX) if SHELLS & set(conf.get("tools") or []) else None)   # Claude Code's own
         dirs, writes = [layer, *self.read_dirs.get(name, [])], [work.resolve()]      # `read`, as F4 judged it; where Write, Edit and a redirect land
-        if trusted(conf):                    # the daemon's wall; Write and Edit on its layer too; its outbox read only
-            shell, writes = self.wall(name), [layer, *writes]
+        if trusted(conf):                    # the daemon's wall; its own Write, Edit or shell on its layer too; its outbox read only
+            shell, writes = self.wall(name), [layer, *writes] if writes_own(conf) else writes
             (outbox := rdir / "outbox").mkdir(parents=True, exist_ok=True)
             dirs.append(outbox.resolve())
         settings["permissions"]["allow"] += [f"Edit(/{p}/**)" for p in writes]   # every room's, else Claude Code asks with nobody at the keyboard (need 38)
@@ -263,7 +263,7 @@ class Yerkd:
         if flag(conf.get("thinking_panel")) and self.owner(name):
             extra += ["--thinking-display", "summarized"]      # the panel's text; off: the stream says nothing
         env = {"PATH": science.path_for(self.state, os.environ.get("PATH", ""))} if SHELLS & set(conf.get("tools") or []) else {}
-        return RoomSpec(room=name, model=now["model"][0], cwd=work, tools=list(conf.get("tools", [])), settings=settings,
+        return RoomSpec(room=name, model=now["model"][0], cwd=work, tools=room_tools(name, conf), settings=settings,
                         context_file=ctx, mcp_config=mcp_server.room_config(f"{self.url}/mcp", name, rdir / "mcp.json", token, conf.get("mcp")),
                         extra_args=extra, token=token, add_dirs=dirs, fast=fast_on(self.state, name),   # engine.fast_reaches decides
                         sizes={p.name: p.size for p in parts}, audience=audience(name, conf),   # the conf its Room reads (join_added)

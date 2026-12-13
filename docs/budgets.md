@@ -366,7 +366,9 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-12, need-2026-12-12-184, folded over need-2026-12-12-186 and need-2026-12-12-181: 6,457 to 6,469, the recall part's 12 below.
 
-- `cap = 6469`
+2026-12-12, need-2026-12-12-187, folded over need-2026-12-12-184: 6,469 to 6,484, the recall part's 15 below.
+
+- `cap = 6484`
 
 ## [per_message.parts]
 
@@ -435,7 +437,9 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-12, need-2026-12-12-184 folded over need-2026-12-12-181 too: 2,819 (181's 2,807 and room-admin's 12).
 
-- `recall = 2819`
+2026-12-12, need-2026-12-12-187, folded over need-2026-12-12-184: 2,834 (its 2,819 and these 15). On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,819 on main 3d821083 as the recall part renders it, and 2,834 with this branch's person-writes name (a person's room creates and changes files in its own work folder with Write and Edit); the census rides whole or not at all, so 15 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 15.
+
+- `recall = 2834`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 
@@ -1459,7 +1463,11 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, need-2026-12-12-189: a sealed room is told what changed in its own persona, rulebook and voice file and in the mechanics on its next message, as an unsealed room is, never the shared rules, not folded to fit: context.py 4 (news's sealed: the rules file and the lessons left out, and a sealed session kept while it was told nothing read off its kept start; 3 of them its docstring), daemon.py 1 fewer (rules_news's early return out, its docstring a line more). 48,507: 48,504 plus 3; on main's need-2026-12-12-184 folded in, 48,582: 48,579 plus 3; on main's need-2026-12-12-180 folded in, 48,730: 48,727 plus 3, the merged tree counted, no line both sides wrote alike.
 
-- `lines = 48730`
+2026-12-12, need-2026-12-12-187: a room with people that lists Read starts with Write and Edit after its own tools, so a person's room, made with Read, Grep and Glob alone (trusted when the room it is made like is), keeps files in its own work folder, where the daemon's Edit rule already lands them, and a trusted room's rule on its layer comes with a tool of its own list that writes, so the two added reach no further, not folded to fit: config.py 19 (room_tools 10, 5 of them its docstring; writes_own 4, 2 of them its docstring; the blank lines before each 4; the tools key's words 1), daemon.py 0 (the spec's tools from room_tools, the layer's rule on writes_own). 48,523: 48,504 plus 19; folded over need-2026-12-12-184, 48,598: 48,579 plus 19, the merged tree as the budget test counts it.
+
+2026-12-12, need-2026-12-12-187 folded over need-2026-12-12-189 (at 48,730): 48,749, the folded tree counted, 48,730 plus the branch's 19.
+
+- `lines = 48749`
 
 ## Uncapped
 
