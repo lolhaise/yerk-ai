@@ -97,7 +97,8 @@ export function mcpPage(run) {
 const said = (text, refused = false) => ({ content: [{ type: "text", text }], ...(refused ? { isError: true } : {}) });
 
 // The proxy: `toClient(line)` and `toServer(line)` write one message each; `client(line)` and `server(line)` take one
-// line from each side. Returns { client, server, end(why) }. A line that is no JSON goes on as it came.
+// line from each side. Returns { client, server, end(why, { serverGone }), live() }, serverGone true when the server's
+// own process ended. A line that is no JSON goes on as it came.
 export function proxy({ toClient, toServer, settings = {}, worker = false, deps = {} }) {
   const lists = new Set(); // the client's tools/list calls, whose answers get browser_hand
   const mine = new Map(); // this proxy's own calls, by id: { resolve, reject, timer }
