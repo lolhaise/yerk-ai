@@ -244,7 +244,7 @@ class Yerkd:
         hooks.record(self.state, name, "session_start", "", {p.name: p.size for p in parts}, "", file=str(ctx))
         token = secrets.token_hex(16)                      # this process's credential, bound with its session
         header = write_private(rdir / "hook-header", f"{mcp_server.HEADER}: {token}\n")    # curl reads it: never in an argv
-        code = [*self.code_reads(), *self.plugin_reads(), *self.worker_reads(name), *self.docs_reads(name), *self.room_reads(name)] if self.owner(name) else []   # the checkouts that run, each worker's folder, Yerk's docs, the other rooms' work
+        code = [*self.code_reads(), *self.plugin_reads(), *self.worker_reads(name), *self.docs_reads(name), *self.room_reads(name), *self.layer_reads(name)] if self.owner(name) else []   # the checkouts that run, each worker's folder, Yerk's docs, the other rooms' work and own files
         ours = [t for t in YERK_TOOLS if t not in OWNER_TOOLS or self.owner(name)]      # OWNER_TOOLS: the owner's rooms' alone
         settings: dict[str, Any] = {"permissions": {"allow": [f"Read(/{layer}/**)", *code, *ours, *conf.get("allow", [])],
                                                     "deny": [*self.never_read(), *self.sign_ins(name)]}, "hooks": hooks.settings_for(f"{self.url}/hook", header)}
@@ -725,10 +725,28 @@ class Yerkd:
         own room's lines and gets none, nor does a room whose privacy is not owner. Rules, never a `read` folder: that is an
         --add-dir, which Claude Code's sandbox opens to the room's shell for writing, refused inside the state folder (F4).
         never_read's denies and sign_ins' still beat them."""
-        if not self.owner(room) or self.reader(room).sealed:
+        if not self.admin(room):
             return []
         rooms = (self.state / "rooms").resolve()
         return [f"Read(/{w}/**)" for n in self.room_confs if n != room and (w := (rooms / n / "work").resolve()) == rooms / n / "work"]
+
+    def layer_reads(self, room: str) -> list[str]:
+        """Read rules opening each other room's own files to an admin room's Read, Grep and Glob, read only, beside its work folder
+        (room_reads; need 184: a room asked to run every room of the install had a person's room's files refused, its layer
+        outside the asker's): that room's layer whole when it is a folder of its own, else (the private folder itself, or one
+        that is, holds or sits in the state or home folder) only the persona, rulebook and voice files rooms.toml names for it.
+        None already inside the asker's own layer and none in the state folder. Rules, never an --add-dir; never_read's denies
+        still beat them."""
+        if not self.admin(room):
+            return []
+        own, state, tops = context.layer_dir(self.private, self.room_confs[room]), self.state.resolve(), (self.private.resolve(), Path.home().resolve())
+        out: dict[Path, bool] = {}
+        for c in (c for n, c in self.room_confs.items() if n != room):
+            if not (t := context.layer_dir(self.private, c)).is_relative_to(state) and not any(h.is_relative_to(t) for h in (*tops, state)):
+                out[t] = True                   # a folder of its own: whole
+            else:
+                out |= {p: False for k in ("persona", "rulebook", "voice") if c.get(k) and not (p := (t / str(c[k])).resolve()).is_relative_to(state)}
+        return [f"Read(/{p}/**)" if whole else f"Read(/{p})" for p, whole in out.items() if not p.is_relative_to(own)]
 
     def sign_ins(self, room: str) -> list[str]:
         """Read denies on the browser profile of each room room_reads opens, its Read tool's and its shell's: the web plug-in's
@@ -739,6 +757,12 @@ class Yerkd:
     def owner(self, room: str) -> bool:
         """An owner room (rooms.toml privacy, "owner" when unset); a name that is no room is not one."""
         return room in self.room_confs and str(self.room_confs[room].get("privacy", "owner")) == "owner"
+
+    def admin(self, room: str) -> bool:
+        """An owner room that is not sealed: it administers every room of the install with its own tools (need 184), booking
+        jobs and starting workers for any room (owner_only) and reading every room's work folder and own files (room_reads,
+        layer_reads). The gates hold its calls as any owner room's: a job or a worker for another room waits for the word as a send does."""
+        return self.owner(room) and not self.reader(room).sealed
 
     def people(self, room: str) -> bool:
         """A room with people whose shell runs inside the daemon's wall (shell = "trusted") and whose layer is its own, as a room
@@ -2317,16 +2341,43 @@ class Yerkd:
 
     def owner_only(self, room: str, named: str, action: str = "") -> dict[str, Any] | None:
         """A room's own call that would start or read a worker: the owner's rooms (a worker runs as the owner's user) and a
-        people room's `worker` start, list, report and stop of its own (`action`; people), for the calling room only. None
-        means go on; else the one line."""
+        people room's `worker` start, list, report and stop of its own (`action`; people), for the calling room only, but an
+        admin room's for any room (need 184). None means go on; else the one line."""
         if not room:                                   # the install's own callers keep every form
             return None
         if not self.owner(room) and not (action in ("start", "list", "report", "stop") and self.people(room)):
             log.warning("workers: room %s is not an owner room; its worker call was refused", room)
             return {"ok": False, "line": words.WORKERS_OWNER_ONLY}
-        if named and named != room:
+        if named and named != room and not self.admin(room):
             return {"ok": False, "line": words.WORKER_OWN_ROOM.format(room=named)}
         return None
+
+    async def worker_there(self, room: str, req: dict[str, Any]) -> dict[str, Any]:
+        """An admin room's worker for `room`, whose privacy is not the owner's: that room's own people worker behind its walls,
+        one at a time on its own model and add-ons, as an agent job's run for it starts (Jobs.fire); none where it has
+        no walls of its own. Each refusal one line naming the room."""
+        if not self.people(room):
+            return {"ok": False, "line": words.WORKER_THERE_NO_WALLS.format(room=room)}
+        if line := self.there_asks(room, req):
+            return {"ok": False, "line": line}
+        if busy := next((r["id"] for r in self.ledger.workers(running=True) if r["room"] == room), ""):
+            return {"ok": False, "line": words.WORKER_THERE_ONE.format(room=room, id=busy)}
+        out = await self.workers.start(room, str(req.get("brief") or ""), cap_minutes=float(req.get("cap_minutes") or 0),
+                                       tasks=list(req.get("tasks") or []), effort=str(req.get("effort") or ""),
+                                       addons=[str(a) for a in req.get("addons") or []], people=True)
+        return {**out, "line": words.WORKER_THERE_BROWSER.format(room=room)} if out.get("line") == words.WORKER_HERE_BROWSER else out
+
+    def there_asks(self, room: str, req: dict[str, Any], job: bool = False) -> str:
+        """What that room's own start may not take, asked of an admin room's worker (worker_there) or agent job (tool_schedule)
+        for a room whose privacy is not the owner's, refused at the start or the booking, never first at a fire: an account, a
+        model, a worker's brief file, an add-on outside that room's own (Workers.start's people pick). The one line naming the room, or ""."""
+        if any(req.get(k) for k in ("account", "model", *(() if job else ("brief_file",)))):
+            return (words.JOB_THERE_ASKS if job else words.WORKER_THERE_ASKS).format(room=room)
+        if not (want := [str(a) for a in req.get("addons") or []]):
+            return ""
+        own = workers.served(workers.with_defaults(conf := self.room_confs[room], ({}, []), "", Path(), room))
+        bad = workers.picked(conf, want, own, "", Path())
+        return words.WORKER_THERE_ADDON.format(room=room, addons=", ".join(own[1]) or "none", name=bad) if bad else ""
 
     async def tool_retire(self, room: str, at: str, why: str) -> dict[str, Any]:
         """`remember` with `retire`: an owner's room deletes a rule that turned out wrong (memory.retire), its words to the day log."""
@@ -2382,20 +2433,31 @@ class Yerkd:
 
     async def tool_worker(self, room: str, req: dict[str, Any]) -> dict[str, Any]:
         """The `worker` tool (rooms only: no server a worker is given holds it). `yerk worker` comes through
-        /control, which keeps every form, for any room. A people room's call is its own workers' only (Workers.handle)."""
+        /control, which keeps every form, for any room. A people room's call is its own workers' only (Workers.handle); an
+        admin room's start for a room whose privacy is not the owner's is that room's own worker (worker_there)."""
         action = str(req.get("action") or "")
         named = str(req.get("room") or "") if action == "start" else ""
-        return self.owner_only(room, named, action) or await self.workers.handle(room, req, people=self.people(room))
+        if refused := self.owner_only(room, named, action):
+            return refused
+        if named and named != room and named in self.room_confs and not self.owner(named):
+            return await self.worker_there(named, req)
+        return await self.workers.handle(room, req, people=self.people(room))
 
     async def tool_schedule(self, room: str, req: dict[str, Any]) -> dict[str, Any]:
         """The `schedule` tool (add, remove, list); the job runner's hand-offs come through /control. An agent,
         script job runs as the owner's user (a worker; a shell command with no sandbox at all), so an
-        owner's room adds one for itself by the worker rule and lists or removes any. A note runs nothing (its room
-        is told its text when due), so a room that is not the owner's keeps its own notes and nothing else."""
+        owner's room adds one by the worker rule (for itself; an admin room's for any room, a room with people's agent job then
+        run behind that room's walls, Jobs.fire) and lists or removes any. A note runs nothing (its room
+        is told its text when due), so a room that is not the owner's keeps its own notes and nothing else. An agent job for a
+        room whose privacy is not the owner's takes what that room's own start takes, the rest refused before it is written (there_asks)."""
         if room and not self.owner(room):
             return await self.jobs.notes(room, req)
-        refused = self.owner_only(room, str(req.get("room") or "") if req.get("action") == "add" else "")
-        return refused or await self.jobs.handle(room, req)
+        if refused := self.owner_only(room, named := str(req.get("room") or "") if req.get("action") == "add" else ""):
+            return refused
+        if named and room and named in self.room_confs and not self.owner(named) and str(req.get("kind") or "agent") == "agent" and (
+                line := self.there_asks(named, req, job=True)):
+            return {"ok": False, "line": line}
+        return await self.jobs.handle(room, req)
 
     async def tool_hold(self, room: str, wait_for: str, reason: str) -> dict[str, Any]:
         if room not in self.rooms:
