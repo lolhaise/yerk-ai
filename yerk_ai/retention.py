@@ -33,6 +33,7 @@ from __future__ import annotations
 import contextlib
 import gzip
 import json
+import fnmatch
 import os
 import re
 import shutil
@@ -45,7 +46,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from . import status, words
+from . import nolink, status, words
 from .accounts import load_accounts
 from .config import load_toml, write_private
 from .engine import project_dir
@@ -97,10 +98,28 @@ def tree(path: Path) -> list[os.stat_result]:
     return [path.lstat(), *(Path(d, f).lstat() for d, ds, fs in os.walk(path) for f in [*ds, *fs])]
 
 
-def opened(path: Path) -> None:
+def opened(path: Path, at: int | None = None) -> None:
     """`path` and every real folder in it given its owner's read, write and search, each before it is read, so rmtree can
     empty them: a folder left read-only (a module cache, `chmod a-w`) moves into a trash whole. Only the owner's own bits
-    change; a link is never followed or changed."""
+    change; a link is never followed or changed. With `at`, `path.name` in the folder open there (a room's own trash, held):
+    each folder opened at its parent's fd with O_NOFOLLOW and changed through that open, never by its path."""
+    if at is not None:
+        with contextlib.suppress(OSError):
+            fds = [os.open(path.name, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=at)]
+            while fds:
+                fd = fds.pop()
+                try:
+                    if stat.S_ISDIR(m := os.fstat(fd).st_mode):
+                        if m & stat.S_IRWXU != stat.S_IRWXU:
+                            os.chmod(f"/proc/self/fd/{fd}", stat.S_IMODE(m) | stat.S_IRWXU)    # the folder opened, not a name
+                        for name in os.listdir(f"/proc/self/fd/{fd}"):
+                            with contextlib.suppress(OSError):
+                                fds.append(os.open(name, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd))
+                except OSError:
+                    pass
+                finally:
+                    os.close(fd)
+        return
     todo = [str(path)]
     while todo:
         with contextlib.suppress(OSError):
@@ -108,6 +127,14 @@ def opened(path: Path) -> None:
                 if m & stat.S_IRWXU != stat.S_IRWXU:
                     os.chmod(p, stat.S_IMODE(m) | stat.S_IRWXU)
                 todo += [e.path for e in os.scandir(p) if e.is_dir(follow_symlinks=False)]
+
+
+def isdir_at(at: int, name: str) -> bool:
+    """Whether `name` in the folder open at `at` is a real folder, never through a link."""
+    try:
+        return stat.S_ISDIR(os.stat(name, dir_fd=at, follow_symlinks=False).st_mode)
+    except OSError:
+        return False
 
 
 def venv(path: str) -> bool:
@@ -177,15 +204,26 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
     def free(found: list[os.stat_result]) -> bool:
         return not any((s.st_dev, s.st_ino) in busy for s in found)
 
-    def move(kind: str, path: Path, rel: str) -> Path | None:
-        """`path` into today's trash as `rel` (the original itself when `dry`); None when a process holds any of it."""
-        if not free(found := tree(path)):
+    def move(kind: str, path: Path, rel: str, home: Path | None = None) -> Path | None:
+        """`path` into today's trash as `rel` (the original itself when `dry`); None when a process holds any of it. `home`,
+        the room's own folder `path` is below: path's folder held from there first (nolink) and `path` renamed through it, so
+        a folder on the way swapped for a link after the walk moves nothing of elsewhere (a link met: None, left)."""
+        try:
+            at = nolink.Folder(home, *path.parent.relative_to(home).parts, make=False) if home else None
+        except nolink.Linked:
             return None
-        tally(kind, 1, size(found))
-        if dry:
-            return path
-        (dest := (trash.parent / "scratch" / trash.name if kind == "scratch" else trash) / rel).parent.mkdir(parents=True, exist_ok=True)
-        return Path(shutil.move(path, dest.with_name(f"{dest.name}.{time.time_ns()}") if dest.exists() else dest))
+        with contextlib.nullcontext() if at is None else at:
+            if not free(found := tree(path)):
+                return None
+            tally(kind, 1, size(found))
+            if dry:
+                return path
+            (dest := (trash.parent / "scratch" / trash.name if kind == "scratch" else trash) / rel).parent.mkdir(parents=True, exist_ok=True)
+            dest = dest.with_name(f"{dest.name}.{time.time_ns()}") if os.path.lexists(dest) else dest
+            if at is None:
+                return Path(shutil.move(path, dest))
+            os.rename(path.name, dest, src_dir_fd=at.fd)      # the trash is the state's own: no shell of a room writes there
+            return dest
     try:
         conf = load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
         days, ledger, busy = keep(conf), Ledger(state / "ledger.sqlite"), held(proc)
@@ -253,7 +291,7 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
             total = size([s for _, s in listed])
             for p, s in listed:                                          # one written in the last hour stays, whatever the cap
                 if s.st_mtime <= now - DAY / 24 and (s.st_mtime < now - days["scratch"] * DAY or total > days["scratch_mb"] * 1e6) \
-                        and (moved := move("scratch", p, str(p.relative_to(state)))):
+                        and (moved := move("scratch", p, str(p.relative_to(state)), r)):
                     total -= size([s])
                     emptied.update(q for q in p.parents if q.is_relative_to(work) and len(q.relative_to(work).parts) > 1)
                     top = p.relative_to(work).parts[0] if p.is_relative_to(work) else "../outbox"
@@ -261,9 +299,9 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
                     row[0], row[1] = row[0] + 1, row[1] + size([s])
                     took.append(f"- {os.path.relpath(p, work)} -> {moved.relative_to(state)}")   # as the room sees it from work/
             for d in sorted(emptied, key=lambda q: -len(q.parts)) if not dry else []:   # the deepest first; a top folder stays
-                with contextlib.suppress(OSError):
+                with contextlib.suppress(OSError), nolink.Folder(r, *d.parent.relative_to(r).parts, make=False) as parent:
                     if free([d.lstat()]):
-                        d.rmdir()                                        # empty, or it stays
+                        os.rmdir(d.name, dir_fd=parent.fd)               # empty, or it stays; through its parent held
             if took and not dry:                                         # the room's own note of what went, rewritten whole
                 note(work, took, now, days["scratch_trash"])
         for name, col in TIMED.items():
@@ -278,21 +316,29 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
         if not dry:
             ledger.checkpoint()
         out["kept"] = sum(size(tree(p)) for r in rooms for p in kept(r))
-        bins = [d for r in rooms if r.name not in flight and (b := r / "work" / BIN).is_dir() and not b.is_symlink()
-                for d in b.glob("????-??-??") if d.is_dir() and not d.is_symlink()]       # a room's own trash: what its deletes became
+        trashes: list[nolink.Folder] = []                 # a room's own trash (what its deletes became), held from its folder
+        for r in (r for r in rooms if r.name not in flight):
+            with contextlib.suppress(OSError):            # none there, or a link on the way: never followed
+                trashes.append(nolink.Folder(r, "work", BIN, make=False))
+        bins = {b.real / x: b for b in trashes for x in os.listdir(b.fd) if fnmatch.fnmatch(x, "????-??-??") and isdir_at(b.fd, x)}
         stuck: list[OSError] = []
-        for d in sorted([*(state / "trash").glob("????-??-??"), *(state / "trash" / "scratch").glob("????-??-??"), *bins]):
-            if d.name >= day(now - days[(k := "scratch_trash" if d.parent.name == "scratch" else "trash")] * DAY):
-                continue
-            try:                                          # one day's folder that will not go keeps no other from going
-                if not dry:
-                    opened(d)
-                if free(found := tree(d)):
+        try:
+            for d in sorted([*(state / "trash").glob("????-??-??"), *(state / "trash" / "scratch").glob("????-??-??"), *bins]):
+                if d.name >= day(now - days[(k := "scratch_trash" if d.parent.name == "scratch" else "trash")] * DAY):
+                    continue
+                bin_fd = bins[d].fd if d in bins else None    # a room's: opened and removed through its trash held, never by path
+                try:                                      # one day's folder that will not go keeps no other from going
                     if not dry:
-                        shutil.rmtree(d)
-                    tally(k, 1, freed(found))             # counted once gone
-            except OSError as e:
-                stuck.append(e)
+                        opened(d, bin_fd)
+                    if free(found := tree(d)):
+                        if not dry:
+                            shutil.rmtree(d) if bin_fd is None else shutil.rmtree(d.name, dir_fd=bin_fd)
+                        tally(k, 1, freed(found))         # counted once gone
+                except OSError as e:
+                    stuck.append(e)
+        finally:
+            for b in trashes:
+                b.close()
         if stuck:                                         # said as the first, after the rest went
             raise stuck[0]
     except Exception as e:      # any failure is said, kept for the morning diff, exits 1; what moved before it stays counted

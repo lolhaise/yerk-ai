@@ -40,6 +40,8 @@ from itertools import islice
 from pathlib import Path
 from typing import Any, Callable
 
+from . import nolink
+
 log = logging.getLogger("yerk.index")
 
 CHUNK_MAX = 900                        # characters per chunk; a heading always starts a new one
@@ -224,6 +226,18 @@ def skip_dir(name: str) -> bool:
 LESSON = re.compile(r"\A---\nclass: [\w-]+\n(?:[^\n]*\n)*?job: [^\n]*\n(?:[^\n]*\n)*?---\n")    # a lesson file's front matter
 
 
+def text_of(path: str) -> str:
+    """A file's text; one in a room's upload inbox (<rooms>/<room>/work/inbox/..., a root kinds() reads as UPLOADS) read
+    through its folder held open from the room's own folder, O_NOFOLLOW at each part (nolink), so a folder swapped for a
+    link after the walk reads nothing outside it: Linked (an OSError) there."""
+    p = Path(path)
+    at = next((i for i in range(2, len(p.parts) - 2) if p.parts[i - 2] == "rooms" and p.parts[i:i + 2] == ("work", "inbox")), None)
+    if at is None:
+        return p.read_text(encoding="utf-8", errors="replace")
+    with nolink.Folder(Path(*p.parts[:at]), *p.parts[at:-1], make=False) as d:
+        return d.read(p.name)
+
+
 def chunks_of(text: str, path: str = "") -> list[tuple[int, int, str]]:
     """(first line, last line, text) per chunk. A heading starts a chunk, a blank line past half the
     size ends one, lines gather up to CHUNK_MAX and a longer line is cut in pieces. A chunk depends
@@ -327,9 +341,9 @@ class Index:
     def update(self, path: str, stat: tuple[int, int]) -> tuple[int, int]:
         """Chunk one file again; write only the chunks whose text changed. (inserted, deleted)."""
         try:
-            text = Path(path).read_text(encoding="utf-8", errors="replace")
+            text = text_of(path)
         except OSError:
-            return 0, 0                                         # gone or unreadable: the next pass sees it
+            return 0, 0                                         # gone, unreadable or through a link: the next pass sees it
         old: dict[str, list[tuple[int, int, int]]] = {}
         for cid, lo, hi, sha in self.conn.execute("SELECT id, lo, hi, sha FROM chunks WHERE path = ?", (path,)):
             old.setdefault(sha, []).append((cid, lo, hi))

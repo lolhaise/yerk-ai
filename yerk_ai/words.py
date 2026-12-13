@@ -344,6 +344,7 @@ WORKER_HERE_BRIEF = "a worker from this room takes its brief as text: give the b
 WORKER_HERE_ONE = "this room has worker {id} running or waiting already: one at a time, so wait for it or stop it first"
 WORKER_HERE_ADDON = "this room gives its workers only these add-ons: {addons}; {name} is not one of them"
 BROWSER_NOT_FOLDER = "something that is not a folder stands where this room's form browser keeps its folder"   # workers.room_browser
+POST_OTHERS = "not posted: who the room answers changed since its session made it"   # a delivery's row, a card's close
 WORKER_HERE_BROWSER = "a worker from this room cannot start: this room's form browser folder is not a plain folder, so the owner has to put that right first"
 # an admin room's worker for a room with people runs behind that room's walls (Yerkd.worker_there), so these name the room
 WORKER_THERE_NO_WALLS = "no worker for {room}: it has people and no walls of its own for a worker"
