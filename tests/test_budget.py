@@ -384,7 +384,8 @@ def test_claude_codes_parts_as_the_rooms_send_them_fit_their_lines_and_what_is_l
     # 2026-12-12, need-2026-12-12-181 folded over it: 147,568 to 147,709, the hands browser's pay clause on another card (141 as a room's JSON spaces it)
     # 2026-12-12, need-2026-12-12-184 folded over both: 147,709 to 147,908, the `worker` and `schedule` tools' words on `room` (199)
     # 2026-12-12, need-2026-12-12-184's fix: 147,908 to 147,962, those words' "that is not sealed" (54 as a room's JSON spaces them)
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 147962
+    # 2026-12-12, need-2026-12-12-188 folded over need-2026-12-12-184: 147,962 to 148,581, Yerk AI's `form_file` tool (619 as a room's JSON spaces its entry)
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 148581
 
 
 def room_sent(tmp_path, tools, file="# Yerk AI mechanics\n- an example line"):
@@ -931,10 +932,11 @@ def test_the_rulebook_line_keeps_about_1000_over_the_largest_room_text_and_what_
     (need-2026-12-12-181, folded over it) the hands line (141, the browser entry's pay clause on the store's own control
     for another card, as a room's JSON spaces it), no other line lowered, 147,709; then
     (need-2026-12-12-184, folded over both) the `worker` and `schedule` tools' words on `room` (199 as a room's JSON spaces
-    them), 147,908; then (its fix) those words' "that is not sealed" (54), 147,962."""
+    them), 147,908; then (its fix) those words' "that is not sealed" (54), 147,962; then (need-2026-12-12-188, folded over it) Yerk AI's `form_file` tool (619 as a
+    room's JSON spaces its entry), 148,581."""
     s = budgets()["session_start"]
     assert 900 <= s["appended"]["rulebook"] - LIVE_RULEBOOK <= 1400 and s["appended"]["rules"] == 16000
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 147962
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 148581
     private = tmp_path / "private"
     shutil.copytree(EXAMPLE_PRIVATE, private)
     (private / "rulebook.md").write_text("r" * (LIVE_RULEBOOK - 1) + "\n")

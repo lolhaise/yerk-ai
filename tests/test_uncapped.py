@@ -123,7 +123,8 @@ def test_capped_is_mains_assembly_byte_for_byte_with_the_switch_absent_or_false(
     part's 2,600 holding the same lines; and on need-2026-12-09-165, its mechanics line its only change; and on
     need-2026-12-12-184 folded over need-2026-12-12-181, the recall part's 2,819, which holds one more of the room's own lines
     on the topic in both messages, and the two rows' sizes it moves; and on need-2026-12-12-187 folded over it, the recall
-    part's 2,834 holding the same lines): the start file,
+    part's 2,834 holding the same lines; and on need-2026-12-12-188 folded over need-2026-12-12-187, the recall part's
+    2,851 holding the same lines): the start file,
     both messages,
     the compaction, every assembled.jsonl row, the topic rules told and every log line, the same with [limits] absent and
     false."""

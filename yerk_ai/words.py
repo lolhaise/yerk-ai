@@ -730,6 +730,11 @@ ZOOM_BOX = ("the box {box} is {why}: x0, y0, x1, y1 are fractions of the picture
             "x1 and y0 below y1, 0, 0 its top left (0, 0, 1, 1 is the whole picture)")
 ZOOM_WHY = {"outside": "past the picture's edge", "inverted": "the wrong way round", "empty": "too small to hold a pixel"}
 ZOOM_NEXT = "Read it, then answer"
+# a file of a room's work folder put where its own browser, one that sees its browser folder alone, reads a form's file from
+FORM_FILE_NO_BROWSER = "this room's browser reads its work folder itself: give its upload the file's own path"
+FORM_FILE_NOT_HERE = "{name} is outside this room's work folder; form_file takes a file of it"
+FORM_FILE_BIG = "{name} is {mb} MB, past the {most} MB a form's file takes here"
+FORM_FILE_PUT = "{name} is in this room's browser folder: give the browser's file upload {path}"
 # a branch or a pull request of Yerk's own repository on GitHub (github.look): why none was read, and what a result says next
 GITHUB_OWNER_ROOMS = "Yerk's repository is the owner's, so only the owner's rooms read it"
 GITHUB_NO_TOKEN = ("no GitHub token in the private folder (secrets/github.token), so GitHub was not asked: tell the owner that "

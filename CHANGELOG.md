@@ -9,6 +9,26 @@ files into pieces changes.
 
 ## 2026-12-12
 
+### need-2026-12-12-188 (a room attaches a file of its work folder to a form when its browser sees its own folder alone)
+
+- Yerk's new `form_file` tool, in every room: a file of the room's work folder, 20 MB at most, is copied into
+  `work/browser/uploads/` and the tool answers the path the room's own browser gives its file upload. A browser that
+  sees that folder alone (one run in a container with it mounted) cannot read the rest of the work folder, and a room
+  with no shell had no way to put the file there, so a form that needed a file could not be sent.
+- The file is read and written part by part from the room's own folder: a link anywhere on the way is refused, never
+  followed. A file already in the browser folder is named without a copy. A room whose browser reads its work folder
+  itself (the web plug-in's form browser, the owner's browser) is told so.
+- A folder's path is refused with none of the daemon's open files left behind: the file is opened by `open()`'s own
+  opener, so the descriptor it refuses as a folder is closed there, where one from `os.open` stayed open on every call.
+
+**Upgrading**: set `browser_folder` in rooms.toml for each room whose browser add-on sees its `work/browser` folder
+alone, as the path it sees it at (such as `/data`); unset, the tool says the room's browser reads its work folder.
+budgets.toml's `yerk_tools` rises by 619 and the session start's total with it (148,581 over need-2026-12-12-184's
+147,962), the per-message recall part by 17 (the "what can you do" census with the new ability's name, 2,851 over
+need-2026-12-12-187's 2,834) and its cap with it (6,501 over need-2026-12-12-187's 6,484), and its `[code]` ceiling by
+55 (48,804 over need-2026-12-12-187's 48,749). The recall part at 2,851 holds the same lines of a room's own on a
+message's topic as main's 2,834.
+
 ### need-2026-12-12-187 (a person's room creates and changes files in its own work folder)
 
 - A room with people that lists Read now starts with Claude Code's Write and Edit after its own tools. Every person's

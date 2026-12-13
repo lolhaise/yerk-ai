@@ -8,7 +8,7 @@
 # The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and
 # Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 [session_start]
-total = 147962
+total = 148581
 
 # Load order, most stable first, so the cached start of the prompt survives.
 # The first parts are Claude Code's own (its default prompt, the built-in tools
@@ -612,10 +612,24 @@ total = 147962
 # sealed one gets the own-room line), 19 and 35 as a room's JSON spaces the two entries, measured the way the 111 and 88
 # above were: yerk_tools 42,571 to 42,625 on main's 186 folded in. No other line was lowered to pay for it, the total rose
 # by the 54 (to 147,821; folded over need-2026-12-12-181's 141 above, 147,962).
+# 2026-12-12, need-2026-12-12-188: Yerk's own `form_file` tool (a file of a room's work folder put where the room's own
+# browser reads a form's file from, when that browser sees its browser folder alone, a container's, and its file upload
+# cannot read the work folder; every room's), 619 as a room's JSON spaces its entry, measured the way the `ask` (729),
+# `codes` (826) and `usage` (769) lines were, each of those read again at its own figure on this tree: yerk_tools 42,033
+# to 42,652. No other line was lowered to pay for it, the total rose by the 619 (to 147,848).
+# 2026-12-12, need-2026-12-12-188: main 9719814c folded in (need-2026-12-12-186's 339 on the `people` entry, to 42,372)
+# beside this branch's 619 on the `form_file` entry, each measured again on the merged tree at its own figure: yerk_tools
+# 42,991, the total the sum of the merged parts, 148,187.
+# 2026-12-12, need-2026-12-12-188: main e075b4ac folded in (need-2026-12-12-181's 141 on the `mcp__hands__` line,
+# to 14,546) beside this branch's 619 on the `form_file` entry: yerk_tools 42,991 as before, the total the sum of the
+# merged parts, 148,328.
+# 2026-12-12, need-2026-12-12-188: main 3d821083 folded in (need-2026-12-12-184's 253 on the `worker` and `schedule`
+# entries, to 42,625) beside this branch's 619 on the `form_file` entry, each measured again on the merged tree at its
+# own figure: yerk_tools 43,244, the total the sum of the merged parts, 148,581.
 [session_start.claude_code]
 claude_code_prompt = 10966
 builtin_tools = 12132
-yerk_tools = 42625
+yerk_tools = 43244
 deferred_tool_names = 6180
 mcp__hands__ = 14546
 mcp__web-ladder__web_image = 913
@@ -799,7 +813,8 @@ typical = 1500
 # 2026-12-12, need-2026-12-12-181, folded over need-2026-12-12-186: 6,443 to 6,457, the recall part's 14 below.
 # 2026-12-12, need-2026-12-12-184, folded over need-2026-12-12-186 and need-2026-12-12-181: 6,457 to 6,469, the recall part's 12 below.
 # 2026-12-12, need-2026-12-12-187, folded over need-2026-12-12-184: 6,469 to 6,484, the recall part's 15 below.
-cap = 6484
+# 2026-12-13, need-2026-12-12-188, folded over need-2026-12-12-187: 6,484 to 6,501, the recall part's 17 below.
+cap = 6501
 
 # The parts every message carries, one cap each: the clock line, the metadata line and, in an owner room, the place line.
 [per_message.parts]
@@ -934,7 +949,17 @@ output_cap = 10000
 # it, and 2,834 with this branch's person-writes name (a person's room creates and changes files in its own work folder
 # with Write and Edit); the census rides whole or not at all, so 15 more, exactly what the name needs, no other ability's
 # words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 15.
-recall = 2834
+# 2026-12-12, need-2026-12-12-188, main e075b4ac folded in: 2,824. On a fresh install (no key, none of the programs) the
+# answer to "what can you do" needs 2,807 on main e075b4ac as the recall part renders it, and 2,824 with this branch's
+# browser-uploads name (a file of a room's work folder put where its own container browser reads a form's file from);
+# the census rides whole or not at all, so 17 more, exactly what the name needs, no other ability's words cut. The
+# twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 17.
+# 2026-12-12, need-2026-12-12-188, main 3d821083 folded in: 2,836, need-2026-12-12-184's 2,819 and the browser-uploads
+# name's 17; the census carries both names, no other ability's words cut, and the cap above rose by the same 17.
+# 2026-12-13, need-2026-12-12-188 folded over need-2026-12-12-187 (main f1d81285): 2,851, need-2026-12-12-187's 2,834 and
+# the browser-uploads name's 17; the census carries both names, person-writes and browser-uploads, no other ability's
+# words cut, and the cap above rose by the same 17.
+recall = 2851
 # Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook
 # or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 rules = 1500
@@ -3439,4 +3464,13 @@ secs = 60
 # need-2026-12-12-184, 48,598: 48,579 plus 19, the merged tree as the budget test counts it.
 # 2026-12-12, need-2026-12-12-187 folded over need-2026-12-12-189 (at 48,730): 48,749, the folded tree counted, 48,730
 # plus the branch's 19.
-lines = 48749
+# 2026-12-12, need-2026-12-12-188: the form_file tool (a file of a room's work folder put in its browser folder's uploads/,
+# read and written part by part from the room's own folder, and named as the room's own browser sees that folder), not
+# folded to fit: daemon.py 39 (tool_form_file 38, 5 of them its docstring; FORM_MOST 1; YERK_TOOLS on its own line),
+# mcp_server.py 9 (the tool 7, 4 of them its description; the protocol's line 1; the docstring's reason 1), words.py 5,
+# config.py 2 (browser_folder's words). With main 9719814c folded in (need-2026-12-12-186 at 48,504), 48,559: 48,504 plus 55.
+# 2026-12-12, need-2026-12-12-188: main 3d821083 folded in (need-2026-12-12-184 at 48,579), 48,634: 48,579 plus 55.
+# 2026-12-12, need-2026-12-12-188: main b74d306d folded in (need-2026-12-12-180 at 48,727), 48,782: 48,727 plus 55.
+# 2026-12-13, need-2026-12-12-188 folded over need-2026-12-12-189 and need-2026-12-12-187 (main f1d81285, at 48,749):
+# 48,804, the folded tree counted, 48,749 plus the branch's 55.
+lines = 48804
