@@ -7,6 +7,27 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-12-13
+
+### disk-sweep-2026-12-13 (what a finished worker's run built is deleted where it stands, never through the trash)
+
+- The nightly sweep deletes what a finished worker's run built (each virtual environment and each `__pycache__`,
+  `.mypy_cache`, `.ruff_cache`, `.pytest_cache` and `node_modules` folder) and its pytest temp folders (`pytest-of-*`)
+  where they stand once their days are past (`[retention] built` and `pytest`, a day each by default), never through
+  the state folder's trash. They can be built again, so a week in the trash only held the disk longer. Every guard
+  stays: a finished worker inside its `workers` days only, a link never followed or removed, a folder a process holds
+  left for another night, nothing of a room. Each folder is reached through the folders above it held open from the
+  worker's own, and opened, read and deleted through them, never by its path again, so a folder on the way swapped for
+  a link after the sweep looked (the worker's folder too) deletes nothing elsewhere: it is passed over, counted nowhere,
+  and the sweep goes on. A folder that will not go stays where it is and the sweep says so once the rest went, as an
+  emptied trash day does.
+- `yerk retention` says them deleted (`built: 7 deleted`, `would be deleted` on a dry run), counted as the disk the
+  delete gave back; `retention.json` keeps its shape with each kind under its own name, so yesterday's file reads as
+  today's, and the morning line says `built ... deleted`.
+
+**Upgrading**: nothing to do. `[retention] trash` keeps its meaning for everything else, and the built trees already in
+a trash leave by its own days. budgets.toml's `[code]` ceiling rises by 32 to 49,919 (over main's 49,887).
+
 ## 2026-12-12
 
 ### need-2026-12-12-185 (the Mac's screen, and a click, a scroll or a swipe in a Mac window, as the desktop tool does on the PC)

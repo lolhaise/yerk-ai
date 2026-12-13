@@ -1559,7 +1559,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-13, room-races-2026-12-12 folded over need-2026-12-12-190 (main 549ae5d7, at 49,382): 49,887, the folded tree counted, 49,382 plus the branch's 505 (its 48,465 less 8d20a2c7's 47,960: walls.py 145, nolink.py 70, channels/discord.py 65, room.py 55, watch.py 46, retention.py 46, render.py 38, transcribe.py 19, jobs.py 19, memindex.py 14, transcripts.py 10, files.py 7, voice_note.py 4, pictures.py 3, words.py 1, workers.py -2, daemon.py -35), no line both sides wrote alike; the one place both changed, daemon.py's above free_port, holds main's config helpers (fill to refusal) and not around and site_packages, which the branch moved whole into walls.py.
 
-- `lines = 49887`
+2026-12-13, disk-sweep-2026-12-13: a finished worker's built and pytest trees deleted where they stand, never through the trash (delete beside move, DELETED said deleted), each reached through its folder held from the worker's own (nolink) and opened, read and removed through that hold, never by its path; the retention command's help and the built and pytest settings say so; not folded to fit: retention.py 30, cli.py 1, config.py 1. 49,919: main's 49,887 plus 32.
+
+- `lines = 49919`
 
 ## Uncapped
 
