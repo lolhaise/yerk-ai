@@ -391,6 +391,6 @@ def test_w18f_a_people_rooms_waiting_worker_counts_its_own_rooms_workers_ahead_o
     print(f"\nW18f: the family worker waits on {mine['account']} behind {ahead} of the owner room's; its start says line "
           f"{mine.get('line')}; its card: {[x for x in card.splitlines() if 'in line' in x]}; the owner's next says line {owners.get('line')}")
     assert mine.get("waiting") and ahead == 2, f"the road was not driven: {mine}, {ahead} ahead"
-    assert mine["line"] == 1 and W.IN_LINE.format(nth=W.nth(1), name=mine["account"]) in card, (
+    assert mine["line"] == 1 and W.IN_LINE_PEOPLE.format(nth=W.nth(1)) in card, (   # no account named in a room with people
         f"a worker of a room with people was told its place in line counting {ahead} worker(s) of the owner's rooms: {mine['line']}")
     assert owners["line"] == ahead + 2 and W.IN_LINE.format(nth=W.nth(3), name=mine["account"]) not in card

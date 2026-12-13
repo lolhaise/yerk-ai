@@ -1294,8 +1294,8 @@ def card_text(row: dict[str, Any], items: list[tuple[bool, str]], end: dict[str,
     (end["quiet"]), the done mark and no rows: "finished clean" over the report's first line, or QUIET_WORKER when that
     line is the token itself or there is no report. A scheduled job's worker names its job first in the footer (need
     100 of 2026-11-16: six quiet job cards read alike, whatever each found). The account shows only when the install
-    has more than one, and never on one whose launch a hook held (held_back); the path only under presentation.paths = owner,
-    in an owner room."""
+    has more than one, and never on one whose launch a hook held (held_back) nor in a room with people (`privacy` not the owner's:
+    waiting, its place in line alone); the path only under presentation.paths = owner, in an owner room."""
     look = look or words.LOOK
     now = time.time() if now is None else now
     ticked = sum(1 for t, _ in items if t)
@@ -1305,8 +1305,8 @@ def card_text(row: dict[str, Any], items: list[tuple[bool, str]], end: dict[str,
     if end is None and row.get("waiting"):               # in line for its account or the PC: no time against the cap yet
         lines = [words.line(f"{words.WORKING} {words.WORKER_HEAD.format(state=words.WAITING_PC if row.get('held') else words.WAITING_ACCOUNT)}"),
                  *([words.line(f"{words.WAITING} {words.PC_ROOM}")] if row.get("held") else []),
-                 words.line(f"{words.WAITING} " + words.IN_LINE.format(nth=words.nth(int(row.get("line") or 1)),
-                                                                        name=row["account"]))]
+                 words.line(f"{words.WAITING} " + (words.IN_LINE if privacy == "owner" else words.IN_LINE_PEOPLE).format(
+                     nth=words.nth(int(row.get("line") or 1)), name=row["account"]))]     # a room with people: no account named
         lines += [words.line(f"{words.WAITING} {text}") for _, text in items[-ROWS_SHOWN:]]
         return "\n".join([*lines, *footer([job, who])])
     if end is None:
@@ -1335,7 +1335,8 @@ def card_text(row: dict[str, Any], items: list[tuple[bool, str]], end: dict[str,
     if len(rows) > ROWS_SHOWN:
         lines.append(words.SUB + words.EARLIER_ROWS.format(n=len(rows) - ROWS_SHOWN))
     lines += rows[-ROWS_SHOWN:]
-    extra = [f"account {row['account']}"] if (accounts > 1 or look.footer == "full") and not (end or {}).get("unlaunched") else []
+    extra = [f"account {row['account']}"] if (accounts > 1 or look.footer == "full") and not (end or {}).get("unlaunched") \
+        and privacy == "owner" else []                   # an account is the owner's: never on a card in a room with people
     if end is not None and end["exit"] == "did not start":
         when = ""                                        # it never ran: no time to tell
     lines += footer([job, *([who] if end is None else []), when, *extra])
