@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 148692`
+- `total = 148833`
 
 ## [session_start.claude_code]
 
@@ -226,13 +226,15 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-12, need-2026-12-12-186: the `people` tool's `site` (a webhook a website posts a person's words through, answered in that person's room as its person, never the owner) and its `room` (another room's people, from the owner's rooms alone), its entry 759 to 1,098 as a room's JSON spaces it, 339 more, measured the way the `ask` (729), `codes` (826), `usage` (769), `setup` (630) and `new_room` (1,097) lines were, each of those read again at its own figure on this tree: yerk_tools 42,033 to 42,372. No other line was lowered to pay for it, the total rose by the 339 (to 147,568).
 
-2026-12-12, need-2026-12-12-185: the hands plug-in's desktop entry gains its Mac side (where, window, to, direction, amount, scroll and drag, and its words on HandsEye), and its mac entry a clause sending the Mac's screen to desktop's where: mac. Measured the hands-line way, each entry built from the plug-in's own list as a room's JSON holds it plus Claude Code's own key (31 an entry), a build that gives desktop, mac, mail and applied at the plug-in's main exactly as the fixture holds them: at its branch need-2026-12-12-185 desktop 1,381 to 2,469 and mac 1,309 to 1,345, 1,124 more, so 14,405 to 15,529 (the plug-in's own count, 14,287 to 15,367 bytes, has no space after a comma or a colon). No other line was lowered to pay for it, the total rose by the 1,124 (to 148,692 on main's 147,568).
+2026-12-12, need-2026-12-12-181 (a checkout that showed the card a store keeps drew its form for another card only behind its own button, which no click on a payment page took): the hands plug-in's browser entry gains, in its pay clause, the store's own control for another card, clicked by label on the owner's word: the plug-in's own count of its entries 14,287 to 14,428 bytes (its branch need-2026-12-12-181), the entry as a room's JSON spaces it 7,883 to 8,024 before Claude Code's own key, 141 more (description words only), so 14,405 to 14,546. No other line was lowered to pay for it, the total rose by the 141 (folded over need-2026-12-12-186: 147,568 to 147,709).
+
+2026-12-12, need-2026-12-12-185, folded over need-2026-12-12-181: the hands plug-in's desktop entry gains its Mac side (where, window, to, direction, amount, scroll and drag, and its words on HandsEye), and its mac entry a clause sending the Mac's screen to desktop's where: mac. Measured the hands-line way, each entry built from the plug-in's own list as a room's JSON holds it plus Claude Code's own key (31 an entry), a build that gives desktop, mac, mail and applied at the plug-in's main exactly as the fixture holds them: at its branch need-2026-12-12-185 desktop 1,381 to 2,469 and mac 1,309 to 1,345, 1,124 more, so 14,546 to 15,670 over need-2026-12-12-181's browser (the plug-in's own count, 14,428 to 15,508 bytes, has no space after a comma or a colon). No other line was lowered to pay for it, the total rose by the 1,124 (folded over need-2026-12-12-181: 147,709 to 148,833).
 
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
 - `yerk_tools = 42372`
 - `deferred_tool_names = 6180`
-- `mcp__hands__ = 15529`
+- `mcp__hands__ = 15670`
 - `mcp__web-ladder__web_image = 913`
 - `skills = 0`
 
@@ -358,9 +360,11 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-12, need-2026-12-12-186: 6,431 to 6,443, the recall part's 12 below.
 
-2026-12-12, need-2026-12-12-185: 6,443 to 6,455, the recall part's 12 below.
+2026-12-12, need-2026-12-12-181, folded over need-2026-12-12-186: 6,443 to 6,457, the recall part's 14 below.
 
-- `cap = 6455`
+2026-12-12, need-2026-12-12-185, folded over need-2026-12-12-181: 6,457 to 6,469, the recall part's 12 below.
+
+- `cap = 6469`
 
 ## [per_message.parts]
 
@@ -421,9 +425,11 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-12, need-2026-12-12-186: 2,793. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,781 on main 42d8aff5 as the recall part renders it, and 2,793 with this branch's room-sites name (a person's room takes its person's words from a website that posts them through a webhook on its channel, as that person); the census rides whole or not at all, so 12 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 12.
 
-2026-12-12, need-2026-12-12-185: 2,805. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,793 on main 9719814c as the recall part renders it, and 2,805 with this branch's mac-screen name (the Mac's screen seen, and a click, a scroll or a drag in a Mac window, through the hands plug-in's desktop); the census rides whole or not at all, so 12 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 12.
+2026-12-12, need-2026-12-12-181, folded over need-2026-12-12-186: 2,807 (its 2,793 and these 14). On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,781 on main 42d8aff5 as the recall part renders it, and 2,795 with this branch's another-card name (a store's checkout paid with another card the owner saved when the store shows the card it keeps first); the census rides whole or not at all, so 14 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 14.
 
-- `recall = 2805`
+2026-12-12, need-2026-12-12-185, folded over need-2026-12-12-181: 2,819 (its 2,807 and these 12). On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,793 on main 9719814c as the recall part renders it, and 2,805 with this branch's mac-screen name (the Mac's screen seen, and a click, a scroll or a drag in a Mac window, through the hands plug-in's desktop); on main e075b4ac, with need-2026-12-12-181's another-card name, 2,807 and 2,819. The census rides whole or not at all, so 12 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 12.
+
+- `recall = 2819`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 

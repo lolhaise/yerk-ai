@@ -17,9 +17,27 @@ files into pieces changes.
 - The Mac's side is a small app of the plug-in's own, built and signed on the Mac by the plug-in and started for each
   call, so the Screen Recording and Accessibility switches are that app's, each turned on once by the owner; one that
   is off is said with where to turn it on. Acts wait for the owner's word (hands' branch need-2026-12-12-185).
-- **Upgrading:** budgets.toml's `mcp__hands__` rises by 1,124 to 15,529 and `total` with it to 148,692, the desktop
+- **Upgrading:** budgets.toml's `mcp__hands__` rises by 1,124 to 15,670 and `total` with it to 148,833, the desktop
   entry's Mac side and the mac entry's clause on it as a room sends them, and the per-message recall part and its cap
-  by 12 (the census's new name), each with its dated note; the Mac needs Apple's Command Line Tools.
+  by 12 (the census's new name), to 2,819 and 6,469 (each over need-2026-12-12-181's raise below), each with its dated
+  note; an install with its own budgets.toml takes the same lines. The Mac needs Apple's Command Line Tools.
+
+### need-2026-12-12-181 (pay with another of your cards when the store shows the card it keeps on file first)
+
+- In a room with the hands plug-in's browser, a checkout that shows a card the store keeps on file, with its form for
+  another card behind the store's own button, now takes that button on your word: on a payment page `click` presses
+  the store's own control for another card (Use a different card or payment method, Add a new card, Change payment
+  method and the like, as its whole words), by its label only, judged and pressed in one page call. Then the room takes
+  a new picture and `pay` types the card you saved with `/card` into the form it shows, only for the total you said
+  approve to, as before (`another-card` in `yerk abilities`).
+- Refused, said in words: such a control that sends the checkout's form (it could pay with the store's own card), by
+  your word or not, where the tab hold gives you that tab; the same control asked by position, with the way. A
+  picture of the tab taken before the press is read for neither pay nor a click by position (hands' branch
+  need-2026-12-12-181).
+- **Upgrading:** budgets.toml: `mcp__hands__` 14,405 to 14,546 and `total` 147,568 to 147,709 for the browser entry's
+  pay clause; the recall part (`recall` in `[per_message.on_hit]`) 2,793 to 2,807 and the per-message `cap` 6,443 to
+  6,457 for the new name in "what can you do" (each over need-2026-12-12-186's raise below), each with its dated note;
+  an install with its own budgets.toml takes the same lines.
 
 ### need-2026-12-12-186 (a person's room takes its person's words from a website, set up from an owner's room, no restart)
 
