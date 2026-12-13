@@ -25,6 +25,43 @@ files into pieces changes.
 
 **Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 137 to 48,097.
 
+### need-2026-12-12-181 (pay with another of your cards when the store shows the card it keeps on file first)
+
+- In a room with the hands plug-in's browser, a checkout that shows a card the store keeps on file, with its form for
+  another card behind the store's own button, now takes that button on your word: on a payment page `click` presses
+  the store's own control for another card (Use a different card or payment method, Add a new card, Change payment
+  method and the like, as its whole words), by its label only, judged and pressed in one page call. Then the room takes
+  a new picture and `pay` types the card you saved with `/card` into the form it shows, only for the total you said
+  approve to, as before (`another-card` in `yerk abilities`).
+- Refused, said in words: such a control that sends the checkout's form (it could pay with the store's own card), by
+  your word or not, where the tab hold gives you that tab; the same control asked by position, with the way. A
+  picture of the tab taken before the press is read for neither pay nor a click by position (hands' branch
+  need-2026-12-12-181).
+- **Upgrading:** budgets.toml: `mcp__hands__` 14,405 to 14,546 and `total` 147,568 to 147,709 for the browser entry's
+  pay clause; the recall part (`recall` in `[per_message.on_hit]`) 2,793 to 2,807 and the per-message `cap` 6,443 to
+  6,457 for the new name in "what can you do" (each over need-2026-12-12-186's raise below), each with its dated note;
+  an install with its own budgets.toml takes the same lines.
+
+### need-2026-12-12-186 (a person's room takes its person's words from a website, set up from an owner's room, no restart)
+
+- A website that posts a person's words into their room's channel through a webhook got no turn: Yerk answered a webhook
+  only when yerkd.toml's `test_senders` named it, a list read once at the start and answered as the owner, the `people`
+  tool refused a webhook, and no room edits yerkd.toml or restarts Yerk, so each new person's site waited on both.
+- Now the `people` tool takes op `site`: `person` names a message the site's webhook sent in the room's own channel (its id,
+  the [m:ID] that ends its day-log line, or its link), and from its next message on that webhook is answered there as the
+  room's person, never as the owner, at every start after too. `drop` by the webhook's name or id stops it, and with no op
+  the tool lists it. Only on the owner's own words of that turn.
+- The tool's new `room` lets an owner's room read or change another room's people and sites in that room's place, so the
+  room that made a person's room sets up its site too; its lines name that room. No other room may name one.
+- A site's webhook is never a test sender's, Yerk's own, a bot's or another assistant's message, and never added in a room
+  that answers no person or where rooms.toml's `people` is refused at the start (each said in words); a room whose person
+  is dropped answers its site no more. Its messages pass the webhook loop guard as a test sender's do. It is kept in the
+  daemon's override under the state folder beside the people the room answers; yerkd.toml and rooms.toml are never
+  written, and `test_senders` stays the owner's test list.
+
+**Upgrading**: nothing to do. budgets.toml's `yerk_tools` rises by 339 (the `people` entry) with the session total, the
+per-message recall part and its cap by 12 (the census's new name), and the [code] ceiling by 96.
+
 ### parallel-needs-2026-12-12 (up to [needs] at_once needs built, checked and read cold at once, landed one at a time in order)
 
 - With `[needs] at_once` above 1, up to that many needs are on the road at once: each is built as soon as it is filed,

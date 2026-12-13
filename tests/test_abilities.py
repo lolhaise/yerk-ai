@@ -589,6 +589,18 @@ def test_a_room_asked_for_a_new_channel_to_try_a_room_in_hears_the_new_room_way(
     assert hooks.render_recall([e for e in found if e["key"] == "new-room"], [], int(y.budgets["per_message"]["on_hit"]["recall"]))
 
 
+def test_a_room_asked_to_have_a_person_s_room_take_a_website_s_messages_hears_the_room_sites_way(tmp_path):
+    """need-2026-12-12-186: asked to have a person's room take that person's chat from a website, whose words come into the
+    room's channel through a webhook, an owner room found Yerk answering a webhook only on yerkd.toml's test senders, read at
+    the start. Asked that way, a room gets the room-sites entry: the people tool's `site`, from the owner's room by `room`."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    found = abilities.asked("can her room take the messages from the website she signs in to?", y.memory, TAB)
+    assert "room-sites" in [e["key"] for e in found]
+    text = next(e["text"] for e in found if e["key"] == "room-sites")
+    assert "the `people` tool's `site` names the webhook by a message it sent there" in text and "never as the owner" in text
+    assert hooks.render_recall([e for e in found if e["key"] == "room-sites"], [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+
+
 def test_a_room_asked_whether_its_alike_job_cards_are_one_worker_hears_the_job_cards_way(tmp_path):
     """need-2026-11-16-100: asked whether six alike quiet cards were the same worker doing the same thing, a room read each
     id out of the ledger's workers table, since the cards named no job and hid each report's line. Asked that way, a room
@@ -1032,6 +1044,42 @@ def test_a_room_whose_order_form_was_refused_as_a_payment_page_hears_the_order_f
     lines = capsys.readouterr().out.splitlines()
     assert lines[:2] == [f"{words.NOTHING} order-forms: {words.ability('described')[1]}", TAB["order-forms"]["what"]]
     assert abilities.HOW["described"] in lines
+
+
+def test_a_room_whose_checkout_shows_the_card_the_store_keeps_hears_the_another_card_way(tmp_path):
+    """need-2026-12-12-181: a room asked to pay with another of the owner's cards reached a checkout that showed the card the
+    store keeps on file, its form for another card behind the store's own button, and the browser refused that button on the
+    payment page, where a click took a box or a choice alone. Asked that way, a room gets another-card whole under the recall
+    cap (it rides on the hands browser plug-in, whose test/run.mjs has the rule and the wall's case): the store's own control
+    by its whole words, pressed by its label on the owner's word, never one that sends the checkout's form, then a new
+    picture and pay as buy does. It is built, beside buy in the desktop browser's menu entry; an ask to buy still gets buy
+    alone, and an everyday line about a card gets none."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    for ask in ("the checkout only shows the saved card, can you use a different card?",
+                "pay with another card, not the card on file", "it should use a different payment method than that one"):
+        found = abilities.asked(ask, y.memory, TAB)
+        assert [e["key"] for e in found] == ["another-card"], (ask, [e["key"] for e in found])
+    ab = TAB["another-card"]
+    assert ab["state"] == "built" and "why_not" not in ab and ab["tier"] == "free"
+    text = found[0]["text"]
+    assert text.startswith(f"another-card, a Yerk AI ability ({abilities.state('another-card', ab, TAB, y.memory)[1]}): Pays a "
+                           "store's checkout with another card the owner saved with /card when the store shows a card it keeps")
+    assert ("The store's own control, by its whole words; Pressed on the owner's word, by its label only; Never one that sends "
+            "the checkout's form; Then a new picture; No card of the owner's on file yet") in text
+    assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+    told = abilities.explain("another-card", ab, TAB, y.memory)
+    pressed = next(x for x in told if x.startswith("- Pressed on the owner's word"))
+    assert all(w in pressed for w in ("judges the control and presses it in one page call", "a button that sends no form or a link",
+                                      "asked by position it is refused")), pressed
+    sends = next(x for x in told if x.startswith("- Never one that sends the checkout's form"))
+    assert all(w in sends for w in ("can pay with the card the store keeps", "the owner's word or not", "by the tab hold",
+                                    "a radio or a checkbox with those words stays a choice")), sends
+    assert "a new shot" in next(x for x in told if x.startswith("- Then a new picture"))
+    assert not life(text_of(ab)) and not [w for w in DEV if w in text_of(ab)]
+    menu = tomllib.loads(table("abilities.toml").read_text())["menu"]
+    assert [n for n, e in menu.items() if "another-card" in e["abilities"]] == ["desktop-browser"]
+    assert [e["key"] for e in abilities.asked("buy it for me with the card i saved", y.memory, TAB)] == ["buy"]
+    assert not abilities.asked("my library card expired last week", y.memory, TAB)
 
 
 def test_the_guide_counts_the_manifest_as_it_stands():

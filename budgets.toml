@@ -8,7 +8,7 @@
 # The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and
 # Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 [session_start]
-total = 147229
+total = 147709
 
 # Load order, most stable first, so the cached start of the prompt survives.
 # The first parts are Claude Code's own (its default prompt, the built-in tools
@@ -592,12 +592,23 @@ total = 147229
 # own), 729 as a room's JSON spaces its entry, measured the way the `codes` (826), `usage` (769), `setup` (630) and
 # `new_room` (1,097) lines were, each of those read again at its own figure on this tree: yerk_tools 41,304 to 42,033. No
 # other line was lowered to pay for it, the total rose by the 729 (to 147,229).
+# 2026-12-12, need-2026-12-12-186: the `people` tool's `site` (a webhook a website posts a person's words through, answered
+# in that person's room as its person, never the owner) and its `room` (another room's people, from the owner's rooms
+# alone), its entry 759 to 1,098 as a room's JSON spaces it, 339 more, measured the way the `ask` (729), `codes` (826),
+# `usage` (769), `setup` (630) and `new_room` (1,097) lines were, each of those read again at its own figure on this tree:
+# yerk_tools 42,033 to 42,372. No other line was lowered to pay for it, the total rose by the 339 (to 147,568).
+# 2026-12-12, need-2026-12-12-181 (a checkout that showed the card a store keeps drew its form for another card only behind
+# its own button, which no click on a payment page took): the hands plug-in's browser entry gains, in its pay clause, the
+# store's own control for another card, clicked by label on the owner's word: the plug-in's own count of its entries
+# 14,287 to 14,428 bytes (its branch need-2026-12-12-181), the entry as a room's JSON spaces it 7,883 to 8,024 before
+# Claude Code's own key, 141 more (description words only), so 14,405 to 14,546. No other line was lowered to pay for
+# it, the total rose by the 141 (folded over need-2026-12-12-186: 147,568 to 147,709).
 [session_start.claude_code]
 claude_code_prompt = 10966
 builtin_tools = 12132
-yerk_tools = 42033
+yerk_tools = 42372
 deferred_tool_names = 6180
-mcp__hands__ = 14405
+mcp__hands__ = 14546
 mcp__web-ladder__web_image = 913
 skills = 0
 
@@ -775,7 +786,9 @@ typical = 1500
 # 2026-12-11, need-2026-12-10-175 folded over need-2026-12-10-174: 6,390 to 6,402, the recall part's 12 below.
 # 2026-12-11, need-2026-12-10-172: 6,402 to 6,416, the recall part's 14 below.
 # 2026-12-11, need-2026-12-11-179: 6,416 to 6,431, the recall part's 15 below.
-cap = 6431
+# 2026-12-12, need-2026-12-12-186: 6,431 to 6,443, the recall part's 12 below.
+# 2026-12-12, need-2026-12-12-181, folded over need-2026-12-12-186: 6,443 to 6,457, the recall part's 14 below.
+cap = 6457
 
 # The parts every message carries, one cap each: the clock line, the metadata line and, in an owner room, the place line.
 [per_message.parts]
@@ -886,7 +899,17 @@ output_cap = 10000
 # owner room asks the other assistant where it watches for a step only that assistant can do, its answer back as a
 # turn); the census rides whole or not at all, so 15 more, exactly what the name needs, no other ability's words cut.
 # The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 15.
-recall = 2781
+# 2026-12-12, need-2026-12-12-186: 2,793. On a fresh install (no key, none of the programs) the answer to "what can you
+# do" needs 2,781 on main 42d8aff5 as the recall part renders it, and 2,793 with this branch's room-sites name (a person's
+# room takes its person's words from a website that posts them through a webhook on its channel, as that person); the
+# census rides whole or not at all, so 12 more, exactly what the name needs, no other ability's words cut. The twenty
+# episodic questions' finding at 2,000 stands; the cap above rose by the same 12.
+# 2026-12-12, need-2026-12-12-181, folded over need-2026-12-12-186: 2,807 (its 2,793 and these 14). On a fresh install (no key, none of the programs) the answer to "what can you
+# do" needs 2,781 on main 42d8aff5 as the recall part renders it, and 2,795 with this branch's another-card name (a
+# store's checkout paid with another card the owner saved when the store shows the card it keeps first); the census
+# rides whole or not at all, so 14 more, exactly what the name needs, no other ability's words cut. The twenty episodic
+# questions' finding at 2,000 stands; the cap above rose by the same 14.
+recall = 2807
 # Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook
 # or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 rules = 1500
@@ -3349,4 +3372,17 @@ secs = 60
 # 2026-12-12, need-2026-12-12-180: main 42d8aff5 folded in (parallel-needs-2026-12-12, at 48,408) beside the branch's
 # own 137 (48,097 less 8d20a2c7's 47,960), not folded to fit: 48,545, the folded tree counted: 48,408 plus the branch's
 # 137 (people.py 72, texting/link.py 43, daemon.py 13, words.py 9), no line both sides wrote alike.
-lines = 48545
+# 2026-12-12, need-2026-12-12-186: a person's room answers the webhook a website posts its person's words through, as that
+# person, set from an owner's room with no settings edit and no restart (the people tool's `site` and `room`), not folded
+# to fit: daemon.py 45 (tool_people's site, its other room and its lines said of that room 23, sites_on 11, elsewhere 7,
+# joined's sites 3, the start's 1), channels/discord.py 28 (site, the webhook's message read and refused in words, 15;
+# hear 5; add_room's sites 3; sender_of's site 3; the table and the docstring's line 2), words.py 20 (the site's lines,
+# the other room's and in_room), mcp_server.py 3 (the people entry's `site` and `room`), config.py 0 (added's key).
+# 48,504: 48,408 plus 96.
+# 2026-12-12, need-2026-12-12-180's third fix: add hears an address only whole, refuses a number without its + and
+# country code and a sheet already at the new key's path, and reads the list with its sheets before a byte is written,
+# so it never adopts or breaks on a file it did not write; not folded to fit: people.py 10 (add's read of the sheets 5,
+# the sheet on file 2, the + 1, its docstring 1; heard's docstring 1), words.py 1 (the sheet's line). Main e075b4ac
+# folded in beside it (need-2026-12-12-186, at 48,504), no line both sides wrote alike: 48,652, the folded tree counted:
+# 48,504 plus the branch's 148 (its 137 and this fix's 11).
+lines = 48652
