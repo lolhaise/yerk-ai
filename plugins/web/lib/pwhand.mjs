@@ -46,8 +46,8 @@ export const CODE = {
 // the first one's own words.
 const HEADER = /^#+ /;
 const firstLine = (t) => {
-  const lines = String(t ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
-  return (lines.find((l) => !HEADER.test(l)) ?? lines[0]?.replace(HEADER, "").trim() ?? "").slice(0, 200);
+  const lines = String(t ?? "").split("\n").map((l) => l.trimStart()).filter((l) => l.trim()); // a header's space kept to read
+  return (lines.find((l) => !HEADER.test(l)) ?? lines[0]?.replace(HEADER, "") ?? "").trim().slice(0, 200);
 };
 
 // What one answer of the server's carries between the marks; a refusal, an error or an answer with no mark throws.

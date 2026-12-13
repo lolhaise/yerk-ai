@@ -175,6 +175,7 @@ test("the reason is the first line that is no markdown header: blank lines first
   const long = "a reason ".repeat(30);
   assert.throws(refused(`### Error\n${long}`), { message: long.slice(0, 200) });
   assert.throws(refused("#hashtag, no header\n### Error"), { message: "#hashtag, no header" });
+  assert.throws(refused("### \n  ##   \nthe tab was closed"), { message: "the tab was closed" }); // a header with no words is a header still
 });
 
 test("browser_hand takes action hand or take alone; a take with no hand says so", async () => {
