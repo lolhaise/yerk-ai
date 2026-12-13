@@ -26,7 +26,9 @@ files into pieces changes.
   is named when a hand is asked, and no view starts.
 - While a hand holds the tab, starting, live or ending, every other call of the room's to that server is refused in
   words, its reads (`browser_snapshot`, `browser_take_screenshot` and the like) too, and so is the answer to a call
-  already on its way: what the person types never reaches the room's answers, its transcript or its files.
+  already on its way; and a hand starts only once the room's other calls have answered, since one still running
+  would end, and the server write its page, while the tab is the person's: what the person types never reaches the
+  room's answers, its transcript or its files.
 - Each text or key the person sends marks the field it goes to, that field's autocomplete off while they type, so the
   browser saves none of it. At the end (Done, `take`, its time or either side's end) what they typed and the page did
   not take is emptied before the tab is the room's again, so the person presses the form's own send before Done; when

@@ -8,15 +8,18 @@
 // the person's text and the point as data in them, never code of the room's; that tool stays out of the room's allow. One
 // hand a process, browserHandMinutes at most (web.json's fetch section, as web_browser's); it ends on take, the person's
 // Done, its time or either side's end. While it holds the tab, starting, live or ending, every call of the room's but
-// browser_hand is refused in words, its reads too, and so is the answer to one already on its way. Each text or key the
-// person sends marks its field first, that field's autocomplete off; at the end the marked fields still on the page are
-// emptied, or the tab sent to about:blank when that cannot run, before the tab is the room's again, and the first answer
-// after an end says why it ended and which of the two. A worker never hands: it has no person to hand to.
+// browser_hand is refused in words, its reads too, and so is the answer to one already on its way; and a hand starts only
+// once the room's other calls have answered, since one still running would end, and the server write its page, while the
+// tab is the person's. Each text or key the person sends marks its field first, that field's autocomplete off; at the end
+// the marked fields still on the page are emptied, or the tab sent to about:blank when that cannot run, before the tab is
+// the room's again, and the first answer after an end says why it ended and which of the two. A worker never hands: it has
+// no person to hand to.
 import { handHost, startHand, tailnet } from "./hand.mjs";
 
 export const HAND = "browser_hand";
 export const DRIVE = "browser_run_code_unsafe";
 export const CALL_MS = 15000;
+export const ASKED_MS = 600000; // a call of the room's with no answer in this long no longer holds a hand back
 export const HAND_TOOL = {
   name: HAND,
   description:
@@ -103,7 +106,8 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
   const lists = new Set(); // the client's tools/list calls, whose answers get browser_hand
   const mine = new Map(); // this proxy's own calls, by id: { resolve, reject, timer }
   const notes = new Map(); // a client call's id: the note put before its answer
-  const asked = new Map(); // the room's calls on their way to the server, by id: the tool's name
+  const asked = new Map(); // the room's calls on their way to the server, by id: the tool's name and when it was sent
+  const now = deps.now ?? Date.now;
   let pending = ""; // why the last hand ended, for the next answer
   let n = 0;
   let gone = false; // the server ended: nothing more is sent to it or waited for
@@ -240,6 +244,8 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
     if (worker) return said("browser_hand: a tab is never handed from a worker: a worker has no person to hand it to; leave this form's send to the room's own turn, where the person is", true);
     if (slot?.ending) await slot.ending;
     if (slot?.shut) return said(`browser_hand: ${SHUT}`, true);
+    // a call of the room's still running would end, and the server write its page, while the tab is the person's
+    if (!slot && running()) return said("browser_hand: another call of this browser's has not answered yet, and it would end while the tab is on the person's screen: ask again once it has answered", true);
     const s = slot ?? claim();
     const no = await s.starting;
     return no ? said(no, true) : handed(s);
@@ -248,6 +254,12 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
   const answer = (id, result) => toClient(JSON.stringify({ jsonrpc: "2.0", id, result }));
   // While a hand holds the tab, starting, live or ending, every call of the room's but browser_hand is refused, its reads
   // too, and so is the answer to one already on its way: no word of the page is in it.
+  // Whether a call of the room's is still on its way: one sent less than ASKED_MS ago with no answer yet.
+  const running = () => {
+    const t = now() - ASKED_MS;
+    for (const a of asked.values()) if (a.at >= t) return true;
+    return false;
+  };
   const waits = (name) => said(slot?.shut ? `${name} waits: ${SHUT}` : `${name} waits: the tab is on the person's screen. browser_hand with action take ends that now; until then this browser's every other tool waits, its reads too`, true);
 
   async function client(line) {
@@ -267,7 +279,7 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
         return answer(msg.id, out);
       }
       if (slot) return answer(msg.id, waits(name));
-      asked.set(msg.id, String(name));
+      asked.set(msg.id, { name: String(name), at: now() });
       if (pending) notes.set(msg.id, pending);
       pending = "";
     }
@@ -289,7 +301,7 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
       clearTimeout(timer);
       return msg.error ? reject(new Error(String(msg.error.message ?? "the browser's server refused the call"))) : resolve(msg.result);
     }
-    const name = reply ? asked.get(msg.id) : undefined;
+    const name = reply ? asked.get(msg.id)?.name : undefined;
     if (name !== undefined) asked.delete(msg.id);
     if (name !== undefined && slot) {
       notes.delete(msg.id); // the note of an end before this hand, over now

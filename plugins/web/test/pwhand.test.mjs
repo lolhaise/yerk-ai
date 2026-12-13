@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { test } from "node:test";
-import { CODE, DRIVE, HAND, HAND_TOOL, marked, mcpPage, proxy } from "../lib/pwhand.mjs";
+import { ASKED_MS, CODE, DRIVE, HAND, HAND_TOOL, marked, mcpPage, proxy } from "../lib/pwhand.mjs";
 
 const MARK = ["YERK", "HAND"].join("");
 const JPEG = Buffer.from("a frame's bytes");
@@ -38,9 +38,9 @@ function standIn({ drives = true, count = 1, fail = () => false, hold = () => fa
   return { got, toServer, toClient, bind: (x) => (p = x) };
 }
 
-function wired({ drives, worker = false, settings = {}, startHand, page, callMs, count, fail, hold } = {}) {
+function wired({ drives, worker = false, settings = {}, startHand, page, callMs, count, fail, hold, now } = {}) {
   const s = standIn({ drives, count, fail, hold });
-  const deps = { tailnet: async () => "", ...(startHand ? { startHand } : {}), ...(page ? { page } : {}), ...(callMs ? { callMs } : {}) };
+  const deps = { tailnet: async () => "", ...(startHand ? { startHand } : {}), ...(page ? { page } : {}), ...(callMs ? { callMs } : {}), ...(now ? { now } : {}) };
   const p = proxy({ toClient: s.toClient, toServer: s.toServer, settings, worker, deps });
   s.bind(p);
   return { p, got: s.got };
@@ -185,10 +185,29 @@ test("the tab is the person's until it is back: each read is refused while the h
   }
 });
 
-test("an answer to a call the room sent before the hand, coming while the hand is live, is the refusal and never the answer", async () => {
+test("a hand is not started while a call of the room's has not answered: it would end on the person's screen; once it has answered the hand starts", async () => {
   const { p, got } = wired();
   await p.client(call(1, "browser_wait_for", { time: 30 }));
+  await p.client(call(2, HAND));
+  const no = got.toClient.find((m) => m.id === 2);
+  assert.equal(no.result.isError, true);
+  assert.match(textOf(no), /^browser_hand: another call of this browser's has not answered yet, and it would end while the tab is on the person's screen: ask again once it has answered$/);
+  assert.equal(p.live(), false);
+  assert.equal(got.codes.length, 0); // no frame was asked for: the hand never started
+  p.server(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "the page as it stands" }] } }));
+  assert.deepEqual(got.toClient.find((m) => m.id === 1).result.content, [{ type: "text", text: "the page as it stands" }]); // no hand held the tab
+  await p.client(call(3, HAND));
+  assert.equal(p.live(), true);
+  await p.client(call(4, HAND, { action: "take" }));
+  assert.equal(p.live(), false);
+});
+
+test("an answer to a call the room sent before the hand, coming while the hand is live, is the refusal and never the answer", async () => {
+  let t = 1_000_000;
+  const { p, got } = wired({ now: () => t });
+  await p.client(call(1, "browser_wait_for", { time: 30 }));
   assert.ok(got.lines.some((m) => m.id === 1));
+  t += ASKED_MS + 1; // a call with no answer in this long no longer holds a hand back, and its answer may still come
   await p.client(call(2, HAND));
   assert.equal(p.live(), true);
   p.server(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "the page as it stands" }] } }));
