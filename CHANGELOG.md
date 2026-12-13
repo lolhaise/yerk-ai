@@ -24,6 +24,26 @@ alone, as the path it sees it at (such as `/data`); unset, the tool says the roo
 budgets.toml's `yerk_tools` rises by 619 and the session start's total with it, the per-message recall part by 17
 (the "what can you do" census with the new ability's name) and its cap with it, and its `[code]` ceiling by 55.
 
+### need-2026-12-12-186 (a person's room takes its person's words from a website, set up from an owner's room, no restart)
+
+- A website that posts a person's words into their room's channel through a webhook got no turn: Yerk answered a webhook
+  only when yerkd.toml's `test_senders` named it, a list read once at the start and answered as the owner, the `people`
+  tool refused a webhook, and no room edits yerkd.toml or restarts Yerk, so each new person's site waited on both.
+- Now the `people` tool takes op `site`: `person` names a message the site's webhook sent in the room's own channel (its id,
+  the [m:ID] that ends its day-log line, or its link), and from its next message on that webhook is answered there as the
+  room's person, never as the owner, at every start after too. `drop` by the webhook's name or id stops it, and with no op
+  the tool lists it. Only on the owner's own words of that turn.
+- The tool's new `room` lets an owner's room read or change another room's people and sites in that room's place, so the
+  room that made a person's room sets up its site too; its lines name that room. No other room may name one.
+- A site's webhook is never a test sender's, Yerk's own, a bot's or another assistant's message, and never added in a room
+  that answers no person or where rooms.toml's `people` is refused at the start (each said in words); a room whose person
+  is dropped answers its site no more. Its messages pass the webhook loop guard as a test sender's do. It is kept in the
+  daemon's override under the state folder beside the people the room answers; yerkd.toml and rooms.toml are never
+  written, and `test_senders` stays the owner's test list.
+
+**Upgrading**: nothing to do. budgets.toml's `yerk_tools` rises by 339 (the `people` entry) with the session total, the
+per-message recall part and its cap by 12 (the census's new name), and the [code] ceiling by 96.
+
 ### parallel-needs-2026-12-12 (up to [needs] at_once needs built, checked and read cold at once, landed one at a time in order)
 
 - With `[needs] at_once` above 1, up to that many needs are on the road at once: each is built as soon as it is filed,

@@ -2110,6 +2110,18 @@ needs = "a room on Discord whose privacy is family or shared, with a layer of it
 free_path = "this is the free path"
 asked_as = ["answer them too", "answer this person too", "reply to them too", "add a person to this room", "who do you answer here"]
 
+# need-2026-12-12-186: an owner room made a person's room for someone who chats on a website, which posts their words into
+# that room's channel through a webhook, and the webhook got no turn: Yerk answered a webhook only on yerkd.toml's
+# test_senders (read at the start, answered as the owner), the people tool refused a webhook, and no room edits yerkd.toml
+# or restarts Yerk, so each new person's site waited on a settings edit and a restart.
+[abilities.room-sites]
+state = "built"
+what = "A person's room takes its person's words from a website that posts them into the room's own channel through a webhook, set up from an owner's room on the owner's own words of that turn with no settings edit and no restart: the `people` tool's `site` names the webhook by a message it sent there (its id, the [m:ID] that ends its day-log line, or its link), its `room` naming that person's room, and the webhook's next message is a person's turn there, answered as the room's person and never as the owner, at every start after too; `drop` by the webhook's name or id stops it, and with no op the tool lists it. Never a test sender's webhook (yerkd.toml answers those as the owner), Yerk's own, a bot's or another assistant's message, never in a room that answers no person or where rooms.toml's `people` is refused at the start, each said in words; its messages pass the webhook loop guard; kept in the daemon's own file under the state folder beside the people the room answers, yerkd.toml and rooms.toml never written."
+tier = "free"
+needs = "a person's room on Discord (privacy family or shared, a layer of its own) that answers its person, and a site that posts that person's words through a webhook on the room's channel; nothing to set"
+free_path = "this is the free path"
+asked_as = ["messages from the website", "the website's webhook", "chat on the website", "chat on the site", "a person's web chat"]
+
 # need-2026-12-09-170: an owner room was asked for a new channel to try a person's room out in, and could make neither the
 # channel (its Discord tool only reads and posts) nor the room behind it (`yerk room add` writes rooms.toml, which no room
 # writes), so a person had to run it.
@@ -2837,5 +2849,5 @@ needs = ["later", "key:github"]
 what = "always on: memory, rooms, jobs, workers, the gates and the docs"
 group = "core"
 default = "on"
-abilities = ["abilities", "assistant-ask", "assistant-files", "attachments", "browser-folder", "browser-uploads", "capture", "claude-docs", "data-science", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "new-room", "open-loops", "person-logins", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-files", "room-people", "room-settings", "room-usage", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
+abilities = ["abilities", "assistant-ask", "assistant-files", "attachments", "browser-folder", "browser-uploads", "capture", "claude-docs", "data-science", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "new-room", "open-loops", "person-logins", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-files", "room-people", "room-settings", "room-sites", "room-usage", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
 needs = []

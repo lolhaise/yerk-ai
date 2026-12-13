@@ -635,10 +635,10 @@ def override(state: Path, name: str) -> dict[str, Any]:
         return {}
 
 
-def added(state: Path, name: str) -> list[dict[str, str]]:
+def added(state: Path, name: str, key: str = "people") -> list[dict[str, str]]:
     """The people the owner had a room answer by asking (the people tool), from its override: each {"id", "name", "day",
-    "by"} whose id is a Discord user id; [] when none."""
-    raw = override(state, name).get("people")
+    "by"} whose id is a Discord user id; [] when none. `key` "sites": the webhooks it answers as its person (`site`)."""
+    raw = override(state, name).get(key)
     return [{k: str(v) for k, v in p.items()} for p in raw if isinstance(p, dict) and discord_id(p.get("id"))] if isinstance(raw, list) else []
 
 

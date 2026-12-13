@@ -106,7 +106,7 @@ class Daemon(Protocol):
     async def tool_zoom(self, room: str, path: str, x0: float, y0: float, x1: float, y1: float) -> dict[str, Any]: ...
     async def tool_form_file(self, room: str, path: str) -> dict[str, Any]: ...
     async def tool_show(self, room: str, path: str, screen: str = "") -> dict[str, Any]: ...
-    async def tool_people(self, room: str, op: str, person: str = "", said: str = "") -> dict[str, Any]: ...
+    async def tool_people(self, room: str, op: str, person: str = "", said: str = "", of: str = "") -> dict[str, Any]: ...
     async def tool_saved(self, room: str, name: str = "", part: str = "") -> dict[str, Any]: ...
     async def tool_logins(self, room: str, op: str = "", name: str = "", site: str = "", user: str = "", length: int = 16,
                           symbols: bool = True) -> dict[str, Any]: ...
@@ -347,12 +347,15 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         return json.dumps(await daemon.tool_settings(caller_room(ctx), model, effort, account))
 
     @mcp.tool()
-    async def people(op: str = "", person: str = "", said: str = "", *, ctx: Context) -> str:
+    async def people(op: str = "", person: str = "", said: str = "", room: str = "", *, ctx: Context) -> str:
         """Who this room answers in its channel besides the owner, and the owner's change to it ("answer them here too"): op
         `add` with `person` one of their messages in this channel, by the id in the [m:ID] that ends its day-log line or by
-        its link, answers them from their next message on; `drop` with their handle or id stops one so added; no op says who
-        is answered. `said` is the owner's own words in this turn asking it, three or more. Say its `line`."""
-        return json.dumps(await daemon.tool_people(caller_room(ctx), op, person, said))
+        its link, answers them from their next message on; op `site` with `person` a message a website's webhook sent here
+        (a site posting the room's person's words) answers that webhook as the room's person from its next message on;
+        `drop` with their handle or id stops one so added; no op says who is answered. `room`, from the owner's rooms
+        alone: another room by its name, read or changed in this one's place. `said` is the owner's own words in this
+        turn asking it, three or more. Say its `line`."""
+        return json.dumps(await daemon.tool_people(caller_room(ctx), op, person, said, room))
 
     @mcp.tool()
     async def logins(op: str = "", name: str = "", site: str = "", user: str = "", length: int = 16, symbols: bool = True, *,

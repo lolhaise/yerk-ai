@@ -1747,53 +1747,94 @@ class Yerkd:
             return next((m for m in self.rooms[room].inflight
                          if len(want.split()) >= 3 and m.sender == "owner" and want in " ".join(m.text.split()).casefold()), None)
 
-    async def tool_people(self, room: str, op: str, person: str = "", said: str = "") -> dict[str, Any]:
+    async def tool_people(self, room: str, op: str, person: str = "", said: str = "", of: str = "") -> dict[str, Any]:
         """The `people` tool: who `room` answers besides the owner, with no op; on the owner's own words of this turn (`said`,
         owner_said), one more from their next message on, a person who wrote in its own channel, by that message (`add`, the
-        adapter's author), or one so added no more (`drop`, by handle or id). Kept in the daemon's override over rooms.toml,
-        which is never written, and joined to its `people` at each start (join_added); never where rooms.toml's `people`
-        would be refused (unpeopled)."""
-        kept, op, given = added(self.state, room), op.strip().lower(), person.strip()
+        adapter's author), a site that posts the room's person's words through a webhook on that channel, by a message the
+        webhook sent there (`site`, the adapter's site: answered as that person, never the owner, in a room that answers one),
+        or one so added no more (`drop`, by handle or id). `of`, another room by its name, from an owner's room alone
+        (elsewhere): that room's in place of `room`'s, its lines saying its name. Kept in the daemon's override over
+        rooms.toml, which is never written, and joined at each start (join_added, sites_on); never where rooms.toml's
+        `people` would be refused (unpeopled)."""
+        there, op, given = of.strip().lstrip("#") or room, op.strip().lower(), person.strip()
+        if there != room and (why := self.elsewhere(room, there)):
+            return {"ok": False, "line": why}
+        kept, hooks = added(self.state, there), added(self.state, there, "sites")
         def who(p: dict[str, str]) -> str:
             return f"@{p['name']}" if p.get("name") else p["id"]
-        if room not in self.rooms or not op:
-            ids = people(room, self.room_confs.get(room, {}))
+        def line(text: str, **kw: str) -> str:              # `there`'s line, said by its name from another room
+            text = text if there == room else words.in_room(text, there)
+            return text.format(**kw) if kw else text
+        if there not in self.rooms or not op:
+            ids, on = people(there, self.room_confs.get(there, {})), self.sites_on(there) if there in self.rooms else frozenset()
             also = "".join(words.PEOPLE_ONE.format(who=who(p), day=p.get("day", "")) for p in kept if int(p["id"]) in ids)
+            also += "".join(words.SITE_ONE.format(who=who(s), day=s.get("day", "")) for s in hooks if int(s["id"]) in on)
             n = len(ids - {int(p["id"]) for p in kept})
-            return {"ok": True, "line": words.PEOPLE_NOW.format(also=also + (words.PEOPLE_LISTED.format(n=n) if n else ""))}
-        if op not in ("add", "drop"):
+            return {"ok": True, "line": line(words.PEOPLE_NOW, also=also + (words.PEOPLE_LISTED.format(n=n) if n else ""))}
+        if op not in ("add", "drop", "site"):
             return {"ok": False, "line": words.PEOPLE_OPS}
-        if op == "add" and (why := self.unpeopled(room)):
-            return {"ok": False, "line": why}
+        if op in ("add", "site") and (why := self.unpeopled(there)):
+            return {"ok": False, "line": line(why)}
+        if op == "site" and not people(there, self.room_confs[there]):
+            return {"ok": False, "line": line(words.SITE_NO_PERSON)}
         if (m := self.owner_said(room, said)) is None:
             return {"ok": False, "line": words.PEOPLE_NOT_SAID}
         if op == "drop":
-            listed, low = self.listed[room], given.lstrip("@").casefold()
+            listed, low = self.listed[there], given.lstrip("@").casefold()
             hit = next((p for p in kept if low in (p["id"], p.get("name", "").casefold())), None)
+            if hit is None and (gone := next((s for s in hooks if low in (s["id"], s.get("name", "").casefold())), None)):
+                self.joined(there, [s for s in hooks if s is not gone], "sites")
+                log.info("people: room %s answers the site's webhook %s no more, on the owner's m:%s in %s", there, gone["id"], m.id, room)
+                return {"ok": True, "line": line(words.SITE_DROPPED, who=who(gone))}
             if (int(hit["id"]) if hit else discord_id(given)) in listed:       # in rooms.toml too: the owner's file to edit
-                return {"ok": False, "line": words.PEOPLE_IN_TOML.format(who=who(hit) if hit else given)}
+                return {"ok": False, "line": line(words.PEOPLE_IN_TOML, who=who(hit) if hit else given)}
             if hit is None:
-                return {"ok": False, "line": words.PEOPLE_NO_ONE.format(given=given, who=", ".join(map(who, kept)) or words.PEOPLE_NONE)}
-            self.joined(room, [p for p in kept if p is not hit])
-            log.info("people: room %s answers %s no more, on the owner's m:%s", room, hit["id"], m.id)
-            return {"ok": True, "line": words.PEOPLE_DROPPED.format(who=who(hit)) + await asyncio.to_thread(self.relogin, room)}
+                return {"ok": False, "line": line(words.PEOPLE_NO_ONE, given=given, who=", ".join(map(who, [*kept, *hooks])) or words.PEOPLE_NONE)}
+            self.joined(there, [p for p in kept if p is not hit])
+            log.info("people: room %s answers %s no more, on the owner's m:%s in %s", there, hit["id"], m.id, room)
+            return {"ok": True, "line": line(words.PEOPLE_DROPPED, who=who(hit)) + await asyncio.to_thread(self.relogin, there)}
         at = watch.message(given) or ((None, int(given)) if re.fullmatch(r"\d{1,20}", given) else None)
         if at is None:
-            return {"ok": False, "line": words.PEOPLE_NOT_MESSAGE.format(given=words.no_paths(given)[:120])}
-        if (author := getattr(self.channels.get(room), "author", None)) is None:
-            return {"ok": False, "line": words.WATCH_NO_DISCORD}
+            return {"ok": False, "line": line(words.SITE_NOT_MESSAGE if op == "site" else words.PEOPLE_NOT_MESSAGE,
+                                              given=words.no_paths(given)[:120])}
+        if (read := getattr(self.channels.get(there), "site" if op == "site" else "author", None)) is None:
+            return {"ok": False, "line": line(words.WATCH_NO_DISCORD)}
         try:
-            uid, handle = await author(room, *at)
+            uid, handle = await read(there, *at)
         except watch.Failed as e:
-            return {"ok": False, "line": str(e)}
+            return {"ok": False, "line": line(str(e))}
+        p = {"id": str(uid), "name": handle, "day": f"{(now := datetime.now(self.memory.tz)):%b} {now.day}", "by": f"m:{m.id}"}
+        if op == "site":
+            if p["id"] in {s["id"] for s in hooks}:
+                return {"ok": True, "line": line(words.SITE_ALREADY, who=who(p))}
+            self.joined(there, [*hooks, {**p, "by": f"{room} m:{m.id}"}], "sites")
+            log.info("people: room %s answers the site's webhook %s as its person, on the owner's m:%s in %s", there, uid, m.id, room)
+            return {"ok": True, "line": line(words.SITE_ADDED, who=who(p))}
         if not uid:
             return {"ok": False, "line": words.PEOPLE_THE_OWNER}
-        p = {"id": str(uid), "name": handle, "day": f"{(now := datetime.now(self.memory.tz)):%b} {now.day}", "by": f"m:{m.id}"}
-        if uid in people(room, self.room_confs[room]):
-            return {"ok": True, "line": words.PEOPLE_ALREADY.format(who=who(p))}
-        self.joined(room, [*kept, p])
-        log.info("people: room %s answers %s too, on the owner's m:%s", room, uid, m.id)
-        return {"ok": True, "line": words.PEOPLE_ADDED.format(who=who(p)) + await asyncio.to_thread(self.relogin, room)}
+        if uid in people(there, self.room_confs[there]):
+            return {"ok": True, "line": line(words.PEOPLE_ALREADY, who=who(p))}
+        self.joined(there, [*kept, p])
+        log.info("people: room %s answers %s too, on the owner's m:%s in %s", there, uid, m.id, room)
+        return {"ok": True, "line": line(words.PEOPLE_ADDED, who=who(p)) + await asyncio.to_thread(self.relogin, there)}
+
+    def elsewhere(self, room: str, there: str) -> str:
+        """Why `room` may not read or change who room `there` answers (the people tool's `room`), "" when it may: an owner's
+        room alone, of a room this daemon runs."""
+        if not self.owner(room) or room not in self.rooms:
+            return words.PEOPLE_ELSEWHERE
+        return "" if there in self.rooms else words.PEOPLE_NO_ROOM.format(room=words.no_paths(there)[:60])
+
+    def sites_on(self, room: str) -> frozenset[int]:
+        """The webhooks `room` answers in its own channel as its person (tool_people's `site`), as its override keeps them:
+        none in a room that can answer no one but the owner now (unpeopled) or answers no person (rooms.toml changed since),
+        said in the log; the file keeps them for the owner's next word."""
+        ids = frozenset(int(s["id"]) for s in added(self.state, room, "sites"))
+        if ids and (why := self.unpeopled(room) or ("" if people(room, self.room_confs[room]) else words.SITE_NO_PERSON)):
+            log.warning("people: room %s answers none of the %d sites' webhooks the owner added: %s", room, len(ids), why.splitlines()[0])
+            return frozenset()
+        return ids
+
 
     def unpeopled(self, room: str) -> str:
         """Why `room` can answer no one but the owner, as the start refuses rooms.toml's `people` (config.people, context.walls),
@@ -1806,15 +1847,18 @@ class Yerkd:
             return words.PEOPLE_OWNER_ROOM if "privacy" in str(e) else words.PEOPLE_SHELL if "Bash" in str(e) else words.PEOPLE_LAYER
         return ""
 
-    def joined(self, room: str, kept: list[dict[str, str]]) -> None:
-        """`kept`, the people the owner had `room` answer by asking, into its override, and with rooms.toml's (`listed`) its
-        `people` from the next message on: its conf, which its Room reads, and the adapter's (answer)."""
-        over = {**override(self.state, room), "people": kept}
+    def joined(self, room: str, kept: list[dict[str, str]], key: str = "people") -> None:
+        """`kept`, the people the owner had `room` answer by asking (`key` "sites": the sites' webhooks it answers as its
+        person), into its override, and with rooms.toml's (`listed`) its `people` from the next message on: its conf, which
+        its Room reads, and the adapter's (answer), its sites' webhooks with them (hear: none once it answers no person)."""
+        over = {**override(self.state, room), key: kept}
         (self.state / "rooms" / room).mkdir(parents=True, exist_ok=True)
         write_private(self.state / "rooms" / room / "override.json", json.dumps(over))
         self.join_added(room)
         if (answer := getattr(self.channels.get(room), "answer", None)) is not None:
             answer(room, people(room, self.room_confs[room]))
+        if (hear := getattr(self.channels.get(room), "hear", None)) is not None:
+            hear(room, self.sites_on(room))
 
     def join_added(self, room: str) -> None:
         """The people the owner had `room` answer by asking (tool_people), joined to rooms.toml's in its conf: at the start, and
@@ -3188,7 +3232,8 @@ class Yerkd:
             kind, _, cid = str(conf.get("channel", "")).partition(":")
             wk, _, wid = str(conf.get("watch", "")).partition(":")     # read as the room's own, written to by an owner room's `ask` alone
             if kind == "discord" and cid.isdigit():
-                dc.add_room(int(cid), self.add_room(name, dc), int(wid) if wk == "discord" and wid.isdigit() else None, people(name, conf))
+                dc.add_room(int(cid), self.add_room(name, dc), int(wid) if wk == "discord" and wid.isdigit() else None, people(name, conf),
+                            self.sites_on(name))
         if not dc.rooms:
             raise SystemExit("no room has a discord:<channel id> in rooms.toml")
         self.workers.begin(asyncio.get_running_loop())

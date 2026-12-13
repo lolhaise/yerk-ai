@@ -104,7 +104,7 @@ def test_thirty_five_preloaded_tools_with_slim_schemas(tmp_path):
     assert list(tools["logins"].inputSchema["properties"]) == ["op", "name", "site", "user", "length", "symbols"]
     assert list(tools["unsend"].inputSchema["properties"]) == ["messages", "text"]
     assert list(tools["saved"].inputSchema["properties"]) == ["name", "part"]
-    assert list(tools["people"].inputSchema["properties"]) == ["op", "person", "said"]
+    assert list(tools["people"].inputSchema["properties"]) == ["op", "person", "said", "room"]   # room: another room's, from an owner's room
     assert list(tools["zoom"].inputSchema["properties"]) == ["path", "x0", "y0", "x1", "y1"] and "`zoom`" in context.MECHANICS.read_text()
     assert list(tools["attachments"].inputSchema["properties"]) == ["message", "name"]
     assert list(tools["page"].inputSchema["properties"]) == ["code", "tests", "marks", "hint", "bar", "timer", "stall", "chat", "open", "where",
