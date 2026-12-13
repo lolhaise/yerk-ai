@@ -23,10 +23,10 @@ files into pieces changes.
 
 **Upgrading**: set `browser_folder` in rooms.toml for each room whose browser add-on sees its `work/browser` folder
 alone, as the path it sees it at (such as `/data`); unset, the tool says the room's browser reads its work folder.
-budgets.toml's `yerk_tools` rises by 619 and the session start's total with it (148,328 over need-2026-12-12-181's
-147,709), the per-message recall part by 17 (the "what can you do" census with the new ability's name, 2,824) and its
-cap with it (6,474), and its `[code]` ceiling by 55. With the recall part at 2,824, one more of a room's own lines on
-a message's topic fits in it than at main's 2,807.
+budgets.toml's `yerk_tools` rises by 619 and the session start's total with it (148,581 over need-2026-12-12-184's
+147,962), the per-message recall part by 17 (the "what can you do" census with the new ability's name, 2,836) and its
+cap with it (6,486), and its `[code]` ceiling by 55 (48,782 over need-2026-12-12-180's 48,727). The recall part at
+2,836 holds the same lines of a room's own on a message's topic as main's 2,819.
 
 ### need-2026-12-12-180 (a new person goes on the texting reply list from the owner's main room, on their word)
 
