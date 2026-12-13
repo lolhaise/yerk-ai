@@ -1553,7 +1553,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-13, disk-churn-2026-12-13 (B): a worker's uv cache linked by symlink (UV_LINK_MODE beside UV_CACHE_DIR, kept for claude's shell), not folded to fit: workers.py 2. 49,902: 49,900 plus 2.
 
-- `lines = 49902`
+2026-12-13, disk-churn-2026-12-13 (the papers): the retention command's help and the built and pytest settings say those trees are deleted where they stand: cli.py 1, config.py 1. 49,904: 49,902 plus 2.
+
+- `lines = 49904`
 
 ## Uncapped
 

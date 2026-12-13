@@ -7,6 +7,30 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-12-13
+
+### disk-churn-2026-12-13 (what a finished worker's run built is deleted where it stands, and a worker's environment links into its uv cache instead of copying it)
+
+- The nightly sweep deletes what a finished worker's run built (each virtual environment and each `__pycache__`,
+  `.mypy_cache`, `.ruff_cache`, `.pytest_cache` and `node_modules` folder) and its pytest temp folders (`pytest-of-*`)
+  where they stand once their days are past (`[retention] built` and `pytest`, a day each by default), never through
+  the state folder's trash. They can be built again, so a week in the trash only held the disk longer. Every guard
+  stays: a finished worker inside its `workers` days only, a link never followed or removed, a folder a process holds
+  left for another night, nothing of a room. A folder that will not go stays where it is and the sweep says so once
+  the rest went, as an emptied trash day does.
+- `yerk retention` says them deleted (`built: 7 deleted`, `would be deleted` on a dry run), counted as the disk the
+  delete gave back; `retention.json` keeps its shape with each kind under its own name, so yesterday's file reads as
+  today's, and the morning line says `built ... deleted`.
+- A worker whose home is hidden, and a people room's worker with its own uv cache, now run with `UV_LINK_MODE=symlink`
+  beside `UV_CACHE_DIR`, and Claude Code's shell keeps it. uv links from its cache by hardlink, which fails between the
+  cache's bind and the worker's, so uv copied every package whole into each environment; now an environment is links
+  into the cache the worker already has. Such an environment needs its cache while it lives: the sweep never touches
+  the workers' shared cache, and a people room's worker's own cache, in its folder, stays until the folder goes but for
+  what in it the sweep reads as built, which goes the same night as the worker's environments.
+
+**Upgrading**: nothing to do. `[retention] trash` keeps its meaning for everything else, and the built trees already in
+a trash leave by its own days. budgets.toml's `[code]` ceiling rises by 17 to 49,904 (over main's 49,887).
+
 ## 2026-12-12
 
 ### room-races-2026-12-12 (no folder of a room can be swapped for a link between Yerk's check and its write or read, and the rooms' walls live in a module of their own)
