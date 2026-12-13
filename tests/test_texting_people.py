@@ -483,6 +483,21 @@ def test_add_never_makes_a_sheet_on_file_theirs_and_changes_nothing(tmp_path):
     assert files(f) == before and "casey" not in people.load(f).people and not (f.parent / "sheets.log").exists()
 
 
+def test_add_never_writes_through_a_link_left_at_the_new_keys_sheet_path(tmp_path):
+    """A link at people/<key>.toml that points nowhere counts as a sheet there (lexists, never exists, which reads such a
+    link as no file), so the add is refused in the sheet's own line and nothing is written through it."""
+    from yerk_ai.room import Inbound
+    y, rooms, f, tool = daemon(tmp_path)
+    rooms["owner-room"].inflight = [Inbound("m8", "owner", ADD)]
+    (f.parent / "people").mkdir(exist_ok=True)
+    outside = tmp_path / "outside-the-list.toml"
+    (f.parent / "people" / "casey.toml").symlink_to(outside)
+    before = files(f)
+    assert tool("owner-room", "add", "casey", f"Casey, {C1}", said="please put Casey on texting") == {
+        "ok": False, "line": words.TEXTING_ADD_SHEET.format(sheet="people/casey.toml")}
+    assert files(f) == before and not outside.exists() and "casey" not in people.load(f, False).people
+
+
 def test_add_with_a_sheet_on_the_list_that_does_not_read_is_refused_before_a_byte_is_written(tmp_path, monkeypatch):
     from yerk_ai.room import Inbound
     y, rooms, f, tool = daemon(tmp_path)

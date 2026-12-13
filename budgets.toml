@@ -8,7 +8,7 @@
 # The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and
 # Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 [session_start]
-total = 147709
+total = 147962
 
 # Load order, most stable first, so the cached start of the prompt survives.
 # The first parts are Claude Code's own (its default prompt, the built-in tools
@@ -603,10 +603,19 @@ total = 147709
 # 14,287 to 14,428 bytes (its branch need-2026-12-12-181), the entry as a room's JSON spaces it 7,883 to 8,024 before
 # Claude Code's own key, 141 more (description words only), so 14,405 to 14,546. No other line was lowered to pay for
 # it, the total rose by the 141 (folded over need-2026-12-12-186: 147,568 to 147,709).
+# 2026-12-12, need-2026-12-12-184: the `worker` and `schedule` tools' words on `room` (an owner room names any room; a
+# room with people's worker or agent job runs behind that room's walls), 111 and 88 as a room's JSON spaces the two
+# entries, measured the way the `ask` (729) and `codes` (826) lines were: yerk_tools 42,033 to 42,232. No other line
+# was lowered to pay for it, the total rose by the 199 (to 147,428); folded over need-2026-12-12-186's 339 above, yerk_tools
+# 42,372 to 42,571 and the total 147,568 to 147,767.
+# 2026-12-12, need-2026-12-12-184's fix: the same two tools' words say an owner room that is not sealed names any room (a
+# sealed one gets the own-room line), 19 and 35 as a room's JSON spaces the two entries, measured the way the 111 and 88
+# above were: yerk_tools 42,571 to 42,625 on main's 186 folded in. No other line was lowered to pay for it, the total rose
+# by the 54 (to 147,821; folded over need-2026-12-12-181's 141 above, 147,962).
 [session_start.claude_code]
 claude_code_prompt = 10966
 builtin_tools = 12132
-yerk_tools = 42372
+yerk_tools = 42625
 deferred_tool_names = 6180
 mcp__hands__ = 14546
 mcp__web-ladder__web_image = 913
@@ -788,7 +797,8 @@ typical = 1500
 # 2026-12-11, need-2026-12-11-179: 6,416 to 6,431, the recall part's 15 below.
 # 2026-12-12, need-2026-12-12-186: 6,431 to 6,443, the recall part's 12 below.
 # 2026-12-12, need-2026-12-12-181, folded over need-2026-12-12-186: 6,443 to 6,457, the recall part's 14 below.
-cap = 6457
+# 2026-12-12, need-2026-12-12-184, folded over need-2026-12-12-186 and need-2026-12-12-181: 6,457 to 6,469, the recall part's 12 below.
+cap = 6469
 
 # The parts every message carries, one cap each: the clock line, the metadata line and, in an owner room, the place line.
 [per_message.parts]
@@ -909,7 +919,16 @@ output_cap = 10000
 # store's checkout paid with another card the owner saved when the store shows the card it keeps first); the census
 # rides whole or not at all, so 14 more, exactly what the name needs, no other ability's words cut. The twenty episodic
 # questions' finding at 2,000 stands; the cap above rose by the same 14.
-recall = 2807
+# 2026-12-12, need-2026-12-12-184: 2,793. On a fresh install (no key, none of the programs) the answer to "what can you
+# do" needs 2,781 on main 42d8aff5 as the recall part renders it, and 2,793 with this branch's room-admin name (an owner
+# room runs every room of the install with its own tools); the census rides whole or not at all, so 12 more, exactly
+# what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap
+# above rose by the same 12.
+# 2026-12-12, need-2026-12-12-184 folded over need-2026-12-12-186: 2,805. The census carries both names, room-sites and
+# room-admin, 12 each as the recall part renders them, so 2,793 with either alone and 2,805 with both; no other ability's
+# words cut, and the cap above rose by the same 12.
+# 2026-12-12, need-2026-12-12-184 folded over need-2026-12-12-181 too: 2,819 (181's 2,807 and room-admin's 12).
+recall = 2819
 # Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook
 # or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 rules = 1500
@@ -3379,10 +3398,24 @@ secs = 60
 # hear 5; add_room's sites 3; sender_of's site 3; the table and the docstring's line 2), words.py 20 (the site's lines,
 # the other room's and in_room), mcp_server.py 3 (the people entry's `site` and `room`), config.py 0 (added's key).
 # 48,504: 48,408 plus 96.
+# 2026-12-12, need-2026-12-12-184: an owner room that is not sealed runs every room of the install with its own tools,
+# not folded to fit: daemon.py 44 (admin 6, 3 of them its docstring; owner_only's test and docstring 1; worker_there 15,
+# 3 of them its docstring, a room with people's worker behind its walls; the worker tool's route 4, its docstring 1;
+# the schedule tool's docstring 1; layer_reads 19, 6 of them its docstring), mcp_server.py 2 (the two tools' words on
+# `room`), words.py 5 (four lines naming the room, their comment). 48,459: 48,408 plus 51; on main's 186 folded in,
+# 48,555: 48,504 plus 51.
+# 2026-12-12, need-2026-12-12-184's fix (its cold read: a job or a worker for another room reached it with no word, and the
+# two ways into a room with people took different fields), not folded to fit: daemon.py 18 (there_asks 12, 3 of them its
+# docstring, what a room with people's own start takes; worker_there's add-ons on to the start 1; the schedule tool's
+# booking check 4, its docstring 1), gates.py 4 (the two rules and their comment), words.py 2 (the job's line and the
+# add-on line naming the room), mcp_server.py 0 (the two tools' words reflowed). 48,579: 48,555 plus 24, the merged
+# tree as the budget test counts it.
 # 2026-12-12, need-2026-12-12-180's third fix: add hears an address only whole, refuses a number without its + and
 # country code and a sheet already at the new key's path, and reads the list with its sheets before a byte is written,
 # so it never adopts or breaks on a file it did not write; not folded to fit: people.py 10 (add's read of the sheets 5,
 # the sheet on file 2, the + 1, its docstring 1; heard's docstring 1), words.py 1 (the sheet's line). Main e075b4ac
 # folded in beside it (need-2026-12-12-186, at 48,504), no line both sides wrote alike: 48,652, the folded tree counted:
 # 48,504 plus the branch's 148 (its 137 and this fix's 11).
-lines = 48652
+# 2026-12-12, need-2026-12-12-180 folded over need-2026-12-12-184 (at 48,579): 48,727, the folded tree counted, 48,579
+# plus the branch's 148.
+lines = 48727
