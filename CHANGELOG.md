@@ -30,7 +30,7 @@ files into pieces changes.
 **Upgrading**: nothing changes until yerkd.toml names `[watch] hand` or an owner room's add-on keeps an
 `assistant.json` with `hand`. budgets.toml: `yerk_tools` and the session `total` rise by 118 for `ask`'s words (43,642
 and 150,717), the recall part and the per-message `cap` by 16 for the new name in "what can you do" (2,948 and 6,598),
-and `[code] lines` by 130 to 50,257 (over need-2026-12-13-192's 50,127). An install that keeps its own budgets.toml
+and `[code] lines` by 137 to 50,264 (over need-2026-12-13-192's 50,127). An install that keeps its own budgets.toml
 raises them the same.
 
 ### need-2026-12-13-193 (a signed-in site's own data pages, such as its JSON API, read by the page's own request with the headers its pages send)

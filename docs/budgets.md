@@ -1611,7 +1611,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-13, need-2026-12-13-194 folded over need-2026-12-13-193 (main 932554d9, at 50,127): 50,257, the folded tree counted, 50,127 plus the branch's 130 (handoff.py 56, daemon.py 55, words.py 12, page.py 3, config.py 3, mcp_server.py 1), no line both sides wrote alike; the files both changed, daemon.py, mcp_server.py and words.py, merged by themselves.
 
-- `lines = 50257`
+2026-12-13, need-2026-12-13-194, the builder's own read after the fold: the hand command's whole process group killed when its wait runs out, not the command alone, so nothing it started runs on past it, not folded to fit: handoff.py 7 (Popen in place of run, the group's kill, its comment and the docstring's clause). 50,264: 50,257 plus 7.
+
+- `lines = 50264`
 
 ## Uncapped
 

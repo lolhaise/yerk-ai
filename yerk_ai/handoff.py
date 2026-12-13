@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import signal
 import subprocess
 import tempfile
 from pathlib import Path
@@ -33,24 +34,30 @@ def command(said: Any, servers: Any, state: Path | None = None) -> list[str]:
 
 def run(cmd: list[str], text: str, folder: Path, wait: float = WAIT) -> dict[str, Any]:
     """`text` handed over: written to a 0600 file in `folder` (Yerk's state, never a room's work folder), `cmd` run with its
-    path last, its input empty, at most `wait` seconds in a session of its own, the file removed after. {"ok": True,
-    "answer"} with what it printed, else {"ok": False, "error"} in words, "late" set when the wait ran out."""
+    path last, its input empty, at most `wait` seconds in a session of its own, whose whole group is killed when the wait
+    runs out, the file removed after. {"ok": True, "answer"} with what it printed, else {"ok": False, "error"} in words,
+    "late" set when the wait ran out."""
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(prefix="ask-", suffix=".md", dir=folder)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
-        p = subprocess.run([*cmd, name], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
-                           timeout=wait, start_new_session=True)
-    except subprocess.TimeoutExpired:
-        return {"ok": False, "late": True, "error": ""}
+        with subprocess.Popen([*cmd, name], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                              errors="replace", start_new_session=True) as p:
+            try:
+                out, err = p.communicate(timeout=wait)
+            except subprocess.TimeoutExpired:
+                with contextlib.suppress(OSError):
+                    os.killpg(p.pid, signal.SIGKILL)       # what it started too, never left running past the wait
+                p.communicate()
+                return {"ok": False, "late": True, "error": ""}
     except OSError:
         return {"ok": False, "error": words.HAND_NO_PROGRAM.format(name=Path(cmd[0]).name)}
     finally:
         with contextlib.suppress(OSError):
             os.unlink(name)
     if p.returncode:
-        last = next((x.strip() for x in reversed(p.stderr.splitlines()) if x.strip()), "")
+        last = next((x.strip() for x in reversed(err.splitlines()) if x.strip()), "")
         return {"ok": False, "error": words.line(words.no_paths(last), 160) or words.HAND_BROKE}
-    answer = p.stdout.strip()
+    answer = out.strip()
     return {"ok": True, "answer": answer if len(answer) <= MOST else answer[:MOST - 3] + "..."}

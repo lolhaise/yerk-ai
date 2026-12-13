@@ -7,6 +7,7 @@ import asyncio
 import json
 import shutil
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -334,9 +335,9 @@ def handing(tmp_path, conf=None):
     y = Yerkd(private, state)
     y.add_room("example-room", ConsoleChannel())
     (script := tmp_path / "helper.py").write_text(
-        "import os, pathlib, sys, time\n"
+        "import json, os, pathlib, sys, time\n"
         "p = pathlib.Path(sys.argv[-1])\n"
-        "pathlib.Path(sys.argv[1]).write_text(repr((sys.argv[2:], p.read_text(), oct(p.stat().st_mode & 0o777))))\n"
+        "pathlib.Path(sys.argv[1]).write_text(json.dumps([sys.argv[2:], p.read_text(), oct(p.stat().st_mode & 0o777)]))\n"
         "time.sleep(float(os.environ.get('HELPER_SLEEP', '0')))\n"
         "print(os.environ.get('HELPER_SAYS', '" + ANSWER + "'))\n")
     y.conf["watch"] = conf if conf is not None else {"hand": [sys.executable, str(script), str(tmp_path / "seen.txt")]}
@@ -362,7 +363,7 @@ def test_a_room_that_watches_no_channel_hands_its_ask_to_the_box_s_command_and_t
     assert first == {"ok": True, "asked": "the other assistant", "message": first["message"], "waits": "15 min",
                      "next": words.ASK_NEXT.format(who="the other assistant")}
     assert second == {"ok": False, "error": words.HAND_WAITING.format(who="the other assistant")}
-    argv, text, mode = eval((tmp_path / "seen.txt").read_text())
+    argv, text, mode = json.loads((tmp_path / "seen.txt").read_text())
     assert text == words.HAND_NOTE.format(text=ASKED, room="example-room") and mode == "0o600"
     assert len(argv) == 1 and ASKED not in argv[0] and list((tmp_path / "state" / "asks").iterdir()) == []
     [(room, msg)] = got
@@ -410,6 +411,24 @@ def test_a_hand_command_that_fails_runs_past_its_wait_or_is_not_there_says_so_in
     assert handoff.run([sys.executable, str(fails)], ASKED, folder) == {"ok": False, "error": "no session at lane.json"}
     assert handoff.run([sys.executable, str(quiet)], ASKED, folder) == {"ok": True, "answer": ""}
     assert handoff.run([str(tmp_path / "no-such-cli")], ASKED, folder) == {"ok": False, "error": words.HAND_NO_PROGRAM.format(name="no-such-cli")}
+    (spawns := tmp_path / "spawns.py").write_text(       # a command that starts another and waits: the kill reaches both
+        "import pathlib, subprocess, sys, time\n"
+        "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+        "pathlib.Path(sys.argv[1]).write_text(str(c.pid))\n"
+        "time.sleep(30)\n")
+    assert handoff.run([sys.executable, str(spawns), str(tmp_path / "pid")], ASKED, folder, wait=1.0) == {"ok": False, "late": True, "error": ""}
+    child = Path("/proc") / (tmp_path / "pid").read_text() / "status"
+
+    def gone():                                       # no more, or a zombie its new parent has not reaped yet
+        try:
+            return "\nState:\tZ" in child.read_text()
+        except OSError:
+            return True
+    for _ in range(100):
+        if gone():
+            break
+        time.sleep(0.02)
+    assert gone()
     monkeypatch.setenv("HELPER_SLEEP", "5")
     monkeypatch.setattr(handoff, "WAIT", 0.5)
     y, got = handing(tmp_path)
