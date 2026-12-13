@@ -27,7 +27,9 @@ finished worker's run built leaves its folder after `built` days, found in the o
 virtual environment (a folder holding a regular file named pyvenv.cfg, never the worker's own folder) and a folder named
 __pycache__, .mypy_cache, .ruff_cache, .pytest_cache or node_modules, each anywhere in the folder, never walked into, a
 link never followed or removed. These are rebuildable, so each is deleted whole where it stands (DELETED), never through
-the trash, as a trash's day folder is (opened first); one that will not go stays and fails the sweep after the rest."""
+the trash, as a room's trash day is: its folder held from the worker's own (nolink), the tree opened, read and removed
+through that hold and never by its path, so a link on the way (the worker's folder too) is passed over, nothing removed or
+counted; one that will not go stays and fails the sweep after the rest."""
 from __future__ import annotations
 
 import contextlib
@@ -92,8 +94,13 @@ def held(proc: Path = PROC) -> set[tuple[int, int]]:
     return found
 
 
-def tree(path: Path) -> list[os.stat_result]:
-    """`path` and everything under it, links never followed."""
+def tree(path: Path, at: int | None = None) -> list[os.stat_result]:
+    """`path` and everything under it, links never followed. With `at`, `path.name` in the folder open there (a held one):
+    each folder read through its own fd (fwalk), never by a path."""
+    if at is not None:
+        top = os.stat(path.name, dir_fd=at, follow_symlinks=False)
+        return [top, *(os.stat(f, dir_fd=fd, follow_symlinks=False) for _, ds, fs, fd in os.fwalk(path.name, dir_fd=at)
+                       for f in [*ds, *fs])] if stat.S_ISDIR(top.st_mode) else [top]
     if path.is_symlink() or not path.is_dir():
         return [path.lstat()]
     return [path.lstat(), *(Path(d, f).lstat() for d, ds, fs in os.walk(path) for f in [*ds, *fs])]
@@ -226,16 +233,26 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
             os.rename(path.name, dest, src_dir_fd=at.fd)      # the trash is the state's own: no shell of a room writes there
             return dest
 
-    def delete(kind: str, path: Path) -> None:
-        """A DELETED kind's tree gone where it stands, as a trash's day folder goes: opened, then removed whole (rmtree removes
-        no link as a tree); one a process holds stays, one that will not go stays and is said after the rest (stuck)."""
+    def delete(kind: str, path: Path, home: Path) -> None:
+        """A DELETED kind's tree gone where it stands, as a room's trash day goes: its folder held from `home` (the worker's own,
+        itself opened from the workers' root) one part at a time (nolink), the tree opened, read and removed whole through that
+        hold and never by its path (rmtree removes no link as a tree). A link on the way, the worker's folder too, is passed
+        over: nothing removed or counted there. One a process holds stays, one that will not go stays and is said after the
+        rest (stuck)."""
         try:
-            if not dry:
-                opened(path)
-            if free(found := tree(path)):
+            with nolink.Folder(home.parent, home.name, *path.parent.relative_to(home).parts, make=False) as at:
                 if not dry:
-                    shutil.rmtree(path)
-                tally(kind, 1, freed(found))                  # counted once gone
+                    opened(path, at.fd)
+                if free(found := tree(path, at.fd)):
+                    if not dry:
+                        try:
+                            shutil.rmtree(path.name, dir_fd=at.fd)
+                        except OSError as e:              # named in full, as by its path (rmtree names it from the hold)
+                            e.filename = os.path.join(path.parent, e.filename) if isinstance(e.filename, str) else e.filename
+                            raise
+                    tally(kind, 1, freed(found))          # counted once gone
+        except nolink.Linked:
+            pass                                          # a link on the way: passed over, nothing counted
         except OSError as e:
             stuck.append(e)
     try:
@@ -289,11 +306,11 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
                 for at, ds, fs in os.walk(folder):                        # one walk for both; the rest of the folder waits its days
                     if "built" in due and at != str(folder) and "pyvenv.cfg" in fs and venv(at):
                         ds.clear()                                        # an environment, its own caches with it
-                        delete("built", Path(at))
+                        delete("built", Path(at), folder)
                     for name in [x for x in ds if x.startswith("pytest-of-") or "built" in due and x in BUILT]:
                         ds.remove(name)                                   # deleted whole, never walked into; a link stays
                         if (kind := "pytest" if name.startswith("pytest-of-") else "built") in due and not os.path.islink(tmp := os.path.join(at, name)):
-                            delete(kind, Path(tmp))
+                            delete(kind, Path(tmp), folder)
         runs = (state / "jobs").resolve()
         for j in ledger.job_runs(limit=10**6):           # ended and delivered past its days; one marked undelivered stays, and
             folder = Path(str(j["folder"] or ""))        # a watch's finding held (its output is what its room is told)

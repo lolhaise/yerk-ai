@@ -10,6 +10,8 @@ import stat
 import time
 from pathlib import Path
 
+import pytest
+
 from yerk_ai import cli, context, curate, hooks, morning, retention, words
 from yerk_ai.accounts import Cooldowns, load_accounts
 from yerk_ai.config import EXAMPLE_PRIVATE
@@ -648,8 +650,8 @@ def test_a_built_tree_that_will_not_go_stays_and_is_named_once_the_rest_of_the_s
     led.worker_add(id="aaaaaa", room="room-a", staging=str(w), started=NOW - 3 * DAY, finished=NOW - 2 * DAY)
     real = shutil.rmtree
 
-    def rmtree(path, *a, **k):
-        if Path(path) == stays:
+    def rmtree(path, *a, **k):                       # a tree rmtree cannot delete, whatever its modes; held: its folder's fd
+        if (Path(os.readlink(f"/proc/self/fd/{k['dir_fd']}")) / path if k.get("dir_fd") is not None else Path(path)) == stays:
             raise PermissionError(13, "Permission denied", str(path))
         return real(path, *a, **k)
     monkeypatch.setattr(retention.shutil, "rmtree", rmtree)
@@ -710,6 +712,52 @@ def test_a_worker_past_its_days_is_counted_under_workers_alone_and_its_trees_sta
     assert files(old) == before and r["kinds"] == {} and "error" not in r and trashed(state) == []
 
 
+def swapped(folder, outside):
+    """Another process's move, staged as tests/test_room_races.py stages one in a room: the folder renamed aside and a link to
+    `outside` put at its name."""
+    folder.rename(folder.with_name(f"{folder.name}-aside"))
+    folder.symlink_to(outside, target_is_directory=True)
+
+
+@pytest.mark.parametrize("hook, up, n", [("venv", 0, 3), ("venv", 2, 2), ("opened", 0, 4), ("opened", 2, 3)],
+                         ids=["before-its-delete-a-folder-on-the-way", "before-its-delete-the-workers-own-folder",
+                              "once-held-a-folder-on-the-way", "once-held-the-workers-own-folder"])
+def test_a_folder_swapped_for_a_link_after_the_walk_listed_a_due_tree_removes_and_counts_nothing_outside_and_the_sweep_goes_on(
+        tmp_path, monkeypatch, hook, up, n):
+    """The walk lists a due environment; before its delete starts (venv), or once its folder is held and before the tree is
+    opened (opened), a folder between the worker's folder and it, or the worker's folder itself, is renamed aside and a link
+    put at its name, to a folder outside holding trees of the same names, each with a read-only folder. The delete holds the
+    tree's folder from the workers' root one part at a time (nolink) and opens, reads and removes the tree through that hold,
+    never by its path: a link met on the way is passed over, nothing removed or counted there; a tree already held is the one
+    removed, where it now stands. Nothing outside changes, and every tree the walk lists after it is still deleted."""
+    priv, state, projects, led = layer(tmp_path)
+    for wid, started in (("aaaaaa", NOW - 3 * DAY), ("bbbbbb", NOW - 3 * DAY + 60)):        # bbbbbb, the later, swept first
+        for m in ("m1", "m2"):
+            put(state / "workers" / wid / "wt" / m / "env" / "pyvenv.cfg", "home = /usr/bin\n", days=3)
+            put(state / "workers" / wid / "wt" / m / "env" / "lib" / "f.bin", "e" * 50, days=3)
+        led.worker_add(id=wid, room="room-a", staging=str(state / "workers" / wid), started=started, finished=NOW - 2 * DAY)
+    outside = tmp_path / "not-the-workers"
+    for rel in ("env", "wt/m1/env", "wt/m2/env"):                                       # what each link reaches, same names
+        put(outside / rel / "pyvenv.cfg", "home = /usr/bin\n", days=3)
+        put(outside / rel / "lib" / "mine.txt", "o" * 5000, days=3).parent.chmod(0o555)
+    before, was, nbytes = files(outside), modes(outside), freed(state / "workers" / "aaaaaa" / "wt" / "m1" / "env")
+    real, hit = getattr(retention, hook), []
+
+    def stand_in(path, *a):                             # the walk listed the tree; with opened, its folder is held already
+        if not hit and Path(path).parents[2] == state / "workers" / "bbbbbb":
+            hit.append(Path(path))
+            swapped(Path(path).parents[up], outside)
+        return real(path, *a)
+    monkeypatch.setattr(retention, hook, stand_in)
+    r = retention.run(priv, state, now=NOW)
+    gone = hit[0].parents[up]
+    first, aside = gone.with_name(f"{gone.name}-aside") / hit[0].relative_to(gone), gone.with_name(f"{gone.name}-aside")
+    other = ({"m1", "m2"} - {hit[0].parent.name}).pop()
+    assert files(outside) == before and modes(outside) == was and {p.read_text() for p in outside.rglob("mine.txt")} == {"o" * 5000}
+    assert (first / "lib" / "f.bin").is_file() if hook == "venv" else not first.exists()              # passed over, or held
+    assert (aside / "wt" / other / "env" / "lib" / "f.bin").is_file() if up else not (gone.parent / other / "env").exists()
+    assert not any((state / "workers" / "aaaaaa" / "wt" / m / "env").exists() for m in ("m1", "m2"))
+    assert r["kinds"] == {"built": [n, n * nbytes]} and "error" not in r and trashed(state) == []
 def test_a_job_runs_folder_goes_after_its_days_once_ended_and_delivered_and_never_while_undelivered(tmp_path):
     """F10-14: every job run leaves <state>/jobs/<name>/<stamp>/ and nothing pruned them, about 145 a day. A run the ledger
     still marks undelivered stays whatever its age (the daemon's restart sweep reads its stdout), so does one never ended."""
