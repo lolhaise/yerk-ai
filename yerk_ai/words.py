@@ -406,6 +406,7 @@ def job_line(name: str, state: str, cap_seconds: float = 0.0, result: str = "") 
 # one heavy worker per account
 WAITING_ACCOUNT, IN_LINE = "waiting for an account", "{nth} in line for account {name}"
 IN_LINE_SHORT = "waiting, {nth} in line"            # `yerk status`, phone width
+IN_LINE_PEOPLE = "{nth} in line for an account"      # a worker's card in a room with people: the account is the owner's, never named
 # [workers] hold: a worker's start waits in the same line while the machine's hold file says the PC is in use
 WAITING_PC, PC_ROOM = "waiting for room on the PC", "starts by itself when the PC has room"
 PAST_NOW = "started past the PC's hold, as asked"   # a start given `now` (the tool, `yerk worker start --now`)
@@ -449,6 +450,8 @@ JOB_WEEK_NONE_LINE = "job {name}: not started, {account} has no reading of its w
 JOB_WEEK_NEXT, JOB_WEEK_LATER, JOB_WEEK_ONCE = "next try {at}", "next try at its next fire", "a one-shot, so it is not tried again"
 JOB_WEEK_GONE = "its job does not fire again, so it is not tried again"   # held at its launch with no job of its own in the file
 JOB_SET_AGAIN = "held: its job's name was set again since the run was made; kept for the owner, not started"
+JOB_ONCE_KEPT_LINE = ("job {name}: a one-shot that fired, edited in the jobs file since, so the file keeps it as edited; "
+                      "remove it there or give it a new time")       # jobs.run: never taken out with a hand's edit in it
 JOB_SET_AGAIN_LINE = ("job {name} did not run in room {room}: the job was set again since this run was made, so no worker was "
                       "started for the old one; the job as it is now runs at its own time")
 JOB_OUTPUT_HELD_LINE = ("job {name} ran, and its output was held for the owner, not posted: room {room} answers others than it did "

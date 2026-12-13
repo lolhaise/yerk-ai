@@ -3623,4 +3623,9 @@ secs = 60
 # people joined to those the owner added, one rule for the daemon's join and every stamp, not folded to fit: context.py 21
 # (answering, the stamp read from the files; unpeopled, the rule moved out of the daemon), config.py 11 (joined, the one
 # join), daemon.py -10 (its join and unpeopled through those), cli.py 0. 49,909: 49,887 plus 22.
-lines = 49909
+# 2026-12-13, job-week-harden-2026-12-12 (H1 to H3): a one-shot taken out of the jobs file only while its table is the one
+# it fired, the hold's not-tried-again said only of the run's own one-shot, and no account on a card in a room with people,
+# not folded to fit: jobs.py 23 (table_of, remove's content check, jobs.run's table at the fire and an edited one-shot
+# kept and told once, the kept hand-off, hold's own one-shot), words.py 3 (the kept line, the card's line in a room with
+# people), workers.py 1 (the card). 49,936: 49,909 plus 27.
+lines = 49936
