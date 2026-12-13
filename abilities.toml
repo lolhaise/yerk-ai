@@ -695,6 +695,27 @@ asked_as = ["use a different card", "pay with a different card", "use another ca
             "not the saved card", "use my other card", "a different card than the one saved", "add a new card at checkout",
             "use a different payment method"]
 
+# need-2026-12-13-193: a room asked for a signed-in site's own data, a list its page shows a screen at a time, opened the
+# site's JSON API address in the browser, and the site answered Page Not Found: a page load sends no header of the room's,
+# and that API answers only a request carrying the header the site's own pages send (its app's id).
+[abilities.site-data]
+state = "built"
+what = "Reads a signed-in site's own data pages, such as its JSON API, through the browser ability's browser: a GET run inside one of the room's tabs on that site, with its session and the request headers the site's own pages send, so a list a page shows a screen at a time comes into the room's work folder a page of the API at a time."
+how = [
+  "One browser action, fetch, on one of the room's tabs: the address or a path on that tab's own site, and the request headers the site's own pages send (an app's id, say); a plain open of that address sends no header, so such an API answers it Page Not Found.",
+  "The page's own request: the site's cookies go with it as with any request the page makes, and none is given, read or returned; GET only, so nothing is sent or changed.",
+  "The tab's own site only: the address is resolved against the tab's address as the browser itself lists it, and another scheme, host or port is refused before the page is asked; the page asks in the browser's same-origin mode, so a redirect to another site fails in the browser itself.",
+  "Refused before anything is asked: a Cookie header, a header the browser sets itself and a method override, by name; a tab on Discord's own app, on a payment service's host, one a saved login or card was typed into, and one the owner holds.",
+  "Saved whole in the room's work folder: as text, scrubbed of every secret the plug-in keeps, in a folder of its own walked a part at a time and never through a link; the reply names its path, with its first characters and a JSON answer's top level (a list's next-page cursor, say) inside the untrusted wrap, so the room reads the file with its shell and fetches the next page.",
+  "Misses in words, nothing saved: the site's refusal with its answer shown (a sign-in page, a Page Not Found), an answer that is no text (a file a control gives is download's), an empty answer and a request the page could not make; an answer past 2 MB is saved cut and said, to ask the site for less.",
+]
+tier = "free"
+needs = "the browser ability with fetch in its plug-in, its browser signed in to the site"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["needs a request header", "send a custom header", "fetch from inside the page", "the site's json api",
+            "page not found on the api", "read the signed-in api"]
+
 # need-2026-11-01-33: a room asked to cancel a booking by the Cancel link in its confirmation mail had the mail's words and
 # no link's address, since the mail tool's text strips the tags, and the mail would not open by its row in the browser.
 # need-2026-11-07-74: a room asked whether a guest booking was still live read its mails with every link stripped again,
@@ -2899,7 +2920,7 @@ needs = ["program:bwrap"]
 what = "your own Chrome, signed in, for logins, site accounts and buying"
 group = "reach"
 default = "off"
-abilities = ["logins", "site-accounts", "buy", "another-card"]
+abilities = ["logins", "site-accounts", "buy", "another-card", "site-data"]
 needs = ["private"]
 
 [menu.email]

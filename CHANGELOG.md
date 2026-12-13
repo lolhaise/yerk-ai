@@ -27,8 +27,45 @@ files into pieces changes.
   call takes none of them; a make without them is refused in its own line, as before.
 
 **Upgrading:** nothing to set; a room keeps the word only on the owner's own words. budgets.toml: `yerk_tools` and the
-session `total` rise by 262 for the `new_room` tool's `standing` and its words (43,786 and 150,312), and `[code] lines` by
-80 to 50,207. An install that keeps its own budgets.toml raises them the same.
+session `total` rise by 262 for the `new_room` tool's `standing` and its words (43,786, and 150,861 over
+need-2026-12-13-193's 150,599), the recall part and the per-message `cap` by 16 for the new name in "what can you do"
+(2,948 and 6,598, over need-2026-12-13-193's 2,932 and 6,582), and `[code] lines` by 80 to 50,207. An install that keeps
+its own budgets.toml raises them the same.
+
+### web-lock-2026-12-13 (the web add-on's lockfile takes the fixed cross-spawn and css-what)
+
+- `plugins/web/package-lock.json` moves cross-spawn 7.0.6 to 7.1.2 (GHSA-w3gc-668g-rf8f, a command injection on Windows
+  when the command is not a plain program name or path, fixed from 7.1.1) and css-what 8.0.0 to 8.1.0, the version its
+  advisory names as fixed. Both fit what the add-on's dependencies already ask for (`^7.0.5` by the MCP SDK, `^8.0.0` by
+  css-select), so package.json is unchanged and nothing else in the lock moved.
+- Neither could fire in the add-on as it runs here: it runs on Linux, and it never loads the SDK's stdio client, the one
+  file there that uses cross-spawn. The update clears the repository's open dependency alerts.
+
+**Upgrading:** in `plugins/web`, `npm install --ignore-scripts` takes the two versions; `yerk deploy` does not install
+the add-on's modules. Nothing to set.
+
+### need-2026-12-13-193 (a signed-in site's own data pages, such as its JSON API, read by the page's own request with the headers its pages send)
+
+- In a room with the hands plug-in's browser, a site's own JSON API that answers only a request carrying the header its
+  own pages send (an app's id, say) met `open` with Page Not Found, since a page load sends no header; a list the page
+  shows a screen at a time could then be had only by scrolling it. Now the browser's `fetch` runs a GET inside one of
+  the room's tabs on that site, by `tab` and `url` (an address or a path) with `headers`, with the site's session: its
+  cookies go with the request as with any of the page's, and none is given, read or returned (`site-data` in
+  `yerk abilities`).
+- The tab's own site only: the address is resolved against the tab's address as the browser itself lists it, another
+  scheme, host or port is refused before the page is asked, and the page asks in the browser's same-origin mode, so a
+  redirect to another site fails in the browser itself. GET only. Refused by name: a Cookie header, a header the browser
+  sets itself and a method override; refused on sight: a tab on Discord's own app (the door to direct messages too), on
+  a payment service's host, one a saved login or card was typed into, and a held tab.
+- The answer, as text up to 2 MB, is saved whole in the room's work folder (`hands-fetch/`), scrubbed of every secret
+  the plug-in keeps, walked a part at a time and never through a link; the reply names its path and shows, inside the
+  untrusted wrap, its first 2,000 characters (`max_chars`) and a JSON answer's top level, so the room reads the file
+  with its shell and fetches the next page. The site's refusal (its answer shown), an answer that is no text, an empty
+  one and a request the page could not make are said with nothing saved (hands' branch need-2026-12-13-193).
+- **Upgrading:** budgets.toml: `mcp__hands__` 15,735 to 16,284 and `total` by 549 to 150,599 (over
+  need-2026-12-13-192's 150,050) for the browser entry's `fetch`; the recall part (`recall` in `[per_message.on_hit]`)
+  by 11 to 2,932 and the per-message `cap` by 11 to 6,582 (over need-2026-12-13-192's 2,921 and 6,571) for the new
+  name in "what can you do", each with its dated note; an install with its own budgets.toml takes the same lines.
 
 ### need-2026-12-13-192 (the owner's standing word that one of their rooms books jobs in a room it names with no approve each time)
 

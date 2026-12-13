@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 150312`
+- `total = 150861`
 
 ## [session_start.claude_code]
 
@@ -248,13 +248,19 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-13, need-2026-12-13-192: the `schedule` tool's `standing` (the owner's standing word that a job a room books in a room it names waits for no approve) and its `said`, 280 as a room's JSON spaces the entry: 3,835 to 4,115, each built from the MCP server as a room is handed it, on main 65b225eb's tree and on this branch's, measured the way need-2026-12-12-184's 199 was: yerk_tools 43,244 to 43,524. No other line was lowered to pay for it, the total rose by the 280: 149,770 to 150,050.
 
+2026-12-13, need-2026-12-13-193: the hands plug-in's browser gains `fetch` (a signed-in site's own data page, such as its JSON API, read by a GET inside one of the room's tabs on that site with its session and the request headers its own pages send, the answer saved in the room's work folder), since a page load sends no header and such an API answers it Page Not Found. Measured the hands-line way: the plug-in's own count of its entries 15,573 to 16,111 bytes (its branch need-2026-12-13-193), the browser entry as a room's JSON spaces it 8,024 to 8,573 before Claude Code's own key, 549 more (the clause, the enum's value, `headers`, and url's, tab's and max_chars' words), so 15,735 to 16,284. No other line was lowered to pay for it, the total rose by the 549: 149,770 to 150,319.
+
+2026-12-13, need-2026-12-13-193 folded over need-2026-12-13-192 (main c69ab8b8, at 150,050): 150,599, main's 150,050 plus this branch's 549 (its 150,319 less 389474da's 149,770); the hands line 16,284 as this branch set it and Yerk AI's tools 43,524 as main set them, neither side having touched the other's line.
+
 2026-12-13, need-2026-12-13-195: the `new_room` tool's `standing` (the owner's standing word that an owner room makes rooms like a person room, for the owner alone, with no words of theirs each time), its words on it, and `name`, `person`, `voice`, `who` and `said` asked for no more (a standing call takes none of them), 262 as a room's JSON spaces the entry: 1,097 to 1,359, each built from the MCP server as a room is handed it, on main c69ab8b8's tree and on this branch's, measured the way need-2026-12-13-192's 280 was (`schedule` 4,115 on both): yerk_tools 43,524 to 43,786. No other line was lowered to pay for it, the total rose by the 262: 150,050 to 150,312.
+
+2026-12-13, need-2026-12-13-195 folded over need-2026-12-13-193 (main 16351469, at 150,599): 150,861, main's 150,599 plus this branch's 262 (its 150,312 less c69ab8b8's 150,050); Yerk AI's tools 43,786 as this branch set them and the hands line 16,284 as main set it, neither side having touched the other's line.
 
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
 - `yerk_tools = 43786`
 - `deferred_tool_names = 6180`
-- `mcp__hands__ = 15735`
+- `mcp__hands__ = 16284`
 - `mcp__web-ladder__web_image = 913`
 - `skills = 0`
 
@@ -398,9 +404,11 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-13, need-2026-12-13-192 (main 65b225eb): 6,556 to 6,571, the recall part's 15 below.
 
-2026-12-13, need-2026-12-13-195 (main c69ab8b8): 6,571 to 6,587, the recall part's 16 below.
+2026-12-13, need-2026-12-13-193 folded over need-2026-12-13-192: 6,571 to 6,582, the recall part's 11 below.
 
-- `cap = 6587`
+2026-12-13, need-2026-12-13-195 folded over need-2026-12-13-193 (main 16351469): 6,582 to 6,598, the recall part's 16 below.
+
+- `cap = 6598`
 
 ## [per_message.parts]
 
@@ -487,9 +495,11 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-13, need-2026-12-13-192 (main 65b225eb): 2,921 (main's 2,906 and these 15). On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,906 on main 65b225eb as the recall part renders it, and 2,921 with this branch's standing-word name (the owner's standing word that a room's jobs booked in a room it names wait for no approve); the census rides whole or not at all, so 15 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 15.
 
-2026-12-13, need-2026-12-13-195 (main c69ab8b8): 2,937 (main's 2,921 and these 16). On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,921 on main c69ab8b8 as the recall part renders it, and 2,937 with this branch's standing-rooms name (the owner's standing word that a room makes rooms like a person room, for the owner alone, with no words of theirs each time); the census rides whole or not at all, so 16 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 16.
+2026-12-13, need-2026-12-13-193 folded over need-2026-12-13-192 (main c69ab8b8): 2,932 (main's 2,921 and these 11). On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,921 on main c69ab8b8 as the recall part renders it, and 2,932 with this branch's site-data name (a signed-in site's own data pages read by the browser's fetch); the census rides whole or not at all, so 11 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 11.
 
-- `recall = 2937`
+2026-12-13, need-2026-12-13-195 folded over need-2026-12-13-193 (main 16351469): 2,948 (main's 2,932 and these 16). On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,932 on main 16351469 as the recall part renders it, and 2,948 with this branch's standing-rooms name (the owner's standing word that a room makes rooms like a person room, for the owner alone, with no words of theirs each time); the census rides whole or not at all, so 16 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 16.
+
+- `recall = 2948`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 
