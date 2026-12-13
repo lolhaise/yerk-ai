@@ -3364,4 +3364,9 @@ secs = 60
 # hear 5; add_room's sites 3; sender_of's site 3; the table and the docstring's line 2), words.py 20 (the site's lines,
 # the other room's and in_room), mcp_server.py 3 (the people entry's `site` and `room`), config.py 0 (added's key).
 # 48,504: 48,408 plus 96.
-lines = 48504
+# 2026-12-12, need-2026-12-12-189: a sealed room is told what changed in its own persona, rulebook and voice file and in
+# the mechanics on its next message, as an unsealed room is, never the shared rules, not folded to fit: context.py 4
+# (news's sealed: the rules file and the lessons left out, and a sealed session kept while it was told nothing read off
+# its kept start; 3 of them its docstring), daemon.py 1 fewer (rules_news's early return out, its docstring a line more).
+# 48,507: 48,504 plus 3.
+lines = 48507

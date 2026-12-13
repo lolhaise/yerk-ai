@@ -2587,9 +2587,8 @@ class Yerkd:
         return ""
 
     def rules_news(self, room: str, sid: str = "") -> str:
-        """The rules block for session `sid` (context.news), under budgets.toml's `rules`, past it in the work folder; "" records a process start."""
-        if self.reader(room).sealed:        # none, and no rules-seen.json with the rules' text in its folder: no other room's rule
-            return ""
+        """The rules block for session `sid` (context.news), under budgets.toml's `rules`, past it in the work folder; "" records a process start.
+        A sealed room's tells the mechanics and its own persona, rulebook and voice file alone, and keeps no shared rule's text in its folder."""
         rdir = self.state / "rooms" / room
         return context.news(rdir / "rules-seen.json", sid, self.private, self.room_confs[room], self.memory.root / memory.RULES,
                             context.NONE if uncapped(self.budgets) else int(self.budgets["per_message"]["on_hit"]["rules"]), rdir / "work" / context.CHANGED, room)

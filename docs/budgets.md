@@ -1431,7 +1431,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, need-2026-12-12-186: a person's room answers the webhook a website posts its person's words through, as that person, set from an owner's room with no settings edit and no restart (the people tool's `site` and `room`), not folded to fit: daemon.py 45 (tool_people's site, its other room and its lines said of that room 23, sites_on 11, elsewhere 7, joined's sites 3, the start's 1), channels/discord.py 28 (site, the webhook's message read and refused in words, 15; hear 5; add_room's sites 3; sender_of's site 3; the table and the docstring's line 2), words.py 20 (the site's lines, the other room's and in_room), mcp_server.py 3 (the people entry's `site` and `room`), config.py 0 (added's key). 48,504: 48,408 plus 96.
 
-- `lines = 48504`
+2026-12-12, need-2026-12-12-189: a sealed room is told what changed in its own persona, rulebook and voice file and in the mechanics on its next message, as an unsealed room is, never the shared rules, not folded to fit: context.py 4 (news's sealed: the rules file and the lessons left out, and a sealed session kept while it was told nothing read off its kept start; 3 of them its docstring), daemon.py 1 fewer (rules_news's early return out, its docstring a line more). 48,507: 48,504 plus 3.
+
+- `lines = 48507`
 
 ## Uncapped
 
