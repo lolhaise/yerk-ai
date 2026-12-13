@@ -62,6 +62,16 @@ def files(*roots):
             if not p.name.startswith("ledger.sqlite")}
 
 
+def freed(*trees):
+    """The disk a delete of the trees gives back, read before the sweep: what a deleted kind (built, pytest) counts."""
+    return sum(retention.freed(retention.tree(t)) for t in trees)
+
+
+def trashed(state):
+    """Everything in the state's trash, every day's: a built or pytest tree never waits there."""
+    return sorted(str(p.relative_to(state / "trash")) for p in (state / "trash").rglob("*"))
+
+
 def test_a_stream_log_and_an_assembled_log_are_cut_into_their_day_and_a_day_past_its_days_goes(tmp_path):
     priv, state, projects, led = layer(tmp_path)
     log = put(state / "logs" / "room-a.jsonl", '{"t": 1, "type": "a"}\n{"t": 2, "type": "b"}\n', days=1)
@@ -313,7 +323,7 @@ def test_a_finished_workers_folder_and_its_transcript_go_after_their_days_and_no
 def test_a_finished_workers_pytest_trees_go_a_day_after_it_finished_and_the_rest_waits_its_days(tmp_path):
     """F10-04: a finished worker's pytest temp trees (pytest-of-*, in its tmp/ or deeper, as runs/<name>/tmp/) held 9.9 GB on
     disk for the folder's whole 30 days. A worker not finished, or finished less than a day ago, keeps them; a link is never
-    followed or moved."""
+    followed or removed. They are deleted where they stand, never through the trash."""
     priv, state, projects, led = layer(tmp_path)
     for wid, finished in (("aaaaaa", NOW - 2 * DAY), ("bbbbbb", NOW - DAY / 2), ("cccccc", None)):
         w = state / "workers" / wid
@@ -323,13 +333,12 @@ def test_a_finished_workers_pytest_trees_go_a_day_after_it_finished_and_the_rest
         led.worker_add(id=wid, room="room-a", staging=str(w), started=NOW - 3 * DAY, finished=finished)
     a = state / "workers" / "aaaaaa"
     (a / "pytest-of-link").symlink_to(state / "workers" / "cccccc" / "tmp")
+    nbytes = freed(a / "tmp" / "pytest-of-owner", a / "runs" / "suite-a" / "tmp" / "pytest-of-owner")
     r = retention.run(priv, state, now=NOW)
     assert not (a / "tmp" / "pytest-of-owner").exists() and not (a / "runs" / "suite-a" / "tmp" / "pytest-of-owner").exists()
     assert (a / "REPORT.md").exists() and (a / "tmp").is_dir() and (a / "pytest-of-link").is_symlink()
     assert all((state / "workers" / w / "tmp" / "pytest-of-owner").exists() for w in ("bbbbbb", "cccccc"))
-    trash = state / "trash" / retention.day(NOW) / "workers" / "aaaaaa"
-    assert (trash / "runs" / "suite-a" / "tmp" / "pytest-of-owner" / "pytest-0" / "f.txt").read_text() == "fffff"
-    assert r["kinds"]["pytest"] == [2, 15] and "error" not in r
+    assert trashed(state) == [] and r["kinds"]["pytest"] == [2, nbytes] and "error" not in r
 
 
 TREES = ("venv-3.12", "runs/suite-a/wt/.venv", "runs/suite-a/wt/yerk_ai/__pycache__", "runs/suite-a/wt/.mypy_cache",
@@ -358,19 +367,18 @@ def builder(w, led=None, finished=NOW - 2 * DAY):
 
 def test_a_finished_workers_environments_caches_and_node_modules_go_a_day_after_it_finished_and_its_record_and_sources_stay(tmp_path):
     """43 GB of the workers folder's 53 GB on Nov 20 was what a run built to test (130 environments, 2,494 cache folders),
-    each waiting the folder's 30 days. They go to the trash under workers/<id>/ at their own paths a day after the worker
-    finished; its record, its worktree's sources and a folder merely named venv stay."""
+    each waiting the folder's 30 days. They are deleted where they stand a day after the worker finished, the trash keeping
+    nothing of them; its record, its worktree's sources and a folder merely named venv stay."""
     priv, state, projects, led = layer(tmp_path)
     w = state / "workers" / "aaaaaa"
-    trees = builder(w, led)
+    builder(w, led)
+    nbytes = freed(*(w / rel for rel in TREES))
     r = retention.run(priv, state, now=NOW)
-    trash = state / "trash" / retention.day(NOW) / "workers" / "aaaaaa"
-    assert "error" not in r and not any((w / rel).exists() for rel in TREES)
-    assert all((trash / rel).is_dir() for rel in TREES) and (trash / "runs/suite-a/wt/.venv/pyvenv.cfg").read_text() == "home = /usr/bin\n"
+    assert "error" not in r and not any((w / rel).exists() for rel in TREES) and trashed(state) == []
     assert all((w / n).exists() for n in ("BRIEF.md", "PROMPT.md", "REPORT.md", "TASKS.md", "worker.json", "exit.json", "stdout.jsonl"))
     assert [(w / "runs/suite-a/wt" / p).read_text() for p in (".git", "yerk_ai/retention.py", "venv/requirements.txt")] == [
         "gitdir: /repo/.git/worktrees/wt\n", "s" * 40, "pytest\n"]
-    assert r["kinds"]["built"] == [7, sum(trees.values())] and "pytest" not in r["kinds"] and "workers" not in r["kinds"]
+    assert r["kinds"]["built"] == [7, nbytes] and "pytest" not in r["kinds"] and "workers" not in r["kinds"]
 
 
 def test_a_worker_not_finished_and_one_finished_half_a_day_ago_keep_what_their_runs_built(tmp_path):
@@ -403,7 +411,7 @@ def test_a_link_to_an_environment_or_named_like_a_cache_stays_unfollowed_and_a_p
     assert all((w / p).is_symlink() for p in ("env-link", "wt/__pycache__", "wt/node_modules", "link-cfg/pyvenv.cfg"))
 
 
-def test_an_environment_holding_caches_and_a_cache_folder_holding_an_environment_move_once_and_count_once(tmp_path):
+def test_an_environment_holding_caches_and_a_cache_folder_holding_an_environment_go_once_and_count_once(tmp_path):
     priv, state, projects, led = layer(tmp_path)
     w = state / "workers" / "aaaaaa"
     put(w / "venv-3.13" / "pyvenv.cfg", "home = /usr/bin\n")
@@ -412,13 +420,11 @@ def test_an_environment_holding_caches_and_a_cache_folder_holding_an_environment
     put(w / "wt" / ".mypy_cache" / "env" / "pyvenv.cfg", "home = /usr/bin\n")
     put(w / "wt" / ".mypy_cache" / "env" / "__pycache__" / "b.pyc", "m" * 5)
     led.worker_add(id="aaaaaa", room="room-a", staging=str(w), started=NOW - 3 * DAY, finished=NOW - 2 * DAY)
-    sizes = [retention.size(retention.tree(p)) for p in (w / "venv-3.13", w / "wt" / ".mypy_cache")]
+    nbytes = freed(w / "venv-3.13", w / "wt" / ".mypy_cache")
     dry = retention.run(priv, state, dry=True, now=NOW)
     r = retention.run(priv, state, now=NOW)
-    trash = state / "trash" / retention.day(NOW) / "workers" / "aaaaaa"
-    assert dry["kinds"]["built"] == r["kinds"]["built"] == [2, sum(sizes)] == [2, 16 + 40 + 16 + 5]
-    assert (trash / "venv-3.13" / "node_modules" / "x" / "i.js").exists() and (trash / "wt" / ".mypy_cache" / "env" / "__pycache__" / "b.pyc").exists()
-    assert sorted(p.name for p in trash.iterdir()) == ["venv-3.13", "wt"] and [p.name for p in (trash / "wt").iterdir()] == [".mypy_cache"]
+    assert dry["kinds"]["built"] == r["kinds"]["built"] == [2, nbytes] and "error" not in r and trashed(state) == []
+    assert not (w / "venv-3.13").exists() and [p.name for p in (w / "wt").iterdir()] == []
 
 
 def test_a_pyvenv_cfg_at_the_top_of_a_workers_folder_moves_nothing_and_the_record_beside_it_stays(tmp_path):
@@ -445,23 +451,27 @@ def test_a_built_tree_a_process_holds_stays_that_sweep_and_goes_on_the_next_once
         d.mkdir(parents=True)
     (proc / "4242" / "fd" / "3").symlink_to(so)                                   # an open file inside the environment
     (proc / "4242" / "cwd").symlink_to(runs_in)                                    # a process running in a cache folder
+    nbytes, held = freed(free.parent), files(w / "wt" / ".venv", w / "wt" / ".mypy_cache")
     r = retention.run(priv, state, now=NOW, proc=proc)
-    assert so.exists() and runs_in.is_dir() and not free.exists() and r["kinds"]["built"] == [1, 1]
+    assert files(w / "wt" / ".venv", w / "wt" / ".mypy_cache") == held and not free.exists() and r["kinds"]["built"] == [1, nbytes]
+    assert trashed(state) == [] and "error" not in r and so.read_text() == "ssss"
     for p in (proc / "4242" / "fd" / "3", proc / "4242" / "cwd"):
         p.unlink()                                                                 # the process ended
+    nbytes = freed(w / "wt" / ".venv", w / "wt" / ".mypy_cache")
     r = retention.run(priv, state, now=NOW + DAY, proc=proc)
-    assert not (w / "wt" / ".venv").exists() and not (w / "wt" / ".mypy_cache").exists() and r["kinds"]["built"] == [2, 4 + 16 + 2]
-    assert (state / "trash" / retention.day(NOW + DAY) / "workers" / "aaaaaa" / "wt" / ".venv" / "lib" / "x.so").read_text() == "ssss"
+    assert not (w / "wt" / ".venv").exists() and not (w / "wt" / ".mypy_cache").exists() and r["kinds"]["built"] == [2, nbytes]
+    assert trashed(state) == [] and "error" not in r
 
 
 def test_built_days_come_from_yerkd_toml_and_a_value_not_a_positive_number_is_the_default(tmp_path):
     priv, state, projects, led = layer(tmp_path, "[retention]\nbuilt = 3\n")
     w = state / "workers" / "aaaaaa"
-    trees = builder(w, led)                                                        # finished two days ago
+    builder(w, led)                                                                # finished two days ago
     r = retention.run(priv, state, now=NOW)
     assert all((w / rel).is_dir() for rel in TREES) and "built" not in r["kinds"]
+    nbytes = freed(*(w / rel for rel in TREES))
     r = retention.run(priv, state, now=NOW + 1.5 * DAY)                            # three and a half days
-    assert not any((w / rel).exists() for rel in TREES) and r["kinds"]["built"] == [7, sum(trees.values())]
+    assert not any((w / rel).exists() for rel in TREES) and r["kinds"]["built"] == [7, nbytes]
     for bad in ("x", True, 0, -2):
         assert retention.keep({"retention": {"built": bad}})["built"] == 1, bad
     (priv / "yerkd.toml").write_text("[retention]\nbuilt = -1\n")
@@ -470,18 +480,21 @@ def test_built_days_come_from_yerkd_toml_and_a_value_not_a_positive_number_is_th
     assert retention.run(priv, state, now=NOW)["kinds"]["built"][0] == 7 and not (v / "venv-3.12").exists()
 
 
-def test_a_dry_run_names_built_with_what_the_run_then_moves_and_retention_json_and_the_morning_line_carry_it(tmp_path, capsys):
+def test_a_dry_run_names_built_with_what_the_run_then_deletes_and_retention_json_and_the_morning_line_carry_it(tmp_path, capsys):
     priv, state, projects, led = layer(tmp_path)
-    nbytes = sum(builder(state / "workers" / "aaaaaa", led).values())
+    builder(state / "workers" / "aaaaaa", led)
+    nbytes = freed(*(state / "workers" / "aaaaaa" / rel for rel in TREES))
     accounts, cool = load_accounts(priv / "accounts.toml"), Cooldowns(state / "cooldowns.json")
     before = files(tmp_path)
     assert retention.main(priv, state, dry=True, now=NOW) == 0 and files(tmp_path) == before
-    assert f"built: 7 would be moved to the trash, {words.size(nbytes)}" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert f"built: 7 would be deleted, {words.size(nbytes)}" in out and "pytest: 0 would be deleted, 0 bytes" in out
     assert retention.main(priv, state, now=NOW) == 0
-    assert f"built: 7 moved to the trash, {words.size(nbytes)}" in capsys.readouterr().out
+    assert f"built: 7 deleted, {words.size(nbytes)}" in capsys.readouterr().out
     assert json.loads((state / retention.LAST).read_text())["kinds"]["built"] == [7, nbytes]
     lines, _ = morning.build(priv, state, accounts, cool, led, {"started": NOW - DAY, "units": []}, NOW + 7200)
-    assert retention.line(state, NOW + 60) == ("", f"{words.PLAIN} swept: built {words.size(nbytes)}") and f"{words.PLAIN} swept: built {words.size(nbytes)}" in lines
+    said = f"{words.PLAIN} swept: built {words.size(nbytes)} deleted"
+    assert retention.line(state, NOW + 60) == ("", said) and said in lines
 
 
 def test_past_its_30_days_the_whole_folder_goes_with_what_its_run_built_and_a_worker_outside_the_root_is_never_touched(tmp_path):
@@ -507,10 +520,10 @@ def test_pytest_trees_still_go_as_pytest_counted_apart_from_built(tmp_path):
     put(w / "tmp" / "pytest-of-owner" / "pytest-1" / "test_x0" / "copy" / "__pycache__" / "a.pyc", "a" * 9)
     put(w / "wt" / "__pycache__" / "b.pyc", "b" * 7)
     led.worker_add(id="aaaaaa", room="room-a", staging=str(w), started=NOW - 3 * DAY, finished=NOW - 2 * DAY)
+    tested, built = freed(w / "tmp" / "pytest-of-owner"), freed(w / "wt" / "__pycache__")
     r = retention.run(priv, state, now=NOW)
-    trash = state / "trash" / retention.day(NOW) / "workers" / "aaaaaa"
-    assert r["kinds"]["pytest"] == [1, 16 + 9] and r["kinds"]["built"] == [1, 7] and not (w / "tmp" / "pytest-of-owner").exists()
-    assert (trash / "tmp" / "pytest-of-owner" / "pytest-1" / "test_x0" / "copy" / ".venv" / "pyvenv.cfg").exists() and (trash / "wt" / "__pycache__" / "b.pyc").exists()
+    assert r["kinds"]["pytest"] == [1, tested] and r["kinds"]["built"] == [1, built] and not (w / "tmp" / "pytest-of-owner").exists()
+    assert not (w / "wt" / "__pycache__").exists() and trashed(state) == [] and "error" not in r
 
 
 def test_only_the_five_names_are_built_trees_each_matched_whole_and_a_folder_named_for_real_work_stays(tmp_path):
@@ -538,10 +551,163 @@ def test_a_pytest_tree_waits_its_own_days_when_they_are_longer_than_builts_and_i
     inner = put(w / "tmp" / "pytest-of-owner" / "pytest-1" / "test_x0" / "__pycache__" / "a.pyc", "a" * 9)
     put(w / "wt" / "__pycache__" / "b.pyc", "b" * 7)
     led.worker_add(id="aaaaaa", room="room-a", staging=str(w), started=NOW - 3 * DAY, finished=NOW - 2 * DAY)
+    built, tested = freed(w / "wt" / "__pycache__"), freed(w / "tmp" / "pytest-of-owner")
     r = retention.run(priv, state, now=NOW)
-    assert r["kinds"]["built"] == [1, 7] and "pytest" not in r["kinds"] and inner.read_text() == "a" * 9 and "error" not in r
+    assert r["kinds"]["built"] == [1, built] and "pytest" not in r["kinds"] and inner.read_text() == "a" * 9 and "error" not in r
     r = retention.run(priv, state, now=NOW + 1.5 * DAY)                            # three and a half days
-    assert r["kinds"]["pytest"] == [1, 9] and "built" not in r["kinds"] and not (w / "tmp" / "pytest-of-owner").exists() and "error" not in r
+    assert r["kinds"]["pytest"] == [1, tested] and "built" not in r["kinds"] and not (w / "tmp" / "pytest-of-owner").exists() and "error" not in r
+
+
+def test_a_due_environment_pycache_and_pytest_tree_are_deleted_where_they_stand_and_nothing_of_them_waits_in_the_trash(tmp_path):
+    """Rebuildable by definition, so a week in the trash undid nothing anyone used: past their days they are deleted where
+    they stand, counted under their own kinds as the disk they gave back, and the folders around them stay."""
+    priv, state, projects, led = layer(tmp_path)
+    w = state / "workers" / "aaaaaa"
+    env = put(w / "wt" / ".venv" / "lib" / "x.so", "s" * 40).parents[1]
+    put(env / "pyvenv.cfg", "home = /usr/bin\n")
+    cache = put(w / "wt" / "yerk_ai" / "__pycache__" / "r.pyc", "r" * 30).parent
+    tmp = put(w / "tmp" / "pytest-of-x" / "pytest-1" / "test_a0" / "f.db", "d" * 20).parents[2]
+    put(w / "REPORT.md")
+    led.worker_add(id="aaaaaa", room="room-a", staging=str(w), started=NOW - 3 * DAY, finished=NOW - 2 * DAY)
+    built, tested = freed(env, cache), freed(tmp)
+    r = retention.run(priv, state, now=NOW)
+    assert "error" not in r and not env.exists() and not cache.exists() and not tmp.exists() and trashed(state) == []
+    assert (w / "REPORT.md").exists() and (w / "wt" / "yerk_ai").is_dir() and (w / "tmp").is_dir()
+    assert r["kinds"] == {"built": [2, built], "pytest": [1, tested]}
+
+
+def test_a_dry_run_changes_nothing_and_counts_what_the_run_then_deletes_alike(tmp_path, capsys):
+    priv, state, projects, led = layer(tmp_path)
+    w = state / "workers" / "aaaaaa"
+    builder(w, led)
+    put(w / "tmp" / "pytest-of-x" / "pytest-0" / "f.txt", "f" * 5, days=3)
+    built, tested = freed(*(w / rel for rel in TREES)), freed(w / "tmp" / "pytest-of-x")
+    before = files(tmp_path)
+    dry = retention.run(priv, state, dry=True, now=NOW)
+    assert retention.main(priv, state, dry=True, now=NOW) == 0 and files(tmp_path) == before
+    out = capsys.readouterr().out
+    assert f"built: 7 would be deleted, {words.size(built)}" in out and f"pytest: 1 would be deleted, {words.size(tested)}" in out
+    r = retention.run(priv, state, now=NOW)
+    assert dry["kinds"] == r["kinds"] == {"built": [7, built], "pytest": [1, tested]} and "error" not in r and trashed(state) == []
+
+
+def test_a_link_named_like_a_built_tree_stays_unfollowed_while_the_real_tree_beside_it_is_deleted(tmp_path):
+    priv, state, projects, led = layer(tmp_path)
+    w, out = state / "workers" / "aaaaaa", tmp_path / "elsewhere"
+    put(out / "cache" / "y.pyc", "y")
+    put(out / "env" / "pyvenv.cfg", "home = /usr/bin\n")
+    (w / "wt").mkdir(parents=True)
+    links = {"__pycache__": out / "cache", "node_modules": out / "cache", ".venv": out / "env", "pytest-of-x": out / "cache"}
+    for name, to in links.items():
+        (w / "wt" / name).symlink_to(to, target_is_directory=True)
+    real = put(w / "web" / "node_modules" / "x" / "i.js", "i" * 6).parents[1]
+    led.worker_add(id="aaaaaa", room="room-a", staging=str(w), started=NOW - 3 * DAY, finished=NOW - 2 * DAY)
+    before, nbytes = files(out), freed(real)
+    r = retention.run(priv, state, now=NOW)
+    assert {n: os.readlink(w / "wt" / n) for n in links} == {n: str(to) for n, to in links.items()} and files(out) == before
+    assert not real.exists() and r["kinds"] == {"built": [1, nbytes]} and "error" not in r and trashed(state) == []
+
+
+def test_a_worker_past_its_days_still_moves_whole_into_the_trash_while_a_younger_ones_built_trees_are_deleted(tmp_path):
+    priv, state, projects, led = layer(tmp_path)
+    old, young = state / "workers" / "aaaaaa", state / "workers" / "bbbbbb"
+    trees = builder(old, led, finished=NOW - 31 * DAY)
+    builder(young, led)
+    nbytes = freed(*(young / rel for rel in TREES))
+    r = retention.run(priv, state, now=NOW)
+    gone = state / "trash" / retention.day(NOW) / "workers"
+    assert not old.exists() and all(retention.size(retention.tree(gone / "aaaaaa" / rel)) == n for rel, n in trees.items())
+    assert (gone / "aaaaaa" / "REPORT.md").exists() and [p.name for p in gone.iterdir()] == ["aaaaaa"]
+    assert (young / "REPORT.md").exists() and not any((young / rel).exists() for rel in TREES)
+    assert r["kinds"]["workers"][0] == 1 and r["kinds"]["built"] == [7, nbytes] and "error" not in r
+
+
+def test_retention_json_keeps_its_shape_with_built_and_pytest_under_their_own_names_said_deleted(tmp_path, capsys):
+    """A reader of yesterday's file reads today's: the same keys, each kind [items, bytes]; built's and pytest's bytes the
+    disk their delete gave back, and the run's lines and the morning line say them deleted."""
+    priv, state, projects, led = layer(tmp_path)
+    w = state / "workers" / "aaaaaa"
+    builder(w, led)
+    put(w / "tmp" / "pytest-of-x" / "pytest-0" / "f.txt", "f" * 5, days=3)
+    built, tested = freed(*(w / rel for rel in TREES)), freed(w / "tmp" / "pytest-of-x")
+    assert retention.main(priv, state, now=NOW) == 0
+    out = capsys.readouterr().out
+    assert f"built: 7 deleted, {words.size(built)}" in out and f"pytest: 1 deleted, {words.size(tested)}" in out
+    kept = json.loads((state / retention.LAST).read_text())
+    assert kept == {"at": NOW, "dry": False, "kinds": {"built": [7, built], "pytest": [1, tested]}, "scratch": {}, "kept": 300}
+    said = f"{words.PLAIN} swept: built {words.size(built)} deleted, pytest {words.size(tested)} deleted"   # held to a phone line
+    assert retention.line(state, NOW + 60) == ("", words.line(said)) and words.line(said).startswith(f"{words.PLAIN} swept: built {words.size(built)} deleted, ")
+
+
+def test_a_built_tree_that_will_not_go_stays_and_is_named_once_the_rest_of_the_sweep_went(tmp_path, monkeypatch):
+    priv, state, projects, led = layer(tmp_path)
+    w = state / "workers" / "aaaaaa"
+    stays = put(w / "wt" / "node_modules" / "x" / "i.js", "i").parents[1]
+    goes = put(w / "wt" / "yerk_ai" / "__pycache__" / "r.pyc", "r").parent
+    old = put(state / "trash" / retention.day(NOW - 9 * DAY) / "logs" / "a.jsonl").parents[1]
+    led.worker_add(id="aaaaaa", room="room-a", staging=str(w), started=NOW - 3 * DAY, finished=NOW - 2 * DAY)
+    real = shutil.rmtree
+
+    def rmtree(path, *a, **k):
+        if Path(path) == stays:
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path, *a, **k)
+    monkeypatch.setattr(retention.shutil, "rmtree", rmtree)
+    nbytes = freed(goes)
+    r = retention.run(priv, state, now=NOW)
+    assert (stays / "x" / "i.js").read_text() == "i" and not goes.exists() and not old.exists() and r["kinds"]["built"] == [1, nbytes]
+    assert str(stays) in r["error"] and str(tmp_path) not in r["why"] and r["kinds"]["trash"][0] == 1
+
+
+def read_only(w, led):
+    """A finished worker past its built day: a built tree and a pytest tree, each holding a folder left read-only (0o555, as a
+    module cache or `chmod a-w` leaves one) with a file in it, which rmtree alone cannot empty. (the built tree, the pytest tree)"""
+    trees = (w / "wt" / "node_modules", w / "tmp" / "pytest-of-x")
+    for t in trees:
+        put(t / "pkg" / "ro" / "inside.txt", "i" * 7, days=3).parent.chmod(0o555)
+    led.worker_add(id=w.name, room="room-a", staging=str(w), started=NOW - 3 * DAY, finished=NOW - 2 * DAY)
+    return trees
+
+
+def modes(*trees):
+    return {str(p): p.lstat().st_mode for t in trees for p in [t, *t.rglob("*")]}
+
+
+def test_a_read_only_folder_in_a_built_and_a_pytest_tree_is_opened_and_both_trees_are_deleted_with_no_error(tmp_path):
+    priv, state, projects, led = layer(tmp_path)
+    built, tested = read_only(state / "workers" / "aaaaaa", led)
+    nbytes = freed(built), freed(tested)
+    r = retention.run(priv, state, now=NOW)
+    assert not built.exists() and not tested.exists() and (state / "workers" / "aaaaaa" / "tmp").is_dir()
+    assert r["kinds"] == {"built": [1, nbytes[0]], "pytest": [1, nbytes[1]]} and "error" not in r and trashed(state) == []
+
+
+def test_a_dry_run_leaves_every_mode_in_a_built_and_a_pytest_tree_as_it_was_and_counts_both_as_the_run_deletes_them(tmp_path):
+    priv, state, projects, led = layer(tmp_path)
+    built, tested = read_only(state / "workers" / "aaaaaa", led)
+    before, was, nbytes = files(tmp_path), modes(built, tested), (freed(built), freed(tested))
+    r = retention.run(priv, state, dry=True, now=NOW)
+    assert modes(built, tested) == was and files(tmp_path) == before and (built / "pkg" / "ro" / "inside.txt").is_file()
+    assert r["kinds"] == {"built": [1, nbytes[0]], "pytest": [1, nbytes[1]]} and "error" not in r
+
+
+def test_a_worker_past_its_days_is_counted_under_workers_alone_and_its_trees_stay_whole_while_its_folder_cannot_move(tmp_path):
+    """Its folder goes whole into the trash: a dry run counts it there and nowhere else, and while a process holds part of it
+    (the move then leaves it), no walk deletes its built or pytest trees in its place."""
+    priv, state, projects, led = layer(tmp_path)
+    old = state / "workers" / "aaaaaa"
+    builder(old, led, finished=NOW - 31 * DAY)
+    put(old / "tmp" / "pytest-of-x" / "pytest-0" / "f.txt", "f" * 5, days=3)
+    nbytes = retention.size(retention.tree(old))
+    dry = retention.run(priv, state, dry=True, now=NOW)
+    assert dry["kinds"] == {"workers": [1, nbytes]} and "error" not in dry
+    proc = tmp_path / "proc"
+    for d in (proc / "self" / "fd", proc / "4242" / "fd"):
+        d.mkdir(parents=True)
+    (proc / "4242" / "fd" / "3").symlink_to(old / "REPORT.md")                     # an open file in its folder
+    before = files(old)
+    r = retention.run(priv, state, now=NOW, proc=proc)
+    assert files(old) == before and r["kinds"] == {} and "error" not in r and trashed(state) == []
 
 
 def test_a_job_runs_folder_goes_after_its_days_once_ended_and_delivered_and_never_while_undelivered(tmp_path):
@@ -841,12 +1007,11 @@ def test_a_busy_month_stays_under_one_fixed_bound_from_day_3_to_day_30(tmp_path)
     # BURST: day 10's page cuts are scratch too, on the disk those 5 days, once in the month.
     # 30 * TRANSCRIPT: a session's transcript keeps 30 days, as long as the month: every one of them.
     # 10 * WORKER: a worker's record and its transcript keep 30 days, as long as the month: all 10.
-    # 4 * BUILD: a builder's environment and caches leave its folder at the second sweep after its afternoon (built, 1 day),
-    #   and that sweep's trash folder is deleted 8 sweeps on (trash, 7 days): 10 days on the disk, so 4 of the workers of every
-    #   third day at once, wherever they sit.
+    # BUILD: a builder's environment and caches are deleted where they stand at the second sweep after its afternoon (built,
+    #   1 day), never through the trash: under 2 days on the disk, so one of the workers of every third day at a time.
     # 31 * (LOG + ASM): a day's log raw, 14 gzipped and 8 of each in the trash (31, at most raw size each).
     # LEDGER + MB: the ledger's rows, kept 90 days, longer than the month, and one MB for the tables beside them.
-    bound = 5 * DAILY + BURST + 30 * TRANSCRIPT + 10 * WORKER + 4 * BUILD + 31 * (LOG + ASM) + LEDGER + MB
+    bound = 5 * DAILY + BURST + 30 * TRANSCRIPT + 10 * WORKER + BUILD + 31 * (LOG + ASM) + LEDGER + MB
     written, seen = 0, []
     for k in range(1, 31):
         day0, sid = t0 + (k - 1) * DAY, f"{k:08x}-0000-4000-8000-{k:012x}"
