@@ -794,7 +794,8 @@ class Yerkd:
         return memory.reader_of(room, self.room_confs.get(room))
 
     def check(self) -> mcp_server.Check:
-        return mcp_server.checker(self.secret, self.worker_secret, self.sessions.by_token, self.page.room_of, self.workers.token_room)
+        return mcp_server.checker(self.secret, self.worker_secret, self.sessions.session_of_token, self.page.room_of,
+                                  self.workers.token_room)
 
     def add_room(self, name: str, channel: Channel) -> Room:
         conf = self.room_confs[name]
@@ -870,8 +871,14 @@ class Yerkd:
             return None
         return await asyncio.to_thread(room.paste_check, active, text, lambda: self.earlier_blocks(at))
 
-    async def tool_send(self, room: str, text: str, file: str, caller: str) -> dict[str, Any]:
+    async def tool_send(self, room: str, text: str, file: str, caller: str, made: str | None = None) -> dict[str, Any]:
+        """The `send` tool. `made`: who the session whose token made the call was made for, as its row gave it at the token
+        check (mcp_server.caller_made), None for a call no session made (the owner's command line, `caller` ""). A send to the
+        room's own channel is compared with THAT audience, never with whatever process the room runs at the read; a room's call
+        with no session row is refused and posts nothing."""
         room = gates.room_named(room, self.room_confs) or room       # a room's name, or its channel id (the gate reads it so)
+        if caller in self.rooms and made is None:     # a room's call whose token named no session: whose words, none can say
+            return {"ok": False, "error": words.SEND_NO_SESSION}
         if caller in self.rooms and not self.owner(caller) and room != caller:     # a room that is not the owner's posts to itself only
             return {"ok": False, "error": f"room {caller} posts to itself only; it is not one of the owner's rooms"}
         if room not in self.rooms:
@@ -883,7 +890,7 @@ class Yerkd:
             await ch.notify(room, f"{words.NOT_DONE} {words.NOT_SENT.format(name=Path(file).name, why=words.file_why('outside'))}")
             return {"ok": False, "error": f"{file} is outside this room's folders; only files from them can be sent; " "the room was told"}
         src = self.rooms.get(caller) or self.rooms[room]
-        fits = src.fits(src.rp.spec.audience) if caller == room and src.rp is not None else None   # made for whom: read at the call
+        fits = src.fits_kept(made) if caller == room and made is not None else None   # made for whom: the calling session's row
         if bounce := await self.turned_back(caller, room, text, file):
             return {"ok": False, "error": bounce}
         self.sends += 1
@@ -937,14 +944,17 @@ class Yerkd:
                  f"a fenced block posted on an earlier day ({found})" if rule == "paste" else found)
         return bounce
 
-    async def tool_unsend(self, room: str, messages: list[str], text: str = "") -> dict[str, Any]:
+    async def tool_unsend(self, room: str, messages: list[str], text: str = "", made: str | None = None) -> dict[str, Any]:
         """The `unsend` tool: posts of Yerk's own in the calling room's own channel taken back by its adapter (take_back),
         deleted, or with `text` edited to read it once those words meet the rules a send's do (turned_back). Each message by
         its id (its day-log [m:] too) or its link; one that is not the room's own post there is said by itself, and the
-        rest still go. Free: no spend row."""
+        rest still go. Free: no spend row. `made`, as tool_send's: an edit is compared with who the calling session was made
+        for, its row's at the token check; a call with no session row is refused."""
         from .channels.discord import MAX                     # what one Discord message holds
         if room not in self.rooms:
             return {"ok": False, "error": words.UNSEND_NO_ROOM.format(room=room)}
+        if made is None:                                      # a room's call whose token named no session: refused, none taken
+            return {"ok": False, "error": words.SEND_NO_SESSION}
         given, text = list(dict.fromkeys(str(m).strip() for m in messages or [] if str(m).strip())), text.strip()
         at = {g: watch.message(g) or ((None, int(d[1])) if (d := re.fullmatch(r"\[?(?:m:)?(\d{1,20})(?:\.e[0-9a-f]{8})?\]?", g)) else None)
               for g in given}
@@ -957,7 +967,7 @@ class Yerkd:
         if (take_back := getattr(self.channels.get(room), "take_back", None)) is None:
             return {"ok": False, "error": words.WATCH_NO_DISCORD}
         src = self.rooms[room]                                # the edit's words, with who the calling session was made for,
-        said = CardText.of(text, src.fits(src.rp.spec.audience)) if text and src.rp is not None else text   # read at the call
+        said = CardText.of(text, src.fits_kept(made)) if text else text   # its row's at the token check, never the room's process
         if text and (bounce := await self.turned_back(room, room, text, tool="unsend")):
             return {"ok": False, "error": bounce}
         done, missed = [], []

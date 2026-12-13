@@ -1,0 +1,129 @@
+"""C5g-1: a session's words are compared at every post, by the session that made them, on the three roads the earlier builds
+left open: the session a tool call is compared as (road 3: the row its token named at the token check, never the room's
+process at the read), a notice that names a file the session chose (road 1), and a crash's pending parts posted again after
+a restart (road 2: the audience each delivery row keeps). Made-up rooms, people, ids and files throughout; the stand-in owner
+makes each unlucky moment on purpose, at the step it names, never by a sleep."""
+from __future__ import annotations
+
+import asyncio
+import json
+
+import pytest
+from starlette.testclient import TestClient
+
+from yerk_ai import mcp_server, words
+from yerk_ai.config import audience
+from test_room_races import CANARY, _send_room
+
+SECRET_NAME = "made-up-plan-of-the-owner.txt"      # a file name a session chose: never in a post once the room answers others
+
+
+def over_the_server(y, token, tool, arguments, between):
+    """A tool call as a room's process makes it: POST /mcp with its token through the Guard's token check (Yerkd.check), and
+    `between` run once right after that check passes, before the tool reads anything: the unlucky moment, made on purpose."""
+    real, ran = y.check(), []
+
+    def check(path, value):
+        auth = real(path, value)
+        if auth is not None and path.startswith("/mcp") and not ran:
+            ran.append(1)
+            between()
+        return auth
+    with TestClient(mcp_server.app(mcp_server.build(y, y.port, y.hook, y.control), check), base_url=f"http://127.0.0.1:{y.port}") as c:
+        r = c.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}},
+                   headers={"x-yerk-secret": token, "accept": "application/json, text/event-stream"})
+    assert ran and r.status_code == 200, (r.status_code, r.text[:300])
+    return json.loads(r.json()["result"]["content"][0]["text"])
+
+
+def _replaced(y, room_):
+    """Who her-room answers changes (a person added) and a process made for that is bound in the old one's place."""
+    from types import SimpleNamespace as NS
+
+    from test_audience import joined
+
+    def step():
+        joined(y, 41)
+        now = audience("her-room", y.room_confs["her-room"])
+        y.sessions.bind("her-room", "sid-made-for-b", "one", token="tok-made-for-b", audience=now)
+        room_.rp = NS(spec=NS(audience=now, token="tok-made-for-b"), session_id="sid-made-for-b")
+    return step
+
+
+def _gone(y, room_):
+    """Who her-room answers changes and its process closes: none at the read, as Room._new_audience leaves it for a time."""
+    from test_audience import joined
+
+    def step():
+        joined(y, 41)
+        room_._new_audience()
+    return step
+
+
+def _posted(client):
+    from test_discord import ROOM_CH
+    return [m.content or "" for m in client.chans[ROOM_CH].sent]
+
+
+# road 3: compared as the session whose token made the call
+def test_t1_a_send_is_compared_as_the_session_whose_token_made_it_never_the_process_that_replaced_it(tmp_path, monkeypatch):
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    live = room_.rp
+    try:
+        out = over_the_server(y, live.spec.token, "send", {"room": "her-room", "text": f"a line: {CANARY}"}, _replaced(y, room_))
+    finally:
+        room_.rp = live
+        room_.shutdown()
+    assert _posted(client) == [] and out == {"ok": False, "error": words.POST_OTHERS}, (out, _posted(client))
+
+
+def test_t1_the_plain_road_a_send_over_the_tool_server_posts_while_the_room_answers_who_its_session_was_made_for(tmp_path, monkeypatch):
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    try:
+        out = over_the_server(y, room_.rp.spec.token, "send", {"room": "her-room", "text": f"a line: {CANARY}"}, lambda: None)
+    finally:
+        room_.shutdown()
+    assert out["ok"] and _posted(client) == [f"a line: {CANARY}"], out
+
+
+def test_t2_a_send_with_no_process_at_the_read_is_compared_as_its_session_and_posts_nothing(tmp_path, monkeypatch):
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    try:
+        out = over_the_server(y, room_.rp.spec.token, "send", {"room": "her-room", "text": f"a line: {CANARY}"}, _gone(y, room_))
+        assert room_.rp is None
+    finally:
+        room_.shutdown()
+    assert _posted(client) == [] and out == {"ok": False, "error": words.POST_OTHERS}, (out, _posted(client))
+
+
+def test_t2_a_rooms_call_with_no_session_row_is_refused_in_words_and_posts_nothing(tmp_path, monkeypatch):
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    try:
+        sent = asyncio.run(y.tool_send("her-room", f"a line: {CANARY}", "", "her-room"))
+        edit = asyncio.run(y.tool_unsend("her-room", ["4321"], f"an edit: {CANARY}"))
+        with TestClient(mcp_server.app(mcp_server.build(y, y.port, y.hook, y.control), y.check())) as c:   # a token no row names
+            stale = c.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                         "params": {"name": "send", "arguments": {"room": "her-room", "text": CANARY}}},
+                           headers={"x-yerk-secret": "tok-no-row-names", "accept": "application/json, text/event-stream"})
+    finally:
+        room_.shutdown()
+    assert sent == edit == {"ok": False, "error": words.SEND_NO_SESSION} and stale.status_code == 401, (sent, edit)
+    assert _posted(client) == []
+
+
+@pytest.mark.parametrize("form", ["replaced", "no process"])
+def test_t3_an_unsend_edit_is_compared_as_the_session_whose_token_made_it(tmp_path, monkeypatch, form):
+    from test_discord import ROOM_CH
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    ch, live = client.chans[ROOM_CH], room_.rp
+    try:
+        asyncio.run(d.send_text("her-room", "a made-up first line of the room's own", key="x3a0made0up0-s1"))   # a send's key
+        [m] = ch.sent
+        ch.old[m.id] = m
+        out = over_the_server(y, live.spec.token, "unsend", {"messages": [str(m.id)], "text": f"an edit: {CANARY}"},
+                              _replaced(y, room_) if form == "replaced" else _gone(y, room_))
+    finally:
+        if form == "replaced":
+            room_.rp = live
+        room_.shutdown()
+    assert [e for e in m.edits if CANARY in e] == [] and out == {"ok": False, "error": words.POST_OTHERS}, (out, m.edits)

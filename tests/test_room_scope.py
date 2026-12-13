@@ -9,7 +9,7 @@ import shutil
 import pytest
 
 from yerk_ai import memindex, memory, mentions
-from yerk_ai.config import EXAMPLE_PRIVATE
+from yerk_ai.config import EXAMPLE_PRIVATE, audience
 from yerk_ai.daemon import Yerkd
 
 from test_jobs import FakeSystemd
@@ -310,7 +310,7 @@ def test_a_family_room_never_learns_what_it_may_not_read(tmp_path):
     assert asyncio.run(y.tool_schedule(mom, {"action": "sync"})) == {"ok": False, "line": words.JOBS_OWNER_ONLY}
     y.add_room(mom, ConsoleChannel())
     y.add_room("example-room", ConsoleChannel())
-    assert not asyncio.run(y.tool_send("example-room", "a line into the owner's room", "", mom))["ok"]
+    assert not asyncio.run(y.tool_send("example-room", "a line into the owner's room", "", mom, made=audience(mom, y.room_confs[mom])))["ok"]
     assert y.spec_for(mom).settings["permissions"]["blockReadsOutsideWorkingDirectories"] is True
     assert "blockReadsOutsideWorkingDirectories" not in y.spec_for("example-room").settings["permissions"]
 

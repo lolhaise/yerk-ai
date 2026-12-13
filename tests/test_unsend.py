@@ -22,7 +22,7 @@ from fake_channel import ConsoleChannel
 from test_watch_video import FAR, NEAR, OWN, SERVER, Gateway, Shelf, link
 from yerk_ai import gates, mcp_server, shape, words
 from yerk_ai.channels.discord import DiscordChannel
-from yerk_ai.config import EXAMPLE_PRIVATE
+from yerk_ai.config import EXAMPLE_PRIVATE, audience
 from yerk_ai.daemon import UNSEND_MOST, YERK_TOOLS, Yerkd
 
 TOOL = "mcp__yerk__unsend"
@@ -80,7 +80,7 @@ def sends(shelf: Shelf, first: int = 9001) -> None:
 
 
 def unsend(y: Yerkd, messages: list[str], text: str = "", room: str = "example-room") -> dict[str, Any]:
-    return asyncio.run(y.tool_unsend(room, messages, text))
+    return asyncio.run(y.tool_unsend(room, messages, text, made=audience(room, y.room_confs.get(room, {}))))
 
 
 def day_lines(y: Yerkd, mid: int) -> list[str]:
@@ -190,7 +190,7 @@ def test_a_gates_hold_notice_its_held_file_and_a_texting_card_are_the_codes_post
     asyncio.run(y._notice("example-room", gates.held("an email", "mcp__yerk__email", y.gates.word, exact=exact)[1], held))
     notice, file = sorted(own)
     [card] = asyncio.run(d.send_text("example-room", "a placeholder person: a draft\n> the draft the owner's word sends"))
-    [mine] = asyncio.run(y.tool_send("example-room", "A placeholder line of the room's own.", "", "example-room"))["message_ids"]
+    [mine] = asyncio.run(y.tool_send("example-room", "A placeholder line of the room's own.", "", "example-room", made=audience("example-room", y.room_confs["example-room"])))["message_ids"]
     shown = {m: own[m].content for m in (notice, file, int(card))}
     assert exact in shown[notice] and words.HELD_FILE in shown[file]
     r = unsend(y, [str(notice), str(file), card], "a placeholder email to a friend, subject: hello")
@@ -226,7 +226,7 @@ def test_a_send_another_room_made_here_is_that_rooms_and_stays_while_the_rooms_o
     y, shelves, here, there = two_rooms(tmp_path)
     own, theirs_turn, said = shelves[OWN].msgs, "b" * 12, "A placeholder line from the other room."
     there.busy, there.turn_key = True, theirs_turn                     # example-quiet in a turn, as Room._turn has it
-    [theirs] = asyncio.run(y.tool_send("example-room", said, "", "example-quiet"))["message_ids"]
+    [theirs] = asyncio.run(y.tool_send("example-room", said, "", "example-quiet", made=audience("example-quiet", y.room_confs["example-quiet"])))["message_ids"]
     [row] = y.ledger._select("SELECT key, room, kind FROM deliveries WHERE message_id = ?", (theirs,))
     assert row == {"key": f"{theirs_turn}-s1:0", "room": "example-room", "kind": "send"}    # filed here, keyed by the turn there
     for text in ("", "a rewrite of the other room's words"):           # while that turn runs: no row says whose it is yet
@@ -240,7 +240,7 @@ def test_a_send_another_room_made_here_is_that_rooms_and_stays_while_the_rooms_o
     assert unsend(y, [link(OWN, int(theirs))], "other words", room="example-quiet") == {"ok": False, "error": words.UNSEND_NOT_HERE}
     assert own[int(theirs)].content == said and own[int(theirs)].edits == [] and shelves[FAR].asked == [int(theirs)]
     here.busy, here.turn_key = True, "a" * 12                          # the room's own: of the turn it is in
-    [now] = asyncio.run(y.tool_send("example-room", "A placeholder line of its own.", "", "example-room"))["message_ids"]
+    [now] = asyncio.run(y.tool_send("example-room", "A placeholder line of its own.", "", "example-room", made=audience("example-room", y.room_confs["example-room"])))["message_ids"]
     y.ledger.record(room="example-room", inbound="", outcome="ok", turn_key="c" * 12)       # of a turn long over, a file, a note's words
     post(y, shelves[OWN], 811, "An older placeholder line.", key=f"{'c' * 12}-s4:0", kind="send")
     post(y, shelves[OWN], 812, "", key=f"{'c' * 12}-s5:0", kind="file")
@@ -249,7 +249,7 @@ def test_a_send_another_room_made_here_is_that_rooms_and_stays_while_the_rooms_o
                                                              "not_taken_back": [{"message": theirs, "why": words.UNSEND_NOT_SAID}]}
     assert sorted(own) == [int(theirs)]
     day = test_paste.posted(y, "example-room", test_paste.PLAN, 2)    # send's own rules across rooms: this room's old block, the sender's bounce
-    assert asyncio.run(y.tool_send("example-room", test_paste.AGAIN, "", "example-quiet")) == {"ok": False, "error": words.PASTE.format(when=f"{day} at 19:22")}
+    assert asyncio.run(y.tool_send("example-room", test_paste.AGAIN, "", "example-quiet", made=audience("example-quiet", y.room_confs["example-quiet"]))) == {"ok": False, "error": words.PASTE.format(when=f"{day} at 19:22")}
     assert y.ledger._select("SELECT rule, room FROM shadow", ()) == [{"rule": "paste", "room": "example-quiet"}]
 
 

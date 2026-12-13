@@ -25,7 +25,7 @@ import pytest
 from test_discord import HOOK, OWNER, ROOM_CH, Client, Room
 from yerk_ai import abilities, cli, context, memory, shape, transcribe, voice_note, words
 from yerk_ai.channels.discord import DiscordChannel
-from yerk_ai.config import budgets
+from yerk_ai.config import audience, budgets
 from yerk_ai.daemon import YERK_TOOLS, Yerkd
 from fake_channel import ConsoleChannel
 from yerk_ai.ledger import Ledger
@@ -297,12 +297,12 @@ def test_send_takes_a_note_as_a_voice_message_and_its_words_after_it(tmp_path, c
     ogg.parent.mkdir(parents=True)
     ogg.write_bytes(b"OggS" * 10)
     voice_note.sidecar(ogg).write_text(json.dumps({"duration": 2.0, "waveform": base64.b64encode(b"\x10\x80\xff").decode(), "bytes": 40}))
-    r = asyncio.run(y.tool_send("example-room", "here it is", str(ogg), "example-room"))
+    r = asyncio.run(y.tool_send("example-room", "here it is", str(ogg), "example-room", made=audience("example-room", y.room_confs["example-room"])))
     out = [json.loads(x) for x in capsys.readouterr().out.splitlines()]
     assert r["ok"] and r["voice_message"] is True and len(r["message_ids"]) == 2 and "note" not in r
     assert (out[0]["voice"], out[0]["duration"], out[1]["send"]) == (str(ogg), 2.0, "here it is")
     ogg.write_bytes(b"OggS" * 11)                                           # changed since it was made: a plain file
-    r = asyncio.run(y.tool_send("example-room", "", str(ogg), "example-room"))
+    r = asyncio.run(y.tool_send("example-room", "", str(ogg), "example-room", made=audience("example-room", y.room_confs["example-room"])))
     assert r["ok"] and "voice_message" not in r and json.loads(capsys.readouterr().out)["file"] == str(ogg)
 
 
