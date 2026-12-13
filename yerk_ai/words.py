@@ -115,7 +115,8 @@ STEP = {"bash": "running a command", "read": "reading {what}", "read_memory": "r
         "todowrite": "updating the plan", "task": "handing off {what}", "agent": "handing off {what}", "toolsearch": "loading a tool"}
 WORKER_STEP = {"start": "starting a worker", "list": "listing the workers", "stop": "stopping worker {id}",
                "report": "reading worker {id}'s report"}
-JOB_STEP = {"add": "scheduling job {name}", "remove": "removing job {name}", "list": "listing the jobs"}
+JOB_STEP = {"add": "scheduling job {name}", "remove": "removing job {name}", "list": "listing the jobs",
+            "standing": "the owner's standing word on jobs"}
 # a config call's row, by its kind alone: no argument's text is ever on it (a `file` or a `name` can hold an address or a key)
 CONFIG_STEP = {"test-sender-add": "adding a test sender", "test-sender-remove": "taking out a test sender",
                "test-sender-make": "making a test sender's webhook", "key-put": "putting a key in the secrets folder",
@@ -352,6 +353,17 @@ WORKER_HERE_BROWSER = "a worker from this room cannot start: this room's form br
 WORKER_THERE_NO_WALLS = "no worker for {room}: it has people and no walls of its own for a worker"
 WORKER_THERE_ASKS = "a worker for {room} runs on that room's own model and takes no account or brief file: start it again without them"
 JOB_THERE_ASKS = "an agent job for {room} runs on that room's own model and takes no account: set it again without them"
+# the owner's standing word that an admin room's jobs booked in another room wait for no approve (schedule's `standing`)
+STANDING_ON = "kept: a job booked from here in {room} needs no {word} from now on"
+STANDING_OFF = "taken back: a job booked from here in {room} waits for {word} again"
+STANDING_SAME = "not changed: a job booked from here in {room} {needs} already"
+STANDING_NEEDS = {"on": "needs no {word}", "off": "waits for {word}"}
+STANDING_NOW, STANDING_ONE = "jobs booked from here with no {word}: {rooms}", "{room} (since {day})"
+STANDING_OWN = "not changed: a job this room books for itself never waits for {word}"
+STANDING_ADMIN = "not changed: only an owner room that is not sealed books jobs in another room"
+STANDING_ON_OFF = "not changed: `what` is on or off"
+STANDING_HINT = (" The owner's standing word for that room, `schedule` action \"standing\", lets every job this room books there "
+                 "run with no hold; offer it if they want no {word} each time.")
 WORKER_THERE_ADDON = "{room} gives its workers only these add-ons: {addons}; {name} is not one of them"     # its worker's or agent job's
 WORKER_THERE_ONE = "{room} has worker {id} running or waiting already: one at a time, so wait for it or stop it first"
 WORKER_THERE_BROWSER = "no worker for {room}: its form browser folder is not a plain folder, so the owner has to put that right first"

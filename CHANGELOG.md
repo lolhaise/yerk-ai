@@ -28,9 +28,54 @@ files into pieces changes.
   nor a command, the refusal names both ways. `yerk explain assistant-hand` has it.
 
 **Upgrading**: nothing changes until yerkd.toml names `[watch] hand` or an owner room's add-on keeps an
-`assistant.json` with `hand`. budgets.toml: `yerk_tools` and the session `total` rise by 118 for `ask`'s words (43,362
-and 149,888), the recall part and the per-message `cap` by 16 for the new name in "what can you do" (2,922 and 6,572),
-and `[code] lines` to 50,192. An install that keeps its own budgets.toml raises them the same.
+`assistant.json` with `hand`. budgets.toml: `yerk_tools` and the session `total` rise by 118 for `ask`'s words (43,642
+and 150,717), the recall part and the per-message `cap` by 16 for the new name in "what can you do" (2,948 and 6,598),
+and `[code] lines` by 130 to 50,257 (over need-2026-12-13-192's 50,127). An install that keeps its own budgets.toml
+raises them the same.
+
+### need-2026-12-13-193 (a signed-in site's own data pages, such as its JSON API, read by the page's own request with the headers its pages send)
+
+- In a room with the hands plug-in's browser, a site's own JSON API that answers only a request carrying the header its
+  own pages send (an app's id, say) met `open` with Page Not Found, since a page load sends no header; a list the page
+  shows a screen at a time could then be had only by scrolling it. Now the browser's `fetch` runs a GET inside one of
+  the room's tabs on that site, by `tab` and `url` (an address or a path) with `headers`, with the site's session: its
+  cookies go with the request as with any of the page's, and none is given, read or returned (`site-data` in
+  `yerk abilities`).
+- The tab's own site only: the address is resolved against the tab's address as the browser itself lists it, another
+  scheme, host or port is refused before the page is asked, and the page asks in the browser's same-origin mode, so a
+  redirect to another site fails in the browser itself. GET only. Refused by name: a Cookie header, a header the browser
+  sets itself and a method override; refused on sight: a tab on Discord's own app (the door to direct messages too), on
+  a payment service's host, one a saved login or card was typed into, and a held tab.
+- The answer, as text up to 2 MB, is saved whole in the room's work folder (`hands-fetch/`), scrubbed of every secret
+  the plug-in keeps, walked a part at a time and never through a link; the reply names its path and shows, inside the
+  untrusted wrap, its first 2,000 characters (`max_chars`) and a JSON answer's top level, so the room reads the file
+  with its shell and fetches the next page. The site's refusal (its answer shown), an answer that is no text, an empty
+  one and a request the page could not make are said with nothing saved (hands' branch need-2026-12-13-193).
+- **Upgrading:** budgets.toml: `mcp__hands__` 15,735 to 16,284 and `total` by 549 to 150,599 (over
+  need-2026-12-13-192's 150,050) for the browser entry's `fetch`; the recall part (`recall` in `[per_message.on_hit]`)
+  by 11 to 2,932 and the per-message `cap` by 11 to 6,582 (over need-2026-12-13-192's 2,921 and 6,571) for the new
+  name in "what can you do", each with its dated note; an install with its own budgets.toml takes the same lines.
+
+### need-2026-12-13-192 (the owner's standing word that one of their rooms books jobs in a room it names with no approve each time)
+
+- A room that runs other rooms waited for the owner's approve on every job it booked in another room: the gates hold each
+  one (`schedule-elsewhere`), and the `schedule` tool took no standing word, so one job in each of several rooms meant one
+  approve a room.
+- Now `schedule` takes `action` "standing" (`yerk explain standing-word`): with `room` and `said`, three or more of the
+  owner's own words in the running turn, it keeps the owner's standing word that every job this room books in that room,
+  of any kind, runs with no hold. `what` "off" takes it back the same way, and with no `room` it lists the rooms held and
+  the day each was given. Only an owner room that is not sealed keeps one, the one kind that books in another room; never
+  for its own room, whose jobs never wait, or for a name that is no room.
+- Each job that passes on it is a row in the gates ledger, decision `standing`, naming the owner's message. A worker
+  started there, a send there and a job in a room not named still wait for the word, and a job held in another room tells
+  the room the standing word is there to offer.
+- It is kept in the booking room's override, the daemon's own file in the state folder (rooms.toml is never written), and
+  read at each call: a room rooms.toml no longer names, or a booking room sealed since, holds none.
+
+**Upgrading:** nothing to set; a room keeps one only on the owner's own words. budgets.toml: `yerk_tools` and the session
+`total` rise by 280 for the `schedule` tool's `standing` and `said` (43,524 and 150,050), the recall part and the
+per-message `cap` by 15 for the new name in "what can you do" (2,921 and 6,571), and `[code] lines` by 65 to 50,127 (over
+job-week-harden-2026-12-12's 50,062). An install that keeps its own budgets.toml raises them the same.
 
 ### job-week-harden-2026-12-12 (a job set from the command line runs in a room with people added, a hand edit to a one-shot is kept, and a card there names no account)
 

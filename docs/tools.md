@@ -197,7 +197,8 @@ job. An email this room sent whose answer it waits for is a watch too, its line 
 lands (`--from` and `--subject` name other mail to be told of), so waiting for an answer is never a timed check of the
 inbox. Returns the
 next fire time read back from systemd. "remove": by `name`. "stop": by `name`, its run going now; the timer stays.
-"list": the jobs this room may see.
+"list": the jobs this room may see. "standing": the owner's standing word that a job this room books in `room` is never
+held for their approve, on their own words in this turn (`said`, three or more); `what` "off" takes it back, no `room` lists them.
 <example>"remind me Saturday at 10 to call the clinic": action "add", kind "note", name
 "call-clinic", when "2026-10-24 10:00", what "Remind them to call the clinic now."</example>
 ```
@@ -216,6 +217,7 @@ next fire time read back from systemd. "remove": by `name`. "stop": by `name`, i
 - `effort`: string, default ""
 - `addons`: list of string or null, default null
 - `wakes`: integer, default 0
+- `said`: string, default ""
 
 ## settings
 

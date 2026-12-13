@@ -760,8 +760,17 @@ class Yerkd:
     def admin(self, room: str) -> bool:
         """An owner room that is not sealed: it administers every room of the install with its own tools (need 184), booking
         jobs and starting workers for any room (owner_only) and reading every room's work folder and own files (room_reads,
-        layer_reads). The gates hold its calls as any owner room's: a job or a worker for another room waits for the word as a send does."""
+        layer_reads). The gates hold its calls as any owner room's: a job or a worker for another room waits for the word as a send does,
+        but a job in a room the owner gave it their standing word for (standing)."""
         return self.owner(room) and not self.reader(room).sealed
+
+    def standing(self, room: str) -> dict[str, dict[str, str]]:
+        """The rooms `room` books jobs in with no hold for the owner's word each time, each with its entry (its room, the day and
+        the owner's message that gave it): the owner's standing word (schedule_standing, need 192), kept in its override and
+        read at each call. None while `room` is no admin room, and none for a room rooms.toml no longer names."""
+        raw = override(self.state, room).get("standing") if self.admin(room) else None
+        return {s["room"]: {k: str(v) for k, v in s.items()} for s in raw if isinstance(s, dict) and isinstance(s.get("room"), str)
+                and s["room"] in self.room_confs and s["room"] != room} if isinstance(raw, list) else {}
 
     def people(self, room: str) -> bool:
         """A room with people whose shell runs inside the daemon's wall (shell = "trusted") and whose layer is its own, as a room
@@ -2931,7 +2940,10 @@ class Yerkd:
         owner's room adds one by the worker rule (for itself; an admin room's for any room, a room with people's agent job then
         run behind that room's walls, Jobs.fire) and lists or removes any. A note runs nothing (its room
         is told its text when due), so a room that is not the owner's keeps its own notes and nothing else. An agent job for a
-        room whose privacy is not the owner's takes what that room's own start takes, the rest refused before it is written (there_asks)."""
+        room whose privacy is not the owner's takes what that room's own start takes, the rest refused before it is written (there_asks).
+        `standing`: the owner's standing word on jobs booked in another room (schedule_standing)."""
+        if req.get("action") == "standing":
+            return self.schedule_standing(room, req)
         if room and not self.owner(room):
             return await self.jobs.notes(room, req)
         if refused := self.owner_only(room, named := str(req.get("room") or "") if req.get("action") == "add" else ""):
@@ -2940,6 +2952,37 @@ class Yerkd:
                 line := self.there_asks(named, req, job=True)):
             return {"ok": False, "line": line}
         return await self.jobs.handle(room, req)
+
+    def schedule_standing(self, room: str, req: dict[str, Any]) -> dict[str, Any]:
+        """`schedule`'s `standing` (need 192: a room booking one job in each of the rooms it runs waited for the owner's word
+        once a room, and the tool took no standing word): with `room`, the owner's standing word that a job `room` books there
+        waits for no word each time (the gates' STANDING rule), on their own words of this turn (`said`, owner_said), or with
+        `what` "off" taken back the same way; with no `room`, the rooms it holds one for. An admin room's alone, the one kind
+        that books in another room; kept in its override, the daemon's own file (rooms.toml is never written)."""
+        if not self.admin(room):
+            return {"ok": False, "line": words.STANDING_ADMIN}
+        kept, word = self.standing(room), self.gates.word
+        if not (given := str(req.get("room") or "").strip().lstrip("#")):
+            listed = ", ".join(words.STANDING_ONE.format(room=r, day=s.get("day", "")) for r, s in kept.items())
+            return {"ok": True, "line": words.STANDING_NOW.format(word=word, rooms=listed or words.PEOPLE_NONE)}
+        if (there := gates.room_named(given, self.room_confs)) is None:
+            return {"ok": False, "line": words.PEOPLE_NO_ROOM.format(room=words.no_paths(given)[:60])}
+        if there == room:
+            return {"ok": False, "line": words.STANDING_OWN.format(word=word)}
+        if (want := str(req.get("what") or "on").strip().lower()) not in words.STANDING_NEEDS:
+            return {"ok": False, "line": words.STANDING_ON_OFF}
+        if (m := self.owner_said(room, str(req.get("said") or ""))) is None:
+            return {"ok": False, "line": words.PEOPLE_NOT_SAID}
+        if (there in kept) == (want == "on"):
+            return {"ok": True, "line": words.STANDING_SAME.format(room=there, needs=words.STANDING_NEEDS[want].format(word=word))}
+        now = datetime.now(self.memory.tz)
+        kept.pop(there, None)
+        new = [*kept.values(), *([{"room": there, "day": f"{now:%b} {now.day}", "by": f"m:{m.id}"}] if want == "on" else [])]
+        (self.state / "rooms" / room).mkdir(parents=True, exist_ok=True)
+        write_private(self.state / "rooms" / room / "override.json", json.dumps({**override(self.state, room), "standing": new}))
+        log.info("schedule: room %s books jobs in %s with %s, on the owner's m:%s", room, there,
+                 "no word each time" if want == "on" else "the word each time again", m.id)
+        return {"ok": True, "line": (words.STANDING_ON if want == "on" else words.STANDING_OFF).format(room=there, word=word)}
 
     async def tool_hold(self, room: str, wait_for: str, reason: str) -> dict[str, Any]:
         if room not in self.rooms:
@@ -3493,7 +3536,11 @@ class Yerkd:
         if mail and (why := mail[2]):
             v = gates.Verdict("email", "deny", words.EMAIL_NOT_SENT.format(why=why), detail=why)  # the same: nothing to approve
         key, shown, cwd = "", "", str(payload.get("cwd") or self.state / "rooms" / name / "work")
-        if v is None and (hit := gates.external_hit(tool, ti, name, self.gates, self.room_confs)):
+        hit = gates.external_hit(tool, ti, name, self.gates, self.room_confs) if v is None else None
+        to = gates.room_named(str(ti.get("room") or ""), self.room_confs) if hit and hit[0] == gates.STANDING else None
+        if hit and to and (given := self.standing(name).get(to)):        # the owner's standing word for that room: no hold
+            v = gates.Verdict("approval", "standing", detail=f"{hit[1]}: {hit[2]}; on the owner's standing word, {given.get('by')}", rule=hit[0])
+        elif hit:
             rule, what, call = hit
             key = gates.call_key(tool, mail[0] if mail else ti)    # an email with every field and its files' sha256, as the tool sends it
             buy = paycards.preview(self.private, tool, ti)                 # a purchase in plain words, its total first
@@ -3507,6 +3554,7 @@ class Yerkd:
                     self.released.add((name, key))
             else:
                 model, line = gates.held(what, call, self.gates.word, exact=shown)
+                model += words.STANDING_HINT.format(word=self.gates.word) if rule == gates.STANDING and to and self.admin(name) else ""
                 v = gates.Verdict("approval", "hold", model, line, f"{what}: {call}", rule=rule)
         if v is None:                 # no gate has a word on it: a command with no description, all its card row can say, is asked for one
             bare = tool == "Bash" and not str(ti.get("description") or "").replace("`", "").split()
