@@ -76,6 +76,10 @@ def test_a_file_outside_the_work_folder_a_missing_one_and_one_too_big_are_refuse
         f.truncate(9 << 20)
     assert put(y, "letters/big.pdf") == {"ok": False, "error": words.FORM_FILE_BIG.format(name="big.pdf", mb=9.0, most=8)}
     assert not (work / "browser" / "uploads").exists()
+    real = os.fstat                                   # a file that grew past the cap after its stat said it fit: its bytes count
+    monkeypatch.setattr(os, "fstat", lambda fd: os.stat_result((*(s := real(fd))[:6], 0 if s.st_size == 9 << 20 else s.st_size, *s[7:10])))
+    assert put(y, "letters/big.pdf") == {"ok": False, "error": words.FORM_FILE_BIG.format(name="big.pdf", mb=8.0, most=8)}
+    assert not (work / "browser" / "uploads").exists()
 
 
 def test_a_link_at_the_file_on_the_way_to_it_or_at_the_uploads_folder_is_refused_never_followed(tmp_path):

@@ -1391,9 +1391,9 @@ class Yerkd:
                 with open(fd, "rb") as f:
                     if not stat.S_ISREG((st := os.fstat(fd)).st_mode):
                         raise OSError(errno.EINVAL, words.REVERSE_NO_FILE.format(name=p.name))
-                    if st.st_size > FORM_MOST:
-                        raise OSError(errno.EFBIG, words.FORM_FILE_BIG.format(name=p.name, mb=round(st.st_size / 2**20, 1), most=FORM_MOST >> 20))
-                    data = f.read(FORM_MOST + 1)
+                    data = f.read(FORM_MOST + 1)      # its bytes measured too: one grown since its stat is never copied cut short
+                    if (size := max(st.st_size, os.fstat(fd).st_size, len(data))) > FORM_MOST:
+                        raise OSError(errno.EFBIG, words.FORM_FILE_BIG.format(name=p.name, mb=round(size / 2**20, 1), most=FORM_MOST >> 20))
             if len(parts) > 2 and parts[1] == "browser":     # already where the browser reads: its own name there
                 return "/".join([seen, *parts[2:]])
             with nolink.Folder(base, "work", "browser", "uploads") as d:
