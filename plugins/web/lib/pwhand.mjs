@@ -11,9 +11,11 @@
 // browser_hand is refused in words, its reads too, and so is the answer to one already on its way; and a hand starts only
 // once the room's other calls have answered, since one still running would end, and the server write its page, while the
 // tab is the person's. Each text or key the person sends marks its field first, that field's autocomplete off; at the end
-// the marked fields still on the page are emptied, or the tab sent to about:blank when that cannot run, before the tab is
-// the room's again, and the first answer after an end says why it ended and which of the two. A worker never hands: it has
-// no person to hand to.
+// the marked fields still on the page are emptied and, in the same call, every password field on the page, the room's own
+// included, whatever the page did to it or to the marks, through the browser's own protocol (the sweep, at CODE below), or
+// the tab sent to about:blank when that cannot run, before the tab is the room's again, and the first answer after an end
+// says why it ended and which of the two, with any frame the sweep could not reach by its count. A worker never hands: it
+// has no person to hand to.
 import { handHost, handPublic, handWhere, startHand } from "./hand.mjs";
 
 export const HAND = "browser_hand";
@@ -23,7 +25,7 @@ export const ASKED_MS = 600000; // a call of the room's with no answer in this l
 export const HAND_TOOL = {
   name: HAND,
   description:
-    "Hands this browser's current tab to the person's own screen when a robot check (a picture puzzle) stands in front of a form's send: a live view of the tab at a link you give the person in this room, which passes their own taps, typing, a few named keys and scrolling to it, so they pass the check and press the send themselves; the browser never solves a check. action hand (the default) starts it, take ends it; one tab at a time, 15 minutes at most, and it ends on the person's Done too. Until the tab is back this browser's every other tool waits, its reads too. What the person typed and the page did not take is emptied when the tab comes back, so the person presses the form's own send before Done; after, browser_snapshot says whether the form went, never taken as sent before that. Never from a worker.",
+    "Hands this browser's current tab to the person's own screen when a robot check (a picture puzzle) stands in front of a form's send: a live view of the tab at a link you give the person in this room, which passes their own taps, typing, a few named keys and scrolling to it, so they pass the check and press the send themselves; the browser never solves a check. action hand (the default) starts it, take ends it; one tab at a time, 15 minutes at most, and it ends on the person's Done too. Until the tab is back this browser's every other tool waits, its reads too. What the person typed and the page did not take is emptied when the tab comes back, so the person presses the form's own send before Done; after, browser_snapshot says whether the form went, never taken as sent before that. A hand's end empties every password field on the page, the room's own included, so a room that filled one fills it again after it reads the page. Never from a worker.",
   inputSchema: { type: "object", properties: { action: { type: "string", enum: ["hand", "take"] } }, additionalProperties: false },
 };
 export const TAKEN = "the room took it back";

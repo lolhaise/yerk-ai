@@ -9,6 +9,29 @@ files into pieces changes.
 
 ## 2026-12-13
 
+### need190-sweep-2026-12-13 (every password field on a handed tab is emptied at the hand's end, whatever the page did to it)
+
+- `browser_hand`'s end emptied only the fields the person's own text and keys had marked, and the marks live in the
+  page's own world: a page that swapped its password field for a new element kept the typed password, so the room's next
+  `browser_snapshot`, and the page file the server writes after the room's next click, showed it; a field inside a
+  closed shadow root was never marked at all.
+- Now the end's one call empties the marked fields and then sweeps the whole page through the browser's own protocol: a
+  session for the page and one for each frame of a process of its own, each document read through its frames and its
+  open and closed shadow roots, and every input whose type is password, whose autocomplete names `current-password`,
+  `new-password` or `one-time-code`, or whose name or id holds passw, pwd, passcode or passphrase (never a checkbox,
+  radio, button, submit, reset, image, file, range or color) emptied in a world of the sweep's own, which no script of
+  the page reaches, then input and change, so a framework's state follows. The room's own password fields are emptied
+  too, and `browser_hand`'s description says so: a room that filled one fills it again after it reads the page.
+- Either both ran or the call fails and the tab is sent to about:blank, as before. Its answer is counts alone, never a
+  value of the page's: the note's field count is both together, and a frame the browser could not reach is named by its
+  count. A `take` after a tab that stayed shut, finding the page at about:blank with nothing to empty after a blank that
+  answered late, now says the page was blanked.
+- Still limits, in docs/GUIDE.md's words: an on-screen keypad's taps, a copy the site keeps and shows again, what a site
+  writes into its own developer log, and a password the site turns into plain text in a new box it neither marks nor
+  names as a password (press the site's own hide control before Done).
+
+**Upgrading:** nothing to set: a room's browser server takes it at its next start.
+
 ### need-2026-12-13-192 (the owner's standing word that one of their rooms books jobs in a room it names with no approve each time)
 
 - A room that runs other rooms waited for the owner's approve on every job it booked in another room: the gates hold each
