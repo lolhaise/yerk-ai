@@ -380,8 +380,9 @@ def test_claude_codes_parts_as_the_rooms_send_them_fit_their_lines_and_what_is_l
     # 2026-12-10, need-2026-12-09-167's fix: 145,701 to 145,674, that entry in new words (769 as a room's JSON spaces it)
     # 2026-12-11, need-2026-12-10-175: 145,674 to 146,500, Yerk AI's `codes` tool (826 as a room's JSON spaces its entry)
     # 2026-12-11, need-2026-12-11-179: 146,500 to 147,229, Yerk AI's `ask` tool (729 as a room's JSON spaces its entry)
-    # 2026-12-12, need-2026-12-12-181: 147,229 to 147,370, the hands browser's pay clause on another card (141 as a room's JSON spaces it)
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 147370
+    # 2026-12-12, need-2026-12-12-186: 147,229 to 147,568, the `people` tool's `site` and `room` (339 as a room's JSON spaces its entry)
+    # 2026-12-12, need-2026-12-12-181 folded over it: 147,568 to 147,709, the hands browser's pay clause on another card (141 as a room's JSON spaces it)
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 147709
 
 
 def room_sent(tmp_path, tools, file="# Yerk AI mechanics\n- an example line"):
@@ -923,12 +924,13 @@ def test_the_rulebook_line_keeps_about_1000_over_the_largest_room_text_and_what_
     (need-2026-12-09-170); with both, main folded in, 144,806; with need-2026-12-09-166's 99 folded over it, 144,905;
     then (need-2026-12-09-167) Yerk AI's `usage` tool (796 as a room's JSON spaces its entry), 145,701; and its entry in new
     words on the fix (769), 145,674; then (need-2026-12-10-175) Yerk AI's `codes` tool (826 as a room's JSON spaces its
-    entry), 146,500; then (need-2026-12-11-179) Yerk AI's `ask` tool (729 as a room's JSON spaces its entry), 147,229;
-    then (need-2026-12-12-181) the hands line (141, the browser entry's pay clause on the store's own control for another
-    card, as a room's JSON spaces it), no other line lowered, 147,370."""
+    entry), 146,500; then (need-2026-12-11-179) Yerk AI's `ask` tool (729 as a room's JSON spaces its entry), 147,229; then
+    (need-2026-12-12-186) the `people` tool's `site` and `room` (339 as a room's JSON spaces its entry), 147,568; then
+    (need-2026-12-12-181, folded over it) the hands line (141, the browser entry's pay clause on the store's own control
+    for another card, as a room's JSON spaces it), no other line lowered, 147,709."""
     s = budgets()["session_start"]
     assert 900 <= s["appended"]["rulebook"] - LIVE_RULEBOOK <= 1400 and s["appended"]["rules"] == 16000
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 147370
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 147709
     private = tmp_path / "private"
     shutil.copytree(EXAMPLE_PRIVATE, private)
     (private / "rulebook.md").write_text("r" * (LIVE_RULEBOOK - 1) + "\n")
