@@ -41,7 +41,14 @@ export const CODE = {
   scroll: (n) => shape(`await page.mouse.wheel(0, ${num(n)}); ${OK}`),
 };
 
-const firstLine = (t) => String(t ?? "").split("\n").find((l) => l.trim())?.trim().slice(0, 200) ?? "";
+// The reason a text gives, 200 characters at most: its first non-blank line that is no markdown header (one or more #,
+// then a space), as the server's error answers open with one over the line that says why; when every line is a header,
+// the first one's own words.
+const HEADER = /^#+ /;
+const firstLine = (t) => {
+  const lines = String(t ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+  return (lines.find((l) => !HEADER.test(l)) ?? lines[0]?.replace(HEADER, "").trim() ?? "").slice(0, 200);
+};
 
 // What one answer of the server's carries between the marks; a refusal, an error or an answer with no mark throws.
 export function marked(result) {

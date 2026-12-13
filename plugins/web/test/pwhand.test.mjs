@@ -149,6 +149,34 @@ test("a server with no browser_run_code_unsafe is named, and no view starts", as
   assert.ok(got.lines.some((m) => m.id === 2));
 });
 
+test("a refusal names the server's reason, never its section header", async () => {
+  const shaped = "### Error\nError: page.screenshot: Target page, context or browser has been closed"; // as the real server answers
+  const out = [];
+  const p = proxy({
+    toClient: (l) => out.push(JSON.parse(l)),
+    toServer: (l) => {
+      const { id } = JSON.parse(l);
+      setImmediate(() => p.server(JSON.stringify({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: shaped }], isError: true } })));
+    },
+    deps: { tailnet: async () => "" },
+  });
+  await p.client(call(1, HAND));
+  const said = textOf(out[0]);
+  assert.match(said, /did not draw its tab through browser_run_code_unsafe: Error: page\.screenshot: Target page, context or browser has been closed$/);
+  assert.ok(!said.includes("###"), said);
+  assert.equal(out[0].result.isError, true);
+  assert.equal(p.live(), false);
+});
+
+test("the reason is the first line that is no markdown header: blank lines first, only headers, 200 characters at most", () => {
+  const refused = (text) => () => marked({ content: [{ type: "text", text }], isError: true });
+  assert.throws(refused("\n  \n### Error\n\n  the tab was closed  \n"), { message: "the tab was closed" });
+  assert.throws(refused("\n### Error\n## Result\n"), { message: "Error" });
+  const long = "a reason ".repeat(30);
+  assert.throws(refused(`### Error\n${long}`), { message: long.slice(0, 200) });
+  assert.throws(refused("#hashtag, no header\n### Error"), { message: "#hashtag, no header" });
+});
+
 test("browser_hand takes action hand or take alone; a take with no hand says so", async () => {
   const { p, got } = wired();
   await p.client(call(1, HAND, { action: "solve" }));
