@@ -35,7 +35,7 @@ from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from . import (beat, context, curate, deletes, deploy, docs, doctor, due, emails, evidence, gates, github, hooks, inbox, jobs, location, logins, mailcodes,
-               mcp_server, memory, mentions, move, needs, nolink, paycards, pictures, pipeline, render, science, shape, signin, status, taste, texts, transcribe, transcripts, usage, voice_note,
+               handoff, mcp_server, memory, mentions, move, needs, nolink, paycards, pictures, pipeline, render, science, shape, signin, status, taste, texts, transcribe, transcripts, usage, voice_note,
                walls, watch, workers)
 from .walls import SANDBOX, WALL, around, site_packages  # noqa: F401  (moved: walls.py)
 from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
@@ -245,6 +245,7 @@ class Yerkd:
         self.later: set[asyncio.Task[Any]] = set()               # a gate's notice, posted beside the hook's answer
         self.configs: set[asyncio.Task[Any]] = set()             # config calls in flight, each on its own task (config_run)
         self.transcribing: dict[str, tuple[str, int, str]] = {}  # a room's transcripts run now: its profile's name, its videos, who started it
+        self.handing: set[str] = set()                            # a room whose ask the box's hand command has now (handoff)
         self.stopping = threading.Event()        # set at a stop: a transcripts run pulls and hears no more (transcripts.run)
         self.held_files: dict[str, Path] = {}                    # room -> a held call's exact text too long to show
         self.timing: list[tuple[str, dict[str, Any]]] = []       # hook and tool timings, written in batches
@@ -1333,16 +1334,17 @@ class Yerkd:
 
     async def tool_ask(self, room: str, text: str) -> dict[str, Any]:
         """The `ask` tool (need 179): the calling room's ask posted to the other assistant in the channel it watches by its
-        adapter (DiscordChannel.ask), whose hold there brings the answer back as a turn of its own. The owner's rooms only
-        (spec_for leaves it off every other room's allow too), since that assistant acts as the owner; the words meet the
-        rules a send's do first (turned_back). Free: no spend row."""
+        adapter (DiscordChannel.ask), whose hold there brings the answer back as a turn of its own; a room that watches none
+        hands it over by the box's own command (need 194, hand). The owner's rooms only (spec_for leaves it off every other
+        room's allow too), since that assistant acts as the owner; the words meet the rules a send's do first (turned_back).
+        Free: no spend row."""
         if room not in self.rooms:
             return {"ok": False, "error": words.ASK_NO_ROOM}
         if not self.owner(room):
             log.warning("ask: room %s is not an owner room; its ask was refused", room)
             return {"ok": False, "error": words.ASK_OWNER_ONLY}
         if not self.room_confs[room].get("watch"):
-            return {"ok": False, "error": words.ASK_NO_WATCH}
+            return await self.hand(room, text.strip())
         if not (text := text.strip()):
             return {"ok": False, "error": words.ASK_NOTHING}
         if (ask := getattr(self.channels.get(room), "ask", None)) is None:
@@ -1356,6 +1358,59 @@ class Yerkd:
             return {"ok": False, "error": str(e)}
         log.info("ask: %s asked %s in #%s, message %s", room, r["asked"], r["channel"], r["message"])
         return {"ok": True, **r, "next": words.ASK_NEXT.format(who=r["asked"])}
+
+    async def hand(self, room: str, text: str) -> dict[str, Any]:
+        """`ask` from an owner room that watches no channel: the box's hand command (handoff.command, [watch] hand else an
+        owner room's add-on's assistant.json) is given the ask, with the room it came from, and runs off the loop as a task
+        (handed); one ask a room at a time, its slot read before the words' check and again after it, then taken. Refused in
+        words with no command named."""
+        cmd = handoff.command(dict(self.conf.get("watch") or {}).get("hand"), self.owner_servers(), self.state)
+        who = str(self.room_confs[room].get("watch_assistant") or words.OTHER_ASSISTANT)
+        if not cmd:
+            return {"ok": False, "error": words.ASK_NO_WATCH}
+        if not text:
+            return {"ok": False, "error": words.ASK_NOTHING}
+        if room in self.handing:
+            return {"ok": False, "error": words.HAND_WAITING.format(who=who)}
+        if bounce := await self.turned_back(room, room, text, tool="ask"):
+            return {"ok": False, "error": bounce}
+        if room in self.handing:                         # a call made at once, which took the slot while this one's check ran
+            return {"ok": False, "error": words.HAND_WAITING.format(who=who)}
+        self.handing.add(room)
+        at = datetime.now(ZoneInfo(str(self.room_confs[room].get("timezone") or "UTC")))
+        mid = f"ask-{int(time.time() * 1000)}"
+        self.daily.capture(room, mid, HARNESS, text)
+        task = asyncio.get_running_loop().create_task(self.handed(room, text, cmd, who, at, mid, self.workers.calling(room)))
+        self.later.add(task)
+        task.add_done_callback(self.later.discard)
+        log.info("ask: %s handed its ask to %s by the box's command (%s)", room, who, Path(cmd[0]).name)
+        return {"ok": True, "asked": who, "message": mid, "waits": words.span(handoff.WAIT), "next": words.ASK_NEXT.format(who=who)}
+
+    async def handed(self, room: str, text: str, cmd: list[str], who: str, at: datetime, mid: str, made: str) -> None:
+        """The hand command's run off the loop, then its one turn in the room, alone: the ask's own line (HANDED) and the
+        answer, or that none came within handoff.WAIT, or why it did not reach that assistant; the answer filed in the day
+        log as another assistant's is. Only to a session made for who the calling session was made for (HAND_HELD else)."""
+        try:
+            r = await asyncio.to_thread(handoff.run, cmd, words.HAND_NOTE.format(text=text, room=room), self.state / "asks", handoff.WAIT)
+        except Exception as e:                           # the room hears of it, never an ask that ends unsaid
+            log.exception("ask: %s, the hand command broke", room)
+            r = {"ok": False, "error": words.line(str(e) or type(e).__name__, 160)}
+        finally:
+            self.handing.discard(room)
+        if r["ok"]:
+            said = words.HAND_ANSWERED.format(who=who, text=r["answer"]) if r["answer"] else words.HAND_SILENT.format(who=who)
+            if r["answer"]:
+                self.daily.capture(room, f"{mid}.a", memory.ASSISTANT, r["answer"])
+        elif r.get("late"):
+            said = words.HAND_UNANSWERED.format(who=who, wait=words.span(handoff.WAIT))
+        else:
+            said = words.HAND_FAILED.format(who=who, why=r["error"])
+        line = f"{words.HANDED.format(who=who, at=at.strftime('%H:%M'), text=text)}\n{said}"
+        log.info("ask: %s, %s", room, said[:200])
+        held = made != self.workers.answering(room)
+        self.ledger.inbound_add(f"{mid}.t", room, "ask", HARNESS, len(line))
+        self.workers.ask(room, Inbound(f"{mid}.t", HARNESS, words.HAND_HELD if held else line, cap=self.workers.conf.relay_reply,
+                                       alone=True, made="" if held else made, held=words.HAND_HELD))
 
     async def tool_attachments(self, room: str, message: str, name: str) -> dict[str, Any]:
         """The `attachments` tool: the files an earlier Discord message carries saved again to the calling room's inbox by its

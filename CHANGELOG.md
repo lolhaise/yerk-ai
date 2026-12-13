@@ -9,6 +9,29 @@ files into pieces changes.
 
 ## 2026-12-13
 
+### need-2026-12-13-194 (an owner room that watches no channel hands the other assistant on its box an ask or a note)
+
+- A room asked to pass the other assistant on its box a note to act on could not: `ask` posts only in the channel a
+  room watches, and this room watched none; that assistant's own channel was no Yerk room for `send`, and an add-on's
+  Discord tool reads only, so the note stayed with the owner.
+- Now `ask` in an owner room that watches no channel hands the ask over on the box instead of posting it: the box's
+  own command, yerkd.toml `[watch] hand` (a list of words, the ask's file added last), else `hand` in an
+  `assistant.json` beside an owner room's add-on's server, read only from a file of the owner's no other user writes
+  and none under the state folder, as its `mac.json` is. For an OpenClaw assistant that is its `agent` command on the
+  lane's session key, with `--deliver` and `--message-file` last.
+- The ask, with the room it came from, goes in a 0600 file in the state folder, never on a command line, and the file
+  is removed after. The command runs off the loop for 15 minutes at most; what it prints comes back to the room as a
+  turn of its own with the ask above it, a record and never an order, and both go in the room's day log. A command
+  that fails says its own last line, a path in it by its name alone; no answer in time and no such program are said.
+- One ask at a time, the words meeting the rules a send's do, the owner's rooms only, and `[gates.external.ask-out]`
+  holds a handed ask as it holds a posted one. A room that watches a channel still asks there. With neither a watch
+  nor a command, the refusal names both ways. `yerk explain assistant-hand` has it.
+
+**Upgrading**: nothing changes until yerkd.toml names `[watch] hand` or an owner room's add-on keeps an
+`assistant.json` with `hand`. budgets.toml: `yerk_tools` and the session `total` rise by 118 for `ask`'s words (43,362
+and 149,888), the recall part and the per-message `cap` by 16 for the new name in "what can you do" (2,922 and 6,572),
+and `[code] lines` to 50,192. An install that keeps its own budgets.toml raises them the same.
+
 ### job-week-harden-2026-12-12 (a job set from the command line runs in a room with people added, a hand edit to a one-shot is kept, and a card there names no account)
 
 - `yerk schedule add` stamps a job for who its room answers as the daemon answers it, the people a room's people tool

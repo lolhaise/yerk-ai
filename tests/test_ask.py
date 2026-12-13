@@ -4,14 +4,16 @@ assistant's answer there comes back to the room as a turn of its own. Before it,
 (`send` posts to Yerk's own rooms, an add-on's Discord tool reads only) and only the owner could pass the ask on.
 The adapter's half runs on test_watch's fakes; the daemon's half on the example layer."""
 import asyncio
+import json
 import shutil
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
 import yerk_ai.channels.discord as dmod
-from yerk_ai import card, daemon, gates, watch, words
+from yerk_ai import card, daemon, gates, handoff, watch, words
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
 
@@ -319,3 +321,112 @@ def test_an_asks_words_meet_the_rules_a_sends_do_so_an_old_block_is_turned_back_
     assert ch.asked == [] and y.ledger._select("SELECT rule, room FROM shadow", ()) == [{"rule": "paste", "room": "example-room"}]
     assert asyncio.run(y.tool_ask("example-room", test_paste.AGAIN))["ok"] is True
     assert ch.asked == [("example-room", test_paste.AGAIN.strip())]
+
+
+ANSWER = "The newest file is notes-week-3.txt."
+
+
+def handing(tmp_path, conf=None):
+    """The example layer's owner room, watching no channel, its harness turns kept as they are queued; the box's hand
+    command a script that keeps what it was given (its words, the file's text and mode) and prints an answer."""
+    shutil.copytree(EXAMPLE_PRIVATE, private := tmp_path / "private")
+    (state := tmp_path / "state").mkdir()
+    y = Yerkd(private, state)
+    y.add_room("example-room", ConsoleChannel())
+    (script := tmp_path / "helper.py").write_text(
+        "import os, pathlib, sys, time\n"
+        "p = pathlib.Path(sys.argv[-1])\n"
+        "pathlib.Path(sys.argv[1]).write_text(repr((sys.argv[2:], p.read_text(), oct(p.stat().st_mode & 0o777))))\n"
+        "time.sleep(float(os.environ.get('HELPER_SLEEP', '0')))\n"
+        "print(os.environ.get('HELPER_SAYS', '" + ANSWER + "'))\n")
+    y.conf["watch"] = conf if conf is not None else {"hand": [sys.executable, str(script), str(tmp_path / "seen.txt")]}
+    got = []
+    y.workers.ask = lambda room, msg: got.append((room, msg))
+    return y, got
+
+
+async def ask_and_wait(y, *texts):
+    r = [await y.tool_ask("example-room", t) for t in texts]
+    await asyncio.gather(*list(y.later))
+    return r
+
+
+def test_a_room_that_watches_no_channel_hands_its_ask_to_the_box_s_command_and_the_answer_comes_back_as_a_turn(tmp_path):
+    """The wall (need 194): an owner room that watches no channel was refused, "it has no other assistant to ask", and had
+    no other way to the assistant on its box. Now the box's hand command ([watch] hand) gets the ask in a 0600 file of its
+    own, its path the command's last word and the ask never on its command line, with the room it came from; the file is
+    gone after. The answer it prints comes back as one harness turn of its own, the ask's line above it, both in the day
+    log; a second ask while the first runs is refused in words and never handed over."""
+    y, got = handing(tmp_path)
+    first, second = asyncio.run(ask_and_wait(y, f"  {ASKED}  ", "And the one before it?"))
+    assert first == {"ok": True, "asked": "the other assistant", "message": first["message"], "waits": "15 min",
+                     "next": words.ASK_NEXT.format(who="the other assistant")}
+    assert second == {"ok": False, "error": words.HAND_WAITING.format(who="the other assistant")}
+    argv, text, mode = eval((tmp_path / "seen.txt").read_text())
+    assert text == words.HAND_NOTE.format(text=ASKED, room="example-room") and mode == "0o600"
+    assert len(argv) == 1 and ASKED not in argv[0] and list((tmp_path / "state" / "asks").iterdir()) == []
+    [(room, msg)] = got
+    asked = msg.text.split("\n")[0]
+    assert room == "example-room" and (msg.sender, msg.alone, msg.made) == ("yerk", True, y.workers.answering("example-room"))
+    assert asked == words.HANDED.format(who="the other assistant", at=asked.split(" at ")[1][:5], text=ASKED)
+    assert msg.text.split("\n")[1:] == [words.HAND_ANSWERED.format(who="the other assistant", text=ANSWER)]
+    log = "".join(p.read_text() for p in (tmp_path / "private" / "memory" / "daily").glob("*.md"))
+    assert f"yerk: {ASKED}" in log and f"assistant: {ANSWER}" in log and "And the one before it?" not in log
+    y.room_confs["example-room"] = {**y.room_confs["example-room"], "watch_assistant": "Helper"}
+    y.conf["watch"] = {}                                              # no command named: the wall, said in words
+    assert asyncio.run(y.tool_ask("example-room", ASKED)) == {"ok": False, "error": words.ASK_NO_WATCH}
+
+
+def test_with_nothing_in_yerkd_toml_the_add_on_s_assistant_json_names_the_command_and_only_where_it_may(tmp_path):
+    """The hands plug-in names the box's command once, in an assistant.json beside its server, so nothing is set in
+    yerkd.toml: read only where page.addon_file trusts a file (the owner's, no other user writing it, none under the state
+    folder), yerkd.toml's own winning, and a command that is no list of words, or opens with an option, is none."""
+    from test_page import add_on
+
+    def beside(name, hand, mode=0o644):
+        srv = add_on(tmp_path, name=name)
+        (f := tmp_path / name / handoff.FILE).write_text(json.dumps({"hand": hand}))
+        f.chmod(mode)
+        return srv
+    ok, shared = beside("addon", ["helper-cli", "take", "--file"]), beside("open", ["other-cli"], mode=0o646)
+    assert handoff.command(None, [ok]) == ["helper-cli", "take", "--file"]
+    assert handoff.command(None, [shared, ok]) == ["helper-cli", "take", "--file"]      # one another user writes is passed over
+    assert handoff.command(None, [ok], tmp_path) == []                                 # nor one under the state folder
+    assert handoff.command(["own-cli"], [ok]) == ["own-cli"]                           # yerkd.toml's own first
+    for bad in ([], ["-x", "cli"], ["cli", ""], "cli --file", ["cli", 3], ["cli", "a\0b"]):
+        assert handoff.command(bad, [ok]) == [], bad
+    assert handoff.command(None, [beside("none", "helper-cli")]) == [] and handoff.command(None, []) == []
+    y, got = handing(tmp_path, {})
+    y.room_confs["example-room"] = {**y.room_confs["example-room"], "mcp": {"hands": ok}}
+    assert ok in y.owner_servers() and asyncio.run(y.tool_ask("example-room", "  ")) == {"ok": False, "error": words.ASK_NOTHING}
+
+
+def test_a_hand_command_that_fails_runs_past_its_wait_or_is_not_there_says_so_in_the_turn(tmp_path, monkeypatch):
+    """An ask that did not reach the assistant is said in its turn in words: the command's own last line, a path in it
+    by its name alone, never an exit code; no answer within the wait; no such program on the box."""
+    (fails := tmp_path / "fails.py").write_text("import sys\nsys.stderr.write('warming up\\nno session at /srv/box/lane.json\\n')\nsys.exit(3)\n")
+    (quiet := tmp_path / "quiet.py").write_text("")
+    folder = tmp_path / "asks"
+    assert handoff.run([sys.executable, str(fails)], ASKED, folder) == {"ok": False, "error": "no session at lane.json"}
+    assert handoff.run([sys.executable, str(quiet)], ASKED, folder) == {"ok": True, "answer": ""}
+    assert handoff.run([str(tmp_path / "no-such-cli")], ASKED, folder) == {"ok": False, "error": words.HAND_NO_PROGRAM.format(name="no-such-cli")}
+    monkeypatch.setenv("HELPER_SLEEP", "5")
+    monkeypatch.setattr(handoff, "WAIT", 0.5)
+    y, got = handing(tmp_path)
+    asyncio.run(ask_and_wait(y, ASKED))
+    assert got[0][1].text.split("\n")[1] == words.HAND_UNANSWERED.format(who="the other assistant", wait=words.span(0.5))
+    assert list(folder.iterdir()) == [] and list((tmp_path / "state" / "asks").iterdir()) == []
+    monkeypatch.setenv("HELPER_SLEEP", "0")
+    monkeypatch.setenv("HELPER_SAYS", "x" * (handoff.MOST + 50))
+    asyncio.run(ask_and_wait(y, "Is the shared printer on?"))
+    assert got[1][1].text.split("\n")[1] == words.HAND_ANSWERED.format(who="the other assistant", text="x" * (handoff.MOST - 3) + "...")
+
+
+def test_a_handed_asks_words_meet_the_rules_a_sends_do_so_an_old_block_is_turned_back_once(tmp_path):
+    """The hand is no way around the rules a send's words meet (turned_back): an old block is turned back once with its
+    shadow row and nothing handed over; the room's next call goes."""
+    y, got = handing(tmp_path)
+    day = test_paste.posted(y, "example-room", test_paste.PLAN, 2)
+    assert asyncio.run(y.tool_ask("example-room", test_paste.AGAIN)) == {"ok": False, "error": words.PASTE.format(when=f"{day} at 19:22")}
+    assert not (tmp_path / "seen.txt").exists() and "example-room" not in y.handing
+    assert asyncio.run(ask_and_wait(y, test_paste.AGAIN))[0]["ok"] is True and len(got) == 1
