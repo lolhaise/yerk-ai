@@ -1411,9 +1411,9 @@ class Yerkd:
 
         def put() -> str:
             with nolink.Folder(base, *parts[:-1], make=False) as d:
-                fd = os.open(nolink.plain(p.name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=d.fd)
-                with open(fd, "rb") as f:
-                    if not stat.S_ISREG((st := os.fstat(fd)).st_mode):
+                flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK   # opened by open() itself, which closes it when a folder's
+                with open(nolink.plain(p.name), "rb", opener=lambda n, _: os.open(n, flags, dir_fd=d.fd)) as f:   # fd is refused
+                    if not stat.S_ISREG((st := os.fstat(fd := f.fileno())).st_mode):
                         raise OSError(errno.EINVAL, words.REVERSE_NO_FILE.format(name=p.name))
                     data = f.read(FORM_MOST + 1)      # its bytes measured too: one grown since its stat is never copied cut short
                     if (size := max(st.st_size, os.fstat(fd).st_size, len(data))) > FORM_MOST:

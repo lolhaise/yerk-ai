@@ -70,7 +70,9 @@ def test_a_file_outside_the_work_folder_a_missing_one_and_one_too_big_are_refuse
     assert put(y, "../../../../elsewhere.pdf")["error"] == words.FORM_FILE_NOT_HERE.format(name="elsewhere.pdf")
     assert put(y, str(work)) == {"ok": False, "error": words.FORM_FILE_NOT_HERE.format(name="work")}
     assert put(y, "letters/gone.pdf") == {"ok": False, "error": words.REVERSE_NO_FILE.format(name="gone.pdf")}
+    held = len(os.listdir("/dev/fd"))                # a folder named: refused, and no fd of the daemon's left open
     assert put(y, "letters") == {"ok": False, "error": words.REVERSE_NO_FILE.format(name="letters")}
+    assert put(y, "letters")["error"] == words.REVERSE_NO_FILE.format(name="letters") and len(os.listdir("/dev/fd")) == held
     monkeypatch.setattr(daemon_mod, "FORM_MOST", 8 << 20)
     with open(work / "letters" / "big.pdf", "wb") as f:
         f.truncate(9 << 20)

@@ -18,6 +18,8 @@ files into pieces changes.
 - The file is read and written part by part from the room's own folder: a link anywhere on the way is refused, never
   followed. A file already in the browser folder is named without a copy. A room whose browser reads its work folder
   itself (the web plug-in's form browser, the owner's browser) is told so.
+- A folder's path is refused with none of the daemon's open files left behind: the file is opened by `open()`'s own
+  opener, so the descriptor it refuses as a folder is closed there, where one from `os.open` stayed open on every call.
 
 **Upgrading**: set `browser_folder` in rooms.toml for each room whose browser add-on sees its `work/browser` folder
 alone, as the path it sees it at (such as `/data`); unset, the tool says the room's browser reads its work folder.
