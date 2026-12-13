@@ -976,8 +976,9 @@ class Room:
             self.seen[msg.text.strip()] = msg
             while len(self.seen) > 200:
                 self.seen.pop(next(iter(self.seen)))
-            if self.reading and self.rp and self.rp.alive() and not self.queue and not msg.alone and folds_into(msg, self.inflight) \
-                    and answers(self.rp.spec.audience, audience(self.name, self.conf)):     # never into a session made for others
+            if self.reading and self.rp and self.rp.alive() and not any(key(m) == key(msg) for m in self.queue) and not msg.alone \
+                    and folds_into(msg, self.inflight) and answers(self.rp.spec.audience, audience(self.name, self.conf)):   # never
+                # past a waiting message of its own sender, never into a session made for others
                 self._write(msg, folded=True)
                 self.ledger.inbound_set(msg.id, state="running", folded=1, attempts=msg.attempt + 1)
                 return "folded"
@@ -1841,6 +1842,7 @@ class Room:
             for m in resend:                      # a report briefed for others than the session it is written into (`made`, read
                 if m.made and not answers(made, m.made):   # once; unstamped, the owner's), never the conf again: the line alone
                     m.text, m.must, m.made = m.held or words.RELAY_HELD, "", ""
+            drained: list[Inbound] = []           # what waited meanwhile and is written into the turn as it starts (_drain)
             with self.lock:                       # Room.stop sets `stopped` under this lock: it sees `reading`
                 halted = self.stopped             # and TERMs the process, or nothing is written here
                 if not halted:
@@ -1856,10 +1858,11 @@ class Room:
                     if tail:
                         tail[1].unlink(missing_ok=True)   # given once: a rerun of this message goes without it
                     self.reading = True
+                    drained = self._drain()
             if halted:                            # it landed while the process started
                 self._end(resend, words.STOPPED, "/stop", "stopped")
                 return
-            self._unwait(resend)                  # written: a waiting mark comes off
+            self._unwait([*resend, *drained])     # written: a waiting mark comes off
             recap_sid = self.rp.session_id if note else recap_sid
             step, turn = self._results(account, hop, bool(note))
             with self.lock:
@@ -1916,6 +1919,26 @@ class Room:
             plain = self._off_model(f) or words.why(f.cls if f else None, turn.outcome)
             self._end(resend, plain, f.cls if f else turn.outcome)
             return
+
+    def _drain(self) -> list[Inbound]:
+        """Under the lock, the turn's batch just written and read from now: each message that waited meanwhile (it came while
+        the process started or the room was held) and would have folded had the turn been reading (folds_into, not alone,
+        the session made for whom the room answers) is written into it now as a fold, in order, never past a message of its
+        own sender still waiting; the rest wait for their own turn."""
+        drained: list[Inbound] = []
+        if not (self.rp and self.rp.alive() and answers(self.rp.spec.audience, audience(self.name, self.conf))):
+            return drained
+        waiting, ahead = list(self.queue), set()
+        self.queue.clear()
+        for m in waiting:
+            if m.alone or key(m) in ahead or not folds_into(m, self.inflight):
+                self.queue.append(m)
+                ahead.add(key(m))
+                continue
+            self._write(m, folded=True)
+            self.ledger.inbound_set(m.id, state="running", folded=1, attempts=m.attempt + 1)
+            drained.append(m)
+        return drained
 
     def _end(self, resend: list[Inbound], plain: str, why: str, state: str = "failed") -> None:
         """A turn that ends unanswered: its card kept saying what was owed, its messages ledgered `state`. A message

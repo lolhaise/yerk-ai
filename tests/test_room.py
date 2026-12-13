@@ -143,10 +143,10 @@ def test_waiting_messages_are_batched_only_while_the_sender_is_the_batchs_first(
     room._turn = lambda batch: (batches.append([m.id for m in batch]), turn(batch))[1]     # what the loop hands one turn
     assert sent_by(room, ledger, "1", "alex", "SLOW first") == "started"
     time.sleep(0.4)
-    for mid, who in (("2", "beta"), ("3", "beta"), ("4", "alex"), ("5", "beta")):
-        assert sent_by(room, ledger, mid, who, f"from {who}, {mid}") == "queued"
+    for mid, who in (("2", "beta"), ("3", "beta"), ("4", "alex"), ("5", "beta")):     # alex's own: folded, no alex's waiting
+        assert sent_by(room, ledger, mid, who, f"from {who}, {mid}") == ("folded" if who == "alex" else "queued")
     wait_idle(room)
-    assert batches == [["1"], ["2", "3"], ["4"], ["5"]] and [ids for _, ids in chan.replies] == [[m] for m in "12345"]
+    assert batches == [["1"], ["2", "3", "5"]] and [ids for _, ids in chan.replies] == [["1", "4"], ["2"], ["3"], ["5"]]
     room.rp.close()
 
 
@@ -161,9 +161,9 @@ def test_the_harness_and_a_note_keep_their_rules_in_a_room_of_two(env):
     assert sent_by(room, ledger, "3", "alex", "SLOW third") == "started"
     time.sleep(0.4)
     assert sent_by(room, ledger, "4", HARNESS, "a note", alone=True) == "queued"     # a note: a turn of its own, as before
-    assert sent_by(room, ledger, "5", "alex", "fifth") == "queued"
+    assert sent_by(room, ledger, "5", "alex", "fifth") == "folded"   # past the note: only one of its own sender holds it back
     wait_idle(room)
-    assert [ids for _, ids in chan.replies] == [["1", "2"], ["3"], ["4"], ["5"]]
+    assert [ids for _, ids in chan.replies] == [["1", "2"], ["3", "5"], ["4"]]
     room.rp.close()
 
 

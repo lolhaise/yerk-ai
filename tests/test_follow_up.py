@@ -216,7 +216,7 @@ def test_the_owner_s_message_folds_into_a_person_s_running_turn_and_one_reply_co
 
 def test_a_person_s_message_then_the_owner_s_waiting_at_a_turn_s_end_are_never_one_batch(env):  # noqa: F811
     """T6b: what a turn's batch takes keeps joins: the owner's message waiting behind a person's never starts in the
-    person's batch."""
+    person's batch; the drain writes it into that turn as a fold, with its line, and the second person's waits."""
     make, ledger, _ = env
     chan = Chan()
     room = make(chan)
@@ -227,7 +227,9 @@ def test_a_person_s_message_then_the_owner_s_waiting_at_a_turn_s_end_are_never_o
         ledger.inbound_add(mid, "r", "c", who, 5)
         assert room.submit(one(who, by, mid, f"message {mid}")) == "queued"
     room._run()
-    assert batches == [["1"], ["2"], ["3"]] and [ids for _, ids in chan.replies] == [["1"], ["2"], ["3"]]
+    assert batches == [["1"], ["3"]] and [ids for _, ids in chan.replies] == [["1"], ["2"], ["3"]]
+    assert ledger.inbound_get("2")["folded"] == 1 and not ledger.inbound_get("3")["folded"]
+    assert words.FOLDED_OWNER_IN in room.seen["message 2"].sent
     room.rp.close()
 
 
@@ -376,4 +378,52 @@ def test_a_session_made_for_others_takes_nothing_in_not_even_the_owner_s(env):  
     assert sent_by(room, ledger, "4", "owner", "and the owner's next line") == "queued"
     room.conf.pop("privacy")
     wait_idle(room)
+    room.rp.close()
+
+
+# part 3: the queue holds a message back only behind one of its own sender, and what waited is written in as the turn starts
+
+def test_a_person_s_next_message_folds_past_another_s_waiting_and_never_past_its_own(env):  # noqa: F811
+    """T13: a person's turn running, a second person's message waiting: the first person's next one folds (on main:
+    queued); one waiting of a sender holds that sender's next back, even the owner's."""
+    make, ledger, _ = env
+    room = make(Chan())
+
+    def said(mid, who, by, text):
+        ledger.inbound_add(mid, "r", "c", who, len(text))
+        return room.submit(one(who, by, mid, text))
+    assert said("1", "person", "31", "SLOW first") == "started"
+    time.sleep(0.4)
+    assert said("2", "person", "41", "from the second person") == "queued"
+    assert said("3", "person", "31", "and one more") == "folded"
+    room.conf["privacy"] = "family"                    # held back meanwhile: the session no longer answers the room
+    assert said("4", "owner", "", "the owner's first") == "queued"
+    room.conf.pop("privacy")
+    assert said("5", "owner", "", "the owner's second") == "queued"      # behind its own sender's: never past it
+    wait_idle(room)
+    assert [r["state"] for r in map(ledger.inbound_get, "12345")] == ["answered"] * 5
+    room.rp.close()
+
+
+def test_what_lands_while_the_process_starts_is_written_in_as_the_turn_begins_reading(env):  # noqa: F811
+    """T14, and T2 by the drain: a message that came while the room's process started is written into the turn as a fold
+    when it starts reading (on main: a turn of its own), its waiting mark taken off; never an alone one, and never one
+    behind a waiting message of its own sender."""
+    make, ledger, _ = env
+    chan = Marked()
+    room = make(chan)
+    batches, turn, start, write, order = [], room._turn, room._start, room._write, []
+    room._turn = lambda batch: (batches.append([m.id for m in batch]), turn(batch))[1]
+    room._start = lambda account, fresh=False: (time.sleep(0.6), start(account, fresh=fresh))[1]
+    room._write = lambda m, recap=None, folded=False: (order.append(m.id), write(m, recap, folded))[1]
+    assert sent_by(room, ledger, "1", "owner", "HOLD_OPEN first") == "started"     # its result open until the next line
+    time.sleep(0.2)                                    # the process is starting
+    assert sent_by(room, ledger, "2", "owner", "second") == "queued"
+    assert sent_by(room, ledger, "3", HARNESS, "a note", alone=True) == "queued"
+    assert sent_by(room, ledger, "4", HARNESS, "a line of the harness") == "queued"
+    wait_idle(room)
+    assert batches == [["1"], ["3"]] and order == ["1", "2", "3", "4"]
+    assert ledger.inbound_get("2")["folded"] == 1 and ledger.inbound_get("1")["turn_id"] == ledger.inbound_get("2")["turn_id"]
+    assert ledger.inbound_get("4")["folded"] == 1 and chan.replies[0] == (f"echo: HOLD_OPEN first + {room.seen['second'].sent}", ["1", "2"])
+    assert chan.marks == [("waiting", "2"), ("unwait", "2"), ("taken", "2")] and not room.waited and not room.queue   # then taken in
     room.rp.close()
