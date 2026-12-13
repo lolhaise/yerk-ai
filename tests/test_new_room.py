@@ -237,7 +237,7 @@ def test_the_tool_is_on_the_owner_rooms_allow_alone_and_says_its_line_through_th
     monkeypatch.setattr(mcp_server, "caller_room", lambda ctx: "her-room")
     server = mcp_server.build(y, y.port, y.hook)
     tools = {t.name: t for t in asyncio.run(server.list_tools())}
-    assert list(tools["new_room"].inputSchema["properties"]) == ["name", "person", "voice", "who", "said", "like"]
+    assert list(tools["new_room"].inputSchema["properties"]) == ["name", "person", "voice", "who", "said", "like", "standing"]
     got = asyncio.run(server.call_tool("new_room", {"name": "tryout", "person": str(NEWCOMER), "voice": str(voice), "who": WHO, "said": ASK}))
     assert json.loads((got[0] if isinstance(got, tuple) else got)[0].text) == {"ok": False, "line": words.NEW_ROOM_OWNER_ONLY}
 

@@ -111,7 +111,8 @@ class Daemon(Protocol):
     async def tool_logins(self, room: str, op: str = "", name: str = "", site: str = "", user: str = "", length: int = 16,
                           symbols: bool = True) -> dict[str, Any]: ...
     async def tool_setup(self, room: str, op: str = "list", name: str = "") -> dict[str, Any]: ...
-    async def tool_new_room(self, room: str, name: str, person: str, voice: str, who: str, said: str, like: str = "") -> dict[str, Any]: ...
+    async def tool_new_room(self, room: str, name: str, person: str, voice: str, who: str, said: str, like: str = "",
+                            standing: str = "") -> dict[str, Any]: ...
     async def tool_config(self, room: str, kind: str, to: str = "", name: str = "", file: str = "", hook: str = "",
                           said: str = "") -> dict[str, Any]: ...
     async def tool_usage(self, room: str, of: str = "", days: int = 7) -> dict[str, Any]: ...
@@ -413,14 +414,16 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         return json.dumps(await daemon.tool_setup(caller_room(ctx), op, name))
 
     @mcp.tool()
-    async def new_room(name: str, person: str, voice: str, who: str, said: str, like: str = "", *, ctx: Context) -> str:
+    async def new_room(name: str = "", person: str = "", voice: str = "", who: str = "", said: str = "", like: str = "",
+                       standing: str = "", *, ctx: Context) -> str:
         """A new room for a person, when the owner asks (a test room, one for someone new): a private Discord channel
         NAME-on-yerk (`name`: lowercase letters, digits, hyphens) with `person` let in (a Discord user id; the owner's own for
         a test the owner plays), sealed, with a new persona and rulebook and the wall of `like`, a person room (default the
         last one); `voice`, a file of its instructions in your work folder or one your sandbox writes; `who`, one sentence on
         who the person is to the owner. It answers after Yerk's quiet restart. `said`: the owner's own words in this turn
-        asking it, three or more. Say its `line`."""
-        return json.dumps(await daemon.tool_new_room(caller_room(ctx), name, person, voice, who, said, like))
+        asking it, three or more; none on their standing word for `like`, a room for the owner alone, a few a day, which
+        `standing` on or off with `like` and `said` keeps or takes back (no `like`: the list). Say its `line`."""
+        return json.dumps(await daemon.tool_new_room(caller_room(ctx), name, person, voice, who, said, like, standing))
 
     @mcp.tool()
     async def config(kind: str, room: str = "", name: str = "", file: str = "", id: str = "", said: str = "", *, ctx: Context) -> str:

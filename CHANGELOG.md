@@ -9,6 +9,27 @@ files into pieces changes.
 
 ## 2026-12-13
 
+### need-2026-12-13-195 (the owner's standing word that one of their rooms makes rooms like a person room, for the owner alone, with no words of theirs each time)
+
+- A room that keeps rooms made ahead of the people they are for took the owner's own words for each room it made (the
+  `new_room` tool's `said`), and the standing word for the jobs in such a room took a second line of theirs after the
+  restart, since `schedule`'s `standing` named no room the running daemon did not serve yet.
+- Now `new_room` takes `standing` (`yerk explain standing-rooms`): "on" with `like`, a person room, and `said`, three or
+  more of the owner's own words in the running turn, keeps the owner's standing word that this room makes rooms like that
+  one with no `said` each time; "off" takes it back the same way, and with no `like` it lists the rooms held and the day
+  each was given. A room made on it lets in no one new: its `person` is the owner's own Discord user id (a room made ahead
+  of the person it is for), five a day at most, each counted in the room's override; past that, or for anyone else, the
+  owner's words of the turn make it as before.
+- A room made on the standing word takes the standing word for jobs that the making room holds for its `like`, by that
+  same message, and the tool's line says so; and `schedule`'s `standing` names a room `new_room` made since the start, so
+  the word for its jobs is given in the turn that made it, before the restart serves it.
+- `new_room`'s `name`, `person`, `voice`, `who` and `said` are no longer asked for by the tool's schema, since a standing
+  call takes none of them; a make without them is refused in its own line, as before.
+
+**Upgrading:** nothing to set; a room keeps the word only on the owner's own words. budgets.toml: `yerk_tools` and the
+session `total` rise by 262 for the `new_room` tool's `standing` and its words (43,786 and 150,312), and `[code] lines` by
+80 to 50,207. An install that keeps its own budgets.toml raises them the same.
+
 ### need-2026-12-13-192 (the owner's standing word that one of their rooms books jobs in a room it names with no approve each time)
 
 - A room that runs other rooms waited for the owner's approve on every job it booked in another room: the gates hold each

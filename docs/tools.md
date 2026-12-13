@@ -315,15 +315,17 @@ NAME-on-yerk (`name`: lowercase letters, digits, hyphens) with `person` let in (
 a test the owner plays), sealed, with a new persona and rulebook and the wall of `like`, a person room (default the
 last one); `voice`, a file of its instructions in your work folder or one your sandbox writes; `who`, one sentence on
 who the person is to the owner. It answers after Yerk's quiet restart. `said`: the owner's own words in this turn
-asking it, three or more. Say its `line`.
+asking it, three or more; none on their standing word for `like`, a room for the owner alone, a few a day, which
+`standing` on or off with `like` and `said` keeps or takes back (no `like`: the list). Say its `line`.
 ```
 
-- `name`: string, required
-- `person`: string, required
-- `voice`: string, required
-- `who`: string, required
-- `said`: string, required
+- `name`: string, default ""
+- `person`: string, default ""
+- `voice`: string, default ""
+- `who`: string, default ""
+- `said`: string, default ""
 - `like`: string, default ""
+- `standing`: string, default ""
 
 ## config
 
