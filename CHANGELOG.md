@@ -9,6 +9,21 @@ files into pieces changes.
 
 ## 2026-12-13
 
+### recall-audience-2026-12-12 (a room with people is given only what was said under the audience it answers now)
+
+- Each line a room with people files carries who the room answered then, a short mark before its message id; what a
+  room shows of a line is unchanged.
+- A room with people, and each worker started from one, gets of the room's own lines only those filed under the audience
+  it answers: the first message's recall pack, the recall each message gets (its topic, a name or thing it asks about, a
+  question about the past), the recall and read_memory tools, the due part and the paste check alike.
+- A people worker reads as who it was started for, also after the room's people change and for a worker an owner room
+  started for that room; a read that cannot tell which worker asks gets none of the room's own lines.
+- Each change of who a room answers is kept in its state folder (heard.json, 0600); a line filed before this release is
+  given only while no change on record is newer than it, and as before for a room with no change on record.
+- An owner room reads every line of its own as before.
+- **Upgrading:** nothing to set; lines filed before this release carry no mark and are read as said above. budgets.toml's
+  `[code] lines` rises by 110 to 50,123, with its dated note; an install with its own budgets.toml takes the same line.
+
 ### post-roads-2026-12-13 (a session's words are compared at every post, by the session that made them, after a restart too)
 
 - A room's `send` and `unsend` are compared as the session whose token made the call: its row, read once at the token

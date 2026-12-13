@@ -99,7 +99,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Sequence
 
-from . import hold, nolink, words
+from . import hold, memory, nolink, words
 from .walls import WALL, room_browser  # noqa: F401  (moved: walls.py)
 from .accounts import TOKEN_ENV, Account, Cooldowns, account_env, pick
 from .card import ROWS_SHOWN, short
@@ -1451,6 +1451,7 @@ class Workers:
         self.waiting: dict[str, list[Inbound]] = {}
         self.asked: dict[str, str] = {}                 # room -> the harness turn it is running now
         self.tokens: dict[str, tuple[str, str]] = {}    # a people room's worker's id -> its memory token and its room (token_room)
+        self.heard_by: dict[str, str] = {}              # and -> who its worker.json says it was started for (heard_in)
         self.loop: asyncio.AbstractEventLoop | None = None
 
     def begin(self, loop: asyncio.AbstractEventLoop) -> None:
@@ -1465,6 +1466,13 @@ class Workers:
         """The room of the people room's worker whose own memory token `value` is (start; a re-attach reads it back), compared in
         constant time as every secret is: its /control calls read that room's memory alone (Yerkd.control). None for any other."""
         return next((room for token, room in list(self.tokens.values()) if value and token and hmac.compare_digest(token, value)), None)
+
+    def heard_in(self, room: str) -> str:
+        """Who a read by a people room's worker answers (Yerkd.control, the room its token opened): the audience its worker.json
+        says it was started for, whatever the room answers now (D4); two of the room's with tokens started for different
+        audiences, neither's: memory.NOBODY, which no line carries."""
+        made = {self.heard_by.get(wid, "") for wid, (_, r) in list(self.tokens.items()) if r == room}
+        return made.pop() or memory.NOBODY if len(made) == 1 else memory.NOBODY
 
     def answering(self, room: str) -> str:
         """Who `room` answers now: config.audience over the conf its Room reads (the daemon's room_confs entry, one dict)."""
@@ -1500,7 +1508,7 @@ class Workers:
         through own_file. Any other people worker holds no token after a re-attach, whatever its folder holds."""
         spec = self.launcher._spec(d := Path(row["staging"]))
         if spec.get("people") and spec.get("yerk_tools") and (token := (own_file(d, MEMORY_TOKEN, most=256) or b"").decode(errors="replace").strip()):
-            self.tokens[str(row["id"])] = (token, str(row["room"]))
+            self.tokens[str(row["id"])], self.heard_by[str(row["id"])] = (token, str(row["room"])), str(spec.get("audience") or "")
 
     def _spawn(self, coro: Any) -> None:
         t = asyncio.ensure_future(coro)
@@ -1710,7 +1718,7 @@ class Workers:
         if given[1]:
             spec["addon_tools"] = given[1]
         if people and yerk:                                  # its memory server's own token, for its room alone (token_room)
-            self.tokens[wid] = (write_private(d / MEMORY_TOKEN, secrets.token_hex(16)).read_text(), room)
+            self.tokens[wid], self.heard_by[wid] = (write_private(d / MEMORY_TOKEN, secrets.token_hex(16)).read_text(), room), str(spec["audience"])
         if people and given[1]:                             # its add-ons' tables outside its unit, a bridge to each in it
             write_private(d / ADDONS, json.dumps({"servers": given[0]}, indent=1))
             aside.mkdir(mode=0o700, exist_ok=True)
@@ -1855,6 +1863,7 @@ class Workers:
         wid = str(row["id"])
         self.live.pop(wid, None)
         self.tokens.pop(wid, None)                           # a people room's worker's memory token opens nothing
+        self.heard_by.pop(wid, None)
         if self.watch:
             self.watch.drop(Path(row["staging"]))
         row.update(waiting=0, unlaunched=True)
@@ -1923,6 +1932,7 @@ class Workers:
         if self.watch:
             self.watch.drop(Path(row["staging"]))
         self.tokens.pop(wid, None)                           # a people room's worker's memory token opens nothing more
+        self.heard_by.pop(wid, None)
         if (unit := self.launcher._spec(Path(row["staging"])).get("addons_unit")):
             with contextlib.suppress(OSError, subprocess.SubprocessError):
                 await asyncio.to_thread(self.launcher.stop, str(unit))

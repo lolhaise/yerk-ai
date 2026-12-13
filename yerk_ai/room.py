@@ -1437,8 +1437,13 @@ class Room:
         move go unread, a copy in flight is dropped, the live process closes as respec closes it, and the last reply and the
         size are forgotten. Its memory stays, read as the room reads it now; the way back (moved.json) stays for back to refuse.
         `keep`: the live process, started for another audience than its run's recap was chosen for, nothing written to it yet
-        (the run's write): it stays, the rest goes as ever."""
+        (the run's write): it stays, the rest goes as ever. The change goes on record first (memory.heard_changed, D3): a line
+        filed before audiences, older than it, is given to no read from here (memory.heard)."""
         folder = self.state / "rooms" / self.name
+        try:
+            memory.heard_changed(self.state, self.name, audience(self.name, self.conf))
+        except OSError as e:                      # a line filed before audiences stays as it was read; the session still goes
+            log.warning("room %s: the change of who it answers could not be put on record: %s", self.name, e)
         with self.lock:
             self._drop_fork("who the room answers changed")
             rp, self.rp, self.fresh_next, self.last_reply, self.context = None if keep else self.rp, keep, None, "", 0

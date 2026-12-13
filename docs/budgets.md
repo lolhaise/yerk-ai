@@ -1561,7 +1561,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-13, post-roads-2026-12-13 (C5g-1): a session's words compared at every post by the session that made them, not folded to fit: channels/discord.py 49 (a delivery row's audience, the keyed notice, the redelivery's comparison), room.py 23 (Fits, fits_kept), pictures.py 19 (a sidecar made private through its held folder), engine.py 11 (session_of_token), mcp_server.py 11 (caller_made), daemon.py 8, ledger.py 3, words.py 2. 50,013: 49,887 plus 126.
 
-- `lines = 50013`
+2026-12-13, recall-audience-2026-12-12 (C5b, fix 20): a room with people given only what was said under the audience it answers now, not folded to fit: memory.py 84 (a line's audience mark and its reading, the one comparison heard, hearing and the change on record, the Reader's audience, the mark kept out of what a room is shown), workers.py 10 (a people worker's audience beside its token), daemon.py 8, room.py 5 (the change put on record), move.py 2, context.py 1. 50,123: 50,013 plus 110.
+
+- `lines = 50123`
 
 ## Uncapped
 

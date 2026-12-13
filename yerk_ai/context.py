@@ -143,7 +143,8 @@ def packs(private: Path, state: Path, room: str, *, conf: dict[str, Any] | None 
           retired: tuple[str, ...] | None = None, budgets: dict[str, Any] | None = None,
           exclude: Callable[[], set[str]] | None = None, known: bool = False) -> tuple[Pack, Due]:
     """The recall pack's two parts for `room` as the daemon builds them (first_pack's `pack` and `due`): its filed items
-    (memory.room_pack, as its own id and class: a sealed or a person's room's holds no line of another room's) and what is due
+    (memory.room_pack, as its own id and class and who it answers now: a sealed or a person's room's holds no line of another
+    room's, nor one said to another audience, memory.hearing) and what is due
     (due.part, as its reader in its scope, its `also`). Each input the daemon's own when given (`known`: all of them), else read
     from the private and state folders as the daemon reads them at its start, so `yerk map` and the morning diff build what a
     session start sends. The ids of the turn in flight (`exclude`) only a running daemon has: a command passes none."""
@@ -163,12 +164,12 @@ def packs(private: Path, state: Path, room: str, *, conf: dict[str, Any] | None 
 
     def pack(left: int) -> tuple[str, str]:
         text, _ = memory.room_pack(mem, room, left, exclude=exclude() if exclude else set(), rid=room_id(room, conf or {}),
-                                   owner=owner, retired=marks)
+                                   owner=owner, retired=marks, audience=memory.hearing(state, room, conf))
         return text, str(mem.daily)
 
     def owing(left: int) -> str:
         key = NONE if uncapped(b) else int(b[FIRST]["due"])
-        return due.part(own, have(), memory.reader_of(room, conf), min(left, key), retired=marks)
+        return due.part(own, have(), memory.reader_of(room, conf, memory.hearing(state, room, conf)), min(left, key), retired=marks)
     return pack, owing
 
 
