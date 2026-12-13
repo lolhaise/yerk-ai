@@ -21,7 +21,8 @@ files into pieces changes.
 
 **Upgrading**: set `browser_folder` in rooms.toml for each room whose browser add-on sees its `work/browser` folder
 alone, as the path it sees it at (such as `/data`); unset, the tool says the room's browser reads its work folder.
-budgets.toml's `yerk_tools` rises by 619 and the session start's total with it, and its `[code]` ceiling by 55.
+budgets.toml's `yerk_tools` rises by 619 and the session start's total with it, the per-message recall part by 17
+(the "what can you do" census with the new ability's name) and its cap with it, and its `[code]` ceiling by 55.
 
 ### parallel-needs-2026-12-12 (up to [needs] at_once needs built, checked and read cold at once, landed one at a time in order)
 
