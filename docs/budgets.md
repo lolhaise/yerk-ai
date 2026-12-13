@@ -390,7 +390,9 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-13, need-2026-12-12-185, folded over need-2026-12-12-190 (main 6fba8b47): 6,529 to 6,541, the recall part's 12 below.
 
-- `cap = 6541`
+2026-12-13, need-2026-12-13-191 (main 2430aa66): 6,541 to 6,556, the recall part's 15 below.
+
+- `cap = 6556`
 
 ## [per_message.parts]
 
@@ -473,7 +475,9 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-13, need-2026-12-12-185, folded over need-2026-12-12-190 (main 6fba8b47): 2,891 (main's 2,879 and these 12). On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,879 on main 6fba8b47 as the recall part renders it, and 2,891 with this branch's mac-screen name (the Mac's screen seen, and a click, a scroll or a drag in a Mac window, through the hands plug-in's desktop); the census rides whole or not at all, so 12 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 12.
 
-- `recall = 2891`
+2026-12-13, need-2026-12-13-191 (main 2430aa66): 2,906 (main's 2,891 and these 15). On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,891 on main 2430aa66 as the recall part renders it, and 2,906 with this branch's hand-anywhere name (a handed tab's live view opened on any network, its link on the owner's own front); the census rides whole or not at all, so 15 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 15.
+
+- `recall = 2906`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 

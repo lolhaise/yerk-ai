@@ -2410,7 +2410,7 @@ how = [
   "One tab at a time, 15 minutes at most (browserHandMinutes); it ends on the person's Done, the room's take, the tab's close or its time. Until then the room's fill, click and upload on that tab wait; a read after says whether the form went, never taken as sent before that.",
 ]
 tier = "free"
-needs = "room-browser in the room, and the person's device on the box's tailnet (or its network, with browserHandListen set); with neither, the view opens on the box alone and says so"
+needs = "room-browser in the room, and the person's device on the box's tailnet (or its network, with browserHandListen set), or on any network through the owner's own front (hand-anywhere); with none, the view opens on the box alone and says so"
 price = "none"
 free_path = "this is the free path"
 asked_as = ["a live view of the browser", "show me the browser on my phone", "let me solve the captcha on my phone",
@@ -2428,11 +2428,30 @@ how = [
   "Until the tab is back the room's every other browser_ call waits, its reads too, and an answer already on its way is refused; a hand starts only once the room's other calls have answered. Each field the person types in has its autocomplete off while they type, and what they typed and the page did not take is emptied when the tab comes back, or the tab sent to about:blank when that cannot run (when that fails too it stays shut until take tries again), so the person presses the form's own send before Done; browser_snapshot after says whether the form went, never taken as sent before that. A worker never hands, and a worker's copy of the server runs without the proxy.",
 ]
 tier = "free"
-needs = "a stdio Playwright MCP server in the room's mcp tables with hand = true and mcp__SERVER__browser_hand in its allow, node on the daemon's PATH, and the person's device on the box's tailnet (or its network, with browserHandListen set), as form-hand's"
+needs = "a stdio Playwright MCP server in the room's mcp tables with hand = true and mcp__SERVER__browser_hand in its allow, node on the daemon's PATH, and the person's device on the box's tailnet (or its network, with browserHandListen set), or on any network through the owner's own front (hand-anywhere), as form-hand's"
 price = "none"
 free_path = "this is the free path"
 asked_as = ["hand the browser tab to the person", "captcha in the browser_ tools", "hcaptcha at submit", "picture puzzle at submit",
             "let me pass the captcha in that tab"]
+
+# need-2026-12-13-191: a room whose person reaches it from a website, on a device of their own at home, was to hand them a
+# tab for a step only they could do, and the hand's link was the view's own address: the box's tailnet or its network,
+# which that device is on neither of. A tunnel alone did not mend it, since the link named the view's own address and a
+# port that moves inside its range.
+[abilities.hand-anywhere]
+state = "built"
+what = "A handed tab's live view a person on any network opens, a phone or a laptop at their own home: with browserHandPublic in web.json's fetch section, the https address of the owner's own front (a Cloudflare tunnel's host name or a reverse proxy) that forwards to the view, the link form-hand and browser-hand give is on that front, so the person does the page's step themselves, a robot check or a sign-in, with no tailnet or network of the owner's; the browser never solves a check."
+how = [
+  "The link on the owner's front, its port in its path: https://FRONT/PORT/hand, the key in its fragment, so one address serves every room's view on browserHandPort's range (browserHandPortCount ports), the front forwarding /PORT/ to the view on that port, its path as it came and in Host the front's host or the view's own address.",
+  "The view as before behind it: still on its one address (browserHandListen 127.0.0.1 keeps it on loopback, where a front on this machine reaches it), it answers under /PORT/ and takes the front's host in Host, its calls relative to its own page; its key, Done, minutes and every other limit stay form-hand's.",
+  "A setting not taken said: browserHandPublic is an https address of a host alone and needs browserHandPort; one not taken is named in the room's answer, and the link stays the view's own address.",
+]
+tier = "free"
+needs = "form-hand or browser-hand in the room, browserHandPort set, and the owner's own front at an https address (a Cloudflare tunnel or a reverse proxy) forwarding /PORT/ to the view on each port of that range; with none, the link opens on the owner's tailnet or network alone"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["open the live view from home", "the live view from outside my network", "the hand's link through my tunnel",
+            "pass the captcha from their own phone at home", "a public link to the handed tab"]
 
 [abilities.web-watch]
 state = "built"
@@ -2833,7 +2852,7 @@ asked_as = ["ask the other assistant", "ask the box", "ask the other bot", "a st
 what = "pages, search and pictures from the web, and a browser that opens, reads and fills pages"
 group = "reach"
 default = "on"
-abilities = ["web", "web-documents", "room-browser", "room-chrome", "form-hand", "browser-hand", "bookings-guest", "commons-answers", "oebb-trains", "worker-web"]
+abilities = ["web", "web-documents", "room-browser", "room-chrome", "form-hand", "browser-hand", "hand-anywhere", "bookings-guest", "commons-answers", "oebb-trains", "worker-web"]
 needs = ["node", "chromium"]
 server = "web"
 allow = ["web_fetch", "web_search", "web_image", "web_browser"]
