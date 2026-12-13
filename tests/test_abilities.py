@@ -589,6 +589,18 @@ def test_a_room_asked_for_a_new_channel_to_try_a_room_in_hears_the_new_room_way(
     assert hooks.render_recall([e for e in found if e["key"] == "new-room"], [], int(y.budgets["per_message"]["on_hit"]["recall"]))
 
 
+def test_a_room_asked_to_keep_files_in_its_own_folder_hears_the_person_writes_way(tmp_path):
+    """need-2026-12-12-187: a person's room, made with Read, Grep and Glob alone, was asked to keep a few files in a folder of
+    its work folder and found no tool that writes one. Asked that way, a room gets the person-writes entry: Write and Edit
+    after its own tools, landing in its work folder alone, with no shell."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    found = abilities.asked("could you keep files in this room's folder for the reading list?", y.memory, TAB)
+    assert "person-writes" in [e["key"] for e in found]
+    text = next(e["text"] for e in found if e["key"] == "person-writes")
+    assert "starts with Claude Code's Write and Edit after its own tools" in text and "no shell comes with them" in text
+    assert hooks.render_recall([e for e in found if e["key"] == "person-writes"], [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+
+
 def test_a_room_asked_whether_its_alike_job_cards_are_one_worker_hears_the_job_cards_way(tmp_path):
     """need-2026-11-16-100: asked whether six alike quiet cards were the same worker doing the same thing, a room read each
     id out of the ledger's workers table, since the cards named no job and hid each report's line. Asked that way, a room

@@ -9,6 +9,23 @@ files into pieces changes.
 
 ## 2026-12-12
 
+### need-2026-12-12-187 (a person's room creates and changes files in its own work folder)
+
+- A room with people that lists Read now starts with Claude Code's Write and Edit after its own tools. Every person's
+  room is made with Read, Grep and Glob alone (the person template, through the `new_room` tool and `yerk room add
+  --person`; trusted when the room it is made like is), so one asked to keep a few files in a folder of its work folder
+  could read them and neither create nor change one, though the Edit rule on that folder was already its own.
+- Added so, they land in its work folder alone: its layer, its settings, another room's folder and your files are asked,
+  with nobody at the keyboard to say yes, and no shell comes with them. A trusted room's Edit rule on its layer now comes
+  with a tool of its own list that writes (a shell, Write or Edit), as every trusted room that lists one has it. A folder
+  there holding a file named KEEP is never swept, as in every room.
+- An owner room starts with the tools rooms.toml lists, as before; so does a room with people that lists no Read.
+
+**Upgrading**: nothing to set: a room with people that lists Read has Write and Edit from its next process start.
+budgets.toml's `[per_message.on_hit] recall` rises by 15 to 2,796 and `[per_message] cap` by the same 15 to 6,446, for
+the person-writes name in the answer to "what can you do"; `[code] lines` by 19 to 48,427. An install that keeps its own
+budgets.toml raises them the same.
+
 ### parallel-needs-2026-12-12 (up to [needs] at_once needs built, checked and read cold at once, landed one at a time in order)
 
 - With `[needs] at_once` above 1, up to that many needs are on the road at once: each is built as soon as it is filed,
