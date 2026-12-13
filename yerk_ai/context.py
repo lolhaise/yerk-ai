@@ -481,12 +481,16 @@ def news(path: Path, sid: str, private: Path, room: dict[str, Any], rules: Path,
     with no persona or voice text, kept before news told them, reads it from that start (began_with). A converted store's text
     is each lesson room `name` may have, whole (lessons.news_text); a look from before the conversion reads the lessons as converted
     (lessons.snapshot), so a session that began before it hears only a lesson changed since, since its rules mean what they meant
-    when it started (prompting-fable-5-2: "Make these changes in new conversations only")."""
+    when it started (prompting-fable-5-2: "Make these changes in new conversations only"). A sealed room's leaves the rules file
+    out, as its start does (rules_text): the mechanics and its own files alone, no shared rule read, kept in `path` or told; a
+    sealed session with no look of its own and no texts beside its kept start (kept while a sealed room was told nothing) reads
+    its persona, rulebook and voice off that start (began_with), so an edit made before its first look is told too."""
+    sealed = flag(room.get("sealed"))
     base = layer_dir(private, room)          # the hand-kept files the room loads, in its start's order (APPENDED)
     hand = [(k, base / str(room[c])) for k, c in (("persona", "persona"), ("rulebook", "rulebook"), ("room_voice", "voice")) if room.get(c)]
     now = {k: ((mechanics() if k == "mechanics" else p.read_text().strip()) if p.is_file() else "", p.resolve()) for k, p in
-           (("mechanics", MECHANICS), *hand, ("rules", rules))}
-    if (whole := lessons.converted(rules.parent)):
+           (("mechanics", MECHANICS), *hand, *([] if sealed else [("rules", rules)]))}
+    if (whole := not sealed and lessons.converted(rules.parent)):
         now["rules"] = (lessons.news_text(lessons.shown(lessons.store(rules.parent), name)), rules.resolve())
     texts = {k: t for k, (t, _) in now.items()}
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -505,8 +509,8 @@ def news(path: Path, sid: str, private: Path, room: dict[str, Any], rules: Path,
     if look.get("session") == sid and seen == texts:
         return ""
     write_private(path, json.dumps({**look, "session": sid, "seen": texts}))
-    start = path.parent / STARTS / f"{sid}.md"
-    seen = {**{k: began_with(start, k, *now[k]) for k in ("persona", "room_voice") if k in now and k not in seen}, **seen}
+    start, blind = path.parent / STARTS / f"{sid}.md", sealed and not began and look.get("session") != sid
+    seen = {**seen, **{k: began_with(start, k, *now[k]) for k, _ in hand if blind or (k in ("persona", "room_voice") and k not in seen)}}
     rows: dict[str, list[str]] = {}
     for k, (text, p) in now.items():
         old, new = (lines_of(t) for t in (seen.get(k, ""), text))

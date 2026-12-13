@@ -45,7 +45,7 @@ One `[rooms.NAME]` table a room; `yerk doctor` names any other key as a typo.
 - `shell`: trusted: a room with people that runs the owner rooms' tools, its shell inside the daemon's wall (`yerk explain trusted`), Write and Edit on its layer and work folder only. Its workers are its own (start, list, report, stop): one at a time, 45 minutes at most, each in a unit hiding the home but its folder, the room's work folder and layer and Yerk's code, its shell in the room's wall and network allowlist, its memory tools reading this room's lines alone
 - `thinking_panel`: owner-only rooms: a thinking line on the card, about 5 s a reply (default false)
 - `timezone`: the room's IANA zone: its clock line (default UTC) and its jobs (else [memory] timezone)
-- `tools`: the built-in tools the room's Claude Code gets (--tools); a shell tool brings the sandbox
+- `tools`: the built-in tools the room's Claude Code gets (--tools); a shell tool brings the sandbox; a room with people that lists Read gets Write and Edit too, which, added so, land in its own work folder alone
 - `topic_recall`: the room's own lines on the message's topic, and the search of a question about the past, in its recall part (default true)
 - `voice`: the room's voice file, the session start's room_voice part
 - `watch`: discord:<channel id> of a channel the room watches: [watch] assistants' messages there go in its day log, never answered

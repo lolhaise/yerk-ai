@@ -183,7 +183,8 @@ ROOM_WORDS = {
     "allowlist, its memory tools reading this room's lines alone",
     "thinking_panel": "owner-only rooms: a thinking line on the card, about 5 s a reply (default false)",
     "timezone": "the room's IANA zone: its clock line (default UTC) and its jobs (else [memory] timezone)",
-    "tools": "the built-in tools the room's Claude Code gets (--tools); a shell tool brings the sandbox",
+    "tools": "the built-in tools the room's Claude Code gets (--tools); a shell tool brings the sandbox; a room with people that lists "
+    "Read gets Write and Edit too, which, added so, land in its own work folder alone",
     "topic_recall": "the room's own lines on the message's topic, and the search of a question about the past, in its recall part (default true)",
     "voice": "the room's voice file, the session start's room_voice part",
     "watch": "discord:<channel id> of a channel the room watches: [watch] assistants' messages there go in its day log, never answered",
@@ -544,6 +545,24 @@ OWN_SANDBOX = {"filesystem": ("denyRead", "denyWrite"), "network": ("strictAllow
 def trusted(conf: dict[str, Any]) -> bool:
     """`shell = "trusted"`: the room runs the owner rooms' tools, its shell inside the wall the daemon builds (Yerkd.wall)."""
     return conf.get("shell") == "trusted"
+
+
+def room_tools(name: str, conf: dict[str, Any]) -> list[str]:
+    """The built-in tools a room's Claude Code gets (--tools): rooms.toml's, and Write and Edit after them for a room with
+    people that reads files (Read), where its list leaves them out (a person's room is made with Read, Grep and Glob alone,
+    trusted when the room it is made like is), so it keeps files of its own: they land in its work folder alone, the one
+    folder the daemon's Edit rule covers when its own list writes nothing (writes_own), and a write anywhere else is asked with
+    nobody at the keyboard to say yes. An owner room and a room with no Read get their list as written."""
+    tools = [str(t) for t in conf.get("tools") or []]
+    if "Read" not in tools or not people(name, conf):
+        return tools
+    return tools + [t for t in ("Write", "Edit") if t not in tools]
+
+
+def writes_own(conf: dict[str, Any]) -> bool:
+    """Whether a room's own tools (rooms.toml's) write a file: a file tool that writes or a shell. A trusted room's Edit
+    rule on its layer comes with them alone, so Write and Edit that room_tools adds reach its work folder and no further."""
+    return bool(set(conf.get("tools") or []) & {*EDITS, *SHELLS})
 
 
 def unwalled(conf: dict[str, Any]) -> str:

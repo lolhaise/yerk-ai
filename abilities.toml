@@ -1998,13 +1998,16 @@ needs = "an owner room; the words are kept on the rule's own line in rules-topic
 free_path = "this is the free path"
 asked_as = ["topic rule triggers", "trigger words", "rule fire on", "rule load on", "rule loads on"]
 
+# need-2026-12-12-189: a sealed room's voice file was written anew in its layer, and its running session, which keeps the
+# start it began with, was told nothing, since a sealed room's note was none: it worked by the old text until a new session.
 [abilities.rules-changed]
 state = "built"
-what = "Tells a running room what changed in the rules it runs on: on its next message, once per version, each line new or replaced in the mechanics, its persona, rulebook or voice file or the shared rules file since its session last looked (a sealed room, which loads no shared rule, hears none). Past the note's 1,500 characters (budgets.toml [per_message.on_hit] rules) the note gives their count and names rules-changed.md in the room's own work folder, written 0600 with each of those lines whole, so every room reads them with its own Read, whatever its privacy; never the mechanics' own file in Yerk's checkout, which only an owner room's Read reaches."
+what = "Tells a running room what changed in the rules it runs on: on its next message, once per version, each line new or replaced in the mechanics, its persona, rulebook or voice file or the shared rules file since its session last looked. A sealed room is told the same of the mechanics and its own persona, rulebook and voice file, never a shared rule or lesson (its start loads none) and none kept in its folder, so a voice file edited in a sealed room's layer is what its next message works by, with no new session. Past the note's 1,500 characters (budgets.toml [per_message.on_hit] rules) the note gives their count and names rules-changed.md in the room's own work folder, written 0600 with each of those lines whole, so every room reads them with its own Read, whatever its privacy; never the mechanics' own file in Yerk's checkout, which only an owner room's Read reaches."
 tier = "free"
 needs = "nothing; it rides on each room's per-message hook"
 free_path = "this is the free path"
-asked_as = ["rules-changed note", "rules changed note", "read the mechanics", "mechanics file"]
+asked_as = ["rules-changed note", "rules changed note", "read the mechanics", "mechanics file", "room's voice file", "edit the voice file",
+            "change the voice file", "update the voice file", "change the persona", "edit the rulebook"]
 
 [abilities.embeddings]
 state = "built"
@@ -2710,6 +2713,17 @@ needs = "Write or Edit in the room's tools, or a shell; nothing to set"
 free_path = "this is the free path"
 asked_as = ["write a file", "save a file", "write to the work folder", "output redirection", "redirect needs approval"]
 
+# need-2026-12-12-187: a person's room, made with Read, Grep and Glob alone, was asked to keep a few files in a folder of its
+# work folder and had no tool that writes one, though the Edit rule on that folder was its own.
+[abilities.person-writes]
+state = "built"
+what = "A person's room creates and changes files in its own work folder: a room with people that lists Read starts with Claude Code's Write and Edit after its own tools, since every person's room is made with Read, Grep and Glob alone (trusted or not, as the room it is made like is). A list, a log or a sheet it keeps in a folder there (with a file named KEEP in it, so the nightly sweep leaves it) is written and edited as asked, never filed in memory to copy over later. Added so, they land in its work folder alone, the one folder the daemon's Edit rule covers for them: its layer, its settings, another room's folder and the owner's files are asked, with nobody at the keyboard to say yes, and no shell comes with them; a trusted room's layer is written only by a tool its own list names. An owner room keeps the tools rooms.toml lists."
+tier = "free"
+needs = "a room with people whose tools list Read; nothing to set"
+free_path = "this is the free path"
+asked_as = ["save a file in this room", "keep files in this room's folder", "create a file in this room's folder",
+            "edit a file in this room's folder", "this room cannot write files", "no write or edit tool"]
+
 # need-2026-11-28-139: a room's delete in its own work folder became the trash command, and trash-cli's `trash` never
 # returned in a room's sandbox, where the owner's Trash is read-only and trash-cli retries its .trashinfo without end.
 [abilities.work-deletes]
@@ -2883,5 +2897,5 @@ needs = ["later", "key:github"]
 what = "always on: memory, rooms, jobs, workers, the gates and the docs"
 group = "core"
 default = "on"
-abilities = ["abilities", "assistant-ask", "assistant-files", "attachments", "browser-folder", "browser-uploads", "capture", "claude-docs", "data-science", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "new-room", "open-loops", "person-logins", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-admin", "room-files", "room-people", "room-settings", "room-sites", "room-usage", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
+abilities = ["abilities", "assistant-ask", "assistant-files", "attachments", "browser-folder", "browser-uploads", "capture", "claude-docs", "data-science", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "new-room", "open-loops", "person-logins", "person-writes", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-admin", "room-files", "room-people", "room-settings", "room-sites", "room-usage", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
 needs = []

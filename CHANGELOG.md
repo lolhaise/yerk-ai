@@ -24,9 +24,27 @@ files into pieces changes.
 **Upgrading**: set `browser_folder` in rooms.toml for each room whose browser add-on sees its `work/browser` folder
 alone, as the path it sees it at (such as `/data`); unset, the tool says the room's browser reads its work folder.
 budgets.toml's `yerk_tools` rises by 619 and the session start's total with it (148,581 over need-2026-12-12-184's
-147,962), the per-message recall part by 17 (the "what can you do" census with the new ability's name, 2,836) and its
-cap with it (6,486), and its `[code]` ceiling by 55 (48,782 over need-2026-12-12-180's 48,727). The recall part at
-2,836 holds the same lines of a room's own on a message's topic as main's 2,819.
+147,962), the per-message recall part by 17 (the "what can you do" census with the new ability's name, 2,851 over
+need-2026-12-12-187's 2,834) and its cap with it (6,501 over need-2026-12-12-187's 6,484), and its `[code]` ceiling by
+55 (48,804 over need-2026-12-12-187's 48,749). The recall part at 2,851 holds the same lines of a room's own on a
+message's topic as main's 2,834.
+
+### need-2026-12-12-187 (a person's room creates and changes files in its own work folder)
+
+- A room with people that lists Read now starts with Claude Code's Write and Edit after its own tools. Every person's
+  room is made with Read, Grep and Glob alone (the person template, through the `new_room` tool and `yerk room add
+  --person`; trusted when the room it is made like is), so one asked to keep a few files in a folder of its work folder
+  could read them and neither create nor change one, though the Edit rule on that folder was already its own.
+- Added so, they land in its work folder alone: its layer, its settings, another room's folder and your files are asked,
+  with nobody at the keyboard to say yes, and no shell comes with them. A trusted room's Edit rule on its layer now comes
+  with a tool of its own list that writes (a shell, Write or Edit), as every trusted room that lists one has it. A folder
+  there holding a file named KEEP is never swept, as in every room.
+- An owner room starts with the tools rooms.toml lists, as before; so does a room with people that lists no Read.
+
+**Upgrading**: nothing to set: a room with people that lists Read has Write and Edit from its next process start.
+budgets.toml's `[per_message.on_hit] recall` rises by 15 to 2,834 and `[per_message] cap` by the same 15 to 6,484, for
+the person-writes name in the answer to "what can you do" (each over need-2026-12-12-184's raise below); `[code] lines`
+by 19 to 48,749 (over need-2026-12-12-189's 48,730). An install that keeps its own budgets.toml raises them the same.
 
 ### need-2026-12-12-180 (a new person goes on the texting reply list from the owner's main room, on their word)
 
@@ -45,6 +63,26 @@ cap with it (6,486), and its `[code]` ceiling by 55 (48,782 over need-2026-12-12
   the list already is read on as before, with no reconnect. A restart reads the list whole as before.
 
 **Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 148 to 48,727 (over need-2026-12-12-184's 48,579).
+
+### need-2026-12-12-189 (a sealed room is told when its own voice, persona or rulebook file changes, at its next message)
+
+- A sealed room's running session was never told that its own files changed: the `Rules changed since you last looked:`
+  block was none in a sealed room, and a resumed session keeps the start file it began with, so a voice file rewritten
+  in a sealed room's layer reached no running session. It went on by the old text until a new session (`yerk room
+  new`), at the cost of the whole conversation.
+- Now a sealed room is told as an unsealed room is: on its next message, once per version, each line new or replaced in
+  the mechanics and in its own persona, rulebook or voice file since its session last looked; past the note's 1,500
+  characters, their count and `rules-changed.md` in its own work folder, which its Read reaches.
+- Never the shared rules: the rules file, the topic rules and the lessons stay out of a sealed room's note as they stay
+  out of its start, and its look on file (`rules-seen.json`, and the texts kept beside its start) holds the mechanics and
+  its own files alone.
+- A sealed session that began before this has no look on file and no texts beside its kept start, so its first message
+  after the deploy reads its persona, rulebook and voice off that start (`starts/<id>.md`): a line the start does not hold
+  is told as new, a line it holds that the file no longer has as replaced, and never a whole file.
+- The `rules-changed` ability (`yerk explain rules-changed`) says so, and a message asking to change a room's voice file
+  finds it.
+
+**Upgrading**: nothing to do. budgets.toml's [code] ceiling rises by 3, to 48,730 (over need-2026-12-12-180's 48,727).
 
 ### need-2026-12-12-184 (an owner room runs every room of the install with its own tools: jobs, workers and each room's own files)
 
