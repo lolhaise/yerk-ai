@@ -17,8 +17,9 @@ files into pieces changes.
 - The Mac's side is a small app of the plug-in's own, built and signed on the Mac by the plug-in and started for each
   call, so the Screen Recording and Accessibility switches are that app's, each turned on once by the owner; one that
   is off is said with where to turn it on. Acts wait for the owner's word (hands' branch need-2026-12-12-185).
-- **Upgrading:** budgets.toml's `mcp__hands__` and `total` rise by the desktop entry's growth (their dated notes); the
-  Mac needs Apple's Command Line Tools.
+- **Upgrading:** budgets.toml's `mcp__hands__` rises by 1,124 to 15,529 and `total` with it to 148,692, the desktop
+  entry's Mac side and the mac entry's clause on it as a room sends them, and the per-message recall part and its cap
+  by 12 (the census's new name), each with its dated note; the Mac needs Apple's Command Line Tools.
 
 ### need-2026-12-12-186 (a person's room takes its person's words from a website, set up from an owner's room, no restart)
 
