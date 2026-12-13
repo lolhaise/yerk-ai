@@ -366,7 +366,9 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-12, need-2026-12-12-184, folded over need-2026-12-12-186 and need-2026-12-12-181: 6,457 to 6,469, the recall part's 12 below.
 
-- `cap = 6469`
+2026-12-12, need-2026-12-12-190: 6,469 to 6,483, the recall part's 14 below.
+
+- `cap = 6483`
 
 ## [per_message.parts]
 
@@ -435,7 +437,9 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-12, need-2026-12-12-184 folded over need-2026-12-12-181 too: 2,819 (181's 2,807 and room-admin's 12).
 
-- `recall = 2819`
+2026-12-12, need-2026-12-12-190: 2,833. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,819 on main 3d821083 as the recall part renders it, and 2,833 with this branch's browser-hand name (a Playwright MCP server's tab put on the person's own screen behind the web plug-in's hand proxy); the census rides whole or not at all, so 14 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 14.
+
+- `recall = 2833`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 
@@ -1441,13 +1445,25 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, parallel-needs-2026-12-12 fix 1: the line file written on every tick while a head is on the land line and removed at at_once 1 or when the line is empty, a ready need whose pull request a person merged taken down checked's merged road (and a land turn's merge refused on a merged one), a pause cleared at 1 and said to the need that takes the line, not folded to fit: pipeline.py 26 (line() 1 fewer, its docstring 2 more; hand 9, 3 of them its docstring, checked's own road 3 fewer into it; waited 8, 3 of them its docstring; the tick's read of a ready need 2; the refused merge's road 2; the pause cleared at 1 5; the paused line at the take 2; land's docstring 2), words.py 0 (the paused line's words fit the need that takes the line). 48,408: 48,382 plus 26.
 
+2026-12-12, need-2026-12-12-180: the `texting` tool's `add`, a new person on the reply list on the owner's own words, each number or address in their message, since a room asked to text someone new in the owner's name found no op that adds a person and the list a hand edit; not folded to fit: people.py 62 (add 43, its candidate read before a byte is written; heard 7; listed 7, load's body shared with it; KEY 1; the docstring 1, imports 0), texting/link.py 40 (_watch, connect's watch shared with relist 23; _up 14, a new person's new chat read within a minute; relist 7; the state 2, less connect's own 18), daemon.py 13 (the op, its log line and the running link and intake told), words.py 9 (the lines and the help). 48,084: 47,960 plus 124.
+
+2026-12-12, need-2026-12-12-180's fix: after an `add` the link dropped every text from the people listed before it until it reconnected (its watched chats kept the old list's people, which take compared by identity), and heard took a number by its last seven digits; not folded to fit: people.py 10 (code and CC2 8, the country code a number written with its + starts with, so only the whole number or it less that code is heard; heard 2), texting/link.py 3 (relist's watched chats on the new list 2, take's docstring 1). 48,097: 48,084 plus 13.
+
+2026-12-12, need-2026-12-12-180: main 42d8aff5 folded in (parallel-needs-2026-12-12, at 48,408) beside the branch's own 137 (48,097 less 8d20a2c7's 47,960), not folded to fit: 48,545, the folded tree counted: 48,408 plus the branch's 137 (people.py 72, texting/link.py 43, daemon.py 13, words.py 9), no line both sides wrote alike.
+
 2026-12-12, need-2026-12-12-186: a person's room answers the webhook a website posts its person's words through, as that person, set from an owner's room with no settings edit and no restart (the people tool's `site` and `room`), not folded to fit: daemon.py 45 (tool_people's site, its other room and its lines said of that room 23, sites_on 11, elsewhere 7, joined's sites 3, the start's 1), channels/discord.py 28 (site, the webhook's message read and refused in words, 15; hear 5; add_room's sites 3; sender_of's site 3; the table and the docstring's line 2), words.py 20 (the site's lines, the other room's and in_room), mcp_server.py 3 (the people entry's `site` and `room`), config.py 0 (added's key). 48,504: 48,408 plus 96.
 
 2026-12-12, need-2026-12-12-184: an owner room that is not sealed runs every room of the install with its own tools, not folded to fit: daemon.py 44 (admin 6, 3 of them its docstring; owner_only's test and docstring 1; worker_there 15, 3 of them its docstring, a room with people's worker behind its walls; the worker tool's route 4, its docstring 1; the schedule tool's docstring 1; layer_reads 19, 6 of them its docstring), mcp_server.py 2 (the two tools' words on `room`), words.py 5 (four lines naming the room, their comment). 48,459: 48,408 plus 51; on main's 186 folded in, 48,555: 48,504 plus 51.
 
 2026-12-12, need-2026-12-12-184's fix (its cold read: a job or a worker for another room reached it with no word, and the two ways into a room with people took different fields), not folded to fit: daemon.py 18 (there_asks 12, 3 of them its docstring, what a room with people's own start takes; worker_there's add-ons on to the start 1; the schedule tool's booking check 4, its docstring 1), gates.py 4 (the two rules and their comment), words.py 2 (the job's line and the add-on line naming the room), mcp_server.py 0 (the two tools' words reflowed). 48,579: 48,555 plus 24, the merged tree as the budget test counts it.
 
-- `lines = 48579`
+2026-12-12, need-2026-12-12-180's third fix: add hears an address only whole, refuses a number without its + and country code and a sheet already at the new key's path, and reads the list with its sheets before a byte is written, so it never adopts or breaks on a file it did not write; not folded to fit: people.py 10 (add's read of the sheets 5, the sheet on file 2, the + 1, its docstring 1; heard's docstring 1), words.py 1 (the sheet's line). Main e075b4ac folded in beside it (need-2026-12-12-186, at 48,504), no line both sides wrote alike: 48,652, the folded tree counted: 48,504 plus the branch's 148 (its 137 and this fix's 11).
+
+2026-12-12, need-2026-12-12-180 folded over need-2026-12-12-184 (at 48,579): 48,727, the folded tree counted, 48,579 plus the branch's 148.
+
+2026-12-12, need-2026-12-12-190: a room's Playwright MCP server whose table says hand = true runs behind the web plug-in's hand proxy (browser_hand), not folded to fit: mcp_server.py 16 (handed 13, 3 of them its docstring and 2 the blank lines around it; room_config's `private` and its docstring's line 2; room_servers' tables 1), config.py 1 (the mcp key's words on hand), daemon.py 0 (the private folder passed on), workers.py 0 (a worker's table without the key). 48,596: 48,579 plus 17; on main's need-2026-12-12-180 folded in (at 48,727), 48,744: 48,727 plus 17, the folded tree counted.
+
+- `lines = 48744`
 
 ## Uncapped
 

@@ -31,7 +31,27 @@ files into pieces changes.
 
 **Upgrading:** a room whose browser is a Playwright MCP server gets the hand with `hand = true` in that server's
 `[rooms.NAME.mcp.SERVER]` table and `mcp__SERVER__browser_hand` in its allow, then its next start; node must be on the
-daemon's PATH, as the web plug-in's. Nothing changes for a table without the key.
+daemon's PATH, as the web plug-in's. Nothing changes for a table without the key. budgets.toml's `[code]` ceiling
+rises by 17 to 48,744 (over need-2026-12-12-180's 48,727), and the recall part's line and the per-message cap by 14
+each, to 2,833 and 6,483, for browser-hand's name in the answer to "what can you do".
+
+### need-2026-12-12-180 (a new person goes on the texting reply list from the owner's main room, on their word)
+
+- The `texting` tool takes `add` in the report room: `person` the new key, `value` their first name then each number
+  (with its + and country code, the form the link reads) or address, comma-separated, with the owner's own words of the
+  turn in `said`. Each number or address must be in that message of the owner's, whole (a number however spaced, where
+  only its country code may be left off; an address as a whole address, never a part of one), so a room never adds one
+  the owner did not give, nor fills in one they gave only a part of.
+- Only the reply list is written: the new table after its last line, every other line as it was, the list as it would be
+  read before a byte is written, then read back and one line of `sheets.log`. Release is off and no sheet is written, so
+  there is no voice card and every class is held until a change makes one. A key or a number already on the list, a value
+  that is not a name and handles, a sheet already at the new key's path (never made theirs), or a list that would not
+  load, its sheets too, is refused in one line and nothing changes.
+- The running texting is told at once: the link watches the person's chats on the Mac from their newest row, and while
+  they have none it reads the newest chats every minute, so the text that starts a chat with them is read. Everyone on
+  the list already is read on as before, with no reconnect. A restart reads the list whole as before.
+
+**Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 148 to 48,727 (over need-2026-12-12-184's 48,579).
 
 ### need-2026-12-12-184 (an owner room runs every room of the install with its own tools: jobs, workers and each room's own files)
 
