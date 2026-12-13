@@ -9,6 +9,36 @@ files into pieces changes.
 
 ## 2026-12-12
 
+### need-2026-12-12-184 (an owner room runs every room of the install with its own tools: jobs, workers and each room's own files)
+
+- A room told to run every room of the install could not: `schedule` and `worker` refused another room ("a room starts
+  workers for itself only"), and another room's persona, rulebook and voice sat outside its Read, so the step went
+  through the owner's command line instead.
+- Now an owner room that is not sealed books a job of any kind (a note, an agent job, a script or a watch that tells the
+  room) for any room with `schedule`'s `room`, and starts a worker for any room with `worker`'s `room`.
+- A worker or an agent job for a room whose privacy is not owner runs behind that room's walls: its layer, its own model,
+  one at a time, at most the people cap, as a timed job for it always has. Both take what that room's own start takes:
+  its own worker add-ons, never an account or a model, and a worker no brief file. The rest is refused at the start or the
+  booking in one line naming the room, so nothing is booked that would fail only at its fire; a second worker while one
+  runs and a worker for a room with no walls of its own are refused the same way.
+- Its Read, Grep and Glob reach each other room's own files, read only, beside that room's work folder: the room's layer
+  whole when it is a folder of its own, else only the persona, rulebook and voice files rooms.toml names, so the rest of
+  the private folder stays shut to a room whose own layer is narrower. Rules, never an added folder; the secrets' denies
+  still beat them.
+- A job booked in another room or a worker started for another room waits for the owner's word once, as a send there
+  does: two gate rules beside `send-elsewhere`, `schedule-elsewhere` (`schedule`'s add naming another room) and
+  `worker-elsewhere` (`worker`'s start naming another room), for a room with people and another owner room alike. Never the
+  room's own (by name, by channel or with no `room`), never an owner room's line to the machine room, never a `remove`,
+  `list` or `stop`. The rest of the gates are as they were: a send into another room, an email, a text, a payment and a
+  delete for good wait for the owner's word where the install's `[gates]` say so. A sealed room and a room whose privacy
+  is not owner book, start and read for themselves only.
+
+**Upgrading**: nothing to set: the two new gate rules hold from yerkd's next start, and yerkd.toml's `[gates] off` names
+either to turn it off. budgets.toml: `yerk_tools` and the session `total` rise by 253 for the two tools' words on `room`
+(42,625, and 147,962 with need-2026-12-12-186's 339 and need-2026-12-12-181's 141), the recall part and the per-message
+`cap` by 12 for the new name in "what can you do" (2,819 and 6,469 with 186's 12 and 181's 14), and `[code] lines` to
+48,579.
+
 ### need-2026-12-12-181 (pay with another of your cards when the store shows the card it keeps on file first)
 
 - In a room with the hands plug-in's browser, a checkout that shows a card the store keeps on file, with its form for

@@ -1018,6 +1018,77 @@ def test_an_owner_rooms_send_to_the_machine_room_needs_no_word_and_a_family_room
     assert send("main", "ops", None)[0] == "send-elsewhere"     # no rooms.toml in hand: unchanged
 
 
+ADMIN_ROOMS = {"main": {"privacy": "owner", "channel": "discord:1001"}, "other": {}, "family-room": {"privacy": "family"},
+               "ops": {"role": "machine"}}
+FERN = {"action": "add", "name": "fern", "kind": "note", "when": "2099-01-03 10:00", "what": "Water the example fern."}
+BOOKINGS = (("schedule", FERN), ("schedule", {**FERN, "kind": "agent"}), ("schedule", {**FERN, "kind": "script", "what": "echo a new letter",
+                                                                                        "deliver": "tell"}),
+            ("worker", {"action": "start", "brief": "Tidy the example notes."}))
+
+
+def reach(tool, frm, s=None, **ti):
+    """The gate's read of a `schedule` or `worker` call from room `frm`, rooms.toml's rooms as ADMIN_ROOMS (need 184: an owner
+    room that is not sealed books jobs and starts workers for any room, and what they bring lands there, a script's output
+    posted as is, a note's or a watch's turn in that room's session, a worker's card and result, with no gate on it)."""
+    return gates.external_hit(f"mcp__yerk__{tool}", ti, frm, s or gates.Settings(), ADMIN_ROOMS)
+
+
+def test_a_job_booked_in_another_room_waits_for_the_word_as_a_send_there_does():
+    """A note, an agent job or a watch booked for another owner room or a room with people is held as a send there is, in
+    plain words naming the room."""
+    for tool, ask in BOOKINGS[:3]:
+        for to in ("other", "family-room"):
+            assert reach(tool, "main", **ask, room=to)[:2] == ("schedule-elsewhere", f"a job booked in another room ({to})"), (ask, to)
+
+
+def test_a_worker_started_for_another_room_waits_for_the_word_as_a_send_there_does():
+    for to in ("other", "family-room"):
+        assert reach("worker", "main", **BOOKINGS[3][1], room=to)[:2] == ("worker-elsewhere", f"a worker started for another room ({to})"), to
+
+
+def test_a_job_or_a_worker_for_its_own_room_or_an_owner_rooms_machine_room_never_waits():
+    """Its own room by name, by channel (with or without its kind) or with no `room` is no other room, and an owner room's
+    line to the machine room stays in the in-group, as for a send."""
+    for tool, ask in BOOKINGS:
+        for own in ({"room": "main"}, {"room": "discord:1001"}, {"room": "1001"}, {}):
+            assert reach(tool, "main", **ask, **own) is None, (tool, own)
+        assert reach(tool, "main", **ask, room="ops") is None, tool
+
+
+def test_a_remove_a_list_a_stop_or_a_report_naming_another_room_never_waits():
+    for action in ("remove", "list", "stop"):                              # what books nothing never waits
+        assert reach("schedule", "main", action=action, name="fern", room="other") is None, action
+    for action in ("list", "stop", "report"):
+        assert reach("worker", "main", action=action, id="abc123", room="family-room") is None, action
+
+
+def test_gates_off_turns_the_job_or_the_worker_rule_off_by_its_own_name_alone():
+    for tool, ask in BOOKINGS:
+        rule = f"{tool}-elsewhere"
+        assert reach(tool, "main", gates.settings({"off": [rule]}), **ask, room="other") is None, rule
+        assert reach(tool, "main", gates.settings({"off": ["send-elsewhere"]}), **ask, room="other")[0] == rule
+
+
+def test_a_job_or_a_worker_for_another_room_held_through_the_hook_runs_once_after_the_word(tmp_path):
+    """The hold reaches the room as a send's does: the call is refused with the held line naming the room, the owner's word in
+    the running turn releases that same call once, and the next one waits again; the room's own job or worker never waits."""
+    y, room, ch = setup(tmp_path)
+    book = {"action": "add", "name": "fern", "kind": "note", "when": "2099-01-03 10:00", "what": "Water the example fern."}
+    for n, (tool, ti, what) in enumerate((("mcp__yerk__schedule", book, "a job booked in another room"),
+                                          ("mcp__yerk__worker", {"action": "start", "brief": "Tidy the example notes."},
+                                           "a worker started for another room"))):
+        there = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {**ti, "room": "example-quiet"}}
+        out = call(y, there)["hookSpecificOutput"]
+        assert out["permissionDecision"] == "deny" and out["permissionDecisionReason"].startswith(f"Held: {what} (example-quiet)")
+        assert ch.notes[-1].startswith(f"{words.WORKING} held: {what} (example-quiet)\nsay approve here to let it run once\n")
+        room.busy, room.inflight = True, [Inbound(f"m{n}", "owner", "approve")]
+        call(y, {"hook_event_name": "UserPromptSubmit", "prompt": "approve"})
+        assert call(y, there) == {}                                         # released, once
+        assert call(y, there)["hookSpecificOutput"]["permissionDecision"] == "deny"     # the next one waits again
+        assert call(y, {**there, "tool_input": {**ti, "room": "example-room"}}) == {} == call(y, {**there, "tool_input": ti})
+    assert [r["decision"] for r in reversed(y.ledger.rows(20, "gates"))] == ["hold", "approved", "release", "hold"] * 2
+
+
 def test_a_final_holding_a_filing_report_bounces_once_with_the_readability_sentence_and_the_rest_kept(tmp_path):
     """The filing rule (2026-11-09, the owner: a rule rewritten, then "Filed: ..." told back): after a filing call, a final
     holding a filing report bounces once, quoting the Claude docs' readability sentence and asking for the rest of the answer;
