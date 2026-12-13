@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 147821`
+- `total = 147962`
 
 ## [session_start.claude_code]
 
@@ -226,15 +226,17 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-12, need-2026-12-12-186: the `people` tool's `site` (a webhook a website posts a person's words through, answered in that person's room as its person, never the owner) and its `room` (another room's people, from the owner's rooms alone), its entry 759 to 1,098 as a room's JSON spaces it, 339 more, measured the way the `ask` (729), `codes` (826), `usage` (769), `setup` (630) and `new_room` (1,097) lines were, each of those read again at its own figure on this tree: yerk_tools 42,033 to 42,372. No other line was lowered to pay for it, the total rose by the 339 (to 147,568).
 
+2026-12-12, need-2026-12-12-181 (a checkout that showed the card a store keeps drew its form for another card only behind its own button, which no click on a payment page took): the hands plug-in's browser entry gains, in its pay clause, the store's own control for another card, clicked by label on the owner's word: the plug-in's own count of its entries 14,287 to 14,428 bytes (its branch need-2026-12-12-181), the entry as a room's JSON spaces it 7,883 to 8,024 before Claude Code's own key, 141 more (description words only), so 14,405 to 14,546. No other line was lowered to pay for it, the total rose by the 141 (folded over need-2026-12-12-186: 147,568 to 147,709).
+
 2026-12-12, need-2026-12-12-184: the `worker` and `schedule` tools' words on `room` (an owner room names any room; a room with people's worker or agent job runs behind that room's walls), 111 and 88 as a room's JSON spaces the two entries, measured the way the `ask` (729) and `codes` (826) lines were: yerk_tools 42,033 to 42,232. No other line was lowered to pay for it, the total rose by the 199 (to 147,428); folded over need-2026-12-12-186's 339 above, yerk_tools 42,372 to 42,571 and the total 147,568 to 147,767.
 
-2026-12-12, need-2026-12-12-184's fix: the same two tools' words say an owner room that is not sealed names any room (a sealed one gets the own-room line), 19 and 35 as a room's JSON spaces the two entries, measured the way the 111 and 88 above were: yerk_tools 42,571 to 42,625 on main's 186 folded in. No other line was lowered to pay for it, the total rose by the 54 (to 147,821).
+2026-12-12, need-2026-12-12-184's fix: the same two tools' words say an owner room that is not sealed names any room (a sealed one gets the own-room line), 19 and 35 as a room's JSON spaces the two entries, measured the way the 111 and 88 above were: yerk_tools 42,571 to 42,625 on main's 186 folded in. No other line was lowered to pay for it, the total rose by the 54 (to 147,821; folded over need-2026-12-12-181's 141 above, 147,962).
 
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
 - `yerk_tools = 42625`
 - `deferred_tool_names = 6180`
-- `mcp__hands__ = 14405`
+- `mcp__hands__ = 14546`
 - `mcp__web-ladder__web_image = 913`
 - `skills = 0`
 
@@ -360,9 +362,11 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-12, need-2026-12-12-186: 6,431 to 6,443, the recall part's 12 below.
 
-2026-12-12, need-2026-12-12-184 folded over need-2026-12-12-186: 6,443 to 6,455, the recall part's 12 below.
+2026-12-12, need-2026-12-12-181, folded over need-2026-12-12-186: 6,443 to 6,457, the recall part's 14 below.
 
-- `cap = 6455`
+2026-12-12, need-2026-12-12-184, folded over need-2026-12-12-186 and need-2026-12-12-181: 6,457 to 6,469, the recall part's 12 below.
+
+- `cap = 6469`
 
 ## [per_message.parts]
 
@@ -423,11 +427,15 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-12, need-2026-12-12-186: 2,793. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,781 on main 42d8aff5 as the recall part renders it, and 2,793 with this branch's room-sites name (a person's room takes its person's words from a website that posts them through a webhook on its channel, as that person); the census rides whole or not at all, so 12 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 12.
 
+2026-12-12, need-2026-12-12-181, folded over need-2026-12-12-186: 2,807 (its 2,793 and these 14). On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,781 on main 42d8aff5 as the recall part renders it, and 2,795 with this branch's another-card name (a store's checkout paid with another card the owner saved when the store shows the card it keeps first); the census rides whole or not at all, so 14 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 14.
+
 2026-12-12, need-2026-12-12-184: 2,793. On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,781 on main 42d8aff5 as the recall part renders it, and 2,793 with this branch's room-admin name (an owner room runs every room of the install with its own tools); the census rides whole or not at all, so 12 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 12.
 
 2026-12-12, need-2026-12-12-184 folded over need-2026-12-12-186: 2,805. The census carries both names, room-sites and room-admin, 12 each as the recall part renders them, so 2,793 with either alone and 2,805 with both; no other ability's words cut, and the cap above rose by the same 12.
 
-- `recall = 2805`
+2026-12-12, need-2026-12-12-184 folded over need-2026-12-12-181 too: 2,819 (181's 2,807 and room-admin's 12).
+
+- `recall = 2819`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 
