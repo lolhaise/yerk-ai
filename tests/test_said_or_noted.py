@@ -16,6 +16,7 @@ from test_observe import layer
 from test_remember import daemon, remember
 
 from yerk_ai import evidence, memory, morning, status, words
+from yerk_ai.config import audience
 from yerk_ai.engine import SessionTable
 
 OWNER = ("Pat",)                     # the name the owner's words go by, as yerkd.toml [import] me gives it
@@ -39,7 +40,7 @@ REMEMBER = ("mcp__yerk__remember", {"room": "example-room", "text": "Dana: not s
 
 
 def send(y, text, room="example-room"):
-    return asyncio.run(y.tool_send(room, text, "", room))
+    return asyncio.run(y.tool_send(room, text, "", room, made=audience(room, y.room_confs[room])))
 
 
 def refused(y) -> list[tuple[str, str]]:

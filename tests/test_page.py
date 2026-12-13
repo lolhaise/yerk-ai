@@ -18,7 +18,7 @@ from yerk_ai import cli, mcp_server, words
 from yerk_ai.channels import page as pagemod
 from yerk_ai.channels.page import Mirror, Page, address, board, cell, change, comments, plain, rich, run_line, run_tests
 from yerk_ai.channels.page import tailnet as real_tailnet     # before conftest's no_tailnet puts its stand-in there
-from yerk_ai.config import EXAMPLE_PRIVATE
+from yerk_ai.config import EXAMPLE_PRIVATE, audience
 from yerk_ai.daemon import Yerkd
 from yerk_ai.ledger import Ledger
 from yerk_ai.room import Inbound
@@ -1790,11 +1790,11 @@ def test_the_room_s_own_send_is_a_bubble_only_from_its_turn_on_the_page(tmp_path
     y.page.draw("example-room", {"code": "# q?\nx = 1\n"})
     y.page.sheets["example-room"].asked = (1, "# q?")
     y.ledger.inbound_add("1001", "example-room", "2002", "owner", 5)
-    assert asyncio.run(y.tool_send("example-room", "from no turn", "", "example-room"))["ok"]
+    assert asyncio.run(y.tool_send("example-room", "from no turn", "", "example-room", made=audience("example-room", y.room_confs["example-room"])))["ok"]
     room.busy, room.turn_key, room.inflight = True, "abc123def456", [SimpleNamespace(id="1001")]
-    assert asyncio.run(y.tool_send("example-room", "from the Discord turn", "", "example-room"))["ok"]
+    assert asyncio.run(y.tool_send("example-room", "from the Discord turn", "", "example-room", made=audience("example-room", y.room_confs["example-room"])))["ok"]
     room.inflight = [SimpleNamespace(id=asked(y.page, "example-room")[0])]
-    assert asyncio.run(y.tool_send("example-room", "from the page turn", "", "example-room"))["ok"]
+    assert asyncio.run(y.tool_send("example-room", "from the page turn", "", "example-room", made=audience("example-room", y.room_confs["example-room"])))["ok"]
     room.busy = False
     assert [(b["line"], b["text"]) for b in s.bubbles] == [(1, "from the page turn")] and s.code == "# q?\nx = 1\n"
     assert [x["text"] for x in s.lines] == ["from no turn", "from the Discord turn", "from the page turn"]

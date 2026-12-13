@@ -15,6 +15,7 @@ import yerk_ai.channels.discord as dmod
 from yerk_ai import words
 from yerk_ai.channels.discord import ACK, DONE, LIMIT, REDELIVERED, DiscordChannel
 from yerk_ai.ledger import Ledger
+from yerk_ai.room import Room as RealRoom
 from yerk_ai.lifted.split import fence_state_after, split_message
 
 ROOM_CH, OTHER_CH, OWNER, PERSON, HOOK, BOT = 11, 22, 7, 31, 55, 99     # PERSON: a user the test room lists in `people`
@@ -92,6 +93,10 @@ class Client:
 
 class Room:
     name = "test-room"
+    conf: dict = {}                              # an owner's room: privacy owner, no people
+
+    def fits_kept(self, made):                   # who it answers, as a redelivery compares a row's audience with it
+        return RealRoom.fits_kept(self, made)
 
     def __init__(self, tmp):
         self.got, self.tmp = [], tmp

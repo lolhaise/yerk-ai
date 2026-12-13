@@ -2860,8 +2860,11 @@ def test_a_second_transcripts_call_is_told_the_runs_name_and_count_only_by_who_s
         second = await y.tool_transcripts("example-room", url, [], False, 3)
         release.set()
         out = await first
-        while y.later:
-            await asyncio.gather(*list(y.later))
+        until = time.monotonic() + 20                 # a deadline: what the first call left running that never settles
+        while y.later:                                # fails here, named, never a wait without end
+            if time.monotonic() > until:
+                pytest.fail(f"{len(y.later)} task(s) the first transcripts call left were not done in 20 s")
+            await asyncio.wait(list(y.later), timeout=max(0.01, until - time.monotonic()))
         return out, second
     first, second = asyncio.run(go())
     assert first["ok"] and not second["ok"]

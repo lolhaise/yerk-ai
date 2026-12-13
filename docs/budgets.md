@@ -1559,11 +1559,15 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-13, room-races-2026-12-12 folded over need-2026-12-12-190 (main 549ae5d7, at 49,382): 49,887, the folded tree counted, 49,382 plus the branch's 505 (its 48,465 less 8d20a2c7's 47,960: walls.py 145, nolink.py 70, channels/discord.py 65, room.py 55, watch.py 46, retention.py 46, render.py 38, transcribe.py 19, jobs.py 19, memindex.py 14, transcripts.py 10, files.py 7, voice_note.py 4, pictures.py 3, words.py 1, workers.py -2, daemon.py -35), no line both sides wrote alike; the one place both changed, daemon.py's above free_port, holds main's config helpers (fill to refusal) and not around and site_packages, which the branch moved whole into walls.py.
 
+2026-12-13, post-roads-2026-12-13 (C5g-1): a session's words compared at every post by the session that made them, not folded to fit: channels/discord.py 49 (a delivery row's audience, the keyed notice, the redelivery's comparison), room.py 23 (Fits, fits_kept), pictures.py 19 (a sidecar made private through its held folder), engine.py 11 (session_of_token), mcp_server.py 11 (caller_made), daemon.py 8, ledger.py 3, words.py 2. 50,013: 49,887 plus 126.
+
 2026-12-13, job-week-harden-2026-12-12 (H0): a job set from the command line is stamped for who its room answers, rooms.toml's people joined to those the owner added, one rule for the daemon's join and every stamp, not folded to fit: context.py 21 (answering, the stamp read from the files; unpeopled, the rule moved out of the daemon), config.py 11 (joined, the one join), daemon.py -10 (its join and unpeopled through those), cli.py 0. 49,909: 49,887 plus 22.
 
 2026-12-13, job-week-harden-2026-12-12 (H1 to H3): a one-shot taken out of the jobs file only while its table is the one it fired, the hold's not-tried-again said only of the run's own one-shot, and no account on a card in a room with people, not folded to fit: jobs.py 23 (table_of, remove's content check, jobs.run's table at the fire and an edited one-shot kept and told once, the kept hand-off, hold's own one-shot), words.py 3 (the kept line, the card's line in a room with people), workers.py 1 (the card). 49,936: 49,909 plus 27.
 
-- `lines = 49936`
+2026-12-13, job-week-harden-2026-12-12 folded over post-roads-2026-12-13 (main 2430aa66, at 50,013): 50,062, the folded tree counted, 50,013 plus the branch's 49 (its 49,936 less a7e9ac25's 49,887: jobs.py 23, context.py 21, config.py 11, words.py 3, workers.py 1, cli.py 0, daemon.py -10), no line both sides wrote alike; the two files both changed, daemon.py (main 8, the branch -10) and words.py (main 2, the branch 3), merged by themselves.
+
+- `lines = 50062`
 
 ## Uncapped
 
