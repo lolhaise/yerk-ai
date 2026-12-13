@@ -9,6 +9,17 @@ files into pieces changes.
 
 ## 2026-12-12
 
+### job-week-harden-2026-12-12 (a job set from the command line runs in a room with people added, a hand edit to a one-shot is kept, and a card there names no account)
+
+- `yerk schedule add` stamps a job for who its room answers as the daemon answers it, the people a room's people tool
+  added joined in, so a job or a note set there is no longer held at every fire in a room where someone was added.
+- A one-shot is taken out of the jobs file after its fire only while the file holds it as it fired; one edited by hand
+  meanwhile stays there as edited, the machine room is told once, and its run's start reads its line from it.
+- A run held by its account's week says "a one-shot, so it is not tried again" only of its own one-shot; a one-shot set
+  again under the name is told by its own next fire.
+- A worker's card in a room with people names no account, waiting ("1st in line for an account"), running or done.
+- **Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 49 to 49,936.
+
 ### need-2026-12-12-185 (the Mac's screen, and a click, a scroll or a swipe in a Mac window, as the desktop tool does on the PC)
 
 - The hands plug-in's `desktop` takes `where: mac`: windows, health, a screenshot of the Mac's screen, a part of it or one
