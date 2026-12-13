@@ -1461,9 +1461,11 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-12, need-2026-12-12-180 folded over need-2026-12-12-184 (at 48,579): 48,727, the folded tree counted, 48,579 plus the branch's 148.
 
-2026-12-12, need-2026-12-12-190: a room's Playwright MCP server whose table says hand = true runs behind the web plug-in's hand proxy (browser_hand), not folded to fit: mcp_server.py 16 (handed 13, 3 of them its docstring and 2 the blank lines around it; room_config's `private` and its docstring's line 2; room_servers' tables 1), config.py 1 (the mcp key's words on hand), daemon.py 0 (the private folder passed on), workers.py 0 (a worker's table without the key). 48,596: 48,579 plus 17; on main's need-2026-12-12-180 folded in (at 48,727), 48,744: 48,727 plus 17, the folded tree counted.
+2026-12-12, need-2026-12-12-189: a sealed room is told what changed in its own persona, rulebook and voice file and in the mechanics on its next message, as an unsealed room is, never the shared rules, not folded to fit: context.py 4 (news's sealed: the rules file and the lessons left out, and a sealed session kept while it was told nothing read off its kept start; 3 of them its docstring), daemon.py 1 fewer (rules_news's early return out, its docstring a line more). 48,507: 48,504 plus 3; on main's need-2026-12-12-184 folded in, 48,582: 48,579 plus 3; on main's need-2026-12-12-180 folded in, 48,730: 48,727 plus 3, the merged tree counted, no line both sides wrote alike.
 
-- `lines = 48744`
+2026-12-12, need-2026-12-12-190: a room's Playwright MCP server whose table says hand = true runs behind the web plug-in's hand proxy (browser_hand), not folded to fit: mcp_server.py 16 (handed 13, 3 of them its docstring and 2 the blank lines around it; room_config's `private` and its docstring's line 2; room_servers' tables 1), config.py 1 (the mcp key's words on hand), daemon.py 0 (the private folder passed on), workers.py 0 (a worker's table without the key). 48,596: 48,579 plus 17; on main's need-2026-12-12-180 folded in (at 48,727), 48,744: 48,727 plus 17; on main's need-2026-12-12-189 folded in (at 48,730), 48,747: 48,730 plus 17, the merged tree counted, no line both sides wrote alike.
+
+- `lines = 48747`
 
 ## Uncapped
 

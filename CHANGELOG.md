@@ -32,7 +32,7 @@ files into pieces changes.
 **Upgrading:** a room whose browser is a Playwright MCP server gets the hand with `hand = true` in that server's
 `[rooms.NAME.mcp.SERVER]` table and `mcp__SERVER__browser_hand` in its allow, then its next start; node must be on the
 daemon's PATH, as the web plug-in's. Nothing changes for a table without the key. budgets.toml's `[code]` ceiling
-rises by 17 to 48,744 (over need-2026-12-12-180's 48,727), and the recall part's line and the per-message cap by 14
+rises by 17 to 48,747 (over need-2026-12-12-189's 48,730), and the recall part's line and the per-message cap by 14
 each, to 2,833 and 6,483, for browser-hand's name in the answer to "what can you do".
 
 ### need-2026-12-12-180 (a new person goes on the texting reply list from the owner's main room, on their word)
@@ -52,6 +52,26 @@ each, to 2,833 and 6,483, for browser-hand's name in the answer to "what can you
   the list already is read on as before, with no reconnect. A restart reads the list whole as before.
 
 **Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 148 to 48,727 (over need-2026-12-12-184's 48,579).
+
+### need-2026-12-12-189 (a sealed room is told when its own voice, persona or rulebook file changes, at its next message)
+
+- A sealed room's running session was never told that its own files changed: the `Rules changed since you last looked:`
+  block was none in a sealed room, and a resumed session keeps the start file it began with, so a voice file rewritten
+  in a sealed room's layer reached no running session. It went on by the old text until a new session (`yerk room
+  new`), at the cost of the whole conversation.
+- Now a sealed room is told as an unsealed room is: on its next message, once per version, each line new or replaced in
+  the mechanics and in its own persona, rulebook or voice file since its session last looked; past the note's 1,500
+  characters, their count and `rules-changed.md` in its own work folder, which its Read reaches.
+- Never the shared rules: the rules file, the topic rules and the lessons stay out of a sealed room's note as they stay
+  out of its start, and its look on file (`rules-seen.json`, and the texts kept beside its start) holds the mechanics and
+  its own files alone.
+- A sealed session that began before this has no look on file and no texts beside its kept start, so its first message
+  after the deploy reads its persona, rulebook and voice off that start (`starts/<id>.md`): a line the start does not hold
+  is told as new, a line it holds that the file no longer has as replaced, and never a whole file.
+- The `rules-changed` ability (`yerk explain rules-changed`) says so, and a message asking to change a room's voice file
+  finds it.
+
+**Upgrading**: nothing to do. budgets.toml's [code] ceiling rises by 3, to 48,730 (over need-2026-12-12-180's 48,727).
 
 ### need-2026-12-12-184 (an owner room runs every room of the install with its own tools: jobs, workers and each room's own files)
 
