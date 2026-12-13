@@ -1989,9 +1989,20 @@ class DiscordChannel:
         """A send's rows answer no message (a redelivery marks none answered); `inbound`, its turn's, is for the page (page.Mirror)."""
         return await self._post(room, text, "send", [], key)
 
-    async def notify(self, room: str, text: str) -> list[str]:
-        """A visible notice that answers no message (a refused send)."""
-        return await self._post(room, text, "notice", [])
+    async def notify(self, room: str, text: str, key: str | None = None) -> list[str]:
+        """A visible notice that answers no message (a refused send); under `key`, one that carries a session's words with the
+        comparison its caller handed for that key (post_check): a difference posts Yerk's own line in its place (_notice)."""
+        return await (self._notice(room, text, key) if key else self._post(room, text, "notice", []))
+
+    async def _notice(self, room: str, text: str, key: str) -> list[str]:
+        """A notice that carries a session's words (the name of a file it chose: NOT_SENT, NOT_SENT_AGAIN) under `key`, whose
+        comparison (the post it speaks of, registered where the key is made) is made on the loop right before its send
+        (_deliver): a difference posts Yerk's own line in its place, which names nothing of the session's. With none registered
+        it posts as any notice."""
+        try:
+            return await self._post(room, text, "notice", [], key=key)
+        except OtherAudience:
+            return await self._post(room, f"{words.NOT_DONE} {words.POST_OTHERS}", "notice", [])
 
     def file_problem(self, ch: Any, path: Path) -> str | None:
         """Why a file cannot go to this room, or None."""
@@ -2083,7 +2094,9 @@ class DiscordChannel:
         if m is None:
             self.ledger.delivery_set(f"{key}:0", state="failed", error=why)
             self.ledger.outbound(room=room, channel=str(ch.id), kind="file", chars=len(caption), file=name, error=str(why)[:300])
-            await self._post(room, f"{words.NOT_DONE} {words.NOT_SENT.format(name=name, why=why)}", "notice", [], key=f"{key}-notice")
+            if fits is not None:                  # its notice names the file: the file's own comparison, under the notice's key
+                self.checks[(room, f"{key}-notice")] = fits
+            await self._notice(room, f"{words.NOT_DONE} {words.NOT_SENT.format(name=name, why=why)}", f"{key}-notice")
             raise ValueError(f"{name} did not go out: {why}; the room was told")
         self.ledger.delivery_set(f"{key}:0", state="sent", message_id=str(m.id), sent=time.time(), attempts=1)
         self.ledger.outbound(room=room, channel=str(ch.id), kind="file", message_id=str(m.id), chars=len(caption),

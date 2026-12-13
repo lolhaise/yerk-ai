@@ -885,12 +885,19 @@ class Yerkd:
             return {"ok": False, "error": f"no room {room!r}; rooms: {', '.join(self.rooms)}"}
         if not text and not file:
             return {"ok": False, "error": "nothing to send: give text, a file, or both"}
-        ch = self.channels[room]
-        if file and not self.may_send(caller if caller in self.rooms else room, Path(file)):
-            await ch.notify(room, f"{words.NOT_DONE} {words.NOT_SENT.format(name=Path(file).name, why=words.file_why('outside'))}")
-            return {"ok": False, "error": f"{file} is outside this room's folders; only files from them can be sent; " "the room was told"}
-        src = self.rooms.get(caller) or self.rooms[room]
+        ch, src = self.channels[room], self.rooms.get(caller) or self.rooms[room]
         fits = src.fits_kept(made) if caller == room and made is not None else None   # made for whom: the calling session's row
+        check = getattr(ch, "post_check", None) if fits is not None else None
+
+        def compared(k: str) -> str:                          # each post to its own channel (the text, a voice note, the words
+            if check is not None and fits is not None:        # after it, a file with its caption, a refusal's notice) under
+                check(room, k, fits)                          # its own key: compared on the loop inside that post's coroutine
+            return k                                          # right before its send
+        if file and not self.may_send(caller if caller in self.rooms else room, Path(file)):   # said under the comparison: a
+            said = f"{words.NOT_DONE} {words.NOT_SENT.format(name=Path(file).name, why=words.file_why('outside'))}"   # difference
+            await (ch.notify(room, said, key=compared(f"x{uuid.uuid4().hex[:11]}-notice")) if check is not None else  # says Yerk's
+                   ch.notify(room, said))                                                                           # own line
+            return {"ok": False, "error": f"{file} is outside this room's folders; only files from them can be sent; " "the room was told"}
         if bounce := await self.turned_back(caller, room, text, file):
             return {"ok": False, "error": bounce}
         self.sends += 1
@@ -900,12 +907,6 @@ class Yerkd:
         key = f"{turn}-s{self.sends}"                         # and this send's number: unique across restarts
         voice, why = voice_note.meta(Path(file)) if file else None, ""     # a note voice_note made goes as a voice message
         from .channels.discord import DeliveryFailed          # a post lost twice is the tool's error, as a lost one was
-        check = getattr(ch, "post_check", None) if fits is not None else None
-
-        def compared(k: str) -> str:                          # each post to its own channel (the text, a voice note, the words
-            if check is not None and fits is not None:        # after it, a file with its caption) under its own key: compared
-                check(room, k, fits)                          # on the loop inside that post's coroutine right before its send
-            return k
         try:
             if voice:                                         # Discord takes no words beside one, so they follow it
                 ids, why = await ch.send_voice(room, Path(file), voice, key=compared(key), inbound=inbound)

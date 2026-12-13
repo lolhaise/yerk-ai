@@ -127,3 +127,44 @@ def test_t3_an_unsend_edit_is_compared_as_the_session_whose_token_made_it(tmp_pa
             room_.rp = live
         room_.shutdown()
     assert [e for e in m.edits if CANARY in e] == [] and out == {"ok": False, "error": words.POST_OTHERS}, (out, m.edits)
+
+
+# road 1: a notice that names a file the session chose carries the comparison of the post it speaks of
+def test_t4_an_outside_file_refused_once_the_room_answers_others_is_said_in_yerks_own_line_naming_no_file(tmp_path, monkeypatch):
+    from test_audience import joined
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    (outside := tmp_path / SECRET_NAME).write_text("a made-up file outside every folder of the room\n")
+    try:
+        joined(y, 41)                                     # who it answers changed; the calling session was made before
+        out = over_the_server(y, room_.rp.spec.token, "send", {"room": "her-room", "file": str(outside)}, lambda: None)
+    finally:
+        room_.shutdown()
+    assert not out["ok"] and "outside this room's folders" in out["error"], out
+    assert _posted(client) == [f"{words.NOT_DONE} {words.POST_OTHERS}"], _posted(client)
+
+
+def test_t4_the_plain_road_an_outside_file_refused_names_the_file_to_who_its_session_was_made_for(tmp_path, monkeypatch):
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    (outside := tmp_path / SECRET_NAME).write_text("a made-up file outside every folder of the room\n")
+    try:
+        out = over_the_server(y, room_.rp.spec.token, "send", {"room": "her-room", "file": str(outside)}, lambda: None)
+    finally:
+        room_.shutdown()
+    [said] = _posted(client)
+    assert not out["ok"] and SECRET_NAME in said and words.file_why("outside") in said, (out, said)
+
+
+def test_t5_a_files_failure_notice_once_the_room_answers_others_names_no_file(tmp_path, monkeypatch):
+    from test_audience import joined
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    (y.state / "rooms" / "her-room" / "work" / SECRET_NAME).write_text("")   # empty: send_file's own check says no
+    try:
+        joined(y, 41)
+        out = over_the_server(y, room_.rp.spec.token, "send", {"room": "her-room", "text": f"a caption: {CANARY}",
+                                                               "file": str(y.state / "rooms" / "her-room" / "work" / SECRET_NAME)}, lambda: None)
+    finally:
+        room_.shutdown()
+    assert not out["ok"], out
+    assert _posted(client) == [f"{words.NOT_DONE} {words.POST_OTHERS}"], _posted(client)
+    [row] = [r for r in y.ledger.deliveries("her-room") if r["key"].endswith("-notice:0")]
+    assert row["state"] == "failed" and row["error"] == words.POST_OTHERS
