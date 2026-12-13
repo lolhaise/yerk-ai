@@ -42,7 +42,7 @@ from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
 from .channels import page
 from .channels.page import Page
 from .config import (EFFORTS, REPO, SHELLS, STARTS, account_and_model, account_named, added, assistants, audience, budgets, clamped_window, discord_id, fast_on,
-                     flag, load_toml, models, override, people, pinned, private_dir, read_secret, room_id, room_settings, room_tools, rooms, state_dir, table, trusted,
+                     flag, joined, load_toml, models, override, people, pinned, private_dir, read_secret, room_id, room_settings, room_tools, rooms, state_dir, table, trusted,
                      uncapped, write_private, writes_own)
 from .engine import FAST_MODELS, RoomSpec, SessionTable, answers, fast_probe, made_for
 from .ledger import Ledger
@@ -1912,13 +1912,7 @@ class Yerkd:
     def unpeopled(self, room: str) -> str:
         """Why `room` can answer no one but the owner, as the start refuses rooms.toml's `people` (config.people, context.walls),
         in the people tool's words; "" when it can."""
-        conf = {**self.room_confs[room], "people": [*self.listed.get(room, ()), 1]}     # 1: one more person, any id
-        try:
-            people(room, conf)
-            context.walls(self.private, self.state, self.memory.scope.roots, {**self.room_confs, room: conf})
-        except SystemExit as e:
-            return words.PEOPLE_OWNER_ROOM if "privacy" in str(e) else words.PEOPLE_SHELL if "Bash" in str(e) else words.PEOPLE_LAYER
-        return ""
+        return context.unpeopled(self.private, self.state, self.memory.scope.roots, self.room_confs, room, self.listed.get(room, frozenset()))
 
     def joined(self, room: str, kept: list[dict[str, str]], key: str = "people") -> None:
         """`kept`, the people the owner had `room` answer by asking (`key` "sites": the sites' webhooks it answers as its
@@ -1937,16 +1931,12 @@ class Yerkd:
         """The people the owner had `room` answer by asking (tool_people), joined to rooms.toml's in its conf: at the start, and
         after each change. None on a room that can answer no one but the owner now (unpeopled: rooms.toml changed since) and no
         [watch] assistant, each said in the log; the file keeps them for the owner's next word."""
-        try:
-            bots = assistants(self.conf)
-        except SystemExit:                       # not a list of ids: the Discord start stops on it in its own words
-            bots = frozenset()
         ids, conf, why = [int(p["id"]) for p in added(self.state, room)], self.room_confs[room], self.unpeopled(room)
+        conf["people"] = joined(room, self.listed[room], self.state, self.conf, why)     # the one rule, every job's stamp's too
         if ids and why:
             log.warning("people: room %s answers none of the %d the owner added: %s", room, len(ids), why.splitlines()[0])
-        elif gone := sorted(set(ids) & bots):
+        elif gone := sorted(set(ids) - set(conf["people"])):      # not joined, the room answering others: an assistant's
             log.warning("people: room %s answers %s no more: [watch] assistants lists them", room, ", ".join(map(str, gone)))
-        conf["people"] = [*sorted(self.listed[room]), *(i for i in dict.fromkeys(ids) if i not in self.listed[room] | bots and not why)]
 
     def voice_of(self, room: str, path: str) -> tuple[str, str]:
         """A new room's voice (tool_new_room): (the text of the file at `path`, read once through no link, ""), or ("", why not):
