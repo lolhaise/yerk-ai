@@ -418,6 +418,7 @@ GROUPS = ("reach", "mail", "media", "self")            # the list's order and th
 SWITCH = ("server", "allow", "ask", "yerkd", "job")      # an entry with none of these is shown, with its reason
 FILES = ("rooms.toml", "yerkd.toml", "jobs.toml")
 JOURNAL, WAITS, UNIT = "setup.json", "setup-restart.json", "yerk-setup-restart"
+TOLD = "config-told.json"        # restart's lines for a change the config tool asked, said in its room at yerkd's next start
 LOCALTIME = Path("/etc/localtime")
 Asker = Callable[[dict[str, Any]], str]
 Sync = Callable[[Path, Path], Any]
@@ -695,6 +696,24 @@ def put(private: Path, f: str, text: str | None) -> None:
         p.unlink(missing_ok=True)
     else:
         write_private(p, text, stat.S_IMODE(p.stat().st_mode) if p.exists() else 0o600)
+
+
+def senders(text: str, ids: list[Any]) -> str:
+    """yerkd.toml's text with [discord] test_senders set to `ids` on its own one line, every other byte kept; the key added
+    under [discord]'s header when the table has none (the config tool, which reads the file back after). ValueError: no
+    [discord] table."""
+    lines, value = text.splitlines(keepends=True), "[" + ", ".join(json.dumps(i) for i in ids) + "]"
+    head = next((n for n, x in enumerate(lines) if re.fullmatch(r"\s*\[\s*discord\s*\]\s*(#.*)?", x.rstrip("\r\n"))), None)
+    if head is None:
+        raise ValueError("no [discord] table")
+    end = next((n for n in range(head + 1, len(lines)) if lines[n].lstrip().startswith("[")), len(lines))
+    for n in range(head + 1, end):
+        if m := re.fullmatch(r"(\s*test_senders\s*=\s*)\[[^\]\n]*\](.*)", lines[n], re.S):
+            lines[n] = m[1] + value + m[2]
+            return "".join(lines)
+    own = lines[head][len(lines[head].rstrip("\r\n")):]          # the header's own line ending, CRLF kept
+    lines.insert(head + 1, ("" if own else "\n") + f"test_senders = {value}" + (own or "\n"))
+    return "".join(lines)
 
 
 def wants(entry: dict[str, Any], private: Path, s: Any, name: str = "") -> list[dict[str, Any]]:
@@ -992,6 +1011,21 @@ def keep_waits(folder: Path, d: dict[str, Any]) -> None:
         (folder / WAITS).unlink(missing_ok=True)
 
 
+def told(folder: Path, changes: list[dict[str, Any]], line: str) -> None:
+    """config-told.json (0600): `line` kept for each room that asked one of `changes` (the config tool's `room` on a change),
+    which yerkd says there at its next start (Yerkd.say_told) and then removes; a change of no room keeps nothing."""
+    if asked := list(dict.fromkeys(str(c["room"]) for c in changes if c.get("room"))):
+        write_private(folder / TOLD, json.dumps([*told_lines(folder), *({"room": r, "line": line} for r in asked)]) + "\n")
+
+
+def told_lines(folder: Path) -> list[dict[str, str]]:
+    try:
+        d = json.loads((folder / TOLD).read_text())
+    except (OSError, ValueError):
+        return []
+    return [x for x in d if isinstance(x, dict) and isinstance(x.get("room"), str) and isinstance(x.get("line"), str)] if isinstance(d, list) else []
+
+
 def begin(argv: list[str]) -> subprocess.CompletedProcess[str]:
     """The waiting run started outside yerkd's own control group (its stand-in in a test)."""
     return subprocess.run(argv, capture_output=True, text=True, timeout=60)
@@ -1075,7 +1109,8 @@ def restart(private: Path, folder: Path, say: Say = print, sleep: Callable[[floa
     window and cap ([deploy] quiet_seconds, cap_minutes), then the unit restarted through deploy.Systemd; then yerkd's
     status asked for up to a minute. No answer: every change it waited for taken back (put_back), the unit restarted once
     more, the line saying both; a restart is never left standing on files yerkd will not start with. A change made while
-    it restarted gets a restart of its own. 0 restarted, 1 put back or gave up."""
+    it restarted gets a restart of its own. Each line said for a change the config tool asked is kept for its room too
+    (told), before that change leaves the list and before a restart after it. 0 restarted, 1 put back or gave up."""
     W = words
     if not waits(folder).get("changes"):
         say(f"{W.PLAIN} {W.SETUP_NONE_WAITS}")
@@ -1087,20 +1122,24 @@ def restart(private: Path, folder: Path, say: Say = print, sleep: Callable[[floa
         sd = deploy.Systemd(str(rec.get("unit", "")))
         while not deploy.quiet(folder, status.ask, window, time.time())[0]:
             if time.monotonic() >= end:
+                told(folder, waits(folder).get("changes", []), line := f"{W.PLAIN} " + W.SETUP_GAVE_UP.format(cap=W.span(cap)))
                 keep_waits(folder, {})
-                say(f"{W.PLAIN} " + W.SETUP_GAVE_UP.format(cap=W.span(cap)))
+                say(line)
                 return 1
             sleep(5.0)
-        n = len(waits(folder).get("changes", []))
+        n = len(done := waits(folder).get("changes", []))
         sd.restart()
         if answered(folder, proof, sleep):
-            say(f"{W.DONE} " + W.SETUP_RESTARTED.format(unit=sd.unit))
+            told(folder, done, line := f"{W.DONE} " + W.SETUP_RESTARTED.format(unit=sd.unit))
+            say(line)
             keep_waits(folder, {**(rec := waits(folder)), "changes": rec.get("changes", [])[n:]})
             continue
         changes = waits(folder).get("changes", [])
         put_back(private, folder, changes, sync)
+        line = f"{W.NOT_DONE} " + W.SETUP_PUT_BACK.format(unit=sd.unit, s=f"{proof:g}", names=both([f"{c['op']} {c['name']}" for c in changes]))
+        told(folder, changes, line)
         keep_waits(folder, {})
         sd.restart()
-        say(f"{W.NOT_DONE} " + W.SETUP_PUT_BACK.format(unit=sd.unit, s=f"{proof:g}", names=both([f"{c['op']} {c['name']}" for c in changes])))
+        say(line)
         return 1
     return 0
