@@ -10,7 +10,7 @@ Every size limit Yerk AI enforces, in one place. Unit: characters as Claude Code
 
 The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 
-- `total = 149770`
+- `total = 150050`
 
 ## [session_start.claude_code]
 
@@ -246,9 +246,11 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-13, need-2026-12-12-185: main 6fba8b47 folded in (need-2026-12-12-184's 253 and need-2026-12-12-188's 619 on Yerk AI's tools, to 43,244, and the total to 148,581) beside this branch's 1,189 on the `mcp__hands__` line, each measured again on the merged tree at its own figure: mcp__hands__ 15,735 (the hands entries built from the plug-in's own list at its branch need-2026-12-12-185 give 15,724, desktop, mac, mail and applied exactly as they stand here, the browser and discord 6 and 5 under their lines, which this branch never moved), yerk_tools 43,244 as main has it, the total the sum of the merged parts, 149,770.
 
+2026-12-13, need-2026-12-13-192: the `schedule` tool's `standing` (the owner's standing word that a job a room books in a room it names waits for no approve) and its `said`, 280 as a room's JSON spaces the entry: 3,835 to 4,115, each built from the MCP server as a room is handed it, on main 65b225eb's tree and on this branch's, measured the way need-2026-12-12-184's 199 was: yerk_tools 43,244 to 43,524. No other line was lowered to pay for it, the total rose by the 280: 149,770 to 150,050.
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 43244`
+- `yerk_tools = 43524`
 - `deferred_tool_names = 6180`
 - `mcp__hands__ = 15735`
 - `mcp__web-ladder__web_image = 913`
@@ -392,7 +394,9 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-13, need-2026-12-13-191 (main 2430aa66): 6,541 to 6,556, the recall part's 15 below.
 
-- `cap = 6556`
+2026-12-13, need-2026-12-13-192 (main 65b225eb): 6,556 to 6,571, the recall part's 15 below.
+
+- `cap = 6571`
 
 ## [per_message.parts]
 
@@ -477,7 +481,9 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-13, need-2026-12-13-191 (main 2430aa66): 2,906 (main's 2,891 and these 15). On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,891 on main 2430aa66 as the recall part renders it, and 2,906 with this branch's hand-anywhere name (a handed tab's live view opened on any network, its link on the owner's own front); the census rides whole or not at all, so 15 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 15.
 
-- `recall = 2906`
+2026-12-13, need-2026-12-13-192 (main 65b225eb): 2,921 (main's 2,906 and these 15). On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,906 on main 65b225eb as the recall part renders it, and 2,921 with this branch's standing-word name (the owner's standing word that a room's jobs booked in a room it names wait for no approve); the census rides whole or not at all, so 15 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 15.
+
+- `recall = 2921`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 
@@ -1565,7 +1571,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-13, post-roads-2026-12-13 (C5g-1): a session's words compared at every post by the session that made them, not folded to fit: channels/discord.py 49 (a delivery row's audience, the keyed notice, the redelivery's comparison), room.py 23 (Fits, fits_kept), pictures.py 19 (a sidecar made private through its held folder), engine.py 11 (session_of_token), mcp_server.py 11 (caller_made), daemon.py 8, ledger.py 3, words.py 2. 50,013: 49,887 plus 126.
 
-- `lines = 50013`
+2026-12-13, need-2026-12-13-192: the owner's standing word that an owner room's jobs booked in a room it names wait for no approve, not folded to fit: daemon.py 48 (schedule_standing 31, 5 of them its docstring; standing 8, 3 of them its docstring; the hook's standing pass and the hint on a held job 5; tool_schedule's route 3, its docstring 1 of them; admin's docstring 1), words.py 12 (the tool's lines and the hint, their comment, the card's step), gates.py 4 (STANDING and its comment, the docstring's line), mcp_server.py 1 (the tool's words; `said` on its own lines). 50,078: 50,013 plus 65.
+
+- `lines = 50078`
 
 ## Uncapped
 
