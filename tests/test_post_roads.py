@@ -7,13 +7,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sqlite3
+from pathlib import Path
 
 import pytest
 from starlette.testclient import TestClient
 
 from yerk_ai import ledger as ledger_mod
-from yerk_ai import mcp_server, words
+from yerk_ai import mcp_server, pictures, words
 from yerk_ai.config import audience
 from yerk_ai.channels.discord import REDELIVERED
 from yerk_ai.ledger import Ledger
@@ -342,3 +344,27 @@ def test_t9_a_ledger_from_before_the_column_migrates_itself_the_column_there_its
         assert led.version() == ledger_mod.MIGRATIONS[-1][0]
     finally:
         led.close()
+
+
+# W3: a backfill chain begun in an owner's room outlives a restart; its next batch's end reaches the room as rooms.toml
+# reads it then, so each sidecar is made private through the room's held folder at its own name, never through a link
+def test_t10_a_link_at_a_pictures_sidecar_name_is_never_followed_when_its_batch_ends(tmp_path):
+    from test_pictures import Rec, Units, daemon, picture
+    y = daemon(tmp_path, "example-room", "her-room")
+    y.room_confs["ops-room"] = {**y.room_confs["example-room"], "role": "machine", "id": "ops-room-id"}
+    y.daily.rooms["ops-room"] = ("ops-room-id", "private")
+    ops = Rec()
+    y.add_room("ops-room", ops)
+    y.workers.launcher = Units()
+    pic = picture(tmp_path, "example-room", "m-00", at=1_760_000_000.0)
+    r = asyncio.run(y.control({"pictures": {"room": "example-room"}}))
+    (owners := tmp_path / "owners-own-notes.txt").write_text("a made-up file of the owner's\n")
+    owners.chmod(0o644)
+    os.symlink(owners, pictures.sidecar(pic))             # a shell's link at the sidecar's own name
+    d = Path(r["staging"])
+    (d / "TASKS.md").write_text((d / "TASKS.md").read_text().replace("- [ ]", "- [x]"))
+    (d / "REPORT.md").write_text("0 filed\n")
+    (d / "exit.json").write_text(json.dumps({"result": "success", "code": "exited", "status": "0"}))
+    asyncio.run(y.workers.complete(r["id"]))
+    assert owners.stat().st_mode & 0o777 == 0o644 and pictures.sidecar(pic).is_symlink()
+    assert ops.lines == ["pictures backfill example-room: batch 1 of 1 finished clean, 0 of 1 filed; done"], ops.lines

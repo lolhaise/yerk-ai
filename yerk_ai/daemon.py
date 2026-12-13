@@ -2582,11 +2582,8 @@ class Yerkd:
         if (job := self.backfill(row)) is None:
             return False
         room, n, of, rest = str(job["room"]), int(job["n"]), int(job["of"]), list(job["rest"])
-        mine = [Path(p) for p in rest[0]]
-        for side in (pictures.sidecar(p) for p in mine if pictures.sidecar(p).is_file()):
-            with contextlib.suppress(OSError):           # the worker's Write leaves its umask's mode; a private file is 0600
-                side.chmod(0o600)
-        filed, left = sum(pictures.sidecar(p).is_file() for p in mine), rest[1:]
+        mine, top = [Path(p) for p in rest[0]], Path(str(job["root"])) if job.get("root") else self.state / "rooms" / room
+        filed, left = sum(pictures.kept_private(top, p) for p in mine), rest[1:]   # 0600, never through a link
         then = words.PICTURES_DONE
         if left and end["exit"] == "done" and room in self.rooms:
             started = await self.picture_batch(room, left, n + 1, str(job.get("root") or ""),     # what its first batch was given
