@@ -731,6 +731,33 @@ test("hand's address: the box's tailnet address when it has one, a set browserHa
   await closeBrowser();
 });
 
+// need 191: a person on no network of the owner's (a phone or a laptop at their own home) could not open the link, which
+// was always the view's own address; with the owner's front named (a tunnel or a reverse proxy), the link is on it.
+test("hand's link on the owner's front: browserHandPublic with browserHandPort set puts it there, to open on any network; one not taken is named, and the link stays the view's own", async () => {
+  const b = await opened(room());
+  const seen = [];
+  const stand = async (page, o) => {
+    seen.push(o);
+    const at = o.host || "127.0.0.1";
+    return { host: at, port: 41003, front: o.front, until: Date.now() + o.minutes * 60000, link: o.front ? `${o.front}/41003/hand#key=k` : `http://${at}:41003/hand#key=k`, end: (why) => o.onEnd(why), ended: () => "" };
+  };
+  const on = (settings) => browse({ action: "hand", tab: b.tab }, { work: room(), settings: { browserHandMinutes: 15, ...settings }, deps: { ...b.deps, tailnet: async () => "", startHand: stand } });
+  const take = () => browse({ action: "take", tab: b.tab }, { work: room(), settings: {}, deps: b.deps });
+  const out = await on({ browserHandPublic: "https://hand.example.org", browserHandPort: 41000, browserHandListen: "127.0.0.1" });
+  assert.match(out, /to open on any phone or computer, on any network \(through the front web\.json's browserHandPublic names\):\nhttps:\/\/hand\.example\.org\/41003\/hand#key=k\n/);
+  assert.deepEqual([seen[0].front, seen[0].host, seen[0].port], ["https://hand.example.org", "", 41000]);
+  await take();
+  const noPort = await on({ browserHandPublic: "https://hand.example.org" });
+  assert.match(noPort, /to open on this machine alone \(it has no tailnet address: tailscale is not up, or web\.json's browserHandListen keeps it there; browserHandPublic needs browserHandPort, the range its front forwards, so the link is the view's own address\):\nhttp:\/\/127\.0\.0\.1:41003\/hand#key=k\n/);
+  assert.equal(seen[1].front, "");
+  await take();
+  const plain = await on({ browserHandPublic: "http://hand.example.org", browserHandPort: 41000 });
+  assert.match(plain, /; browserHandPublic http:\/\/hand\.example\.org is no https address of a host alone, so the link is the view's own address\):\nhttp:\/\/127\.0\.0\.1:41003\/hand#key=k\n/);
+  assert.equal(seen[2].front, "");
+  await take();
+  await closeBrowser();
+});
+
 // An ended view answers "ended" for a minute; with browserHandPort set it held that port, so the next hand within the
 // minute was refused with EADDRINUSE.
 test("with browserHandPort set, a tab handed again right after a take is on that same port, and the first link reads that its view ended", async () => {
@@ -1173,10 +1200,13 @@ test("a start cut while its view takes over this room's ended view: the old link
   }
 });
 
-test("browserHandPortCount: 1 to 64 ports from browserHandPort, 8 unless set, a value not taken falls to 8; the range is cut at 65535, and unused with no port set", async () => {
+test("browserHandPortCount: 1 to 64 ports from browserHandPort, 8 unless set, a value not taken falls to 8; the range is cut at 65535, and unused with no port set; browserHandPublic a string, trimmed", async () => {
   assert.equal(resolveSettings({}).browserHandPortCount, 8);
   for (const n of [1, 64]) assert.equal(resolveSettings({ browserHandPort: 41000, browserHandPortCount: n }).browserHandPortCount, n);
   for (const bad of [0, 65, "4", 2.5, -3, null]) assert.equal(resolveSettings({ browserHandPort: 41000, browserHandPortCount: bad }).browserHandPortCount, 8, String(bad));
+  assert.equal(resolveSettings({}).browserHandPublic, "");
+  assert.equal(resolveSettings({ browserHandPublic: " https://hand.example.org " }).browserHandPublic, "https://hand.example.org");
+  for (const bad of [7, null, ["https://hand.example.org"]]) assert.equal(resolveSettings({ browserHandPublic: bad }).browserHandPublic, "", String(bad));
   const b = await opened(room());
   const seen = [];
   const stand = async (page, o) => {
