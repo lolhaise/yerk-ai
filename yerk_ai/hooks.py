@@ -35,7 +35,8 @@ EVENTS = {      # what each event settings_for registers does (the daemon's _hoo
     "what is not on file, the owner's people and things the message names with their best lines, the best hits of a question about the owner's "
     "past, then this room's lines of the last 14 days on its topic, capped at `recall`), then in an owner room whose layer keeps "
     "taste.jsonl the owner's rated replies (taste.py, capped at `taste`); every assembly goes to the room's assembled.jsonl, and a "
-    "message that is the approval word from an approver approves the room's held action. An uncapped install ([limits] uncapped) "
+    "message that is the approval word from an approver approves the room's held action, and in an owner room a new message that is a "
+    "plain go-ahead (\"send it\", \"go\", gates.is_go) said next its one held email. An uncapped install ([limits] uncapped) "
     "holds no part to its line: past Claude Code's 10,000 the text is cut at a line and its last line names the file holding it whole",
     "SessionStart": "re-adds the recall pack after a `compact` (not to a copy of a session whose first message carried it) and lets the topic rules ride again (uncapped: the pack whole and "
     "the topic rules the session start did not carry, each told once); after a `startup` or `clear` "

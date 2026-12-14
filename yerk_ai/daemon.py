@@ -3628,6 +3628,21 @@ class Yerkd:
                     out["hookSpecificOutput"]["additionalContext"] += (
                         f"\n[approval] {sender} said {self.gates.word}: the held {row['what']} may run once now; "
                         "run the same action again.")
+            elif said and said.id not in self.worded and not said.files and self.owner(name) and not self.room_confs[name].get(
+                    "people") and gates.is_go(said.text, said.sender, self.gates):     # need 60: an owner room's, never a person's
+                self.worded.add(said.id)                  # the same: one message, one approval
+                go, word = self.gates.go_ahead, self.gates.word
+                row, waiting = self.ledger.go_ahead(name, said.sender, self.gates.window_s, go, said.id, said.received, said.prev_human)
+                if row:
+                    self.ledger.gate(room=name, session_id=sid, turn=self.rooms[name].turn_key, gate="approval", decision="approved",
+                                     tool="", rule=row["rule"], detail=f"{row['what']}; by {said.sender}, a go-ahead")
+                    out["hookSpecificOutput"]["additionalContext"] += (
+                        f"\n[approval] {said.sender}'s go-ahead stands for {word}: {row['what']}, the one held action, may run once "
+                        "now; run the same action again.")
+                elif waiting and (kinds := " or ".join(self.gates.external[r]["what"] for r in go if r in self.gates.external)):
+                    out["hookSpecificOutput"]["additionalContext"] += (     # told, so the room asks for the word, never tries again
+                        f"\n[approval] {said.sender}'s go-ahead released nothing: it stands for {word} only from a new message sent "
+                        f"after the one held action, {kinds}, was shown, with nothing between; ask for {word}.")
             added = str(out["hookSpecificOutput"]["additionalContext"])
             self.rooms[name].evidence.give(f"{prompt}\n{added}", recall=any(h in added for h in hooks.HEADS))
         return out
@@ -3675,7 +3690,8 @@ class Yerkd:
                 if tool in (texts.TOOL, deletes.TOOL, emails.TOOL):
                     self.released.add((name, key))
             else:
-                model, line = gates.held(what, call, self.gates.word, exact=shown)
+                go = rule in self.gates.go_ahead and self.owner(name) and not self.room_confs[name].get("people")
+                model, line = gates.held(what, call, self.gates.word, exact=shown, go=go)
                 model += words.STANDING_HINT.format(word=self.gates.word) if rule == gates.STANDING and to and self.admin(name) else ""
                 v = gates.Verdict("approval", "hold", model, line, f"{what}: {call}", rule=rule)
         if v is None:                 # no gate has a word on it: a command with no description, all its card row can say, is asked for one

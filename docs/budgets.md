@@ -430,7 +430,9 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-14, need-2026-12-14-198 (main 6b25f143): 6,626 to 6,639, the recall part's 13 below.
 
-- `cap = 6639`
+2026-12-14, need-2026-11-05-60-rebuild folded over need-2026-12-14-198 (main 169c485f): 6,639 to 6,649, the recall part's 10 below.
+
+- `cap = 6649`
 
 ## [per_message.parts]
 
@@ -531,7 +533,9 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-14, need-2026-12-14-198 (main 6b25f143): 2,989 (main's 2,976 and these 13). On a fresh install the answer to "what can you do" needs 2,976 on main 6b25f143 as the recall part renders it, and 2,989 with this branch's booking-box name (a booking site's own reservation box, a frame of its subdomain, clicked into on the owner's word); the census rides whole or not at all, so 13 more, exactly what the name needs, no other ability's words cut.
 
-- `recall = 2989`
+2026-12-14, need-2026-11-05-60-rebuild folded over need-2026-12-14-198 (main 169c485f): 2,999 (main's 2,989 and the go-ahead name's 10, measured on the branch at 2,986 over 2,976). The census rides whole or not at all; the cap above rose by the same 10.
+
+- `recall = 2999`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 
@@ -1661,7 +1665,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-14, follow-up-at-once-2026-12-13 folded over disk-sweep-2026-12-13 (head 86e3d78a, which holds main ab49db17's tree, at 50,510): 50,686, the folded tree counted, 50,510 plus the branch's 176 (its 50,189 less 65b225eb's 50,013: room.py 120, channels/discord.py 34, ledger.py 8, words.py 9, daemon.py 4, channels/page.py 1), no line both sides wrote alike; the files both changed, page.py, daemon.py, room.py and words.py, merged by themselves.
 
-- `lines = 50686`
+2026-12-14, need-2026-11-05-60-rebuild: in an owner room the owner's plain go-ahead is the word for the one held email, from a new message sent next after it was shown, never an edited one (the owner's ask of 2026-11-05, built again on main), not folded to fit: gates.py 22 (is_go, GO_AHEAD and GO_MARKS, [gates] go_ahead, the hold's line), ledger.py 18 (go_ahead), daemon.py 16 (the go-ahead in the prompt hook, owner rooms only), channels/discord.py 4 (a message read already edited, at intake or back after a restart, is marked so), config.py 2, hooks.py 1. 50,749: main's 50,686 plus 63.
+
+- `lines = 50749`
 
 ## Uncapped
 

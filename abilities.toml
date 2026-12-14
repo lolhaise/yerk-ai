@@ -304,6 +304,23 @@ asked_as = ["in spam", "to spam", "in people's spam", "in their spam", "in his s
             "my name on the email", "my name on my emails", "my name on the emails", "name on the from line", "the from line",
             "sender name"]
 
+# need-2026-11-05-60: the owner, shown a held email in his own room, told the room to send it, and its second try with the
+# same call was held again, since the gate took only the literal word "approve", so a second message had to be typed.
+[abilities.go-ahead]
+state = "built"
+what = "In an owner room, the owner's plain go-ahead (\"send it\", \"yes send\", \"go\") stands for the approval word for the room's one held email when it is a new message, sent after the email was shown and the next thing the room hears, so that exact email goes once, as the word sends it."
+how = [
+  "The whole message: a go verb (go, go ahead, send, send it, do it) with only yes-words before it and only now, please or thanks after it, its case aside, its only marks . , ! … and an approving emoji; a question mark in any form, a doubt or a face, a remark, a condition or another thing to send is none, and so is a no in any spelling (\"don't send it\", \"do not send\", \"don't send'em yet\"), an apostrophe kept inside its word.",
+  "A new message: one edited is never a go-ahead, whether the edit came while it waited, after it ran or before it was read, and neither is one typed before the email was shown, however late it reaches the turn.",
+  "One hold, nothing between: exactly one hold waiting in the room (two emails, the same email held twice or a hold of another kind wait for the word, and the room is told to ask for it), under a rule [gates] go_ahead names (email-out by default), and no other message since it was shown, an owner's, a worker's relay or an edit of an earlier message coming in again.",
+  "Owner rooms only: a room with people in it waits for the word, and its hold never says a go-ahead will do.",
+  "The same release: it approves the hold as the word does, so only that exact email goes, once, inside the word's window; its approval is a gate row like the word's, marked as a go-ahead.",
+]
+tier = "free"
+needs = "nothing; [gates] go_ahead in yerkd.toml names the held actions it releases ([] turns it off)"
+free_path = "this is the free path"
+asked_as = ["do i have to say approve", "instead of approve", "just say send it", "can i say send it", "the approval word"]
+
 [abilities.mail-watch]
 state = "built"
 what = "A watch on the owner's mail that tells its room once when an email the room sent is answered, or when mail from a named sender or with named words in its subject lands: a script job with deliver \"tell\" whose line is `yerk mail-watch` reads the headers of new mail each run with no model and for no money, prints nothing until a mail matches, then prints one line that says where each mail is and never a word its sender wrote, and tells of each mail once."
@@ -2988,7 +3005,7 @@ needs = ["private"]
 what = "email sent as you from your Gmail, each one after your yes"
 group = "mail"
 default = "off"
-abilities = ["email", "email-name"]
+abilities = ["email", "email-name", "go-ahead"]
 needs = ["login:gmail"]
 ask = [{ field = "address", what = "your Gmail address", secret = false }, { field = "password", what = "an app password for it, made in your Google account", secret = true, file = "secrets/gmail.password" }]
 [menu.email.yerkd.gmail]
