@@ -9,6 +9,24 @@ files into pieces changes.
 
 ## 2026-12-13
 
+### room-profile-file-tools-2026-12-13 (a room's Write and Edit no longer reach the browser profile its form browser runs on, nor the KEEP beside it)
+
+- A room with people that reads files has Write and Edit, with the Edit rule on its whole work folder. Its form
+  browser's profile and KEEP were denied writes by the wall alone, and the wall is Claude Code's sandbox, which covers
+  shell commands only (a room with no shell has none). So the room's Write and Edit could put a file in that profile,
+  change one there, or rewrite KEEP, and the web add-on's browser, which runs as you outside every wall, opens that
+  profile by its path.
+- Now every room that is not an owner room starts with two Edit denies, on its own `work/browser/profile` (the folder
+  whole) and `work/browser/KEEP`: the paths the wall denies its shell, spelled from the resolved work folder as its
+  Edit rule is. A deny is read before an allow, so a Write or an Edit there is refused. A room with people and no
+  shell gets them too, since it has Write and Edit and the form browser all the same.
+- The room still reads its profile, its browser keeps its sign-ins, and a file it puts beside the profile for a form
+  (in `work/browser/uploads`, say) is written by its file tools and its shell as before. An owner room's rules are as
+  they were.
+- budgets.toml's `[code]` ceiling rises by 2 to 50,391 (over need-2026-12-13-195's 50,389).
+
+**Upgrading:** nothing to do. Each room's next start gives its file tools the denies its shell has on its own browser profile and KEEP; no folder moves and no sign-in is touched.
+
 ### need-2026-12-13-195 (the owner's standing word that one of their rooms makes rooms like a person room, for the owner alone, with no words of theirs each time)
 
 - A room that keeps rooms made ahead of the people they are for took the owner's own words for each room it made (the
