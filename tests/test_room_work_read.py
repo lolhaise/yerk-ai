@@ -61,7 +61,8 @@ def test_an_owner_rooms_read_grep_and_glob_reach_another_rooms_work_files_read_o
 def test_another_rooms_browser_sign_ins_stay_unread_and_the_rest_of_its_browser_folder_open(tmp_path, monkeypatch):
     """The web plug-in's form browser keeps a room's sign-ins in work/browser/profile: each room the rule opens has that
     profile denied, its Read tool's and its shell's, while a file put in `browser` for a form stays open. The room with
-    people's own deny list is as before, so its shell still reads its own profile (need 164)."""
+    people's own deny list has no Read rule on its own profile, so its shell still reads it (need 164); its file tools
+    are denied writes there and on KEEP, as its shell is."""
     home, private, state = layout(tmp_path, monkeypatch)
     y = Yerkd(private, state)
     y.spec_for("family-room")                                         # makes its browser folder, its profile and KEEP
@@ -72,7 +73,8 @@ def test_another_rooms_browser_sign_ins_stay_unread_and_the_rest_of_its_browser_
     assert f"Read(/{profile}/**)" in y.sign_ins("work-room") and len(y.sign_ins("work-room")) == len(y.room_reads("work-room"))
     assert reads(cookies, perms["allow"]) and reads(cookies, perms["deny"]) and not opened(cookies, perms) and not opened(profile, perms)
     assert opened(profile.parent / "KEEP", perms) and opened(work_files(profile.parent.parent, ("browser/forms/letter.pdf",))[0], perms)
-    assert y.spec_for("family-room").settings["permissions"]["deny"] == y.never_read() and y.sign_ins("family-room") == []
+    own = [f"Edit(/{profile}/**)", f"Edit(/{profile.parent / 'KEEP'})"]
+    assert y.spec_for("family-room").settings["permissions"]["deny"] == [*y.never_read(), *own] and y.sign_ins("family-room") == []
 
 
 def test_a_sealed_owner_room_and_a_room_with_people_read_no_other_rooms_work(tmp_path, monkeypatch):
@@ -86,8 +88,9 @@ def test_a_sealed_owner_room_and_a_room_with_people_read_no_other_rooms_work(tmp
         y = Yerkd(private, state)
         files = {n: work_files(state / "rooms" / n / "work") for n in y.room_confs}
         for name in ("example-quiet", "family-room"):
-            perms = y.spec_for(name).settings["permissions"]
-            assert y.room_reads(name) == [] and y.sign_ins(name) == [] and perms["deny"] == y.never_read(), (sub, name)
+            perms, work = y.spec_for(name).settings["permissions"], (state / "rooms" / name / "work").resolve()
+            own = [] if name == "example-quiet" else [f"Edit(/{work}/browser/profile/**)", f"Edit(/{work}/browser/KEEP)"]   # its file tools write neither
+            assert y.room_reads(name) == [] and y.sign_ins(name) == [] and perms["deny"] == [*y.never_read(), *own], (sub, name)
             assert not any(opened(f, perms) for n, fs in files.items() if n != name for f in fs), (sub, name)
         assert y.spec_for("family-room").settings["permissions"]["blockReadsOutsideWorkingDirectories"] is True, sub
         owner = y.spec_for("example-room").settings["permissions"]
