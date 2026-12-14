@@ -599,6 +599,26 @@ test("the sweep finds a field by its local name whatever its case, and passes a 
   assert.ok(e.includes("function () { if (!(this instanceof HTMLInputElement)) return false;"), "the emptying answers false for it, never a throw");
 });
 
+test("the typed mark is kept on the field itself, so a copy of it carries the mark; the marks' emptying and the sweep take it off", () => {
+  for (const code of [CODE.text("x"), CODE.key("Tab")]) {
+    const at = (part) => code.indexOf(part);
+    // at the first mark only, the field's own autocomplete ("" when none, or a contenteditable); a copy carrying it is
+    // marked with its value as its own autocomplete, never the mark's off
+    assert.ok(at('if (!s.has(e)) { const k = e.getAttribute("data-ac-kept"); if (k === null) { s.set(e, e.getAttribute("autocomplete")); e.setAttribute("data-ac-kept", field ? (e.getAttribute("autocomplete") ?? "") : ""); } else s.set(e, k === "" ? null : k); }') > 0, code);
+    assert.ok(at('e.setAttribute("data-ac-kept"') < at('e.setAttribute("autocomplete", "off")'), code);
+  }
+  const e = CODE.empty();
+  // a marked field out of the document emptied too, before the check that skips its events and its putting back
+  assert.ok(e.includes('.set.call(e, ""); else e.textContent = ""; if (!e.isConnected) continue;'));
+  assert.ok(e.includes('e.setAttribute("autocomplete", a); e.removeAttribute("data-ac-kept"); k++;'));
+  // the sweep takes every element carrying it, whatever its name or kind, and its own function takes it off
+  assert.ok(e.includes('(kept || String(x.localName || x.nodeName || "").toLowerCase() === "input") && hit(x.attributes)'));
+  assert.ok(e.includes('if (a.has("data-ac-kept")) return true;'));
+  assert.ok(e.includes("functionDeclaration: kept ? "));
+  for (const part of ["instanceof HTMLTextAreaElement ? HTMLTextAreaElement", 'this.textContent = \\"\\"', 'this.removeAttribute(\\"data-ac-kept\\"); return had;']) assert.ok(e.includes(part), part);
+  assert.ok(e.indexOf('e.removeAttribute("data-ac-kept")') < e.indexOf("DOM.getDocument"), "the marks first, then the sweep");
+});
+
 test("a frame the browser could not reach is said by its count in the note, and no other word of the page", async () => {
   const { p, got } = wired({ count: 1, unreached: 1 });
   assert.deepEqual(await handDone(p, got), [CODE.empty()]);

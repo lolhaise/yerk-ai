@@ -228,6 +228,10 @@ const XPAGES = {
   "/x-swap": `<input type="password" id="pw" aria-label="Password"/><script>//<![CDATA[\n${SWAP_JS}\n//]]></script>`,
   "/x-other": `<input type="password" id="pw" aria-label="Password"/><input xmlns="${OTHER_NS}" type="password" name="password"/><o:input xmlns:o="${OTHER_NS}" type="password" name="password">made-up other words</o:input>`,
 };
+// A page's own swap by a copy of the element (cloneNode), which copies every attribute the field had, the hand's too.
+const CLONE_JS = `window.cloneSwap = (id, type) => { const o = document.getElementById(id); const c = o.cloneNode(true); if (type) c.type = type; o.replaceWith(c); return [c.getAttribute("autocomplete"), (c.value ?? c.textContent).length]; };`;
+const TYPED_CODE = "246810";
+const readField = (id) => { const e = document.getElementById(id); return [e.value, e.type, e.getAttribute("autocomplete"), document.querySelectorAll("[data-ac-kept]").length]; };
 let W;
 before(async () => {
   const pages = {
@@ -252,6 +256,13 @@ before(async () => {
       <input type="hidden" id="user-pwd" name="copy"><input type="text" name="passport" aria-label="Passport number"></form>
       <script>document.querySelector('[name="show_password"]').onchange = () => { const o = document.getElementById("pw"); const n = document.createElement("input"); n.type = "text"; n.id = "pw"; n.name = "newPassword"; n.value = o.value; o.replaceWith(n); document.getElementById("user-pwd").value = n.value; };</script>`,
     "/room": `<input type="password" id="rp" aria-label="Room password"><input type="text" id="p" aria-label="Person field">`,
+    "/otp": `<input type="text" id="otp" inputmode="numeric" autocomplete="one-time-code" aria-label="Code"><script>${CLONE_JS}</script>`,
+    "/show": `<input type="password" id="secret" aria-label="Secret"><script>${CLONE_JS}</script>`,
+    "/flip": `<input type="password" id="secret" aria-label="Secret"><script>window.flip = () => { window[Symbol.for("yerk.typed")]?.clear(); const e = document.getElementById("secret"); e.type = "text"; return [e.getAttribute("autocomplete"), e.value.length]; };</script>`,
+    "/copies": `<textarea id="t" aria-label="Note"></textarea><div id="c" contenteditable="true" aria-label="Editor" style="min-height:3em;border:1px solid"></div><script>${CLONE_JS}</script>`,
+    "/away": `<input type="password" id="pw" aria-label="Password"><input type="text" id="p" aria-label="Other field"><div id="home"></div><script>
+      const f = document.getElementById("pw"); f.addEventListener("blur", () => { window.held = f; f.remove(); });
+      window.later = () => setTimeout(() => document.getElementById("home").append(window.held), 300);</script>`,
     "/gone": `<input type="text" id="p" aria-label="Person field">${["a", "b"].map((k) => `<iframe id="${k}" srcdoc="${inAttr(`<input type="password" id="pw" aria-label="Password"><script>document.getElementById("pw").onchange = () => parent.document.getElementById("${k === "a" ? "b" : "a"}")?.remove();</script>`)}"></iframe>`).join("")}`,
   };
   const serve = (req, res) => {
@@ -442,5 +453,66 @@ for (const { engine, settings, opts } of ENGINES) {
     assert.equal(got, "1:0:0:0");
     assert.equal(page.url(), at);
     assert.equal((await page.evaluate(others, OTHER_NS)).length, 2);
+  }));
+
+  test(`${engine}: T17: a one-time-code box (type text, no password name) the page swapped for its cloneNode copy, which carries the mark's autocomplete off: the copy emptied and counted, its autocomplete one-time-code again, no data-ac-kept left`, opts, () => run(async (page) => {
+    await page.goto(`http://127.0.0.1:${W}/otp`);
+    await person(page, page.mainFrame(), () => document.getElementById("otp"), TYPED_CODE);
+    assert.deepEqual(await page.evaluate(() => window.cloneSwap("otp")), ["off", TYPED_CODE.length]);
+    const { got } = await asServer(page, CODE.empty());
+    assert.deepEqual(await page.evaluate(readField, "otp"), ["", "text", "one-time-code", 0]);
+    assert.equal(got, "0:1:0:0");
+  }));
+
+  test(`${engine}: T18: a password field the page shows by a cloneNode copy as type text, with no autocomplete of its own and no password name: emptied and counted`, opts, () => run(async (page) => {
+    await page.goto(`http://127.0.0.1:${W}/show`);
+    await person(page, page.mainFrame(), () => document.getElementById("secret"), TYPED_PW);
+    assert.deepEqual(await page.evaluate(() => window.cloneSwap("secret", "text")), ["off", TYPED_PW.length]);
+    const { got } = await asServer(page, CODE.empty());
+    assert.deepEqual(await page.evaluate(readField, "secret"), ["", "text", null, 0]);
+    assert.equal(got, "0:1:0:0");
+  }));
+
+  test(`${engine}: T19: a page that clears the hand's marks and flips the same password field to type text, with no password name: emptied by the sweep`, opts, () => run(async (page) => {
+    await page.goto(`http://127.0.0.1:${W}/flip`);
+    await person(page, page.mainFrame(), () => document.getElementById("secret"), TYPED_PW);
+    assert.deepEqual(await page.evaluate(() => window.flip()), ["off", TYPED_PW.length]);
+    const { got } = await asServer(page, CODE.empty());
+    assert.deepEqual(await page.evaluate(readField, "secret"), ["", "text", null, 0]);
+    assert.equal(got, "0:1:0:0");
+  }));
+
+  test(`${engine}: T20: a textarea's cloneNode copy and a contenteditable's: both emptied and counted`, opts, () => run(async (page) => {
+    const note = "made-up note words", words = "made-up editor words";
+    await page.goto(`http://127.0.0.1:${W}/copies`);
+    await person(page, page.mainFrame(), () => document.getElementById("t"), note);
+    await person(page, page.mainFrame(), () => document.getElementById("c"), words);
+    assert.deepEqual(await page.evaluate(() => [window.cloneSwap("t"), window.cloneSwap("c")]), [["off", note.length], [null, words.length]]);
+    const { got } = await asServer(page, CODE.empty());
+    assert.deepEqual(await page.evaluate(() => [document.getElementById("t").value, document.getElementById("c").textContent, document.querySelectorAll("[data-ac-kept]").length]), ["", "", 0]);
+    assert.equal(got, "0:2:0:0");
+  }));
+
+  test(`${engine}: T21: a field the page takes out of the document on blur and puts back 300 ms after the end: empty when it is back`, opts, () => run(async (page) => {
+    await page.goto(`http://127.0.0.1:${W}/away`);
+    await person(page, page.mainFrame(), () => document.getElementById("pw"), TYPED_PW);
+    await person(page, page.mainFrame(), () => document.getElementById("p"));
+    assert.deepEqual(await page.evaluate(() => [document.getElementById("pw"), window.held.isConnected, window.held.value.length]), [null, false, TYPED_PW.length]);
+    const { got } = await asServer(page, CODE.empty());
+    assert.equal(got, "0:0:0:0");
+    await page.evaluate(() => window.later());
+    await sleep(600);
+    assert.deepEqual(await page.evaluate(() => { const e = document.getElementById("pw"); return [e === window.held, e.isConnected, e.value]; }), [true, true, ""]);
+  }));
+
+  test(`${engine}: T22: a cloneNode copy the person types into again: at the end its autocomplete is the first field's own, never off`, opts, () => run(async (page) => {
+    await page.goto(`http://127.0.0.1:${W}/otp`);
+    await person(page, page.mainFrame(), () => document.getElementById("otp"), "2468");
+    await page.evaluate(() => window.cloneSwap("otp"));
+    await person(page, page.mainFrame(), () => document.getElementById("otp"), "10");
+    assert.equal((await page.evaluate(readField, "otp"))[0].length, 6);
+    const { got } = await asServer(page, CODE.empty());
+    assert.deepEqual(await page.evaluate(readField, "otp"), ["", "text", "one-time-code", 0]);
+    assert.equal(got, "1:0:0:0");
   }));
 }

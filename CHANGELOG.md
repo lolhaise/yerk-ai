@@ -26,9 +26,20 @@ files into pieces changes.
   value of the page's: the note's field count is both together, and a frame the browser could not reach is named by its
   count. A `take` after a tab that stayed shut, finding the page at about:blank with nothing to empty after a blank that
   answered late, now says the page was blanked.
-- Still limits, in docs/GUIDE.md's words: an on-screen keypad's taps, a copy the site keeps and shows again, what a site
-  writes into its own developer log, and a password the site turns into plain text in a new box it neither marks nor
-  names as a password (press the site's own hide control before Done).
+- A page served as XHTML (`application/xhtml+xml`) kept a typed password the sweep should have emptied: the browser
+  names such a page's fields in lower case and the sweep read only the upper-case name. Its fields are found as on any
+  other page now.
+- The first text or key the person sends to a field now also writes `data-ac-kept` on the field, its own autocomplete
+  as it was. A page that swapped a one-time-code box, or a shown password with no password name, for a copy of itself
+  left the typed text readable, since the copy carried the mark's autocomplete `off` and nothing else to find it by;
+  now the copy carries the attribute, and the end empties every element that has it (an input, a textarea or a
+  contenteditable's copy), puts its autocomplete back and takes the attribute off. A field the page took out of the
+  document is emptied too, so it is empty when the page puts it back. A text field the room filled and the person
+  never typed in still keeps its value.
+- Still limits, in docs/GUIDE.md's words: an on-screen keypad's taps, a copy the site keeps in its script and shows
+  again or writes back into the box (after the end too), what a site writes into its own developer log, a password the
+  site puts in a new plain box of its own with no password type, autocomplete or name, and a page that takes the
+  `data-ac-kept` attribute off the box (press the site's own hide control before Done).
 
 **Upgrading:** nothing to set: a room's browser server takes it at its next start.
 

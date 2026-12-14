@@ -10,12 +10,13 @@
 // Done, its time or either side's end. While it holds the tab, starting, live or ending, every call of the room's but
 // browser_hand is refused in words, its reads too, and so is the answer to one already on its way; and a hand starts only
 // once the room's other calls have answered, since one still running would end, and the server write its page, while the
-// tab is the person's. Each text or key the person sends marks its field first, that field's autocomplete off; at the end
-// the marked fields still on the page are emptied and, in the same call, every password field on the page, the room's own
-// included, whatever the page did to it or to the marks, through the browser's own protocol (the sweep, at CODE below), or
-// the tab sent to about:blank when that cannot run, before the tab is the room's again, and the first answer after an end
-// says why it ended and which of the two, with any frame the sweep could not reach by its count. A worker never hands: it
-// has no person to hand to.
+// tab is the person's. Each text or key the person sends marks its field first, that field's autocomplete off and the
+// mark kept on the field itself, so a copy of it carries the mark; at the end the marked fields are emptied, those the
+// page took out of the document too, and, in the same call, every password field on the page, the room's own included,
+// and every copy of a marked field, whatever the page did to it or to the marks, through the browser's own protocol
+// (the sweep, at CODE below), or the tab sent to about:blank when that cannot run, before the tab is the room's again,
+// and the first answer after an end says why it ended and which of the two, with any frame the sweep could not reach by
+// its count. A worker never hands: it has no person to hand to.
 import { handHost, handPublic, handWhere, startHand } from "./hand.mjs";
 
 export const HAND = "browser_hand";
@@ -38,28 +39,38 @@ const num = (v) => {
 };
 const shape = (body) => `async (page) => { const m = ["YERK", "HAND"].join(""); ${body} }`;
 const OK = `return m + ":ok:" + m;`;
-// The person's text or key marks, before it goes in and in the same call, the field it goes to: in whichever frame has the
-// focus, its focused element through open shadow roots, when that is an input that takes text, a textarea or a
+// The person's text or key marks, before it goes in and in the same call, the field it goes to: in whichever frame has
+// the focus, its focused element through open shadow roots, when that is an input that takes text, a textarea or a
 // contenteditable. The mark is a map on that frame's window, the field's own autocomplete kept in it; an input's or a
-// textarea's autocomplete is off from its first mark until the end, so Chrome saves none of what is typed there into the
-// tab's history or the profile's session files. A frame that cannot be read fails the input: no text lands unmarked.
-const TYPED = `for (const f of page.frames()) await f.evaluate(() => { let e = document.hasFocus() ? document.activeElement : null; while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement; const field = e instanceof HTMLTextAreaElement || (e instanceof HTMLInputElement && !["checkbox", "radio", "button", "submit", "reset", "file", "image", "range", "color", "hidden"].includes(e.type)); if (e && (field || e.isContentEditable)) { const s = (window[Symbol.for("yerk.typed")] ??= new Map()); if (!s.has(e)) s.set(e, e.getAttribute("autocomplete")); if (field) e.setAttribute("autocomplete", "off"); } });`;
+// textarea's autocomplete is off from its first mark until the end, so Chrome saves none of what is typed there into
+// the tab's history or the profile's session files. The mark is kept on the field itself too, at its first mark: its
+// data-ac-kept attribute, the field's own autocomplete as it was ("" when it had none, and on a contenteditable), never
+// written again, so a copy the page makes of the field carries it to the sweep below; a copy the person types in again
+// is marked with that attribute's autocomplete as its own, never the mark's off. The name holds no product name: a page
+// and every script on it read a field's attributes. A frame that cannot be read fails the input: no text lands
+// unmarked.
+const TYPED = `for (const f of page.frames()) await f.evaluate(() => { let e = document.hasFocus() ? document.activeElement : null; while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement; const field = e instanceof HTMLTextAreaElement || (e instanceof HTMLInputElement && !["checkbox", "radio", "button", "submit", "reset", "file", "image", "range", "color", "hidden"].includes(e.type)); if (e && (field || e.isContentEditable)) { const s = (window[Symbol.for("yerk.typed")] ??= new Map()); if (!s.has(e)) { const k = e.getAttribute("data-ac-kept"); if (k === null) { s.set(e, e.getAttribute("autocomplete")); e.setAttribute("data-ac-kept", field ? (e.getAttribute("autocomplete") ?? "") : ""); } else s.set(e, k === "" ? null : k); } if (field) e.setAttribute("autocomplete", "off"); } });`;
 // The sweep, after the marks' emptying in the same call: every password field on the page emptied through the browser's
 // own protocol, whatever the page did to it or to the marks. A field is an input, by its local name whatever the case
 // the page's markup gives it (a page served as XHTML names it in lower case; one of another namespace is passed by,
 // never a fault), whose type is password, whose autocomplete holds current-password, new-password or one-time-code, or
 // whose name or id holds passw, pwd, passcode or passphrase (a box a show-password control put in place drops the type
-// but keeps such a name) and that is no checkbox, radio, button, submit, reset, image, file, range or color; the room's
-// own values are emptied with the person's. A session for the page and one for each frame of a process of its own (a
-// frame of its parent's process is in its parent's document); each session's document read whole, through frames and
-// open and closed shadow roots, the browser's own roots inside a field skipped. Each field with a value is emptied in a
-// world of the sweep's own in its frame, where no script of the page reaches the setter or the function: that world's
-// value setter, then input and change, so a framework's state follows. A refused command or a function that threw fails
-// the call, and the blank follows; a frame whose session cannot be opened is counted, never read. Every session is
-// detached before the call returns, and the document read never leaves it: the answer is counts alone, with whether the
-// tab is at about:blank.
+// but keeps such a name) and that is no checkbox, radio, button, submit, reset, image, file, range or color; and so is
+// every element that carries the mark's data-ac-kept, whatever its type, name or kind (a copy of a field the person
+// typed in: an input, a textarea or a contenteditable's copy). The room's own values are emptied with the person's. A
+// session for the page and one for each frame of a process of its own (a frame of its parent's process is in its
+// parent's document); each session's document read whole, through frames and open and closed shadow roots, the
+// browser's own roots inside a field skipped. Each field with a value is emptied in a world of the sweep's own in its
+// frame, where no script of the page reaches the setter or the function: that world's value setter (an input's, a
+// textarea's) or its text removed (any other element that carries the attribute), then input and change, so a
+// framework's state follows; an element that carries the attribute has its autocomplete put back from it, emptied or
+// not, and the attribute taken off, so none is left on the page the sweep reaches. A refused command or a function that
+// threw fails the call, and the blank follows; a frame whose session cannot be opened is counted, never read. Every
+// session is detached before the call returns, and the document read never leaves it: the answer is counts alone, with
+// whether the tab is at about:blank.
 const WIPE = `function () { if (!(this instanceof HTMLInputElement)) return false; const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value"); if (d.get.call(this) === "") return false; d.set.call(this, ""); this.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "deleteContent" })); this.dispatchEvent(new Event("change", { bubbles: true })); return true; }`;
-const SWEEP = `const hit = (list) => { const a = new Map(); for (let i = 0; i + 1 < (list || []).length; i += 2) a.set(String(list[i]).toLowerCase(), String(list[i + 1])); const type = (a.get("type") || "").toLowerCase(); if (type === "password") return true; if ((a.get("autocomplete") || "").toLowerCase().split(/\\s+/).some((t) => ["current-password", "new-password", "one-time-code"].includes(t))) return true; return [a.get("name"), a.get("id")].some((v) => /passw|pwd|passcode|passphrase/i.test(v || "")) && !["checkbox", "radio", "button", "submit", "reset", "image", "file", "range", "color"].includes(type); }; let w = 0, u = 0; const all = []; const main = page.mainFrame(); try { for (const f of page.frames()) { let c; try { c = await page.context().newCDPSession(f === main ? page : f); } catch (e) { if (f === main) throw e; if (!String(e && e.message).includes("does not have a separate CDP session")) u++; continue; } all.push(c); const { root } = await c.send("DOM.getDocument", { depth: -1, pierce: true }); const top = (await c.send("Page.getFrameTree")).frameTree.frame.id; const found = []; const walk = [[root, top]]; while (walk.length) { const [x, fr] = walk.pop(); if (String(x.localName || x.nodeName || "").toLowerCase() === "input" && hit(x.attributes)) found.push([x.backendNodeId, fr]); for (const y of x.children || []) walk.push([y, fr]); for (const y of x.shadowRoots || []) if (y.shadowRootType !== "user-agent") walk.push([y, fr]); if (x.contentDocument) walk.push([x.contentDocument, x.frameId || fr]); } const worlds = new Map(); for (const [id, fr] of found) { if (!worlds.has(fr)) worlds.set(fr, (await c.send("Page.createIsolatedWorld", { frameId: fr, worldName: "yerk-sweep" })).executionContextId); const { object } = await c.send("DOM.resolveNode", { backendNodeId: id, executionContextId: worlds.get(fr) }); const r = await c.send("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration: ${JSON.stringify(WIPE)}, returnByValue: true }); if (r.exceptionDetails) throw new Error("the sweep's emptying threw"); if (r.result && r.result.value === true) w++; } } } finally { for (const c of all) await c.detach().catch(() => {}); } const b = main.url() === "about:blank" ? 1 : 0;`;
+const KEPT = `function () { const k = this.getAttribute("data-ac-kept"); const kind = this instanceof HTMLInputElement ? HTMLInputElement : this instanceof HTMLTextAreaElement ? HTMLTextAreaElement : null; const d = kind && Object.getOwnPropertyDescriptor(kind.prototype, "value"); const had = d ? d.get.call(this) !== "" : this.textContent !== ""; if (had) { if (d) d.set.call(this, ""); else this.textContent = ""; this.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "deleteContent" })); this.dispatchEvent(new Event("change", { bubbles: true })); } if (kind && k !== null) k === "" ? this.removeAttribute("autocomplete") : this.setAttribute("autocomplete", k); this.removeAttribute("data-ac-kept"); return had; }`;
+const SWEEP = `const keeps = (list) => { for (let i = 0; i + 1 < (list || []).length; i += 2) if (String(list[i]).toLowerCase() === "data-ac-kept") return true; return false; }; const hit = (list) => { const a = new Map(); for (let i = 0; i + 1 < (list || []).length; i += 2) a.set(String(list[i]).toLowerCase(), String(list[i + 1])); if (a.has("data-ac-kept")) return true; const type = (a.get("type") || "").toLowerCase(); if (type === "password") return true; if ((a.get("autocomplete") || "").toLowerCase().split(/\\s+/).some((t) => ["current-password", "new-password", "one-time-code"].includes(t))) return true; return [a.get("name"), a.get("id")].some((v) => /passw|pwd|passcode|passphrase/i.test(v || "")) && !["checkbox", "radio", "button", "submit", "reset", "image", "file", "range", "color"].includes(type); }; let w = 0, u = 0; const all = []; const main = page.mainFrame(); try { for (const f of page.frames()) { let c; try { c = await page.context().newCDPSession(f === main ? page : f); } catch (e) { if (f === main) throw e; if (!String(e && e.message).includes("does not have a separate CDP session")) u++; continue; } all.push(c); const { root } = await c.send("DOM.getDocument", { depth: -1, pierce: true }); const top = (await c.send("Page.getFrameTree")).frameTree.frame.id; const found = []; const walk = [[root, top]]; while (walk.length) { const [x, fr] = walk.pop(); const kept = keeps(x.attributes); if ((kept || String(x.localName || x.nodeName || "").toLowerCase() === "input") && hit(x.attributes)) found.push([x.backendNodeId, fr, kept]); for (const y of x.children || []) walk.push([y, fr]); for (const y of x.shadowRoots || []) if (y.shadowRootType !== "user-agent") walk.push([y, fr]); if (x.contentDocument) walk.push([x.contentDocument, x.frameId || fr]); } const worlds = new Map(); for (const [id, fr, kept] of found) { if (!worlds.has(fr)) worlds.set(fr, (await c.send("Page.createIsolatedWorld", { frameId: fr, worldName: "yerk-sweep" })).executionContextId); const { object } = await c.send("DOM.resolveNode", { backendNodeId: id, executionContextId: worlds.get(fr) }); const r = await c.send("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration: kept ? ${JSON.stringify(KEPT)} : ${JSON.stringify(WIPE)}, returnByValue: true }); if (r.exceptionDetails) throw new Error("the sweep's emptying threw"); if (r.result && r.result.value === true) w++; } } } finally { for (const c of all) await c.detach().catch(() => {}); } const b = main.url() === "about:blank" ? 1 : 0;`;
 
 // The shapes, each a function of page: data goes in as a number or a JSON string, which JavaScript reads as a literal.
 export const CODE = {
@@ -68,11 +79,13 @@ export const CODE = {
   text: (t) => shape(`${TYPED} await page.keyboard.insertText(${JSON.stringify(String(t))}); ${OK}`),
   key: (k) => shape(`${TYPED} await page.keyboard.press(${JSON.stringify(String(k))}); ${OK}`),
   scroll: (n) => shape(`await page.mouse.wheel(0, ${num(n)}); ${OK}`),
-  // every marked field still on the page, in every frame, emptied as the page's own code follows: the native value setter
-  // (a framework's own setter on the element is passed by), then input and change; a contenteditable's text removed; then
-  // its autocomplete as it was. Then the sweep, above. Answers how many the marks emptied, how many the sweep did, how
-  // many frames it could not reach, and 1 when the tab is at about:blank, else 0.
-  empty: () => shape(`let n = 0; for (const f of page.frames()) n += await f.evaluate(() => { let k = 0; const s = window[Symbol.for("yerk.typed")]; for (const [e, a] of s ?? []) { if (!e.isConnected) continue; const field = e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement; if (field) Object.getOwnPropertyDescriptor((e instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement).prototype, "value").set.call(e, ""); else e.textContent = ""; e.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "deleteContent" })); e.dispatchEvent(new Event("change", { bubbles: true })); if (field) a === null ? e.removeAttribute("autocomplete") : e.setAttribute("autocomplete", a); k++; } s?.clear(); return k; }); ${SWEEP} return m + ":" + n + ":" + w + ":" + u + ":" + b + ":" + m;`),
+  // every marked field still on the page, in every frame, emptied as the page's own code follows: the native value
+  // setter (a framework's own setter on the element is passed by), then input and change; a contenteditable's text
+  // removed; then its autocomplete as it was, and the mark's attribute taken off. A marked field no longer in the
+  // document is emptied too, with no event and nothing put back, so a page that puts the same element back after the
+  // end shows nothing typed; it is not counted. Then the sweep, above. Answers how many the marks emptied, how many the
+  // sweep did, how many frames it could not reach, and 1 when the tab is at about:blank, else 0.
+  empty: () => shape(`let n = 0; for (const f of page.frames()) n += await f.evaluate(() => { let k = 0; const s = window[Symbol.for("yerk.typed")]; for (const [e, a] of s ?? []) { const field = e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement; if (field) Object.getOwnPropertyDescriptor((e instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement).prototype, "value").set.call(e, ""); else e.textContent = ""; if (!e.isConnected) continue; e.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "deleteContent" })); e.dispatchEvent(new Event("change", { bubbles: true })); if (field) a === null ? e.removeAttribute("autocomplete") : e.setAttribute("autocomplete", a); e.removeAttribute("data-ac-kept"); k++; } s?.clear(); return k; }); ${SWEEP} return m + ":" + n + ":" + w + ":" + u + ":" + b + ":" + m;`),
   // the tab sent to about:blank, its old document gone at the commit, when the emptying cannot run
   blank: () => shape(`await page.goto("about:blank", { waitUntil: "commit", timeout: 10000 }); ${OK}`),
 };
