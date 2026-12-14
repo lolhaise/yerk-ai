@@ -48,6 +48,15 @@ class Chan:
         self.notified.append(text)
         return ["x1"]
 
+    def taken(self, room, message_id):
+        pass
+
+    def waiting(self, room, message_id):
+        pass
+
+    def unwait(self, room, message_id):
+        pass
+
     def progress(self, room, text):
         pass
 

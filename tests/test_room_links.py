@@ -27,6 +27,15 @@ class Chan:
     def open_card(self, *a, **k):
         pass
 
+    def taken(self, room, message_id):
+        pass
+
+    def waiting(self, room, message_id):
+        pass
+
+    def unwait(self, room, message_id):
+        pass
+
     def progress(self, *a, **k):
         pass
 

@@ -258,7 +258,7 @@ def uv_cache() -> Path:
 def resolver(at: Path = Path("/etc/resolv.conf"), doors: Sequence[Path] | None = None) -> list[Path]:
     """The file that says where DNS is, when it lives under one of `doors`, the DOORS when none are named (systemd-resolved's
     in /run, WSL's in /mnt): bound back read-only, or a hidden worker finds no host; a people room's wall re-opens it the same
-    way under the MNT it shuts (Yerkd.wall)."""
+    way under the doors it shuts (walls.wall)."""
     real = at.resolve()
     return [real] if real.is_file() and any(real.is_relative_to(p) for p in ([d for d, _ in DOORS] if doors is None else doors)) else []
 

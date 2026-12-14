@@ -145,6 +145,7 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 - `approve_minutes`: a word older than this releases nothing (default 30)
 - `trash`: the trash command a worker's delete is rewritten into (default: one found on the machine); a room's goes to its work folder's .trash
 - `off`: the built-in outward-action rules turned off, by name
+- `go_ahead`: the rules whose one held action an owner room's plain go-ahead ("send it", "yes send", "go") releases as the word does, from a new message sent next after it was shown (default ["email-out"]; [] turns it off)
 - `external`: [gates.external.NAME] tables, outward-action rules of your own: tool, command, action and what
 - `retired_marks`: marks a reply may not hold in a room without people (an owner room, the machine room), like ["☐", "🟦"]: a final message holding one anywhere in a line outside a fenced block is turned back once at Stop, asked for a plain numbered list instead, and the session start's room pack quotes the room's earlier lines without them, a colour key line left out whole (default none: nothing is turned back or changed; a room with people keeps its own board rule)
 
@@ -272,8 +273,8 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 - `ledger`: days of the ledger's timing rows (default 90)
 - `jobs`: days a job run's folder keeps after the run ended; a run still undelivered, or a watch's finding held, keeps it (default 14)
 - `workers`: days a finished worker's folder keeps (default 30)
-- `pytest`: days a finished worker's pytest temp folders (pytest-of-*) keep; the rest of its folder keeps `workers` days (default 1)
-- `built`: days what a finished worker's run built keeps in its folder: each virtual environment (a folder holding pyvenv.cfg) and each folder named __pycache__, .mypy_cache, .ruff_cache, .pytest_cache or node_modules; the rest of its folder keeps `workers` days (default 1)
+- `pytest`: days a finished worker's pytest temp folders (pytest-of-*) keep, then deleted where they stand, never through the trash; the rest of its folder keeps `workers` days (default 1)
+- `built`: days what a finished worker's run built keeps in its folder: each virtual environment (a folder holding pyvenv.cfg) and each folder named __pycache__, .mypy_cache, .ruff_cache, .pytest_cache or node_modules, then deleted where it stands, never through the trash; the rest of its folder keeps `workers` days (default 1)
 - `scratch`: days a room's scratch, its work folder but inbox/ and any top folder holding a file named KEEP, keeps (default 2)
 - `scratch_mb`: megabytes a room's scratch keeps, its oldest files out first (default 500)
 - `trash`: days the trash keeps what left (default 7)

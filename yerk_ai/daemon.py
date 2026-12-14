@@ -372,7 +372,7 @@ class Yerkd:
 
     def wall(self, name: str) -> dict[str, Any]:
         """A trusted room's sandbox (walls.wall), from what this daemon reads of the room."""
-        return walls.wall(name, self.room_confs, self.state, self.walled(name), self.people(name))
+        return walls.wall(name, self.room_confs, self.state, self.walled(name), self.people(name), walls.owned(name, self.room_confs, self.private, self.state))
 
     def window(self, name: str) -> int:
         """The tokens a room's session keeps before Claude Code compacts it: rooms.toml `compact_window`, else budgets.toml
@@ -515,9 +515,19 @@ class Yerkd:
         if op != "make":
             return await asyncio.to_thread(logins.listed, self.private, site, mine)
         r = await asyncio.to_thread(logins.make, self.private, name, site, user, room, length, symbols, mine,
-                                    functools.partial(self.alone, room))
-        log.info("logins: %s, make %s", room, f"{r['name']} for {r['site']}" if r["ok"] else "refused")
+                                    functools.partial(self.alone, room), functools.partial(self.browser_again, room) if mine else None)
+        log.info("logins: %s, make %s%s", room, f"{r['name']} for {r['site']}" if r["ok"] else "refused",
+                 "" if "restarted" not in r else ", its browser started again" if r["restarted"] else ", its browser from the next turn")
         return r
+
+    def browser_again(self, room: str) -> str:
+        """A person's room's browser started again on the browser.env a make just wrote (need 196): each of its add-ons that
+        names the file (logins.readers) restarted in its live process (Room.reconnect), so the room types the new login in
+        the same sitting; "" once each is back, else why not, its process then closing as its turn ends (respec)."""
+        if names := logins.readers(room, self.room_confs[room].get("mcp")):
+            return self.rooms[room].reconnect(names, "a login was made, and its browser starts again with it")
+        self.rooms[room].respec("a login was made, and none of its add-ons names its browser.env")
+        return words.LOGIN_NO_READER
 
     async def tool_codes(self, room: str, minutes: int = mailcodes.MINUTES, wait: int = 0) -> dict[str, Any]:
         """The `codes` tool (need 175): the mail a site sent the room's person, forwarded by their own filter to the room's own
@@ -1161,6 +1171,7 @@ class Yerkd:
         p = Path(path).expanduser().resolve()
         if room not in self.rooms or not self.may_send(room, p):
             return {"ok": False, "error": f"{p.name} is outside this room's folders; transcribe reads the files sent to it"}
+        owner_yes = owner_yes and bool(self.rooms[room].owner_turn())   # the owner's yes, in the owner's own turn alone
         if (at := self.held_file(room, p)) is None:   # not audio: ffmpeg says so before anything is paid
             return {"ok": False, "error": f"there is no file {p.name} in this room's folders"}
         whole, paid = uncapped(self.budgets), list[float]()     # [limits] uncapped: no money gate, the cost in the result instead
@@ -1203,6 +1214,7 @@ class Yerkd:
         Discord message's link (watch.message): its first video saved to the inbox by the room's adapter (pull), then as `path`."""
         if room not in self.rooms:
             return {"ok": False, "error": words.WATCH_NO_ROOM.format(room=room)}
+        owner_yes = owner_yes and bool(self.rooms[room].owner_turn())   # the owner's yes, in the owner's own turn alone
         p = Path(path).expanduser().resolve() if path.strip() else None
         if p and url.strip():
             return {"ok": False, "error": words.WATCH_BOTH}
@@ -1253,6 +1265,7 @@ class Yerkd:
         call while it runs is told its name and count only so (TRANSCRIPTS_BUSY_HELD otherwise, the room still busy)."""
         if room not in self.rooms:
             return {"ok": False, "error": words.WATCH_NO_ROOM.format(room=room)}
+        owner_yes = owner_yes and bool(self.rooms[room].owner_turn())   # the owner's yes, in the owner's own turn alone
         made = self.workers.calling(room)
         p = Path(path).expanduser().resolve() if path.strip() else None
         if sum(map(bool, (url.strip(), links, p))) > 1:
@@ -1908,11 +1921,11 @@ class Yerkd:
     def owner_said(self, room: str, said: str) -> Inbound | None:
         """The owner's own message in `room`'s running turn holding `said` (spacing and case aside), read where said_in_turn
         reads the turn: what a change the owner ordered carries. A person's message, one of an earlier turn, or under three words
-        (a scrap any message holds would carry any change): None."""
+        (a scrap any message holds would carry any change): None. So is any message of a turn that is not the owner's own
+        (Room.owner_turn): the owner's message folded into a turn answering a person orders nothing in it."""
         want = " ".join(said.split()).casefold()
-        with self.rooms[room].lock:
-            return next((m for m in self.rooms[room].inflight
-                         if len(want.split()) >= 3 and m.sender == "owner" and want in " ".join(m.text.split()).casefold()), None)
+        return next((m for m in self.rooms[room].owner_turn()
+                     if len(want.split()) >= 3 and m.sender == "owner" and want in " ".join(m.text.split()).casefold()), None)
 
     async def tool_people(self, room: str, op: str, person: str = "", said: str = "", of: str = "") -> dict[str, Any]:
         """The `people` tool: who `room` answers besides the owner, with no op; on the owner's own words of this turn (`said`,
@@ -2854,6 +2867,7 @@ class Yerkd:
         folder, where `send` takes it from, each paid call a spend row, as transcribe's are."""
         if room not in self.rooms:
             return {"ok": False, "error": f"no room {room!r}; rooms: {', '.join(self.rooms)}"}
+        owner_yes = owner_yes and bool(self.rooms[room].owner_turn())   # the owner's yes, in the owner's own turn alone
         try:                       # held from the room's own folder (nolink): a link on the way refused, never followed
             with nolink.Folder(self.state / "rooms" / room, "work", voice_note.FOLDER) as into:
                 r = into.named(await asyncio.to_thread(voice_note.run, script, name, into.proc(), self.private, self.memory.embeddings_key,
@@ -3616,6 +3630,21 @@ class Yerkd:
                     out["hookSpecificOutput"]["additionalContext"] += (
                         f"\n[approval] {sender} said {self.gates.word}: the held {row['what']} may run once now; "
                         "run the same action again.")
+            elif said and said.id not in self.worded and not said.files and self.owner(name) and not self.room_confs[name].get(
+                    "people") and gates.is_go(said.text, said.sender, self.gates):     # need 60: an owner room's, never a person's
+                self.worded.add(said.id)                  # the same: one message, one approval
+                go, word = self.gates.go_ahead, self.gates.word
+                row, waiting = self.ledger.go_ahead(name, said.sender, self.gates.window_s, go, said.id, said.received, said.prev_human)
+                if row:
+                    self.ledger.gate(room=name, session_id=sid, turn=self.rooms[name].turn_key, gate="approval", decision="approved",
+                                     tool="", rule=row["rule"], detail=f"{row['what']}; by {said.sender}, a go-ahead")
+                    out["hookSpecificOutput"]["additionalContext"] += (
+                        f"\n[approval] {said.sender}'s go-ahead stands for {word}: {row['what']}, the one held action, may run once "
+                        "now; run the same action again.")
+                elif waiting and (kinds := " or ".join(self.gates.external[r]["what"] for r in go if r in self.gates.external)):
+                    out["hookSpecificOutput"]["additionalContext"] += (     # told, so the room asks for the word, never tries again
+                        f"\n[approval] {said.sender}'s go-ahead released nothing: it stands for {word} only from a new message sent "
+                        f"after the one held action, {kinds}, was shown, with nothing between; ask for {word}.")
             added = str(out["hookSpecificOutput"]["additionalContext"])
             self.rooms[name].evidence.give(f"{prompt}\n{added}", recall=any(h in added for h in hooks.HEADS))
         return out
@@ -3663,7 +3692,8 @@ class Yerkd:
                 if tool in (texts.TOOL, deletes.TOOL, emails.TOOL):
                     self.released.add((name, key))
             else:
-                model, line = gates.held(what, call, self.gates.word, exact=shown)
+                go = rule in self.gates.go_ahead and self.owner(name) and not self.room_confs[name].get("people")
+                model, line = gates.held(what, call, self.gates.word, exact=shown, go=go)
                 model += words.STANDING_HINT.format(word=self.gates.word) if rule == gates.STANDING and to and self.admin(name) else ""
                 v = gates.Verdict("approval", "hold", model, line, f"{what}: {call}", rule=rule)
         if v is None:                 # no gate has a word on it: a command with no description, all its card row can say, is asked for one

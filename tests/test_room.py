@@ -23,6 +23,15 @@ class Chan:
         self.cards, self.replies, self.notices, self.silent_ones = [], [], [], []
         self.done = threading.Event()
 
+    def taken(self, room, message_id):              # the marks on a message (test_follow_up.py keeps them)
+        pass
+
+    def waiting(self, room, message_id):
+        pass
+
+    def unwait(self, room, message_id):
+        pass
+
     def open_card(self, room, text, kind="turn"):
         self.cards.append(text)
 
@@ -95,7 +104,7 @@ def test_mid_turn_message_folds_into_the_running_turn(env):
     assert send(room, ledger, "2", "second") == "folded"
     wait_idle(room)
     one, two = room.seen["SLOW first"], room.seen["second"]
-    assert one.sent == "SLOW first" and two.sent == f"{words.FOLDED.format(n=round(two.received - one.received))}\n\nsecond"
+    assert one.sent == "SLOW first" and two.sent == f"{words.FOLDED.format(who=words.OWNER, n=round(two.received - one.received))}\n\nsecond"
     assert chan.replies == [(f"echo: SLOW first + {two.sent}", ["1", "2"])]      # the stdin line: the fold's line, then the text
     a, b = ledger.inbound_get("1"), ledger.inbound_get("2")
     assert a["state"] == b["state"] == "answered" and a["turn_id"] == b["turn_id"] and b["folded"] == 1
@@ -134,10 +143,10 @@ def test_waiting_messages_are_batched_only_while_the_sender_is_the_batchs_first(
     room._turn = lambda batch: (batches.append([m.id for m in batch]), turn(batch))[1]     # what the loop hands one turn
     assert sent_by(room, ledger, "1", "alex", "SLOW first") == "started"
     time.sleep(0.4)
-    for mid, who in (("2", "beta"), ("3", "beta"), ("4", "alex"), ("5", "beta")):
-        assert sent_by(room, ledger, mid, who, f"from {who}, {mid}") == "queued"
+    for mid, who in (("2", "beta"), ("3", "beta"), ("4", "alex"), ("5", "beta")):     # alex's own: folded, no alex's waiting
+        assert sent_by(room, ledger, mid, who, f"from {who}, {mid}") == ("folded" if who == "alex" else "queued")
     wait_idle(room)
-    assert batches == [["1"], ["2", "3"], ["4"], ["5"]] and [ids for _, ids in chan.replies] == [[m] for m in "12345"]
+    assert batches == [["1"], ["2", "3", "5"]] and [ids for _, ids in chan.replies] == [["1", "4"], ["2"], ["3"], ["5"]]
     room.rp.close()
 
 
@@ -152,9 +161,9 @@ def test_the_harness_and_a_note_keep_their_rules_in_a_room_of_two(env):
     assert sent_by(room, ledger, "3", "alex", "SLOW third") == "started"
     time.sleep(0.4)
     assert sent_by(room, ledger, "4", HARNESS, "a note", alone=True) == "queued"     # a note: a turn of its own, as before
-    assert sent_by(room, ledger, "5", "alex", "fifth") == "queued"
+    assert sent_by(room, ledger, "5", "alex", "fifth") == "folded"   # past the note: only one of its own sender holds it back
     wait_idle(room)
-    assert [ids for _, ids in chan.replies] == [["1", "2"], ["3"], ["4"], ["5"]]
+    assert [ids for _, ids in chan.replies] == [["1", "2"], ["3", "5"], ["4"]]
     room.rp.close()
 
 
@@ -195,7 +204,8 @@ def test_messages_queued_during_a_turn_and_merged_by_claude_code_are_all_covered
     assert send(room, ledger, "3", "third") == "folded"
     wait_idle(room)
     two, three = room.seen["second"].sent, room.seen["third"].sent     # each written with the fold's line ahead of it
-    assert two.startswith("[sent ") and two.endswith("\n\nsecond") and three.startswith("[sent ") and three.endswith("\n\nthird")
+    assert two.startswith(f"[{words.OWNER} sent this ") and two.endswith("\n\nsecond") and three.startswith(f"[{words.OWNER} sent this ") \
+        and three.endswith("\n\nthird")
     assert chan.replies == [("echo: MERGE first", ["1"]), (f"echo: {two}\n{three}", ["2", "3"])]
     rows = [ledger.inbound_get(i) for i in ("1", "2", "3")]
     assert [r["state"] for r in rows] == ["answered"] * 3
@@ -457,7 +467,7 @@ def test_a_message_folded_into_a_turn_that_dies_gets_its_own_turn(env):
     wait_idle(room)
     assert [ids for _, ids in chan.notices] == [["1"]] and chan.replies == [("echo: hello", ["2"])]   # its own turn: no line ahead
     folded = room.seen["hello"].sent                         # as it folded (the message its own turn ran is a copy, written bare)
-    assert folded.startswith("[sent ") and folded.endswith("\n\nhello") and room.seen[folded] is room.seen["hello"]
+    assert folded.startswith(f"[{words.OWNER} sent this ") and folded.endswith("\n\nhello") and room.seen[folded] is room.seen["hello"]
     assert (ledger.inbound_get("1")["state"], ledger.inbound_get("2")["state"]) == ("failed", "answered")
     rows = rows_of(ledger)
     assert [(r["outcome"], r["failure"]) for r in rows] == [("timeout", "fatal"), ("ok", None)]

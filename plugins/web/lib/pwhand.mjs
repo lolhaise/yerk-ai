@@ -10,10 +10,13 @@
 // Done, its time or either side's end. While it holds the tab, starting, live or ending, every call of the room's but
 // browser_hand is refused in words, its reads too, and so is the answer to one already on its way; and a hand starts only
 // once the room's other calls have answered, since one still running would end, and the server write its page, while the
-// tab is the person's. Each text or key the person sends marks its field first, that field's autocomplete off; at the end
-// the marked fields still on the page are emptied, or the tab sent to about:blank when that cannot run, before the tab is
-// the room's again, and the first answer after an end says why it ended and which of the two. A worker never hands: it has
-// no person to hand to.
+// tab is the person's. Each text or key the person sends marks its field first, that field's autocomplete off and the
+// mark kept on the field itself, so a copy of it carries the mark; at the end the marked fields are emptied, those the
+// page took out of the document too, and, in the same call, every password field on the page, the room's own included,
+// and every copy of a marked field, whatever the page did to it or to the marks, through the browser's own protocol
+// (the sweep, at CODE below), or the tab sent to about:blank when that cannot run, before the tab is the room's again,
+// and the first answer after an end says why it ended and which of the two, with any frame the sweep could not reach by
+// its count. A worker never hands: it has no person to hand to.
 import { handHost, handPublic, handWhere, startHand } from "./hand.mjs";
 
 export const HAND = "browser_hand";
@@ -23,7 +26,7 @@ export const ASKED_MS = 600000; // a call of the room's with no answer in this l
 export const HAND_TOOL = {
   name: HAND,
   description:
-    "Hands this browser's current tab to the person's own screen when a robot check (a picture puzzle) stands in front of a form's send: a live view of the tab at a link you give the person in this room, which passes their own taps, typing, a few named keys and scrolling to it, so they pass the check and press the send themselves; the browser never solves a check. action hand (the default) starts it, take ends it; one tab at a time, 15 minutes at most, and it ends on the person's Done too. Until the tab is back this browser's every other tool waits, its reads too. What the person typed and the page did not take is emptied when the tab comes back, so the person presses the form's own send before Done; after, browser_snapshot says whether the form went, never taken as sent before that. Never from a worker.",
+    "Hands this browser's current tab to the person's own screen when a robot check (a picture puzzle) stands in front of a form's send: a live view of the tab at a link you give the person in this room, which passes their own taps, typing, a few named keys and scrolling to it, so they pass the check and press the send themselves; the browser never solves a check. action hand (the default) starts it, take ends it; one tab at a time, 15 minutes at most, and it ends on the person's Done too. Until the tab is back this browser's every other tool waits, its reads too. What the person typed and the page did not take is emptied when the tab comes back, so the person presses the form's own send before Done; after, browser_snapshot says whether the form went, never taken as sent before that. A hand's end empties every password field on the page, the room's own included, so a room that filled one fills it again after it reads the page. Never from a worker.",
   inputSchema: { type: "object", properties: { action: { type: "string", enum: ["hand", "take"] } }, additionalProperties: false },
 };
 export const TAKEN = "the room took it back";
@@ -36,12 +39,39 @@ const num = (v) => {
 };
 const shape = (body) => `async (page) => { const m = ["YERK", "HAND"].join(""); ${body} }`;
 const OK = `return m + ":ok:" + m;`;
-// The person's text or key marks, before it goes in and in the same call, the field it goes to: in whichever frame has the
-// focus, its focused element through open shadow roots, when that is an input that takes text, a textarea or a
+// The person's text or key marks, before it goes in and in the same call, the field it goes to: in whichever frame has
+// the focus, its focused element through open shadow roots, when that is an input that takes text, a textarea or a
 // contenteditable. The mark is a map on that frame's window, the field's own autocomplete kept in it; an input's or a
-// textarea's autocomplete is off from its first mark until the end, so Chrome saves none of what is typed there into the
-// tab's history or the profile's session files. A frame that cannot be read fails the input: no text lands unmarked.
-const TYPED = `for (const f of page.frames()) await f.evaluate(() => { let e = document.hasFocus() ? document.activeElement : null; while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement; const field = e instanceof HTMLTextAreaElement || (e instanceof HTMLInputElement && !["checkbox", "radio", "button", "submit", "reset", "file", "image", "range", "color", "hidden"].includes(e.type)); if (e && (field || e.isContentEditable)) { const s = (window[Symbol.for("yerk.typed")] ??= new Map()); if (!s.has(e)) s.set(e, e.getAttribute("autocomplete")); if (field) e.setAttribute("autocomplete", "off"); } });`;
+// textarea's autocomplete is off from its first mark until the end, so Chrome saves none of what is typed there into
+// the tab's history or the profile's session files. The mark is kept on the field itself too, at its first mark: its
+// data-ac-kept attribute, the field's own autocomplete as it was ("" when it had none, and on a contenteditable), never
+// written again, so a copy the page makes of the field carries it to the sweep below; a copy the person types in again
+// is marked with that attribute's autocomplete as its own, never the mark's off. The name holds no product name: a page
+// and every script on it read a field's attributes. A frame that cannot be read fails the input: no text lands
+// unmarked.
+const TYPED = `for (const f of page.frames()) await f.evaluate(() => { let e = document.hasFocus() ? document.activeElement : null; while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement; const field = e instanceof HTMLTextAreaElement || (e instanceof HTMLInputElement && !["checkbox", "radio", "button", "submit", "reset", "file", "image", "range", "color", "hidden"].includes(e.type)); if (e && (field || e.isContentEditable)) { const s = (window[Symbol.for("yerk.typed")] ??= new Map()); if (!s.has(e)) { const k = e.getAttribute("data-ac-kept"); if (k === null) { s.set(e, e.getAttribute("autocomplete")); e.setAttribute("data-ac-kept", field ? (e.getAttribute("autocomplete") ?? "") : ""); } else s.set(e, k === "" ? null : k); } if (field) e.setAttribute("autocomplete", "off"); } });`;
+// The sweep, after the marks' emptying in the same call: every password field on the page emptied through the browser's
+// own protocol, whatever the page did to it or to the marks. A field is an input, by its local name whatever the case
+// the page's markup gives it (a page served as XHTML names it in lower case; one of another namespace is passed by,
+// never a fault), whose type is password, whose autocomplete holds current-password, new-password or one-time-code, or
+// whose name or id holds passw, pwd, passcode or passphrase (a box a show-password control put in place drops the type
+// but keeps such a name) and that is no checkbox, radio, button, submit, reset, image, file, range or color; and so is
+// every element that carries the mark's data-ac-kept, whatever its type, name or kind (a copy of a field the person
+// typed in: an input, a textarea or a contenteditable's copy). The room's own values are emptied with the person's. A
+// session for the page and one for each frame of a process of its own (a frame of its parent's process is in its
+// parent's document); each session's document read whole, through frames and open and closed shadow roots, the
+// browser's own roots inside a field skipped. Each field with a value is emptied in a world of the sweep's own in its
+// frame, where no script of the page reaches the setter or the function: that world's value setter (an input's, a
+// textarea's) or its text removed (any other element that carries the attribute), then input and change, so a
+// framework's state follows; an element that carries the attribute has its autocomplete put back from it, emptied or
+// not, and the attribute taken off, so none is left on the page the sweep reaches. A refused command or a function that
+// threw fails the call, and the blank follows; a frame whose session cannot be opened is counted, never read. Every
+// session is detached before the call returns, and the document read never leaves it: the answer is counts alone, with
+// whether the tab is at about:blank.
+const WIPE = `function () { if (!(this instanceof HTMLInputElement)) return false; const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value"); if (d.get.call(this) === "") return false; d.set.call(this, ""); this.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "deleteContent" })); this.dispatchEvent(new Event("change", { bubbles: true })); return true; }`;
+const KEPT = `function () { const k = this.getAttribute("data-ac-kept"); const kind = this instanceof HTMLInputElement ? HTMLInputElement : this instanceof HTMLTextAreaElement ? HTMLTextAreaElement : null; const d = kind && Object.getOwnPropertyDescriptor(kind.prototype, "value"); const had = d ? d.get.call(this) !== "" : this.textContent !== ""; if (had) { if (d) d.set.call(this, ""); else this.textContent = ""; this.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "deleteContent" })); this.dispatchEvent(new Event("change", { bubbles: true })); } if (kind && k !== null) k === "" ? this.removeAttribute("autocomplete") : this.setAttribute("autocomplete", k); this.removeAttribute("data-ac-kept"); return had; }`;
+const SWEEP = `const keeps = (list) => { for (let i = 0; i + 1 < (list || []).length; i += 2) if (String(list[i]).toLowerCase() === "data-ac-kept") return true; return false; }; const hit = (list) => { const a = new Map(); for (let i = 0; i + 1 < (list || []).length; i += 2) a.set(String(list[i]).toLowerCase(), String(list[i + 1])); if (a.has("data-ac-kept")) return true; const type = (a.get("type") || "").toLowerCase(); if (type === "password") return true; if ((a.get("autocomplete") || "").toLowerCase().split(/\\s+/).some((t) => ["current-password", "new-password", "one-time-code"].includes(t))) return true; return [a.get("name"), a.get("id")].some((v) => /passw|pwd|passcode|passphrase/i.test(v || "")) && !["checkbox", "radio", "button", "submit", "reset", "image", "file", "range", "color"].includes(type); }; let w = 0, u = 0; const all = []; const main = page.mainFrame(); try { for (const f of page.frames()) { let c; try { c = await page.context().newCDPSession(f === main ? page : f); } catch (e) { if (f === main) throw e; if (!String(e && e.message).includes("does not have a separate CDP session")) u++; continue; } all.push(c); const { root } = await c.send("DOM.getDocument", { depth: -1, pierce: true }); const top = (await c.send("Page.getFrameTree")).frameTree.frame.id; const found = []; const walk = [[root, top]]; while (walk.length) { const [x, fr] = walk.pop(); const kept = keeps(x.attributes); if ((kept || String(x.localName || x.nodeName || "").toLowerCase() === "input") && hit(x.attributes)) found.push([x.backendNodeId, fr, kept]); for (const y of x.children || []) walk.push([y, fr]); for (const y of x.shadowRoots || []) if (y.shadowRootType !== "user-agent") walk.push([y, fr]); if (x.contentDocument) walk.push([x.contentDocument, x.frameId || fr]); } const worlds = new Map(); for (const [id, fr, kept] of found) { if (!worlds.has(fr)) worlds.set(fr, (await c.send("Page.createIsolatedWorld", { frameId: fr, worldName: "yerk-sweep" })).executionContextId); const { object } = await c.send("DOM.resolveNode", { backendNodeId: id, executionContextId: worlds.get(fr) }); const r = await c.send("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration: kept ? ${JSON.stringify(KEPT)} : ${JSON.stringify(WIPE)}, returnByValue: true }); if (r.exceptionDetails) throw new Error("the sweep's emptying threw"); if (r.result && r.result.value === true) w++; } } } finally { for (const c of all) await c.detach().catch(() => {}); } const b = main.url() === "about:blank" ? 1 : 0;`;
+
 // The shapes, each a function of page: data goes in as a number or a JSON string, which JavaScript reads as a literal.
 export const CODE = {
   frame: () => shape(`const b = await page.screenshot({ type: "jpeg", quality: 60, timeout: 10000 }); const v = page.viewportSize() || await page.evaluate(() => ({ width: innerWidth, height: innerHeight })); return m + ":" + v.width + ":" + v.height + ":" + b.toString("base64") + ":" + m;`),
@@ -49,10 +79,13 @@ export const CODE = {
   text: (t) => shape(`${TYPED} await page.keyboard.insertText(${JSON.stringify(String(t))}); ${OK}`),
   key: (k) => shape(`${TYPED} await page.keyboard.press(${JSON.stringify(String(k))}); ${OK}`),
   scroll: (n) => shape(`await page.mouse.wheel(0, ${num(n)}); ${OK}`),
-  // every marked field still on the page, in every frame, emptied as the page's own code follows: the native value setter
-  // (a framework's own setter on the element is passed by), then input and change; a contenteditable's text removed; then
-  // its autocomplete as it was. Answers how many.
-  empty: () => shape(`let n = 0; for (const f of page.frames()) n += await f.evaluate(() => { let k = 0; const s = window[Symbol.for("yerk.typed")]; for (const [e, a] of s ?? []) { if (!e.isConnected) continue; const field = e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement; if (field) Object.getOwnPropertyDescriptor((e instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement).prototype, "value").set.call(e, ""); else e.textContent = ""; e.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "deleteContent" })); e.dispatchEvent(new Event("change", { bubbles: true })); if (field) a === null ? e.removeAttribute("autocomplete") : e.setAttribute("autocomplete", a); k++; } s?.clear(); return k; }); return m + ":" + n + ":" + m;`),
+  // every marked field still on the page, in every frame, emptied as the page's own code follows: the native value
+  // setter (a framework's own setter on the element is passed by), then input and change; a contenteditable's text
+  // removed; then its autocomplete as it was, and the mark's attribute taken off. A marked field no longer in the
+  // document is emptied too, with no event and nothing put back, so a page that puts the same element back after the
+  // end shows nothing typed; it is not counted. Then the sweep, above. Answers how many the marks emptied, how many the
+  // sweep did, how many frames it could not reach, and 1 when the tab is at about:blank, else 0.
+  empty: () => shape(`let n = 0; for (const f of page.frames()) n += await f.evaluate(() => { let k = 0; const s = window[Symbol.for("yerk.typed")]; for (const [e, a] of s ?? []) { const field = e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement; if (field) Object.getOwnPropertyDescriptor((e instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement).prototype, "value").set.call(e, ""); else e.textContent = ""; if (!e.isConnected) continue; e.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "deleteContent" })); e.dispatchEvent(new Event("change", { bubbles: true })); if (field) a === null ? e.removeAttribute("autocomplete") : e.setAttribute("autocomplete", a); e.removeAttribute("data-ac-kept"); k++; } s?.clear(); return k; }); ${SWEEP} return m + ":" + n + ":" + w + ":" + u + ":" + b + ":" + m;`),
   // the tab sent to about:blank, its old document gone at the commit, when the emptying cannot run
   blank: () => shape(`await page.goto("about:blank", { waitUntil: "commit", timeout: 10000 }); ${OK}`),
 };
@@ -111,7 +144,7 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
   let pending = ""; // why the last hand ended, for the next answer
   let n = 0;
   let gone = false; // the server ended: nothing more is sent to it or waited for
-  let slot = null; // { hand, cut, why, off, starting, flying, ending, how, shut }
+  let slot = null; // { hand, cut, why, off, starting, flying, ending, how, shut, tried }
 
   // One call of the proxy's own; its answer never reaches the client, a late one neither (server below).
   function run(code) {
@@ -135,16 +168,22 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
     return p;
   };
 
-  // How the end left the tab, in words the room reads: "" when nothing the person typed was left on the page (or the
-  // server is gone, and the page with it), else that it was emptied, one call, or that the page was blanked because it
-  // could not be, one call more; null when neither ran.
-  async function clear() {
+  // How the end of hand s left the tab, in words the room reads: "" when nothing the person typed was left on the page (or
+  // the server is gone, and the page with it), else that it was emptied, one call, with the frames the sweep could not
+  // reach, or that the page was blanked because it could not be, one call more; null when neither ran. A blank sent at
+  // an end of s is kept: a later end of s that finds nothing to empty on about:blank says the page was blanked, since a
+  // blank that answered late went through.
+  async function clear(s) {
     if (gone) return "";
     try {
-      const k = Number(marked(await run(CODE.empty())));
-      if (!Number.isInteger(k) || k < 0) throw new Error("the emptying gave no count");
-      return k ? EMPTIED(k) : "";
+      const got = marked(await run(CODE.empty())).split(":");
+      if (got.length !== 4 || !got.every((v) => /^[0-9]+$/.test(v)) || !["0", "1"].includes(got[3])) throw new Error("the emptying gave no count");
+      const [n, w, u, b] = got.map(Number);
+      const k = n + w;
+      if (!k && b && s.tried) return BLANKED;
+      return k || u ? `${EMPTIED(k)}${u ? `; ${u} frame(s) the browser could not reach were not swept` : ""}` : "";
     } catch {
+      if (!gone) s.tried = true;
       return run(CODE.blank()).then(marked).then(() => BLANKED, () => (gone ? "" : null));
     }
   }
@@ -154,7 +193,7 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
   // the tab stays shut, every call of the room's but browser_hand refused, and a take runs this again.
   async function finish(s, why) {
     await Promise.allSettled([...s.flying]);
-    const how = await clear();
+    const how = await clear(s);
     if (slot !== s) return;
     if (how === null) {
       s.shut = why;
@@ -178,7 +217,7 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
   }
 
   function claim() {
-    const s = { hand: null, cut: "", why: "", off: "", flying: new Set(), ending: null, how: "", shut: "" };
+    const s = { hand: null, cut: "", why: "", off: "", flying: new Set(), ending: null, how: "", shut: "", tried: false };
     slot = s;
     pending = ""; // a new hand's start: the end the kept note tells of is over, never said while this one is live or starting
     s.starting = (async () => {
