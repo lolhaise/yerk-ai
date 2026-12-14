@@ -13,6 +13,7 @@ import asyncio
 import dataclasses
 import hashlib
 import json
+import re
 import sqlite3
 import time
 from datetime import datetime, timezone
@@ -590,3 +591,244 @@ def test_a23_a_run_with_no_line_whose_job_was_edited_while_it_waited_starts_as_b
     go(p.y.workers.complete(first))
     assert units(p) == [first, run["worker"]], "a job worker with no line waited on, or did not start, past a full week"
     assert not p.y.ledger.job_run_get(run["id"])["delivery"] and ops.notified == [] and not p.y.ledger.job_run_get(run["id"]).get("week_under")
+
+
+# Z4-HARDEN. T1 (F1): jobs.run takes a one-shot out of the file only while the file's table is the one it fired, by its content,
+# so a hand edit made between its fire and its removal stays in the file, is told once to the machine room and its line is read
+# at the launch; a run no daemon took finds the edited job at its retry. T2 (F2): JOB_WEEK_ONCE only of the run's own one-shot.
+# T3 (F3): a worker's card in a room with people names no account, waiting, running or settled. T4: M1 and M4. The judge's tests
+# (F1 twice, F3, M1, M4) with every rule assert as the judge wrote it; their scaffolding's changes are named in the report.
+
+FACTS = re.compile(r"\d+%|\bweek\b|its line|week_under|\b(?:a0|a1)\b")      # the hold's own facts, the account's name among them
+LINE_WORDS = re.compile(r"\d+%|\bweek\b|its line|week_under")                # the percent and the line alone
+
+
+def seen(ch):
+    """Every text a room was given: sends, notices, replies, worker cards (opened and settled)."""
+    return ([t for _, t, *_ in ch.sent] + [t for _, t in ch.notified] + [t for t, _ in ch.replies] + [t for t, _ in ch.notices]
+            + [t for _, t, *_ in ch.cards] + [t for _, t, *_ in ch.settled])
+
+
+def place(p, how):
+    """Where an owners-only alert would land: the machine room the owner's (as machine() sets it), none and no ops room, the
+    room with people as the machine room, or as [jobs] ops_room with no machine room."""
+    confs = p.y.room_confs
+    if how == "machine_owner":
+        assert confs["work-room"].get("role") == "machine"
+        return
+    confs["work-room"].pop("role", None)
+    p.y.jobs.ops_room = ""
+    if how == "machine_people":
+        confs["family-room"]["role"] = "machine"
+    if how == "ops_people":
+        p.y.jobs.ops_room = "family-room"
+    assert p.y.jobs.alert_room("family-room") == "family-room" and str(confs["family-room"].get("privacy", "owner")) != "owner"
+
+
+def no_facts_in(p, fam, run, rx=FACTS):
+    """Nothing of the hold's reached the room with people (its channel and cards), and no file of the job worker's folder names
+    the line, a percent or its week."""
+    hits = [t for t in seen(fam) if rx.search(t)]
+    assert hits == [], f"the room with people was given the owner's facts: {hits}"
+    if run.get("worker"):
+        folder = Path(p.y.ledger.worker_get(run["worker"])["staging"])
+        bad = [str(f.relative_to(folder)) for f in folder.rglob("*") if f.is_file()
+               and re.search(rb"week_under|\d+%|of its week|its line is", f.read_bytes())]
+        assert bad == [], f"the job worker's folder holds the hold's facts: {bad}"
+    return True
+
+
+SETTINGS = ["machine_owner", "no_machine_no_ops", "machine_people", "ops_people"]
+
+
+@pytest.mark.parametrize("how", SETTINGS)
+@pytest.mark.parametrize("road", ["waited", "gone"])
+def test_q1_a_hold_at_the_launch_says_nothing_of_the_owners_in_the_room_with_people(tmp_path, monkeypatch, how, road):
+    p, ops, fam = lined(tmp_path, monkeypatch, WIDE, account="a0", **({"when": ONCE} if road == "gone" else {}))
+    place(p, how)
+    first = busy(p)
+    run = waits(p, tmp_path, WIDE)
+    if road == "gone":
+        assert WIDE not in p.y.jobs.jobs(), "the road was not driven: the one-shot is still in the file"
+    fam.cards.clear()                                          # the waiting card (main's own words name the account): test_q1_card
+    kept(p, a0=(72, 5))
+    go(p.y.workers.complete(first))
+    assert units(p) == [first] and held_at_launch(p, run, words.JOB_WEEK_PAST)
+    assert no_facts_in(p, fam, run)
+    told = [t for _, t in ops.notified]
+    tail = GONE if road == "gone" else "next try Mar 4 05:06"
+    assert told == ([f"job {WIDE}: not started, a0 reads 72% of its week, its line is 70%; {tail}"]
+                    if how == "machine_owner" else []), told
+
+
+
+def test_q1_card_a_job_worker_waiting_in_a_room_with_people_names_no_account_on_its_card(tmp_path, monkeypatch):
+    """Evidence, not of this build: main's IN_LINE words ("{nth} in line for account {name}") on the waiting card."""
+    p, ops, fam = lined(tmp_path, monkeypatch, WIDE, account="a0")
+    busy(p)
+    waits(p, tmp_path, WIDE)
+    hits = [t for t in seen(fam) if re.search(r"\ba0\b", t)]
+    assert hits == [], f"the waiting card in the room with people names the account: {hits}"
+
+
+
+@pytest.mark.parametrize("edit", ["line_added", "message"])
+def test_q2_q3_a_one_shot_edited_by_hand_while_jobs_run_hands_it_over_and_then_taken_out(tmp_path, monkeypatch, edit):
+    """The window between jobs.run's read of the file and its taking a one-shot out (its handoff answered): a hand edit there.
+    line_added: the one-shot had no line when jobs.run read it; the owner adds week_under = 70 meanwhile; jobs.run then takes the
+    one-shot out by name, so its run (row line 0) has no line anywhere when it launches."""
+    p = people(tmp_path, monkeypatch)
+    ops, fam = machine(p)
+    j = p.y.jobs
+    j.units = FakeSystemd(tmp_path / "units")
+    under = {} if edit == "line_added" else {"week_under": 70}
+    assert jobs.schedule_add(j.path, j.units, j.env(), WIDE, "agent", ONCE, "Apply for the posts.", "family-room", "UTC",
+                             made=p.y.workers.answering("family-room"), account="a0", **under)["ok"]
+    first = busy(p)
+    kept(p, a0=(69, 5))
+
+    def handoff(payload):
+        out = asyncio.run(j.handle("", payload["job"]))
+        if payload["job"]["action"] != "fire":                 # H1's one line to the machine room, a hand-off of its own
+            return out
+        if edit == "line_added":
+            by_hand(p, 'account = "a0"', 'account = "a0"\nweek_under = 70')
+        else:
+            by_hand(p, "Apply for the posts.", "Apply for the new posts.")
+        return out
+
+    jobs.run(WIDE, p.private, p.state, units=j.units, handoff=handoff)
+    run = max((r for r in p.y.ledger.job_runs() if r["job"] == WIDE), key=lambda r: int(r["id"]))
+    assert run["worker"] and p.y.ledger.worker_get(run["worker"])["waiting"] == 1, run
+    assert WIDE in j.jobs() and j.jobs()[WIDE].week_under == 70, "jobs.run took the edited one-shot out of the file"   # H1
+    kept(p, a0=(72, 5))
+    go(p.y.workers.complete(first))
+    assert run["worker"] not in units(p), f"{edit}: a one-shot's worker started at 72% with week_under = 70 set on its job"
+
+
+# M1: the launch's own comparison at the line itself (A1[70] reads it at the fire alone).
+def test_m1_a_launch_whose_week_reads_exactly_its_line_starts_no_unit(tmp_path, monkeypatch):
+    p, ops, fam = lined(tmp_path, monkeypatch, account="a0")
+    first = busy(p)
+    run = waits(p, tmp_path)
+    kept(p, a0=(70, 5))                                        # exactly the line, fresh
+    go(p.y.workers.complete(first))
+    assert units(p) == [first], "a job's worker started with its week reading exactly its line at its launch"
+    assert held_at_launch(p, run, words.JOB_WEEK_PAST)
+    assert [t for _, t in ops.notified] == ["job apply: not started, a0 reads 70% of its week, its line is 70%; next try Mar 4 05:06"]
+
+
+
+# F1(b): the daemon down past the run's start limit; the owner adds a line to the one-shot by hand meanwhile.
+def test_f1b_a_line_added_by_hand_to_a_one_shot_while_no_daemon_answers_is_read_when_it_is_retried(tmp_path, monkeypatch):
+    import urllib.error
+    p = people(tmp_path, monkeypatch)
+    ops, fam = machine(p)
+    j = p.y.jobs
+    j.units = FakeSystemd(tmp_path / "units")
+    assert jobs.schedule_add(j.path, j.units, j.env(), "once", "agent", ONCE, "Apply for the posts.", "family-room", "UTC",
+                             made=p.y.workers.answering("family-room"), account="a0")["ok"]
+
+    def refused(payload):                                      # no daemon listening; the owner's hand meanwhile
+        if 'week_under' not in j.path.read_text():
+            by_hand(p, 'account = "a0"', 'account = "a0"\nweek_under = 70')
+        raise urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
+
+    jobs.run("once", p.private, p.state, units=j.units, handoff=refused, now=time.time() - 3000)
+    run = max((r for r in p.y.ledger.job_runs() if r["job"] == "once"), key=lambda r: int(r["id"]))
+    assert str(run["delivery"]).startswith(jobs.UNHEARD) and "once" in j.jobs(), run      # H1: the edited one-shot stays
+    kept(p, a0=(72, 5))
+    go(j.retry(run))                                           # the daemon's start: the run no daemon took
+
+
+KEPT_LINE = (f"job {WIDE}: a one-shot that fired, edited in the jobs file since, so the file keeps it as edited; remove it there or "
+             "give it a new time")
+
+
+@pytest.mark.parametrize("edit", ["line_added", "message"])
+def test_t1_a_one_shot_edited_by_hand_after_its_fire_stays_in_the_file_is_told_once_and_its_line_is_read_at_the_launch(
+        tmp_path, monkeypatch, edit):
+    p = people(tmp_path, monkeypatch)
+    ops, fam = machine(p)
+    j = p.y.jobs
+    j.units = FakeSystemd(tmp_path / "units")
+    assert jobs.schedule_add(j.path, j.units, j.env(), WIDE, "agent", ONCE, "Apply for the posts.", "family-room", "UTC",
+                             made=p.y.workers.answering("family-room"), account="a0",
+                             **({} if edit == "line_added" else {"week_under": 70}))["ok"]
+    first = busy(p)
+    kept(p, a0=(69, 5))
+
+    def handoff(payload):                                      # the owner's hand after the fire's hand-off, before the removal
+        out = asyncio.run(j.handle("", payload["job"]))
+        if payload["job"]["action"] == "fire":
+            old, new = ('account = "a0"', 'account = "a0"\nweek_under = 70') if edit == "line_added" else ("posts.", "new posts.")
+            by_hand(p, old, new)
+        return out
+
+    assert jobs.run(WIDE, p.private, p.state, units=j.units, handoff=handoff) == 0
+    run = max((r for r in p.y.ledger.job_runs() if r["job"] == WIDE), key=lambda r: int(r["id"]))
+    assert run["worker"] and p.y.ledger.worker_get(run["worker"])["waiting"] == 1, run
+    job = j.jobs().get(WIDE)
+    assert job and job.week_under == 70 and (job.payload == "Apply for the new posts.") == (edit == "message"), "the edit left the file"
+    assert ops.notified == [("work-room", KEPT_LINE)] and words.JOB_ONCE_KEPT_LINE.format(name=WIDE) == KEPT_LINE, ops.notified
+    assert len(KEPT_LINE) <= jobs.ALERT_MAX and fam.notified == fam.sent == []
+    j.units.next[f"{jobs.UNIT}{WIDE}.timer"] = NEXT            # the edited one-shot's own next fire
+    kept(p, a0=(72, 5))
+    go(p.y.workers.complete(first))
+    assert units(p) == [first] and held_at_launch(p, run, words.JOB_WEEK_PAST), "the line in the file was not read at the launch"
+    assert ops.notified == [("work-room", KEPT_LINE), ("work-room", PAST.format(name=WIDE, pct=72))], ops.notified
+
+
+def test_t2_a_one_shot_set_again_while_its_run_waits_is_told_by_its_own_next_fire_never_as_not_tried_again(tmp_path, monkeypatch):
+    p, ops, fam = lined(tmp_path, monkeypatch, WIDE, when=ONCE, account="a0")
+    first = busy(p)
+    run = waits(p, tmp_path, WIDE)
+    assert WIDE not in p.y.jobs.jobs(), "the road was not driven: the one-shot is still in the file"
+    one_shot(p, WIDE)                                          # set again under the name: a one-shot of its own, line 70
+    p.y.jobs.units.next[f"{jobs.UNIT}{WIDE}.timer"] = NEXT     # its own next fire
+    assert jobs.taken(p.state, WIDE) not in ("", run["generation"])
+    kept(p, a0=(70, 5))                                        # its week at the line at the launch
+    go(p.y.workers.complete(first))
+    assert units(p) == [first] and held_at_launch(p, run, words.JOB_WEEK_PAST) and WIDE in p.y.jobs.jobs()
+    assert ops.notified == [("work-room", f"job {WIDE}: not started, a0 reads 70% of its week, its line is 70%; next try Mar 4 05:06")]
+    assert words.JOB_WEEK_ONCE not in ops.notified[0][1] and fam.notified == []
+
+
+def test_t2_the_runs_own_one_shot_held_at_the_line_is_said_not_to_be_tried_again_and_leaves_the_file(tmp_path, monkeypatch):
+    """A guard: the run's own one-shot (the file's job the one it fired), held at its fire at the line, then gone."""
+    p, ops, fam = lined(tmp_path, monkeypatch, "once", when=ONCE, account="a0")
+    kept(p, a0=(70, 5))
+    rc, run = job_fire(p, tmp_path, "once")
+    assert assert_held(run, words.JOB_WEEK_PAST) and rc == 0 and p.units.calls == [] and "once" not in p.y.jobs.jobs()
+    assert ops.notified == [("work-room", "job once: not started, a0 reads 70% of its week, its line is 70%; a one-shot, so it is not "
+                                          "tried again")] and words.JOB_WEEK_ONCE == "a one-shot, so it is not tried again"
+
+
+def cards_of(ch, wid):
+    return [str(t) for k, t, *_ in ch.cards + ch.settled if k == f"worker:{wid}"]
+
+
+def test_t3_a_job_workers_card_in_a_room_with_people_names_no_account_waiting_running_or_settled(tmp_path, monkeypatch):
+    p, ops, fam = lined(tmp_path, monkeypatch, WIDE, account="a0")
+    first = busy(p)
+    run = waits(p, tmp_path, WIDE)
+    waiting = cards_of(fam, run["worker"])
+    assert waiting and waiting[-1].splitlines()[1] == "\N{MIDDLE DOT} 1st in line for an account", waiting
+    go(p.y.workers.complete(first))                            # a0 frees at 69%: it starts
+    assert units(p) == [first, run["worker"]]
+    go(p.y.workers.complete(run["worker"]))
+    cards = cards_of(fam, run["worker"])
+    assert [k for k, *_ in fam.settled if k == f"worker:{run['worker']}"], "the road was not driven: its card never settled"
+    assert [t for t in cards if re.search(r"\b(?:a0|a1)\b|account a", t)] == [], cards
+
+
+def test_t3_an_owner_rooms_job_worker_card_names_its_account_waiting_and_settled_as_before(tmp_path, monkeypatch):
+    p, ops, fam = lined(tmp_path, monkeypatch, room="work-room", account="a0")
+    first = busy(p)
+    run = waits(p, tmp_path)
+    waiting = cards_of(ops, run["worker"])
+    assert waiting and waiting[-1].splitlines()[1] == "\N{MIDDLE DOT} 1st in line for account a0", waiting
+    go(p.y.workers.complete(first))
+    go(p.y.workers.complete(run["worker"]))
+    settled = [str(t) for k, t, *_ in ops.settled if k == f"worker:{run['worker']}"]
+    assert settled and "account a0" in settled[-1], settled

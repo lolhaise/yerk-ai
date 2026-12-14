@@ -14,7 +14,7 @@
 // the marked fields still on the page are emptied, or the tab sent to about:blank when that cannot run, before the tab is
 // the room's again, and the first answer after an end says why it ended and which of the two. A worker never hands: it has
 // no person to hand to.
-import { handHost, startHand, tailnet } from "./hand.mjs";
+import { handHost, handPublic, handWhere, startHand } from "./hand.mjs";
 
 export const HAND = "browser_hand";
 export const DRIVE = "browser_run_code_unsafe";
@@ -111,7 +111,7 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
   let pending = ""; // why the last hand ended, for the next answer
   let n = 0;
   let gone = false; // the server ended: nothing more is sent to it or waited for
-  let slot = null; // { hand, cut, why, starting, flying, ending, how, shut }
+  let slot = null; // { hand, cut, why, off, starting, flying, ending, how, shut }
 
   // One call of the proxy's own; its answer never reaches the client, a late one neither (server below).
   function run(code) {
@@ -178,7 +178,7 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
   }
 
   function claim() {
-    const s = { hand: null, cut: "", why: "", flying: new Set(), ending: null, how: "", shut: "" };
+    const s = { hand: null, cut: "", why: "", off: "", flying: new Set(), ending: null, how: "", shut: "" };
     slot = s;
     pending = ""; // a new hand's start: the end the kept note tells of is over, never said while this one is live or starting
     s.starting = (async () => {
@@ -195,7 +195,9 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
         s.why = why ?? "";
         const port = Number(settings.browserHandPort) || 0;
         const last = port && Math.min(65535, port + (Number(settings.browserHandPortCount) || 8) - 1);
-        if (!s.cut) hand = await (deps.startHand || startHand)(page, { host, port, last, minutes: Number(settings.browserHandMinutes) || 15, onEnd: (w) => ended(s, w) });
+        const front = handPublic(settings.browserHandPublic, port);
+        s.off = front.why ?? "";
+        if (!s.cut) hand = await (deps.startHand || startHand)(page, { host, port, last, front: front.origin, minutes: Number(settings.browserHandMinutes) || 15, onEnd: (w) => ended(s, w) });
       } catch (err) {
         no = `browser_hand: the view did not start: ${firstLine(err?.message || err)}`;
       }
@@ -212,13 +214,11 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
   }
 
   function handed(s) {
-    const { hand, why } = s;
+    const { hand, why, off } = s;
     const gone = hand.ended();
     if (gone) return said(`browser_hand: the tab was not handed: its view ended before the room was told of its link: ${gone}`, true);
     const left = Math.max(1, Math.round((hand.until - Date.now()) / 60000));
-    const where = hand.host === "127.0.0.1"
-      ? `on this machine alone (${why || "it has no tailnet address: tailscale is not up, or web.json's browserHandListen keeps it there"})`
-      : `on a phone or computer on this machine's ${tailnet(hand.host) ? "tailnet" : "network"}`;
+    const where = handWhere(hand, why, off);
     return said([
       `the browser's tab is on the person's screen for ${left} min at most. Give the person whose form it is this link, in this room, to open ${where}:`,
       hand.link,

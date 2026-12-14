@@ -2,6 +2,7 @@
 // on loopback through hand.mjs and asked through a plain node http client; no browser, no network, no tailscale.
 import assert from "node:assert/strict";
 import http from "node:http";
+import net from "node:net";
 import { test } from "node:test";
 import { ASKED_MS, CODE, DRIVE, HAND, HAND_TOOL, marked, mcpPage, proxy } from "../lib/pwhand.mjs";
 
@@ -53,11 +54,11 @@ async function until(ok, ms = 2000) {
   for (const t0 = Date.now(); !ok(); await new Promise((r) => setTimeout(r, 5))) if (Date.now() - t0 > ms) throw new Error("it did not come in time");
 }
 
-function ask(link, method, path, body) {
+function ask(link, method, path, body, host) {
   const u = new URL(link);
   const key = u.hash.slice("#key=".length);
   return new Promise((resolve, reject) => {
-    const headers = { host: u.host, "x-yerk-hand": key, ...(body ? { "content-type": "application/json" } : {}) };
+    const headers = { host: host ?? u.host, "x-yerk-hand": key, ...(body ? { "content-type": "application/json" } : {}) };
     const r = http.request({ host: u.hostname, port: u.port, method, path, headers, agent: false }, (res) => {
       const parts = [];
       res.on("data", (b) => parts.push(b));
@@ -67,6 +68,22 @@ function ask(link, method, path, body) {
     r.end(body ? JSON.stringify(body) : undefined);
   });
 }
+
+// What the owner's front does with a call to a link on it: sends it on to the view's port on this machine, the port the
+// link's path names, its Host and its path as they came (a tunnel keeps both).
+function viaFront(link, method, path, body) {
+  const u = new URL(link);
+  const port = Number(u.pathname.split("/")[1]);
+  return ask(`http://127.0.0.1:${port}/${port}/hand${u.hash}`, method, `/${port}${path}`, body, u.host);
+}
+
+// A port free on loopback now.
+const freePort = () => new Promise((resolve) => {
+  const s = net.createServer().listen(0, "127.0.0.1", () => {
+    const port = s.address().port;
+    s.close(() => resolve(port));
+  });
+});
 
 test("the server's tool list gains browser_hand, and every other line goes on as it came", async () => {
   const { p, got } = wired();
@@ -110,6 +127,25 @@ test("the wall the room met: its browser's tab goes on the person's screen, draw
   assert.equal((await ask(link, "GET", "/hand/frame")).status, 410);
   await p.client(call(11, "browser_click", { target: "Submit" }));
   assert.ok(got.lines.some((m) => m.id === 11));
+});
+
+// need 191: the link was the view's own address alone, which a person on no network of the owner's cannot open.
+test("the wall the room met: with browserHandPublic and browserHandPort set, browser_hand's link is on the owner's front, its port in the path, and the view answers what the front forwards", async () => {
+  const first = await freePort();
+  const { p, got } = wired({ settings: { browserHandMinutes: 15, browserHandListen: "127.0.0.1", browserHandPort: first, browserHandPortCount: 1, browserHandPublic: "https://hand.example.org" } });
+  await p.client(call(7, HAND, { action: "hand" }));
+  const text = textOf(got.toClient.find((m) => m.id === 7));
+  assert.match(text, /to open on any phone or computer, on any network \(through the front web\.json's browserHandPublic names\):\n/);
+  const link = text.split("\n")[1];
+  assert.match(link, new RegExp(`^https://hand\\.example\\.org/${first}/hand#key=[A-Za-z0-9_-]{43}$`));
+  const frame = await viaFront(link, "GET", "/hand/frame");
+  assert.equal(frame.status, 200);
+  assert.deepEqual(frame.body, JPEG);
+  assert.equal((await viaFront(link, "POST", "/hand/input", { tap: [640, 360] })).status, 204);
+  assert.ok(got.codes.some((c) => c.includes("page.mouse.click(640, 360)")));
+  await p.client(call(8, HAND, { action: "take" }));
+  assert.match(textOf(got.toClient.find((m) => m.id === 8)), /the tab is back/);
+  assert.equal((await viaFront(link, "GET", "/hand/frame")).status, 410);
 });
 
 test("an end the room did not make is said before the next answer, with nothing more when nothing typed was left", async () => {

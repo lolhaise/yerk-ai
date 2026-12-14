@@ -695,6 +695,27 @@ asked_as = ["use a different card", "pay with a different card", "use another ca
             "not the saved card", "use my other card", "a different card than the one saved", "add a new card at checkout",
             "use a different payment method"]
 
+# need-2026-12-13-193: a room asked for a signed-in site's own data, a list its page shows a screen at a time, opened the
+# site's JSON API address in the browser, and the site answered Page Not Found: a page load sends no header of the room's,
+# and that API answers only a request carrying the header the site's own pages send (its app's id).
+[abilities.site-data]
+state = "built"
+what = "Reads a signed-in site's own data pages, such as its JSON API, through the browser ability's browser: a GET run inside one of the room's tabs on that site, with its session and the request headers the site's own pages send, so a list a page shows a screen at a time comes into the room's work folder a page of the API at a time."
+how = [
+  "One browser action, fetch, on one of the room's tabs: the address or a path on that tab's own site, and the request headers the site's own pages send (an app's id, say); a plain open of that address sends no header, so such an API answers it Page Not Found.",
+  "The page's own request: the site's cookies go with it as with any request the page makes, and none is given, read or returned; GET only, so nothing is sent or changed.",
+  "The tab's own site only: the address is resolved against the tab's address as the browser itself lists it, and another scheme, host or port is refused before the page is asked; the page asks in the browser's same-origin mode, so a redirect to another site fails in the browser itself.",
+  "Refused before anything is asked: a Cookie header, a header the browser sets itself and a method override, by name; a tab on Discord's own app, on a payment service's host, one a saved login or card was typed into, and one the owner holds.",
+  "Saved whole in the room's work folder: as text, scrubbed of every secret the plug-in keeps, in a folder of its own walked a part at a time and never through a link; the reply names its path, with its first characters and a JSON answer's top level (a list's next-page cursor, say) inside the untrusted wrap, so the room reads the file with its shell and fetches the next page.",
+  "Misses in words, nothing saved: the site's refusal with its answer shown (a sign-in page, a Page Not Found), an answer that is no text (a file a control gives is download's), an empty answer and a request the page could not make; an answer past 2 MB is saved cut and said, to ask the site for less.",
+]
+tier = "free"
+needs = "the browser ability with fetch in its plug-in, its browser signed in to the site"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["needs a request header", "send a custom header", "fetch from inside the page", "the site's json api",
+            "page not found on the api", "read the signed-in api"]
+
 # need-2026-11-01-33: a room asked to cancel a booking by the Cancel link in its confirmation mail had the mail's words and
 # no link's address, since the mail tool's text strips the tags, and the mail would not open by its row in the browser.
 # need-2026-11-07-74: a room asked whether a guest booking was still live read its mails with every link stripped again,
@@ -2171,7 +2192,7 @@ asked_as = ["messages from the website", "the website's webhook", "chat on the w
 # writes), so a person had to run it.
 [abilities.new-room]
 state = "built"
-what = "Makes a new room for a person when the owner asks an owner room for one, for a test or for someone new: the room's `new_room` tool makes a private Discord channel NAME-on-yerk with the person let in by their Discord user id (the owner's own for a test the owner plays) and the room behind it, made like a person room on Discord (its `like`, else the last one) by `yerk room add`'s own road, so that room's wall is reused and nothing else of it: sealed, a layer of its own with a new persona and rulebook from the person template (no file of that room's read; a value of it naming that room or holding one of its folders stops it), the channel letting in the owner, the bot and the person alone, the voice file the room names (in a folder it writes itself, its work folder or one its shell's sandbox lets it write, never one holding or inside Yerk's or an account's, never its layer or a `read` folder; never a hidden name there, a secret or a text of a secret's shape; read part by part with no link on the way, within the room_voice budget), its persona's section on its person filled with the room's one sentence on who the person is and the owner's name ([import] me), the block loaded and through the people guard before anything is written, rooms.toml backed up first; no test webhook; a name a channel has already refused, as is one Yerk writes a folder of at the private folder's top (backups, memory, secrets), there yet or not. Two calls run one at a time, a setup switch waiting too, and rooms.toml is read again just before the block is written, so neither loses a block. Only on the owner's own words of that turn, in the owner's own rooms, the tool on no other room's allow. A failure after the channel is made deletes it and puts the rest back, rooms.toml's block by its own text, so the name is free again, or the answer says what stays. Then the quiet restart `yerk setup on` uses, which puts rooms.toml and the new layer back when yerkd gives no status on them; the channel stays then. `yerk room add NAME` with no --from makes one the same way from a terminal."
+what = "Makes a new room for a person when the owner asks an owner room for one, for a test or for someone new: the room's `new_room` tool makes a private Discord channel NAME-on-yerk with the person let in by their Discord user id (the owner's own for a test the owner plays) and the room behind it, made like a person room on Discord (its `like`, else the last one) by `yerk room add`'s own road, so that room's wall is reused and nothing else of it: sealed, a layer of its own with a new persona and rulebook from the person template (no file of that room's read; a value of it naming that room or holding one of its folders stops it), the channel letting in the owner, the bot and the person alone, the voice file the room names (in a folder it writes itself, its work folder or one its shell's sandbox lets it write, never one holding or inside Yerk's or an account's, never its layer or a `read` folder; never a hidden name there, a secret or a text of a secret's shape; read part by part with no link on the way, within the room_voice budget), its persona's section on its person filled with the room's one sentence on who the person is and the owner's name ([import] me), the block loaded and through the people guard before anything is written, rooms.toml backed up first; no test webhook; a name a channel has already refused, as is one Yerk writes a folder of at the private folder's top (backups, memory, secrets), there yet or not. Two calls run one at a time, a setup switch waiting too, and rooms.toml is read again just before the block is written, so neither loses a block. Only on the owner's own words of that turn, or their standing word for its `like` for a room the owner alone is let into (`standing-rooms`), in the owner's own rooms, the tool on no other room's allow. A failure after the channel is made deletes it and puts the rest back, rooms.toml's block by its own text, so the name is free again, or the answer says what stays. Then the quiet restart `yerk setup on` uses, which puts rooms.toml and the new layer back when yerkd gives no status on them; the channel stays then. `yerk room add NAME` with no --from makes one the same way from a terminal."
 tier = "free"
 needs = "a person room on Discord to make it like, and Yerk's bot with Manage Channels on the server; nothing to set"
 free_path = "this is the free path"
@@ -2272,13 +2293,34 @@ asked_as = ["read another room's files", "read another room's work", "another ro
 # booked jobs and started workers for itself only), and another room's own files sat outside its Read.
 [abilities.room-admin]
 state = "built"
-what = "Runs every room of the install from any of the owner's rooms: an owner room that is not sealed books a job of any kind (a note, an agent, a script or a watch) for any room with `schedule`'s `room`, starts a worker for any room with `worker`'s `room`, and its Read, Grep and Glob reach each other room's own files, read only (its layer whole when it is a folder of its own, else the persona, rulebook and voice files rooms.toml names), beside that room's work folder (`room-files`). A worker or an agent job for a room whose privacy is not owner runs behind that room's walls, on its own model, one at a time, as a timed job for it always has, and takes what that room's own start takes: its own add-ons, never an account or a model, the rest refused at the start or the booking in a line naming the room; a worker for one with no walls of its own gets none, said in a line. A job booked in or a worker started for another room waits for the owner's word once, as a send there does (the gates' `schedule-elsewhere` and `worker-elsewhere`); a send into another room, an email, a text, a payment and a delete for good still wait for it where the install's gates say so. A sealed room and a room whose privacy is not owner book and start for themselves only, as before."
+what = "Runs every room of the install from any of the owner's rooms: an owner room that is not sealed books a job of any kind (a note, an agent, a script or a watch) for any room with `schedule`'s `room`, starts a worker for any room with `worker`'s `room`, and its Read, Grep and Glob reach each other room's own files, read only (its layer whole when it is a folder of its own, else the persona, rulebook and voice files rooms.toml names), beside that room's work folder (`room-files`). A worker or an agent job for a room whose privacy is not owner runs behind that room's walls, on its own model, one at a time, as a timed job for it always has, and takes what that room's own start takes: its own add-ons, never an account or a model, the rest refused at the start or the booking in a line naming the room; a worker for one with no walls of its own gets none, said in a line. A job booked in or a worker started for another room waits for the owner's word once, as a send there does (the gates' `schedule-elsewhere` and `worker-elsewhere`), but a job in a room the owner gave it their standing word for (`standing-word`); a send into another room, an email, a text, a payment and a delete for good still wait for it where the install's gates say so. A sealed room and a room whose privacy is not owner book and start for themselves only, as before."
 tier = "free"
 needs = "an owner room that is not sealed; nothing to set"
 free_path = "this is the free path"
 asked_as = ["admin over every room", "admin over the rooms", "administer every room", "administer another room", "admin of every room",
             "book a job for another room", "schedule a job for another room", "start a worker for another room", "a worker for another room",
             "another room's persona", "another room's rulebook", "another room's instructions"]
+
+# need-2026-12-13-192: a room that runs other rooms booked one job in each of them, and each booking waited for the owner's word,
+# one a room, since the gates hold a job booked in another room and the schedule tool took no standing word.
+[abilities.standing-word]
+state = "built"
+what = "Books jobs in the rooms the owner names with no approve each time: on the owner's standing word for a room, given once in their own words in an owner room that is not sealed (`schedule` action `standing`, its `room` that room and `said` three or more of the owner's words in the running turn), every job of any kind that room books there runs with no hold where the gates' `schedule-elsewhere` held each one (`room-admin`), each pass a row in the gates ledger naming the owner's message. `what` \"off\" takes it back the same way, and with no `room` the action lists the rooms held and the day each was given. It is kept in the booking room's override, the daemon's own file (rooms.toml is never written), and read at each call: a room rooms.toml no longer names, or a booking room sealed since, holds none, and a room `new_room` made since the start is named before the restart serves it. A worker started there, a send there and a job in a room not named still wait for the word, and a held job in another room tells the room the standing word is there to offer."
+tier = "free"
+needs = "an owner room that is not sealed; the owner's own words in its running turn; nothing to set"
+free_path = "this is the free path"
+asked_as = ["standing word", "no approve each time", "without an approve each time", "book jobs with no approve", "jobs with no approve"]
+
+# need-2026-12-13-195: a room that keeps rooms made ahead of the people they are for took the owner's own words for each room it
+# made, and the standing word for the jobs in each took a second line of theirs after the restart, since `schedule`'s
+# `standing` named no room the running daemon did not serve yet.
+[abilities.standing-rooms]
+state = "built"
+what = "Makes rooms like one person room with no words of the owner's each time: on the owner's standing word for that room, given once in their own words in an owner room (`new_room`'s `standing` \"on\", its `like` that room and `said` three or more of the owner's words in the running turn), a room made like it whose `person` is the owner's own Discord user id, one made ahead of the person it is for, takes no `said`, by `new_room`'s own road and its quiet restart, five a day at most, counted in the room's override, the daemon's own file (rooms.toml holds only the rooms). `standing` \"off\" takes it back the same way, and with no `like` it lists the rooms held and the day each was given. A room so made takes the standing word for jobs the making room holds for its `like` (`standing-word`), by that same message, and the tool's line says so, and its one test sender (`config`'s test-sender-make on its channel, `owner-config`) takes no `said` while the word stands, its ledger row naming the word; `schedule`'s `standing` names any room `new_room` made since the start, so the word for its jobs is given in the turn that made it, before the restart serves it. A room for anyone but the owner, one like a room the word was not given for, one past the day's five, and any room on an install whose owner's Discord id is not set still take the owner's words of the turn."
+tier = "free"
+needs = "an owner room, a person room on Discord to make the rooms like, Yerk's bot with Manage Channels on the server, and the owner's own words in its running turn once; nothing to set"
+free_path = "this is the free path"
+asked_as = ["make rooms ahead", "rooms made ahead", "spare rooms ready", "make rooms with no word each time", "a standing word for new rooms"]
 
 # need-2026-12-09-163: a worker a room with people started saved its browser's files in its own folder, and its shell, whose
 # sandbox wrote that folder alone, could not copy them into the room's work folder, the one place the room reads.
@@ -2410,7 +2452,7 @@ how = [
   "One tab at a time, 15 minutes at most (browserHandMinutes); it ends on the person's Done, the room's take, the tab's close or its time. Until then the room's fill, click and upload on that tab wait; a read after says whether the form went, never taken as sent before that.",
 ]
 tier = "free"
-needs = "room-browser in the room, and the person's device on the box's tailnet (or its network, with browserHandListen set); with neither, the view opens on the box alone and says so"
+needs = "room-browser in the room, and the person's device on the box's tailnet (or its network, with browserHandListen set), or on any network through the owner's own front (hand-anywhere); with none, the view opens on the box alone and says so"
 price = "none"
 free_path = "this is the free path"
 asked_as = ["a live view of the browser", "show me the browser on my phone", "let me solve the captcha on my phone",
@@ -2428,11 +2470,30 @@ how = [
   "Until the tab is back the room's every other browser_ call waits, its reads too, and an answer already on its way is refused; a hand starts only once the room's other calls have answered. Each field the person types in has its autocomplete off while they type, and what they typed and the page did not take is emptied when the tab comes back, or the tab sent to about:blank when that cannot run (when that fails too it stays shut until take tries again), so the person presses the form's own send before Done; browser_snapshot after says whether the form went, never taken as sent before that. A worker never hands, and a worker's copy of the server runs without the proxy.",
 ]
 tier = "free"
-needs = "a stdio Playwright MCP server in the room's mcp tables with hand = true and mcp__SERVER__browser_hand in its allow, node on the daemon's PATH, and the person's device on the box's tailnet (or its network, with browserHandListen set), as form-hand's"
+needs = "a stdio Playwright MCP server in the room's mcp tables with hand = true and mcp__SERVER__browser_hand in its allow, node on the daemon's PATH, and the person's device on the box's tailnet (or its network, with browserHandListen set), or on any network through the owner's own front (hand-anywhere), as form-hand's"
 price = "none"
 free_path = "this is the free path"
 asked_as = ["hand the browser tab to the person", "captcha in the browser_ tools", "hcaptcha at submit", "picture puzzle at submit",
             "let me pass the captcha in that tab"]
+
+# need-2026-12-13-191: a room whose person reaches it from a website, on a device of their own at home, was to hand them a
+# tab for a step only they could do, and the hand's link was the view's own address: the box's tailnet or its network,
+# which that device is on neither of. A tunnel alone did not mend it, since the link named the view's own address and a
+# port that moves inside its range.
+[abilities.hand-anywhere]
+state = "built"
+what = "A handed tab's live view a person on any network opens, a phone or a laptop at their own home: with browserHandPublic in web.json's fetch section, the https address of the owner's own front (a Cloudflare tunnel's host name or a reverse proxy) that forwards to the view, the link form-hand and browser-hand give is on that front, so the person does the page's step themselves, a robot check or a sign-in, with no tailnet or network of the owner's; the browser never solves a check."
+how = [
+  "The link on the owner's front, its port in its path: https://FRONT/PORT/hand, the key in its fragment, so one address serves every room's view on browserHandPort's range (browserHandPortCount ports), the front forwarding /PORT/ to the view on that port, its path as it came and in Host the front's host or the view's own address.",
+  "The view as before behind it: still on its one address (browserHandListen 127.0.0.1 keeps it on loopback, where a front on this machine reaches it), it answers under /PORT/ and takes the front's host in Host, its calls relative to its own page; its key, Done, minutes and every other limit stay form-hand's.",
+  "A setting not taken said: browserHandPublic is an https address of a host alone and needs browserHandPort; one not taken is named in the room's answer, and the link stays the view's own address.",
+]
+tier = "free"
+needs = "form-hand or browser-hand in the room, browserHandPort set, and the owner's own front at an https address (a Cloudflare tunnel or a reverse proxy) forwarding /PORT/ to the view on each port of that range; with none, the link opens on the owner's tailnet or network alone"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["open the live view from home", "the live view from outside my network", "the hand's link through my tunnel",
+            "pass the captcha from their own phone at home", "a public link to the handed tab"]
 
 [abilities.web-watch]
 state = "built"
@@ -2827,13 +2888,33 @@ free_path = "this is the free path"
 asked_as = ["ask the other assistant", "ask the box", "ask the other bot", "a step only it can do", "tell the other bot",
             "message the other assistant", "get its answer back"]
 
+# need-2026-12-13-194: a room that watches no channel, asked to pass the other assistant on its box a note to act on, was
+# refused by `ask` (it watches no channel), found no Yerk room in that assistant's own channel for `send`, and an add-on's
+# Discord tool reads only: no mirror ran from it to that assistant and no file was set aside for a note to it.
+[abilities.assistant-hand]
+state = "built"
+what = "An owner room that watches no channel hands the other assistant on its box an ask or a note to act on, and gets the answer back: the same `ask` tool, the ask handed over by the box's own command in place of a post, its answer coming back to the room as a turn of its own."
+how = [
+  "The command is yerkd.toml [watch] hand, a list of words, else `hand` in an assistant.json beside an owner room's add-on's server (the hands plug-in's), read only from a file of the owner's no other user writes and none under Yerk's state folder, as its mac.json is; for an OpenClaw assistant, its `agent` command with the lane's session key, --deliver and --message-file last.",
+  "The ask, with the room it came from, goes in a 0600 file in Yerk's state folder whose path is the command's last word, never on a command line; the file is removed when the command ends.",
+  "The command runs off the loop for 15 minutes at most, in a session of its own; what it prints is the answer, cut at 4,000 characters, and comes back as a harness turn of its own with the ask above it as a record, never an order; the ask and the answer go in the room's day log. A failure says the command's own last line, a path in it by its name alone; no answer in time and no such program are said in words.",
+  "One ask at a time, the second refused in words; the ask's words meet the rules a send's do; owner rooms only, the tool on no other room's allow, and [gates.external.ask-out] holds a handed ask as it holds a posted one.",
+  "A room that watches a channel still asks there; with neither a watch nor a command named the refusal names both ways.",
+]
+tier = "free"
+needs = "an owner room, and the box's command that hands the other assistant a message from a file: yerkd.toml [watch] hand, or an assistant.json beside an owner room's add-on's server"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["hand a note to the box", "pass the box a note", "tell the box's assistant", "note to the other assistant",
+            "the room watches no channel", "ask the box from this room"]
+
 # [menu.*]: what a person turns on and off, each built ability in one entry (core: always on); yerk setup reads it
 
 [menu.browser]
 what = "pages, search and pictures from the web, and a browser that opens, reads and fills pages"
 group = "reach"
 default = "on"
-abilities = ["web", "web-documents", "room-browser", "room-chrome", "form-hand", "browser-hand", "bookings-guest", "commons-answers", "oebb-trains", "worker-web"]
+abilities = ["web", "web-documents", "room-browser", "room-chrome", "form-hand", "browser-hand", "hand-anywhere", "bookings-guest", "commons-answers", "oebb-trains", "worker-web"]
 needs = ["node", "chromium"]
 server = "web"
 allow = ["web_fetch", "web_search", "web_image", "web_browser"]
@@ -2859,7 +2940,7 @@ needs = ["program:bwrap"]
 what = "your own Chrome, signed in, for logins, site accounts and buying"
 group = "reach"
 default = "off"
-abilities = ["logins", "site-accounts", "buy", "another-card"]
+abilities = ["logins", "site-accounts", "buy", "another-card", "site-data"]
 needs = ["private"]
 
 [menu.email]
@@ -2942,5 +3023,5 @@ needs = ["later", "key:github"]
 what = "always on: memory, rooms, jobs, workers, the gates and the docs"
 group = "core"
 default = "on"
-abilities = ["abilities", "assistant-ask", "assistant-files", "attachments", "browser-folder", "browser-uploads", "capture", "claude-docs", "data-science", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "new-room", "open-loops", "owner-config", "person-logins", "person-writes", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-admin", "room-files", "room-people", "room-settings", "room-sites", "room-usage", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
+abilities = ["abilities", "assistant-ask", "assistant-files", "assistant-hand", "attachments", "browser-folder", "browser-uploads", "capture", "claude-docs", "data-science", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "new-room", "open-loops", "owner-config", "person-logins", "person-writes", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-admin", "room-files", "room-people", "room-settings", "room-sites", "room-usage", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "standing-rooms", "standing-word", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
 needs = []
