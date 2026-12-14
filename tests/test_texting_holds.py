@@ -626,3 +626,20 @@ def test_his_send_with_thanks_after_it_still_releases_and_thanks_never_carries_a
         assert holds.release(said, NAMES) is None, said
     h, led, _, (a,), later = shown(tmp_path, ("alex", "g-1", ("yes, last week",)))
     assert asyncio.run(h.word("owner-room", "owner", "send it thanks", None, later)) is True and row(led, a)["state"] == "queued"
+
+
+def test_a_clause_before_his_send_that_is_not_assent_makes_it_no_release() -> None:
+    """Before the send only assent ("ok, send it", "looks good, send it"); a clause that is anything else ("no, send it",
+    "wait, send it", "hold on, send it") leaves it the room's to answer."""
+    for said in ("no, send it", "wait, send it", "hold on, send it", "not yet, send it", "nah, send it"):
+        assert holds.release(said, NAMES) is None, said
+    for said in ("ok, send it", "yes, send it", "looks good, send it"):
+        assert holds.release(said, NAMES) == set(), said
+
+
+def test_two_names_in_his_send_pick_no_card_even_while_only_one_of_them_has_one(tmp_path: Path) -> None:
+    """Two names are no plain pick: "send alex beta" sends nothing, also while only Alex has a card waiting; "send alex" does."""
+    h, led, _, (a,), later = shown(tmp_path, ("alex", "g-1", ("yes, last week",)))
+    assert holds.release("send alex beta", NAMES) == {"alex", "beta"}
+    assert asyncio.run(h.word("owner-room", "owner", "send alex beta", None, later)) is False and row(led, a)["state"] == "held"
+    assert asyncio.run(h.word("owner-room", "owner", "send alex", None, later)) is True and row(led, a)["state"] == "queued"
