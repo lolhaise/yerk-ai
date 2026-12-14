@@ -598,7 +598,8 @@ class DiscordChannel:
         if self.word is not None and m.channel.id == self.names[room.name]:
             try:                                  # a word that cannot be read is an ordinary message, never a lost one
                 his = await self.word(room.name, sender, str(m.content or ""), replied(m),
-                                      **({"quoted": q} if (q := self.own_text(m)) else {}))   # its own card's words, when it is
+                                      **({"quoted": q} if (q := self.own_text(m)) else {}),   # its own card's words, when it is
+                                      **({"made": made.timestamp()} if made is not None and hasattr(made, "timestamp") else {}))   # its own time
             except Exception:
                 log.exception("room %s: message %s was not read as a word on a text card", room.name, m.id)
                 his = False

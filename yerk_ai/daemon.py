@@ -1747,11 +1747,13 @@ class Yerkd:
             log.warning("texting: %s in %s did not go: %s", "an edit" if mid else "a card", room, e)
             return ""
 
-    async def texting_word(self, room: str, sender: str, text: str, ref: str | None, quoted: str = "") -> bool:
+    async def texting_word(self, room: str, sender: str, text: str, ref: str | None, quoted: str = "", made: float | None = None) -> bool:
         """Asked by the channel before a message in a room's own channel starts a turn: True, it was the owner's word on a
         text card, or their yes or no to a Discord naming card (discord_answer), and is answered there. `quoted`: the words of
         the card replied to, when it is Yerk's own post; a naming card no longer open (asked more than tdiscord.CARD_DAYS days
-        before this start, or before naming cards were kept in the ledger) is answered with one fixed line and starts no turn."""
+        before this start, or before naming cards were kept in the ledger) is answered with one fixed line and starts no turn.
+        `made`: the message's own time on its channel (his said send counts only after the card showed). A word on a text card
+        is read only in an owner room with no people, as it stands now, whatever the card room was at the start."""
         if ref is not None and ref in self.discord_asked and room == self.discord_to and sender == "owner" and \
                 await self.discord_answer(ref, text):
             return True
@@ -1759,7 +1761,8 @@ class Yerkd:
                 tdiscord.naming(quoted, words.TEXTING_CARD_MARK["dry"]):
             await self.texting_show(self.discord_to, words.DISCORD_GONE.format(days=tdiscord.CARD_DAYS))
             return True
-        return self.holds is not None and await self.holds.word(room, sender, text, ref)
+        return self.holds is not None and self.owner(room) and not self.room_confs[room].get("people") and \
+            await self.holds.word(room, sender, text, ref, made)
 
     def discord_start(self) -> None:
         """[texting.discord] (texting/discord.py): mode dry with a dm, a [texting] report room that is an owner room with no

@@ -837,8 +837,11 @@ TEXTING_OFF, TEXTING_WHERE = "texting is off", "texting works only in {room}"
 TEXTING_TOLD = (   # the report room's own block, every turn while texting is dry or live (J29); no person, no thread
     "[texting] This room is texting's own. Texting answers some of the owner's iMessage threads in their name, only for the people "
     "on the reply list. It is {mode}.\nA card in this room is posted by the texting code, never by you; the owner's reply `send`, `skip` "
-    "or `edit <text>` to a card is taken by the code before your turn starts.\nAny other word of the owner's about a card, a person on the "
-    "reply list or texting itself is yours to answer: read the `texting` tool's `why`, `log` or `sheet` in that turn first.\n"
+    "or `edit <text>` to a card is taken by the code before your turn starts, and so is a plain send of theirs with no reply (\"ok send it\", "
+    "\"yes send\", or send and a first name) once its card showed, when it picks one card: the one it names, or, naming none, the one card waiting. "
+    "When two wait and it names none, it reaches you: ask which, and say they can reply `send` on that card or say send and the name.\n"
+    "Any other word of the owner's about a card, a person on the reply list or texting itself is yours to answer: "
+    "read the `texting` tool's `why`, `log` or `sheet` in that turn first.\n"
     "Call a text sent only when its row says sent.")
 TEXTING_MODE_SAID = {"dry": "dry: replies are drafted and checked, and what would have gone is written down; nothing is sent",
                      "live": "live: a reply goes from the owner's Mac when they release its card, or when it passes the check for a person with standing release on"}

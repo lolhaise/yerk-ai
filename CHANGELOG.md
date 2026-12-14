@@ -9,6 +9,31 @@ files into pieces changes.
 
 ## 2026-12-14
 
+### need-2026-11-16-103-rebuild (the owner's plain send said in the texting room releases the one held card it picks, and nothing else does)
+
+- In the room texting shows its cards in, the owner answered a held card with a plain send and nothing went: only a reply
+  to the card, or the bare word `send` while one card was open, released it, so the room asked again.
+- Now his plain send there with no reply ("send it", "ok send it", "yes send", "looks good, send it", or send and a first
+  name as what to send) releases exactly one held card: the one it names, or the only card with a draft waiting. It goes
+  by the card's own path, as a reply's send does: its hold approved by id and released only for the key of the texts the
+  card shows, queued (dry: would send), the card edited to say sending.
+- Only a message written after that card showed counts: the message's own time on Discord against the time the card
+  showed its draft, kept in a new `shown_at` column of the ledger's `texting` table. A card shown before this change, a
+  message whose time is unknown, and an edit of an older message (it runs as an edited message) send nothing.
+- When in doubt it is no release, and every character is read: a question, a no or a later ("don't send it", "not yet",
+  "wait", "hold it", "send it later"), a send turned on him or on two things, a retraction in the same message, the word
+  in quotes, in curly quotes, beside an apostrophe or a mark ("don't send'em yet", "what does 'send' do?"), two cards and
+  no name (the room asks which), two names, a name beside the send but not its object, and a room with people in it, read
+  as it stands now, each send nothing and reach the room as an ordinary message. A card that only asks is no card his
+  send could mean while one has a draft.
+- A reply to a card is read the same way: a first word of send no longer releases it whatever follows ("send it later",
+  "send it?" and "send me the log first" each queued the card's text). A plain release written as a reply ("ok send it")
+  sends that card, and one written before the card showed its draft (a newer burst edited it in place) sends nothing.
+  The approval word, `skip` and `edit <text>` as a reply are read as before.
+- **Upgrading:** nothing to set: the ledger adds `shown_at` at the next start, and a card shown before it is released by a
+  reply alone. budgets.toml's `[code] lines` rises by 90 to 50,776, with its dated note; an install with its own
+  budgets.toml takes the same line.
+
 ### need-2026-11-05-60-rebuild (in your own room, a plain "send it" sends the one held email)
 
 - In an owner room, when the room holds one email for your word and has shown it to you, a new message of yours that is a
