@@ -209,3 +209,52 @@ def test_a_reconnect_is_answered_between_turns_and_mid_turn_and_two_asks_at_once
             for t in both:
                 t.join(30)
             assert got == {"size": 5000, "again": ""}
+
+
+def test_a_browser_started_by_a_script_that_names_no_file_leaves_the_login_to_the_next_turn_and_the_process_closes_as_the_turn_ends(y, tmp_path):
+    """A browser started by a script of its own, handed the room's name alone, names no browser.env, so no add-on is started
+    again and the line says the login types from the room's next turn: that turn must come on the file, so the make marks
+    the room's process to close as its running turn ends (stale), never under it, where before it waited for the idle
+    close; with no turn running the process closes at once."""
+    y.room_confs[ROOM]["mcp"] = {"browser": {"command": "/opt/room-browser/run", "args": [ROOM]}}
+    room = y.rooms[ROOM]
+    room._start(y.accounts[0])
+    rp, room.busy = room.rp, True                                    # a turn running
+    try:
+        made = make(y)
+        assert made["line"] == lines(why=words.LOGIN_NO_READER) and made["restarted"] is False and asked(tmp_path) == []
+        assert room.stale is True and room.rp is rp and rp.alive()   # closed at the turn's end, never under it
+    finally:
+        room.busy = False
+    assert make(y, "example-board")["line"] == lines("example-board", words.LOGIN_NO_READER)      # no turn running: closed now
+    assert room.rp is None and not rp.alive() and room.stale is False and asked(tmp_path) == []
+
+
+def test_an_http_add_on_is_never_a_reader_whatever_its_table_names():
+    """An add-on Claude Code starts no process for reads no file at a start of its own: one whose table names the room's
+    browser.env in an arg or an env value, as a stdio one would, is still none of the file's readers, nor is an sse one."""
+    p = f"/srv/private/secrets/rooms/{ROOM}/browser.env"
+    assert logins.readers(ROOM, {"http": {"type": "http", "url": "http://127.0.0.1:9/mcp", "args": ["--secrets", p], "env": {"SECRETS_FILE": p}}}) == []
+    assert logins.readers(ROOM, {"sse": {"type": "sse", "url": "http://127.0.0.1:9/sse", "args": [p]}}) == []
+    assert logins.readers(ROOM, {"stdio": {"type": "stdio", "command": "browser-mcp", "args": ["--secrets", p]}}) == ["stdio"]
+
+
+def test_an_ask_waits_while_another_holds_the_process(tmp_path, monkeypatch):
+    """One control request at a time, held here and not left to a race: while one ask has the process, a reconnect asked
+    beside it writes nothing and waits; let go, it is asked and answered. Two asks in flight at once would each drop the
+    other's answer as not its own, and both would run out their waits."""
+    monkeypatch.setenv("YERK_CLAUDE", str(FAKE))
+    monkeypatch.setenv("FAKE_CLAUDE_ASKS", str(tmp_path / "asks.jsonl"))
+    cfg = tmp_path / "mcp.json"
+    cfg.write_text(json.dumps({"mcpServers": {"browser": {"command": "npx", "args": []}}}))
+    spec = RoomSpec(room="r1", model="m", cwd=tmp_path, tools=["Read"], mcp_config=cfg)
+    with RoomProcess(spec, Account("one", tmp_path / "cfg"), tmp_path) as rp:
+        rp.start()
+        got: list[str] = []
+        with rp._ask_lock:                                           # another ask has the process
+            waiting = threading.Thread(target=lambda: got.append(rp.reconnect("browser")))
+            waiting.start()
+            waiting.join(0.5)
+            assert waiting.is_alive() and got == [] and asked(tmp_path) == []      # nothing written meanwhile
+        waiting.join(20)
+        assert got == [""] and [a["subtype"] for a in asked(tmp_path)] == ["mcp_reconnect"]
