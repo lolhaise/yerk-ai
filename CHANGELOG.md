@@ -9,6 +9,40 @@ files into pieces changes.
 
 ## 2026-12-13
 
+### need190-sweep-2026-12-13 (every password field on a handed tab is emptied at the hand's end, whatever the page did to it)
+
+- `browser_hand`'s end emptied only the fields the person's own text and keys had marked, and the marks live in the
+  page's own world: a page that swapped its password field for a new element kept the typed password, so the room's next
+  `browser_snapshot`, and the page file the server writes after the room's next click, showed it; a field inside a
+  closed shadow root was never marked at all.
+- Now the end's one call empties the marked fields and then sweeps the whole page through the browser's own protocol: a
+  session for the page and one for each frame of a process of its own, each document read through its frames and its
+  open and closed shadow roots, and every input whose type is password, whose autocomplete names `current-password`,
+  `new-password` or `one-time-code`, or whose name or id holds passw, pwd, passcode or passphrase (never a checkbox,
+  radio, button, submit, reset, image, file, range or color) emptied in a world of the sweep's own, which no script of
+  the page reaches, then input and change, so a framework's state follows. The room's own password fields are emptied
+  too, and `browser_hand`'s description says so: a room that filled one fills it again after it reads the page.
+- Either both ran or the call fails and the tab is sent to about:blank, as before. Its answer is counts alone, never a
+  value of the page's: the note's field count is both together, and a frame the browser could not reach is named by its
+  count. A `take` after a tab that stayed shut, finding the page at about:blank with nothing to empty after a blank that
+  answered late, now says the page was blanked.
+- A page served as XHTML (`application/xhtml+xml`) kept a typed password the sweep should have emptied: the browser
+  names such a page's fields in lower case and the sweep read only the upper-case name. Its fields are found as on any
+  other page now.
+- The first text or key the person sends to a field now also writes `data-ac-kept` on the field, its own autocomplete
+  as it was. A page that swapped a one-time-code box, or a shown password with no password name, for a copy of itself
+  left the typed text readable, since the copy carried the mark's autocomplete `off` and nothing else to find it by;
+  now the copy carries the attribute, and the end empties every element that has it (an input, a textarea or a
+  contenteditable's copy), puts its autocomplete back and takes the attribute off. A field the page took out of the
+  document is emptied too, so it is empty when the page puts it back. A text field the room filled and the person
+  never typed in still keeps its value.
+- Still limits, in docs/GUIDE.md's words: an on-screen keypad's taps, a copy the site keeps in its script and shows
+  again or writes back into the box (after the end too), what a site writes into its own developer log, a password the
+  site puts in a new plain box of its own with no password type, autocomplete or name, and a page that takes the
+  `data-ac-kept` attribute off the box (press the site's own hide control before Done).
+
+**Upgrading:** nothing to set: a room's browser server takes it at its next start.
+
 ### room-doors-2026-12-12 (a room with people's shell is shut out of the doors its workers are shut out of)
 
 - A room with people's shell is denied every door a worker started from it is shut out of, read from the same list each
