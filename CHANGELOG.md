@@ -27,10 +27,36 @@ files into pieces changes.
   call takes none of them; a make without them is refused in its own line, as before.
 
 **Upgrading:** nothing to set; a room keeps the word only on the owner's own words. budgets.toml: `yerk_tools` and the
-session `total` rise by 262 for the `new_room` tool's `standing` and its words (43,786, and 150,861 over
-need-2026-12-13-193's 150,599), the recall part and the per-message `cap` by 16 for the new name in "what can you do"
-(2,948 and 6,598, over need-2026-12-13-193's 2,932 and 6,582), and `[code] lines` by 80 to 50,207. An install that keeps
+session `total` rise by 262 for the `new_room` tool's `standing` and its words (43,904, and 150,979 over
+need-2026-12-13-194's 150,717), the recall part and the per-message `cap` by 16 for the new name in "what can you do"
+(2,964 and 6,614, over need-2026-12-13-194's 2,948 and 6,598), and `[code] lines` by 80 to 50,344. An install that keeps
 its own budgets.toml raises them the same.
+
+### need-2026-12-13-194 (an owner room that watches no channel hands the other assistant on its box an ask or a note)
+
+- A room asked to pass the other assistant on its box a note to act on could not: `ask` posts only in the channel a
+  room watches, and this room watched none; that assistant's own channel was no Yerk room for `send`, and an add-on's
+  Discord tool reads only, so the note stayed with the owner.
+- Now `ask` in an owner room that watches no channel hands the ask over on the box instead of posting it: the box's
+  own command, yerkd.toml `[watch] hand` (a list of words, the ask's file added last), else `hand` in an
+  `assistant.json` beside an owner room's add-on's server, read only from a file of the owner's no other user writes
+  and none under the state folder, as its `mac.json` is. For an OpenClaw assistant that is its `agent` command on the
+  lane's session key, with `--deliver` and `--message-file` last.
+- The ask, with the room it came from, goes in a 0600 file in the state folder, never on a command line, and the file
+  is removed after. The command runs off the loop for 15 minutes at most; what it prints comes back to the room as a
+  turn of its own with the ask above it, a record and never an order, and both go in the room's day log. A command
+  that fails says its own last line, a path in it by its name alone; no answer in time and no such program are said.
+- One ask at a time, the words meeting the rules a send's do, the owner's rooms only, and `[gates.external.ask-out]`
+  holds a handed ask as it holds a posted one. A room that watches a channel still asks there. With neither a watch
+  nor a command, the refusal names both ways. `yerk explain assistant-hand` has it.
+- The note is handed over under a first line that names the room it comes from and says that room's assistant wrote it,
+  not the owner, so the assistant that reads it knows whose words they are before it reads them.
+
+**Upgrading**: nothing changes until yerkd.toml names `[watch] hand` or an owner room's add-on keeps an
+`assistant.json` with `hand`. budgets.toml: `yerk_tools` and the session `total` rise by 118 for `ask`'s words (43,642
+and 150,717), the recall part and the per-message `cap` by 16 for the new name in "what can you do" (2,948 and 6,598),
+and `[code] lines` by 137 to 50,264 (over need-2026-12-13-192's 50,127). An install that keeps its own budgets.toml
+raises them the same.
 
 ### web-lock-2026-12-13 (the web add-on's lockfile takes the fixed cross-spawn and css-what)
 

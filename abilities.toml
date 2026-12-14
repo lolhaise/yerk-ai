@@ -2888,6 +2888,26 @@ free_path = "this is the free path"
 asked_as = ["ask the other assistant", "ask the box", "ask the other bot", "a step only it can do", "tell the other bot",
             "message the other assistant", "get its answer back"]
 
+# need-2026-12-13-194: a room that watches no channel, asked to pass the other assistant on its box a note to act on, was
+# refused by `ask` (it watches no channel), found no Yerk room in that assistant's own channel for `send`, and an add-on's
+# Discord tool reads only: no mirror ran from it to that assistant and no file was set aside for a note to it.
+[abilities.assistant-hand]
+state = "built"
+what = "An owner room that watches no channel hands the other assistant on its box an ask or a note to act on, and gets the answer back: the same `ask` tool, the ask handed over by the box's own command in place of a post, its answer coming back to the room as a turn of its own."
+how = [
+  "The command is yerkd.toml [watch] hand, a list of words, else `hand` in an assistant.json beside an owner room's add-on's server (the hands plug-in's), read only from a file of the owner's no other user writes and none under Yerk's state folder, as its mac.json is; for an OpenClaw assistant, its `agent` command with the lane's session key, --deliver and --message-file last.",
+  "The ask, with the room it came from, goes in a 0600 file in Yerk's state folder whose path is the command's last word, never on a command line; the file is removed when the command ends.",
+  "The command runs off the loop for 15 minutes at most, in a session of its own; what it prints is the answer, cut at 4,000 characters, and comes back as a harness turn of its own with the ask above it as a record, never an order; the ask and the answer go in the room's day log. A failure says the command's own last line, a path in it by its name alone; no answer in time and no such program are said in words.",
+  "One ask at a time, the second refused in words; the ask's words meet the rules a send's do; owner rooms only, the tool on no other room's allow, and [gates.external.ask-out] holds a handed ask as it holds a posted one.",
+  "A room that watches a channel still asks there; with neither a watch nor a command named the refusal names both ways.",
+]
+tier = "free"
+needs = "an owner room, and the box's command that hands the other assistant a message from a file: yerkd.toml [watch] hand, or an assistant.json beside an owner room's add-on's server"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["hand a note to the box", "pass the box a note", "tell the box's assistant", "note to the other assistant",
+            "the room watches no channel", "ask the box from this room"]
+
 # [menu.*]: what a person turns on and off, each built ability in one entry (core: always on); yerk setup reads it
 
 [menu.browser]
@@ -3003,5 +3023,5 @@ needs = ["later", "key:github"]
 what = "always on: memory, rooms, jobs, workers, the gates and the docs"
 group = "core"
 default = "on"
-abilities = ["abilities", "assistant-ask", "assistant-files", "attachments", "browser-folder", "browser-uploads", "capture", "claude-docs", "data-science", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "new-room", "open-loops", "owner-config", "person-logins", "person-writes", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-admin", "room-files", "room-people", "room-settings", "room-sites", "room-usage", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "standing-rooms", "standing-word", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
+abilities = ["abilities", "assistant-ask", "assistant-files", "assistant-hand", "attachments", "browser-folder", "browser-uploads", "capture", "claude-docs", "data-science", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "memory-index", "mention-recall", "new-room", "open-loops", "owner-config", "person-logins", "person-writes", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-admin", "room-files", "room-people", "room-settings", "room-sites", "room-usage", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "standing-rooms", "standing-word", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
 needs = []
