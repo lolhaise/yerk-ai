@@ -1634,8 +1634,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 2026-12-13, need-2026-12-13-195 folded over need-2026-12-13-194 (main 057010e6, at 50,264): 50,344, the folded tree counted, 50,264 plus the branch's 80 (daemon.py 68, words.py 9, mcp_server.py 3), no line both sides wrote alike; the files both changed, daemon.py, mcp_server.py and words.py, merged by themselves.
 
 2026-12-13, need-2026-12-13-195's fix: a job booked in a room new_room made since the start, before the restart serves it, refused by the gate before any hold and by the tool alike (it was held for the owner's approve, then refused as no room), and the made line's jobs clause saying the word holds once the restart serves it, not folded to fit: daemon.py 10 (unserved 6, 2 of them its docstring, with the blank line before it; the gate's refusal 2; the tool's 2), words.py 2 (the refusal's two lines). 50,356: 50,344 plus 12.
+2026-12-13, need-2026-12-13-195's second fix: the one test sender of a room made on the owner's standing word made with no words of theirs (config's test-sender-make took `said` for each room made on it), while that word stands, taken first under rooms_lock and put back on a refusal, its row naming the word, not folded to fit: daemon.py, words.py. 50,389: 50,356 plus 33.
 
-- `lines = 50356`
+- `lines = 50389`
 
 ## Uncapped
 

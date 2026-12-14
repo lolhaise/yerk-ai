@@ -55,13 +55,14 @@ def test_a_room_made_on_the_owner_s_standing_word_takes_no_words_of_theirs_and_i
     override(y).write_text(json.dumps({"effort": "high"}))
     assert word(y, home) == {"ok": True, "line": W.MAKES_ON.format(like="her-room", most=MAKES_A_DAY)}
     assert ahead(y, home, voice) == {"ok": True, "line": W.NEW_ROOM_MADE.format(room="spare-one-on-yerk", like="her-room", channel=MADE)
-                                     + f"\n{W.DONE} restart waits"}
+                                     + W.MAKES_SENDER + f"\n{W.DONE} restart waits"}
     b = rooms(y.private)["spare-one-on-yerk"]
     assert b["people"] == [OWNER] and b["sealed"] is True and b["channel"] == f"discord:{MADE}"
     assert [c[3]["name"] for c in fake.calls if c[0] == "create_channel"] == ["spare-one-on-yerk"]
     assert [c["name"] for c in changes] == ["spare-one-on-yerk"]
     got, today = json.loads(override(y).read_text()), datetime.now(y.memory.tz).date().isoformat()
     assert got["effort"] == "high" and got["made"] == [today, 1] and [(m["like"], m["by"]) for m in got["makes"]] == [("her-room", "m:m-5")]
+    assert [(c["room"], c["like"], c["by"]) for c in got["senders"]] == [("spare-one-on-yerk", "her-room", "m:m-5")]
 
 
 def test_on_the_word_a_room_for_someone_else_one_like_no_room_it_was_given_for_or_one_past_the_day_s_count_waits(made):  # noqa: F811
@@ -126,7 +127,7 @@ def test_a_room_made_on_the_word_takes_the_word_for_jobs_its_like_has_and_a_room
     assert asyncio.run(y.tool_schedule("example-room", standing)) == {"ok": True, "line": W.STANDING_ON.format(room="her-room", word="approve")}
     word(y, home)
     assert ahead(y, home, voice) == {"ok": True, "line": W.NEW_ROOM_MADE.format(room="spare-one-on-yerk", like="her-room", channel="70")
-                                     + W.MAKES_JOBS.format(word="approve", like="her-room") + f"\n{W.DONE} restart waits"}
+                                     + W.MAKES_SENDER + W.MAKES_JOBS.format(word="approve", like="her-room") + f"\n{W.DONE} restart waits"}
     home.inflight = [Inbound("m-9", "owner", ASK)]
     assert tool(y, voice=str(voice))["ok"]                              # tryout-on-yerk, on the owner's words: no word carried
     assert set(y.standing("example-room")) == {"her-room", "spare-one-on-yerk"}
@@ -186,3 +187,57 @@ def test_the_tool_takes_standing_through_the_server_and_its_other_words_are_no_l
     got = asyncio.run(server.call_tool("new_room", {"standing": "on", "like": "her-room", "said": SAID}))
     assert json.loads((got[0] if isinstance(got, tuple) else got)[0].text) == {"ok": True, "line": W.MAKES_ON.format(
         like="her-room", most=MAKES_A_DAY)}
+
+
+class Hooks:
+    """Discord's side of config's test-sender-make: the bot's make on a channel, and the webhook's own record. No test
+    reaches Discord; the token is made up."""
+
+    def __init__(self):
+        self.made: list[tuple[int, str]] = []
+
+    async def make(self, cid, *, name):
+        self.made.append((cid, name))
+        return {"id": str(60 + len(self.made)), "type": 1, "channel_id": str(cid), "name": name, "token": "made-up-token-of-this-test"}
+
+    async def get(self, address):
+        wid = address.split("/webhooks/")[1].split("/")[0]
+        return {"id": wid, "type": 1, "channel_id": str(self.made[-1][0]), "name": "a-hook", "token": "made-up-token-of-this-test"}
+
+
+def chat(y, to="spare-one-on-yerk", name="spare-chat", said=""):
+    """config's test-sender-make from example-room on `to`'s channel, in a turn that holds no words of the owner's."""
+    return asyncio.run(y.tool_config("example-room", "test-sender-make", to, name, "", "", said))
+
+
+def test_a_room_made_on_the_word_takes_its_one_test_sender_with_no_words_of_the_owner_s(made, monkeypatch):  # noqa: F811
+    """The third wall: a ready room's chat line, the test sender config's test-sender-make makes on its channel, took the
+    owner's words of a turn for every room made on the word. Now a room made on it takes its one test sender with none
+    while the word for its like stands: made, kept and added as with their words, its row naming the word. A second one,
+    one on a room not made on the word, one refused with nothing made (taken again after), and one after the word is
+    taken back each wait for their words, nothing made."""
+    from types import SimpleNamespace as NS
+    y, home, fake, changes, voice = made
+    hooks = Hooks()
+    y.link = NS(test_senders=set())
+    monkeypatch.setattr(y, "webhook_make", hooks.make, raising=False)
+    monkeypatch.setattr(y, "webhook_get", hooks.get, raising=False)
+    word(y, home)
+    assert W.MAKES_SENDER in ahead(y, home, voice)["line"]
+    home.inflight = []
+    assert chat(y, to="her-room") == {"ok": False, "line": W.PEOPLE_NOT_SAID}                # no room made on the word
+    assert chat(y, name="no good") == {"ok": False, "line": W.CONFIG_NAME} and hooks.made == []     # refused: nothing made
+    got = chat(y)
+    assert got["ok"] and got["line"].startswith(W.CONFIG_MADE.format(name="spare-chat", room="spare-one-on-yerk"))
+    assert got["line"].endswith(W.CONFIG_ON_WORD.format(like="her-room")) and y.link.test_senders == {61}
+    assert hooks.made == [(int(MADE), "spare-chat")] and (y.private / "secrets" / "spare-chat.webhook").exists()
+    row = y.ledger.db.execute("SELECT decision, detail FROM gates WHERE gate = 'config' ORDER BY id DESC").fetchone()
+    assert tuple(row) == ("done", "test-sender-make, room example-room, key spare-chat.webhook, id 61, spare-one-on-yerk's channel, "
+                                  "on the standing word m:m-5")
+    assert chat(y, name="second-chat") == {"ok": False, "line": W.PEOPLE_NOT_SAID} and len(hooks.made) == 1   # its one alone
+    assert ahead(y, home, voice, name="spare-two")["ok"]
+    word(y, home, what="off")
+    home.inflight = []
+    assert chat(y, to="spare-two-on-yerk", name="two-chat") == {"ok": False, "line": W.PEOPLE_NOT_SAID} and len(hooks.made) == 1
+    home.inflight = [Inbound("m-7", "owner", "Make the chat line for spare-two-on-yerk too.")]
+    assert chat(y, to="spare-two-on-yerk", name="two-chat", said="make the chat line")["ok"] and len(hooks.made) == 2

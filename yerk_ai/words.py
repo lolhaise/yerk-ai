@@ -1855,7 +1855,10 @@ NEW_ROOM_MADE = ("made: #{room}, its person let in; it starts sealed, from a new
                  "and plug-ins; channel {channel}")
 NEW_ROOM_BY_HAND = "restart yerkd: the new room answers from its start"
 # the owner's standing word that an owner room makes rooms like a person room for the owner alone with no words each time
-MAKES_ON = "kept: a room made from here like {like}, for the owner alone, needs no words of the owner's from now on, {most} a day"
+MAKES_ON = ("kept: a room made from here like {like}, for the owner alone, and its one test sender need no words of the owner's "
+            "from now on, {most} a day")
+MAKES_SENDER = "; its one test sender, config's test-sender-make from here on its channel, needs no `said`"
+CONFIG_ON_WORD = "on the owner's standing word for rooms like {like}: the one test sender of a room made on it"
 MAKES_OFF = "taken back: a room made from here like {like} waits for the owner's words again"
 MAKES_SAME, MAKES_NOW = "not changed: a room made from here like {like} {needs} already", "rooms made from here with no words: {rooms}"
 MAKES_NEEDS = {"on": "needs no words of the owner's", "off": "waits for the owner's words"}

@@ -11,6 +11,7 @@ files into pieces changes.
 
 ### need-2026-12-13-195 (the owner's standing word that one of their rooms makes rooms like a person room, for the owner alone, with no words of theirs each time)
 
+- new_room: a room made on the owner's standing word takes its one test sender (`config` test-sender-make on its channel) with no words of theirs while that word stands; a second one, one on any other room and one after the word is taken back still take their words.
 - A room that keeps rooms made ahead of the people they are for took the owner's own words for each room it made (the
   `new_room` tool's `said`), and the standing word for the jobs in such a room took a second line of theirs after the
   restart, since `schedule`'s `standing` named no room the running daemon did not serve yet.

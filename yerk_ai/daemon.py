@@ -2141,13 +2141,32 @@ class Yerkd:
         return words.MAKES_MOST.format(most=MAKES_A_DAY) if self.made_today(room) >= MAKES_A_DAY else ""
 
     def made_on(self, room: str, like: str, made: str) -> str:
-        """A room made on the owner's standing word: counted for the day in `room`'s override, and the standing word for jobs
-        `room` holds for `like` (standing) given to `made` too, by the same message; the line's end that says so, else ""."""
+        """A room made on the owner's standing word: counted for the day in `room`'s override, its one test sender given the
+        word (senders), and the standing word for jobs `room` holds for `like` (standing) given to `made` too, by the same
+        message; the line's end that says so."""
         over, now, kept = override(self.state, room), datetime.now(self.memory.tz), self.standing(room)
         jobs = {"standing": [*kept.values(), {"room": made, "day": f"{now:%b} {now.day}", "by": kept[like].get("by", "")}]} if like in kept else {}
+        chat = {"room": made, "like": like, "day": f"{now:%b} {now.day}", "by": self.makes(room).get(like, {}).get("by", "")}
         write_private(self.state / "rooms" / room / "override.json", json.dumps(
-            {**over, "made": [now.date().isoformat(), self.made_today(room) + 1], **jobs}))
-        return words.MAKES_JOBS.format(word=self.gates.word, like=like) if jobs else ""
+            {**over, "made": [now.date().isoformat(), self.made_today(room) + 1], "senders": [*self.senders(room).values(), chat], **jobs}))
+        return words.MAKES_SENDER + (words.MAKES_JOBS.format(word=self.gates.word, like=like) if jobs else "")
+
+    def senders(self, room: str) -> dict[str, dict[str, str]]:
+        """The rooms `room` made on the owner's standing word whose one test sender (config's test-sender-make on its channel)
+        it makes with no words of theirs, each with its entry (its room, its like, the day and the message that gave the
+        word), while that word for its like stands (makes): kept in its override at the make (made_on), taken at its sender."""
+        raw, word = override(self.state, room).get("senders"), self.makes(room)
+        return {s["room"]: {k: str(v) for k, v in s.items()} for s in raw if isinstance(s, dict) and isinstance(s.get("room"), str)
+                and (s["room"] in self.room_confs or s["room"] in self.made) and s.get("like") in word} if isinstance(raw, list) else {}
+
+    def sender_word(self, room: str, to: str, back: dict[str, str] | None = None) -> dict[str, str] | None:
+        """`to`'s entry in `room`'s senders taken out of its override before its one test sender is made, and returned (None:
+        not there, so no word); with `back`, that entry put back, the make refused with nothing made."""
+        kept = self.senders(room)
+        got = kept.pop(to, None) if back is None else None
+        write_private(self.state / "rooms" / room / "override.json", json.dumps(
+            {**override(self.state, room), "senders": [*kept.values(), *([back] if back else [])]}))
+        return got
 
     async def new_room(self, room: str, name: str, person: str, voice: str, who: str, like: str, word: bool = False) -> dict[str, Any]:
         """tool_new_room's own steps, under rooms_lock; a name Yerk writes a folder of in the private folder is never taken.
@@ -2205,29 +2224,40 @@ class Yerkd:
         reaches (config_run): a cancelled call still ends in its row."""
         kind = kind.strip().lower()
         ok: bool | str                       # True done, False refused, "made": a webhook made and kept, its add refused; "left"
-        rule = kind if kind in CONFIG_KINDS else "unknown"
+        rule, word = kind if kind in CONFIG_KINDS else "unknown", False     # word: no words, a room made on the standing word's sender
         if not self.owner(room) or room not in self.rooms:
             ok, line, what = False, words.CONFIG_OWNER_ONLY, ""
-        elif self.owner_said(room, said) is None:
+        elif self.owner_said(room, said) is None and not (word := kind == "test-sender-make" and to.strip() in self.senders(room)):
             ok, line, what = False, words.PEOPLE_NOT_SAID, ""
         elif rule == "unknown":
             ok, line, what = False, words.CONFIG_KINDS, ""
         else:                                # the rest on its own task, shielded from this call's cancel: it ends in its row
-            task = asyncio.get_running_loop().create_task(self.config_run(room, kind, to.strip(), name.strip(), file.strip(), hook.strip()))
+            task = asyncio.get_running_loop().create_task(self.config_run(room, kind, to.strip(), name.strip(), file.strip(), hook.strip(), word))
             self.configs.add(task)
             task.add_done_callback(self.config_ended)
             return await asyncio.shield(task)
         return self.config_said(room, rule, ok, line, what)
 
-    async def config_run(self, room: str, kind: str, to: str, name: str, file: str, hook: str) -> dict[str, Any]:
+    async def config_run(self, room: str, kind: str, to: str, name: str, file: str, hook: str, word: bool = False) -> dict[str, Any]:
         """tool_config past the caller's checks, on a task of its own that the call's cancel (the MCP client's
         notifications/cancelled) never reaches: rooms_lock, configure, the row and the log line, so a cancelled call ends as it
         would have, holding the lock until its last write ends and a second call waiting for it. Only yerkd's own stop past
-        its cap cancels it (configs_end): its row then says what it reached (CUT), a write in flight run to its end first."""
+        its cap cancels it (configs_end): its row then says what it reached (CUT), a write in flight run to its end first.
+        `word`: the one test sender of a room made on the owner's standing word, its entry taken first (sender_word)."""
         CUT.set((False, words.CONFIG_STOPPED, ""))
         try:
             async with self.rooms_lock:          # new_room's and setup's lock: one change of Yerk's own files at a time
-                ok, line, what = await self.configure(room, kind, to, name, file, hook)
+                ok: bool | str
+                if (taken := self.sender_word(room, to) if word else None) is None and word:   # taken meanwhile, or the word
+                    ok, line, what = False, words.PEOPLE_NOT_SAID, ""
+                else:
+                    ok, line, what = await self.configure(room, kind, to, name, file, hook)
+                if taken:                        # its row names the word; a refusal made nothing, so its entry is put back
+                    if ok is False:
+                        self.sender_word(room, to, taken)
+                    else:
+                        line += "\n" + words.CONFIG_ON_WORD.format(like=taken.get("like", ""))
+                    what = ", ".join([*([what] if what else []), f"on the standing word {taken.get('by', '')}"])
         except asyncio.CancelledError:
             self.config_said(room, kind, *CUT.get())
             raise
