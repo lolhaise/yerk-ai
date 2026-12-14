@@ -35,7 +35,7 @@ from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from . import (beat, context, curate, deletes, deploy, docs, doctor, due, emails, evidence, gates, github, hooks, inbox, jobs, location, logins, mailcodes,
-               mcp_server, memory, mentions, move, needs, nolink, paycards, pictures, pipeline, render, science, shape, signin, status, taste, texts, transcribe, transcripts, usage, voice_note,
+               handoff, mcp_server, memory, mentions, move, needs, nolink, paycards, pictures, pipeline, render, science, shape, signin, status, taste, texts, transcribe, transcripts, usage, voice_note,
                walls, watch, workers)
 from .walls import SANDBOX, WALL, around, site_packages  # noqa: F401  (moved: walls.py)
 from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
@@ -69,6 +69,7 @@ OWNER_TOOLS = (SETUP_TOOL, "mcp__yerk__new_room", "mcp__yerk__usage", "mcp__yerk
 USAGE_DAYS = 31        # the most days back one `usage` call sums, a month's
 FORM_MOST = 20 << 20   # bytes of a file form_file puts in a room's browser folder, as the web plug-in's upload takes
 WHO_MOST = 300         # characters: the new_room tool's sentence on who the person is, written into the new room's persona
+MAKES_A_DAY = 5        # rooms an owner room makes on the owner's standing word in a day (makes); past it, their words of the turn
 CONFIG_KINDS = ("test-sender-add", "test-sender-remove", "test-sender-make", "key-put", "restart")     # the config tool's named changes
 SENDER_MOST, KEY_MOST = 1024, 64 * 1024     # bytes: a file of a test sender's address, a key the config tool puts in the secrets folder
 WEBHOOK = re.compile(r"https://(?:(?:canary|ptb)\.)?discord(?:app)?\.com/api(?:/v\d{1,2})?/webhooks/(\d{1,20})/[A-Za-z0-9_-]{1,200}")   # its id, then token
@@ -244,7 +245,9 @@ class Yerkd:
         self.released: set[tuple[str, str]] = set()              # (room, call) a gate released for a tool the daemon runs (text, email, delete): once
         self.later: set[asyncio.Task[Any]] = set()               # a gate's notice, posted beside the hook's answer
         self.configs: set[asyncio.Task[Any]] = set()             # config calls in flight, each on its own task (config_run)
+        self.made: set[str] = set()                              # rooms new_room made since the start, served from the restart
         self.transcribing: dict[str, tuple[str, int, str]] = {}  # a room's transcripts run now: its profile's name, its videos, who started it
+        self.handing: set[str] = set()                            # a room whose ask the box's hand command has now (handoff)
         self.stopping = threading.Event()        # set at a stop: a transcripts run pulls and hears no more (transcripts.run)
         self.held_files: dict[str, Path] = {}                    # room -> a held call's exact text too long to show
         self.timing: list[tuple[str, dict[str, Any]]] = []       # hook and tool timings, written in batches
@@ -367,7 +370,7 @@ class Yerkd:
 
     def wall(self, name: str) -> dict[str, Any]:
         """A trusted room's sandbox (walls.wall), from what this daemon reads of the room."""
-        return walls.wall(name, self.room_confs, self.state, self.walled(name), self.people(name))
+        return walls.wall(name, self.room_confs, self.state, self.walled(name), self.people(name), walls.owned(name, self.room_confs, self.private, self.state))
 
     def window(self, name: str) -> int:
         """The tokens a room's session keeps before Claude Code compacts it: rooms.toml `compact_window`, else budgets.toml
@@ -510,9 +513,19 @@ class Yerkd:
         if op != "make":
             return await asyncio.to_thread(logins.listed, self.private, site, mine)
         r = await asyncio.to_thread(logins.make, self.private, name, site, user, room, length, symbols, mine,
-                                    functools.partial(self.alone, room))
-        log.info("logins: %s, make %s", room, f"{r['name']} for {r['site']}" if r["ok"] else "refused")
+                                    functools.partial(self.alone, room), functools.partial(self.browser_again, room) if mine else None)
+        log.info("logins: %s, make %s%s", room, f"{r['name']} for {r['site']}" if r["ok"] else "refused",
+                 "" if "restarted" not in r else ", its browser started again" if r["restarted"] else ", its browser from the next turn")
         return r
+
+    def browser_again(self, room: str) -> str:
+        """A person's room's browser started again on the browser.env a make just wrote (need 196): each of its add-ons that
+        names the file (logins.readers) restarted in its live process (Room.reconnect), so the room types the new login in
+        the same sitting; "" once each is back, else why not, its process then closing as its turn ends (respec)."""
+        if names := logins.readers(room, self.room_confs[room].get("mcp")):
+            return self.rooms[room].reconnect(names, "a login was made, and its browser starts again with it")
+        self.rooms[room].respec("a login was made, and none of its add-ons names its browser.env")
+        return words.LOGIN_NO_READER
 
     async def tool_codes(self, room: str, minutes: int = mailcodes.MINUTES, wait: int = 0) -> dict[str, Any]:
         """The `codes` tool (need 175): the mail a site sent the room's person, forwarded by their own filter to the room's own
@@ -766,10 +779,25 @@ class Yerkd:
     def standing(self, room: str) -> dict[str, dict[str, str]]:
         """The rooms `room` books jobs in with no hold for the owner's word each time, each with its entry (its room, the day and
         the owner's message that gave it): the owner's standing word (schedule_standing, need 192), kept in its override and
-        read at each call. None while `room` is no admin room, and none for a room rooms.toml no longer names."""
+        read at each call. None while `room` is no admin room, and none for a room rooms.toml no longer names; a room new_room
+        made since the start (made) is one, served from the restart."""
         raw = override(self.state, room).get("standing") if self.admin(room) else None
         return {s["room"]: {k: str(v) for k, v in s.items()} for s in raw if isinstance(s, dict) and isinstance(s.get("room"), str)
-                and s["room"] in self.room_confs and s["room"] != room} if isinstance(raw, list) else {}
+                and (s["room"] in self.room_confs or s["room"] in self.made) and s["room"] != room} if isinstance(raw, list) else {}
+
+    def makes(self, room: str) -> dict[str, dict[str, str]]:
+        """The person rooms `room` makes rooms like with no words of the owner's each time, each with its entry (its `like`, the
+        day and the owner's message that gave it): the owner's standing word (new_room's `standing`, need 195), kept in its
+        override and read at each call. None while `room` is no owner room, and none for a room rooms.toml no longer names."""
+        raw = override(self.state, room).get("makes") if self.owner(room) else None
+        return {s["like"]: {k: str(v) for k, v in s.items()} for s in raw if isinstance(s, dict) and isinstance(s.get("like"), str)
+                and (s["like"] in self.room_confs or s["like"] in self.made)} if isinstance(raw, list) else {}
+
+    def unserved(self, given: str) -> str:
+        """The room new_room made since the start that `given` names, while this daemon does not serve it yet, else "": a job
+        booked there is refused, by the gate before any hold and by the tool, never held for a word it would then fail on."""
+        there = gates.room_named(given.strip().lstrip("#"), dict.fromkeys(self.made, {}))
+        return there if there and there not in self.room_confs else ""
 
     def people(self, room: str) -> bool:
         """A room with people whose shell runs inside the daemon's wall (shell = "trusted") and whose layer is its own, as a room
@@ -1342,16 +1370,17 @@ class Yerkd:
 
     async def tool_ask(self, room: str, text: str) -> dict[str, Any]:
         """The `ask` tool (need 179): the calling room's ask posted to the other assistant in the channel it watches by its
-        adapter (DiscordChannel.ask), whose hold there brings the answer back as a turn of its own. The owner's rooms only
-        (spec_for leaves it off every other room's allow too), since that assistant acts as the owner; the words meet the
-        rules a send's do first (turned_back). Free: no spend row."""
+        adapter (DiscordChannel.ask), whose hold there brings the answer back as a turn of its own; a room that watches none
+        hands it over by the box's own command (need 194, hand). The owner's rooms only (spec_for leaves it off every other
+        room's allow too), since that assistant acts as the owner; the words meet the rules a send's do first (turned_back).
+        Free: no spend row."""
         if room not in self.rooms:
             return {"ok": False, "error": words.ASK_NO_ROOM}
         if not self.owner(room):
             log.warning("ask: room %s is not an owner room; its ask was refused", room)
             return {"ok": False, "error": words.ASK_OWNER_ONLY}
         if not self.room_confs[room].get("watch"):
-            return {"ok": False, "error": words.ASK_NO_WATCH}
+            return await self.hand(room, text.strip())
         if not (text := text.strip()):
             return {"ok": False, "error": words.ASK_NOTHING}
         if (ask := getattr(self.channels.get(room), "ask", None)) is None:
@@ -1365,6 +1394,59 @@ class Yerkd:
             return {"ok": False, "error": str(e)}
         log.info("ask: %s asked %s in #%s, message %s", room, r["asked"], r["channel"], r["message"])
         return {"ok": True, **r, "next": words.ASK_NEXT.format(who=r["asked"])}
+
+    async def hand(self, room: str, text: str) -> dict[str, Any]:
+        """`ask` from an owner room that watches no channel: the box's hand command (handoff.command, [watch] hand else an
+        owner room's add-on's assistant.json) is given the ask, with the room it came from, and runs off the loop as a task
+        (handed); one ask a room at a time, its slot read before the words' check and again after it, then taken. Refused in
+        words with no command named."""
+        cmd = handoff.command(dict(self.conf.get("watch") or {}).get("hand"), self.owner_servers(), self.state)
+        who = str(self.room_confs[room].get("watch_assistant") or words.OTHER_ASSISTANT)
+        if not cmd:
+            return {"ok": False, "error": words.ASK_NO_WATCH}
+        if not text:
+            return {"ok": False, "error": words.ASK_NOTHING}
+        if room in self.handing:
+            return {"ok": False, "error": words.HAND_WAITING.format(who=who)}
+        if bounce := await self.turned_back(room, room, text, tool="ask"):
+            return {"ok": False, "error": bounce}
+        if room in self.handing:                         # a call made at once, which took the slot while this one's check ran
+            return {"ok": False, "error": words.HAND_WAITING.format(who=who)}
+        self.handing.add(room)
+        at = datetime.now(ZoneInfo(str(self.room_confs[room].get("timezone") or "UTC")))
+        mid = f"ask-{int(time.time() * 1000)}"
+        self.daily.capture(room, mid, HARNESS, text)
+        task = asyncio.get_running_loop().create_task(self.handed(room, text, cmd, who, at, mid, self.workers.calling(room)))
+        self.later.add(task)
+        task.add_done_callback(self.later.discard)
+        log.info("ask: %s handed its ask to %s by the box's command (%s)", room, who, Path(cmd[0]).name)
+        return {"ok": True, "asked": who, "message": mid, "waits": words.span(handoff.WAIT), "next": words.ASK_NEXT.format(who=who)}
+
+    async def handed(self, room: str, text: str, cmd: list[str], who: str, at: datetime, mid: str, made: str) -> None:
+        """The hand command's run off the loop, then its one turn in the room, alone: the ask's own line (HANDED) and the
+        answer, or that none came within handoff.WAIT, or why it did not reach that assistant; the answer filed in the day
+        log as another assistant's is. Only to a session made for who the calling session was made for (HAND_HELD else)."""
+        try:
+            r = await asyncio.to_thread(handoff.run, cmd, words.HAND_NOTE.format(text=text, room=room), self.state / "asks", handoff.WAIT)
+        except Exception as e:                           # the room hears of it, never an ask that ends unsaid
+            log.exception("ask: %s, the hand command broke", room)
+            r = {"ok": False, "error": words.line(str(e) or type(e).__name__, 160)}
+        finally:
+            self.handing.discard(room)
+        if r["ok"]:
+            said = words.HAND_ANSWERED.format(who=who, text=r["answer"]) if r["answer"] else words.HAND_SILENT.format(who=who)
+            if r["answer"]:
+                self.daily.capture(room, f"{mid}.a", memory.ASSISTANT, r["answer"])
+        elif r.get("late"):
+            said = words.HAND_UNANSWERED.format(who=who, wait=words.span(handoff.WAIT))
+        else:
+            said = words.HAND_FAILED.format(who=who, why=r["error"])
+        line = f"{words.HANDED.format(who=who, at=at.strftime('%H:%M'), text=text)}\n{said}"
+        log.info("ask: %s, %s", room, said[:200])
+        held = made != self.workers.answering(room)
+        self.ledger.inbound_add(f"{mid}.t", room, "ask", HARNESS, len(line))
+        self.workers.ask(room, Inbound(f"{mid}.t", HARNESS, words.HAND_HELD if held else line, cap=self.workers.conf.relay_reply,
+                                       alone=True, made="" if held else made, held=words.HAND_HELD))
 
     async def tool_attachments(self, room: str, message: str, name: str) -> dict[str, Any]:
         """The `attachments` tool: the files an earlier Discord message carries saved again to the calling room's inbox by its
@@ -2008,7 +2090,8 @@ class Yerkd:
             return "", words.NEW_ROOM_VOICE_SIZE.format(name=p.name, most=most)
         return ("", words.NEW_ROOM_VOICE_WHERE.format(name=p.name)) if doctor.first_secret({"voice": text}, ()) else (text, "")
 
-    async def tool_new_room(self, room: str, name: str, person: str, voice: str, who: str, said: str, like: str = "") -> dict[str, Any]:
+    async def tool_new_room(self, room: str, name: str, person: str, voice: str, who: str, said: str, like: str = "",
+                            standing: str = "") -> dict[str, Any]:
         """The `new_room` tool (need 170): a person's room made from an owner room, on the owner's own words of this turn
         (owner_said), by `yerk room add`'s own road with no chat moved in (move.add: a channel of its own with the person let
         in, the layer written from the person template with the voice, never copied from the room it is made like, the block
@@ -2016,16 +2099,88 @@ class Yerkd:
         puts rooms.toml and the new layer back when yerkd gives no status on them. A name already a room or a layer, a person
         not a Discord user id, a voice voice_of refuses, a `who` not one sentence of three words or more, or a `like` that is
         no person room on Discord: refused, and nothing made. One call at a time, setup's switch waiting too (rooms_lock), so
-        a second reads the first one's block."""
+        a second reads the first one's block. With no words of the owner's this turn, made on their standing word for `like`
+        alone (need 195: each room made ahead of its person took their words, and its jobs' word a line after the restart),
+        for the owner alone, MAKES_A_DAY a day (on_word); `standing` on or off keeps or takes back that word (makes_word)."""
         if not self.owner(room) or room not in self.rooms:
             return {"ok": False, "line": words.NEW_ROOM_OWNER_ONLY}
-        if self.owner_said(room, said) is None:
+        if standing.strip():
+            return self.makes_word(room, standing, like, said)
+        if (word := self.owner_said(room, said) is None) and like.strip() not in self.makes(room):
             return {"ok": False, "line": words.PEOPLE_NOT_SAID}
-        async with self.rooms_lock:          # from the name check to the restart's hand-off
-            return await self.new_room(room, name, person, voice, who, like)
+        async with self.rooms_lock:          # from the name check to the restart's hand-off, the day's count too
+            if word and (why := self.on_word(room, person)):
+                return {"ok": False, "line": why}
+            return await self.new_room(room, name, person, voice, who, like, word)
 
-    async def new_room(self, room: str, name: str, person: str, voice: str, who: str, like: str) -> dict[str, Any]:
-        """tool_new_room's own steps, under rooms_lock; a name Yerk writes a folder of in the private folder is never taken."""
+    def makes_word(self, room: str, want: str, like: str, said: str) -> dict[str, Any]:
+        """new_room's `standing`: with `like`, the owner's standing word that a room made from `room` like it needs no words of
+        theirs each time (on), or needs them again (off), on their own words of this turn (owner_said); with no `like`, the
+        rooms it holds one for. Kept in its override, the daemon's own file (rooms.toml is never written)."""
+        kept, like, rs = self.makes(room), like.strip().lstrip("#"), rooms(self.private, own=True)
+        if not like:
+            listed = ", ".join(words.STANDING_ONE.format(room=r, day=s.get("day", "")) for r, s in kept.items())
+            return {"ok": True, "line": words.MAKES_NOW.format(rooms=listed or words.PEOPLE_NONE)}
+        if (want := want.strip().lower()) not in words.MAKES_NEEDS:
+            return {"ok": False, "line": words.MAKES_ON_OFF}
+        if like not in (kinds := [x for x in rs if move.made_like(rs[x], True)]):
+            return {"ok": False, "line": words.NEW_ROOM_LIKE.format(like=words.no_paths(like)[:60], rooms=", ".join(kinds) or "none")}
+        if (m := self.owner_said(room, said)) is None:
+            return {"ok": False, "line": words.PEOPLE_NOT_SAID}
+        if (like in kept) == (want == "on"):
+            return {"ok": True, "line": words.MAKES_SAME.format(like=like, needs=words.MAKES_NEEDS[want])}
+        now = datetime.now(self.memory.tz)
+        kept.pop(like, None)
+        new = [*kept.values(), *([{"like": like, "day": f"{now:%b} {now.day}", "by": f"m:{m.id}"}] if want == "on" else [])]
+        (self.state / "rooms" / room).mkdir(parents=True, exist_ok=True)
+        write_private(self.state / "rooms" / room / "override.json", json.dumps({**override(self.state, room), "makes": new}))
+        log.info("new_room: room %s makes rooms like %s with%s the owner's words each time, on m:%s", room, like, " no" * (want == "on"), m.id)
+        return {"ok": True, "line": (words.MAKES_ON if want == "on" else words.MAKES_OFF).format(like=like, most=MAKES_A_DAY)}
+
+    def made_today(self, room: str) -> int:
+        """The rooms `room` made on the owner's standing word today, by the count its override keeps (made_on)."""
+        got, today = override(self.state, room).get("made"), datetime.now(self.memory.tz).date().isoformat()
+        return got[1] if isinstance(got, list) and len(got) == 2 and got[0] == today and isinstance(got[1], int) else 0
+
+    def on_word(self, room: str, person: str) -> str:
+        """Why a room is not made on the owner's standing word, else "": a person other than the owner (an install with no
+        owner's id set has none), or MAKES_A_DAY made on it today already."""
+        me = discord_id(self.conf.get("discord", {}).get("owner"))
+        if me is None or discord_id(person.strip().strip("<@!>")) != me:
+            return words.MAKES_OWNER
+        return words.MAKES_MOST.format(most=MAKES_A_DAY) if self.made_today(room) >= MAKES_A_DAY else ""
+
+    def made_on(self, room: str, like: str, made: str) -> str:
+        """A room made on the owner's standing word: counted for the day in `room`'s override, its one test sender given the
+        word (senders), and the standing word for jobs `room` holds for `like` (standing) given to `made` too, by the same
+        message; the line's end that says so."""
+        over, now, kept = override(self.state, room), datetime.now(self.memory.tz), self.standing(room)
+        jobs = {"standing": [*kept.values(), {"room": made, "day": f"{now:%b} {now.day}", "by": kept[like].get("by", "")}]} if like in kept else {}
+        chat = {"room": made, "like": like, "day": f"{now:%b} {now.day}", "by": self.makes(room).get(like, {}).get("by", "")}
+        write_private(self.state / "rooms" / room / "override.json", json.dumps(
+            {**over, "made": [now.date().isoformat(), self.made_today(room) + 1], "senders": [*self.senders(room).values(), chat], **jobs}))
+        return words.MAKES_SENDER + (words.MAKES_JOBS.format(word=self.gates.word, like=like) if jobs else "")
+
+    def senders(self, room: str) -> dict[str, dict[str, str]]:
+        """The rooms `room` made on the owner's standing word whose one test sender (config's test-sender-make on its channel)
+        it makes with no words of theirs, each with its entry (its room, its like, the day and the message that gave the
+        word), while that word for its like stands (makes): kept in its override at the make (made_on), taken at its sender."""
+        raw, word = override(self.state, room).get("senders"), self.makes(room)
+        return {s["room"]: {k: str(v) for k, v in s.items()} for s in raw if isinstance(s, dict) and isinstance(s.get("room"), str)
+                and (s["room"] in self.room_confs or s["room"] in self.made) and s.get("like") in word} if isinstance(raw, list) else {}
+
+    def sender_word(self, room: str, to: str, back: dict[str, str] | None = None) -> dict[str, str] | None:
+        """`to`'s entry in `room`'s senders taken out of its override before its one test sender is made, and returned (None:
+        not there, so no word); with `back`, that entry put back, the make refused with nothing made."""
+        kept = self.senders(room)
+        got = kept.pop(to, None) if back is None else None
+        write_private(self.state / "rooms" / room / "override.json", json.dumps(
+            {**override(self.state, room), "senders": [*kept.values(), *([back] if back else [])]}))
+        return got
+
+    async def new_room(self, room: str, name: str, person: str, voice: str, who: str, like: str, word: bool = False) -> dict[str, Any]:
+        """tool_new_room's own steps, under rooms_lock; a name Yerk writes a folder of in the private folder is never taken.
+        `word`: made on the owner's standing word (made_on)."""
         n, pid, who = name.strip().lower().removesuffix("-on-yerk"), discord_id(person.strip().strip("<@!>")), " ".join(who.split())
         rs = rooms(self.private, own=True)
         if not logins.NAME.fullmatch(n) or f"{n}-on-yerk" in rs or n in move.OWN_NAMES or (self.private / n).exists():
@@ -2059,10 +2214,12 @@ class Yerkd:
             return {"ok": False, "line": words.NEW_ROOM_STAYS.format(why=why, channel=gone, room=f"{n}-on-yerk") if undone and not getattr(
                 a, "cut", True) else words.NEW_ROOM_UNDONE.format(why=why) if undone == "deleted" else words.NEW_ROOM_STRANDED.format(
                 why=why, room=f"{n}-on-yerk") if undone else no or words.NEW_ROOM_NOT_MADE.format(why=why)}
+        self.made.add(f"{n}-on-yerk")
+        jobs = self.made_on(room, like, f"{n}-on-yerk") if word else ""
         change = {"name": f"{n}-on-yerk", "op": "added", "texts": before, "journal": None, "written": [n], "moved": []}
         later = await asyncio.to_thread(setup.restarting, self.private, self.state, change, words.NEW_ROOM_BY_HAND)
         return {"ok": True, "line": words.NEW_ROOM_MADE.format(room=f"{n}-on-yerk", like=like, channel=str(made["channel"]).partition(":")[2])
-                + "\n" + later}
+                + jobs + "\n" + later}
 
     async def tool_config(self, room: str, kind: str, to: str = "", name: str = "", file: str = "", hook: str = "", said: str = "") -> dict[str, Any]:
         """The `config` tool: an owner room changes Yerk's own settings on the owner's own words of this turn (owner_said), one
@@ -2077,29 +2234,40 @@ class Yerkd:
         reaches (config_run): a cancelled call still ends in its row."""
         kind = kind.strip().lower()
         ok: bool | str                       # True done, False refused, "made": a webhook made and kept, its add refused; "left"
-        rule = kind if kind in CONFIG_KINDS else "unknown"
+        rule, word = kind if kind in CONFIG_KINDS else "unknown", False     # word: no words, a room made on the standing word's sender
         if not self.owner(room) or room not in self.rooms:
             ok, line, what = False, words.CONFIG_OWNER_ONLY, ""
-        elif self.owner_said(room, said) is None:
+        elif self.owner_said(room, said) is None and not (word := kind == "test-sender-make" and to.strip() in self.senders(room)):
             ok, line, what = False, words.PEOPLE_NOT_SAID, ""
         elif rule == "unknown":
             ok, line, what = False, words.CONFIG_KINDS, ""
         else:                                # the rest on its own task, shielded from this call's cancel: it ends in its row
-            task = asyncio.get_running_loop().create_task(self.config_run(room, kind, to.strip(), name.strip(), file.strip(), hook.strip()))
+            task = asyncio.get_running_loop().create_task(self.config_run(room, kind, to.strip(), name.strip(), file.strip(), hook.strip(), word))
             self.configs.add(task)
             task.add_done_callback(self.config_ended)
             return await asyncio.shield(task)
         return self.config_said(room, rule, ok, line, what)
 
-    async def config_run(self, room: str, kind: str, to: str, name: str, file: str, hook: str) -> dict[str, Any]:
+    async def config_run(self, room: str, kind: str, to: str, name: str, file: str, hook: str, word: bool = False) -> dict[str, Any]:
         """tool_config past the caller's checks, on a task of its own that the call's cancel (the MCP client's
         notifications/cancelled) never reaches: rooms_lock, configure, the row and the log line, so a cancelled call ends as it
         would have, holding the lock until its last write ends and a second call waiting for it. Only yerkd's own stop past
-        its cap cancels it (configs_end): its row then says what it reached (CUT), a write in flight run to its end first."""
+        its cap cancels it (configs_end): its row then says what it reached (CUT), a write in flight run to its end first.
+        `word`: the one test sender of a room made on the owner's standing word, its entry taken first (sender_word)."""
         CUT.set((False, words.CONFIG_STOPPED, ""))
         try:
             async with self.rooms_lock:          # new_room's and setup's lock: one change of Yerk's own files at a time
-                ok, line, what = await self.configure(room, kind, to, name, file, hook)
+                ok: bool | str
+                if (taken := self.sender_word(room, to) if word else None) is None and word:   # taken meanwhile, or the word
+                    ok, line, what = False, words.PEOPLE_NOT_SAID, ""
+                else:
+                    ok, line, what = await self.configure(room, kind, to, name, file, hook)
+                if taken:                        # its row names the word; a refusal made nothing, so its entry is put back
+                    if ok is False:
+                        self.sender_word(room, to, taken)
+                    else:
+                        line += "\n" + words.CONFIG_ON_WORD.format(like=taken.get("like", ""))
+                    what = ", ".join([*([what] if what else []), f"on the standing word {taken.get('by', '')}"])
         except asyncio.CancelledError:
             self.config_said(room, kind, *CUT.get())
             raise
@@ -2893,6 +3061,8 @@ class Yerkd:
             return await self.jobs.notes(room, req)
         if refused := self.owner_only(room, named := str(req.get("room") or "") if req.get("action") == "add" else ""):
             return refused
+        if named and (later := self.unserved(named)):        # made since the start: booked once the restart serves it
+            return {"ok": False, "line": words.JOB_NOT_SERVED.format(room=later)}
         if named and room and named in self.room_confs and not self.owner(named) and str(req.get("kind") or "agent") == "agent" and (
                 line := self.there_asks(named, req, job=True)):
             return {"ok": False, "line": line}
@@ -2903,14 +3073,15 @@ class Yerkd:
         once a room, and the tool took no standing word): with `room`, the owner's standing word that a job `room` books there
         waits for no word each time (the gates' STANDING rule), on their own words of this turn (`said`, owner_said), or with
         `what` "off" taken back the same way; with no `room`, the rooms it holds one for. An admin room's alone, the one kind
-        that books in another room; kept in its override, the daemon's own file (rooms.toml is never written)."""
+        that books in another room; kept in its override, the daemon's own file (rooms.toml is never written). A room new_room
+        made since the start is named too (need 195), so the word for it is given in the turn that made it."""
         if not self.admin(room):
             return {"ok": False, "line": words.STANDING_ADMIN}
         kept, word = self.standing(room), self.gates.word
         if not (given := str(req.get("room") or "").strip().lstrip("#")):
             listed = ", ".join(words.STANDING_ONE.format(room=r, day=s.get("day", "")) for r, s in kept.items())
             return {"ok": True, "line": words.STANDING_NOW.format(word=word, rooms=listed or words.PEOPLE_NONE)}
-        if (there := gates.room_named(given, self.room_confs)) is None:
+        if (there := gates.room_named(given, {**dict.fromkeys(self.made, {}), **self.room_confs})) is None:   # made: served from the restart
             return {"ok": False, "line": words.PEOPLE_NO_ROOM.format(room=words.no_paths(given)[:60])}
         if there == room:
             return {"ok": False, "line": words.STANDING_OWN.format(word=word)}
@@ -3480,6 +3651,8 @@ class Yerkd:
         mail = self.email_check(name, ti) if v is None and tool == emails.TOOL else None    # its files read once: key and preview
         if mail and (why := mail[2]):
             v = gates.Verdict("email", "deny", words.EMAIL_NOT_SENT.format(why=why), detail=why)  # the same: nothing to approve
+        if v is None and tool == "mcp__yerk__schedule" and ti.get("action") == "add" and (later := self.unserved(str(ti.get("room") or ""))):
+            v = gates.Verdict("schedule", "deny", words.JOB_NOT_SERVED.format(room=later), detail=f"{later}: served from the restart")
         key, shown, cwd = "", "", str(payload.get("cwd") or self.state / "rooms" / name / "work")
         hit = gates.external_hit(tool, ti, name, self.gates, self.room_confs) if v is None else None
         to = gates.room_named(str(ti.get("room") or ""), self.room_confs) if hit and hit[0] == gates.STANDING else None

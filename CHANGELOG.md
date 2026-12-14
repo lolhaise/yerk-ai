@@ -43,6 +43,135 @@ files into pieces changes.
 
 **Upgrading:** nothing to set: a room's browser server takes it at its next start.
 
+### room-doors-2026-12-12 (a room with people's shell is shut out of the doors its workers are shut out of)
+
+- A room with people's shell is denied every door a worker started from it is shut out of, read from the same list each
+  time the room's wall is built: /run with the user's runtime folder, /mnt, /dev/shm, the journals' /var/log and the
+  devices a worker's unit takes away, each when it is there, and /var/tmp. A door added to that list later is shut to
+  both; a door that holds the room's own folders is denied around them, as the home is. The file that says where DNS is,
+  when it lives under one of them, is re-opened read only, so the room's names still resolve. An owner room's wall is as
+  it was.
+- /tmp stays as it was: Claude Code keeps its per-user temp folder there, which it binds back inside a denied /tmp as the
+  room's own write path, and the sockets of its network bridge, which a denied /tmp would hide.
+- **Upgrading:** nothing to set; a room with people takes its new wall at its next start. budgets.toml's `[code] lines`
+  rises by 12 to 50,478 (over need-2026-12-13-196's 50,466), with its dated note; an install with its own budgets.toml
+  takes the same line.
+
+### need-2026-12-13-196 (a person's room types a login it just made in the same conversation)
+
+- A person's room that made a login with the `logins` tool could not type it in the conversation that made it: its
+  browser reads the room's `browser.env` only when it starts, which came with the room's next process (after an idle
+  close, a new model, effort or account, a new session or Yerk's restart), so a sign-up on a site that wants a new
+  account stopped there until that process started again, which could be hours away.
+- Now the make starts that browser again (`yerk explain logins-now`): once the login and `browser.env` are written, each of
+  the room's add-ons whose command, an arg or an env value names that file (a `--secrets` path, a container's bind of it)
+  is restarted in the room's running process by Claude Code's own `mcp_reconnect` control request, mid-turn, and the
+  room's next browser call reaches the new start. The make's line has the room type the login now, on the sign-up page
+  opened again, since the restart closes the pages the browser had open; the room's other add-ons stay as they were, and
+  a copy of the session compacting off to the side, which runs its add-ons on the old file, is dropped.
+- When the browser does not come back (Claude Code's own error, or no answer in 60 s), or none of the room's add-ons names
+  the file, the line says why, the room types nothing and sends no sign-up in that turn, and its process closes as the
+  turn ends, so its next message or job starts the browser on the file, where before it waited for the idle close.
+- A size ask and a restart asked of one process at once each get their own answer: one control request at a time.
+
+**Upgrading:** nothing to set, on a Claude Code whose control requests take `mcp_reconnect` (2.1.321 does): a person's
+room whose browser is started with its `browser.env` as need 160's upgrade says is found by that path. A browser started
+through a script of its own that names no such path is not, and its logins type from the room's next turn. budgets.toml:
+the recall part and the per-message `cap` rise by 12 for the new name in "what can you do" (2,976 and 6,626, over
+need-2026-12-13-195's 2,964 and 6,614), and `[code] lines` by 77 to 50,466 (over need-2026-12-13-195's 50,389). An
+install that keeps its own budgets.toml raises them the same.
+
+### need-2026-12-13-195 (the owner's standing word that one of their rooms makes rooms like a person room, for the owner alone, with no words of theirs each time)
+
+- A room that keeps rooms made ahead of the people they are for took the owner's own words for each room it made (the
+  `new_room` tool's `said`), and the standing word for the jobs in such a room took a second line of theirs after the
+  restart, since `schedule`'s `standing` named no room the running daemon did not serve yet.
+- Now `new_room` takes `standing` (`yerk explain standing-rooms`): "on" with `like`, a person room, and `said`, three or
+  more of the owner's own words in the running turn, keeps the owner's standing word that this room makes rooms like that
+  one with no `said` each time; "off" takes it back the same way, and with no `like` it lists the rooms held and the day
+  each was given. A room made on it lets in no one new: its `person` is the owner's own Discord user id (a room made ahead
+  of the person it is for), five a day at most, each counted in the room's override; past that, or for anyone else, the
+  owner's words of the turn make it as before.
+- A room made on the standing word takes the standing word for jobs that the making room holds for its `like`, by that
+  same message, and the tool's line says so; and `schedule`'s `standing` names a room `new_room` made since the start, so
+  the word for its jobs is given in the turn that made it, before the restart serves it.
+- A job booked in a room `new_room` made since the start, before Yerk's quiet restart serves it, is refused by the gate
+  before any hold and by `schedule` alike, in a line that says to book it once the restart is done: it was held for
+  the owner's approve and then refused as no room. The made line says the jobs word holds once the restart serves it.
+- `new_room`'s `name`, `person`, `voice`, `who` and `said` are no longer asked for by the tool's schema, since a standing
+  call takes none of them; a make without them is refused by the tool in its own line, where the schema refused it
+  before.
+- new_room: a room made on the owner's standing word takes its one test sender (`config` test-sender-make on its
+  channel) with no words of theirs while that word stands; a second one, one on any other room and one after the word
+  is taken back still take their words.
+
+**Upgrading:** nothing to set; a room keeps the word only on the owner's own words. budgets.toml: `yerk_tools` and the
+session `total` rise by 262 for the `new_room` tool's `standing` and its words (43,904, and 150,979 over
+need-2026-12-13-194's 150,717), the recall part and the per-message `cap` by 16 for the new name in "what can you do"
+(2,964 and 6,614, over need-2026-12-13-194's 2,948 and 6,598), and `[code] lines` by 125 to 50,389 (over
+need-2026-12-13-194's 50,264). An install that keeps its own budgets.toml raises them the same.
+
+### need-2026-12-13-194 (an owner room that watches no channel hands the other assistant on its box an ask or a note)
+
+- A room asked to pass the other assistant on its box a note to act on could not: `ask` posts only in the channel a
+  room watches, and this room watched none; that assistant's own channel was no Yerk room for `send`, and an add-on's
+  Discord tool reads only, so the note stayed with the owner.
+- Now `ask` in an owner room that watches no channel hands the ask over on the box instead of posting it: the box's
+  own command, yerkd.toml `[watch] hand` (a list of words, the ask's file added last), else `hand` in an
+  `assistant.json` beside an owner room's add-on's server, read only from a file of the owner's no other user writes
+  and none under the state folder, as its `mac.json` is. For an OpenClaw assistant that is its `agent` command on the
+  lane's session key, with `--deliver` and `--message-file` last.
+- The ask, with the room it came from, goes in a 0600 file in the state folder, never on a command line, and the file
+  is removed after. The command runs off the loop for 15 minutes at most; what it prints comes back to the room as a
+  turn of its own with the ask above it, a record and never an order, and both go in the room's day log. A command
+  that fails says its own last line, a path in it by its name alone; no answer in time and no such program are said.
+- One ask at a time, the words meeting the rules a send's do, the owner's rooms only, and `[gates.external.ask-out]`
+  holds a handed ask as it holds a posted one. A room that watches a channel still asks there. With neither a watch
+  nor a command, the refusal names both ways. `yerk explain assistant-hand` has it.
+- The note is handed over under a first line that names the room it comes from and says that room's assistant wrote it,
+  not the owner, so the assistant that reads it knows whose words they are before it reads them.
+
+**Upgrading**: nothing changes until yerkd.toml names `[watch] hand` or an owner room's add-on keeps an
+`assistant.json` with `hand`. budgets.toml: `yerk_tools` and the session `total` rise by 118 for `ask`'s words (43,642
+and 150,717), the recall part and the per-message `cap` by 16 for the new name in "what can you do" (2,948 and 6,598),
+and `[code] lines` by 137 to 50,264 (over need-2026-12-13-192's 50,127). An install that keeps its own budgets.toml
+raises them the same.
+
+### web-lock-2026-12-13 (the web add-on's lockfile takes the fixed cross-spawn and css-what)
+
+- `plugins/web/package-lock.json` moves cross-spawn 7.0.6 to 7.1.2 (GHSA-w3gc-668g-rf8f, a command injection on Windows
+  when the command is not a plain program name or path, fixed from 7.1.1) and css-what 8.0.0 to 8.1.0, the version its
+  advisory names as fixed. Both fit what the add-on's dependencies already ask for (`^7.0.5` by the MCP SDK, `^8.0.0` by
+  css-select), so package.json is unchanged and nothing else in the lock moved.
+- Neither could fire in the add-on as it runs here: it runs on Linux, and it never loads the SDK's stdio client, the one
+  file there that uses cross-spawn. The update clears the repository's open dependency alerts.
+
+**Upgrading:** in `plugins/web`, `npm install --ignore-scripts` takes the two versions; `yerk deploy` does not install
+the add-on's modules. Nothing to set.
+
+### need-2026-12-13-193 (a signed-in site's own data pages, such as its JSON API, read by the page's own request with the headers its pages send)
+
+- In a room with the hands plug-in's browser, a site's own JSON API that answers only a request carrying the header its
+  own pages send (an app's id, say) met `open` with Page Not Found, since a page load sends no header; a list the page
+  shows a screen at a time could then be had only by scrolling it. Now the browser's `fetch` runs a GET inside one of
+  the room's tabs on that site, by `tab` and `url` (an address or a path) with `headers`, with the site's session: its
+  cookies go with the request as with any of the page's, and none is given, read or returned (`site-data` in
+  `yerk abilities`).
+- The tab's own site only: the address is resolved against the tab's address as the browser itself lists it, another
+  scheme, host or port is refused before the page is asked, and the page asks in the browser's same-origin mode, so a
+  redirect to another site fails in the browser itself. GET only. Refused by name: a Cookie header, a header the browser
+  sets itself and a method override; refused on sight: a tab on Discord's own app (the door to direct messages too), on
+  a payment service's host, one a saved login or card was typed into, and a held tab.
+- The answer, as text up to 2 MB, is saved whole in the room's work folder (`hands-fetch/`), scrubbed of every secret
+  the plug-in keeps, walked a part at a time and never through a link; the reply names its path and shows, inside the
+  untrusted wrap, its first 2,000 characters (`max_chars`) and a JSON answer's top level, so the room reads the file
+  with its shell and fetches the next page. The site's refusal (its answer shown), an answer that is no text, an empty
+  one and a request the page could not make are said with nothing saved (hands' branch need-2026-12-13-193).
+- **Upgrading:** budgets.toml: `mcp__hands__` 15,735 to 16,284 and `total` by 549 to 150,599 (over
+  need-2026-12-13-192's 150,050) for the browser entry's `fetch`; the recall part (`recall` in `[per_message.on_hit]`)
+  by 11 to 2,932 and the per-message `cap` by 11 to 6,582 (over need-2026-12-13-192's 2,921 and 6,571) for the new
+  name in "what can you do", each with its dated note; an install with its own budgets.toml takes the same lines.
+
 ### need-2026-12-13-192 (the owner's standing word that one of their rooms books jobs in a room it names with no approve each time)
 
 - A room that runs other rooms waited for the owner's approve on every job it booked in another room: the gates hold each

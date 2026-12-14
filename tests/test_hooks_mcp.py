@@ -99,7 +99,7 @@ def test_thirty_five_preloaded_tools_with_slim_schemas(tmp_path):
     assert list(tools["setup"].inputSchema["properties"]) == ["op", "name"]
     assert list(tools["usage"].inputSchema["properties"]) == ["room", "days"]
     assert list(tools["codes"].inputSchema["properties"]) == ["minutes", "wait"]
-    assert list(tools["new_room"].inputSchema["properties"]) == ["name", "person", "voice", "who", "said", "like"]
+    assert list(tools["new_room"].inputSchema["properties"]) == ["name", "person", "voice", "who", "said", "like", "standing"]
     assert list(tools["transcripts"].inputSchema["properties"]) == ["url", "links", "owner_yes", "most", "path"]
     assert list(tools["logins"].inputSchema["properties"]) == ["op", "name", "site", "user", "length", "symbols"]
     assert list(tools["unsend"].inputSchema["properties"]) == ["messages", "text"]
