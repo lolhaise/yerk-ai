@@ -61,6 +61,9 @@ layer = 10
 # pipeline's token", its needs line naming that token whole (13 fewer), so it ends at 1,998; need-2026-11-09-76 found it
 # at 2,009 with page-keys' name and cut reverse-image-search's provider words from "Google Cloud Vision (web detection)" to
 # "Google Cloud Vision", its first how line naming web detection whole (16 fewer), so it ends at 1,993.
+# need-2026-12-14-201 found the answer at a fresh install's recall cap (2,999 as the hook renders it) with turn-down's name
+# 11 over, and cut the GitHub abilities' provider words from "(its REST API, on the pipeline's token)" to "(on the
+# pipeline's token)", github-state's first how line naming its REST API whole (14 fewer), so it renders at 2,996.
 [abilities.abilities]
 state = "built"
 what = "Says what Yerk AI can do."
@@ -88,7 +91,7 @@ asked_as = ["can you build what you need yourself", "does it auto build", "how d
 
 # need-2026-12-14-201: the owner said not to build a need a room filed; a stop of its builder read as a failed build and
 # the builder started again, and `yerk needs` had no way to turn a need down.
-[abilities.need-turn-down]
+[abilities.turn-down]
 state = "built"
 what = "A need the owner does not want built is turned down on their word: an owner room's `turn_down` tool, on the owner's own words of that turn, declines it, stops the worker it has, and no step of the pipeline builds it again."
 how = [
@@ -1396,7 +1399,7 @@ how = [
 ]
 tier = "key"
 keys = ["github"]
-provider = "GitHub (its REST API, on the pipeline's token)"
+provider = "GitHub (on the pipeline's token)"
 needs = "a GitHub token at secrets/github.token in the private folder that reads Yerk's repository: its contents, pull requests and commit statuses (the needs pipeline's own token does)"
 price = "free: GitHub's REST API costs nothing on a token's own repositories, within its hourly rate limit"
 key = "make a fine-grained token on GitHub (Settings, Developer settings) for Yerk's repository with read access to its contents, pull requests and commit statuses (the pipeline's merge wants write too), and put it on the first line of secrets/github.token in the private folder, 0600; the next call reads it, no restart"
@@ -1416,7 +1419,7 @@ how = [
 ]
 tier = "key"
 keys = ["github"]
-provider = "GitHub (its REST API, on the pipeline's token)"
+provider = "GitHub (on the pipeline's token)"
 needs = "the github-state token, and [needs] ci_log in yerkd.toml naming the box CI's folder of records (without it, GitHub's words for each red check alone)"
 price = "free: GitHub's REST API on a token's own repositories and a file read on the box"
 key = "the token as github-state says (yerk explain github-state), then [needs] ci_log = the folder the box's CI writes its record of each commit in, in yerkd.toml; read at the daemon's start"
@@ -1436,7 +1439,7 @@ how = [
 ]
 tier = "key"
 keys = ["github"]
-provider = "GitHub (its REST API, on the pipeline's token)"
+provider = "GitHub (on the pipeline's token)"
 needs = "the github-state token, and [needs] sync_log in yerkd.toml naming the box's GitHub sync's log (without it, the branch's counts against GitHub alone)"
 price = "free: GitHub's REST API on a token's own repositories and a file read on the box"
 key = "the token as github-state says (yerk explain github-state), then [needs] sync_log = the file the box's GitHub sync logs each run to, in yerkd.toml; read at the daemon's start"
@@ -3090,7 +3093,7 @@ needs = ["program:soffice|libreoffice", "program:latexmk", "program:pdflatex", "
 what = "builds its own upgrades from what you ask for, each merged after a check"
 group = "self"
 default = "off"
-abilities = ["needs", "need-turn-down", "plugin-builds", "github-state", "red-checks", "held-branch"]
+abilities = ["needs", "turn-down", "plugin-builds", "github-state", "red-checks", "held-branch"]
 needs = ["later", "key:github"]
 
 [menu.core]
