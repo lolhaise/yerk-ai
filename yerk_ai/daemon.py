@@ -370,7 +370,7 @@ class Yerkd:
 
     def wall(self, name: str) -> dict[str, Any]:
         """A trusted room's sandbox (walls.wall), from what this daemon reads of the room."""
-        return walls.wall(name, self.room_confs, self.state, self.walled(name), self.people(name))
+        return walls.wall(name, self.room_confs, self.state, self.walled(name), self.people(name), walls.owned(name, self.room_confs, self.private, self.state))
 
     def window(self, name: str) -> int:
         """The tokens a room's session keeps before Claude Code compacts it: rooms.toml `compact_window`, else budgets.toml

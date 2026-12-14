@@ -3775,4 +3775,14 @@ secs = 60
 # 1; size on control, 17 fewer), room.py 15 (reconnect, 5 of them its docstring, with the blank line after it), daemon.py
 # 10 (browser_again 9, 3 of them its docstring, with the blank line before it; the make's log line 1), words.py 9 (the two
 # made lines in place of one, the three whys, the comment). 50,466: 50,389 plus 77.
-lines = 50466
+# 2026-12-13, room-doors-2026-12-12 (C5c-1): a room with people's shell denied each door of workers.DOORS that is there
+# and /var/tmp, read from DOORS as the wall is built and around the room's own folders, the resolver's file re-opened under
+# any of them, not folded to fit: walls.py 12 (VAR_TMP and the three lines of why /tmp is not denied, owned, the wall's
+# docstring 5). 50,025: 50,013 plus 12.
+# 2026-12-13, room-doors-2026-12-12 folded over need-2026-12-13-195 (main 53e17fc3, at 50,389): 50,401, the folded tree
+# counted, 50,389 plus the branch's 12 (its 50,025 less 2430aa66's 50,013: walls.py 12), no line both sides wrote alike;
+# the two files both changed, daemon.py and workers.py, merged by themselves.
+# 2026-12-14, room-doors-2026-12-12 folded again over need-2026-12-13-196 (main 91de87ca, at 50,466): 50,478, the folded
+# tree counted, 50,466 plus the branch's 12 (walls.py 12), no line both sides wrote alike;
+# the one file both changed, daemon.py, merged by itself.
+lines = 50478
