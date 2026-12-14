@@ -3785,4 +3785,11 @@ secs = 60
 # 2026-12-14, room-doors-2026-12-12 folded again over need-2026-12-13-196 (main 91de87ca, at 50,466): 50,478, the folded
 # tree counted, 50,466 plus the branch's 12 (walls.py 12), no line both sides wrote alike;
 # the one file both changed, daemon.py, merged by itself.
-lines = 50478
+# 2026-12-14, room-tmp-2026-12-13 (C5c-2a): a room whose privacy is not owner handed a temp folder of its own,
+# <state>/rooms/<name>/tmp, made before its wall through its room folder held open and handed as TMPDIR and
+# CLAUDE_CODE_TMPDIR, its length past 68 bytes said at each start and new_room's names held to it, each emptied at the
+# daemon's start; a door named whether or not it is there; not folded to fit: walls.py 49 (room_tmp 9, tmp_name_max 7 and
+# tmp_emptied 27, each with the blank lines after it; SOCKET_MAX and TMP_MAX with their comment 4; shutil 1; the wall's
+# docstring 1), daemon.py 15 (spec_for's docstring 5, the folder 4, the length line 2, the variables 1, new_room's refusal
+# 2, main's call 1), words.py 5 (the three lines). 50,547: 50,478 plus 69.
+lines = 50547
