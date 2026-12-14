@@ -1935,6 +1935,8 @@ LOGIN_SAVED_OWN = "login {name} saved, for {site}\nuser {user}\nkept in this roo
 LOGIN_REPLACED_OWN = "login {name} replaced, {site}\nuser {user}\nits new password is in this room's\nsecrets; tell the room it is {name}"
 LOGIN_OWN_NEXT = "the room's browser signs in with it\nfrom your next message"
 LOGIN_OWN_AFTER = "the room's browser signs in with it\nonce its answer now is done"
+LOGIN_OWN_NOW = ("the room's browser started again with\nit and signs in with it now; its open\npages closed, and a site signed in\n"
+                 "earlier may need signing in again")      # its browser started again on the file, as a make's is (need 196)
 LOGIN_OWN_ROOM = "not saved: this room keeps no\nlogins of its own; tell the owner"
 LOGIN_OWN_FOLDER = "not saved: this room's browser\nfile is a folder; tell the owner,\nwhose yerk doctor names it"
 LOGIN_OWN_UNWRITTEN = "not saved: this room's browser\nfile could not be written, so\nnothing was kept; try again"
@@ -1998,15 +2000,18 @@ LOGINS_NONE_THERE_OWN = ("no login of this room's is for {site}: make one for a 
                          "has, they save its login themselves with /login in this room, which no room sees (ask them to, "
                          "never for a password in a message), or the site's own reset sets a new password you make")
 # its browser reads browser.env at its own start alone, so a make starts it again in the room's live process (need 196:
-# Yerkd.browser_again), which closes the pages it had open; when it cannot, the process closes as the turn ends
+# Yerkd.browser_again), which closes the pages it had open, a person's tab too, and may bring up a fresh browser, whose
+# sign-ins are gone (the launcher's shape, not Yerk's to know); when it cannot, the process closes as the turn ends
 LOGIN_MADE_NOW = ("login {name} made for {site}, user {user}, kept in this room's own secrets: its password is new, and no "
                   "list, card or file of Yerk's holds it. This room's browser reads its secrets only when it starts, so it "
                   "was started again just now and types this login from here on, in this conversation too. Starting again "
-                  "closed the pages it had open: open {site}'s sign-up page again and fill it from the start, typing "
-                  "{password_env} as the text into each password field of {site}'s own form, its confirm field too, and "
-                  "{user_env} into the user field. The browser types the value in its place wherever you ask, so type it "
-                  "only there; it blanks the value's exact text in what it says back, not a page's own copies, so on that "
-                  "page read its text, never a screenshot, a script's result or a request's details.")
+                  "closed every page it had open and left one blank tab, a tab it had put on a person's screen ended first "
+                  "and what was typed in it emptied, and it may have come back as a fresh browser: a site signed in to "
+                  "earlier in this conversation may need signing in again. Open {site}'s sign-up page again and fill it "
+                  "from the start, typing {password_env} as the text into each password field of {site}'s own form, its "
+                  "confirm field too, and {user_env} into the user field. The browser types the value in its place wherever "
+                  "you ask, so type it only there; it blanks the value's exact text in what it says back, not a page's own "
+                  "copies, so on that page read its text, never a screenshot, a script's result or a request's details.")
 LOGIN_MADE_NEXT = ("login {name} made for {site}, user {user}, kept in this room's own secrets: its password is new, and no "
                    "list, card or file of Yerk's holds it. This room's browser reads its secrets only when it starts, and it "
                    "did not start again with this login now ({why}), so it types this login from this room's next turn, "
@@ -2016,8 +2021,20 @@ LOGIN_MADE_NEXT = ("login {name} made for {site}, user {user}, kept in this room
                    "and {user_env} into the user field. The browser types the value in its place wherever you ask, so type "
                    "it only there; it blanks the value's exact text in what it says back, not a page's own copies, so on that "
                    "page read its text, never a screenshot, a script's result or a request's details.")
-LOGIN_NO_READER = "none of this room's add-ons names its browser.env"
-LOGIN_NO_RESTART, ROOM_NOT_RUNNING = "nothing was asked to start it again", "this room's process had ended"
+# a make handed no restart (none of Yerk's callers in a person's room: tool_logins hands browser_again): nothing starts its
+# browser again or closes its process, so the line promises neither
+LOGIN_MADE_LATER = ("login {name} made for {site}, user {user}, kept in this room's own secrets: its password is new, and no "
+                    "list, card or file of Yerk's holds it. This room's browser reads its secrets only when it starts, and "
+                    "nothing asked it to start again: do not type this login, nor send a sign-up with it, until the owner says "
+                    "this room has started again; then type {password_env} into each password field of {site}'s own form, its "
+                    "confirm field too, and {user_env} into its user field, and nowhere else.")
+# why its browser did not start again (logins.restarted): Yerk's own words, a line a way it fails, never an exception's
+# text nor Claude Code's own (the log has those)
+LOGIN_NO_READER, ROOM_NOT_RUNNING = "none of this room's add-ons is known to read its browser.env", "this room's process had ended"
+RESTART_REFUSED, RESTART_SILENT = "Claude Code answered that it could not start it again", "Claude Code gave no answer in time"
+RESTART_ENDED, RESTART_UNASKED = "this room's process ended while it was asked", "the ask could not reach this room's process"
+RESTART_FAILED = "starting it again failed"
+RESTART_WHYS = (LOGIN_NO_READER, ROOM_NOT_RUNNING, RESTART_REFUSED, RESTART_SILENT, RESTART_ENDED, RESTART_UNASKED, RESTART_FAILED)
 LOGIN_BROWSER_FOLDER = ("not saved: this room's browser file, browser.env in its secrets, is a folder, so its browser could take "
                         "no login from it, and none was written. The owner removes that folder (yerk doctor names it); then "
                         "make it again")

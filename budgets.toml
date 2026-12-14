@@ -3840,4 +3840,13 @@ secs = 60
 # 2026-12-14, room-needs-off-2026-12-14: a room whose rooms.toml says needs = false files no needs (the need tool off its
 # allow, in its deny, refused at the call), not folded to fit: daemon.py 9 (NEED_TOOL, files_needs, spec_for's allow and
 # deny, tool_need's refusal), config.py 1 (ROOM_WORDS' needs), words.py 1 (NEED_OFF). 50,870: 50,859 plus 11.
-lines = 50870
+# 2026-12-14, same-sitting-2026-12-14: a person's room types a login it just made, or its person just saved with /login,
+# in the same sitting on a browser its launcher starts by the room's name alone (need 196's second half), not folded to
+# fit: logins.py 21 (MARK, reads_logins = true on a stdio table, read by readers beside the path rule; restarted, so a
+# restart that raises or answers no line of the set is the failed line, never an error nor an exception's text;
+# LOGIN_MADE_LATER when none is handed over; the logger and the docstrings), words.py 17 (LOGIN_MADE_NOW's closed pages,
+# a person's tab and earlier sign-ins; LOGIN_MADE_LATER; the fixed whys and RESTART_WHYS; LOGIN_OWN_NOW), daemon.py 9
+# (a fault in browser_again closes the room as its turn ends; a person's /login takes the same restart), engine.py 3
+# (mcp_reconnect's why a fixed line), config.py 2 (ROOM_WORDS' mcp), mcp_server.py 2 (handed takes the mark out).
+# 50,924: 50,870 plus 54.
+lines = 50924

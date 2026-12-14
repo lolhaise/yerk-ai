@@ -115,12 +115,12 @@ def test_the_file_holds_the_login_before_its_browser_starts_again_and_no_make_wa
 
 
 def test_a_browser_that_does_not_come_back_leaves_the_login_to_the_next_turn_and_the_process_closes_as_the_turn_ends(y, tmp_path, monkeypatch):
-    """Claude Code's own error (the add-on died at its new start) or no answer at all: the line says why and keeps the room
-    from typing the login or sending a sign-up in this turn, and the running turn keeps its process, which closes at its
-    end (stale), so the next message or job starts the browser on the file."""
+    """Claude Code's own error (the add-on died at its new start) or no answer at all: the line says why, in Yerk's own words,
+    and keeps the room from typing the login or sending a sign-up in this turn, and the running turn keeps its process,
+    which closes at its end (stale), so the next message or job starts the browser on the file."""
     room = y.rooms[ROOM]
     monkeypatch.setattr(engine, "RECONNECT_WAIT", 1.0)
-    for how, why, name in (("fail", "Connection closed", "example-jobs"), ("silent", "no answer in 1 s", "example-board")):
+    for how, why, name in (("fail", words.RESTART_REFUSED, "example-jobs"), ("silent", words.RESTART_SILENT, "example-board")):
         monkeypatch.setenv("FAKE_CLAUDE_RECONNECT", how)
         if room.rp is not None:
             room.rp.close()
@@ -181,9 +181,9 @@ def test_a_copy_compacting_off_to_the_side_is_dropped_as_its_browser_holds_the_o
 
 
 def test_a_reconnect_is_answered_between_turns_and_mid_turn_and_two_asks_at_once_each_get_their_own(tmp_path, monkeypatch):
-    """RoomProcess.reconnect as Claude Code answers it: "" for an add-on its --mcp-config names, its own words for one it
-    does not; asked while a turn streams it never takes the turn's events; and a size and a reconnect asked at once each
-    get their own answer, one ask at a time, never the other's."""
+    """RoomProcess.reconnect as Claude Code answers it: "" for an add-on its --mcp-config names, Yerk's line for its error
+    on one it does not; asked while a turn streams it never takes the turn's events; and a size and a reconnect asked at
+    once each get their own answer, one ask at a time, never the other's."""
     monkeypatch.setenv("YERK_CLAUDE", str(FAKE))
     monkeypatch.setenv("FAKE_CLAUDE_CONTEXT", "5000")
     monkeypatch.setenv("FAKE_CLAUDE_KEEP_ALIVE", "1.5")
@@ -192,7 +192,7 @@ def test_a_reconnect_is_answered_between_turns_and_mid_turn_and_two_asks_at_once
     spec = RoomSpec(room="r1", model="m", cwd=tmp_path, tools=["Read"], mcp_config=cfg)
     with RoomProcess(spec, Account("one", tmp_path / "cfg"), tmp_path) as rp:
         rp.start()
-        assert rp.reconnect("browser") == "" and rp.reconnect("nowhere") == "Server not found: nowhere"
+        assert rp.reconnect("browser") == "" and rp.reconnect("nowhere") == words.RESTART_REFUSED     # its own words in the log
         turn = []
         running = threading.Thread(target=lambda: turn.append(rp.ask("KEEP_ALIVE a long step", timeout=20)))
         running.start()

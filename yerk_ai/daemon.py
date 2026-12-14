@@ -408,8 +408,9 @@ class Yerkd:
         the room's own (logins.save with the room, stamped with that id), in a person's room only, never an owner's, whose
         logins are the owner's, nor one that answers more than one person or anyone but them, whose browser would type it
         for someone else, unsaid: the count here is a first answer, the rule is save's, under the room's lock; its
-        browser.env made first where none is (browsers). Once saved the room's process closes, now or at its turn's end (Room.respec),
-        since its browser reads that file at its own start alone: the login signs in from the room's next turn."""
+        browser.env made first where none is (browsers). Once saved, its browser, which reads that file at its own start alone,
+        starts again on it as a make's does (browser_again, need 196), so the room signs in with it in the same sitting; when
+        it cannot, the room's process closes, now or at its turn's end (Room.respec), and it signs in from the next turn."""
         if person is not None and (room not in self.rooms or self.owner(room) or not logins.apart(room)):
             log.warning("room %s: a person's /login refused: the room keeps no logins of its own", room)
             return {"ok": False, "line": words.LOGIN_OWN_ROOM}
@@ -422,9 +423,10 @@ class Yerkd:
                                     person, functools.partial(self.alone, room))
         log.info("room %s: /login%s %s %s", room, " by a person" if person is not None else "", "saved" if r["ok"] else "refused",
                  f"{r['name']} for {r['site']}" if r["ok"] else "")
-        if person is not None and r["ok"]:
-            later = await asyncio.to_thread(self.rooms[room].respec, "a person saved a login with /login")
-            r["line"] += "\n" + (words.LOGIN_OWN_AFTER if later else words.LOGIN_OWN_NEXT)
+        if person is not None and r["ok"]:              # its browser started again on the file, as a make's (need 196)
+            why = await asyncio.to_thread(logins.restarted, functools.partial(self.browser_again, room, "a person saved a login with /login"), room)
+            r["restarted"], later = not why, bool(why) and self.rooms[room].stale     # not back: closed now, or at its turn's end
+            r["line"] += "\n" + (words.LOGIN_OWN_NOW if not why else words.LOGIN_OWN_AFTER if later else words.LOGIN_OWN_NEXT)
         return r
 
     def setup_card(self) -> tuple[list[str], list[tuple[str, list[tuple[str, str, str]]]]]:
@@ -521,14 +523,21 @@ class Yerkd:
                  "" if "restarted" not in r else ", its browser started again" if r["restarted"] else ", its browser from the next turn")
         return r
 
-    def browser_again(self, room: str) -> str:
-        """A person's room's browser started again on the browser.env a make just wrote (need 196): each of its add-ons that
-        names the file (logins.readers) restarted in its live process (Room.reconnect), so the room types the new login in
-        the same sitting; "" once each is back, else why not, its process then closing as its turn ends (respec)."""
-        if names := logins.readers(room, self.room_confs[room].get("mcp")):
-            return self.rooms[room].reconnect(names, "a login was made, and its browser starts again with it")
-        self.rooms[room].respec("a login was made, and none of its add-ons names its browser.env")
-        return words.LOGIN_NO_READER
+    def browser_again(self, room: str, why: str = "a login was made") -> str:
+        """A person's room's browser started again on the browser.env a make or a person's /login just wrote (need 196): each
+        of its add-ons that reads the file (logins.readers: its table's mark, or the file named) restarted in its live process
+        (Room.reconnect), so the room types the login in the same sitting; "" once each is back, else why not, its process
+        then closing as its turn ends (respec), a fault on the way too (RESTART_FAILED), so the line's next turn is true."""
+        try:
+            if names := logins.readers(room, self.room_confs[room].get("mcp")):
+                return self.rooms[room].reconnect(names, f"{why}, and its browser starts again with it")
+            self.rooms[room].respec(f"{why}, and none of its add-ons reads its browser.env")
+            return words.LOGIN_NO_READER
+        except Exception as e:                           # never the make's error: the login is written
+            log.warning("logins: room %s: its browser was not started again: %r", room, e)
+            with contextlib.suppress(Exception):
+                self.rooms[room].respec(f"{why}, and its browser could not start again")
+            return words.RESTART_FAILED
 
     async def tool_codes(self, room: str, minutes: int = mailcodes.MINUTES, wait: int = 0) -> dict[str, Any]:
         """The `codes` tool (need 175): the mail a site sent the room's person, forwarded by their own filter to the room's own

@@ -262,11 +262,11 @@ def test_a_made_logins_line_whose_browser_did_not_start_again_says_it_types_from
     assert line == (
         f"login {name} made for {host}, user {user}, kept in this room's own secrets: its password is new, and no list, "
         f"card or file of Yerk's holds it. This room's browser reads its secrets only when it starts, and it did not start "
-        f"again with this login now (none of this room's add-ons names its browser.env), so it types this login from this "
+        f"again with this login now (none of this room's add-ons is known to read its browser.env), so it types this login from this "
         f"room's next turn, never in this one: this room's process closes as this turn ends, and the next message or job "
         f"starts it again with the login. So do not type it now and send no sign-up with it now: finish the sign-up then, "
         f"typing {pw} as the text into each password field of {host}'s own form, its confirm field too, and {u} into the "
         f"user field. The browser types the value in its place wherever you ask, so type it only there; it blanks the "
         f"value's exact text in what it says back, not a page's own copies, so on that page read its text, never a "
         f"screenshot, a script's result or a request's details.")
-    assert len(line) == 2059 and "seen by no one" not in line and "in no reply" not in line and "\n" not in line
+    assert len(line) == 2070 and "seen by no one" not in line and "in no reply" not in line and "\n" not in line
