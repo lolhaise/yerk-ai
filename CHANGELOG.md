@@ -20,8 +20,32 @@ files into pieces changes.
 - /tmp stays as it was: Claude Code keeps its per-user temp folder there, which it binds back inside a denied /tmp as the
   room's own write path, and the sockets of its network bridge, which a denied /tmp would hide.
 - **Upgrading:** nothing to set; a room with people takes its new wall at its next start. budgets.toml's `[code] lines`
-  rises by 12 to 50,401 (over need-2026-12-13-195's 50,389), with its dated note; an install with its own budgets.toml
+  rises by 12 to 50,478 (over need-2026-12-13-196's 50,466), with its dated note; an install with its own budgets.toml
   takes the same line.
+
+### need-2026-12-13-196 (a person's room types a login it just made in the same conversation)
+
+- A person's room that made a login with the `logins` tool could not type it in the conversation that made it: its
+  browser reads the room's `browser.env` only when it starts, which came with the room's next process (after an idle
+  close, a new model, effort or account, a new session or Yerk's restart), so a sign-up on a site that wants a new
+  account stopped there until that process started again, which could be hours away.
+- Now the make starts that browser again (`yerk explain logins-now`): once the login and `browser.env` are written, each of
+  the room's add-ons whose command, an arg or an env value names that file (a `--secrets` path, a container's bind of it)
+  is restarted in the room's running process by Claude Code's own `mcp_reconnect` control request, mid-turn, and the
+  room's next browser call reaches the new start. The make's line has the room type the login now, on the sign-up page
+  opened again, since the restart closes the pages the browser had open; the room's other add-ons stay as they were, and
+  a copy of the session compacting off to the side, which runs its add-ons on the old file, is dropped.
+- When the browser does not come back (Claude Code's own error, or no answer in 60 s), or none of the room's add-ons names
+  the file, the line says why, the room types nothing and sends no sign-up in that turn, and its process closes as the
+  turn ends, so its next message or job starts the browser on the file, where before it waited for the idle close.
+- A size ask and a restart asked of one process at once each get their own answer: one control request at a time.
+
+**Upgrading:** nothing to set, on a Claude Code whose control requests take `mcp_reconnect` (2.1.321 does): a person's
+room whose browser is started with its `browser.env` as need 160's upgrade says is found by that path. A browser started
+through a script of its own that names no such path is not, and its logins type from the room's next turn. budgets.toml:
+the recall part and the per-message `cap` rise by 12 for the new name in "what can you do" (2,976 and 6,626, over
+need-2026-12-13-195's 2,964 and 6,614), and `[code] lines` by 77 to 50,466 (over need-2026-12-13-195's 50,389). An
+install that keeps its own budgets.toml raises them the same.
 
 ### need-2026-12-13-195 (the owner's standing word that one of their rooms makes rooms like a person room, for the owner alone, with no words of theirs each time)
 

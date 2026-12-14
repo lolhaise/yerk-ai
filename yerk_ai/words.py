@@ -1984,18 +1984,27 @@ LOGINS_NONE_OWN = ("this room has no login of its own: make one for a new accoun
 LOGINS_NONE_THERE_OWN = ("no login of this room's is for {site}: make one for a new account there; for an account the person "
                          "has, they save its login themselves with /login in this room, which no room sees (ask them to, "
                          "never for a password in a message), or the site's own reset sets a new password you make")
-# its browser reads browser.env at its own start, and starts with the room's process (engine: one claude -p a room), which
-# starts again after the idle close, a new model, effort or account, a move to a new session, or yerkd's restart
-LOGIN_MADE_OWN = ("login {name} made for {site}, user {user}, kept in this room's own secrets: its password is new, and no "
-                  "list, card or file of Yerk's holds it. This room's browser reads its secrets only when it starts, so it types "
-                  "this login only once it starts again, never in the conversation that made it. It starts again with this "
-                  "room's process: when the room has had no message long enough for that process to close, when its model, "
-                  "effort or account changes, when its session moves to a new one, or when Yerk restarts. So do not type it "
-                  "now and send no sign-up with it now: finish the sign-up then, typing {password_env} as the text into each "
-                  "password field of {site}'s own form, its confirm field too, and {user_env} into the user field. The "
-                  "browser types the value in its place wherever you ask, so type it only there; it blanks the value's exact "
-                  "text in what it says back, not a page's own copies, so on that page read its text, never a screenshot, a "
-                  "script's result or a request's details.")
+# its browser reads browser.env at its own start alone, so a make starts it again in the room's live process (need 196:
+# Yerkd.browser_again), which closes the pages it had open; when it cannot, the process closes as the turn ends
+LOGIN_MADE_NOW = ("login {name} made for {site}, user {user}, kept in this room's own secrets: its password is new, and no "
+                  "list, card or file of Yerk's holds it. This room's browser reads its secrets only when it starts, so it "
+                  "was started again just now and types this login from here on, in this conversation too. Starting again "
+                  "closed the pages it had open: open {site}'s sign-up page again and fill it from the start, typing "
+                  "{password_env} as the text into each password field of {site}'s own form, its confirm field too, and "
+                  "{user_env} into the user field. The browser types the value in its place wherever you ask, so type it "
+                  "only there; it blanks the value's exact text in what it says back, not a page's own copies, so on that "
+                  "page read its text, never a screenshot, a script's result or a request's details.")
+LOGIN_MADE_NEXT = ("login {name} made for {site}, user {user}, kept in this room's own secrets: its password is new, and no "
+                   "list, card or file of Yerk's holds it. This room's browser reads its secrets only when it starts, and it "
+                   "did not start again with this login now ({why}), so it types this login from this room's next turn, "
+                   "never in this one: this room's process closes as this turn ends, and the next message or job starts it "
+                   "again with the login. So do not type it now and send no sign-up with it now: finish the sign-up then, "
+                   "typing {password_env} as the text into each password field of {site}'s own form, its confirm field too, "
+                   "and {user_env} into the user field. The browser types the value in its place wherever you ask, so type "
+                   "it only there; it blanks the value's exact text in what it says back, not a page's own copies, so on that "
+                   "page read its text, never a screenshot, a script's result or a request's details.")
+LOGIN_NO_READER = "none of this room's add-ons names its browser.env"
+LOGIN_NO_RESTART, ROOM_NOT_RUNNING = "nothing was asked to start it again", "this room's process had ended"
 LOGIN_BROWSER_FOLDER = ("not saved: this room's browser file, browser.env in its secrets, is a folder, so its browser could take "
                         "no login from it, and none was written. The owner removes that folder (yerk doctor names it); then "
                         "make it again")

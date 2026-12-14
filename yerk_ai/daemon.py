@@ -513,9 +513,19 @@ class Yerkd:
         if op != "make":
             return await asyncio.to_thread(logins.listed, self.private, site, mine)
         r = await asyncio.to_thread(logins.make, self.private, name, site, user, room, length, symbols, mine,
-                                    functools.partial(self.alone, room))
-        log.info("logins: %s, make %s", room, f"{r['name']} for {r['site']}" if r["ok"] else "refused")
+                                    functools.partial(self.alone, room), functools.partial(self.browser_again, room) if mine else None)
+        log.info("logins: %s, make %s%s", room, f"{r['name']} for {r['site']}" if r["ok"] else "refused",
+                 "" if "restarted" not in r else ", its browser started again" if r["restarted"] else ", its browser from the next turn")
         return r
+
+    def browser_again(self, room: str) -> str:
+        """A person's room's browser started again on the browser.env a make just wrote (need 196): each of its add-ons that
+        names the file (logins.readers) restarted in its live process (Room.reconnect), so the room types the new login in
+        the same sitting; "" once each is back, else why not, its process then closing as its turn ends (respec)."""
+        if names := logins.readers(room, self.room_confs[room].get("mcp")):
+            return self.rooms[room].reconnect(names, "a login was made, and its browser starts again with it")
+        self.rooms[room].respec("a login was made, and none of its add-ons names its browser.env")
+        return words.LOGIN_NO_READER
 
     async def tool_codes(self, room: str, minutes: int = mailcodes.MINUTES, wait: int = 0) -> dict[str, Any]:
         """The `codes` tool (need 175): the mail a site sent the room's person, forwarded by their own filter to the room's own

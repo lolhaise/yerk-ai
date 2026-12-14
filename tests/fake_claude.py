@@ -26,7 +26,9 @@ message and a success result echoing the text. Variations:
   first; FAKE_CLAUDE_COMPACT_FAIL=1: Claude Code's failed-compaction status and an error result, no boundary
 - a control request (get_context_usage), its line appended to FAKE_CLAUDE_ASKS: FAKE_CLAUDE_CONTEXT=N answers
   fixtures/context_usage.json (a 2.1.321 answer, its id and picture cut) with totalTokens N, "recorded" as recorded,
-  "silent" never, "exit" ends the process; unset, the error 2.1.321 holds for a process that cannot count
+  "silent" never, "exit" ends the process; unset, the error 2.1.321 holds for a process that cannot count. An mcp_reconnect
+  is answered as 2.1.321 answers one: success for a server its --mcp-config names, "Server not found: NAME" for any other;
+  FAKE_CLAUDE_RECONNECT "fail" gives the error of a server that died at its new start, "silent" no answer
 - a line containing CONTEXT:N (the last one in it): its assistant message's usage says the session holds N tokens, and so does the
   call's message_start ahead of it (a stream_event, parent_tool_use_id null, as 2.1.321 streams one); SUBAGENT:M adds, after it,
   a subagent's call (parent_tool_use_id set) whose usage says M, its message_start too (2.1.321 streams none of a subagent's)
@@ -213,6 +215,14 @@ def control(line, msg):
     if asks := os.environ.get("FAKE_CLAUDE_ASKS"):
         with open(asks, "a") as f:
             f.write(line)
+    if (msg.get("request") or {}).get("subtype") == "mcp_reconnect":
+        name, how, rid = msg["request"].get("serverName"), os.environ.get("FAKE_CLAUDE_RECONNECT", ""), msg.get("request_id")
+        named = json.loads(Path(argv[argv.index("--mcp-config") + 1]).read_text())["mcpServers"] if "--mcp-config" in argv else {}
+        said = (f"Server not found: {name}" if name not in named else "Connection closed" if how == "fail" else "")
+        if how != "silent":
+            out({"type": "control_response", "response": {"subtype": "error", "request_id": rid, "error": said} if said
+                 else {"subtype": "success", "request_id": rid}})
+        return
     how = os.environ.get("FAKE_CLAUDE_CONTEXT", "")
     if how == "exit":
         sys.exit(0)
