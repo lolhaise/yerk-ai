@@ -63,9 +63,10 @@ YERK_TOOLS = ["mcp__yerk__send", "mcp__yerk__hold", "mcp__yerk__recall", "mcp__y
               "mcp__yerk__github_state", "mcp__yerk__page", "mcp__yerk__texts", "mcp__yerk__transcripts",
               "mcp__yerk__attachments", "mcp__yerk__zoom", "mcp__yerk__texting", "mcp__yerk__show", "mcp__yerk__people", "mcp__yerk__unsend",
               "mcp__yerk__saved", "mcp__yerk__logins", "mcp__yerk__setup", "mcp__yerk__new_room", "mcp__yerk__usage", "mcp__yerk__codes",
-              "mcp__yerk__ask", "mcp__yerk__form_file", "mcp__yerk__config"]
+              "mcp__yerk__ask", "mcp__yerk__form_file", "mcp__yerk__config", "mcp__yerk__turn_down"]
 SETUP_TOOL = "mcp__yerk__setup"      # the owner's rooms' alone: spec_for leaves it off every other room's allow
-OWNER_TOOLS = (SETUP_TOOL, "mcp__yerk__new_room", "mcp__yerk__usage", "mcp__yerk__ask", "mcp__yerk__config")     # each the owner's rooms' alone, as setup is
+OWNER_TOOLS = (SETUP_TOOL, "mcp__yerk__new_room", "mcp__yerk__usage", "mcp__yerk__ask", "mcp__yerk__config",
+               "mcp__yerk__turn_down")     # each the owner's rooms' alone, as setup is
 USAGE_DAYS = 31        # the most days back one `usage` call sums, a month's
 FORM_MOST = 20 << 20   # bytes of a file form_file puts in a room's browser folder, as the web plug-in's upload takes
 WHO_MOST = 300         # characters: the new_room tool's sentence on who the person is, written into the new room's persona
@@ -1596,7 +1597,24 @@ class Yerkd:
                 n=needs.called(self.state, r) if r["folded"] else r["n"], room=room, ability=words.line(r["ability"], 80),
                 day=r["day"], count=r["count"]), 0)
         log.info("need: %s, %s %s, %s", room, r["day"], r["n"], "folded" if r["folded"] else "filed")
-        return {**r, "next": words.FILED_NEXT.format(clause=words.NEED_CLAUSE)}
+        return {**r, "next": words.FILED_NEXT.format(clause=words.NEED_DOWN_CLAUSE if r["down"] else words.NEED_CLAUSE)}
+
+    async def tool_turn_down(self, room: str, need: str, said: str, why: str = "", back: bool = False) -> dict[str, Any]:
+        """The `turn_down` tool (need 201): a need the rooms filed declined on the owner's own words of this turn (`said`,
+        owner_said), so it is never built (need_down), or with `back` a turn-down taken back (need_back). The owner's rooms
+        alone, as spec_for leaves it off every other room's allow."""
+        if room not in self.rooms or not self.owner(room):
+            return {"ok": False, "line": words.NEED_DOWN_OWNER_ONLY}
+        if (m := self.owner_said(room, said)) is None:
+            return {"ok": False, "line": words.PEOPLE_NOT_SAID}
+        try:
+            r = needs.named(await asyncio.to_thread(needs.load, self.state), need)
+        except needs.Unreadable as e:
+            return {"ok": False, "error": str(e)}
+        if r is None:
+            return {"ok": False, "line": words.NEED_DOWN_WHICH.format(need=words.line(need, 40))}
+        day, n = str(r["day"]), int(r["n"])
+        return await (self.need_back(day, n, f"m:{m.id}") if back else self.need_down(day, n, why, f"m:{m.id}"))
 
     def text_refusal(self, room: str, to: str, text: str) -> str:
         """Why a text from `room` to `to` cannot go, "" when it can: asked at the gate, so the owner is never asked to approve
@@ -2791,7 +2809,8 @@ class Yerkd:
         if (acct := self.pipeline.account() if hand else await self.pipeline.spare("build")) is None:
             return {"ok": False, "waits": True, "error": words.NEED_NO_ACCOUNT, "day": day, "n": n}   # nothing claimed: it waits
         if needs.refused(got := await asyncio.to_thread(needs.update, self.memory, self.state, day, n, {"state": "building",
-                         "worker": "", "fixes": 0}, lambda r: r.get("state", "filed") in ("filed", "queued", "held", "stuck"))):
+                         "worker": "", "fixes": 0}, lambda r: r.get("state", "filed") in ("filed", "queued", "held", "stuck",
+                                                                                         *(needs.DOWN,) * hand))):
             return got                                   # the store cannot be read: nothing claimed, nothing started
         if got is None:
             row = needs.find(needs.load(self.state), day, n)
@@ -2806,11 +2825,56 @@ class Yerkd:
                                            account=acct, cap_minutes=float(conf.get("cap_minutes") or needs.CAP),
                                            tasks=list(needs.TASKS), more={"need": {"day": day, "n": n}}, now=hand)
         if out.get("ok") or not self.pipeline.auto():
-            await asyncio.to_thread(needs.update, self.memory, self.state, day, n, {"worker": out["id"]} if out.get("ok") else {"state": "filed"})
+            kept = await asyncio.to_thread(needs.update, self.memory, self.state, day, n, {"worker": out["id"]} if out.get("ok") else {"state": "filed"})
+            if out.get("ok") and kept is None:           # turned down while its builder started (needs.DOWN): that builder stops
+                await self.workers.stop(str(out["id"]))
         else:                                            # said in the machine room, and the next queued need starts
             await self.pipeline.stop({**row, "day": day, "n": n}, "held", words.NEED_NO_BUILDER.format(error=out.get("error")))
         log.info("needs: build %s %s: %s", day, n, out.get("id") or out.get("error"))
         return {**out, "day": day, "n": n}
+
+    async def need_down(self, day: str, n: int, why: str = "", by: str = "") -> dict[str, Any]:
+        """A need turned down on the owner's word (turn_down, `yerk needs decline`; need 201: a builder the owner stopped was
+        read as a failed build and started again): declined first (needs.turn_down), so the end of the worker it had acts for
+        nothing, then that worker stopped, one line in the machine room, and the next queued need starts. A need merged,
+        deploying or live is a revert's to take out, never a turn-down's."""
+        got, was = await asyncio.to_thread(needs.turn_down, self.memory, self.state, day, n,
+                                           {"why": words.line(why, 160), "by": by, "down_at": round(time.time(), 3)})
+        if needs.refused(got):
+            return got
+        if not was:
+            return {"ok": False, "line": words.NEED_NONE.format(day=day, n=n)}
+        num, ab = needs.called(self.state, was), words.line(str(was["ability"]), 80)
+        if got is None:
+            return ({"ok": True, "line": words.NEED_DOWN_ALREADY.format(n=num, ability=ab)} if was.get("state") == needs.DOWN
+                    else {"ok": False, "line": words.NEED_DOWN_LATE.format(n=num, state=needs.said(was))})
+        line = words.NEED_DOWN.format(n=num, ability=ab)
+        if (wid := str(was.get("worker") or "")) and (await self.workers.stop(wid)).get("ok"):
+            line += words.NEED_DOWN_STOPPED.format(what=words.NEED_DOWN_WHAT.get(str(was.get("state")), "worker"))
+        line += words.NEED_DOWN_PR.format(pr=was["pr"]) if was.get("pr") else ""
+        await self.jobs.alert(None, line, 0)
+        log.info("needs: need %s of %s turned down", n, day)
+        await self.pipeline.next()                       # it left the road, if it was on it: the next queued need starts
+        return {"ok": True, "line": line}
+
+    async def need_back(self, day: str, n: int, by: str = "") -> dict[str, Any]:
+        """A turn-down taken back on the owner's word: queued under [needs] auto, so the queue starts its builder in its turn,
+        else filed for `yerk needs build`, its failed builds counted from none again; one line in the machine room."""
+        auto = self.pipeline.auto()
+        got = await asyncio.to_thread(needs.update, self.memory, self.state, day, n, {"state": "queued" if auto else "filed",
+                                      "why": "", "back": by, "fails": 0}, lambda r: r.get("state") == needs.DOWN)
+        if needs.refused(got):
+            return got
+        if got is None:
+            r = needs.find(await asyncio.to_thread(needs.load, self.state), day, n)
+            return {"ok": False, "line": words.NEED_NONE.format(day=day, n=n) if r is None else
+                    words.NEED_DOWN_NOT.format(n=needs.called(self.state, r), state=needs.said(r))}
+        line = words.NEED_BACK.format(n=needs.called(self.state, got), ability=words.line(str(got["ability"]), 80),
+                                      then=words.NEED_BACK_THEN[not auto].format(day=day, n=n))
+        await self.jobs.alert(None, line, 0)
+        if auto:
+            await self.pipeline.next()
+        return {"ok": True, "line": line}
 
     async def need_built(self, row: dict[str, Any], end: dict[str, Any]) -> bool:
         """A need's builder ended (workers.hooks): the need's state from its report's first line (needs.ended) and one line to
@@ -3784,8 +3848,11 @@ class Yerkd:
             return await self.jobs.handle(str(req.get("room") or ""), req)
         if isinstance(payload.get("pictures"), dict):   # `yerk pictures backfill ROOM`
             return await self.pictures(dict(payload["pictures"]))
-        if isinstance(payload.get("needs"), dict):      # `yerk needs build DAY N`
-            return await self.need_build(dict(payload["needs"]), hand=True)
+        if isinstance(payload.get("needs"), dict):      # `yerk needs build DAY N`, `yerk needs decline DAY N`
+            req = dict(payload["needs"])
+            if req.get("action") == "decline":
+                return await self.need_down(str(req.get("day") or ""), int(req.get("n") or 0), str(req.get("why") or ""))
+            return await self.need_build(req, hand=True)
         if isinstance(payload.get("discord"), dict):    # `yerk texting discord-add KEY --first NAME`, the id on its stdin
             return await self.discord_add(dict(payload["discord"]))
         mine = str(auth.get("room") or "") if auth and auth.get("kind") == "worker" else ""   # a people room's worker: its room's

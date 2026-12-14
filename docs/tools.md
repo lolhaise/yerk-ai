@@ -1,6 +1,6 @@
 # Tools
 
-The 36 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
+The 37 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
 
 Written by `yerk docs own` from yerk_ai/mcp_server.py (build) and workers.WORKER_TOOLS; change those and run it again, never this page.
 
@@ -463,6 +463,20 @@ anything. The same ability filed again is counted on the open one.
 - `tried`: string, required
 - `needed`: string, required
 - `shadow`: string, default ""
+
+## turn_down
+
+```text
+When the owner says a need the rooms filed is not to be built: it never is, its running worker is stopped, and the
+same ability filed again is counted on it. `need` its number as the lines say it ("12", or "12 of 2026-10-24");
+`said` the owner's own words in this turn asking it, three or more; `why` a few words for the list; `back` true
+takes a turn-down back on the owner's word, and it is built in its turn. The owner's rooms alone. Say its `line`.
+```
+
+- `need`: string, required
+- `said`: string, required
+- `why`: string, default ""
+- `back`: boolean, default false
 
 ## text
 

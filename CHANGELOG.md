@@ -9,6 +9,19 @@ files into pieces changes.
 
 ## 2026-12-14
 
+### need-2026-12-14-201 (turn a need down on your word, so it is never built)
+
+- When you tell an owner room not to build a need the rooms filed, its new `turn_down` tool turns it down on your own
+  words of that turn: the need is declined, its running builder, cold read, fix or fold worker is stopped, and nothing
+  of the pipeline's starts it again. Before, a stop of its builder read as a failed build and the builder started once more.
+- The same ability filed again later is counted on the turned-down need and never built, and the room is told so. A need
+  already merged, deploying or live is a revert's to take out, never a turn-down's; its PR, if it has one, is left for you.
+- `turn_down` with `back` takes it back on your word: queued and built in its turn (with `[needs] auto` off, filed for
+  `yerk needs build`). On the box, `yerk needs decline DAY N [--why WORDS]` does the same through the running yerkd, and
+  `yerk needs build DAY N` still builds a turned-down need, since it is your own command. `yerk needs list` shows it,
+  with its why, after the open needs.
+
+**Upgrading:** nothing to do.
 ### need-2026-11-05-60-rebuild (in your own room, a plain "send it" sends the one held email)
 
 - In an owner room, when the room holds one email for your word and has shown it to you, a new message of yours that is a

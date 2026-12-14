@@ -13,7 +13,8 @@
 # this branch's 118 on yerk_tools; no other line lowered.
 # 2026-12-13, need-2026-12-13-195 folded over need-2026-12-13-194 (main 057010e6, at 150,717): 150,979, main's 150,717
 # plus this branch's 262 on yerk_tools (its 150,861 less 16351469's 150,599); no other line lowered.
-total = 150979
+# 2026-12-14, need-2026-12-14-201: 150,979 to 151,814, the 835 of `turn_down`'s entry on yerk_tools below; no other line lowered.
+total = 151814
 
 # Load order, most stable first, so the cached start of the prompt survives.
 # The first parts are Claude Code's own (its default prompt, the built-in tools
@@ -683,10 +684,14 @@ total = 150979
 # 2026-12-13, need-2026-12-13-195 folded over need-2026-12-13-194 (main 057010e6, at 43,642): 43,904, main's 43,642
 # plus this branch's 262 (the `new_room` entry), neither side having touched the other's entry (`ask` on main);
 # the total by the same 262 to 150,979.
+# 2026-12-14, need-2026-12-14-201: Yerk's own `turn_down` tool (a need the rooms filed declined on the owner's own words of
+# the turn, its worker stopped and never built again, or taken back; the owner's rooms alone), 835 as a room's JSON spaces
+# its entry, measured the way the `codes` (826) and `usage` (769) lines were, each of those read again at its own figure on
+# this tree: yerk_tools 43,904 to 44,739. No other line was lowered to pay for it, the total rose by the 835 (to 151,814).
 [session_start.claude_code]
 claude_code_prompt = 10966
 builtin_tools = 12132
-yerk_tools = 43904
+yerk_tools = 44739
 deferred_tool_names = 6180
 mcp__hands__ = 16284
 mcp__web-ladder__web_image = 913
@@ -3823,4 +3828,10 @@ secs = 60
 # 2026-12-14, room-profile-file-tools-2026-12-13 folded over need-2026-11-05-60-rebuild (main 77f56a0c, at 50,749): 50,751,
 # the folded tree counted, 50,749 plus the branch's 2 (its 50,391 less 53e17fc3's 50,389: daemon.py 2), no line both sides
 # wrote alike; the file both changed, daemon.py, merged by itself.
-lines = 50751
+# 2026-12-14, need-2026-12-14-201: a need turned down on the owner's word (an owner's stop of its builder had read as a
+# failed build, so it started again), declined, its worker stopped, never changed by the pipeline again and taken back on
+# the same word, not folded to fit: daemon.py 67 (turn_down, need_down, need_back, the hand road's claim, a builder started
+# while its need was turned down stopped, /control's decline), needs.py 28 (DOWN, said, update's wall, turn_down, named,
+# the listing's order), words.py 13, mcp_server.py 9 (the tool and its sentence), cli.py 3 (decline, done's check).
+# 50,871: main's 50,751 plus 120.
+lines = 50871

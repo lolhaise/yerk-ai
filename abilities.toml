@@ -86,6 +86,22 @@ needs = "a GitHub token at secrets/github.token in the private folder, for the m
 free_path = "without the token a filed need starts no builder unless [needs] auto = true: it waits for `yerk needs build`; built, its pull request still opens, and the merge and the deploy wait for a person (`yerk needs done`, `yerk deploy`); live still follows the deploy"
 asked_as = ["can you build what you need yourself", "does it auto build", "how do needs get built"]
 
+# need-2026-12-14-201: the owner said not to build a need a room filed; a stop of its builder read as a failed build and
+# the builder started again, and `yerk needs` had no way to turn a need down.
+[abilities.need-turn-down]
+state = "built"
+what = "A need the owner does not want built is turned down on their word: an owner room's `turn_down` tool, on the owner's own words of that turn, declines it, stops the worker it has, and no step of the pipeline builds it again."
+how = [
+  "The turn-down: the need is declined under the store's lock before its worker is stopped, so that worker's end acts for nothing; a need merged, deploying or live is refused, since a revert takes it out.",
+  "Never again: no step of the pipeline changes a declined need, the same ability filed again is counted on it and never built, and the filing room is told the owner turned it down.",
+  "Back: `turn_down` with `back`, on the owner's word, queues it to be built in its turn; `yerk needs build DAY N` builds it at once.",
+  "On the box: `yerk needs decline DAY N [--why WORDS]` through the running yerkd; `yerk needs list` shows it with its why.",
+]
+tier = "free"
+needs = "an owner room, and the needs pipeline"
+free_path = "this is the free path"
+asked_as = ["don't build that need", "turn down need", "cancel that need", "stop building need", "never build that"]
+
 # need-2026-11-02-36: a room's wall was a gate in a plug-in's own code, a local git repository outside this one, and the
 # builder only ever edited Yerk's repo, so it described the fix as out of reach and the wall came back twice.
 [abilities.plugin-builds]
@@ -3074,7 +3090,7 @@ needs = ["program:soffice|libreoffice", "program:latexmk", "program:pdflatex", "
 what = "builds its own upgrades from what you ask for, each merged after a check"
 group = "self"
 default = "off"
-abilities = ["needs", "plugin-builds", "github-state", "red-checks", "held-branch"]
+abilities = ["needs", "need-turn-down", "plugin-builds", "github-state", "red-checks", "held-branch"]
 needs = ["later", "key:github"]
 
 [menu.core]

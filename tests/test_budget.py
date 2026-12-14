@@ -397,7 +397,8 @@ def test_claude_codes_parts_as_the_rooms_send_them_fit_their_lines_and_what_is_l
     # 2026-12-13, need-2026-12-13-193 folded over need-2026-12-13-192: 150,050 to 150,599, the hands browser's `fetch` (549 as a room's JSON spaces it)
     # 2026-12-13, need-2026-12-13-194 folded over need-2026-12-13-193: 150,599 to 150,717, `ask`'s words on a room that watches no channel (118 as a room's JSON spaces them)
     # 2026-12-13, need-2026-12-13-195 folded over need-2026-12-13-194: 150,717 to 150,979, the `new_room` tool's `standing` and its words asked for no more (262 as a room's JSON spaces its entry)
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 150979
+    # 2026-12-14, need-2026-12-14-201: 150,979 to 151,814, Yerk AI's `turn_down` tool (835 as a room's JSON spaces its entry)
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 151814
 
 
 def room_sent(tmp_path, tools, file="# Yerk AI mechanics\n- an example line"):
@@ -957,7 +958,8 @@ def test_the_rulebook_line_keeps_about_1000_over_the_largest_room_text_and_what_
     other line lowered, 150,979."""
     s = budgets()["session_start"]
     assert 900 <= s["appended"]["rulebook"] - LIVE_RULEBOOK <= 1400 and s["appended"]["rules"] == 16000
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 150979
+    # 2026-12-14, need-2026-12-14-201: 150,979 to 151,814, Yerk AI's `turn_down` tool (835 as a room's JSON spaces its entry)
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 151814
     private = tmp_path / "private"
     shutil.copytree(EXAMPLE_PRIVATE, private)
     (private / "rulebook.md").write_text("r" * (LIVE_RULEBOOK - 1) + "\n")
