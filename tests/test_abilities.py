@@ -226,6 +226,34 @@ def test_a_room_asked_to_book_a_free_table_hears_the_page_decides_way(tmp_path):
     assert not abilities.asked("the table is booked, they texted me the confirmation", y.memory, TAB)
 
 
+def test_a_room_whose_reserve_button_sits_in_the_booking_sites_own_frame_hears_the_booking_box_way(tmp_path):
+    """need-2026-12-14-198: a room booking a table on the owner's word reached the booking site's last step, a reservation
+    box drawn as a frame of a subdomain of that site, and the browser refused its Log in and its Reserve button as a
+    payment frame, confirmed or not, since the frame's address carried the slot's cancellation terms under a payment key;
+    no login was saved and the site signs in by a code it texts. Asked that way, a room gets booking-box whole: a frame on
+    the tab's own site is weighed by its host and title alone, the code comes by texts or from the owner, each click and
+    typing there goes on the owner's word, and a card or a deposit stays the owner's own; a plain free booking still
+    gets free-bookings."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    for ask in ("the reserve button sits inside a frame the browser calls a payment frame",
+                "its log in button sits inside a frame from the site, and it wants me to sign in by phone code"):
+        found = abilities.asked(ask, y.memory, TAB)
+        assert [e["key"] for e in found] == ["booking-box"], ask
+    text = found[0]["text"]
+    assert text.startswith(f"booking-box, a Yerk AI ability ({words.ability('on')[1]}): Books a table in a booking "
+                           "site's own reservation box, a frame of a subdomain of that site")
+    for want in ("by its host and title alone, never by its address's path, query or fragment",
+                 "a frame of any other site by its whole address, as before",
+                 "read with the text ability's texts where the owner's Messages are in reach, else asked of the owner",
+                 "each go on the owner's word (confirmed)", "the owner's own through tab-hold"):
+        assert want in text, want
+    assert text in hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+    assert "booking-box" in tomllib.loads((REPO / "abilities.toml").read_text())["menu"]["desktop-browser"]["abilities"]
+    assert [e["key"] for e in abilities.asked("ok book a table for two at the place on the corner, thursday at seven",
+                                              y.memory, TAB)] == ["free-bookings"]
+    assert not abilities.asked("the frame on the wall in the hall is crooked", y.memory, TAB)
+
+
 def test_a_room_asked_to_put_a_photo_on_a_web_form_hears_the_upload_way(tmp_path):
     """need-2026-11-01-31: a room filled a listing form whose site wants a photo, and the browser's `set` on the file input
     met an InvalidStateError (a file input takes no typed value), so the form never sent. Asked that way, a room gets
