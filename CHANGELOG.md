@@ -7,6 +7,24 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-12-14
+
+### need-2026-11-05-60-rebuild (in your own room, a plain "send it" sends the one held email)
+
+- In an owner room, when the room holds one email for your word and has shown it to you, a new message of yours that is a
+  plain go-ahead ("send it", "yes send", "go", "ok go ahead", "send it 👍") is that word: the same release the word gives,
+  so that exact email goes once. A gate row says it was a go-ahead.
+- Nothing else is one: a question ("send it?", "send it?!"), a doubt ("send it 🤔"), a remark or a condition ("send it but
+  fix the date"), a no in any spelling ("don't send it", "do not send", "don't send'em yet"), a message you edited (while it
+  waited, after it ran or before Yerk read it), one typed before the email was shown, anything said in between (another
+  message, a worker's relay, an edit of an earlier message), two holds waiting (two emails, or the same one held twice), or
+  any room with people in it. Then the room asks for the word, as before.
+- Built again on today's main from need 60 of 2026-11-05, whose pull request was held; the two ways its last check found
+  an edit getting through are closed and tested.
+
+**Upgrading:** nothing to do. `[gates] go_ahead` in yerkd.toml names the held actions a go-ahead releases (default
+`["email-out"]`); `go_ahead = []` turns it off.
+
 ## 2026-12-13
 
 ### follow-up-at-once-2026-12-13 (a follow-up is taken into the running reply at once, seen and turned to)

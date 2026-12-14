@@ -278,6 +278,8 @@ YERKD_WORDS = {
               "approve_minutes": "a word older than this releases nothing (default 30)",
               "trash": "the trash command a worker's delete is rewritten into (default: one found on the machine); a room's goes to its work folder's .trash",
               "off": "the built-in outward-action rules turned off, by name",
+              "go_ahead": "the rules whose one held action an owner room's plain go-ahead (\"send it\", \"yes send\", \"go\") releases as "
+                          "the word does, from a new message sent next after it was shown (default [\"email-out\"]; [] turns it off)",
               "external": "[gates.external.NAME] tables, outward-action rules of your own: tool, command, action and what",
               "retired_marks": "marks a reply may not hold in a room without people (an owner room, the machine room), like "
                                "[\"☐\", \"🟦\"]: a final message holding one anywhere in a line outside a fenced block is "

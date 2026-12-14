@@ -301,6 +301,24 @@ class Ledger:
         self._update("approvals", "id", r[0]["id"], {"approved": time.time(), "approved_by": by})
         return r[0]
 
+    def go_ahead(self, room: str, by: str, window_s: float, rules: tuple[str, ...], said: str, at: float,
+                 prev: float | None) -> tuple[dict[str, Any] | None, int]:
+        """A plain go-ahead (need 60), new message `said` reaching the room `at`, the previous human one `prev`: the room's one
+        hold waiting for a word, under one of `rules`, is approved as the word approves it when it was shown before the go-ahead
+        was typed (its row's earlier times too: Discord ledgers a message before it builds it, one read late keeps its own
+        time), nothing reached the room since (a relay, a message, an edit coming in again: `prev`) and `said` was never
+        edited (its row's note). Two holds waiting, the same email held twice too, are two. (it, holds waiting)."""
+        r = self._select("SELECT * FROM approvals WHERE room = ? AND approved IS NULL AND held > ? ORDER BY id DESC",
+                         (room, time.time() - window_s))
+        own = self._first("SELECT received, created, note FROM inbound WHERE message_id = ?", (said,)) or {}
+        at = min([at, *(t for t in (own.get("received"), own.get("created")) if t is not None)])
+        if len(r) != 1 or r[0]["rule"] not in rules or r[0]["held"] >= at or (prev or 0) > r[0]["held"] or "edited" in str(
+                own.get("note") or "") or self._first("SELECT 1 FROM inbound WHERE room = ? AND received > ? AND message_id != ?",
+                                                       (room, r[0]["held"], said)):
+            return None, len(r)
+        self._update("approvals", "id", r[0]["id"], {"approved": time.time(), "approved_by": by})
+        return r[0], 1
+
     def release(self, room: str, rule: str, call: str, cwd: str | None, window_s: float) -> dict[str, Any] | None:
         """The approved hold of exactly this call (its normalised text, and its working folder unless `cwd` is None:
         gates.bound_to), not yet used, takes it through once; another call under the same rule is not released by it."""

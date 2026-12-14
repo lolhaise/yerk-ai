@@ -24,6 +24,8 @@ quotes, in a heredoc body or as a word in a string is not a delete; lifted/shell
   line to the room, until an approver says the word in the room's running turn; then that same call
   (its normalised text, and a shell command's working folder) runs once, and any other call is held again. A job an
   owner room books in a room the owner gave it their standing word for (`schedule`'s `standing`) is not held (STANDING).
+  In an owner room a plain go-ahead ("send it", "yes send", "go", is_go) is the word for its one held call under a [gates]
+  go_ahead rule (an email, by default), from a new message the room hears next after that call was shown (Ledger.go_ahead).
 Every hold, release, standing pass, refusal and rewrite is a row in the ledger's `gates` table.
 """
 from __future__ import annotations
@@ -89,6 +91,14 @@ EXTERNAL: dict[str, dict[str, str]] = {
 # need 192: the one rule the owner's standing word lifts, for a job an owner room books in a room it names (Yerkd.standing); a
 # worker started there and a send there wait for the word as before
 STANDING = "schedule-elsewhere"
+# need 60: a plain go-ahead, the whole message as its words: a go verb with only yes-words before it and only now, please or
+# thanks after it, so a remark ("send it but fix the date"), a condition, a "don't" ("don't send'em yet") or another thing is none
+GO_AHEAD = re.compile(r"(?:(?:yes|yeah|yep|yup|ok|okay|sure|alright|great|perfect|good|fine|cool|nice|thanks|thank you|just"
+                      r"|please|then|lgtm|all good|looks (?:good|great|fine|right)|sounds good|go ahead(?: and)?) )*"
+                      r"(?:go(?: ahead| for it)?|send(?: it| that| this| the e?mail)?(?: off| out| over)?|do it|ship it)"
+                      r"(?: (?:now|please|pls|thanks|thank you|ty|thx))*")
+# its only marks: . , ! … and an affirming emoji (👍 👌 ✅ ✔ ✓ 🙏 🚀, any skin tone); any other ("?" in any form, 🤔, 👎, ":(") is no go
+GO_MARKS = re.compile(r"[\w'\s.,!…👍👌✅✔✓🙏🚀\U0001F3FB-\U0001F3FF︎️]*")
 
 
 @dataclass
@@ -99,12 +109,13 @@ class Settings:
     trash: tuple[str, ...] = ()                 # the trash command; () finds one
     external: dict[str, dict[str, str]] = field(default_factory=lambda: dict(EXTERNAL))
     retired: tuple[str, ...] = ()               # marks a final in a room without people may not hold (Room.retired_check)
+    go_ahead: tuple[str, ...] = ("email-out",)  # the rules whose one held call a plain go-ahead releases (is_go)
 
 
 def settings(conf: dict[str, Any] | None) -> Settings:
     """yerkd.toml [gates]: approvers, word, approve_minutes, trash (a command line), off (default
-    rule names to drop), [gates.external.NAME] tool, command, action and what, and retired_marks (none by default; each
-    without its emoji variation selector, so either way of writing a mark matches)."""
+    rule names to drop), [gates.external.NAME] tool, command, action and what, retired_marks (none by default; each
+    without its emoji variation selector, so either way of writing a mark matches) and go_ahead (rule names)."""
     c = dict(conf or {})
     if not isinstance(marks := c.get("retired_marks", []), list) or not all(isinstance(m, str) for m in marks):
         raise SystemExit('yerkd.toml: [gates] retired_marks must be a list of marks, like retired_marks = ["☐", "🟦"]')
@@ -114,7 +125,8 @@ def settings(conf: dict[str, Any] | None) -> Settings:
     trash = tuple(shlex.split(str(c["trash"]))) if c.get("trash") else find_trash()
     return Settings(approvers=tuple(c.get("approvers", ["owner"])), word=str(c.get("word", "approve")).lower(),
                     window_s=float(c.get("approve_minutes", 30)) * 60, trash=trash, external=ext,
-                    retired=tuple(x for x in (m.replace("\ufe0f", "").strip() for m in marks) if x))
+                    retired=tuple(x for x in (m.replace("\ufe0f", "").strip() for m in marks) if x),
+                    go_ahead=tuple(str(x) for x in c.get("go_ahead", ["email-out"])))
 
 
 def find_trash() -> tuple[str, ...]:
@@ -464,16 +476,17 @@ def plain(tool: str, ti: dict[str, Any]) -> str:
 SHOW = 1500        # the most of a held call's exact text one message shows; longer goes as a file (the daemon)
 
 
-def held(what: str, call: str, word: str, exact: str = "") -> tuple[str, str]:
+def held(what: str, call: str, word: str, exact: str = "", go: bool = False) -> tuple[str, str]:
     """(for the model, for the room). The room sees the exact text the word would release, the call as
     the approval matches it (call_key), so nobody is asked for a yes on words they have not read: inline
     when it fits one message, else a line saying the file below holds it. A room with people is shown the
-    call's content in plain words instead (plain); the exact call stays in the ledger."""
+    call's content in plain words instead (plain); the exact call stays in the ledger. `go`: a go-ahead may release it."""
     line = f"{words.WORKING} {words.HELD.format(what=what, word=word)}"
     if exact:
         shown = exact.replace("```", "``​`")            # a fence inside the text cannot close the block
         line += f"\n```\n{shown}\n```" if len(exact) <= SHOW else f"\n{words.HELD_ATTACHED}"
-    return (f"Held: {what} (`{call}`) is an external action and runs only after the owner says `{word}` in this "
+    also = ' (or, as the next new message the owner sends, a plain go-ahead: "send it", "go")' if go else ""
+    return (f"Held: {what} (`{call}`) is an external action and runs only after the owner says `{word}`{also} in this "
             "room. The room has been shown its exact text; do not repeat it. End the turn with one short line, and "
             "try the same action again once the word is said.", line)
 
@@ -489,6 +502,15 @@ def is_word(prompt: str, sender: str, s: Settings) -> bool:
     a sentence ("I approve", "don't approve"): a reply that leads with the word and carries a remark counts."""
     head = prompt.strip().lower().split(None, 1)
     return sender in s.approvers and bool(head) and head[0].strip(".,!:;") == s.word
+
+
+def is_go(prompt: str, sender: str, s: Settings) -> bool:
+    """An approver's plain go-ahead, the whole message ("send it", "Yes, send.", "ok go ahead", "send it 👍"), no mark but
+    GO_MARKS': never a question ("send it?!"), a doubt ("send it 🤔"), a remark, a condition or a no in any spelling ("don't
+    send it", "do not send", "don’t send'em yet": an apostrophe stays inside its word, so no word but GO_AHEAD's is read)."""
+    text = prompt.strip().lower().replace("’", "'")
+    said = " ".join(re.findall(r"[\w']+", text))
+    return sender in s.approvers and bool(s.go_ahead) and bool(GO_MARKS.fullmatch(text)) and bool(GO_AHEAD.fullmatch(said))
 
 
 def worker_check(payload: dict[str, Any], folder: Path, spec: dict[str, Any]) -> dict[str, Any]:
