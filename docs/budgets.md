@@ -14,7 +14,9 @@ The session start: what a room's Claude Code process is handed before its first 
 
 2026-12-13, need-2026-12-13-194 folded over need-2026-12-13-193 (main 932554d9, at 150,599): 150,717, main's 150,599 plus this branch's 118 on yerk_tools; no other line lowered.
 
-- `total = 150717`
+2026-12-13, need-2026-12-13-195 folded over need-2026-12-13-194 (main 057010e6, at 150,717): 150,979, main's 150,717 plus this branch's 262 on yerk_tools (its 150,861 less 16351469's 150,599); no other line lowered.
+
+- `total = 150979`
 
 ## [session_start.claude_code]
 
@@ -260,9 +262,15 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-13, need-2026-12-13-194 folded over need-2026-12-13-193 (main 932554d9, at 43,524): 43,642, main's 43,524 plus this branch's 118 (`ask`'s entry), measured again on the merged tree; the total by the same 118 to 150,717.
 
+2026-12-13, need-2026-12-13-195: the `new_room` tool's `standing` (the owner's standing word that an owner room makes rooms like a person room, for the owner alone, with no words of theirs each time), its words on it, and `name`, `person`, `voice`, `who` and `said` asked for no more (a standing call takes none of them), 262 as a room's JSON spaces the entry: 1,097 to 1,359, each built from the MCP server as a room is handed it, on main c69ab8b8's tree and on this branch's, measured the way need-2026-12-13-192's 280 was (`schedule` 4,115 on both): yerk_tools 43,524 to 43,786. No other line was lowered to pay for it, the total rose by the 262: 150,050 to 150,312.
+
+2026-12-13, need-2026-12-13-195 folded over need-2026-12-13-193 (main 16351469, at 150,599): 150,861, main's 150,599 plus this branch's 262 (its 150,312 less c69ab8b8's 150,050); Yerk AI's tools 43,786 as this branch set them and the hands line 16,284 as main set it, neither side having touched the other's line.
+
+2026-12-13, need-2026-12-13-195 folded over need-2026-12-13-194 (main 057010e6, at 43,642): 43,904, main's 43,642 plus this branch's 262 (the `new_room` entry), neither side having touched the other's entry (`ask` on main); the total by the same 262 to 150,979.
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 43642`
+- `yerk_tools = 43904`
 - `deferred_tool_names = 6180`
 - `mcp__hands__ = 16284`
 - `mcp__web-ladder__web_image = 913`
@@ -414,7 +422,11 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-13, need-2026-12-13-194 folded over need-2026-12-13-193 (main 932554d9): 6,582 to 6,598, the recall part's 16 below.
 
-- `cap = 6598`
+2026-12-13, need-2026-12-13-195 folded over need-2026-12-13-193 (main 16351469): 6,582 to 6,598, the recall part's 16 below.
+
+2026-12-13, need-2026-12-13-195 folded over need-2026-12-13-194 (main 057010e6): 6,598 to 6,614, the recall part's 16 below.
+
+- `cap = 6614`
 
 ## [per_message.parts]
 
@@ -507,7 +519,11 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-13, need-2026-12-13-194 folded over need-2026-12-13-193 (main 932554d9): 2,948 (main's 2,932 and these 16), the census measured again on the merged tree, both sides' names in it; the cap above rose by the same 16.
 
-- `recall = 2948`
+2026-12-13, need-2026-12-13-195 folded over need-2026-12-13-193 (main 16351469): 2,948 (main's 2,932 and these 16). On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,932 on main 16351469 as the recall part renders it, and 2,948 with this branch's standing-rooms name (the owner's standing word that a room makes rooms like a person room, for the owner alone, with no words of theirs each time); the census rides whole or not at all, so 16 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 16.
+
+2026-12-13, need-2026-12-13-195 folded over need-2026-12-13-194 (main 057010e6): 2,964 (main's 2,948 and these 16), the census measured again on the merged tree, both sides' names in it (assistant-hand and standing-rooms); the cap above rose by the same 16.
+
+- `recall = 2964`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 
@@ -1613,7 +1629,15 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-13, need-2026-12-13-194, the builder's own read after the fold: the hand command's whole process group killed when its wait runs out, not the command alone, so nothing it started runs on past it, not folded to fit: handoff.py 7 (Popen in place of run, the group's kill, its comment and the docstring's clause). 50,264: 50,257 plus 7.
 
-- `lines = 50264`
+2026-12-13, need-2026-12-13-195: the owner's standing word that an owner room makes rooms like a person room, for the owner alone and a few a day, with no words of theirs each time, a room so made given the standing word for jobs its like room has, and a room new_room made since the start named by `schedule`'s `standing` before the restart serves it, not folded to fit: daemon.py 68 (makes_word 24, 3 of them its docstring; made_on 9, 2 of them its docstring; on_word 8, 2 of them its docstring; makes 8, 3 of them its docstring; made_today 5; tool_new_room's route, its lock's check, its signature and its docstring 7; new_room's count, the made set's add and its docstring 3; standing's and schedule_standing's docstrings on the made rooms 2; the cap and the made set 2; each with the blank line after it), words.py 9 (the tool's lines and their comment), mcp_server.py 3 (the tool's words and its signature). 50,207: 50,127 plus 80.
+
+2026-12-13, need-2026-12-13-195 folded over need-2026-12-13-194 (main 057010e6, at 50,264): 50,344, the folded tree counted, 50,264 plus the branch's 80 (daemon.py 68, words.py 9, mcp_server.py 3), no line both sides wrote alike; the files both changed, daemon.py, mcp_server.py and words.py, merged by themselves.
+
+2026-12-13, need-2026-12-13-195's fix: a job booked in a room new_room made since the start, before the restart serves it, refused by the gate before any hold and by the tool alike (it was held for the owner's approve, then refused as no room), and the made line's jobs clause saying the word holds once the restart serves it, not folded to fit: daemon.py 10 (unserved 6, 2 of them its docstring, with the blank line before it; the gate's refusal 2; the tool's 2), words.py 2 (the refusal's two lines). 50,356: 50,344 plus 12.
+
+2026-12-13, need-2026-12-13-195's second fix: the one test sender of a room made on the owner's standing word made with no words of theirs (config's test-sender-make took `said` for each room made on it), while that word stands, taken first under rooms_lock and put back on a refusal, its row naming the word, not folded to fit: daemon.py, words.py. 50,389: 50,356 plus 33.
+
+- `lines = 50389`
 
 ## Uncapped
 

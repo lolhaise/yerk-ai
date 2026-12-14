@@ -9,6 +9,36 @@ files into pieces changes.
 
 ## 2026-12-13
 
+### need-2026-12-13-195 (the owner's standing word that one of their rooms makes rooms like a person room, for the owner alone, with no words of theirs each time)
+
+- A room that keeps rooms made ahead of the people they are for took the owner's own words for each room it made (the
+  `new_room` tool's `said`), and the standing word for the jobs in such a room took a second line of theirs after the
+  restart, since `schedule`'s `standing` named no room the running daemon did not serve yet.
+- Now `new_room` takes `standing` (`yerk explain standing-rooms`): "on" with `like`, a person room, and `said`, three or
+  more of the owner's own words in the running turn, keeps the owner's standing word that this room makes rooms like that
+  one with no `said` each time; "off" takes it back the same way, and with no `like` it lists the rooms held and the day
+  each was given. A room made on it lets in no one new: its `person` is the owner's own Discord user id (a room made ahead
+  of the person it is for), five a day at most, each counted in the room's override; past that, or for anyone else, the
+  owner's words of the turn make it as before.
+- A room made on the standing word takes the standing word for jobs that the making room holds for its `like`, by that
+  same message, and the tool's line says so; and `schedule`'s `standing` names a room `new_room` made since the start, so
+  the word for its jobs is given in the turn that made it, before the restart serves it.
+- A job booked in a room `new_room` made since the start, before Yerk's quiet restart serves it, is refused by the gate
+  before any hold and by `schedule` alike, in a line that says to book it once the restart is done: it was held for
+  the owner's approve and then refused as no room. The made line says the jobs word holds once the restart serves it.
+- `new_room`'s `name`, `person`, `voice`, `who` and `said` are no longer asked for by the tool's schema, since a standing
+  call takes none of them; a make without them is refused by the tool in its own line, where the schema refused it
+  before.
+- new_room: a room made on the owner's standing word takes its one test sender (`config` test-sender-make on its
+  channel) with no words of theirs while that word stands; a second one, one on any other room and one after the word
+  is taken back still take their words.
+
+**Upgrading:** nothing to set; a room keeps the word only on the owner's own words. budgets.toml: `yerk_tools` and the
+session `total` rise by 262 for the `new_room` tool's `standing` and its words (43,904, and 150,979 over
+need-2026-12-13-194's 150,717), the recall part and the per-message `cap` by 16 for the new name in "what can you do"
+(2,964 and 6,614, over need-2026-12-13-194's 2,948 and 6,598), and `[code] lines` by 125 to 50,389 (over
+need-2026-12-13-194's 50,264). An install that keeps its own budgets.toml raises them the same.
+
 ### need-2026-12-13-194 (an owner room that watches no channel hands the other assistant on its box an ask or a note)
 
 - A room asked to pass the other assistant on its box a note to act on could not: `ask` posts only in the channel a
