@@ -162,12 +162,13 @@ ADDED["job_runs"] = {**ADDED["job_runs"], "week_under": "REAL"}   # the line on 
 MADE_WITH = ("room", "made", "deliver", "generation", "cap", "tz", "week_under")  # a run's own record: written at its making, never again
 TEXTING = ("person", "handle", "inbound", "decision", "parts", "react", "reply_to", "statements", "verdict", "delay",
            "fire_at", "state", "reason", "approval_id", "card", "handed", "claimed", "account", "seconds", "tokens", "mode",
-           "shown", "why")
+           "shown", "why", "shown_at")
 ADDED["workers"] = {**ADDED["workers"], "queued": "REAL", "waiting": "INTEGER"}   # in line for its account
 ADDED["workers"] = {**ADDED["workers"], "tokens_in": "INTEGER", "tokens_cached": "INTEGER", "tokens_out": "INTEGER",
                     "usd": "REAL"}   # the run's use of its account, its last result's (workers.run_use)
 ADDED["workers"] = {**ADDED["workers"], "past": "TEXT"}   # past the machine's hold: "ask" given `now`, "now" started so, "most" held past hold_most
 ADDED["texting"] = {"shown": "TEXT", "why": "TEXT"}   # a held card as last shown (texting/holds.py); the writer's whole reason, never on a card
+ADDED["texting"] = {**ADDED["texting"], "shown_at": "REAL"}   # when its card first showed this draft: his said send counts only after it
 ADDED["inbound"] = {**ADDED["inbound"], "digest": "TEXT"}   # a text's words, hashed: the sender's recheck (texting/)
 INBOUND = ("room", "channel", "sender", "received", "chars", "state", "attempts", "folded", "accepted",
            "answered", "turn_id", "reply_ids", "note", "created", "digest")

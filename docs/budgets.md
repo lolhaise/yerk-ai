@@ -1661,7 +1661,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-14, follow-up-at-once-2026-12-13 folded over disk-sweep-2026-12-13 (head 86e3d78a, which holds main ab49db17's tree, at 50,510): 50,686, the folded tree counted, 50,510 plus the branch's 176 (its 50,189 less 65b225eb's 50,013: room.py 120, channels/discord.py 34, ledger.py 8, words.py 9, daemon.py 4, channels/page.py 1), no line both sides wrote alike; the files both changed, page.py, daemon.py, room.py and words.py, merged by themselves.
 
-- `lines = 50686`
+2026-12-14, need-2026-11-16-103-rebuild: the owner's plain send said in the texting room releases the one held card it picks, rebuilt on main with the closed branch as a reference, not folded to fit: texting/holds.py 95 (release, the reader that reads every character of his message; Holds.said, the pick and its time; word's reply and no-reply branches read through it), daemon.py 3 (texting_word reads only an owner room with no people and hands on the message's time), words.py 3 (TEXTING_TOLD's sentence on it), ledger.py 1 (texting shown_at), channels/discord.py 1 (the message's own time). 50,789: main's 50,686 plus 103.
+
+- `lines = 50789`
 
 ## Uncapped
 

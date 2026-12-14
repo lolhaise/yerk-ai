@@ -1,16 +1,18 @@
 """The holds: a text that may not go on its own waits for the owner's word as one card, a message showing it, in the owner's texting room. It is filed
 as a hold in that room's name (rule `text-thread`): a `held` decision, and a `release-ready` one of a person whose standing release is off. A card shows
 only in `to`, the room the daemon allowed at its start (live: `report`; dry: `dry_report`, marked DRY; an owner room with no
-people, else none). The owner's word, as a reply to the card (or a bare `send` or `skip` while that card is the one text hold
-open and no other hold is), sends exactly the text the card shows (`queued`; dry: `would-send`), makes a new draft (`edit
-<text>`) or drops it (`skip`). The owner's own text to the person withdraws it; a newer burst edits it in place; past `hold_hours`
-it expires. Standing release (live, text-out on) queues a checked draft with no card, its `standing` gates row first. Nothing
-here reaches the Mac: the sender takes `queued` rows."""
+people, else none). The owner's word, as a reply to the card (or a bare `skip` while that card is the one text hold open and
+no other hold is, or a plain release said after the card showed that picks it: `release`, Holds.said), sends exactly the
+text the card shows (`queued`; dry: `would-send`), makes a new draft (`edit <text>`) or drops it (`skip`). The owner's own
+text to the person withdraws it; a newer burst edits it in place; past `hold_hours` it expires. Standing release (live,
+text-out on) queues a checked draft with no card, its `standing` gates row first. Nothing here reaches the Mac: the sender
+takes `queued` rows."""
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
+import re
 import time
 from datetime import datetime
 from pathlib import Path
@@ -27,7 +29,54 @@ from .writer import dry
 log = logging.getLogger("yerk.texting")
 RULE = "text-thread"
 CUT = 300                    # a text of theirs on a card, in characters
-WORDS = ("send", "skip", "edit")
+# his plain release said in the card room (release): the words that may lead his send, the words its object may hold beside
+# a name, and the words a clause of thanks may hold; any other word, or any mark but , . ! and an apostrophe inside a word,
+# makes it no release (need 103, rebuilt on main 2026-12-14)
+LEAD = frozenset("ok okay k kk yes yeah yea yep yup ya sure fine good great perfect nice cool alright all right looks look sounds lgtm "
+                 "that's thats it's its please pls plz so then now just go ahead and".split())
+OBJECT = frozenset("it this that one the text reply draft message now please pls plz right off out over to for".split())
+THANKS = LEAD | frozenset("thanks thank thx ty".split())
+APOSTROPHES = str.maketrans({"’": "'", "‘": "'", "ʼ": "'", "＇": "'"})
+
+
+def release(text: str, names: frozenset[str] = frozenset()) -> set[str] | None:
+    """His message read as a plain release of one held card ("send it", "ok send it", "yes send", "looks good, send Beta's"):
+    the names (casefolded words of `names`) it gives as the send's object, an empty set when it gives none; None when it is
+    no release. Every character is read, so no form of send gets past it: any mark but , . ! (a question, a quote, a
+    curly quote, a colon, an emoji) or an apostrophe not inside a word ("'send'", "send'") is none, and send'em, sending
+    or don't are words no list holds. Each sentence holds at most one send: before it only words of assent (LEAD), after it
+    only its object (OBJECT, a name, a name's; to and for only before a name), then clauses of thanks; a sentence without
+    send is thanks alone, and exactly one sentence sends. A name anywhere else is no word of a list, so it is none
+    (need 103's third cold read: "don't send'em yet" and "what does 'send' do?" were taken, 2026-11-16)."""
+    t = text.translate(APOSTROPHES).casefold()
+    if any(not (c.isalnum() or c in " \t\n,.!'") for c in t) or re.search(r"(?<![^\W\d_])'|'(?![^\W\d_])", t):
+        return None
+    found, got = False, set()
+
+    def name(w: str) -> str:
+        return w if w in names else w[:-2] if w.endswith("'s") and w[:-2] in names else ""
+    for sentence in re.split(r"[.!\n]+", t):
+        clauses = [c.split() for c in sentence.split(",") if c.split()]
+        heads = [i for i, c in enumerate(clauses) if "send" in c]
+        if len(heads) > 1:
+            return None
+        at = heads[0] if heads else len(clauses)
+        if not all(LEAD.issuperset(c) for c in clauses[:at]) or not all(THANKS.issuperset(c) for c in clauses[at + 1:]):
+            return None
+        if not heads:
+            continue
+        if found:                                          # a second send in one message: which card is no longer plain
+            return None
+        c = clauses[at]
+        i = c.index("send")
+        rest = c[i + 1:]
+        if c.count("send") > 1 or not LEAD.issuperset(c[:i]) or \
+                any(not (w in OBJECT or name(w)) or w in ("to", "for") and not (j + 1 < len(rest) and name(rest[j + 1]))
+                    for j, w in enumerate(rest)):
+            return None
+        found = True
+        got |= {n for w in rest if (n := name(w))}
+    return got if found else None
 
 
 def payload(row: dict[str, Any]) -> dict[str, Any]:
@@ -184,7 +233,7 @@ class Holds:
             if old is not None:
                 self.ledger.texting_set(int(old["id"]), state="held", reason=old["reason"])
             return
-        self.ledger.texting_set(rid, card=mid, shown=text)
+        self.ledger.texting_set(rid, card=mid, shown=text, shown_at=self.clock())   # his said send counts only after this
         if self.answered(gs_of(r)) and (now := self.ledger.texting_get(rid)) and now["state"] == "held":
             self.close(now, "withdrawn")                     # the owner texted them while it was being posted
 
@@ -196,29 +245,75 @@ class Holds:
             if all(at is None or c is None or c <= at for c in made):
                 self.close(r, "withdrawn", at)
 
-    async def word(self, room: str, sender: str, text: str, ref: str | None) -> bool:
+    async def word(self, room: str, sender: str, text: str, ref: str | None, made: float | None = None) -> bool:
         """The owner's message in the card room's own channel, asked before any turn: True when it was the owner's word on a card and
         is answered here (no turn); False leaves it an ordinary message. A reply to a card counts when its first word is
-        send (or the approval word), skip or edit; a message that is no reply only when it is exactly send or skip while
-        exactly one text hold is open and no other hold of any kind is open in the room."""
+        the approval word, skip or edit, or when it is a plain release of that card (release, read whole, so "send it
+        later" or "send it?" is none; written before the card showed its draft, none). A message that is no reply counts only while no other hold of any kind
+        is open in the room: exactly skip while exactly one text hold is open, or a plain release (release: "send", "ok
+        send it", "yes send, Beta's") written after the card it picks was shown (`made`, the message's own time on its
+        channel; none, no release), which `said` picks."""
         if not self.to or room != self.to or sender != "owner":
             return False
         said = text.strip().split(None, 1)
         first = said[0].casefold().strip(".,!:;") if said else ""
         if ref is not None:
             r = self.ledger.texting_card(ref)
-            first = "send" if first == self.approve else first
-            if r is None or first not in WORDS:
+            if r is None:
                 return False
+            if first == self.approve or first in ("skip", "edit"):
+                first = "send" if first == self.approve else first
+            elif await self.said(text, [r], made, reply=True) is None:      # send read whole: "send it later" is no send
+                return False
+            else:
+                first, said = "send", []
         else:
             now = self.clock()
             shown = [x for x in self.ledger.texting_held() if x["card"] and not self.expired(x, now)]
-            if text.strip().casefold() not in ("send", "skip") or len(shown) != 1 or \
-                    any(h["rule"] != RULE for h in self.ledger.holds_open(room, now - self.window)):
+            if any(h["rule"] != RULE for h in self.ledger.holds_open(room, now - self.window)):
                 return False
-            r = shown[0]
+            if text.strip().casefold() == "skip":
+                if len(shown) != 1:
+                    return False
+                r = shown[0]
+            elif (got := await self.said(text, shown, made)) is None:
+                return False
+            else:
+                r, first, said = got, "send", []
         await self.act(int(r["id"]), first, said[1].strip() if len(said) > 1 else "")
         return True
+
+    async def said(self, text: str, shown: list[dict[str, Any]], made: float | None, reply: bool = False) -> dict[str, Any] | None:
+        """The one held card his plain release with no reply picks, or None (an ordinary message, the room's to answer, which
+        asks whose when two wait). The cards with a draft are the ones it can pick (a card that only asks is one only while
+        none has a draft, and act says it sends nothing). Named (a first name or key on the reply list, as the send's object):
+        that person's one card. Named by no one: the one card waiting. A name two people share, two names, a card of
+        someone not named, two cards and no name, a card shown at or after his message (or never stamped): none. The
+        reply list that does not load: none, and nothing is left behind. A message with no send in it at all is none unread,
+        since release takes none (it can only refuse sooner, never let one through). A `reply` names its card (`shown`, that
+        one) and is checked against its time only where both times are known: a card shown before shown_at was kept, or a
+        message with no time of its own, is answered by the reply as before."""
+        if made is None and not reply or "send" not in text.casefold():
+            return None
+        try:
+            who = await asyncio.to_thread(load, self.file)
+        except (OSError, ValueError) as e:
+            log.info("texting: a send said in the room was not read, the reply list did not load: %s", e)
+            return None
+        keys: dict[str, set[str]] = {}
+        for k, p in who.people.items():
+            for n in (k, p.first):
+                keys.setdefault(n.casefold(), set()).add(k)
+        if (picked := release(text, frozenset(keys))) is None:
+            return None
+        whose = {k for n in picked for k in keys[n]}
+        pool = [x for x in shown if sendable(x)] or shown
+        mine = [x for x in pool if x["person"] in whose] if whose else pool
+        at = mine[0]["shown_at"] if len(mine) == 1 else None
+        late = made is not None and at is not None and float(at) >= made if reply else made is None or at is None or float(at) >= made
+        if len(whose) > 1 or len(mine) != 1 or late:
+            return None
+        return mine[0]
 
     async def act(self, rid: int, word: str, rest: str) -> None:
         who = await asyncio.to_thread(load, self.file)       # the reply list and the sheet as they are when the word is read
