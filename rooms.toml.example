@@ -58,6 +58,7 @@ open_loops = "memory/open-loops.md"
 #                             # its [rooms.NAME.sandbox] may add filesystem.denyRead, filesystem.denyWrite and the network allowlist, no other key
 # card = "count"              # a room with people: its holding line and a step count, never a step; unset or "steps": an owner room's card, one row per step
 thinking_panel = false        # owner-only rooms: a "thinking" line on the card (costs about 5 s a reply)
+# needs = false               # the room files no needs (a room of customers): the need tool is off; unset: true
 # allow_remove = ["mcp__hands__mail"]   # tools this room does without, out of the allow it inherits from [defaults]
 # worker_addons = []         # the room's own add-on tools every worker started from it gets; replaces [defaults]' whole, [] for none
 
