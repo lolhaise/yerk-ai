@@ -435,13 +435,25 @@ def add(path: Path, name: str, fields: dict[str, Any], now: float | None = None,
     return job
 
 
-def remove(path: Path, name: str, mine: Callable[[], bool] | None = None, after: Callable[[], Any] | None = None) -> bool:
+def table_of(path: Path, name: str, text: str | None = None) -> str:
+    """[jobs.NAME] as the file (or `text`) holds it, its lines as written, comments too, the blank lines around it left out;
+    "" when it is not there or the file cannot be read."""
+    try:
+        text = path.read_text() if text is None else text
+    except OSError:
+        return ""
+    return "" if (span := _span(text, name)) is None else text[span[0]:span[1]].strip()
+
+
+def remove(path: Path, name: str, mine: Callable[[], bool] | None = None, after: Callable[[], Any] | None = None,
+           table: str | None = None) -> bool:
     """Drop [jobs.NAME] from the file; False when it is not there, or when `mine` (read under the file's lock, before the
-    rewrite) says the job there is not the caller's (a run's one-shot end: its own taking alone). `after`, run under the
-    same lock once it is out (its taking ended): no add of the name comes between the removal and the end."""
+    rewrite) says the job there is not the caller's (a run's one-shot end: its own taking alone), or when `table` (that
+    run's table as it fired, table_of) is not the file's now: edited by hand since, by its content, it stays. `after`, run
+    under the same lock once it is out (its taking ended): no add of the name comes between the removal and the end."""
     with locked(path):
         text = path.read_text() if path.is_file() else ""
-        if (span := _span(text, name)) is None or (mine is not None and not mine()):
+        if (span := _span(text, name)) is None or (mine is not None and not mine()) or (table is not None and table_of(path, name, text) != table):
             return False
         rewrite(path, text[:span[0]] + text[span[1]:])
         if after is not None:
@@ -1002,7 +1014,8 @@ def run(name: str, private: Path, state: Path, units: Systemd | None = None,
         gen = ""                                        # two reads of the file: none of either when the name changed hands
         print(f"job {name}: its taking could not be kept, so this run is of none: {e}", file=sys.stderr)
     made = "" if anew else stamped(state, name, job.room, gen or None)
-    if load(private / FILE, now=0)[0].get(name) != job:
+    table = table_of(private / FILE, name)              # its table as it fires, between the two reads of its job: by it alone
+    if load(private / FILE, now=0)[0].get(name) != job:     # is a one-shot taken out of the file below (an edit since: it stays)
         made, gen = "", ""
     run_id = ledger.job_run_add(job=name, kind=job.kind, room=job.room, unit=job.unit, planned=planned, fired=fired, folder=str(folder),
                                 made=made, deliver=job.deliver, generation=gen, cap=job.cap, tz=job.tz,   # kept, never read again
@@ -1044,8 +1057,13 @@ def run(name: str, private: Path, state: Path, units: Systemd | None = None,
     if job.when == "at" and kept and not (gen and taken(state, name) == gen):     # the name is another taking's now, or none's
         log.info("job %s: one-shot fired; its name is not this run's taking now, so the jobs file is left as it is", name)
     elif job.when == "at" and kept:
-        try:                                   # this run's own taking alone, read again under the file's lock: out of the
-            remove(private / FILE, name, mine=lambda: taken(state, name) == gen, after=lambda: end(state, name))   # file, its taking ended
+        try:                                   # this run's own taking alone, and its table as it fired, read again under the file's
+            if not remove(private / FILE, name, mine=lambda: taken(state, name) == gen, after=lambda: end(state, name), table=table) \
+                    and table_of(private / FILE, name) not in ("", table) and taken(state, name) == gen:     # lock: out, its taking ended
+                print(f"job {name}: one-shot fired, and was edited by hand since; the jobs file keeps it", file=sys.stderr)
+                with suppress(OSError, ValueError):     # edited by hand since it fired: it stays, the machine room told once
+                    handoff({"job": {"action": "kept", "name": name, "run": run_id}})
+                return rc
             p, _ = sync(private / FILE, units, env_for(private, state))
             log.info("job %s: one-shot fired, removed from the file (%s)", name, "; ".join(diff_lines(p)))
         except (OSError, subprocess.SubprocessError, JobError) as e:
@@ -1396,6 +1414,8 @@ class Jobs:
             return await self.result(req)
         if action == "stop":
             return await self.stop(str(req.get("name", "")), f"room {caller}" if caller else "the command line")
+        if action == "kept" and not caller and (rid := int(req.get("run") or 0)):     # jobs.run's: a one-shot edited since it fired
+            return {"ok": True, "sent": await self.alert(None, words.JOB_ONCE_KEPT_LINE.format(name=str(req.get("name", ""))), rid, owners=True)}
         return {"ok": False, "error": f"no action {action!r}; actions: add, remove, list, sync, stop"}
 
     async def notes(self, room: str, req: dict[str, Any]) -> dict[str, Any]:
@@ -1595,7 +1615,8 @@ class Jobs:
         before it, of its taking, was held for the same reason, at either (once a streak, one streak). Its name and room are the
         run's own; `line` is the line that held it (the lowest that applies); `job` the jobs file's job of its name, kind and room
         now, whose next fire is its next try, None for none (a spent one-shot, a job removed or set again for another room or
-        kind, a file that does not parse): then it is said that it is not tried again. Its words, returned."""
+        kind, a file that does not parse): then it is said that it is not tried again, as of a one-shot that is the run's own (the
+        file holds the one it fired, or none); a one-shot set again or edited since is told by its own next fire. Its words, returned."""
         run = self.ledger.job_run_get(run_id) or {}
         name, room = str(run.get("job") or ""), str(run.get("room") or "")
         held, gen = words.JOB_WEEK_NONE if week is None else words.JOB_WEEK_PAST, generation_of(run)
@@ -1604,10 +1625,12 @@ class Jobs:
         prev = self.ledger.job_runs(job=name, limit=1, before=run_id, **by_taking(gen)) if gen != "" else []
         if prev and prev[0]["delivery"] == held:
             return held
-        nxt = None
+        once = job is not None and job.when == "at" and (       # a one-shot is the run's own while the file holds the one it
+            (there := self.jobs().get(name)) is None or (there.kind, there.room) != (run.get("kind"), room) or self.job_of(run) is not None)
+        nxt = None                                               # fired (job_of: its taking, its content) or none of its kind and room
         with suppress(Exception):                                # its timer not read: its next fire unsaid
-            nxt = None if job is None or job.when == "at" else (await asyncio.to_thread(self.units.timers)).get(f"{job.unit}.timer", {}).get("next")
-        then = (words.JOB_WEEK_GONE if job is None else words.JOB_WEEK_ONCE if job.when == "at" else
+            nxt = None if job is None or once else (await asyncio.to_thread(self.units.timers)).get(f"{job.unit}.timer", {}).get("next")
+        then = (words.JOB_WEEK_GONE if job is None else words.JOB_WEEK_ONCE if once else       # set again or edited: its own next
                 words.JOB_WEEK_NEXT.format(at=self.hhmm(float(nxt), room)) if nxt else words.JOB_WEEK_LATER)
         text = words.JOB_WEEK_NONE_LINE if week is None else words.JOB_WEEK_PAST_LINE
         await self.alert(job, text.format(name=name, account=acct.name, pct=round(float((week or {}).get("pct") or 0)),

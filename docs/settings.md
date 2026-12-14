@@ -91,6 +91,7 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 ### [watch]
 
 - `assistants`: other assistants' Discord user ids: in a channel a room watches, their messages go in its day log under their own label once they stop changing, never answered and never an instruction; their files, there or in the room's own channel, are saved in its work/inbox as a person's are
+- `hand`: the box's command that hands an owner room's ask to the other assistant when the room watches no channel: a list, the ask's file added last, what it prints that assistant's answer (default: `hand` in an assistant.json beside an owner room's add-on's server, the hands plug-in's, a file of the owner's no one else writes)
 
 ### [render]
 
@@ -271,8 +272,8 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 - `ledger`: days of the ledger's timing rows (default 90)
 - `jobs`: days a job run's folder keeps after the run ended; a run still undelivered, or a watch's finding held, keeps it (default 14)
 - `workers`: days a finished worker's folder keeps (default 30)
-- `pytest`: days a finished worker's pytest temp folders (pytest-of-*) keep; the rest of its folder keeps `workers` days (default 1)
-- `built`: days what a finished worker's run built keeps in its folder: each virtual environment (a folder holding pyvenv.cfg) and each folder named __pycache__, .mypy_cache, .ruff_cache, .pytest_cache or node_modules; the rest of its folder keeps `workers` days (default 1)
+- `pytest`: days a finished worker's pytest temp folders (pytest-of-*) keep, then deleted where they stand, never through the trash; the rest of its folder keeps `workers` days (default 1)
+- `built`: days what a finished worker's run built keeps in its folder: each virtual environment (a folder holding pyvenv.cfg) and each folder named __pycache__, .mypy_cache, .ruff_cache, .pytest_cache or node_modules, then deleted where it stands, never through the trash; the rest of its folder keeps `workers` days (default 1)
 - `scratch`: days a room's scratch, its work folder but inbox/ and any top folder holding a file named KEEP, keeps (default 2)
 - `scratch_mb`: megabytes a room's scratch keeps, its oldest files out first (default 500)
 - `trash`: days the trash keeps what left (default 7)

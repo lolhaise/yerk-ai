@@ -1126,6 +1126,42 @@ def test_a_room_whose_checkout_shows_the_card_the_store_keeps_hears_the_another_
     assert not abilities.asked("my library card expired last week", y.memory, TAB)
 
 
+def test_a_room_whose_sites_json_page_met_page_not_found_hears_the_site_data_way(tmp_path):
+    """need-2026-12-13-193: a room asked for a signed-in site's own data, a list its page shows a screen at a time, opened the
+    site's JSON API address in the browser, and the site answered Page Not Found, since a page load sends no header and that
+    API answers only a request carrying the header the site's own pages send. Asked that way, a room gets site-data whole
+    under the recall cap (it rides on the hands browser plug-in, whose test/run.mjs has the rule and the wall's case in a real
+    engine): the browser's fetch on one of the room's tabs, the page's own request with its session and no cookie given or
+    read, the tab's own site only, what is refused by name and on sight, the answer saved whole in the room's work folder and
+    the misses in words. It is built, beside another-card in the desktop browser's menu entry; an everyday line gets none."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    for ask in ("the json page says page not found on the api, can you get it another way?",
+                "it needs a request header, so opening the address won't do",
+                "can you run a fetch from inside the page instead of scrolling?"):
+        found = abilities.asked(ask, y.memory, TAB)
+        assert [e["key"] for e in found] == ["site-data"], (ask, [e["key"] for e in found])
+    ab = TAB["site-data"]
+    assert ab["state"] == "built" and "why_not" not in ab and ab["tier"] == "free"
+    text = found[0]["text"]
+    assert text.startswith(f"site-data, a Yerk AI ability ({abilities.state('site-data', ab, TAB, y.memory)[1]}): Reads a "
+                           "signed-in site's own data pages, such as its JSON API, through the browser ability's browser")
+    assert ("One browser action, fetch, on one of the room's tabs; The page's own request; The tab's own site only; Refused "
+            "before anything is asked; Saved whole in the room's work folder; Misses in words, nothing saved") in text
+    assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+    told = abilities.explain("site-data", ab, TAB, y.memory)
+    own = next(x for x in told if x.startswith("- The tab's own site only"))
+    assert all(w in own for w in ("as the browser itself lists it", "refused before the page is asked", "same-origin mode")), own
+    shut = next(x for x in told if x.startswith("- Refused before anything is asked"))
+    assert all(w in shut for w in ("a Cookie header", "a method override", "Discord's own app", "a payment service's host",
+                                   "one the owner holds")), shut
+    assert "none is given, read or returned; GET only" in next(x for x in told if x.startswith("- The page's own request"))
+    assert "scrubbed of every secret the plug-in keeps" in next(x for x in told if x.startswith("- Saved whole"))
+    assert not life(text_of(ab)) and not [w for w in DEV if w in text_of(ab)]
+    menu = tomllib.loads(table("abilities.toml").read_text())["menu"]
+    assert [n for n, e in menu.items() if "site-data" in e["abilities"]] == ["desktop-browser"]
+    assert not abilities.asked("the page took a while to load on my phone", y.memory, TAB)
+
+
 def test_the_guide_counts_the_manifest_as_it_stands():
     """docs/GUIDE.md says how many abilities abilities.toml holds, how many are built and described, the described ones' tiers, and names
     four described ones before "and N more". It said 139, 76 and 63 while the file held 144, 80 and 64, since nothing compared the two:
