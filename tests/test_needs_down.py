@@ -18,7 +18,7 @@ from yerk_ai import cli, mcp_server, needs, words
 from yerk_ai.daemon import OWNER_TOOLS
 from yerk_ai.room import Inbound
 
-SAID = "please do not build that one"
+SAID = "example words of the turn"
 
 
 def owner_says(y, room: str = "example-room", text: str = SAID, sender: str = "owner") -> None:
@@ -41,17 +41,17 @@ def test_an_owners_stop_of_a_builder_starts_it_again_and_a_turn_down_stops_it_fo
     assert row(y, day)["state"] == "building" and row(y, day)["worker"] != first        # the wall the room hit
     second = row(y, day)["worker"]
     owner_says(y)
-    got = down(y, "1", why="the room's own chat covers it")
+    got = down(y, "1", why="an example reason")
     line = words.NEED_DOWN.format(n=1, ability=ASK[2]) + words.NEED_DOWN_STOPPED.format(what="builder")
     assert got == {"ok": True, "line": line} and rec.lines[-1] == line
     r = row(y, day)
-    assert (r["state"], r["worker"], r["why"], r["by"]) == (needs.DOWN, "", "the room's own chat covers it", "m:m-9")
+    assert (r["state"], r["worker"], r["why"], r["by"]) == (needs.DOWN, "", "an example reason", "m:m-9")
     assert y.ledger.worker_get(second)["stop_requested"]
     end(y, second, "no branch: stopped", ok=False)                    # its end, stopped by the turn-down: nothing starts
     for step in (y.pipeline.tick, y.pipeline.next, y.pipeline.pickup):
         asyncio.run(step())
     assert row(y, day)["state"] == needs.DOWN and len(y.workers.launcher.calls) == 2
-    assert needs.said(row(y, day)) == "turned down by the owner: the room's own chat covers it"
+    assert needs.said(row(y, day)) == "turned down by the owner: an example reason"
     assert rec.lines[-1] == line                                      # no line of a failed build after it
 
 
