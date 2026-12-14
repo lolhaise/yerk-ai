@@ -1637,7 +1637,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-13, need-2026-12-13-195's second fix: the one test sender of a room made on the owner's standing word made with no words of theirs (config's test-sender-make took `said` for each room made on it), while that word stands, taken first under rooms_lock and put back on a refusal, its row naming the word, not folded to fit: daemon.py, words.py. 50,389: 50,356 plus 33.
 
-- `lines = 50389`
+2026-12-13, room-profile-file-tools-2026-12-13: the file tools of every room that is not the owner's denied its own browser profile and KEEP, the paths the wall denies its shell (the sandbox covers shell commands only), not folded to fit: daemon.py 2 (the browser folder, once, and the two denies with their comment). 50,391: 50,389 plus 2.
+
+- `lines = 50391`
 
 ## Uncapped
 
