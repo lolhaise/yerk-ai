@@ -273,11 +273,22 @@ class Yerkd:
 
     # a room's Claude Code process, rebuilt at every process start
     def spec_for(self, name: str) -> RoomSpec:
+        """A room's Claude Code process. A room whose privacy is not owner (a room with people, its shell trusted or no shell at
+        all) is handed a temp folder of its own, <state>/rooms/<name>/tmp, made before its wall and its settings (walls.room_tmp;
+        beside work/, which its shell writes), as TMPDIR and CLAUDE_CODE_TMPDIR both, never one alone: its Claude Code keeps its
+        temp root and its shell's network bridge sockets there, never in the /tmp every session of the user shares. A folder
+        past walls.TMP_MAX bytes is said at each start, its shell then failing to start; an owner room is handed none."""
         conf = self.room_confs[name]
         rdir = self.state / "rooms" / name
         (work := rdir / "work").mkdir(parents=True, exist_ok=True)
         if self.people(name) and (found := walls.room_browser(work)):   # its browser's folder, profile and KEEP first: the wall's denies land on them
             raise NotADirectoryError(found)     # as the profile's mkdir under a file raised: no process on a browser folder that is none
+        mine = not self.owner(name)       # a room with people, its shell trusted or none: a temp folder of its own (walls.room_tmp)
+        if mine and not walls.room_tmp(rdir):                       # made before the wall and the settings
+            raise NotADirectoryError(words.ROOM_TMP_NOT_FOLDER)     # a file at its name: no process on a temp folder that is none
+        tmp = str((rdir / "tmp").resolve()) if mine else ""
+        if len(os.fsencode(tmp)) > walls.TMP_MAX:     # its bridge's sockets would not fit: no shell, said at each start, never /tmp
+            log.warning("%s", words.ROOM_TMP_LONG.format(room=name, n=len(os.fsencode(tmp)), most=walls.TMP_MAX))
         layer = context.layer_dir(self.private, conf)
         self.rules_news(name)          # first, the look a new session starts with: a rule filed meanwhile is told twice, never lost
         parts = context.session_start(self.private, conf, self.budgets, self.memory.root / memory.RULES, name)   # no pack: first_pack
@@ -305,6 +316,7 @@ class Yerkd:
         if flag(conf.get("thinking_panel")) and self.owner(name):
             extra += ["--thinking-display", "summarized"]      # the panel's text; off: the stream says nothing
         env = {"PATH": science.path_for(self.state, os.environ.get("PATH", ""))} if SHELLS & set(conf.get("tools") or []) else {}
+        env.update({"TMPDIR": tmp, "CLAUDE_CODE_TMPDIR": tmp} if tmp else {})     # Claude Code's temp root and bridge: the room's own
         return RoomSpec(room=name, model=now["model"][0], cwd=work, tools=room_tools(name, conf), settings=settings,
                         context_file=ctx, mcp_config=mcp_server.room_config(f"{self.url}/mcp", name, rdir / "mcp.json", token, conf.get("mcp"), self.private),
                         extra_args=extra, token=token, add_dirs=dirs, fast=fast_on(self.state, name),   # engine.fast_reaches decides
@@ -2185,6 +2197,8 @@ class Yerkd:
         rs = rooms(self.private, own=True)
         if not logins.NAME.fullmatch(n) or f"{n}-on-yerk" in rs or n in move.OWN_NAMES or (self.private / n).exists():
             return {"ok": False, "line": words.NEW_ROOM_NAME.format(name=words.no_paths(name.strip())[:60])}
+        if (most := walls.tmp_name_max(self.state)) >= len("a-on-yerk") and len(f"{n}-on-yerk") > most:   # its shell's sockets fit
+            return {"ok": False, "line": words.NEW_ROOM_LONG.format(name=f"{n}-on-yerk", most=most - len("-on-yerk"))}
         if not pid:
             return {"ok": False, "line": words.NEW_ROOM_PERSON}
         text, why = self.voice_of(room, voice)
@@ -4008,6 +4022,7 @@ def main(argv: list[str] | None = None) -> int:
     logging.getLogger("mcp").setLevel(logging.WARNING)   # the MCP library logs every request at INFO: two thirds of the journal
     priv, state = private_dir(a.private), state_dir(a.state)
     claim(state)                                 # before the ledger opens: a second daemon writes nothing
+    walls.tmp_emptied(state)                     # no room's process is alive: each room's temp folder emptied, here alone
     y = Yerkd(priv, state, port=a.port, idle_minutes=a.idle_minutes,
               only_account=from_dir(a.config_dir) if a.config_dir else None, log_dir=state / "logs")
     log.info("%s", docs.start(state, priv))     # Yerk's own docs for every room, as this checkout has them (docs.own)

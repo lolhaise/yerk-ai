@@ -345,6 +345,9 @@ WORKER_HERE_BRIEF = "a worker from this room takes its brief as text: give the b
 WORKER_HERE_ONE = "this room has worker {id} running or waiting already: one at a time, so wait for it or stop it first"
 WORKER_HERE_ADDON = "this room gives its workers only these add-ons: {addons}; {name} is not one of them"
 BROWSER_NOT_FOLDER = "something that is not a folder stands where this room's form browser keeps its folder"   # workers.room_browser
+ROOM_TMP_NOT_FOLDER = "something that is not a folder stands where this room keeps its temp folder"   # walls.room_tmp
+ROOM_TMP_LONG = ("room {room}: its temp folder's path is {n} bytes, past the {most} its shell's network sockets fit under, so its "
+                 "shell will not start until the room's name is shorter")   # Yerkd.spec_for, at each start
 POST_OTHERS = "not posted: who the room answers changed since its session made it"   # a delivery's row, a card's close
 SEND_NO_SESSION = ("refused: this call's token names no session of this room on file, so who its words were made for cannot "
                    "be read; nothing was posted or taken back")   # send, unsend: a room's call the token check gave no row
@@ -1842,6 +1845,8 @@ def in_room(line: str, room: str) -> str:
 NEW_ROOM_OWNER_ONLY = "not made: new_room answers in the owner's own rooms only"
 NEW_ROOM_NAME = ("not made: {name} is no new name; a room's name is lowercase letters, digits and hyphens, not a room or a folder "
                  "already, nor one Yerk writes a folder of itself")
+NEW_ROOM_LONG = ("not made: {name} is too long a name for this box, where a room's shell keeps its network sockets in a folder "
+                 "named for the room; the part before -on-yerk may have {most} characters at most")   # walls.tmp_name_max
 NEW_ROOM_PERSON = "not made: person is the Discord user id of the one the room is for, the owner's own for a test the owner plays"
 NEW_ROOM_VOICE_WHERE = ("not made: {name} is a secret, hidden, or outside the folders this room writes\n"
                         "a voice file is in this room's work folder, or in a folder its shell's sandbox lets it write, outside Yerk's")
