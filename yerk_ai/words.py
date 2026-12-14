@@ -1862,7 +1862,9 @@ MAKES_NEEDS = {"on": "needs no words of the owner's", "off": "waits for the owne
 MAKES_ON_OFF = "not changed: `standing` is on or off, with `like` the person room it is for"
 MAKES_OWNER = "not made: on the standing word a room is for the owner alone; person is the owner's own Discord user id"
 MAKES_MOST = "not made: {most} rooms made on the standing word today already; one more takes the owner's words"
-MAKES_JOBS = "; a job booked from here in it needs no {word}, as in {like}"
+MAKES_JOBS = "; a job booked from here in it needs no {word} once the restart serves it, as in {like}"
+JOB_NOT_SERVED = ("not booked: #{room} is served from Yerk's quiet restart, not yet; book it again once that restart is done "
+                  "(nothing was held for the owner)")
 NEW_ROOM_CHANNEL_THERE = "a channel #{room} is there already, with whoever it lets in; the new room takes a name no channel has"
 NEW_ROOM_DISCORD_NO = "not made: Discord would not let Yerk's bot make the channel; it needs Manage Channels on the server"
 NEW_ROOM_LIKE_UNREAD = "not made: Yerk's bot cannot read {like}'s channel on Discord, whose overwrites the new one starts from"

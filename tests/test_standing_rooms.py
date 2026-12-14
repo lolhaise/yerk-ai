@@ -146,6 +146,35 @@ def test_a_room_made_on_the_word_takes_the_word_for_jobs_its_like_has_and_a_room
     assert call(y, pre) == {}
 
 
+def test_a_job_booked_in_a_made_room_before_the_restart_serves_it_asks_nothing_of_the_owner(made):  # noqa: F811
+    """The made line said a job booked in the new room needs no approve, but until the quiet restart served it a booking
+    there was held for the owner's approve, then refused as no room. Now the line says the word holds once the restart
+    serves it, and a booking before that is refused by the gate before any hold and by the tool alike, nothing held and
+    nothing booked; once served, it passes with no hold."""
+    y, home, fake, changes, voice = made
+    home.inflight = [Inbound("m-4", "owner", JOBS)]
+    standing = {"action": "standing", "room": "her-room", "said": "book the example jobs"}
+    assert asyncio.run(y.tool_schedule("example-room", standing))["ok"]
+    word(y, home)
+    assert W.MAKES_JOBS.format(word="approve", like="her-room") in ahead(y, home, voice)["line"]
+    assert "once the restart serves it" in W.MAKES_JOBS
+    SessionTable(y.state / "sessions.json").bind("example-room", "sid-g", "one")
+    home.busy, home.turn_key = True, "tk-1"
+    book = {"action": "add", "name": "fern", "kind": "note", "when": "2099-01-03 10:00", "what": "Water the example fern.",
+            "room": "#spare-one-on-yerk"}
+    pre = {"hook_event_name": "PreToolUse", "tool_name": "mcp__yerk__schedule", "tool_input": book}
+    line = W.JOB_NOT_SERVED.format(room="spare-one-on-yerk")
+    assert call(y, pre) == {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                   "permissionDecisionReason": line}}
+    assert y.ledger.holds_open("example-room", 0) == []                    # no card for the owner's approve
+    assert asyncio.run(y.tool_schedule("example-room", book)) == {"ok": False, "line": line}
+    assert "fern" not in y.jobs.jobs()
+    y.made.clear()                                                      # the restart: served now, from rooms.toml
+    y.room_confs["spare-one-on-yerk"] = rooms(y.private)["spare-one-on-yerk"]
+    book["room"] = "spare-one-on-yerk"
+    assert call(y, pre) == {} and y.ledger.holds_open("example-room", 0) == []
+
+
 def test_the_tool_takes_standing_through_the_server_and_its_other_words_are_no_longer_asked_for(made, monkeypatch):  # noqa: F811
     y, home, fake, changes, voice = made
     monkeypatch.setattr(mcp_server, "caller_room", lambda ctx: "example-room")

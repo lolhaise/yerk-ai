@@ -23,13 +23,16 @@ files into pieces changes.
 - A room made on the standing word takes the standing word for jobs that the making room holds for its `like`, by that
   same message, and the tool's line says so; and `schedule`'s `standing` names a room `new_room` made since the start, so
   the word for its jobs is given in the turn that made it, before the restart serves it.
+- A job booked in a room `new_room` made since the start, before Yerk's quiet restart serves it, is refused by the gate
+  before any hold and by `schedule` alike, in a line that says to book it once the restart is done: it was held for
+  the owner's approve and then refused as no room. The made line says the jobs word holds once the restart serves it.
 - `new_room`'s `name`, `person`, `voice`, `who` and `said` are no longer asked for by the tool's schema, since a standing
   call takes none of them; a make without them is refused in its own line, as before.
 
 **Upgrading:** nothing to set; a room keeps the word only on the owner's own words. budgets.toml: `yerk_tools` and the
 session `total` rise by 262 for the `new_room` tool's `standing` and its words (43,904, and 150,979 over
 need-2026-12-13-194's 150,717), the recall part and the per-message `cap` by 16 for the new name in "what can you do"
-(2,964 and 6,614, over need-2026-12-13-194's 2,948 and 6,598), and `[code] lines` by 80 to 50,344. An install that keeps
+(2,964 and 6,614, over need-2026-12-13-194's 2,948 and 6,598), and `[code] lines` by 92 to 50,356. An install that keeps
 its own budgets.toml raises them the same.
 
 ### need-2026-12-13-194 (an owner room that watches no channel hands the other assistant on its box an ask or a note)

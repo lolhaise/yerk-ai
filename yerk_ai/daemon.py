@@ -783,6 +783,12 @@ class Yerkd:
         return {s["like"]: {k: str(v) for k, v in s.items()} for s in raw if isinstance(s, dict) and isinstance(s.get("like"), str)
                 and (s["like"] in self.room_confs or s["like"] in self.made)} if isinstance(raw, list) else {}
 
+    def unserved(self, given: str) -> str:
+        """The room new_room made since the start that `given` names, while this daemon does not serve it yet, else "": a job
+        booked there is refused, by the gate before any hold and by the tool, never held for a word it would then fail on."""
+        there = gates.room_named(given.strip().lstrip("#"), dict.fromkeys(self.made, {}))
+        return there if there and there not in self.room_confs else ""
+
     def people(self, room: str) -> bool:
         """A room with people whose shell runs inside the daemon's wall (shell = "trusted") and whose layer is its own, as a room
         with a `people` list's must be (unpeopled: no memory root, secrets/ or state in it, no other room's): its workers run
@@ -3015,6 +3021,8 @@ class Yerkd:
             return await self.jobs.notes(room, req)
         if refused := self.owner_only(room, named := str(req.get("room") or "") if req.get("action") == "add" else ""):
             return refused
+        if named and (later := self.unserved(named)):        # made since the start: booked once the restart serves it
+            return {"ok": False, "line": words.JOB_NOT_SERVED.format(room=later)}
         if named and room and named in self.room_confs and not self.owner(named) and str(req.get("kind") or "agent") == "agent" and (
                 line := self.there_asks(named, req, job=True)):
             return {"ok": False, "line": line}
@@ -3603,6 +3611,8 @@ class Yerkd:
         mail = self.email_check(name, ti) if v is None and tool == emails.TOOL else None    # its files read once: key and preview
         if mail and (why := mail[2]):
             v = gates.Verdict("email", "deny", words.EMAIL_NOT_SENT.format(why=why), detail=why)  # the same: nothing to approve
+        if v is None and tool == "mcp__yerk__schedule" and ti.get("action") == "add" and (later := self.unserved(str(ti.get("room") or ""))):
+            v = gates.Verdict("schedule", "deny", words.JOB_NOT_SERVED.format(room=later), detail=f"{later}: served from the restart")
         key, shown, cwd = "", "", str(payload.get("cwd") or self.state / "rooms" / name / "work")
         hit = gates.external_hit(tool, ti, name, self.gates, self.room_confs) if v is None else None
         to = gates.room_named(str(ti.get("room") or ""), self.room_confs) if hit and hit[0] == gates.STANDING else None
