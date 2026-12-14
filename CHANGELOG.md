@@ -9,6 +9,28 @@ files into pieces changes.
 
 ## 2026-12-14
 
+### same-sitting-2026-12-14 (a person's room types a login it just made, or its person just saved, in the same sitting, on a browser its launcher starts by the room's name)
+
+- Since need 196 a login made in a person's room starts that room's browser again, so the room types it in the same
+  conversation; but only an add-on whose table named the room's `browser.env` was started again. A browser started by a
+  launcher handed the room's name alone (`run ROOM`) names no file, so every make there waited for the room's next turn.
+- A room's `[rooms.NAME.mcp.SERVER]` table now takes `reads_logins = true`: that add-on reads the room's `browser.env` when
+  it starts, and a make starts it again as one naming the file is. Only a TOML true counts, on a stdio table, never an
+  http one; Claude Code is never given the key, a table with `hand = true` too still runs behind the hand proxy, a worker's
+  copy holds neither, and a room made like another keeps it.
+- A person's own `/login` in their room takes the same restart: its answer says the browser signs in now, or from their
+  next message, or once the room's answer is done, when it cannot start again.
+- When the browser cannot start again, the line's why is Yerk's own words (Claude Code's error, no answer in time, the ask
+  not reaching the room's process, a fault in Yerk), never an error's text such as `[Errno 32] Broken pipe`, and a restart
+  that fails in Yerk itself still answers the login made, never an error, so a retry is not told its name is taken.
+- The line after a restart says what it loses: every page closed and one blank tab left, a tab on a person's screen ended
+  with what was typed in it, and, as a launcher can bring up a fresh browser, a site signed in to earlier in the
+  conversation may need signing in again.
+- **Upgrading**: add `reads_logins = true` to a person's room's browser table whose launcher reads the room's file
+  (`secrets/rooms/ROOM/browser.env`) by the room's name at each start; a table naming the file needs nothing.
+  budgets.toml's `[code] lines` rises by 54 to 50,924, with its dated note; an install with its own budgets.toml takes
+  the same line.
+
 ### room-needs-off-2026-12-14 (a room whose rooms.toml says `needs = false` files no needs)
 
 - A room whose people should never start a build could file a need, and the pipeline started a builder for it.

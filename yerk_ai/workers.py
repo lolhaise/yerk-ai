@@ -99,7 +99,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Sequence
 
-from . import hold, nolink, words
+from . import hold, logins, nolink, words
 from .walls import WALL, room_browser  # noqa: F401  (moved: walls.py)
 from .accounts import TOKEN_ENV, Account, Cooldowns, account_env, pick
 from .card import ROWS_SHOWN, short
@@ -356,7 +356,7 @@ def room_addons(conf: dict[str, Any], want: Sequence[str], wid: str, folder: Pat
         tools += [t for t in hit if t not in tools]
     out: dict[str, Any] = {}
     for name in dict.fromkeys(ADDON.match(t).group(1) for t in tools):  # type: ignore[union-attr]
-        table = {k: v for k, v in servers[name].items() if k != "hand"}       # a worker never hands (mcp_server.handed): no proxy
+        table = {k: v for k, v in servers[name].items() if k not in ("hand", logins.MARK)}    # never handed, no mark (mcp_server.handed)
         if any(CREDENTIAL.search(str(k)) for part in ("env", "headers") for k in dict(table.get(part) or {})):
             return f"the add-on {name} is not given to a worker: its rooms.toml table passes a credential, which a worker's shell could read"
         env = {**dict(table.get("env") or {}), "YERK_WORKER": wid, "YERK_WORK_DIR": str(folder), **({"YERK_ROOM": room} if room else {})}
