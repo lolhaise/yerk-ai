@@ -1667,7 +1667,11 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-14, need-2026-11-05-60-rebuild: in an owner room the owner's plain go-ahead is the word for the one held email, from a new message sent next after it was shown, never an edited one (the owner's ask of 2026-11-05, built again on main), not folded to fit: gates.py 22 (is_go, GO_AHEAD and GO_MARKS, [gates] go_ahead, the hold's line), ledger.py 18 (go_ahead), daemon.py 16 (the go-ahead in the prompt hook, owner rooms only), channels/discord.py 4 (a message read already edited, at intake or back after a restart, is marked so), config.py 2, hooks.py 1. 50,749: main's 50,686 plus 63.
 
-- `lines = 50749`
+2026-12-13, room-profile-file-tools-2026-12-13: the file tools of every room that is not the owner's denied its own browser profile and KEEP, the paths the wall denies its shell (the sandbox covers shell commands only), not folded to fit: daemon.py 2 (the browser folder, once, and the two denies with their comment). 50,391: 50,389 plus 2.
+
+2026-12-14, room-profile-file-tools-2026-12-13 folded over need-2026-11-05-60-rebuild (main 77f56a0c, at 50,749): 50,751, the folded tree counted, 50,749 plus the branch's 2 (its 50,391 less 53e17fc3's 50,389: daemon.py 2), no line both sides wrote alike; the file both changed, daemon.py, merged by itself.
+
+- `lines = 50751`
 
 ## Uncapped
 
