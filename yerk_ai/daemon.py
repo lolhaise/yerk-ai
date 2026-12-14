@@ -67,6 +67,7 @@ YERK_TOOLS = ["mcp__yerk__send", "mcp__yerk__hold", "mcp__yerk__recall", "mcp__y
 SETUP_TOOL = "mcp__yerk__setup"      # the owner's rooms' alone: spec_for leaves it off every other room's allow
 OWNER_TOOLS = (SETUP_TOOL, "mcp__yerk__new_room", "mcp__yerk__usage", "mcp__yerk__ask", "mcp__yerk__config",
                "mcp__yerk__turn_down")     # each the owner's rooms' alone, as setup is
+NEED_TOOL = "mcp__yerk__need"         # off a room whose rooms.toml says needs = false (files_needs): not allowed, denied, refused
 USAGE_DAYS = 31        # the most days back one `usage` call sums, a month's
 FORM_MOST = 20 << 20   # bytes of a file form_file puts in a room's browser folder, as the web plug-in's upload takes
 WHO_MOST = 300         # characters: the new_room tool's sentence on who the person is, written into the new room's persona
@@ -288,11 +289,11 @@ class Yerkd:
         token = secrets.token_hex(16)                      # this process's credential, bound with its session
         header = write_private(rdir / "hook-header", f"{mcp_server.HEADER}: {token}\n")    # curl reads it: never in an argv
         code = [*self.code_reads(), *self.plugin_reads(), *self.worker_reads(name), *self.docs_reads(name), *self.room_reads(name), *self.layer_reads(name)] if self.owner(name) else []   # the checkouts that run, each worker's folder, Yerk's docs, the other rooms' work and own files
-        ours = [t for t in YERK_TOOLS if t not in OWNER_TOOLS or self.owner(name)]      # OWNER_TOOLS: the owner's rooms' alone
+        ours = [t for t in YERK_TOOLS if (t not in OWNER_TOOLS or self.owner(name)) and (t != NEED_TOOL or self.files_needs(name))]
         browser = work.resolve() / "browser"
         shut = [] if self.owner(name) else [f"Edit(/{browser / 'profile'}/**)", f"Edit(/{browser / 'KEEP'})"]   # a room not the owner's, shell or none: its file tools get the denies the wall gives the shell on the profile and KEEP, since the sandbox covers shell commands only and the owner-run browser opens that profile by path
         settings: dict[str, Any] = {"permissions": {"allow": [f"Read(/{layer}/**)", *code, *ours, *conf.get("allow", [])],
-                                                    "deny": [*self.never_read(), *self.sign_ins(name), *shut]}, "hooks": hooks.settings_for(f"{self.url}/hook", header)}
+                                                    "deny": [*self.never_read(), *self.sign_ins(name), *shut, *([] if self.files_needs(name) else [NEED_TOOL])]}, "hooks": hooks.settings_for(f"{self.url}/hook", header)}
         shell = conf.get("sandbox", dict(SANDBOX) if SHELLS & set(conf.get("tools") or []) else None)   # Claude Code's own
         dirs, writes = [layer, *self.read_dirs.get(name, [])], [work.resolve()]      # `read`, as F4 judged it; where Write, Edit and a redirect land
         if trusted(conf):                    # the daemon's wall; its own Write, Edit or shell on its layer too; its outbox read only
@@ -1580,6 +1581,8 @@ class Yerkd:
     async def tool_need(self, room: str, asked: str, tried: str, needed: str, shadow: str = "") -> dict[str, Any]:
         """The `need` tool: what a room could not do, filed as one line (needs.file), folded into an open need of the same
         ability, and one line in the machine room; a person's room names only its own files (needs.foreign)."""
+        if not self.files_needs(room):                   # rooms.toml needs = false: nothing filed, nothing built
+            return {"ok": False, "error": words.NEED_OFF}
         if room not in self.rooms:
             return {"ok": False, "error": "need is for a room's own session"}
         others = [r for r in self.room_confs if r != room]
@@ -1615,6 +1618,12 @@ class Yerkd:
             return {"ok": False, "line": words.NEED_DOWN_WHICH.format(need=words.line(need, 40))}
         day, n = str(r["day"]), int(r["n"])
         return await (self.need_back(day, n, f"m:{m.id}") if back else self.need_down(day, n, why, f"m:{m.id}"))
+
+    def files_needs(self, name: str) -> bool:
+        """Whether a room may file a need: rooms.toml's `needs`, true when unset. False keeps the need tool off the room's allow,
+        puts it in its deny and refuses it at the call (a room whose people should never start a build);
+        read from room_confs at each call."""
+        return flag(self.room_confs.get(name, {}).get("needs"), True)
 
     def text_refusal(self, room: str, to: str, text: str) -> str:
         """Why a text from `room` to `to` cannot go, "" when it can: asked at the gate, so the owner is never asked to approve

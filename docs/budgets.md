@@ -1683,11 +1683,15 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-14, need-2026-11-16-103-rebuild folded again over room-profile-file-tools-2026-12-13 (main ff5be82f, at 50,751): 50,859, the folded tree counted, 50,751 plus the branch's 108 (its 103 and the judge's 5: texting/holds.py 100, daemon.py 3, words.py 3, ledger.py 1, channels/discord.py 1), no line both sides wrote alike; the file both changed, daemon.py, merged by itself.
 
+2026-12-14, room-needs-off-2026-12-14: a room whose rooms.toml says needs = false files no needs (the need tool off its allow, in its deny, refused at the call), not folded to fit: daemon.py 9 (NEED_TOOL, files_needs, spec_for's allow and deny, tool_need's refusal), config.py 1 (ROOM_WORDS' needs), words.py 1 (NEED_OFF). 50,870: 50,859 plus 11.
+
 2026-12-14, need-2026-12-14-201: a need turned down on the owner's word (an owner's stop of its builder had read as a failed build, so it started again), declined, its worker stopped, never changed by the pipeline again and taken back on the same word, not folded to fit: daemon.py 67 (turn_down, need_down, need_back, the hand road's claim, a builder started while its need was turned down stopped, /control's decline), needs.py 28 (DOWN, said, update's wall, turn_down, named, the listing's order), words.py 13, mcp_server.py 9 (the tool and its sentence), cli.py 3 (decline, done's check). 50,871: main's 50,751 plus 120.
 
 2026-12-14, need-2026-12-14-201 folded over need-2026-11-16-103-rebuild (main 8fe5f341, at 50,859): 50,979, the folded tree counted, 50,859 plus the branch's 120 (its 50,871 less ff5be82f's 50,751: daemon.py 67, needs.py 28, words.py 13, mcp_server.py 9, cli.py 3), no line both sides wrote alike; the files both changed, daemon.py and words.py, merged by themselves.
 
-- `lines = 50979`
+2026-12-14, need-2026-12-14-201 folded again over room-needs-off-2026-12-14 (main bfa6adc0, at 50,870): 50,990, the folded tree counted, 50,870 plus the branch's 120 (daemon.py 67, needs.py 28, words.py 13, mcp_server.py 9, cli.py 3), no line both sides wrote alike; the files both changed, daemon.py (OWNER_TOOLS' second line and NEED_TOOL kept, side by side) and words.py, merged.
+
+- `lines = 50990`
 
 ## Uncapped
 

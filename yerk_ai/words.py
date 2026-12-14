@@ -1203,6 +1203,7 @@ NEED_FILED = WORKING + " need {n} from {room}: {ability}; `yerk needs build {day
 NEED_AGAIN = WORKING + " need {n} asked again from {room}, {count} times now: {ability}"
 NEED_PR, NEED_BRANCH = DONE + " need {n} built, PR {pr}: {ability}", WORKING + " need {n} built on {branch}, no PR seen: {ability}"
 NEED_FAILED = NOT_DONE + " need {n}: its builder {how}, no branch; filed again: {ability}"
+NEED_OFF = "need is not for this room: say plainly that you cannot do that here; nothing is filed or built"
 NEED_CLAUSE = "one clause at its end, this one: what you needed is filed for the owner to build for every room"
 NEED_NOT_YOURS = "not filed: a need from this room names only its own files, and {path} is not one"
 NEED_NONE = "no need {n} of {day}; `yerk needs list` shows them"
