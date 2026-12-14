@@ -426,7 +426,9 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-13, need-2026-12-13-195 folded over need-2026-12-13-194 (main 057010e6): 6,598 to 6,614, the recall part's 16 below.
 
-- `cap = 6614`
+2026-12-13, need-2026-12-13-196 (main 53e17fc3): 6,614 to 6,626, the recall part's 12 below.
+
+- `cap = 6626`
 
 ## [per_message.parts]
 
@@ -523,7 +525,9 @@ Paid only when a message hits: the people and things it names, then the room's o
 
 2026-12-13, need-2026-12-13-195 folded over need-2026-12-13-194 (main 057010e6): 2,964 (main's 2,948 and these 16), the census measured again on the merged tree, both sides' names in it (assistant-hand and standing-rooms); the cap above rose by the same 16.
 
-- `recall = 2964`
+2026-12-13, need-2026-12-13-196 (main 53e17fc3): 2,976 (main's 2,964 and these 12). On a fresh install (no key, none of the programs) the answer to "what can you do" needs 2,964 on main 53e17fc3 as the recall part renders it, and 2,976 with this branch's logins-now name (a login a person's room just made typed in the same conversation, its browser started again on the file); the census rides whole or not at all, so 12 more, exactly what the name needs, no other ability's words cut. The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 12.
+
+- `recall = 2976`
 
 Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 
@@ -1637,7 +1641,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-13, need-2026-12-13-195's second fix: the one test sender of a room made on the owner's standing word made with no words of theirs (config's test-sender-make took `said` for each room made on it), while that word stands, taken first under rooms_lock and put back on a refusal, its row naming the word, not folded to fit: daemon.py, words.py. 50,389: 50,356 plus 33.
 
-- `lines = 50389`
+2026-12-13, need-2026-12-13-196: a login a person's room makes typed in the same conversation, its browser started again in the room's live process by Claude Code's mcp_reconnect control request, not folded to fit: logins.py 22 (readers 11, 4 of them its docstring and 2 the blank lines after it; make's restart in its docstring 2 and its line chosen 2; the module docstring's need 196 paragraph 7), engine.py 21 (control 22, 5 of them its docstring, with the blank line after it; reconnect 12, 4 of them its docstring, with the blank line after it; RECONNECT_WAIT and its comment 3; the ask lock 1; size on control, 17 fewer), room.py 15 (reconnect, 5 of them its docstring, with the blank line after it), daemon.py 10 (browser_again 9, 3 of them its docstring, with the blank line before it; the make's log line 1), words.py 9 (the two made lines in place of one, the three whys, the comment). 50,466: 50,389 plus 77.
+
+- `lines = 50466`
 
 ## Uncapped
 

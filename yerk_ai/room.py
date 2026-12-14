@@ -1241,6 +1241,21 @@ class Room:
                 self.exited.set()
         return later
 
+    def reconnect(self, servers: list[str], why: str) -> str:
+        """Each of `servers`, the room's add-ons that read a file at their start alone (a person's room's browser.env, which a
+        make just wrote), started again in its live process, mid-turn too (RoomProcess.reconnect), so they read it now; a
+        copy compacting off to the side runs its add-ons on the old file and is dropped (_drop_fork). "" once every one is
+        back; else why not, and the process closes at its turn's end, or now with no turn running (respec), so its next turn
+        starts them on the file."""
+        with self.lock:
+            rp = self.rp if self.rp is not None and self.rp.alive() else None
+            if rp is not None:
+                self._drop_fork(why)
+        if not (not_back := next((w for s in servers if (w := rp.reconnect(s))), "") if rp else words.ROOM_NOT_RUNNING):
+            return ""
+        self.respec(why)
+        return not_back
+
     def renew(self) -> None:
         """/new: the room's next run (the next message, or a running turn's messages still waiting) starts a
         fresh session (memory stays: its start is built as every start is) with the room's recap line. The
