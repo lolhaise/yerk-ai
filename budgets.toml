@@ -882,7 +882,8 @@ typical = 1500
 # 2026-12-13, need-2026-12-13-195 folded over need-2026-12-13-193 (main 16351469): 6,582 to 6,598, the recall part's 16 below.
 # 2026-12-13, need-2026-12-13-195 folded over need-2026-12-13-194 (main 057010e6): 6,598 to 6,614, the recall part's 16 below.
 # 2026-12-13, need-2026-12-13-196 (main 53e17fc3): 6,614 to 6,626, the recall part's 12 below.
-cap = 6626
+# 2026-12-14, need-2026-12-14-198 (main 6b25f143): 6,626 to 6,639, the recall part's 13 below.
+cap = 6639
 
 # The parts every message carries, one cap each: the clock line, the metadata line and, in an owner room, the place line.
 [per_message.parts]

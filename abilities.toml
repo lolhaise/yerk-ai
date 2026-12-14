@@ -743,11 +743,11 @@ asked_as = ["needs a request header", "send a custom header", "fetch from inside
 state = "built"
 what = "Books a table in a booking site's own reservation box, a frame of a subdomain of that site, through the browser ability's browser on the owner's order: its Log in, the code the site texts, its Reserve button. A frame on the tab's own site is weighed for payment words by its host and title alone, never by its address's path, query or fragment, which carry the slot it books."
 how = [
-  "The frame decides by where it comes from: one on the tab's own site (its host the tab's, or under the tab's host less a leading www.) by its host and title alone, as the payment check weighs every frame since need 39; a frame of any other site by its whole address, as before.",
-  "Still a payment frame: a host label or a title on the tab's own site that says pay, card, checkout, secure, 3ds or hosted is refused, the owner's word or not, as a payment service's host is.",
-  "Unread ground: the browser cannot read into a frame of another origin, so a click by x and y read off a picture of the tab, and typing into the field that click focused, each go on the owner's word (confirmed), and a payment page around the box keeps every refusal.",
-  "Signed in by the site's own code: the owner's phone number typed into the box's field, the code the site texts read with the text ability's texts where the owner's Messages are in reach, else asked of the owner, and typed the same way; no password is typed or saved.",
-  "Reserved on the owner's word: the box's Reserve button clicked by x and y with confirmed, then a new picture read for the site's own words, the booking and its cancellation terms; a box that asks for a card or a deposit is a payment step, the owner's own through tab-hold.",
+  "A frame on the tab's own site by its host and title alone, a frame of any other site by its whole address, as before: the tab's own site is the tab's host, or one under it less a leading www., and its frames are weighed as the payment check weighs every frame since need 39.",
+  "Still a payment frame, the owner's word or not, where a host label or the title says pay, card, checkout, secure, 3ds or hosted: a frame on the tab's own site is refused for those words as a payment service's host is.",
+  "A click by x and y into the box, and typing into the field that click focused, each go on the owner's word (confirmed): the browser cannot read into a frame of another origin, so the click is read off a picture of the tab, and a payment page around the box keeps every refusal.",
+  "Signed in by the site's own code, read with the text ability's texts where the owner's Messages are in reach, else asked of the owner: the owner's phone number typed into the box's field, the code typed the same way; no password is typed or saved.",
+  "Reserved on the owner's word, a card or a deposit the owner's own through tab-hold: the box's Reserve button clicked by x and y with confirmed, then a new picture read for the site's own words, the booking and its cancellation terms; a box that asks for a card or a deposit is a payment step.",
 ]
 tier = "free"
 needs = "the browser ability, with a plug-in whose frame check weighs a frame on the tab's own site by its host and title, and the text ability's texts for the code (else the owner reads it out)"
