@@ -289,9 +289,9 @@ class Yerkd:
         code = [*self.code_reads(), *self.plugin_reads(), *self.worker_reads(name), *self.docs_reads(name), *self.room_reads(name), *self.layer_reads(name)] if self.owner(name) else []   # the checkouts that run, each worker's folder, Yerk's docs, the other rooms' work and own files
         ours = [t for t in YERK_TOOLS if t not in OWNER_TOOLS or self.owner(name)]      # OWNER_TOOLS: the owner's rooms' alone
         browser = work.resolve() / "browser"
-        pinned = [] if self.owner(name) else [f"Edit(/{browser / 'profile'}/**)", f"Edit(/{browser / 'KEEP'})"]   # a room not the owner's, shell or none: its file tools get the denies the wall gives the shell on the profile and KEEP, since the sandbox covers shell commands only and the owner-run browser opens that profile by path
+        shut = [] if self.owner(name) else [f"Edit(/{browser / 'profile'}/**)", f"Edit(/{browser / 'KEEP'})"]   # a room not the owner's, shell or none: its file tools get the denies the wall gives the shell on the profile and KEEP, since the sandbox covers shell commands only and the owner-run browser opens that profile by path
         settings: dict[str, Any] = {"permissions": {"allow": [f"Read(/{layer}/**)", *code, *ours, *conf.get("allow", [])],
-                                                    "deny": [*self.never_read(), *self.sign_ins(name), *pinned]}, "hooks": hooks.settings_for(f"{self.url}/hook", header)}
+                                                    "deny": [*self.never_read(), *self.sign_ins(name), *shut]}, "hooks": hooks.settings_for(f"{self.url}/hook", header)}
         shell = conf.get("sandbox", dict(SANDBOX) if SHELLS & set(conf.get("tools") or []) else None)   # Claude Code's own
         dirs, writes = [layer, *self.read_dirs.get(name, [])], [work.resolve()]      # `read`, as F4 judged it; where Write, Edit and a redirect land
         if trusted(conf):                    # the daemon's wall; its own Write, Edit or shell on its layer too; its outbox read only
