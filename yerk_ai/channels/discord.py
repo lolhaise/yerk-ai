@@ -593,6 +593,8 @@ class DiscordChannel:
                 self.retry.add(m.channel.id)
                 asyncio.ensure_future(self._retry(m.channel.id, room))
             return
+        if getattr(m, "edited_at", None) is not None:     # read late, already edited: never a go-ahead (Ledger.go_ahead)
+            self.ledger.inbound_set(str(m.id), note="edited before it was read")
         if self.word is not None and m.channel.id == self.names[room.name]:
             try:                                  # a word that cannot be read is an ordinary message, never a lost one
                 his = await self.word(room.name, sender, str(m.content or ""), replied(m),
@@ -1224,6 +1226,8 @@ class DiscordChannel:
             for x in answers:
                 self._offer(room.name, x)
             return
+        if getattr(m, "edited_at", None) is not None:     # edited while Yerk was away: never a go-ahead (Ledger.go_ahead)
+            self.ledger.inbound_set(str(m.id), note="; ".join(x for x in (row.get("note"), "edited before it was read") if x))
         files = await self.stage(room, m)
         room.submit(Inbound(str(m.id), str(row["sender"]), self.inbound_text(room, m, files) + extra, attempt=attempts, files=files,
                             by=author_of(m)))
