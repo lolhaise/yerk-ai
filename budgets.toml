@@ -8,7 +8,10 @@
 # The session start: what a room's Claude Code process is handed before its first message, Claude Code's own parts and
 # Yerk AI's appended files (the two tables below); `total` caps them together. `yerk map ROOM` prints each against its number.
 [session_start]
-total = 150599
+# 2026-12-13, need-2026-12-13-194: 149,770 to 149,888, the 118 of `ask`'s entry on yerk_tools below; no other line lowered.
+# 2026-12-13, need-2026-12-13-194 folded over need-2026-12-13-193 (main 932554d9, at 150,599): 150,717, main's 150,599 plus
+# this branch's 118 on yerk_tools; no other line lowered.
+total = 150717
 
 # Load order, most stable first, so the cached start of the prompt survives.
 # The first parts are Claude Code's own (its default prompt, the built-in tools
@@ -659,10 +662,17 @@ total = 150599
 # 2026-12-13, need-2026-12-13-193 folded over need-2026-12-13-192 (main c69ab8b8, at 150,050): 150,599, main's 150,050 plus
 # this branch's 549 (its 150,319 less 389474da's 149,770); the hands line 16,284 as this branch set it and Yerk AI's tools
 # 43,524 as main set them, neither side having touched the other's line.
+# 2026-12-13, need-2026-12-13-194: `ask`'s entry says that a room that watches no channel hands its ask, or a note, to the
+# other assistant by the box's own command, and the wait there: 536 to 653 characters of its description, 118 more as a
+# room's JSON spaces it (its one more line break), so 43,244 to 43,362 (a room asked to pass that assistant a note read only
+# the watched channel there and stopped). No other line was lowered to pay for it, the total rose by the 118: 149,770 to
+# 149,888.
+# 2026-12-13, need-2026-12-13-194 folded over need-2026-12-13-193 (main 932554d9, at 43,524): 43,642, main's 43,524 plus
+# this branch's 118 (`ask`'s entry), measured again on the merged tree; the total by the same 118 to 150,717.
 [session_start.claude_code]
 claude_code_prompt = 10966
 builtin_tools = 12132
-yerk_tools = 43524
+yerk_tools = 43642
 deferred_tool_names = 6180
 mcp__hands__ = 16284
 mcp__web-ladder__web_image = 913
@@ -853,7 +863,9 @@ typical = 1500
 # 2026-12-13, need-2026-12-13-191 (main 2430aa66): 6,541 to 6,556, the recall part's 15 below.
 # 2026-12-13, need-2026-12-13-192 (main 65b225eb): 6,556 to 6,571, the recall part's 15 below.
 # 2026-12-13, need-2026-12-13-193 folded over need-2026-12-13-192: 6,571 to 6,582, the recall part's 11 below.
-cap = 6582
+# 2026-12-13, need-2026-12-13-194 (main 389474da): 6,556 to 6,572, the recall part's 16 below.
+# 2026-12-13, need-2026-12-13-194 folded over need-2026-12-13-193 (main 932554d9): 6,582 to 6,598, the recall part's 16 below.
+cap = 6598
 
 # The parts every message carries, one cap each: the clock line, the metadata line and, in an owner room, the place line.
 [per_message.parts]
@@ -1031,7 +1043,14 @@ output_cap = 10000
 # part renders it, and 2,932 with this branch's site-data name (a signed-in site's own data pages read by the browser's
 # fetch); the census rides whole or not at all, so 11 more, exactly what the name needs, no other ability's words cut.
 # The twenty episodic questions' finding at 2,000 stands; the cap above rose by the same 11.
-recall = 2932
+# 2026-12-13, need-2026-12-13-194: 2,922 (main's 2,906 and these 16). On a fresh install (no key, none of the programs)
+# the answer to "what can you do" needs 2,906 on main 389474da as the recall part renders it, and 2,922 with this branch's
+# assistant-hand name (an owner room that watches no channel hands the other assistant on the box an ask or a note); the
+# census rides whole or not at all, so 16 more, exactly what the name needs, no other ability's words cut. The twenty
+# episodic questions' finding at 2,000 stands; the cap above rose by the same 16.
+# 2026-12-13, need-2026-12-13-194 folded over need-2026-12-13-193 (main 932554d9): 2,948 (main's 2,932 and these 16), the
+# census measured again on the merged tree, both sides' names in it; the cap above rose by the same 16.
+recall = 2948
 # Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook
 # or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 rules = 1500
@@ -3683,4 +3702,17 @@ secs = 60
 # tree counted, 50,062 plus the branch's 65 (its 50,078 less 65b225eb's 50,013: daemon.py 48, words.py 12, gates.py 4,
 # mcp_server.py 1), no line both sides wrote alike; the two files both changed, daemon.py (main -10, the branch 48) and
 # words.py (main 3, the branch 12), merged by themselves.
-lines = 50127
+# 2026-12-13, need-2026-12-13-194: an owner room that watches no channel hands its ask to the other assistant on the box by
+# the box's own command (a room asked to pass that assistant a note was refused by `ask`, found no Yerk room in its channel
+# for `send`, and an add-on's Discord tool reads only), not folded to fit: handoff.py 56 (command, [watch] hand else an
+# add-on's assistant.json; run, the ask in a 0600 file, the command bounded, its answer or why not), daemon.py 55 (hand,
+# its checks and the task; handed, the run off the loop and its one turn, the day log's two lines), words.py 12 (the note,
+# the turn's lines, the refusals), page.py 3 (addon_file reads a named file), config.py 3 (the key's words), mcp_server.py
+# 1 (ask's entry). 50,192: 50,062 plus 130.
+# 2026-12-13, need-2026-12-13-194 folded over need-2026-12-13-193 (main 932554d9, at 50,127): 50,257, the folded tree
+# counted, 50,127 plus the branch's 130 (handoff.py 56, daemon.py 55, words.py 12, page.py 3, config.py 3, mcp_server.py
+# 1), no line both sides wrote alike; the files both changed, daemon.py, mcp_server.py and words.py, merged by themselves.
+# 2026-12-13, need-2026-12-13-194, the builder's own read after the fold: the hand command's whole process group killed when
+# its wait runs out, not the command alone, so nothing it started runs on past it, not folded to fit: handoff.py 7 (Popen
+# in place of run, the group's kill, its comment and the docstring's clause). 50,264: 50,257 plus 7.
+lines = 50264
