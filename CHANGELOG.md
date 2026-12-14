@@ -26,6 +26,8 @@ files into pieces changes.
 - One ask at a time, the words meeting the rules a send's do, the owner's rooms only, and `[gates.external.ask-out]`
   holds a handed ask as it holds a posted one. A room that watches a channel still asks there. With neither a watch
   nor a command, the refusal names both ways. `yerk explain assistant-hand` has it.
+- The note is handed over under a first line that names the room it comes from and says that room's assistant wrote it,
+  not the owner, so the assistant that reads it knows whose words they are before it reads them.
 
 **Upgrading**: nothing changes until yerkd.toml names `[watch] hand` or an owner room's add-on keeps an
 `assistant.json` with `hand`. budgets.toml: `yerk_tools` and the session `total` rise by 118 for `ask`'s words (43,642

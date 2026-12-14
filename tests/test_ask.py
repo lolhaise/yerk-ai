@@ -365,6 +365,7 @@ def test_a_room_that_watches_no_channel_hands_its_ask_to_the_box_s_command_and_t
     assert second == {"ok": False, "error": words.HAND_WAITING.format(who="the other assistant")}
     argv, text, mode = json.loads((tmp_path / "seen.txt").read_text())
     assert text == words.HAND_NOTE.format(text=ASKED, room="example-room") and mode == "0o600"
+    assert text.startswith("[A note from Yerk's room example-room, ") and text.endswith(ASKED)      # whose it is, said before a word of the ask
     assert len(argv) == 1 and ASKED not in argv[0] and list((tmp_path / "state" / "asks").iterdir()) == []
     [(room, msg)] = got
     asked = msg.text.split("\n")[0]
