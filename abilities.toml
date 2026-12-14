@@ -268,12 +268,16 @@ price = "none"
 free_path = "this is the free path"
 asked_as = ["delete files outside", "free up disk space", "clean up my disk", "delete old backups", "empty the trash", "delete crash dumps"]
 
+# need-2026-11-16-103 (rebuilt on main 2026-12-14): the owner answered a held card in its room with a plain send, and only a
+# reply to the card was the release, so the room asked again. His plain send said there is this entry's, as the card is:
+# a key of its own would add its name to the "what can you do" census (abilities.census), which rides whole under the cap.
 [abilities.text-as-you]
 state = "built"
 what = "Answers some of the owner's iMessage threads in their name, for the people on the reply list only, sending a checked reply on its own where the owner turned standing release on for that person and putting anything else on a card for their word."
 how = [
   "One call decides a reply, a tapback, nothing or a hold; a second call that reaches only the thread, the person's sheet and the draft checks it, and the code holds anything it cannot confirm.",
   "A card in the owner's main room for what must wait, answered send, skip or edit <text>; standing release is off for everyone until the owner turns it on for a person.",
+  "His plain send said in that room with no reply (\"send it\", \"ok send it\", \"yes send\", or send and a first name) releases one card, the one it names or, naming none, the one card waiting, and only a message written after that card showed; a question, a no, a later, a quote or a mark around the word, two cards and no name, an edit of an older message or a room with people sends nothing; a reply to a card is read the same way.",
   "Health, money, location and the other always-held classes wait for the owner's word unless a person's sheet opens one; the reply list and the sheets are files in the private folder.",
   "At the send time the thread is read again and the text goes only if the owner has not answered and they have not written again; dry writes what would have gone and sends nothing.",
   "A new person goes on the reply list from the owner's main room through the `texting` tool's `add`, on the owner's own words with each number or address in their message, release off and no sheet; the link watches them from then on, a chat that starts later included, with no restart.",
