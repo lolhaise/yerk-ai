@@ -612,3 +612,17 @@ def test_a_reply_on_a_card_is_read_whole_and_sends_only_on_a_plain_send_of_that_
     assert (row(led, a)["state"], row(led, b)["state"]) == ("queued", "held")
     assert asyncio.run(h.word("owner-room", "owner", "yes send Beta's", "101")) is True     # its own time unknown: as before
     assert row(led, b)["state"] == "queued" and len(released(led)) == 2
+
+
+def test_his_send_with_thanks_after_it_still_releases_and_thanks_never_carries_a_no_or_stands_for_the_object(tmp_path: Path) -> None:
+    """A plain send with thanks after its object, in the same clause or a sentence of its own, is still his release ("send it
+    thanks", "send it. thanks", "ok send it, thank you"); thanks with anything else after it is none, a sentence of thanks
+    is none on its own, and thanks is never the send's object ("send thanks" might mean a message of thanks)."""
+    for said in ("send it thanks", "send it. thanks", "ok send it, thank you", "send it thank you", "yes send it. thanks!",
+                 "send it please thanks", "Send it, thanks."):
+        assert holds.release(said, NAMES) == set(), said
+    for said in ("send it. thanks but wait", "send it thanks no", "send thanks", "send you it", "thanks", "thank you",
+                 "send it. thank you, wait", "send it thanks. no", "send it, thanks, not yet", "send it thanks later"):
+        assert holds.release(said, NAMES) is None, said
+    h, led, _, (a,), later = shown(tmp_path, ("alex", "g-1", ("yes, last week",)))
+    assert asyncio.run(h.word("owner-room", "owner", "send it thanks", None, later)) is True and row(led, a)["state"] == "queued"

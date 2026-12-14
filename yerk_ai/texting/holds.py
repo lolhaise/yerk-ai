@@ -35,7 +35,8 @@ CUT = 300                    # a text of theirs on a card, in characters
 LEAD = frozenset("ok okay k kk yes yeah yea yep yup ya sure fine good great perfect nice cool alright all right looks look sounds lgtm "
                  "that's thats it's its please pls plz so then now just go ahead and".split())
 OBJECT = frozenset("it this that one the text reply draft message now please pls plz right off out over to for".split())
-THANKS = LEAD | frozenset("thanks thank thx ty".split())
+THANKS = LEAD | frozenset("thanks thank thx ty you".split())
+THANKED = THANKS - LEAD     # words that only thank: in send's own clause one ends its object, and thanks alone follow
 APOSTROPHES = str.maketrans({"’": "'", "‘": "'", "ʼ": "'", "＇": "'"})
 
 
@@ -60,17 +61,21 @@ def release(text: str, names: frozenset[str] = frozenset()) -> set[str] | None:
         heads = [i for i, c in enumerate(clauses) if "send" in c]
         if len(heads) > 1:
             return None
-        at = heads[0] if heads else len(clauses)
+        if not heads:                                      # a sentence with no send is thanks alone
+            if not all(THANKS.issuperset(c) for c in clauses):
+                return None
+            continue
+        at = heads[0]
         if not all(LEAD.issuperset(c) for c in clauses[:at]) or not all(THANKS.issuperset(c) for c in clauses[at + 1:]):
             return None
-        if not heads:
-            continue
         if found:                                          # a second send in one message: which card is no longer plain
             return None
         c = clauses[at]
         i = c.index("send")
         rest = c[i + 1:]
-        if c.count("send") > 1 or not LEAD.issuperset(c[:i]) or \
+        k = next((j for j, w in enumerate(rest) if w in THANKED and not name(w)), len(rest))   # "send it thanks": never "send thanks"
+        rest, tail = rest[:k], rest[k:]
+        if c.count("send") > 1 or not LEAD.issuperset(c[:i]) or tail and not (rest and THANKS.issuperset(tail)) or \
                 any(not (w in OBJECT or name(w)) or w in ("to", "for") and not (j + 1 < len(rest) and name(rest[j + 1]))
                     for j, w in enumerate(rest)):
             return None

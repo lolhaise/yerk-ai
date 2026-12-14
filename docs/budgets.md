@@ -1671,7 +1671,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-14, need-2026-11-16-103-rebuild folded with main 77f56a0c (need 60's 50,749): 50,852, main's 50,749 plus 103; no line both sides wrote alike; daemon.py, ledger.py and channels/discord.py, which both changed, merged by themselves.
 
-- `lines = 50852`
+2026-12-14, need-2026-11-16-103-rebuild, Ben's judge (finding F1): his send with thanks after its object, or thanks as a sentence of its own ("send it thanks", "send it. thanks"), still his release, never "send thanks": texting/holds.py 5. 50,857: 50,852 plus 5.
+
+- `lines = 50857`
 
 ## Uncapped
 
