@@ -1653,7 +1653,11 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-14, disk-sweep-2026-12-13 folded over need190-sweep-2026-12-13 (its head 736cee28 on main 04079b58, at 50,478): 50,510, the folded tree counted, 50,478 plus the branch's 32 (its 49,919 less a7e9ac25's 49,887: retention.py 30, cli.py 1, config.py 1), no line both sides wrote alike; the two files both changed, cli.py and config.py, merged by themselves.
 
-- `lines = 50510`
+2026-12-13, follow-up-at-once-2026-12-13: a follow-up taken into the running reply at once, seen and turned to (the owner's ask), not folded to fit: room.py 120 (the taken and waiting marks, a person's key, folds_into, owner_turn, the drain, the fold's lines in its docstring), channels/discord.py 34 (TAKEN and WAIT in the order asked, Inbound.by at each intake), ledger.py 8 (a turn's sends since a time), words.py 9 (FOLDED, FOLDED_OWNER_IN, the two marks), daemon.py 4 (owner_said and owner_yes read owner_turn), channels/page.py 1. 50,189: 50,013 plus 176.
+
+2026-12-14, follow-up-at-once-2026-12-13 folded over disk-sweep-2026-12-13 (head 86e3d78a, which holds main ab49db17's tree, at 50,510): 50,686, the folded tree counted, 50,510 plus the branch's 176 (its 50,189 less 65b225eb's 50,013: room.py 120, channels/discord.py 34, ledger.py 8, words.py 9, daemon.py 4, channels/page.py 1), no line both sides wrote alike; the files both changed, page.py, daemon.py, room.py and words.py, merged by themselves.
+
+- `lines = 50686`
 
 ## Uncapped
 

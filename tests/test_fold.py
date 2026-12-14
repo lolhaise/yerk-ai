@@ -37,7 +37,7 @@ def fold_rows(y):
 def test_a_folded_number_the_final_never_names_bounces_once_and_the_next_stop_passes(tmp_path):
     y, room, _ = setup(tmp_path)
     m, = turn(room, "41")
-    assert m.sent == f"{words.FOLDED.format(n=1)}\n\n41" and room.seen[m.sent] is m       # the hook's metadata finds it
+    assert m.sent == f"{words.FOLDED.format(who=words.OWNER, n=1)}\n\n41" and room.seen[m.sent] is m       # the hook's metadata finds it
     stop = {**STOP, "last_assistant_message": WRONG}
     assert call(y, stop) == {"decision": "block", "reason": words.FOLD.format(text="41")}
     assert call(y, {**stop, "stop_hook_active": True}) == {} and call(y, stop) == {}        # once a result

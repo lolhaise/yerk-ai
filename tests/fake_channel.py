@@ -23,6 +23,15 @@ class ConsoleChannel:
     def open_card(self, room: str, text: str, kind: str = "turn") -> None:
         self.progress(room, text)
 
+    def taken(self, room: str, message_id: str) -> None:     # the marks on a message: nothing on a console
+        pass
+
+    def waiting(self, room: str, message_id: str) -> None:
+        pass
+
+    def unwait(self, room: str, message_id: str) -> None:
+        pass
+
     def progress(self, room: str, text: str) -> None:
         print(f"[card] {text}", file=sys.stderr, flush=True)
 

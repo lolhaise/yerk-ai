@@ -79,13 +79,14 @@ from ..ledger import OPEN, Ledger
 from ..lifted.loopguard import LoopGuard
 from ..lifted.split import split_message
 from ..memory import ASSISTANT
-from ..room import HARNESS, OWN, Inbound, OtherAudience, Room
+from ..room import HARNESS, OWN, SEVERAL, Inbound, OtherAudience, Room
 
 log = logging.getLogger("yerk.discord")
 T = TypeVar("T")
 LIMIT = 1950          # Discord's 2,000 less room for the redelivery label
 MAX = 2000
 ACK, DONE, FAILED = "\N{EYES}", "\N{WHITE HEAVY CHECK MARK}", "\N{WARNING SIGN}"
+TAKEN, WAIT = words.TAKEN_MARK, words.WAIT_MARK    # taken into the running reply; queued behind it
 REDELIVERED = words.SUB + words.SENT_AGAIN    # the line above a part posted again after a restart
 MIN_EDIT = 1.0        # seconds between card edits after the first
 TYPING_EVERY = 8.0    # the typing signal is refreshed this often while nothing is visible (Discord shows it ~10 s)
@@ -255,6 +256,12 @@ def stamp(m: Any, edit: bool = False) -> float:
     return at.timestamp() if hasattr(at, "timestamp") else time.time()
 
 
+def author_of(m: Any) -> str:
+    """Who sent a message, as Inbound.by carries it (Room's key: one person's message never joins another's turn): a site's
+    webhook id, else its author's Discord id."""
+    return str(m.webhook_id) if getattr(m, "webhook_id", None) else str(m.author.id)
+
+
 def replied(m: Any) -> str | None:
     """The id of the message a Discord reply answers, or None for a message that is no reply."""
     ref = getattr(m, "reference", None)
@@ -322,6 +329,7 @@ class DiscordChannel:
         self.shown: dict[str, str] = {}
         self.edited: dict[str, float] = {}        # room name -> when its card was last edited
         self.locks: dict[str, asyncio.Lock] = {}
+        self.marking: dict[str, asyncio.Lock] = {}    # a room's marks on messages, in the order asked (_mark)
         self.order: dict[str, asyncio.Future[None]] = {}   # room name -> the last message taken, until it is in the room
         self.guard = guard or LoopGuard()
         self.loop: asyncio.AbstractEventLoop | None = None
@@ -617,7 +625,7 @@ class DiscordChannel:
                 files = unfetched(m, e)
             if ahead is not None:
                 await asyncio.shield(ahead)
-            room.submit(Inbound(str(m.id), sender, self.inbound_text(room, m, files), files=files))
+            room.submit(Inbound(str(m.id), sender, self.inbound_text(room, m, files), files=files, by=author_of(m)))
         except Exception as e:                    # never unrun in silence: said under it, then ended, as _again ends one
             log.warning("room %s: message %s not taken: %s", room.name, m.id, fault(e))
             with contextlib.suppress(Exception):  # its notice not posted: open for the next start (recover), never ended unsaid
@@ -734,9 +742,10 @@ class DiscordChannel:
             for mid in ids if note else []:
                 self.ledger.inbound_set(mid, note=note)
             senders = {s for _, s, _, _ in group}               # mixed: the least trusted, so no one's words ride as the owner's
+            by = {author_of(m) for m, s, *_ in group if s != HARNESS}   # and from several people, no one person's (SEVERAL)
             room.submit(Inbound(ids[0], next(s for s in ("person", "test-webhook", "owner", HARNESS) if s in senders), text,
                                 attempt=max(a for *_, a in group), files=[f for fs in staged for f in fs], then=then if note else None,
-                                alone=senders == {HARNESS}))
+                                alone=senders == {HARNESS}, by=by.pop() if len(by) == 1 else SEVERAL if by else ""))
         except Exception:
             log.exception("room %s: a held message from the watched channel did not reach it", room.name)
         finally:
@@ -818,7 +827,7 @@ class DiscordChannel:
             return
         self.ledger.inbound_set(mid, state="received", attempts=0, note=f"edited after it ran ({row['state']})")
         await self._react(m.channel.id, m.id, ACK)
-        room.submit(Inbound(mid, sender, f"[an earlier message was edited; it now reads:]\n{text}", files=files))
+        room.submit(Inbound(mid, sender, f"[an earlier message was edited; it now reads:]\n{text}", files=files, by=author_of(m)))
 
     async def on_raw_message_delete(self, p: Any) -> None:
         """A message deleted while it still waits (held too) never runs; one already run keeps its answer. Another assistant's,
@@ -1215,7 +1224,8 @@ class DiscordChannel:
                 self._offer(room.name, x)
             return
         files = await self.stage(room, m)
-        room.submit(Inbound(str(m.id), str(row["sender"]), self.inbound_text(room, m, files) + extra, attempt=attempts, files=files))
+        room.submit(Inbound(str(m.id), str(row["sender"]), self.inbound_text(room, m, files) + extra, attempt=attempts, files=files,
+                            by=author_of(m)))
 
     async def _again(self, ch: Any, cid: int, room: Room, mid: str) -> None:
         """recover's second try at a message whose first raised, unless it was ended meanwhile. One that raises again is said
@@ -1367,6 +1377,29 @@ class DiscordChannel:
         """A final of exactly NO_REPLY: nothing posted; the turn's card kept and edited to `card`, its row kind `silent`."""
         return self._call(self._finish(room, "", inbound, DONE, kind="silent", card=card, key=key, instead=True)) or []
 
+    def taken(self, room: str, message_id: str) -> None:
+        """A message folded into the running reply, taken in by Claude Code (Room._taken): TAKEN beside ACK, which the
+        reply's swap takes off as before."""
+        self._mark(room, message_id, TAKEN)
+
+    def waiting(self, room: str, message_id: str) -> None:
+        """A message queued behind the running turn (Room.submit): WAIT, until unwait."""
+        self._mark(room, message_id, WAIT)
+
+    def unwait(self, room: str, message_id: str) -> None:
+        """The message queued behind a turn is written now (its own turn, or the drain): WAIT off."""
+        self._mark(room, message_id, "", remove=WAIT)
+
+    def _mark(self, room: str, mid: str, emoji: str, remove: str | None = None) -> None:
+        """A mark on a Discord message alone (a relay's or a page's id has none, as at the reply), never waited for: each
+        room's marks run in the order asked, so a WAIT is never taken off before it is put on."""
+        if mid.isdigit() and room in self.names:
+            self._call(self._marked(room, int(mid), emoji, remove), wait=False)
+
+    async def _marked(self, room: str, mid: int, emoji: str, remove: str | None) -> None:
+        async with self.marking.setdefault(room, asyncio.Lock()):
+            await self._react(self.names[room], mid, emoji, remove=remove)
+
     # outbound: on the loop
     def _lock(self, room: str) -> asyncio.Lock:
         return self.locks.setdefault(room, asyncio.Lock())
@@ -1385,7 +1418,8 @@ class DiscordChannel:
         try:
             if remove:
                 await pm.remove_reaction(remove, self.client.user)
-            await pm.add_reaction(emoji)
+            if emoji:                             # "": a mark taken off alone (unwait)
+                await pm.add_reaction(emoji)
         except discord.HTTPException as e:
             log.warning("reaction on %s failed: %s", mid, e)
 
