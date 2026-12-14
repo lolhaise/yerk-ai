@@ -592,6 +592,13 @@ test("the end's one call empties the marked fields and then sweeps every passwor
   assert.equal(await noteOf(p, got, 2), `the tab is back from the person's screen: the person pressed Done; what the person typed and the page did not take was emptied: 3 field(s); ${BACK}`);
 });
 
+test("the sweep finds a field by its local name whatever its case, and passes a node named input that is no HTML input by", () => {
+  const e = CODE.empty();
+  assert.ok(e.includes('String(x.localName || x.nodeName || "").toLowerCase() === "input"'), "the protocol's localName, else its nodeName, lower-cased");
+  assert.ok(!e.includes('x.nodeName === "INPUT"'), "never the name compared exactly");
+  assert.ok(e.includes("function () { if (!(this instanceof HTMLInputElement)) return false;"), "the emptying answers false for it, never a throw");
+});
+
 test("a frame the browser could not reach is said by its count in the note, and no other word of the page", async () => {
   const { p, got } = wired({ count: 1, unreached: 1 });
   assert.deepEqual(await handDone(p, got), [CODE.empty()]);

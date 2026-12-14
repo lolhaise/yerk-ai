@@ -221,6 +221,13 @@ const TYPED_PW2 = "made-up-Other-2290";
 const SWAP_JS = `window.swap = (id, type = "password") => { const o = document.getElementById(id); const n = document.createElement("input"); n.type = type; n.id = o.id; if (o.name) n.name = o.name; n.value = o.value; o.replaceWith(n); return n.value.length; };`;
 const PW_PAGE = `<input type="password" id="pw" aria-label="Password"><script>${SWAP_JS}</script>`;
 const inAttr = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+// Pages served as XHTML (application/xhtml+xml), whose markup names its fields in lower case as the protocol then does;
+// one with elements named input of another namespace beside its field, one of them with a prefix.
+const OTHER_NS = "urn:made-up:other";
+const XPAGES = {
+  "/x-swap": `<input type="password" id="pw" aria-label="Password"/><script>//<![CDATA[\n${SWAP_JS}\n//]]></script>`,
+  "/x-other": `<input type="password" id="pw" aria-label="Password"/><input xmlns="${OTHER_NS}" type="password" name="password"/><o:input xmlns:o="${OTHER_NS}" type="password" name="password">made-up other words</o:input>`,
+};
 let W;
 before(async () => {
   const pages = {
@@ -248,6 +255,10 @@ before(async () => {
     "/gone": `<input type="text" id="p" aria-label="Person field">${["a", "b"].map((k) => `<iframe id="${k}" srcdoc="${inAttr(`<input type="password" id="pw" aria-label="Password"><script>document.getElementById("pw").onchange = () => parent.document.getElementById("${k === "a" ? "b" : "a"}")?.remove();</script>`)}"></iframe>`).join("")}`,
   };
   const serve = (req, res) => {
+    if (XPAGES[req.url]) {
+      res.writeHead(200, { "content-type": "application/xhtml+xml" });
+      return res.end(`<?xml version="1.0" encoding="UTF-8"?>\n<html xmlns="http://www.w3.org/1999/xhtml"><head><title>made-up</title></head><body>${XPAGES[req.url]}</body></html>`);
+    }
     const body = pages[req.url];
     res.writeHead(body ? 200 : 404, { "content-type": "text/html" });
     res.end(body ? `<!doctype html><html><head><title>made-up</title></head><body>${typeof body === "function" ? body() : body}</body></html>` : "");
@@ -407,5 +418,29 @@ for (const { engine, settings, opts } of ENGINES) {
     const { got } = await asServer(page, CODE.empty());
     assert.deepEqual(await page.evaluate(() => [document.getElementById("rp").value, document.getElementById("p").value]), ["", ""]);
     assert.equal(got, "1:1:0:0");
+  }));
+
+  test(`${engine}: T16: a page served as XHTML, whose fields the protocol names input in lower case, swapped its password field for a new element holding what was typed: emptied and counted`, opts, () => run(async (page) => {
+    await page.goto(`http://127.0.0.1:${W}/x-swap`);
+    assert.deepEqual(await page.evaluate(() => [document.contentType, document.getElementById("pw").nodeName]), ["application/xhtml+xml", "input"]);
+    await person(page, page.mainFrame(), () => document.getElementById("pw"), TYPED_PW);
+    assert.equal(await page.evaluate(() => window.swap("pw")), TYPED_PW.length);
+    assert.equal(await valueIn(page.mainFrame(), pwOf), TYPED_PW);
+    const { got } = await asServer(page, CODE.empty());
+    assert.equal(await valueIn(page.mainFrame(), pwOf), "");
+    assert.equal(got, "0:1:0:0");
+  }));
+
+  test(`${engine}: T16b: the same XHTML page with elements named input of another namespace beside its field: the call answers, the field emptied, no blank`, opts, () => run(async (page) => {
+    const at = `http://127.0.0.1:${W}/x-other`;
+    await page.goto(at);
+    const others = (ns) => [...document.getElementsByTagNameNS(ns, "input")].map((e) => [e.nodeName, e.localName, e instanceof HTMLInputElement]);
+    assert.deepEqual(await page.evaluate(others, OTHER_NS), [["input", "input", false], ["o:input", "input", false]]);
+    await person(page, page.mainFrame(), () => document.getElementById("pw"), TYPED_PW);
+    const { got } = await asServer(page, CODE.empty());
+    assert.equal(await valueIn(page.mainFrame(), pwOf), "");
+    assert.equal(got, "1:0:0:0");
+    assert.equal(page.url(), at);
+    assert.equal((await page.evaluate(others, OTHER_NS)).length, 2);
   }));
 }
