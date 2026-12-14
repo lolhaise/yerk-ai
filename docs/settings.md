@@ -28,6 +28,7 @@ One `[rooms.NAME]` table a room; `yerk doctor` names any other key as a typo.
 - `mcp`: the room's own MCP servers, one [rooms.NAME.mcp.SERVER] table each; an owner room carries each [defaults] server it does not set; hand = true in a stdio Playwright MCP server's table runs it behind the web plug-in's hand proxy, which adds browser_hand (browser-hand)
 - `mention_recall`: the people and things a message names, with their best lines, in its recall part (default true)
 - `model`: the model the room runs on, an alias or id from the install's model list; also what a turn runs on while every account is out of the one the settings tool put it on
+- `needs`: false: the room files no needs: the need tool is off its allow, in its deny and refused at the call (default true)
 - `open_loops`: the open commitments file, kept whole in the recall pack a session's first message carries
 - `page`: true: a live page for the room, a browser tab at the address `yerk room page NAME` prints, where the owner's typing, drawing and test runs reach the room as the owner's messages and its replies and the page tool render (default false; the page tool's open and off switch it with no restart, kept in the room's override over this)
 - `people`: Discord user ids answered in the room besides the owner, as sender person (unset: the owner only); needs privacy family or shared

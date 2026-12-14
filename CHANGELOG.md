@@ -9,6 +9,13 @@ files into pieces changes.
 
 ## 2026-12-14
 
+### room-needs-off-2026-12-14 (a room whose rooms.toml says `needs = false` files no needs)
+
+- A room whose people should never start a build could file a need, and the pipeline started a builder for it.
+  A room's table now takes `needs = false`: its session gets no `need` tool (off its allow, in its deny), and the tool
+  refuses a call from it and files nothing. Unset, a room files needs as before.
+- **Upgrading**: nothing to do; add `needs = false` to a room that should never ask for a build.
+
 ### need-2026-11-16-103-rebuild (the owner's plain send said in the texting room releases the one held card it picks, and nothing else does)
 
 - In the room texting shows its cards in, the owner answered a held card with a plain send and nothing went: only a reply

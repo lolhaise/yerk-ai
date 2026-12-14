@@ -158,6 +158,7 @@ ROOM_WORDS = {
     "mention_recall": "the people and things a message names, with their best lines, in its recall part (default true)",
     "model": "the model the room runs on, an alias or id from the install's model list; also what a turn runs on while every account is "
     "out of the one the settings tool put it on",
+    "needs": "false: the room files no needs: the need tool is off its allow, in its deny and refused at the call (default true)",
     "open_loops": "the open commitments file, kept whole in the recall pack a session's first message carries",
     "page": "true: a live page for the room, a browser tab at the address `yerk room page NAME` prints, where the owner's typing, drawing and "
     "test runs reach the room as the owner's messages and its replies and the page tool render (default false; the page tool's open and "

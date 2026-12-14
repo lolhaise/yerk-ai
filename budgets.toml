@@ -3837,4 +3837,7 @@ secs = 60
 # 2026-12-14, need-2026-11-16-103-rebuild folded again over room-profile-file-tools-2026-12-13 (main ff5be82f, at 50,751):
 # 50,859, the folded tree counted, 50,751 plus the branch's 108 (its 103 and the judge's 5: texting/holds.py 100, daemon.py 3,
 # words.py 3, ledger.py 1, channels/discord.py 1), no line both sides wrote alike; the file both changed, daemon.py, merged by itself.
-lines = 50859
+# 2026-12-14, room-needs-off-2026-12-14: a room whose rooms.toml says needs = false files no needs (the need tool off its
+# allow, in its deny, refused at the call), not folded to fit: daemon.py 9 (NEED_TOOL, files_needs, spec_for's allow and
+# deny, tool_need's refusal), config.py 1 (ROOM_WORDS' needs), words.py 1 (NEED_OFF). 50,870: 50,859 plus 11.
+lines = 50870
