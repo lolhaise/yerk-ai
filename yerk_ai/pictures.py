@@ -176,6 +176,25 @@ def sidecar(picture: Path) -> Path:
     return picture.with_name(f"{picture.stem}{SEEN}")
 
 
+def kept_private(top: Path, picture: Path) -> bool:
+    """Whether `picture`'s sidecar is a plain file, made 0600 if so (a worker's Write leaves its umask's mode): through its folder
+    held from `top` (the room's own folder for its inbox, else the listed root the batch was given) and at its own name, opened
+    O_NOFOLLOW, never through a link on the way or at the name (nolink), so a link a shell put there changes nothing it names."""
+    side = sidecar(picture)
+    for root in dict.fromkeys((top, top.resolve())):
+        try:
+            parts = side.parent.relative_to(root).parts
+        except ValueError:
+            continue
+        try:
+            with nolink.Folder(root, *parts, make=False) as at, at.open(side.name) as f:
+                os.fchmod(f.fileno(), 0o600)
+        except OSError:                           # a link, nothing there, not a plain file: not filed, nothing changed
+            return False
+        return True
+    return False
+
+
 def header(room: str, picture: Path, tz: tzinfo, head: str = SEEN_HEAD) -> str:
     """The sidecar's first line, written by code: the room, the message id (the picture's folder in an inbox) or the folder
     (under a listed root), when it was saved, its name; a workbook's or a PDF's the same, from its own `head` (files.py)."""

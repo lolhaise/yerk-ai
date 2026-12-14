@@ -24,7 +24,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isPrivateHost } from "./fetch/util.js";
 import { launchChrome } from "./chrome.mjs";
-import { handHost, startHand, tailnet } from "./hand.mjs";
+import { handHost, handPublic, handWhere, startHand } from "./hand.mjs";
 import { LINKED, mkdirs, openFile, writeNew } from "./nolink.mjs";
 import { truncateSanitized, wrapWebContent } from "./untrusted.mjs";
 import { REFUSAL as WALL_REFUSAL, startWall } from "./wall.mjs";
@@ -421,11 +421,12 @@ async function show(id, page, head, maxChars = READ_CHARS, named = "") {
 }
 
 // The hand (hand.mjs): one tab at a time on the person's own screen, held in one slot a process, state.hand, claimed in
-// the same tick as the check that it is free and owned by that one object from then on: { id, why, hand, cut, starting }.
-// `starting` settles once the start is done with ("" when its view is live, else the hand's refusal), `cut` is why an end
-// met it before then, `hand` its live view, `why` a browserHandListen not taken. Every end acts on the slot whatever its phase (endSlot), and the slot is freed
-// only by its own view's end or its own start, so this process has at most one live view, the slot's. `TAKEN` and
-// `CLOSED` are the room's own ends, which its answer says.
+// the same tick as the check that it is free and owned by that one object from then on: { id, why, off, hand, cut,
+// starting }. `starting` settles once the start is done with ("" when its view is live, else the hand's refusal), `cut`
+// is why an end met it before then, `hand` its live view, `why` a browserHandListen not taken, `off` a browserHandPublic
+// not taken. Every end acts on the slot whatever its phase (endSlot), and the slot is freed only by its own view's end or
+// its own start, so this process has at most one live view, the slot's. `TAKEN` and `CLOSED` are the room's own ends,
+// which its answer says.
 const TAKEN = "the room took it back";
 const CLOSED = "the room closed the tab";
 function handEnded(slot, why, settings) {
@@ -439,12 +440,12 @@ function handEnded(slot, why, settings) {
 }
 
 // The slot claimed for tab `id`, its view starting on the range browserHandPort and browserHandPortCount name (cut at
-// 65535; any free port when no port is set). A start an end met is shut the moment its listen returns, with no ended
-// minute (nobody was given its link), and refused in words; one whose view took over this room's ended view is ended
-// instead, its slot freed first so the end says nothing, so that old link reads why for the rest of its minute. A start
-// that fails frees the slot.
+// 65535; any free port when no port is set), its link on the front browserHandPublic names when that is taken. A start
+// an end met is shut the moment its listen returns, with no ended minute (nobody was given its link), and refused in
+// words; one whose view took over this room's ended view is ended instead, its slot freed first so the end says nothing,
+// so that old link reads why for the rest of its minute. A start that fails frees the slot.
 function claim(id, page, settings, deps) {
-  const slot = { id, why: "", hand: null, cut: "" };
+  const slot = { id, why: "", off: "", hand: null, cut: "" };
   state.hand = slot;
   slot.starting = (async () => {
     let hand = null;
@@ -454,7 +455,9 @@ function claim(id, page, settings, deps) {
       slot.why = why;
       const port = Number(settings?.browserHandPort) || 0;
       const last = port && Math.min(65535, port + (Number(settings?.browserHandPortCount) || 8) - 1);
-      if (!slot.cut) hand = await (deps.startHand || startHand)(page, { host, port, last, minutes: Number(settings?.browserHandMinutes) || 15, onEnd: (w) => handEnded(slot, w, settings) });
+      const front = handPublic(settings?.browserHandPublic, port);
+      slot.off = front.why ?? "";
+      if (!slot.cut) hand = await (deps.startHand || startHand)(page, { host, port, last, front: front.origin, minutes: Number(settings?.browserHandMinutes) || 15, onEnd: (w) => handEnded(slot, w, settings) });
     } catch (err) {
       no = `web_browser hand: the view did not start: ${failed(err)}`;
     }
@@ -483,13 +486,11 @@ async function endSlot(slot, why) {
 // The hand's answer from its own slot: its link, or a refusal when its view ended before the room was told of it (a
 // take, a close or Done met while the hand's own guard ran after its start).
 function handed(id, slot) {
-  const { hand, why } = slot;
+  const { hand, why, off } = slot;
   const gone = hand.ended();
   if (gone) return { refused: `web_browser hand: tab ${id} was not handed: its view ended before the room was told of its link: ${gone}` };
   const left = Math.max(1, Math.round((hand.until - Date.now()) / 60000));
-  const where = hand.host === "127.0.0.1"
-    ? `on this machine alone (${why || "it has no tailnet address: tailscale is not up, or web.json's browserHandListen keeps it there"})`
-    : `on a phone or computer on this machine's ${tailnet(hand.host) ? "tailnet" : "network"}`;
+  const where = handWhere(hand, why, off);
   return [
     `tab ${id} is on the person's screen for ${left} min at most. Give the person whose form it is this link, in this room, to open ${where}:`,
     hand.link,

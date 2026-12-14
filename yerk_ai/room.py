@@ -187,6 +187,21 @@ class OtherAudience(Exception):
     not who the session that made its words was made for. Nothing of it was posted."""
 
 
+OWN = "own"      # a delivery row's audience when its post met no comparison: no session's words (Yerk's own line, the CLI's)
+
+
+class Fits:
+    """A post's comparison (Room.fits, Room.fits_kept), called right before each send, with the audience it compares (`made`):
+    the channel writes that on the delivery's rows, so a redelivery after a restart compares the same (DiscordChannel.redeliver)."""
+    __slots__ = ("made", "test")
+
+    def __init__(self, made: str, test: Callable[[], bool]) -> None:
+        self.made, self.test = made, test
+
+    def __call__(self) -> bool:
+        return self.test()
+
+
 class CardText(str):
     """A card's text and its own comparison (`fits`: Room._card_fits for a turn's card, a worker's for its card; None: the
     harness's words alone) as one value, from the call that hands it over to the edit that shows it (DiscordChannel._edit),
@@ -1226,6 +1241,21 @@ class Room:
                 self.exited.set()
         return later
 
+    def reconnect(self, servers: list[str], why: str) -> str:
+        """Each of `servers`, the room's add-ons that read a file at their start alone (a person's room's browser.env, which a
+        make just wrote), started again in its live process, mid-turn too (RoomProcess.reconnect), so they read it now; a
+        copy compacting off to the side runs its add-ons on the old file and is dropped (_drop_fork). "" once every one is
+        back; else why not, and the process closes at its turn's end, or now with no turn running (respec), so its next turn
+        starts them on the file."""
+        with self.lock:
+            rp = self.rp if self.rp is not None and self.rp.alive() else None
+            if rp is not None:
+                self._drop_fork(why)
+        if not (not_back := next((w for s in servers if (w := rp.reconnect(s))), "") if rp else words.ROOM_NOT_RUNNING):
+            return ""
+        self.respec(why)
+        return not_back
+
     def renew(self) -> None:
         """/new: the room's next run (the next message, or a running turn's messages still waiting) starts a
         fresh session (memory stays: its start is built as every start is) with the room's recap line. The
@@ -1644,10 +1674,18 @@ class Room:
         text makes the comparison that came with it, never the room's newest."""
         self.channel.progress(self.name, CardText.of(self.card.render(), self._card_fits()))
 
-    def fits(self, made: str) -> Callable[[], bool]:
+    def fits(self, made: str) -> Fits:
         """The comparison a post of a session's words meets right before its send: the session was made for `made` (its spec's
         audience; unstamped, "", never a change, as _answers_run reads one) and the room answers that now."""
-        return lambda: not made or answers(made, audience(self.name, self.conf))
+        return Fits(made, lambda: not made or answers(made, audience(self.name, self.conf)))
+
+    def fits_kept(self, made: str | None) -> Fits:
+        """The comparison of words whose session's audience a row keeps, not a live process (the session table's row at a tool
+        call's token check, a delivery's row after a restart): `made` and who the room answers now the same; none on file (None,
+        "": a row from before the field) read as made for the owner alone (engine.answers), so they post in a room that answers
+        the owner alone and never in one that answers people. Where no audience is known, none of the words is posted."""
+        kept = str(made or "")
+        return Fits(kept, lambda: answers(kept, audience(self.name, self.conf)))
 
     def _card_fits(self) -> Callable[[], bool]:
         """The card's comparison: every session whose words are on it (card_made: a run that changed audience mid-turn leaves

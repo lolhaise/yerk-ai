@@ -91,6 +91,7 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 ### [watch]
 
 - `assistants`: other assistants' Discord user ids: in a channel a room watches, their messages go in its day log under their own label once they stop changing, never answered and never an instruction; their files, there or in the room's own channel, are saved in its work/inbox as a person's are
+- `hand`: the box's command that hands an owner room's ask to the other assistant when the room watches no channel: a list, the ask's file added last, what it prints that assistant's answer (default: `hand` in an assistant.json beside an owner room's add-on's server, the hands plug-in's, a file of the owner's no one else writes)
 
 ### [render]
 

@@ -232,7 +232,10 @@ YERKD_WORDS = {
     "style": {"dialect": "the owner's own filler words (their slang), joined after the neutral ones to the pushback, lead, trailing and name-cut word lists; the package ships none"},
     "watch": {"assistants": "other assistants' Discord user ids: in a channel a room watches, their messages go in its day log under their "
               "own label once they stop changing, never answered and never an instruction; their files, there or in the room's own "
-              "channel, are saved in its work/inbox as a person's are"},
+              "channel, are saved in its work/inbox as a person's are",
+              "hand": "the box's command that hands an owner room's ask to the other assistant when the room watches no channel: "
+              "a list, the ask's file added last, what it prints that assistant's answer (default: `hand` in an assistant.json "
+              "beside an owner room's add-on's server, the hands plug-in's, a file of the owner's no one else writes)"},
     "render": {"chromium": "the browser the render tool draws a page (.html, .htm) with, its whole path (default: the first of "
                            "chrome-headless-shell, chromium, chromium-browser, google-chrome and chrome on the daemon's PATH, else the "
                            "newest headless shell and then the newest full Chromium Playwright keeps in its cache folder); a path that "
@@ -661,6 +664,17 @@ def added(state: Path, name: str, key: str = "people") -> list[dict[str, str]]:
     "by"} whose id is a Discord user id; [] when none. `key` "sites": the webhooks it answers as its person (`site`)."""
     raw = override(state, name).get(key)
     return [{k: str(v) for k, v in p.items()} for p in raw if isinstance(p, dict) and discord_id(p.get("id"))] if isinstance(raw, list) else []
+
+
+def joined(name: str, listed: frozenset[int], state: Path, conf: dict[str, Any], why: str = "") -> list[int]:
+    """The people room `name` answers: rooms.toml's (`listed`, people) joined to those the owner had it answer by asking (added),
+    none of those while it can answer no one but the owner (`why`, context.unpeopled) and no [watch] assistant of yerkd.toml's
+    `conf`. The one rule for the daemon's conf (Yerkd.join_added) and every job's stamp, set from the command line too."""
+    try:
+        bots = assistants(conf)
+    except SystemExit:                       # not a list of ids: the Discord start stops on it in its own words
+        bots = frozenset()
+    return [*sorted(listed), *(i for i in dict.fromkeys(int(p["id"]) for p in added(state, name)) if i not in listed | bots and not why)]
 
 
 def room_settings(conf: dict[str, Any], state: Path, name: str, listed: dict[str, str]) -> dict[str, tuple[str, str]]:

@@ -23,7 +23,7 @@ from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
 from .accounts import load_accounts
-from .config import BUILT, REPO, SIZES, STARTS, flag, uncapped, write_private
+from .config import BUILT, REPO, SIZES, STARTS, audience, flag, joined, people, uncapped, write_private
 from .lifted.clock import clock_line, room_voice
 from .lifted.sizemap import fmt, split_sections
 from .lifted.trim import truncate
@@ -93,6 +93,27 @@ def walls(private: Path, state: Path, roots: tuple[Path, ...], rooms: dict[str, 
         if lay in others or private.resolve().is_relative_to(lay) or any(p.is_relative_to(lay) or lay.is_relative_to(p) for p in held) \
                 or any(not f.resolve().is_relative_to(lay) for f in files):
             raise SystemExit(f"room {n}: people needs a `layer` of its own, holding no memory root, secrets/ or state, its files inside it")
+
+
+def unpeopled(private: Path, state: Path, roots: tuple[Path, ...], rooms: dict[str, dict[str, Any]], name: str, listed: frozenset[int]) -> str:
+    """Why room `name` can answer no one but the owner, as the start refuses rooms.toml's `people` (config.people, walls), in the
+    people tool's words; "" when it can. `listed`: rooms.toml's people of it."""
+    from . import words
+    conf = {**rooms[name], "people": [*listed, 1]}     # 1: one more person, any id
+    try:
+        people(name, conf)
+        walls(private, state, roots, {**rooms, name: conf})
+    except SystemExit as e:
+        return words.PEOPLE_OWNER_ROOM if "privacy" in str(e) else words.PEOPLE_SHELL if "Bash" in str(e) else words.PEOPLE_LAYER
+    return ""
+
+
+def answering(private: Path, state: Path, rooms: dict[str, dict[str, Any]], name: str, conf: dict[str, Any]) -> str:
+    """Who room `name` answers as the daemon answers it (Yerkd.join_added), read from the files with no daemon asked: audience over
+    rooms.toml's people joined to those the owner added (config.joined). `yerk schedule add` stamps a job with it; `conf` is yerkd.toml."""
+    listed, roots = people(name, rooms[name]), memory.settings(private, state, dict(conf.get("memory", {}))).scope.roots
+    why = unpeopled(private, state, roots, rooms, name, listed)
+    return audience(name, {**rooms[name], "people": joined(name, listed, state, conf, why)})
 
 
 def cited(path: Path, text: str) -> str:

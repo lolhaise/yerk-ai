@@ -49,6 +49,9 @@ CONTEXT = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_toke
 # 2026-11-11), and an alias is resolved by Claude Code, not here.
 FAST_MODELS, FAST_ON, FAST_WAIT = frozenset({"claude-fable-5-2"}), "/fast on", 60.0
 SIZE_WAIT = 15.0     # seconds RoomProcess.size waits for its answer (2.1.321 answered in 0.1 s, a session's first in 1.2 s)
+# seconds RoomProcess.reconnect waits: 2.1.321 answers once the add-on is back (0.1 s for a quick one, a slow one's start
+# whole) and with its own error past its connect timeout (MCP_TIMEOUT, 30 s unless set)
+RECONNECT_WAIT = 60.0
 # Claude Code 2.1.333 on streams {"type": "keep_alive"} now and then, while a turn runs or a control request waits: a liveness
 # line with no payload that "receivers must ignore" (the Agent SDK's types). Read as an event it would restart a hung turn's
 # silence window for good, so it is this exact type alone that is never one (RoomProcess._read)
@@ -219,6 +222,17 @@ class SessionTable:
             return None
         want = token_hash(token).encode()
         return next((room for room, row in self.load().items()
+                     if hmac.compare_digest(str(row.get("token_sha256") or "").encode(), want)), None)
+
+    def session_of_token(self, token: str) -> dict[str, str] | None:
+        """The session whose live process holds `token`, as its row gives it in one read: {room, session_id, audience}, the
+        audience that session was made for (made_for: "" for a row from before audiences), or None (an unbound call). The
+        caller's value is hashed and each row's hash compared in constant time, as by_token does (cold read F7)."""
+        if not token:
+            return None
+        want = token_hash(token).encode()
+        return next(({"room": room, "session_id": str(row.get("session_id") or ""), "audience": made_for(row)}
+                     for room, row in self.load().items()
                      if hmac.compare_digest(str(row.get("token_sha256") or "").encode(), want)), None)
 
     def by_session(self, session_id: str) -> str | None:
@@ -453,6 +467,7 @@ class RoomProcess:
         self._log: IO[str] | None = None
         self._log_lock = threading.Lock()
         self._stdin_lock = threading.Lock()
+        self._ask_lock = threading.Lock()      # one control request at a time (control)
         self.read_paths: set[str] = set()      # every file the process asked to Read (the Stop check reads it)
         self.fast_state = self.fast_said = ""  # fast_mode_state from its newest result; what its own /fast on was answered
         self.fast_lost = False                 # its own /fast on ended with no result: a late one would answer the next line
@@ -680,34 +695,51 @@ class RoomProcess:
         turn.spent = None if fell and not (self.spent and turn.outcome == "ok") else self.spent   # a smaller restore's is a running total
         return None if was is None or fell else round(self.spent - was, 6)
 
+    def control(self, kind: str, request: dict[str, Any], wait: float) -> tuple[dict[str, Any] | None, str]:
+        """One control request and Claude Code's answer to it (its control_response's `response`), else None and why not:
+        no answer in `wait` seconds, the process gone, not asked. One ask at a time, so an ask never takes another's answer,
+        and a late answer to an earlier one is skipped by its request id. _read keeps answers off the turn's events, so an
+        ask never takes or moves a turn's event, and a process that ends leaves its end marker there for the next turn."""
+        rid = f"{kind}-{uuid.uuid4().hex[:12]}"
+        with self._ask_lock:
+            try:
+                assert self.proc and self.proc.stdin
+                with self._stdin_lock:
+                    self.proc.stdin.write((json.dumps({"type": "control_request", "request_id": rid, "request": request}) + "\n").encode())
+                    self.proc.stdin.flush()
+                end = time.monotonic() + wait
+                while (ev := self.answers.get(timeout=max(end - time.monotonic(), 0.0))) is not None:
+                    if (r := ev.get("response") or {}).get("request_id") == rid:
+                        return r, ""
+                return None, "the process ended"
+            except queue.Empty:
+                return None, f"no answer in {wait:.0f} s"
+            except Exception as e:                # a closed stdin, a process gone: never the caller's
+                return None, f"not asked: {e}"
+
     def size(self) -> int | None:
         """The session's tokens as its next call would send them, by Claude Code's get_context_usage control request (no
         model call; a compact_boundary's post_tokens counts only the messages kept), else None and one line in the log: an
-        error answer, none in SIZE_WAIT, the process gone. _read keeps answers off the turn's events, so an ask never takes
-        or moves a turn's event, and a process that ends leaves its end marker there for the next turn."""
-        rid, why = f"size-{uuid.uuid4().hex[:12]}", f"no answer in {SIZE_WAIT:.0f} s"
-        try:
-            assert self.proc and self.proc.stdin
-            with self._stdin_lock:
-                self.proc.stdin.write((json.dumps({"type": "control_request", "request_id": rid,
-                                                   "request": {"subtype": "get_context_usage"}}) + "\n").encode())
-                self.proc.stdin.flush()
-            end = time.monotonic() + SIZE_WAIT
-            while (ev := self.answers.get(timeout=max(end - time.monotonic(), 0.0))) is not None:
-                if (r := ev.get("response") or {}).get("request_id") != rid:
-                    continue                      # a late answer to an earlier ask
-                if r.get("subtype") == "success" and type(n := (r.get("response") or {}).get("totalTokens")) is int and n > 0:
-                    return n
-                why = f"answered {str(r.get('error') or r.get('subtype'))[:200]}"
-                break
-            else:
-                why = "the process ended"
-        except queue.Empty:
-            pass
-        except Exception as e:                    # a closed stdin, a process gone: never the caller's
-            why = f"not asked: {e}"
+        error answer, none in SIZE_WAIT, the process gone (control)."""
+        r, why = self.control("size", {"subtype": "get_context_usage"}, SIZE_WAIT)
+        if r is not None:
+            if r.get("subtype") == "success" and type(n := (r.get("response") or {}).get("totalTokens")) is int and n > 0:
+                return n
+            why = f"answered {str(r.get('error') or r.get('subtype'))[:200]}"
         log.info("room %s: Claude Code did not say the session's size (%s)", self.spec.room, why)
         return None
+
+    def reconnect(self, server: str) -> str:
+        """The room's add-on `server`, by its --mcp-config name, started again in this process by Claude Code's mcp_reconnect
+        control request, mid-turn too, so it reads a file it reads at its start alone (a person's room's browser.env) as the
+        file is now: 2.1.321 answers once the add-on is back, and the turn's next call to it reaches the new start (probed on
+        a stand-in add-on). "" when Claude Code says it is back, else why not: its own words, or none in RECONNECT_WAIT."""
+        r, why = self.control("reconnect", {"subtype": "mcp_reconnect", "serverName": server}, RECONNECT_WAIT)
+        if r is not None and r.get("subtype") == "success":
+            return ""
+        why = str(r.get("error") or r.get("subtype"))[:200] if r is not None else why
+        log.info("room %s: Claude Code did not start add-on %s again (%s)", self.spec.room, server, why)
+        return why
 
     def record(self, turn: Turn, inbound: list[str] | None = None, **extra: Any) -> int:
         """One ledger row for the turn; `extra` carries the room's hop, recap and out_of columns."""

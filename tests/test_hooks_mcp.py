@@ -15,7 +15,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from yerk_ai import context, hooks, mcp_server, words
-from yerk_ai.config import EXAMPLE_PRIVATE, REPO, budgets, rooms
+from yerk_ai.config import EXAMPLE_PRIVATE, REPO, audience, budgets, rooms
 from yerk_ai.daemon import OWNER_TOOLS, YERK_TOOLS, Yerkd
 from fake_channel import ConsoleChannel
 from yerk_ai.engine import SessionTable
@@ -99,7 +99,7 @@ def test_thirty_five_preloaded_tools_with_slim_schemas(tmp_path):
     assert list(tools["setup"].inputSchema["properties"]) == ["op", "name"]
     assert list(tools["usage"].inputSchema["properties"]) == ["room", "days"]
     assert list(tools["codes"].inputSchema["properties"]) == ["minutes", "wait"]
-    assert list(tools["new_room"].inputSchema["properties"]) == ["name", "person", "voice", "who", "said", "like"]
+    assert list(tools["new_room"].inputSchema["properties"]) == ["name", "person", "voice", "who", "said", "like", "standing"]
     assert list(tools["transcripts"].inputSchema["properties"]) == ["url", "links", "owner_yes", "most", "path"]
     assert list(tools["logins"].inputSchema["properties"]) == ["op", "name", "site", "user", "length", "symbols"]
     assert list(tools["unsend"].inputSchema["properties"]) == ["messages", "text"]
@@ -150,9 +150,10 @@ def test_thirty_five_preloaded_tools_with_slim_schemas(tmp_path):
     assert "`account` an account's name (tried first, the others behind it)" in str(tools["settings"].description)
     assert list(tools["schedule"].inputSchema["properties"]) == ["action", "name", "when", "what", "kind", "tz",
                                                                 "deliver", "room", "cap_minutes", "account", "model", "effort",
-                                                                "addons", "wakes"]
+                                                                "addons", "wakes", "said"]       # said: the owner's standing word (need 192)
     said = " ".join(str(tools["schedule"].description).split())   # an agent job's worker on its own level and model (need 79)
     assert "`effort` its thinking level, low, medium, high, xhigh or max, and `model` one from the install's list, default this room's live ones" in said
+    assert "\"standing\": the owner's standing word that a job this room books in `room` is never held for their approve" in said
     assert list(tools["send"].inputSchema["properties"]) == ["room", "text", "file"]
     assert list(tools["hold"].inputSchema["properties"]) == ["wait_for", "reason"]
     assert list(tools["recall"].inputSchema["properties"]) == ["query", "k", "since", "until"]
@@ -183,16 +184,16 @@ def test_the_package_readme_counts_the_servers_tools_and_names_the_owner_rooms_o
 
 def test_send_and_hold(tmp_path, capsys):
     y = daemon(tmp_path)
-    ok = asyncio.run(y.tool_send("example-room", "PING", "", "example-room"))
+    ok = asyncio.run(y.tool_send("example-room", "PING", "", "example-room", made=audience("example-room", y.room_confs["example-room"])))
     assert ok["ok"] and ok["message_ids"] and '"send": "PING"' in capsys.readouterr().out
     assert not asyncio.run(y.tool_send("not-a-room", "x", "", ""))["ok"]
     assert not asyncio.run(y.tool_send("example-room", "", str(tmp_path / "missing.png"), ""))["ok"]
     inside = context.layer_dir(y.private, y.room_confs["example-room"]) / "memory" / "pinned.md"
-    assert asyncio.run(y.tool_send("example-room", "pinned", str(inside), "example-room"))["ok"]
+    assert asyncio.run(y.tool_send("example-room", "pinned", str(inside), "example-room", made=audience("example-room", y.room_confs["example-room"])))["ok"]
     outside = tmp_path / "token.txt"
     outside.write_text("not for the room")
     capsys.readouterr()
-    refused = asyncio.run(y.tool_send("example-room", "", str(outside), "example-room"))
+    refused = asyncio.run(y.tool_send("example-room", "", str(outside), "example-room", made=audience("example-room", y.room_confs["example-room"])))
     assert not refused["ok"] and "outside this room's folders" in refused["error"]
     said = capsys.readouterr().out                                                  # said in the room
     assert "not sent: token.txt" in said and "it is outside this room's folders" in said
@@ -220,7 +221,7 @@ def test_a_send_outside_a_turn_has_a_key_of_its_own_across_restarts(tmp_path):
         y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
         ch = KeyedChannel()
         y.add_room("example-room", ch)
-        assert asyncio.run(y.tool_send("example-room", "PING", "", "example-room"))["ok"]
+        assert asyncio.run(y.tool_send("example-room", "PING", "", "example-room", made=audience("example-room", y.room_confs["example-room"])))["ok"]
         keys += ch.keys
     assert len({k for k, _ in keys}) == 2 and all(k.endswith("-s1") for k, _ in keys)   # never "send-s1" twice
     room = y.rooms["example-room"]
@@ -229,7 +230,7 @@ def test_a_send_outside_a_turn_has_a_key_of_its_own_across_restarts(tmp_path):
     inside = context.layer_dir(y.private, y.room_confs["example-room"]) / "memory" / "pinned.md"
     room.evidence.observe({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "w1", "name": "Write",
                                                                          "input": {"file_path": "/w/claims.md"}}]}})   # its sheet
-    assert asyncio.run(y.tool_send("example-room", "pinned", str(inside), "example-room"))["ok"]
+    assert asyncio.run(y.tool_send("example-room", "pinned", str(inside), "example-room", made=audience("example-room", y.room_confs["example-room"])))["ok"]
     assert ch.keys[-1] == ("abc123def456-s2", "501")
 
 
@@ -244,7 +245,7 @@ def test_a_send_discord_never_took_is_the_tools_error(tmp_path):
     async def lost(room, text, key=None, inbound=""):
         raise DeliveryFailed(f"{key}:0: ClientOSError: [Errno 1] ssl/tls alert bad record mac")
     ch.send_text = lost
-    said = asyncio.run(y.tool_send("example-room", "PING", "", "example-room"))
+    said = asyncio.run(y.tool_send("example-room", "PING", "", "example-room", made=audience("example-room", y.room_confs["example-room"])))
     assert said["ok"] is False and "ClientOSError" in said["error"]
 
 

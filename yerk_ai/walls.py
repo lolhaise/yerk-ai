@@ -22,6 +22,10 @@ log = logging.getLogger("yerk.workers")     # the browser setup's lines, as they
 SANDBOX = {"enabled": True, "autoAllowBashIfSandboxed": True}
 # A trusted room's (shell = "trusted"): no command retried outside it, no start without it (Claude Code would run unsandboxed)
 WALL = {**SANDBOX, "allowUnsandboxedCommands": False, "failIfUnavailable": True}
+# A room with people's shell is denied each of the worker units' DOORS that is there and this, the second folder PrivateTmp gives
+# a unit of its own (wall). Not /tmp: Claude Code 2.1.321 keeps there its per-user temp folder, every session's of the user, which
+# it binds back whole inside a denied /tmp as the room's own write path, and the sockets of its network bridge, which it would hide
+VAR_TMP = Path("/var/tmp")
 
 
 def around(root: Path, own: list[Path]) -> list[Path]:
@@ -62,8 +66,7 @@ def walled(name: str, room_confs: dict[str, dict[str, Any]], private: Path, stat
     index), every memory root, every other room's layer and `read` folders, projects/ under every account's config
     folder (each room's transcripts), and each folder of the home that holds a memory root, a layer or a `read` folder
     (a link, by its target). One of those inside the room's own folders stops the start with one line."""
-    conf, home = room_confs[name], Path.home().resolve()
-    own = [context.layer_dir(private, conf), (state / "rooms" / name).resolve()]
+    home, own = Path.home().resolve(), owned(name, room_confs, private, state)
     inbox = (state / "rooms" / name / "work" / "inbox").resolve()     # its own uploads, a memory root of its own
     mine = None if nolink.linked(state / "rooms" / name, "work", "inbox") else inbox     # through a link: none (nolink)
     theirs = [*(r for r in roots if r != mine), *(context.layer_dir(private, c) for m, c in room_confs.items() if m != name),
@@ -80,7 +83,12 @@ def walled(name: str, room_confs: dict[str, dict[str, Any]], private: Path, stat
     return out
 
 
-def wall(name: str, room_confs: dict[str, dict[str, Any]], state: Path, shut: list[Path], people: bool) -> dict[str, Any]:
+def owned(name: str, room_confs: dict[str, dict[str, Any]], private: Path, state: Path) -> list[Path]:
+    """A room's own folders, which its wall never denies its shell (walled, wall): its layer and its folder in the state folder."""
+    return [context.layer_dir(private, room_confs[name]), (state / "rooms" / name).resolve()]
+
+
+def wall(name: str, room_confs: dict[str, dict[str, Any]], state: Path, shut: list[Path], people: bool, kept: list[Path]) -> dict[str, Any]:
     """A trusted room's sandbox: the daemon's (WALL), its rooms.toml table adding denies and the network allowlist only
     (config.unwalled refused the rest). The walled folders are denied the shell for reads and writes, the room's outbox
     for writes (what went out stays as it went), and the owner's Python libraries re-opened to it read only. A room with
@@ -91,20 +99,24 @@ def wall(name: str, room_confs: dict[str, dict[str, Any]], state: Path, shut: li
     browser/ holds it from the room's own folder (nolink), a people worker's unit takes nothing of it (a tmpfs of its own
     over it, workers.Systemd.back), and the rest of it stays the shell's: a browser that sees
     that folder alone (a container's) puts a file on a form from there (need 164). A room with people's shell is denied
-    /mnt whole, whatever is mounted there: WSLg mounts the whole disk again under it and Windows' drives sit there, where
-    the sandbox, which hides each denied path where it is named, lays nothing, so the owner's files would be read there; the
-    resolver's file re-opened read only when it lives there (workers.resolver), as a hidden worker's unit has both
-    (workers.DOORS). Denied reads alone: the sandbox mounts / read only but for the room's own folders."""
+    every door a worker's unit shuts that is there, read from workers.DOORS as the wall is built (/run, the user's runtime
+    folder, /mnt, /dev/shm, the journals' /var/log, /dev/vsock, /dev/fuse, /dev/dxg), and /var/tmp (VAR_TMP): one list,
+    so a door shut to a people room's workers is shut to its shell, and a door added to DOORS later to both. /mnt whole,
+    whatever is mounted there: WSLg mounts the whole disk again under it and Windows' drives sit there, where the sandbox,
+    which hides each denied path where it is named, lays nothing; the journals hold every room's log lines. Not /tmp
+    (VAR_TMP says why). A door that holds the room's own folders (`kept`, owned) is denied around them, as the home is.
+    The resolver's file is re-opened read only when it lives under one of those doors (workers.resolver), as a hidden
+    worker's unit binds it back. Denied reads alone: the sandbox mounts / read only but for the room's own folders."""
     from . import workers                              # late: workers imports this module
     own = dict(room_confs[name].get("sandbox") or {})
     fs = {k: [str(x) for x in v] for k, v in dict(own.get("filesystem") or {}).items()}
     walled = [str(p) for p in shut]
     outbox = str((state / "rooms" / name / "outbox").resolve())
     browser = [str((state / "rooms" / name / "work").resolve() / "browser" / p) for p in ("profile", "KEEP")] if people else []
-    mnt = [workers.MNT] if people else []      # the whole disk again (WSLg), Windows' drives: an owner room's wall as it was
-    fs["denyRead"] = list(dict.fromkeys([*fs.get("denyRead", []), *walled, *map(str, mnt)]))
+    doors = [q for p in [*(d for d, _ in workers.DOORS), VAR_TMP] if p.exists() for q in around(p.resolve(), kept)] if people else []   # owner rooms: none
+    fs["denyRead"] = list(dict.fromkeys([*fs.get("denyRead", []), *walled, *map(str, doors)]))
     fs["denyWrite"] = list(dict.fromkeys([*fs.get("denyWrite", []), *walled, outbox, *browser]))
-    fs["allowRead"] = [str(p) for p in [*site_packages(), *science.reads(state), *workers.resolver(doors=mnt)]]   # the rooms' data-science Python too, DNS
+    fs["allowRead"] = [str(p) for p in [*site_packages(), *science.reads(state), *workers.resolver(doors=doors)]]   # the rooms' data-science Python too, DNS
     return {**own, **WALL, "autoAllowBashIfSandboxed": own.get("autoAllowBashIfSandboxed", True), "filesystem": fs}
 
 

@@ -22,8 +22,9 @@ quotes, in a heredoc body or as a word in a string is not a delete; lifted/shell
   message out through another tool, a text or an email in the owner's name, a delete for good outside the work folder, or a rule in
   yerkd.toml [gates.external]) is held, one plain
   line to the room, until an approver says the word in the room's running turn; then that same call
-  (its normalised text, and a shell command's working folder) runs once, and any other call is held again.
-Every hold, release, refusal and rewrite is a row in the ledger's `gates` table.
+  (its normalised text, and a shell command's working folder) runs once, and any other call is held again. A job an
+  owner room books in a room the owner gave it their standing word for (`schedule`'s `standing`) is not held (STANDING).
+Every hold, release, standing pass, refusal and rewrite is a row in the ledger's `gates` table.
 """
 from __future__ import annotations
 
@@ -85,6 +86,9 @@ EXTERNAL: dict[str, dict[str, str]] = {
     "email-out": {"tool": r"^mcp__yerk__email$", "what": "an email in your name"},  # the same: off, no email goes (emails.py)
     "delete-outside": {"tool": r"^mcp__yerk__delete$", "what": "a delete for good"},   # its paths shown: off, none goes (deletes.py)
 }
+# need 192: the one rule the owner's standing word lifts, for a job an owner room books in a room it names (Yerkd.standing); a
+# worker started there and a send there wait for the word as before
+STANDING = "schedule-elsewhere"
 
 
 @dataclass
