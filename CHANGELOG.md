@@ -24,6 +24,26 @@ files into pieces changes.
 
 **Upgrading:** nothing to do. `[gates] go_ahead` in yerkd.toml names the held actions a go-ahead releases (default
 `["email-out"]`); `go_ahead = []` turns it off.
+### need-2026-12-14-198 (a booking site's own reservation box, a frame of a subdomain of that site, clicked into on the owner's word)
+
+- A room booking a table on the owner's word reached a booking site's last step, a reservation box drawn as a frame of
+  a subdomain of the site's own, and the hands plug-in's browser refused the box's Log in and its Reserve button as a
+  payment frame, confirmed or not: the frame's address carried the slot it books, its cancellation terms under a
+  payment key.
+- Now a frame on the tab's own site (its host the tab's, or under the tab's host less a leading www.) is weighed for
+  payment words by its host and title alone, as the payment check weighs every frame, never by its address's path,
+  query or fragment; a frame of any other site keeps the rule on its whole address (`booking-box` in `yerk abilities`;
+  hands' branch need-2026-12-14-198). A host label or a title on the tab's own site that says pay, card, checkout,
+  secure, 3ds or hosted is still refused, the owner's word or not.
+- The browser still cannot read into such a frame, so a click by x and y read off a picture of the tab, and typing into
+  the field that click focused, each go on the owner's word (confirmed). The code the site texts is read with the text
+  ability's texts where the owner's Messages are in reach, else asked of the owner; no password is typed or saved. A box
+  that asks for a card or a deposit is a payment step, the owner's own.
+- A room asked about such a box hears each of those steps in its answer, not only their lead words.
+- **Upgrading:** nothing to set: a room's browser takes the hands plug-in's frame check at its next start. budgets.toml:
+  the recall part (`recall` in `[per_message.on_hit]`) and the per-message `cap` rise by 13 to 2,989 and 6,639 (over
+  need-2026-12-13-196's 2,976 and 6,626) for the new name in "what can you do", each with its dated note; an install
+  with its own budgets.toml takes the same lines.
 
 ## 2026-12-13
 
