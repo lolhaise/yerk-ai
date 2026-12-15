@@ -187,7 +187,8 @@ UNCAPPED = (    # budgets.md's last section: what yerkd.toml [limits] uncapped l
     "of the reply; a workbook's or a PDF's text is kept whole, however long the read. The money gates go too, a receipt in their "
     "place: no paid call waits for the owner's yes, each still books its spend row, transcribe's result carries `usd` as "
     "voice_note's does, the mechanics tell the room to say a paid call's cost, and `yerk status` and the morning diff carry "
-    "the day's and the week's spend.",
+    "the day's and the week's spend. The receipt is a room's that answers the owner alone (config.owner_alone): a room with "
+    "people is told no cost, its start without that line and its tools' answers without `usd` or a figure.",
     "What it cannot lift: Claude Code caps one hook's output at 10,000 characters ([hook] output_cap) and past it hands the "
     "model a preview and a file in the session's folder, which a room may not read, so an uncapped hook text is cut at a line "
     "under that ceiling (300 left for the approval line) and its last line names the file in the room's work folder that holds "
