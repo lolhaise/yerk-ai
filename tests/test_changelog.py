@@ -3,6 +3,7 @@ changes/<branch>.md, so two branches never write at one place; the command print
 CHANGELOG.md's own blocks, and --gather moves the files main holds into CHANGELOG.md. Each test makes a small checkout of its own
 with its own history. Every name, change and day in one is a placeholder."""
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -256,3 +257,33 @@ def test_a_reader_that_stops_early_ends_the_page_with_no_traceback():
     said = p.stderr.read()
     p.stderr.close()
     assert (p.wait(timeout=60), said) == (0, b"")
+
+
+# the folder in this repository
+def misshapen(name: str, text: str) -> list[str]:
+    """What a file under changes/ has that a block of CHANGELOG.md has not, so the gathered page would read wrong."""
+    first, _, rest = text.partition("\n")
+    return [why for why, bad in (("its first line is not `### <its name> (<what a person notices>)`", not re.fullmatch(rf"### {re.escape(name)} \(.+\)", first)),
+                                 ("a heading of its own (a day is the gathering's)", re.search(r"^#{1,3} ", rest, re.M)),
+                                 ("no bullet", not re.search(r"^- ", rest, re.M)), ("it does not end with one newline", not re.search(r"[^\n]\n\Z", text))) if bad]
+
+
+def test_each_file_under_changes_is_one_changes_block_under_its_own_name():
+    folder = REPO / "changes"
+    found = {p.name: p.read_text() for p in sorted(folder.iterdir())}
+    assert "README.md" in found and all(n.endswith(".md") for n in found), sorted(found)
+    assert {n: bad for n, t in found.items() if n != "README.md" and (bad := misshapen(n.removesuffix(".md"), t))} == {}
+    assert misshapen("clock", block("clock")) == []              # the check itself, on planted files
+    assert len(misshapen("clock", f"## 2026-01-08\n\n{block('clock')}")) == 2 and len(misshapen("clock", block("stove"))) == 1
+    assert len(misshapen("clock", "### clock (an example)\n\n## 2026-01-08\n")) == 2 and len(misshapen("clock", "")) == 3
+
+
+def test_the_changelogs_head_and_the_contributors_page_point_at_the_folder():
+    head = (REPO / "CHANGELOG.md").read_text().split("\n## ", 1)[0]
+    said = " ".join(head.split())
+    assert said.startswith("# Changelog One entry per merge to main, newest first: the date, the pull request, and what a person running Yerk AI notices. "
+                           "The newest changes are one file each under `changes/` until they are gathered here; `yerk changelog` prints them with this page. ")
+    assert "changes/README.md" in (REPO / "CONTRIBUTING.md").read_text()
+    about = (REPO / "changes" / "README.md").read_text()
+    assert len([x for x in about.splitlines() if x.strip() and not x.startswith("#")]) == 3
+    assert all(x in about for x in ("`<branch>.md`", "`### <branch> (<what a person notices>)`", "`yerk changelog`", "`yerk changelog --gather`"))

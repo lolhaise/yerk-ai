@@ -1,6 +1,7 @@
 # Changelog
 
 One entry per merge to main, newest first: the date, the pull request, and what a person running Yerk AI notices.
+The newest changes are one file each under `changes/` until they are gathered here; `yerk changelog` prints them with this page.
 If you run it, read down from the top to the last change you had. A change to a file your install keeps (rooms.toml,
 yerkd.toml, budgets.toml, a unit) says so under **Upgrading**, with what to do. The ledger, the small database of
 what ran, migrates itself at the next start (its schema is versioned, and a ledger newer than the code is refused

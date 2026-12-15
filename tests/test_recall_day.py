@@ -91,6 +91,21 @@ def test_a_file_with_no_day_in_its_name_is_out_of_a_range_and_in_without_one(tmp
         assert cites(memory.recall(s, "kettle", since=since, until=until)) == [f"{DAY}.md"]
 
 
+def test_no_doc_is_a_days_though_its_name_holds_one(tmp_path):
+    """Yerk's own docs hold each newest change as changes/<branch>.md, and a branch's name holds the day it was cut: a search of that
+    day is of what was said and filed then, so such a page takes no place in it and never stands in for a hit, which would keep the
+    search from being run once more without the range."""
+    s = layer(tmp_path, {DAY: "- 09:00 a person: the kettle of the day", "2026-01-04": "- 09:00 a person: the teapot, the day before"})
+    (folder := s.docs / "yerk" / "changes").mkdir(parents=True)
+    (folder / f"kettle-{DAY}.md").write_text(f"### kettle-{DAY} (the kettle and the teapot)\n\n- A line on the kettle, the teapot.\n")
+    reindex(s)
+    assert cites(memory.recall(s, "kettle")) == [f"{DAY}.md", f"kettle-{DAY}.md"]                      # with no range: found, as any doc
+    for since, until in ((DAY, DAY), (DAY, ""), ("", DAY)):
+        assert cites(memory.recall(s, "kettle", since=since, until=until)) == [f"{DAY}.md"]
+    r = memory.recall(s, "teapot", since=DAY, until=DAY)
+    assert r["widened"] and cites(r) == ["2026-01-04.md", f"kettle-{DAY}.md"]
+
+
 def test_the_day_is_read_from_the_files_own_name_never_its_time_on_disk_or_its_folder(tmp_path):
     also = tmp_path / "notes"
     (also / "2026-01-05").mkdir(parents=True)

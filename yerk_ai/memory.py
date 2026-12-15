@@ -1446,7 +1446,7 @@ def real_day(text: str) -> bool:
 
 def named_days(path: str) -> list[str]:
     """The days a file's own name holds (a day log's one, a dated note's among its other words): never a folder's, never the
-    file's time on disk. A fact file, the curated file and the docs hold none."""
+    file's time on disk. A fact file and the curated file hold none, and a doc's is no day of its own (`ranked`)."""
     return [d for d in DAY.findall(path.rpartition("/")[2]) if real_day(d)]
 
 
@@ -1588,10 +1588,11 @@ def ranked(s: Settings, query: str, k: int = 6, deadline_s: float = 5.0, reader:
     other hit, and with `docs` False there are none: what a room is handed per message, it reads the docs only when it asks.
     `weigh` False: no record weight, so the exact half alone comes as the index ranks it (deep recall's order, as before #114).
     With `k` past RECALL_HITS the first six are the call of six's own, in its order, and the rest is `tail`'s, the docs last in each.
-    With `since` or `until` only a file whose own name holds a day in the range is a candidate, in both halves, the reader's
+    With `since` or `until` only a file whose own name holds a day in the range is a candidate, in both halves, never a doc, the reader's
     rule still over it: in SQL before the keyword pool is cut, and from MEANING_MOST of yerk-index's rows, which it cannot filter."""
     if no := no_range(since, until):
         return {"ok": False, "status": "refused", "error": no}
+    docs = docs and not (since or until)          # no doc is a day's: a change's page (docs/yerk/changes/) has its branch's day in its name
     k = max(1, min(int(k), 20))
     only = functools.partial(in_range, since=since, until=until) if since or until else None
     def mine(path: str, text: str) -> bool:

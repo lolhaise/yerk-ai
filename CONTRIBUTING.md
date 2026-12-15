@@ -6,4 +6,4 @@ How to report a bug, ask a question or offer a change to Yerk AI. It is a person
 - Pull requests are by invitation for now. Open an issue first; if a change is wanted, the maintainer says so there.
 - A security problem goes through SECURITY.md, never an issue.
 
-A change follows STYLE.md for every word a user sees, adds its block to CHANGELOG.md, and leaves `uv run pytest` green.
+A change follows STYLE.md for every word a user sees, adds its record as a file of its own under changes/ (changes/README.md has its shape), and leaves `uv run pytest` green.
