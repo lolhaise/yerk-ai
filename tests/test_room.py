@@ -13,7 +13,7 @@ from yerk_ai.config import override, table
 from yerk_ai.engine import RoomSpec
 from yerk_ai.ledger import Ledger
 from yerk_ai.lifted.classify import FailureTable
-from yerk_ai.room import HARNESS, Inbound, Room, covered_by
+from yerk_ai.room import HARNESS, RESUME_RECAP, Inbound, Room, covered_by
 
 FAKE = Path(__file__).with_name("fake_claude.py")
 
@@ -295,6 +295,39 @@ def test_a_session_that_answered_before_resumes_on_the_next_account(env, monkeyp
     last = argvs(tmp_path)[-1]
     assert last["config_dir"] == str(tmp_path / "cfg2") and last["argv"][last["argv"].index("--resume") + 1] == sid
     assert chan.replies[-1] == ("echo: again", ["2"])
+    room.rp.close()
+
+
+def test_a_hops_resume_claude_code_stops_as_another_accounts_session_starts_fresh_with_the_recap_and_is_answered(env, monkeypatch):
+    """Claude Code 2.1.341 and later stop a -p resume of a session another account began unless CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG
+    is 1: every process the room starts has it, and none is given --allow-account-switch, which a Claude Code before 2.1.341
+    does not know. A resume stopped anyway (session_elsewhere) starts fresh with the room's recap on the account it hopped to,
+    and the turn is answered: no failure notice."""
+    make, ledger, tmp_path = env
+    chan = Chan()
+    room = make(chan)
+    send(room, ledger, "1", "hello")
+    wait_idle(room)
+    sid = room.rp.session_id
+    room.rp.close()
+    monkeypatch.setenv("FAKE_CLAUDE_FAIL_DIRS", str(tmp_path / "cfg1"))          # account one fails: the turn hops
+    monkeypatch.setenv("FAKE_CLAUDE_ELSEWHERE_DIRS", str(tmp_path / "cfg2"))     # and account two stops the session's resume
+    send(room, ledger, "2", "again")
+    wait_idle(room)
+    rows = rows_of(ledger)[1:]
+    assert [(r["account"], r["outcome"], r["failure"], r["action"], r["source"]) for r in rows] == [
+        ("one", "error", "quota", "hop_account", "type:rate_limit"),
+        ("two", "exited", "fatal", "fresh_with_recap", "pattern:session_elsewhere"), ("two", "ok", None, None, None)]
+    assert rows[-1]["session_id"] != sid and rows[-1]["recap"] == 1 and rows[-1]["hop"] == "quota:one"
+    calls = argvs(tmp_path)[1:]
+    assert [(c["config_dir"], "--resume" in c["argv"], "--session-id" in c["argv"]) for c in calls] == [
+        (str(tmp_path / "cfg1"), True, False), (str(tmp_path / "cfg2"), True, False), (str(tmp_path / "cfg2"), False, True)]
+    assert calls[1]["argv"][calls[1]["argv"].index("--resume") + 1] == sid
+    assert chan.replies[-1] == (f"echo: {RESUME_RECAP.format(last='echo: hello')}\n\nagain", ["2"])
+    assert chan.notices == [] and ledger.inbound_get("2")["state"] == "answered"
+    assert f"{words.WORKING} {words.NEW_SESSION}" in chan.cards
+    assert all("CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG" in c["env_keys"] and "--allow-account-switch" not in c["argv"]
+               for c in argvs(tmp_path))
     room.rp.close()
 
 

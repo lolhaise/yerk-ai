@@ -1731,7 +1731,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-15, need-met-2026-12-14: before a room files a need, the need tool reads what the ask's own words name, a built ability of the manifest or an entry of the private folder's lend list (lends.toml), and files nothing for either, not folded to fit: abilities.py 62 (lends, the list read at each call, missing or unreadable an empty one said once; met, the built ability or the lend an ask names, never a described one; the module's sentence), daemon.py 8 (the look before needs.file, its answer and its ledger line), words.py 3. 51,693: main 949271d0's 51,620 plus 73.
 
-- `lines = 51693`
+2026-12-15, account-switch-2026-12-14: a room's hop to another account keeps its own session on Claude Code 2.1.341 and later, not folded to fit: accounts.py 3 (account_env's CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG, and two docstring lines on why, and why never the --allow-account-switch flag). 51,696: main 6109c141's 51,693 plus 3.
+
+- `lines = 51696`
 
 ## Uncapped
 

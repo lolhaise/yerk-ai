@@ -166,12 +166,15 @@ def account_env(account: Account, base: Mapping[str, str] | None = None) -> dict
     folder's own login); else the folder's login is used. Auto memory stays off: memory is
     Yerk AI's job. Its requests go out under Yerk AI's own name, `yerk`, not the `claude -p`
     default `sdk-cli`, which a plan's meters count heavier for the same work. Artifacts stay off:
-    any name but `sdk-*` would turn them on, adding a Scratchpad line to every request."""
+    any name but `sdk-*` would turn them on, adding a Scratchpad line to every request. The account dialog stays off:
+    from 2.1.341 a -p resume of a session another account began stops without it, and a hop resumes the room's session
+    on the next account; never the --allow-account-switch flag, which a Claude Code before 2.1.341 does not know."""
     env = {k: v for k, v in (os.environ if base is None else base).items() if not k.startswith(DROP_PREFIXES)}
     env["CLAUDE_CONFIG_DIR"] = str(account.config_dir)
     env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
     env["CLAUDE_CODE_ENTRYPOINT"] = "yerk"
     env["CLAUDE_CODE_DISABLE_ARTIFACT"] = "1"
+    env["CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"] = "1"
     tok, _ = read_token(account)
     if tok:
         env[TOKEN_ENV] = tok

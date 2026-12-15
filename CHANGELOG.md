@@ -9,6 +9,17 @@ files into pieces changes.
 
 ## 2026-12-15
 
+### account-switch-2026-12-14 (a room's hop to another account keeps its own session on Claude Code 2.1.341 and later)
+
+- Claude Code 2.1.341 and later stop `claude -p --resume` of a session another account or API key began, unless told to
+  go on. Yerk resumes a room's own session on the next account when one rests, and a room put on another account resumes
+  there at every start, so every Claude Code process Yerk starts now has `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1`, which
+  lets that resume go on. The `--allow-account-switch` flag is never passed: a Claude Code before 2.1.341 does not know it.
+- A resume stopped anyway, its line starting "This session was started with", is read by a new `session_elsewhere` entry
+  in failures.toml: the room starts a fresh session with its one-line recap and the turn is answered, where it ended in a
+  failure notice.
+- **Upgrading:** nothing to set. Take this release before Claude Code moves to 2.1.341 or later.
+
 ### need-met-2026-12-14 (a room is told what is already there before it files a need, and nothing is filed for it)
 
 - A room could file a need to build an ability Yerk already had, or one the box it runs on already lends, and the

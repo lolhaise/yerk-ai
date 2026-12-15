@@ -55,6 +55,9 @@ message and a success result echoing the text. Variations:
   for FAKE_CLAUDE_KEEP_ALIVE seconds (default 3), a control request meanwhile answered, then the plain echo;
   FAKE_CLAUDE_KEEP_ALIVE_AS (a JSON object) is streamed in its place
 - --resume with FAKE_CLAUDE_MISSING=1: "No conversation found" on stderr, exit 1
+- --resume when CLAUDE_CONFIG_DIR is in FAKE_CLAUDE_ELSEWHERE_DIRS: the stop Claude Code 2.1.341 and later makes on a -p resume
+  of a session another account or API key began, on stderr, exit 1, whatever CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG says (a stop
+  that comes anyway); its first words are the docs' own ("This session was started with"), the rest made up
 - --model equal to FAKE_CLAUDE_BAD_MODEL: every line fails as model_not_found, "There's an issue
   with the selected model" (a model on the list that no account can run)
 - FAKE_CLAUDE_WINDOWS="0.07,0.03": a rate_limit_event with those 5-hour and weekly utilizations;
@@ -173,6 +176,9 @@ if argv[argv.index("-p") + 1:argv.index("-p") + 2] == ["/usage"] if "-p" in argv
     sys.exit(0)
 if "--resume" in argv and os.environ.get("FAKE_CLAUDE_MISSING") == "1":
     sys.stderr.write(f"No conversation found with session ID: {argv[argv.index('--resume') + 1]}\n")
+    sys.exit(1)
+if "--resume" in argv and listed("FAKE_CLAUDE_ELSEWHERE_DIRS"):
+    sys.stderr.write("This session was started with a different account. Use --allow-account-switch to continue it here.\n")
     sys.exit(1)
 one_shot = "--input-format" not in argv
 sid = (argv[argv.index("--session-id") + 1] if "--session-id" in argv else
