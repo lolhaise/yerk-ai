@@ -296,7 +296,7 @@ def test_owner_yes_is_the_owner_s_in_the_owner_s_own_turn_alone(tmp_path, monkey
         asked.append(owner_yes)
         return {"ok": False, "error": "over the cap" if not owner_yes else "heard"}
 
-    def spoke(script, name, folder, private, key, book, owner_yes=False):
+    def spoke(script, name, folder, private, key, book, owner_yes=False, **_):
         asked.append(owner_yes)
         return {"ok": False, "error": "over the cap" if not owner_yes else "spoken"}
 

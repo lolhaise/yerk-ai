@@ -103,7 +103,7 @@ from . import hold, logins, memory, nolink, words
 from .walls import WALL, room_browser  # noqa: F401  (moved: walls.py)
 from .accounts import TOKEN_ENV, Account, Cooldowns, account_env, pick
 from .card import ROWS_SHOWN, short
-from .config import EFFORTS, OWNER_AUDIENCE, PACKAGE, audience, clamped_window, room_settings, uncapped, write_private
+from .config import EFFORTS, OWNER_AUDIENCE, PACKAGE, TOLD_COST, audience, clamped_window, owner_alone, room_settings, uncapped, write_private
 from .context import layer_dir
 from .engine import CRASHED, claude_bin, count_of, total_of
 from .gates import GATE_FILES
@@ -341,7 +341,8 @@ def room_addons(conf: dict[str, Any], want: Sequence[str], wid: str, folder: Pat
     """The room's own add-on tools a worker asks for, from its rooms.toml table (`conf`, [defaults] in it): each a tool's
     name as the room has it (mcp__hands__browser) or a server's name (hands) for every one of its tools the room's allow
     names. (its servers, each as the room runs it, its env with YERK_WORKER, YERK_WORK_DIR and YERK_TOOL_TIMEOUT, and with `room`, a
-    people room's worker's, YERK_ROOM set to it after the table's own, so no table names another room's folder; the tools), or why not:
+    people room's worker's, YERK_ROOM set to it after the table's own, so no table names another room's folder, and TOLD_COST, as
+    the room's own servers have it, whether the room is told what a call cost; the tools), or why not:
     a tool the room has not, or a server whose table hands over a credential (an env name or header saying key, token,
     secret, pass, auth, cookie or credential), since an add-on's process and its table are the worker's shell's to read."""
     servers = {str(k): v for k, v in dict(conf.get("mcp") or {}).items() if isinstance(v, dict)}
@@ -359,7 +360,8 @@ def room_addons(conf: dict[str, Any], want: Sequence[str], wid: str, folder: Pat
         table = {k: v for k, v in servers[name].items() if k not in ("hand", logins.MARK)}    # never handed, no mark (mcp_server.handed)
         if any(CREDENTIAL.search(str(k)) for part in ("env", "headers") for k in dict(table.get(part) or {})):
             return f"the add-on {name} is not given to a worker: its rooms.toml table passes a credential, which a worker's shell could read"
-        env = {**dict(table.get("env") or {}), "YERK_WORKER": wid, "YERK_WORK_DIR": str(folder), **({"YERK_ROOM": room} if room else {})}
+        env = {**dict(table.get("env") or {}), "YERK_WORKER": wid, "YERK_WORK_DIR": str(folder), **({"YERK_ROOM": room} if room else {}),
+               TOLD_COST: str(int(owner_alone(room, conf)))}
         if isinstance(table.get("timeout"), int):
             env["YERK_TOOL_TIMEOUT"] = str(table["timeout"])
         out[name] = {**table, "env": env}

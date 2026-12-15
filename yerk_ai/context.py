@@ -23,7 +23,7 @@ from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
 from .accounts import load_accounts
-from .config import BUILT, REPO, SIZES, STARTS, audience, flag, joined, people, uncapped, write_private
+from .config import BUILT, REPO, SIZES, STARTS, audience, flag, joined, owner_alone, people, uncapped, write_private
 from .lifted.clock import clock_line, room_voice
 from .lifted.sizemap import fmt, split_sections
 from .lifted.trim import truncate
@@ -231,7 +231,7 @@ def session_start(private: Path, room: dict[str, Any], budgets: dict[str, Any], 
     voice = str(room.get("voice") or "")
     vpath = (base / voice).resolve() if voice else None
     raw = {
-        "mechanics": (mechanics(whole), "yerk_ai/mechanics.md"),
+        "mechanics": (mechanics(whole, whole and owner_alone(room_name, room)), "yerk_ai/mechanics.md"),   # PAID: the owner's alone
         "persona": _read(base, room.get("persona")),
         "rulebook": _read(base, room.get("rulebook")),
         "room_voice": (cited(vpath, room_voice(vpath) or ""), str(vpath)) if vpath else ("", ""),
@@ -445,11 +445,13 @@ def pack_table(private: Path, state: Path, room: str) -> dict[str, Any]:
     return {"part": p.name, "size": p.raw, "sent": p.size, "line": p.budget, "status": status, "sources": p.source}
 
 
-def mechanics(whole: bool = False) -> str:
+def mechanics(whole: bool = False, paid: bool | None = None) -> str:
     """mechanics.md as a session start sends it, the checkout's path at its CODE mark; an uncapped install's with no length
-    asked of a worker's relay, and PAID."""
+    asked of a worker's relay, and PAID when `paid` (`whole` when not given): a room that answers the owner alone's
+    (session_start), never a room with people's."""
     text = MECHANICS.read_text().strip().replace(CODE, str(REPO))
-    return f"{text.replace(', under 1,500 characters,', ',')}\n{PAID}" if whole else text
+    text = text.replace(", under 1,500 characters,", ",") if whole else text
+    return f"{text}\n{PAID}" if (whole if paid is None else paid) else text
 
 
 def fit(name: str, text: str, limit: int, src: str = "") -> tuple[str, int, int, str, tuple[str, ...]]:

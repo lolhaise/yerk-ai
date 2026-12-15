@@ -540,7 +540,8 @@ def line(s: dict[str, Any]) -> str:
 
 
 def run(audio: Path, openai_key: Path, groq_key: Path, book: Book, owner_yes: bool = False, meta_key: Path | None = None,
-        gemini_key: Path | None = None, *, scratch: Path | None = None, into: nolink.Folder | None = None) -> dict[str, Any]:
+        gemini_key: Path | None = None, *, scratch: Path | None = None, into: nolink.Folder | None = None,
+        figures: bool = True) -> dict[str, Any]:
     """The tool's whole call, blocking (the daemon runs it off the loop): {"ok": False, "error"} on any stop, else the
     transcript's file, text and counts. Pass 2 runs when the Groq key is there; a chunk it failed on stays unchecked.
     The speakers run when the Meta key is there; a window that failed leaves every line unlabelled, so no window starts
@@ -551,20 +552,21 @@ def run(audio: Path, openai_key: Path, groq_key: Path, book: Book, owner_yes: bo
     folder, which no shell of the room writes (the system's temp folder when none is given), never the audio's folder. The
     audio's folder is held for the whole run (`into`, the daemon's, held from the room's own folder; else opened by its path
     at the start): the audio opened O_NOFOLLOW through it once and ffmpeg given that open file, never its name, and the
-    transcript made new in it through its fd (nolink), so a swap of the folder meanwhile takes nothing out of it."""
+    transcript made new in it through its fd (nolink), so a swap of the folder meanwhile takes nothing out of it. `figures`
+    false (a room with people, config.owner_alone): the gate's refusal names no amount (OVER_GATE_PEOPLE)."""
     try:
         folder = into or nolink.Folder(audio.parent, make=False)
     except OSError as e:
         return {"ok": False, "error": str(e)}
     try:
-        return transcribed(audio, folder, openai_key, groq_key, book, owner_yes, meta_key, gemini_key, scratch)
+        return transcribed(audio, folder, openai_key, groq_key, book, owner_yes, meta_key, gemini_key, scratch, figures)
     finally:
         if into is None:
             folder.close()
 
 
 def transcribed(audio: Path, folder: nolink.Folder, openai_key: Path, groq_key: Path, book: Book, owner_yes: bool, meta_key: Path | None,
-                gemini_key: Path | None, scratch: Path | None) -> dict[str, Any]:
+                gemini_key: Path | None, scratch: Path | None, figures: bool = True) -> dict[str, Any]:
     secrets = {e: key(p) for e, p in (("openai", openai_key), ("groq", groq_key), ("meta", meta_key), ("gemini", gemini_key)) if p}
     if not secrets["openai"]:
         return {"ok": False, "error": words.NO_SPEECH_KEY}
@@ -579,7 +581,7 @@ def transcribed(audio: Path, folder: nolink.Folder, openai_key: Path, groq_key: 
             usd["meta"] = [max(s, MUSE[3]) * MUSE[2] for s in wsecs]
             usd["gemini"] = [s * TONE_IN * rates()[0] + TONE_OUT * rates()[1] for s in secs] if secrets.get("gemini") else []
             if (est := sum(map(sum, usd.values()))) > GATE_USD and not owner_yes:
-                return {"ok": False, "error": words.OVER_GATE.format(minutes=round(sum(secs) / 60), usd=est)}
+                return {"ok": False, "error": (words.OVER_GATE if figures else words.OVER_GATE_PEOPLE).format(minutes=round(sum(secs) / 60), usd=est)}
             wins: list[Path] = []
             try:
                 wins = windows(src, Path(tmp), at) if at else []

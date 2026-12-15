@@ -171,7 +171,7 @@ def test_t4_a_link_at_the_voice_folder_takes_no_note_out_of_the_room(tmp_path, m
     y, work, _ = daemon_room(tmp_path)
     outside = outside_of(tmp_path)
 
-    def run(script, name, folder, *a):                     # the engines stood in: the note written where it is told to
+    def run(script, name, folder, *a, **_):                   # the engines stood in: the note written where it is told to
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "note.ogg").write_bytes(b"a made-up note")
         return {"ok": True, "file": str(folder / "note.ogg"), "engine": "e/1", "duration_s": 1.0, "usd": 0.0}
