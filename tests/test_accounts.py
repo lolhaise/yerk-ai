@@ -4,7 +4,9 @@ import time
 from datetime import date, timedelta
 from pathlib import Path
 
-from yerk_ai.accounts import (TOKEN_ENV, Account, Cooldowns, account_env, load_accounts, pick, read_token,
+import pytest
+
+from yerk_ai.accounts import (TOKEN_ENV, Account, Cooldowns, account_env, from_dir, load_accounts, pick, read_token,
                               store_token, token_info)
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.lifted.expiry import DAY_MS, login_state
@@ -22,7 +24,7 @@ def test_env_pins_the_config_dir_and_drops_inherited_logins():
     env = account_env(A[1], {"PATH": "/bin", "CLAUDE_CONFIG_DIR": "/x/one", "CLAUDECODE": "1", "ANTHROPIC_X": "y",
                              TOKEN_ENV: "inherited"})
     assert env == {"PATH": "/bin", "CLAUDE_CONFIG_DIR": "/x/two", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
-                   "CLAUDE_CODE_ENTRYPOINT": "yerk", "CLAUDE_CODE_DISABLE_ARTIFACT": "1"}
+                   "CLAUDE_CODE_ENTRYPOINT": "yerk", "CLAUDE_CODE_DISABLE_ARTIFACT": "1", "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG": "1"}
 
 
 def test_an_inherited_entrypoint_or_artifact_setting_is_replaced_not_kept(monkeypatch):
@@ -31,6 +33,23 @@ def test_an_inherited_entrypoint_or_artifact_setting_is_replaced_not_kept(monkey
         monkeypatch.setenv(k, v)                    # the daemon's own environment, which a room's process starts from
     for env in (account_env(A[1], {"PATH": "/bin", **inherited}), account_env(A[1])):
         assert (env["CLAUDE_CODE_ENTRYPOINT"], env["CLAUDE_CODE_DISABLE_ARTIFACT"]) == ("yerk", "1")
+
+
+@pytest.mark.parametrize("kind", ["one_year_token", "folder_login", "folder_named_alone"])
+def test_every_account_kind_lets_a_resume_go_on_with_a_session_another_account_began(tmp_path, monkeypatch, kind):
+    """Claude Code 2.1.341 and later stop a -p resume of a session another account or API key began, unless
+    CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG is 1, and a hop resumes the room's session on the next account: every account
+    kind's environment turns that stop off, an inherited value replaced, the token handled as before."""
+    acct = {"one_year_token": Account("one", tmp_path / "cfg1", 1, tmp_path / "secrets" / "claude-one.token"),
+            "folder_login": Account("two", tmp_path / "cfg2", 2, tmp_path / "secrets" / "claude-two.token"),
+            "folder_named_alone": from_dir(tmp_path / ".claude-three")}[kind]
+    if kind == "one_year_token":
+        store_token(acct, "fake-token-for-tests\n")
+    monkeypatch.setenv("CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG", "0")      # the daemon's own environment, which a room's starts from
+    for env in (account_env(acct, {"PATH": "/bin", "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG": "0"}), account_env(acct)):
+        assert env["CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"] == "1"
+        assert env["CLAUDE_CONFIG_DIR"] == str(acct.config_dir)
+        assert env.get(TOKEN_ENV) == ("fake-token-for-tests" if kind == "one_year_token" else None)
 
 
 def test_a_stored_token_goes_to_the_child_and_its_file_is_private(tmp_path):

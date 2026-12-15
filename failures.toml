@@ -20,8 +20,8 @@
 #                                continuation on the fallback model
 # fatal      stop                a rerun changes nothing: a visible notice on the card
 #
-# One entry overrides its class's action: session_missing (a resume that finds no transcript)
-# starts a fresh session with a one-line recap.
+# Two entries override their class's action: session_missing (a resume that finds no transcript) and
+# session_elsewhere (a resume Claude Code stops as another account's session) start a fresh session with a one-line recap.
 
 [actions]
 transient = "rerun"
@@ -68,6 +68,12 @@ name = "session_missing"
 class = "fatal"
 action = "fresh_with_recap"
 regex = '''no conversation found|no session found|session (id )?.{0,40}not found'''
+
+[[patterns]]
+name = "session_elsewhere"    # Claude Code 2.1.341 and later stop a -p resume of a session another account or API key
+class = "fatal"               # began, unless CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1 (accounts.account_env sets it); a stop
+action = "fresh_with_recap"   # that comes anyway starts a fresh session with the recap, as a missing session does
+regex = '''this session was started with'''
 
 [[patterns]]
 name = "login_busy"
