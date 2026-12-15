@@ -60,7 +60,10 @@ def has(key: Path | None) -> bool:
 
 def key(name: str, s: Any) -> Path | None:
     """A key an entry's `keys` names: openai is the install's one OpenAI key file ([memory] embeddings_key), github the
-    pipeline's token (github.TOKEN), any other secrets/NAME.key in the private folder."""
+    pipeline's token (github.TOKEN), openclaw OpenClaw's own config (OPENCLAW_CONFIG_PATH, else ~/.openclaw/openclaw.json),
+    where its providers and their keys are set up and never Yerk's; any other secrets/NAME.key in the private folder."""
+    if name == "openclaw":
+        return Path(os.environ.get("OPENCLAW_CONFIG_PATH") or "~/.openclaw/openclaw.json").expanduser()
     private = getattr(s, "private", None)
     if name == "openai" or not private:
         return getattr(s, "embeddings_key", None) if name == "openai" else None

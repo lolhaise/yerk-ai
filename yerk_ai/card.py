@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse
 
-from . import words
+from . import pictures, words
 from .words import DONE as OK, NOT_DONE as FAILED, START, THINKS, WORKING as RUNNING
 
 ROW_MAX, THINKING_MAX, ROWS_SHOWN = words.PHONE, 2 * words.PHONE, 12
@@ -98,6 +98,9 @@ def step(name: str, args: dict[str, Any]) -> str:
         model, effort = words.model_name(str(args.get("model") or "")), str(args.get("effort") or "")
         what = " at ".join(x for x in (model, effort and f"{effort} thinking") if x)
         return words.STEP[n].format(what=what) if what else words.ROOM_NOW
+    if n == "picture":                        # the model it runs on, its own id whole in a row: a picture is paid on the owner's keys
+        model = (str(args.get("model") or "").strip() or pictures.MODEL).rsplit("/", 1)[-1]
+        return (words.PICTURE_EDIT_STEP if path else words.STEP[n]).format(what=model)
     if n == "grep":
         where = words.NOTES if set(path.split("/")) & {"memory", "daily", "facts"} else plain(path)
         what = terms(str(args.get("pattern") or ""))

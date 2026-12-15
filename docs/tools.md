@@ -1,6 +1,6 @@
 # Tools
 
-The 37 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
+The 38 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
 
 Written by `yerk docs own` from yerk_ai/mcp_server.py (build) and workers.WORKER_TOOLS; change those and run it again, never this page.
 
@@ -372,6 +372,21 @@ recording past US$1 comes back refused until the owner says yes; then call again
 
 - `path`: string, required
 - `owner_yes`: boolean, default false
+
+## picture
+
+```text
+A picture made from words, or one of this room's edited, by the box's own image tool, when you are asked for one
+(make, draw or generate a picture, edit a photo): `prompt` what it shows, or what to change in `file`, the picture to
+edit (its [attachment] path, or another in your work folder; none makes a new one). `model`: provider/model of one the
+box has set up, default google/gemini-3.1-flash-image (google/gemini-3-pro-image, openai/gpt-image-2 or xAI's when
+asked for one). Each picture is paid for on the owner's keys: one call per picture asked. The daemon posts it in this
+room itself, so never send it again; one that could not be made is said here in one line.
+```
+
+- `prompt`: string, required
+- `file`: string, default ""
+- `model`: string, default ""
 
 ## render
 

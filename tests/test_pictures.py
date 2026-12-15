@@ -9,6 +9,9 @@ import argparse
 import asyncio
 import json
 import os
+import sqlite3
+import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace as NS
 from zoneinfo import ZoneInfo
@@ -16,11 +19,13 @@ from zoneinfo import ZoneInfo
 from test_logins import slash as login
 from test_remember import daemon
 from test_slash import FAKE, wire
+from test_trusted_room import layout
 
-from yerk_ai import cli, context, mcp_server, memory, pictures, shape, workers, words
+from yerk_ai import abilities, card, cli, context, hooks, mcp_server, memory, pictures, shape, workers, words
 from yerk_ai.accounts import Account
-from yerk_ai.config import EXAMPLE_PRIVATE, budgets
+from yerk_ai.config import EXAMPLE_PRIVATE, audience, budgets
 from yerk_ai.daemon import Yerkd
+from yerk_ai.room import Inbound
 from fake_channel import ConsoleChannel
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 32
@@ -738,3 +743,255 @@ def test_y3_a_saved_logins_password_anywhere_on_a_line_of_text_or_shows_is_refus
     assert [note for _, note in got[:2]] == [None, None]
     for (r, note), weak in zip(got[2:], (SHORT, PLAIN)):
         assert r["ok"] and note is not None and f"the sign reads {weak}" in note
+
+
+# The picture tool (pictures-lend): a picture made from words, or one of a room's edited, by the box's own image tool, which
+# the daemon runs and lends. Every call here runs a FAKE `openclaw`, named by YERK_OPENCLAW or first on PATH: never the real one.
+LENT = "mcp__yerk__picture"
+ASKED = "a red kite over a quiet beach"               # a made-up prompt
+MADE = b"\x89PNG\r\n\x1a\n" + b"lent picture"           # what the fake writes at its --output
+NO_SHELL = 'tools = ["Read", "Grep", "Glob"]\n'         # a person's room as one is made: no shell
+OPENCLAW_FAKE = """import json, os, sys, time
+from pathlib import Path
+a = sys.argv[1:]
+def opt(k):
+    return a[a.index(k) + 1] if k in a else None
+src = opt("--file")
+with Path(__file__).with_name("calls.jsonl").open("a") as f:
+    f.write(json.dumps({"argv": a, "file": Path(src).read_bytes().hex() if src else None}) + "\\n")
+how, (provider, _, model) = os.environ.get("FAKE_PICTURE", "ok"), opt("--model").partition("/")
+if how == "slow":
+    time.sleep(8)
+if how == "fail":
+    print(json.dumps({"ok": False, "capability": "image." + a[2], "provider": provider, "model": model,
+                      "error": "quota exceeded for this key\\nthe rest of its trace"}))
+    sys.exit(1)
+out = Path(opt("--output"))
+out.write_bytes(bytes.fromhex("MADE_HEX"))
+env = {"ok": True, "capability": "image." + a[2], "transport": "local", "provider": provider, "model": model, "attempts": [],
+       "outputs": [{"path": str(out), "mimeType": "image/png", "size": out.stat().st_size}]}
+if how == "priced":
+    env["usd"] = 0.039
+print(json.dumps(env))
+"""
+
+
+class Kept(ConsoleChannel):
+    """A room that keeps what Yerk posted in it: each file sent, with its bytes as they were sent, and each notice line."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.files: list[tuple[Path, bytes]] = []
+        self.lines: list[str] = []
+
+    async def send_file(self, room: str, path: Path, caption: str = "", key: str | None = None, inbound: str = "") -> list[str]:
+        self.files.append((path.resolve(), path.read_bytes()))
+        return await super().send_file(room, path, caption, key, inbound)
+
+    async def notify(self, room: str, text: str) -> list[str]:
+        self.lines.append(text)
+        return await super().notify(room, text)
+
+
+def lent_fake(tmp_path: Path, monkeypatch, how: str = "ok", on_path: bool = False) -> Path:
+    """The fake `openclaw`, a Python script: YERK_OPENCLAW names it, or (`on_path`) it is the `openclaw` first on PATH.
+    Each run's argv and the bytes of its --file go into calls.jsonl beside it, the file returned; FAKE_PICTURE says how it
+    answers (ok, priced, fail, slow)."""
+    (d := tmp_path / "fakebin").mkdir(exist_ok=True)
+    (exe := d / "openclaw").write_text(f"#!{sys.executable}\n" + OPENCLAW_FAKE.replace("MADE_HEX", MADE.hex()))
+    exe.chmod(0o755)
+    if on_path:
+        monkeypatch.delenv(pictures.OPENCLAW, raising=False)
+        monkeypatch.setenv("PATH", f"{d}{os.pathsep}{os.environ.get('PATH', '')}")
+    else:
+        monkeypatch.setenv(pictures.OPENCLAW, str(exe))
+    monkeypatch.setenv("FAKE_PICTURE", how)
+    return d / "calls.jsonl"
+
+
+def calls(log: Path) -> list[dict]:
+    return [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+
+
+def lent_room(y: Yerkd, room: str) -> Kept:
+    y.add_room(room, ch := Kept()).inflight = [Inbound("m-1", "owner", "a placeholder message")]
+    return ch
+
+
+def lent(y: Yerkd, room: str, prompt: str, file: str = "", model: str = "") -> dict:
+    """A call of the room's own session, made for who the room answers (the token check's audience)."""
+    return asyncio.run(y.tool_picture(room, prompt, file, model, made=audience(room, y.room_confs[room])))
+
+
+def rows(y: Yerkd) -> list[dict]:
+    return y.ledger._select("SELECT room, tool, engine, usd, note FROM spend ORDER BY id", ())
+
+
+def not_made(why: str, model: str = pictures.MODEL if hasattr(pictures, "MODEL") else "") -> str:
+    return f"{words.NOT_DONE} {words.PICTURE_NOT_MADE.format(model=model, why=why)}"
+
+
+def test_t1_a_picture_asked_for_runs_the_box_image_tool_into_the_rooms_own_folder_and_is_posted_in_the_room(tmp_path, monkeypatch):
+    """T1: a generate call runs the box's image tool (the fake) from the daemon with the room's prompt, the default model,
+    --json and an --output inside the room's own folder (a scratch folder there, never its work folder by path), and the
+    picture is posted in the room by the send tool's own path from its work/pictures/; YERK_OPENCLAW names the program, and
+    with none, `openclaw` on PATH runs."""
+    log = lent_fake(tmp_path, monkeypatch)
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    ch, own = lent_room(y, "example-room"), (tmp_path / "rooms" / "example-room").resolve()
+    r = lent(y, "example-room", ASKED)
+    [call] = calls(log)
+    a = call["argv"]
+    assert a[:3] == ["infer", "image", "generate"] and a[a.index("--prompt") + 1] == ASKED and a[-1] == "--json" and "--file" not in a
+    assert a[a.index("--model") + 1] == pictures.MODEL == "google/gemini-3.1-flash-image"
+    out = Path(a[a.index("--output") + 1])
+    assert out.is_relative_to(own) and not out.is_relative_to(own / "work") and out.suffix == ".png" and not out.parent.exists()
+    [(sent, data)] = ch.files
+    assert sent.parent == own / "work" / pictures.MADE and sent.name == out.name and data == MADE and ch.lines == []
+    assert r == {"ok": True, "file": str(tmp_path / "rooms" / "example-room" / "work" / pictures.MADE / out.name), "model": pictures.MODEL,
+                 "message_ids": r["message_ids"], "next": words.PICTURE_POSTED.format(model=pictures.MODEL)} and len(r["message_ids"]) == 1
+    lent_fake(tmp_path, monkeypatch, on_path=True)          # no YERK_OPENCLAW: `openclaw` on PATH
+    assert lent(y, "example-room", ASKED)["ok"] and len(calls(log)) == 2 and len(ch.files) == 2
+
+
+def test_t2_an_edit_sends_a_copy_of_the_rooms_own_picture_and_refuses_a_path_outside_its_work_folder(tmp_path, monkeypatch):
+    """T2: an edit runs `image edit` with --file of the room's picture, read through its held folder and copied into the
+    scratch folder in the room's own folder, so the tool never reads the room's work folder by path; a picture outside the
+    room's work folder (elsewhere, another room's, a link in it to elsewhere) is refused, nothing run, paid or written."""
+    log = lent_fake(tmp_path, monkeypatch)
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    ch, own = lent_room(y, "example-room"), (tmp_path / "rooms" / "example-room").resolve()
+    mine = picture(tmp_path, "example-room", "m-7")
+    r = lent(y, "example-room", "make the sky purple", str(mine))
+    [call] = calls(log)
+    a = call["argv"]
+    src = Path(a[a.index("--file") + 1])
+    assert a[:3] == ["infer", "image", "edit"] and a[a.index("--prompt") + 1] == "make the sky purple" and a[-1] == "--json"
+    assert src.name == "photo.png" and src.is_relative_to(own) and not src.is_relative_to(own / "work") and bytes.fromhex(call["file"]) == PNG
+    assert r["ok"] and [d for _, d in ch.files] == [MADE] and mine.read_bytes() == PNG
+    (elsewhere := tmp_path / "elsewhere.png").write_bytes(PNG)
+    (link := own / "work" / "inbox" / "m-9" / "link.png").parent.mkdir(parents=True)
+    link.symlink_to(elsewhere)
+    for bad in (elsewhere, picture(tmp_path, "other-room", "m-8"), link):
+        got = lent(y, "example-room", "make the sky purple", str(bad))
+        assert got == {"ok": False, "error": words.PICTURE_NOT_HERE.format(name=bad.resolve().name)}, bad
+    assert len(calls(log)) == 1 and len(ch.files) == 1 and len(rows(y)) == 1 and ch.lines == []
+
+
+def test_t3_a_room_with_people_and_no_pictures_switch_has_no_picture_tool_and_the_daemon_refuses_it(tmp_path, monkeypatch):
+    """T3: a room with people whose rooms.toml says nothing of pictures: the tool is off its allow, and its call is refused
+    by the daemon itself, nothing run, paid, written or posted."""
+    home, private, state = layout(tmp_path, monkeypatch, mom=NO_SHELL)
+    y = Yerkd(private, state)
+    assert LENT not in y.spec_for("family-room").settings["permissions"]["allow"]
+    log, ch = lent_fake(tmp_path, monkeypatch), lent_room(y, "family-room")
+    assert lent(y, "family-room", ASKED) == {"ok": False, "error": words.PICTURE_OFF}
+    assert calls(log) == [] and ch.files == [] and ch.lines == [] and rows(y) == []
+
+
+def test_t4_pictures_true_on_a_room_with_people_turns_the_tool_on(tmp_path, monkeypatch):
+    """T4: `pictures = true` on that room: the tool is on its allow, and a call runs and posts the picture there."""
+    home, private, state = layout(tmp_path, monkeypatch, mom=NO_SHELL + "pictures = true\n")
+    y = Yerkd(private, state)
+    assert LENT in y.spec_for("family-room").settings["permissions"]["allow"]
+    log, ch = lent_fake(tmp_path, monkeypatch), lent_room(y, "family-room")
+    assert lent(y, "family-room", ASKED)["ok"] and len(calls(log)) == 1 and [d for _, d in ch.files] == [MADE]
+
+
+def test_t5_an_owner_room_with_no_switch_has_the_tool_and_pictures_false_takes_it_off(tmp_path, monkeypatch):
+    """T5: an owner room whose rooms.toml says nothing of pictures has the tool on its allow and its call runs; the same
+    room with `pictures = false` has it off its allow and refused at the call."""
+    home, private, state = layout(tmp_path, monkeypatch, mom=NO_SHELL)
+    y = Yerkd(private, state)
+    assert LENT in y.spec_for("work-room").settings["permissions"]["allow"]
+    log, ch = lent_fake(tmp_path, monkeypatch), lent_room(y, "work-room")
+    assert lent(y, "work-room", ASKED)["ok"] and len(calls(log)) == 1 and len(ch.files) == 1
+    y.room_confs["work-room"]["pictures"] = False
+    assert LENT not in y.spec_for("work-room").settings["permissions"]["allow"]
+    assert lent(y, "work-room", ASKED) == {"ok": False, "error": words.PICTURE_OFF} and len(calls(log)) == 1
+
+
+def test_t6_every_run_writes_its_spend_row_first_and_a_row_that_cannot_be_written_stops_the_run_before_it_starts(tmp_path, monkeypatch):
+    """T6: each run's spend row is written before the tool runs and set after to what came back (the room, the provider
+    and model as it ran, generate or edit, the bytes back, ok, the price the envelope states or `price not stated`); a ledger
+    that cannot write the row stops the call before the tool runs, and the room is told in one line. The room's card row
+    for the call names the model, its own id whole at phone width."""
+    log = lent_fake(tmp_path, monkeypatch)
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    ch, seen, real = lent_room(y, "example-room"), [], y.ledger.spend
+
+    def spy(row_id: int = 0, **row) -> int:               # each write, with how many runs the tool had made by then
+        seen.append((bool(row_id), len(calls(log))))
+        return real(row_id, **row)
+    monkeypatch.setattr(y.ledger, "spend", spy)
+    assert lent(y, "example-room", ASKED)["ok"]
+    monkeypatch.setenv("FAKE_PICTURE", "priced")
+    assert lent(y, "example-room", "make the sky purple", str(picture(tmp_path, "example-room", "m-7")), "openai/gpt-image-2")["ok"]
+    assert seen == [(False, 0), (True, 1), (False, 1), (True, 2)]
+    assert rows(y) == [{"room": "example-room", "tool": "picture", "engine": "google/gemini-3.1-flash-image", "usd": None,
+                        "note": f"generate, {len(MADE)} bytes, ok, price not stated"},
+                       {"room": "example-room", "tool": "picture", "engine": "openai/gpt-image-2", "usd": 0.039,
+                        "note": f"edit, {len(MADE)} bytes, ok, US$0.0390"}]
+
+    def broken(row_id: int = 0, **row) -> int:
+        raise sqlite3.OperationalError("database is locked")
+    monkeypatch.setattr(y.ledger, "spend", broken)
+    for args, row in (({"prompt": ASKED}, "drawing with gemini-3.1-flash-image"),
+                      ({"prompt": "make the sky purple", "file": "/x/photo.png", "model": "openai/gpt-image-2"}, "editing with gpt-image-2")):
+        assert card.Row("t-1", LENT, card.step(LENT, args)).line() == f"{words.WORKING} {row}"
+    line = not_made(words.PICTURE_NO_ROW)
+    assert line == ("\N{LARGE RED CIRCLE} the picture was not made with google/gemini-3.1-flash-image: its spend could not be "
+                    "written down, so nothing was asked for")
+    assert lent(y, "example-room", ASKED) == {"ok": False, "error": line, "told": True}
+    assert len(calls(log)) == 2 and len(ch.files) == 2 and ch.lines == [line] and len(rows(y)) == 2
+
+
+def test_t7_a_run_that_fails_or_times_out_says_one_plain_line_in_the_room_and_its_row_holds_the_error(tmp_path, monkeypatch):
+    """T7: the tool failing (its envelope's error, first line), running past the limit (stopped there), or not on the
+    machine at all: one plain line in the room naming the model and why, the same in the tool's answer, nothing posted,
+    and the run's spend row holding the error."""
+    log = lent_fake(tmp_path, monkeypatch, "fail")
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    ch = lent_room(y, "example-room")
+    failed = not_made("quota exceeded for this key")
+    assert failed == "\N{LARGE RED CIRCLE} the picture was not made with google/gemini-3.1-flash-image: quota exceeded for this key"
+    assert lent(y, "example-room", ASKED) == {"ok": False, "error": failed, "told": True} and ch.lines == [failed]
+    monkeypatch.setenv("FAKE_PICTURE", "slow")
+    monkeypatch.setattr(pictures, "SECONDS", 1)
+    began = time.monotonic()
+    got = lent(y, "example-room", ASKED)
+    slow = not_made(words.PICTURE_SLOW.format(seconds=1))
+    assert slow == "\N{LARGE RED CIRCLE} the picture was not made with google/gemini-3.1-flash-image: the image tool did not answer in 1 s, so it was stopped"
+    assert time.monotonic() - began < 6 and got == {"ok": False, "error": slow, "told": True} and ch.lines == [failed, slow]
+    monkeypatch.setenv(pictures.OPENCLAW, str(tmp_path / "no-such-program"))
+    gone = not_made(words.PICTURE_NO_TOOL.format(program="no-such-program"))
+    assert lent(y, "example-room", ASKED) == {"ok": False, "error": gone, "told": True} and ch.lines == [failed, slow, gone]
+    assert len(calls(log)) == 2 and ch.files == []
+    assert [x["note"] for x in rows(y)] == ["generate, 0 bytes, quota exceeded for this key, price not stated",
+                                            "generate, 0 bytes, the image tool did not answer in 1 s, so it was stopped, price not stated",
+                                            "generate, 0 bytes, the box's image tool (no-such-program) is not on this machine, price not stated"]
+
+
+def test_t8_a_room_asked_for_a_picture_hears_the_pictures_entry_on_where_the_box_has_its_image_tool(tmp_path, monkeypatch):
+    """T8: a room message asking for a picture gets the pictures entry (built, tier key, its key OpenClaw's own config), on
+    where OpenClaw is set up (its config file, looked at, never read) and `openclaw` is on the daemon's PATH (the stand-in
+    every test has), whole under the recall cap; with no OpenClaw config it needs OpenClaw, and with no program either it
+    says the program is not on this machine. A room asked for a photo edit hears that pictures ships part of it."""
+    (setup := tmp_path / "openclaw.json").write_text("{}\n")
+    monkeypatch.setenv("OPENCLAW_CONFIG_PATH", str(setup))
+    y, tab = Yerkd(EXAMPLE_PRIVATE, tmp_path), abilities.manifest()
+    found = abilities.asked("can you make me a picture", y.memory, tab)
+    ab = tab["pictures"]
+    assert [e["key"] for e in found] == ["pictures"] and ab["state"] == "built" and ab["tier"] == "key"
+    assert ab["keys"] == ab["programs"] == ["openclaw"] and found[0]["cite"] == "yerk explain pictures"
+    assert found[0]["text"].startswith(f"pictures, a Yerk AI ability (on): {ab['what']}")
+    assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+    for ask in ("edit this photo so the sky is purple", "generate an image of a lighthouse", "draw me a cat", "make a picture of the bay"):
+        assert "pictures" in [e["key"] for e in abilities.asked(ask, y.memory, tab)], ask
+    edits = {e["key"]: e["text"] for e in abilities.asked("is a photo edit possible?", y.memory, tab)}
+    assert "Built part: pictures." in edits["photo-edit"]
+    monkeypatch.setenv("OPENCLAW_CONFIG_PATH", str(tmp_path / "none.json"))
+    assert abilities.state("pictures", ab, tab, y.memory)[1] == "needs OpenClaw"
+    (none := tmp_path / "no-programs").mkdir()
+    monkeypatch.setattr(abilities, "daemon_path", lambda state: str(none))
+    assert abilities.state("pictures", ab, tab, y.memory)[1] == "needs OpenClaw; openclaw not on this machine"

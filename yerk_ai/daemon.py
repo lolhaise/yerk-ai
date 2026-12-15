@@ -63,11 +63,12 @@ YERK_TOOLS = ["mcp__yerk__send", "mcp__yerk__hold", "mcp__yerk__recall", "mcp__y
               "mcp__yerk__github_state", "mcp__yerk__page", "mcp__yerk__texts", "mcp__yerk__transcripts",
               "mcp__yerk__attachments", "mcp__yerk__zoom", "mcp__yerk__texting", "mcp__yerk__show", "mcp__yerk__people", "mcp__yerk__unsend",
               "mcp__yerk__saved", "mcp__yerk__logins", "mcp__yerk__setup", "mcp__yerk__new_room", "mcp__yerk__usage", "mcp__yerk__codes",
-              "mcp__yerk__ask", "mcp__yerk__form_file", "mcp__yerk__config", "mcp__yerk__turn_down"]
+              "mcp__yerk__ask", "mcp__yerk__form_file", "mcp__yerk__config", "mcp__yerk__turn_down", "mcp__yerk__picture"]
 SETUP_TOOL = "mcp__yerk__setup"      # the owner's rooms' alone: spec_for leaves it off every other room's allow
 OWNER_TOOLS = (SETUP_TOOL, "mcp__yerk__new_room", "mcp__yerk__usage", "mcp__yerk__ask", "mcp__yerk__config",
                "mcp__yerk__turn_down")     # each the owner's rooms' alone, as setup is
 NEED_TOOL = "mcp__yerk__need"         # off a room whose rooms.toml says needs = false (files_needs): not allowed, denied, refused
+PICTURE_TOOL = "mcp__yerk__picture"   # off a room whose pictures switch is off (makes_pictures): not allowed, refused at the call
 USAGE_DAYS = 31        # the most days back one `usage` call sums, a month's
 FORM_MOST = 20 << 20   # bytes of a file form_file puts in a room's browser folder, as the web plug-in's upload takes
 WHO_MOST = 300         # characters: the new_room tool's sentence on who the person is, written into the new room's persona
@@ -299,7 +300,8 @@ class Yerkd:
         token = secrets.token_hex(16)                      # this process's credential, bound with its session
         header = write_private(rdir / "hook-header", f"{mcp_server.HEADER}: {token}\n")    # curl reads it: never in an argv
         code = [*self.code_reads(), *self.plugin_reads(), *self.worker_reads(name), *self.docs_reads(name), *self.room_reads(name), *self.layer_reads(name)] if self.owner(name) else []   # the checkouts that run, each worker's folder, Yerk's docs, the other rooms' work and own files
-        ours = [t for t in YERK_TOOLS if (t not in OWNER_TOOLS or self.owner(name)) and (t != NEED_TOOL or self.files_needs(name))]
+        ours = [t for t in YERK_TOOLS if (t not in OWNER_TOOLS or self.owner(name)) and (t != NEED_TOOL or self.files_needs(name))
+                and (t != PICTURE_TOOL or self.makes_pictures(name))]      # a picture is paid on the owner's keys: a room says yes
         browser = work.resolve() / "browser"
         shut = [] if self.owner(name) else [f"Edit(/{browser / 'profile'}/**)", f"Edit(/{browser / 'KEEP'})"]   # a room not the owner's, shell or none: its file tools get the denies the wall gives the shell on the profile and KEEP, since the sandbox covers shell commands only and the owner-run browser opens that profile by path
         settings: dict[str, Any] = {"permissions": {"allow": [f"Read(/{layer}/**)", *code, *ours, *conf.get("allow", [])],
@@ -1205,6 +1207,65 @@ class Yerkd:
         log.info("transcribe: %s, %s", room, f"{r['segments']} segments, {r['uncertain']} uncertain" if r["ok"] else r["error"][:160])
         return r
 
+    async def tool_picture(self, room: str, prompt: str, file: str = "", model: str = "", made: str | None = None) -> dict[str, Any]:
+        """The `picture` tool: a picture made from `prompt`, or `file` edited (a picture of the calling room's work folder, one
+        sent to it among them), by the box's own image tool, run here off the loop and never in the room's shell
+        (pictures.lend: OpenClaw, on the providers and keys it holds), into the room's work/pictures/, then posted in the room
+        by the send tool's own path under the calling session's comparison (`made`). A room whose switch is off
+        (makes_pictures) is refused. Each run's spend row is written before it starts, and a row not written stops it there
+        (no row, no call); the row is set to what came back after. A run that made none is said in the room in one line."""
+        if not self.makes_pictures(room):                     # pictures = false, or a room with people whose table says no true
+            return {"ok": False, "error": words.PICTURE_OFF}
+        if room not in self.rooms:
+            return {"ok": False, "error": words.PICTURE_NO_ROOM}
+        if not prompt.strip():
+            return {"ok": False, "error": words.PICTURE_NO_PROMPT}
+        want, own = model.strip() or pictures.MODEL, self.state / "rooms" / room
+        p = Path(file).expanduser().resolve() if file.strip() else None
+        if p is not None and not (p.is_relative_to((own / "work").resolve()) and self.may_send(room, p)):
+            return {"ok": False, "error": words.PICTURE_NOT_HERE.format(name=p.name)}      # its work folder alone: never its layer
+        if (at := self.held_file(room, p) if p is not None else None) is None and p is not None:
+            return {"ok": False, "error": words.PICTURE_NO_FILE.format(name=p.name)}
+        how, unpriced = "edit" if p else "generate", words.PICTURE_NO_PRICE
+        with at or contextlib.nullcontext():
+            try:                                              # no row, no call: nothing spends unseen
+                row = self.ledger.spend(room=room, tool="picture", engine=want, note=words.PICTURE_ROW.format(
+                    how=how, size=0, what=words.PICTURE_ASKED, price=unpriced))
+            except Exception as e:
+                log.warning("picture: %s, no spend row could be written, so no run: %s", room, e)
+                return await self.picture_not_made(room, made, want, words.PICTURE_NO_ROW)
+            try:                   # made and held from the room's own folder (nolink): a link on the way refused, never followed
+                with nolink.Folder(own, "work", pictures.MADE) as into:
+                    r = await asyncio.to_thread(pictures.lend, prompt, want, own, into, at, p.name if p else "")
+            except OSError as e:
+                r = {"ok": False, "how": how, "model": want, "name": "", "size": 0, "usd": None, "error": e.strerror or str(e)}
+        note = words.PICTURE_ROW.format(how=how, size=r["size"], what="ok" if r["ok"] else words.line(r["error"], 80),
+                                        price=unpriced if r["usd"] is None else words.PICTURE_PRICE.format(usd=r["usd"]))
+        try:
+            self.ledger.spend(row, engine=r["model"], usd=r["usd"], note=note)
+        except Exception as e:                                # its row from before the run stays: the call is on file
+            log.warning("picture: %s, its spend row %d was not set (%s): %s", room, row, note, e)
+        log.info("picture: %s, %s on %s, %s", room, how, r["model"], f"{r['name']}, {r['size']} bytes" if r["ok"] else r["error"][:160])
+        if not r["ok"]:
+            return await self.picture_not_made(room, made, r["model"], r["error"])
+        path = own / "work" / pictures.MADE / r["name"]
+        sent = await self.tool_send(room, "", str(path), room, made)     # the room's own send path, its comparison with it
+        return ({"ok": True, "file": str(path), "model": r["model"], "message_ids": sent["message_ids"],
+                 "next": words.PICTURE_POSTED.format(model=r["model"])} if sent["ok"] else {**sent, "file": str(path)})
+
+    async def picture_not_made(self, room: str, made: str | None, model: str, why: str) -> dict[str, Any]:
+        """A `picture` call that made none, said in its room in one line of Yerk's own, under the calling session's comparison
+        as the send tool's refusal is (none posted where who it was made for cannot be known), and in the tool's answer."""
+        said = f"{words.NOT_DONE} {words.PICTURE_NOT_MADE.format(model=model, why=why)}"
+        if made is not None:
+            ch = self.channels[room]
+            if (check := getattr(ch, "post_check", None)) is not None:
+                check(room, key := f"x{uuid.uuid4().hex[:11]}-notice", self.rooms[room].fits_kept(made))
+                await ch.notify(room, said, key=key)
+            else:
+                await ch.notify(room, said)
+        return {"ok": False, "error": said, "told": made is not None}
+
     async def tool_render(self, room: str, path: str, width: int = render.WIDTH[2], scale: int = render.SCALE[2]) -> dict[str, Any]:
         """The `render` tool: a document from the calling room's own folders (may_send's rule, as transcribe's) made a PDF
         beside it by LibreOffice off the loop (render.run), one at a time across rooms, and its pages counted; a PDF's
@@ -1644,6 +1705,12 @@ class Yerkd:
         puts it in its deny and refuses it at the call (a room whose people should never start a build);
         read from room_confs at each call."""
         return flag(self.room_confs.get(name, {}).get("needs"), True)
+
+    def makes_pictures(self, name: str) -> bool:
+        """Whether a room may make pictures with the box's image tool (the `picture` tool, each picture paid on the owner's
+        keys): rooms.toml's `pictures`, true when unset for an owner room and false for a room with people. False keeps the
+        tool off the room's allow and refuses it at the call; read from room_confs at each call."""
+        return flag(self.room_confs.get(name, {}).get("pictures"), self.owner(name))
 
     def text_refusal(self, room: str, to: str, text: str) -> str:
         """Why a text from `room` to `to` cannot go, "" when it can: asked at the gate, so the owner is never asked to approve

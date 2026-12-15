@@ -167,6 +167,8 @@ ROOM_WORDS = {
     "off switch it with no restart, kept in the room's override over this)",
     "people": "Discord user ids answered in the room besides the owner, as sender person (unset: the owner only); needs privacy family or shared",
     "persona": "the persona file, the session start's persona part",
+    "pictures": "true or false: the room makes and edits pictures with the box's image tool, each paid on the owner's keys (the picture tool: off "
+    "its allow and refused at the call when false); unset: true in an owner room, false in a room with people",
     "pinned_memory": "the pinned memory file, the session start's pinned_memory part",
     "precompact_midturn": "on: a turn that reaches precompact_within's band mid-turn starts that copy at the call that reached it, once a "
     "turn, its exchange given to the copy as one request already answered; log: one line saying it would have, nothing started; off, the "

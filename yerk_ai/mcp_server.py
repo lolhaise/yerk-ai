@@ -2,9 +2,9 @@
 # official Python SDK) and the send tool's shape are adapted from Hermes Agent v0.22.2,
 # mcp_serve.py (create_mcp_server, messages_send), https://github.com/NousResearch/hermes-agent
 # Copyright (c) 2025 Nous Research. MIT License. See NOTICE.
-"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: thirty-six tools (send,
+"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: thirty-seven tools (send,
 unsend, hold, recall, read_memory, remember, worker, schedule, settings, transcribe, voice_note, seen, render, watch, transcripts, need, turn_down, text, email, delete,
-github_state, page, texts, texting, attachments, zoom, show, people, saved, logins, setup, new_room, usage, codes, ask, form_file; setup, new_room, usage, ask and
+github_state, page, texts, texting, attachments, zoom, show, people, saved, logins, setup, new_room, usage, codes, ask, form_file, picture; setup, new_room, usage, ask and
 turn_down the owner's rooms' alone, new_room because no room writes rooms.toml or acts as the bot, usage because it shows every room and every account and no room
 reads the ledger, ask because the other assistant it asks acts as the owner, turn_down because only the owner's word turns a need down). Transcribe, voice_note, watch, transcripts, text, email, github_state, attachments, unsend, ask
 and saved are here and not plug-ins because the daemon has the network (github_state the token, unsend, ask and saved the bot) and a room's shell has none, saved
@@ -12,7 +12,7 @@ also because only the daemon reads the secrets and no room may, codes for both (
 writes the secrets folder, form_file because a room may have no shell to copy a file where its browser reads it, seen because no owner
 room has a Write tool, render because LibreOffice needs a writable /tmp a room's sandbox does not give (and LaTeX a sandbox of its own, a shell or
 none), delete because that sandbox mounts all but the room's folders read-only, zoom because ffmpeg in a room's shell waits on an approval no
-one gives mid-turn, and show because that shell reaches no screen. A worker gets none of it: with [workers] yerk_tools its own stdio server
+one gives mid-turn, show because that shell reaches no screen, and picture because the box's image tool holds the owner's keys, which no room reads. A worker gets none of it: with [workers] yerk_tools its own stdio server
 (`worker_server`) carrying recall and read_memory only, and of its room's add-on servers those the room gives every worker (worker_addons) and
 those its start or its job names; no MCP server at all when there are none.
 
@@ -88,6 +88,7 @@ class Daemon(Protocol):
     async def tool_schedule(self, room: str, req: dict[str, Any]) -> dict[str, Any]: ...
     async def tool_settings(self, room: str, model: str, effort: str, account: str = "") -> dict[str, Any]: ...
     async def tool_transcribe(self, room: str, path: str, owner_yes: bool = False) -> dict[str, Any]: ...
+    async def tool_picture(self, room: str, prompt: str, file: str = "", model: str = "", made: str | None = None) -> dict[str, Any]: ...
     async def tool_voice_note(self, room: str, script: str, name: str = "", owner_yes: bool = False) -> dict[str, Any]: ...
     async def tool_render(self, room: str, path: str, width: int = 1200, scale: int = 2) -> dict[str, Any]: ...
     async def tool_watch(self, room: str, url: str, frames: int = 6, owner_yes: bool = False, path: str = "") -> dict[str, Any]: ...
@@ -455,6 +456,16 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         NAME.transcript.txt. A segment marked (uncertain) has two readings that disagree, so give it as unsure or ask. A
         recording past US$1 comes back refused until the owner says yes; then call again with `owner_yes` true."""
         return json.dumps(await daemon.tool_transcribe(caller_room(ctx), path, owner_yes))
+
+    @mcp.tool()
+    async def picture(prompt: str, file: str = "", model: str = "", *, ctx: Context) -> str:
+        """A picture made from words, or one of this room's edited, by the box's own image tool, when you are asked for one
+        (make, draw or generate a picture, edit a photo): `prompt` what it shows, or what to change in `file`, the picture to
+        edit (its [attachment] path, or another in your work folder; none makes a new one). `model`: provider/model of one the
+        box has set up, default google/gemini-3.1-flash-image (google/gemini-3-pro-image, openai/gpt-image-2 or xAI's when
+        asked for one). Each picture is paid for on the owner's keys: one call per picture asked. The daemon posts it in this
+        room itself, so never send it again; one that could not be made is said here in one line."""
+        return json.dumps(await daemon.tool_picture(caller_room(ctx), prompt, file, model, made=caller_made(ctx)))
 
     @mcp.tool()
     async def render(path: str, width: int = 1200, scale: int = 2, *, ctx: Context) -> str:

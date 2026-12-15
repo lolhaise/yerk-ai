@@ -18,7 +18,9 @@ The session start: what a room's Claude Code process is handed before its first 
 
 2026-12-14, need-2026-12-14-201: 150,979 to 151,814, the 835 of `turn_down`'s entry on yerk_tools below; no other line lowered.
 
-- `total = 151814`
+2026-12-14, pictures-lend-2026-12-14 over need-2026-12-14-201 (main 989c52f0, at 151,814): 151,814 to 152,816, the 1,002 of Yerk AI's `picture` tool's entry on yerk_tools below; no other line lowered.
+
+- `total = 152816`
 
 ## [session_start.claude_code]
 
@@ -272,9 +274,11 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-14, need-2026-12-14-201: Yerk's own `turn_down` tool (a need the rooms filed declined on the owner's own words of the turn, its worker stopped and never built again, or taken back; the owner's rooms alone), 835 as a room's JSON spaces its entry, measured the way the `codes` (826) and `usage` (769) lines were, each of those read again at its own figure on this tree: yerk_tools 43,904 to 44,739. No other line was lowered to pay for it, the total rose by the 835 (to 151,814).
 
+2026-12-14, pictures-lend-2026-12-14 over need-2026-12-14-201 (main 989c52f0, at 44,739): Yerk AI's `picture` tool (a picture made from words, or one of the room's edited, by the box's own image tool, which the daemon runs and lends; on in an owner room, in a room with people only where its table says pictures = true), 1,002 as a room's JSON spaces its entry, built from the MCP server as a room is handed it and measured the way the `new_room` (1,359) and `schedule` (4,115) lines were, each read again at that figure on this tree: yerk_tools 44,739 to 45,741. No other line was lowered to pay for it, the total rose by the 1,002: 151,814 to 152,816.
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 44739`
+- `yerk_tools = 45741`
 - `deferred_tool_names = 6180`
 - `mcp__hands__ = 16284`
 - `mcp__web-ladder__web_image = 913`
@@ -1711,7 +1715,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-14, need-2026-12-14-201 folded again over post-roads-2-2026-12-13 (main 6237b472, at 51,121): 51,241, the folded tree counted, 51,121 plus the branch's 120 (daemon.py 67, needs.py 28, words.py 13, mcp_server.py 9, cli.py 3), no line both sides wrote alike; the files both changed, daemon.py and words.py, merged by themselves.
 
-- `lines = 51241`
+2026-12-14, pictures-lend-2026-12-14 over need-2026-12-14-201 (main 989c52f0, at 51,241): a room makes and edits pictures with the box's own image tool, OpenClaw's, which the daemon runs and lends (the owner's ask: a room gets what the box already has, never a build of it), not folded to fit: pictures.py 82 (lend, envelope, failed, price), daemon.py 67 (PICTURE_TOOL, makes_pictures, spec_for's allow, tool_picture, picture_not_made), words.py 19 (the tool's words), mcp_server.py 11 (the tool and its protocol line), ledger.py 5 (spend sets a row by its id), abilities.py 3 (OpenClaw's config as a key), card.py 3 (its row names the model), config.py 2 (ROOM_WORDS' pictures). 51,433: 51,241 plus 192.
+
+- `lines = 51433`
 
 ## Uncapped
 
