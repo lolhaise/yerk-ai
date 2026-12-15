@@ -322,7 +322,7 @@ def test_yerk_explain_voice_note_says_how_it_works_what_it_costs_and_that_it_is_
     assert tab["voice_note"]["keys"] == ["openai", "fish"]
     assert out[0] == f"{mark} voice_note: {said}"
     assert "How it works:" in out and [x[2:].split(":")[0] for x in out if x.startswith("- ")] == [
-        "Script", "Voice", "Sound", "Check", "Send", "Spend", "English only"]
+        "Script", "Voice", "Sound", "Check", "Send", "Its ledger row", "English only"]
     assert any(x.startswith("Cost: US$0 on Fish Audio s3-pro-free") for x in out)
     private = tmp_path / "p"
     shutil.copytree(EXAMPLE_PRIVATE, private)

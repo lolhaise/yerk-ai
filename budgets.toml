@@ -702,6 +702,9 @@
 # measures them so against this line in every run. 52,000 is that 46,810 rounded up to the thousand plus 5,000, about five
 # tools and no more, since this line is in every room's start and in the total. A change that takes the tools past it
 # raises it in the same change, with one dated line of why. The total, the sum, rose by the 6,259: 152,816 to 159,075.
+# 2026-12-15, people-cost-2-2026-12-15: six tools' descriptions name no price in any room (a person in a room with people
+# read them at every start), 85 characters fewer together as Claude Code counts them: schedule 2,890 to 2,867, transcribe
+# 545 to 540, picture 672 to 665, watch 1,597 to 1,564, transcripts 747 to 741, voice_note 533 to 522. The line stays.
 [session_start.claude_code]
 claude_code_prompt = 10966
 builtin_tools = 12132
@@ -840,6 +843,8 @@ skills = 0
 # the figure went on that room's word) took the mechanics file to 9,171, 9,295 with a checkout's path of 130
 # characters; so 9,300, a checkout's path of up to 135. No part was measured again to pay for it, so the total rose by
 # the 200, to 143,489 on main's 143,289.
+# 2026-12-15, people-cost-2-2026-12-15: the line on an x.com post and the one on a video in a post name no price, for every
+# room: the mechanics file 9,171 to 9,158, inside the 9,300, so the line and the total stay.
 [session_start.appended]
 mechanics = 9300
 persona = 11800
@@ -4014,4 +4019,8 @@ secs = 60
 # plus 12,340, rounded up to the thousand. A change that takes the package past it raises it in the same change, with one
 # dated line of why; a change under it writes no figure here. README's "About N lines of Python" is the package's own count
 # to the ten thousand (tests/test_owndocs.py): it changes only in the change that takes the code past 55,000.
+# 2026-12-15, people-cost-2-2026-12-15: an ability's brief in a room with people leaves out its cost, its free path and why
+# it is not built, by the same one rule, not folded to fit: abilities.py 3 (`told_cost` in state, census, brief and asked),
+# daemon.py 1 (recall_for reads it at the call). The tools' texts, the mechanics and words.py's lines were reworded in
+# place, the plug-in's own lines are outside this count.
 lines = 65000

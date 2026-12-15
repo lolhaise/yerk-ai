@@ -9,6 +9,29 @@ files into pieces changes.
 
 ## 2026-12-15
 
+### people-cost-2-2026-12-15 (no text a room with people is handed names a price)
+
+- people-cost-2026-12-15, below, took what a call cost out of a room with people's answers. This takes the words of cost out
+  of everything else such a room is handed, and one test now reads all of it, so a price in a new text is found by the
+  build.
+- Asked about an ability ("can you do deep research on this?"), a room with people gets its name and state, what it does,
+  how, and what it needs, with no `Cost:`, no `Free path:` and nothing on why one is not built; one on its free path reads
+  as on. An owner room's brief is as before, and `yerk explain NAME` says all of it.
+- Twenty-two entries of `abilities.toml` said in their `what`, `how` or `needs` what something costs ("a paid cloud browser",
+  "the Claude Code subscription") or used a word of price for something else ("the room stays free to talk"); each now
+  says the same with none, for every room. `price`, `tier`, `free_path` and `why_not` are unchanged.
+- The descriptions of `schedule`, `transcribe`, `picture`, `watch`, `transcripts` and `voice_note` and two lines of the
+  mechanics name no price in any room: a long recording, video or note "comes back refused until the owner says yes".
+  The gates, their amounts and an owner room's answers are unchanged.
+- Nine of the daemon's own lines lost a "free" or a "paid" for every room: what `watch` and `transcripts` say of a
+  video's own captions, three of `picture`'s refusals, and the note on an owner's message that came in mid-turn.
+- The web add-on, in a room with people: an answer's first line names the engine or the rung alone, `web_fetch`,
+  `web_search` and `web_image` describe the order they try things in with no word of cost, and the lines on a missing key
+  and on a wall say what cannot run and what to do. A provider's own words on a failed request pass there only when they
+  say nothing of money, else its HTTP status alone (a 402 always). An owner room's lines are as before, to the byte.
+- **Upgrading:** nothing to set; a room reads the new texts from its next start after the upgrade. An add-on of your own
+  keeps its words: what its entry says it does and needs is said in a room with people too, so name no price there.
+
 ### p4a-figures-2026-12-15 (a change that moves no bound writes no figure in budgets.toml or the tests)
 
 - budgets.toml no longer writes `[session_start] total` or `[per_message] cap`: each is the sum of the lines under it,
@@ -26,8 +49,6 @@ files into pieces changes.
   `[code] lines` is a ceiling of 65,000, `yerk_tools` a bound of 52,000 and `recall` one of 3,600, so a session start's
   total is 159,075 and a message's cap 7,250. An install with its own budgets.toml may keep writing the two sums: a
   number written there stands as written.
-
-
 
 ### post-roads-pins-2026-12-13 (six lines that keep a session's words out of a room that now answers someone else are each held by a test)
 

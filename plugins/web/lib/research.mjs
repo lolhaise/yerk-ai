@@ -30,12 +30,13 @@
 //   first sees it completed, so a compacted context or a new session reads it again for nothing; web_research_result
 //   with no run id lists the last week's (keptAnswers).
 // - `told` (common.mjs where): only a room that answers the owner alone is told a price, what a run cost or the day's
-//   booking. Unless it is true each line says the same with no figure and no word of money; what is booked, and the
+//   booking. Unless it is true each line says the same with no figure and no word of money, Exa's own words on a failed
+//   request among them (common.mjs worded: else the HTTP status alone); what is booked, and the
 //   ledgers' rows, are the same either way.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { readKey, rootOf, scrub, spend, withLock, workOf } from "./common.mjs";
+import { firstLine, plainly, readKey, rootOf, scrub, spend, withLock, workOf, worded } from "./common.mjs";
 import { pinned } from "./nolink.mjs";
 
 export const API = "https://api.exa.ai";
@@ -58,7 +59,6 @@ export const newRef = (now = Date.now()) => `yerk_${now.toString(36)}_${crypto.r
 const madeAt = (ref) => parseInt(REF.exec(ref)?.[1] ?? "", 36);
 
 export const usd = (n) => `US$${Math.round(n * 1000) % 10 ? n.toFixed(3) : n.toFixed(2)}`;
-const firstLine = (err) => String(err?.message || err).split("\n")[0].slice(0, 300);
 // The local calendar day, as search-plus names its you-daily line.
 export const dayStamp = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
@@ -68,7 +68,7 @@ export function effortRefusal(effort, { xhigh = false, told = false } = {}) {
   if (ROOM_EFFORTS.includes(effort) || (xhigh && effort === "xhigh")) return "";
   if (effort === "xhigh") return `effort xhigh${told ? ` (${usd(PRICE.xhigh)} a run)` : ""} needs the owner's yes, ask him in words; minimal, low, medium and high run without it.`;
   const fixed = xhigh ? Object.keys(PRICE) : ROOM_EFFORTS;
-  return `effort ${JSON.stringify(String(effort))} is not one of the fixed efforts (${fixed.join(", ")}); Exa's metered auto and ultra need the owner's yes for the run.`;
+  return `effort ${JSON.stringify(String(effort))} is not one of the fixed efforts (${fixed.join(", ")}); Exa's ${told ? "metered " : ""}auto and ultra need the owner's yes for the run.`;
 }
 
 // ---- the daily cap --------------------------------------------------------------------------
@@ -242,8 +242,8 @@ export function formatRun(run, effort, { wrap = (s) => s, kept = "", told = fals
   const parts = web ? [wrap(web)] : [];
   if (kept) parts.push(kept);
   if (run?.status !== "completed" && TERMINAL.has(run?.status)) {
-    const why = run.error?.message || run.error?.code || run.stopReason;
-    parts.push(`The run ${run.status}${why ? `: ${String(why).slice(0, 300).replace(/\.$/, "")}` : ""}.`);
+    const why = plainly(String(run.error?.message || run.error?.code || run.stopReason || "").slice(0, 300).replace(/\.$/, ""), { told });
+    parts.push(`The run ${run.status}${why ? `: ${why}` : ""}.`);
   }
   const c = costOf(run);
   parts.push(`[run ${run?.id} · ${run?.status} · effort ${effort || run?.request?.effort || run?.effort || "?"}${told ? ` · cost ${c === null ? "not reported" : `US$${c.toFixed(3)}`}` : ""}]`);
@@ -412,7 +412,7 @@ async function settle(key, run, { effort, query, at, every, deadline, signal, fi
   try {
     run = await pollRun(key, run, { every, deadline, signal });
   } catch (err) {
-    notes.push(`Polling stopped: ${scrub(firstLine(err), [key])}.`);
+    notes.push(`Polling stopped: ${scrub(worded(err, at.told), [key])}.`);
   }
   const finished = TERMINAL.has(run?.status);
   if (finished) {
@@ -433,14 +433,14 @@ async function settle(key, run, { effort, query, at, every, deadline, signal, fi
 
 // After a create that ended with no run: Exa's newest runs read for its reference every `every` ms until
 // `until` (one read at least); the run, else null with the last read's failure, if it failed.
-async function lookFor(key, ref, { every, until, deadline, signal }) {
+async function lookFor(key, ref, { every, until, deadline, signal, told }) {
   for (;;) {
     let failed = "";
     try {
       const run = await findRun(key, ref, { signal, deadline });
       if (run) return { run };
     } catch (err) {
-      failed = scrub(firstLine(err), [key]);
+      failed = scrub(worded(err, told), [key]);
     }
     if (signal?.aborted || Date.now() + every > until) return { run: null, failed };
     await delay(every, signal);
@@ -448,10 +448,10 @@ async function lookFor(key, ref, { every, until, deadline, signal }) {
 }
 
 // Why a create brought no run, as the reply says it.
-function noAnswer(err, ms) {
+function noAnswer(err, ms, told) {
   if (err?.status) return `Exa answered its start with HTTP ${err.status}`;
   if (err?.name === "TimeoutError") return `Exa had not answered its start after ${Math.round(ms / 1000)} s`;
-  return `its start got no answer from Exa (${firstLine(err)})`;
+  return `its start got no answer from Exa (${worded(err, told)})`;
 }
 
 // One research call. Refuses in one line before anything is spent (effort, key, cap), else books the
@@ -487,13 +487,13 @@ export async function research({ query, effort = "medium", schema, system }, o =
       try {
         unbook(price, { file: files.daily });
       } catch {}
-      return { error: scrub(firstLine(err), [key.value]) };
+      return { error: scrub(worded(err, at.told), [key.value]) };
     }
-    why = scrub(noAnswer(err, Date.now() - start), [key.value]);
+    why = scrub(noAnswer(err, Date.now() - start, at.told), [key.value]);
   }
   if (why) {
     // the run may be on Exa's side all the same, booked and billing: found by its reference, or the reference given
-    const found = await lookFor(key.value, ref, { every, until: Math.min(deadline, Date.now() + LOOK), deadline, signal });
+    const found = await lookFor(key.value, ref, { every, until: Math.min(deadline, Date.now() + LOOK), deadline, signal, told: at.told });
     if (!found.run?.id) return { pending: ref, why, note: found.failed ? `Its last lookup failed: ${found.failed}.` : "" };
     run = found.run;
   }
@@ -515,7 +515,7 @@ export async function researchResult(id, o = {}) {
   try {
     run = byRef ? await findRun(key.value, id, { signal, deadline }) : await getRun(key.value, id, { signal, deadline });
   } catch (err) {
-    return { error: scrub(firstLine(err), [key.value]) };
+    return { error: scrub(worded(err, at.told), [key.value]) };
   }
   if (byRef && !run?.id) return { unknown: id, old: Date.now() - madeAt(id) > 900000 };
   return settle(key.value, run, { at, every, deadline, signal, files, clock });

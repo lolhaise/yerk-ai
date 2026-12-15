@@ -569,7 +569,7 @@ def test_yerk_mail_watchs_help_is_in_docs_commands_md_as_yerk_docs_own_writes_it
 
 # D8: the one place a room learns to set this, and not a timed look at the inbox
 MAIL_WATCH = ("An email this room sent whose answer it waits for is a watch too, its line `yerk mail-watch` on a recurring `when` "
-              "(\"*:0/5\"): each run reads the inbox's headers with no model and costs nothing, and this room is told once when an "
+              "(\"*:0/5\"): each run reads the inbox's headers with no model, and this room is told once when an "
               "answer lands (`--from` and `--subject` name other mail to be told of), so waiting for an answer is never a timed check "
               "of the inbox.")
 
@@ -589,7 +589,7 @@ def test_the_mail_watch_ability_is_built_and_found_by_its_own_phrases_and_the_pa
     assert ab["state"] == "built" and ab["tier"] == "free" and ab["price"] == "none" and "why_not" not in ab and "upgrade" not in ab
     assert ab["what"] == ("A watch on the owner's mail that tells its room once when an email the room sent is answered, or when mail from "
                           "a named sender or with named words in its subject lands: a script job with deliver \"tell\" whose line is `yerk "
-                          "mail-watch` reads the headers of new mail each run with no model and for no money, prints nothing until a mail "
+                          "mail-watch` reads the headers of new mail each run with no model, prints nothing until a mail "
                           "matches, then prints one line that says where each mail is and never a word its sender wrote, and tells of "
                           "each mail once.")
     assert ab["asked_as"] == ["watch my email", "tell me when an email", "email alert", "mail alert", "tell me when they reply",

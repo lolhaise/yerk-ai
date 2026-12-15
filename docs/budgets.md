@@ -278,6 +278,8 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-15, p4a-figures-2026-12-15 (main ee0ca0fb, at 45,741): yerk_tools is a bound now, 52,000. Yerk AI's 38 tools come to 46,810 on main, each entry built from the MCP server as a room is handed it and measured the way the lines above were (1,069 over the line: owner-config's `config` tool, 1,223, came in with no raise), and tests/test_budget.py measures them so against this line in every run. 52,000 is that 46,810 rounded up to the thousand plus 5,000, about five tools and no more, since this line is in every room's start and in the total. A change that takes the tools past it raises it in the same change, with one dated line of why. The total, the sum, rose by the 6,259: 152,816 to 159,075.
 
+2026-12-15, people-cost-2-2026-12-15: six tools' descriptions name no price in any room (a person in a room with people read them at every start), 85 characters fewer together as Claude Code counts them: schedule 2,890 to 2,867, transcribe 545 to 540, picture 672 to 665, watch 1,597 to 1,564, transcripts 747 to 741, voice_note 533 to 522. The line stays.
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
 - `yerk_tools = 52000`
@@ -347,6 +349,8 @@ Yerk AI's own parts, joined into the one file passed by --append-system-prompt-f
 2026-12-06, need-2026-12-06-152: the code line's clause (a plug-in's code is the checkout its rooms run, which `worker` report names as a branch's `repo`, open to an owner room's Read and Grep like Yerk's own, so a claim on how a plug-in does a thing is checked there; a room asked to check a plug-in worker's claim about the code its rooms run had its Grep of that checkout refused, the worker's own worktree the one copy open) took the mechanics file to 8,965, 9,089 with a checkout's path of 130 characters; so 9,100, a checkout's path of up to 141. No part was measured again to pay for it, so the total rose by the 100, to 139,139 on main's 139,039.
 
 2026-12-10, need-2026-12-09-165: the line on another room's work files (`rooms/<name>/work/` beside the room's own, open to an owner room's Read and Grep, a sealed room's none, so a figure another room gave is checked in its files before it is used; a room asked to put such a figure on a document had its Read of the other room's file refused, and the figure went on that room's word) took the mechanics file to 9,171, 9,295 with a checkout's path of 130 characters; so 9,300, a checkout's path of up to 135. No part was measured again to pay for it, so the total rose by the 200, to 143,489 on main's 143,289.
+
+2026-12-15, people-cost-2-2026-12-15: the line on an x.com post and the one on a video in a post name no price, for every room: the mechanics file 9,171 to 9,158, inside the 9,300, so the line and the total stay.
 
 - `mechanics = 9300`
 - `persona = 11800`
@@ -1756,6 +1760,8 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 2026-12-15, people-cost-2026-12-15 (fix 1): the web plug-in's answers name no figure in a room with people either, told by the same one rule: the daemon writes its answer into each add-on's env at every start, not folded to fit: mcp_server.py 7 (room_servers' `told`), config.py 3 (TOLD_COST), workers.py 2 (a worker's add-ons), daemon.py 1. The plug-in's own lines are outside this count. 51,943: 51,930 plus 13.
 
 2026-12-15, p4a-figures-2026-12-15 (main ee0ca0fb, at 51,943): [code] lines is a ceiling with headroom now, 65,000, no longer the count. The package was 51,943 lines on main and rose 12,340 in the 14 days before (39,603 at 65a72095): 51,943 plus 12,340, rounded up to the thousand. A change that takes the package past it raises it in the same change, with one dated line of why; a change under it writes no figure here. README's "About N lines of Python" is the package's own count to the ten thousand (tests/test_owndocs.py): it changes only in the change that takes the code past 55,000.
+
+2026-12-15, people-cost-2-2026-12-15: an ability's brief in a room with people leaves out its cost, its free path and why it is not built, by the same one rule, not folded to fit: abilities.py 3 (`told_cost` in state, census, brief and asked), daemon.py 1 (recall_for reads it at the call). The tools' texts, the mechanics and words.py's lines were reworded in place, the plug-in's own lines are outside this count.
 
 - `lines = 65000`
 

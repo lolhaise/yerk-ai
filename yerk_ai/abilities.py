@@ -125,13 +125,15 @@ def absent(ab: dict[str, Any], s: Any) -> str:
     return ", ".join(gone[:-1]) + " and " + gone[-1] if len(gone) > 1 else "".join(gone)
 
 
-def state(name: str, ab: dict[str, Any], tab: dict[str, dict[str, Any]], s: Any, named: bool = True) -> tuple[str, str]:
+def state(name: str, ab: dict[str, Any], tab: dict[str, dict[str, Any]], s: Any, named: bool = True,
+          told_cost: bool = True) -> tuple[str, str]:
     """(mark, words): on; needs <provider>; runs on the free path (the ability that lifts it is off); known, not built
     (described only, decision 26); an add-on (a `repo` or an `install`) installed, missing a part, or not installed, as the
     install itself says (addons.missing). A key-tier one is on when every key its `keys` names is there (a|b: either),
     each looked at, never read. A built one, no add-on, whose `programs` names one the daemon would not find says which
     is not on this machine, after the key it lacks if it lacks one (absent). `named` false is the census's form, short
-    enough to group by: a program is not on this machine, unnamed, and one lacking its key too stays under its key."""
+    enough to group by: a program is not on this machine, unnamed, and one lacking its key too stays under its key. One on
+    its free path is on to a room not told what a call cost (`told_cost` false)."""
     if "repo" in ab or "install" in ab:                 # an add-on: the install says; "described" is for one with no repo
         if (st := getattr(s, "state", None)) is None or not (st / addons.DIR / name / addons.MANIFEST).is_file():
             return words.ability("available", name=name)
@@ -148,7 +150,7 @@ def state(name: str, ab: dict[str, Any], tab: dict[str, dict[str, Any]], s: Any,
     if gone:
         return words.ability("program" if named else "program_any", programs=gone)
     if (up := str(ab.get("upgrade", ""))) and up in tab and state(up, tab[up], tab, s)[0] != words.DONE:
-        return words.ability("free")
+        return words.ability("free" if told_cost else "on")
     return words.ability("on")
 
 
@@ -158,13 +160,13 @@ def line(name: str, ab: dict[str, Any], tab: dict[str, dict[str, Any]], s: Any) 
     return words.line(f"{mark} {name}: {said}")
 
 
-def census(tab: dict[str, dict[str, Any]], s: Any) -> list[str]:
+def census(tab: dict[str, dict[str, Any]], s: Any, told_cost: bool = True) -> list[str]:
     """Every other ability's name grouped by its state here, built ones first, a line per state: the
     answer to "what can you do", short enough to ride whole under the per-message recall cap: the abilities missing a
     program are one line whatever the program (state's `named` false), since each one's own paragraph names it."""
     groups: dict[str, list[str]] = {}
     for name, ab in sorted(((n, a) for n, a in tab.items() if n != SELF), key=lambda kv: kv[1].get("state", "built") == "described"):
-        groups.setdefault(state(name, ab, tab, s, named=False)[1], []).append(name)
+        groups.setdefault(state(name, ab, tab, s, named=False, told_cost=told_cost)[1], []).append(name)
     return [f"{said} ({len(names)}): {', '.join(names)}." for said, names in groups.items()]
 
 
@@ -202,18 +204,19 @@ def explain(name: str, ab: dict[str, Any], tab: dict[str, dict[str, Any]], s: An
     return out
 
 
-def brief(name: str, ab: dict[str, Any], tab: dict[str, dict[str, Any]], s: Any) -> str:
+def brief(name: str, ab: dict[str, Any], tab: dict[str, dict[str, Any]], s: Any, told_cost: bool = True) -> str:
     """The explain lines as one paragraph for a room, under the per-message recall cap: each `how`
-    step by its lead words (what comes before its colon); `yerk explain NAME` has the rest."""
-    _, said = state(name, ab, tab, s)
+    step by its lead words (what comes before its colon); `yerk explain NAME` has the rest. Its cost, its free path and why
+    it is not built are the owner's to read: left out in a room not told what a call cost (`told_cost`, Yerkd.told_cost)."""
+    _, said = state(name, ab, tab, s, told_cost=told_cost)
     if name == SELF:
-        return " ".join([f"{name}, a Yerk AI ability ({said}): {ab['what']}", *census(tab, s)])
+        return " ".join([f"{name}, a Yerk AI ability ({said}): {ab['what']}", *census(tab, s, told_cost)])
     how = "; ".join(str(x).split(":", 1)[0] for x in ab.get("how", []))
     up, here = built_part(ab, tab), emails.here(getattr(s, "private", None)) if name == FROM else ""
     parts = [f"{name}, a Yerk AI ability ({said}): {ab['what']}", f"{HOW[ab.get('state', 'built')]} {how}." if how else "",
-             f"Needs: {ab['needs']}.", f"Cost: {ab.get('price') or 'nothing, it runs on the box'}.",
-             f"Free path: {ab['free_path']}.", f"Here: {here}." if here else "", f"Built part: {up}." if up else "",
-             f"Why it is not built: {ab['why_not']}" if ab.get("why_not") else ""]
+             f"Needs: {ab['needs']}.", f"Cost: {ab.get('price') or 'nothing, it runs on the box'}." if told_cost else "",
+             f"Free path: {ab['free_path']}." if told_cost else "", f"Here: {here}." if here else "", f"Built part: {up}." if up else "",
+             f"Why it is not built: {ab['why_not']}" if told_cost and ab.get("why_not") else ""]
     return " ".join(x for x in parts if x)
 
 
@@ -223,17 +226,17 @@ def phrase(text: str) -> re.Pattern[str]:
     return re.compile(rf"\b{re.escape(text)}\b")
 
 
-def asked(prompt: str, s: Any, tab: dict[str, dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+def asked(prompt: str, s: Any, tab: dict[str, dict[str, Any]] | None = None, told_cost: bool = True) -> list[dict[str, Any]]:
     """The abilities a room message names by one of its `asked_as` phrases, as entries for the
-    per-message recall part (`brief`), so the room answers from the manifest in its own words, never
-    "I can't" and never a guess."""
+    per-message recall part (`brief`, with the room's `told_cost`), so the room answers from the manifest in its own words,
+    never "I can't" and never a guess."""
     try:
         tab = manifest(getattr(s, "state", None)) if tab is None else tab
     except (OSError, ValueError, KeyError) as e:
         log.warning("abilities: the manifest could not be read: %s", e)
         return []
     low = prompt.lower()
-    return [{"key": name, "text": brief(name, ab, tab, s), "cite": f"yerk explain {name}"} for name, ab in tab.items()
+    return [{"key": name, "text": brief(name, ab, tab, s, told_cost), "cite": f"yerk explain {name}"} for name, ab in tab.items()
             if any(phrase(str(p).lower()).search(low) for p in ab.get("asked_as", []))]
 
 

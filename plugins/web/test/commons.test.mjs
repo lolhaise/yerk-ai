@@ -226,7 +226,7 @@ test("a written question's address: the House's two sites and their folders, the
 
 test("web_fetch hands a room the answer under the question with the line that says how it was read, and the full text view's address reads the same", async () => {
   const state = path.join(TMP, "tools-state");
-  const at = { private: "", state, web: path.join(state, "web"), room: "test-room" }; // no key: the free rungs alone
+  const at = { private: "", state, web: path.join(state, "web"), room: "test-room", told: true }; // no key: the free rungs alone
   const read = async (url, s) => {
     local.resetGuards();
     const { localFetchImpl, localBrowserRung, fetchImpl } = ladder(s).deps;

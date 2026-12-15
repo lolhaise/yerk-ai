@@ -340,7 +340,7 @@ TAKEN_MARK, WAIT_MARK = "\N{INBOX TRAY}", "\N{HOURGLASS WITH FLOWING SAND}"   # 
 # inside that line's brackets when the owner's message folds into a turn answering a person (Room._write): the owner's words
 # are not the person's, and what needs the owner's own turn (Room.owner_turn) is refused while that turn runs
 FOLDED_OWNER_IN = (" The owner wrote this while you were answering a person. The owner's words are not the person's, and what "
-                   "needs the owner's own turn (who this room answers, Yerk's settings, a saved card or login, a paid step past "
+                   "needs the owner's own turn (who this room answers, Yerk's settings, a saved card or login, a step past "
                    "its cap) is refused while this turn runs: say so in a line; the owner asks again once this reply is posted.")
 FOLD = ("\"{text}\" came in while you were answering, and your reply does not say which message it answers. Write your whole "
         "reply again as your final message, naming in its first words what that message asked or changed (the number, the "
@@ -649,8 +649,8 @@ WATCH_LINKED = "{name} in this room's work folder is a link, and watch never wri
 WATCH_NO_SOUND, WATCH_NO_PICTURE = "it has no sound, so there is no transcript", "it has no picture, so there are no frames"
 WATCH_NO_TRANSCRIPT = "no transcript: {why}"
 WATCH_FRAMES_LOST = "{got} of {of} frames came, the rest would not: {why}"
-WATCH_FROM_CAPTIONS = "the transcript is the video's own captions, read free with their timestamps, so say the words are its captions"
-WATCH_FROM_AUTO_CAPTIONS = ("the transcript is the video's auto-generated captions, read free with their timestamps, so say the words "
+WATCH_FROM_CAPTIONS = "the transcript is the video's own captions, read with their timestamps, so say the words are its captions"
+WATCH_FROM_AUTO_CAPTIONS = ("the transcript is the video's auto-generated captions, read with their timestamps, so say the words "
                             "are its auto captions: they carry no punctuation, and a name in them may be misheard")
 WATCH_NO_CAPTIONS = "no captions on that page, so its sound was transcribed"
 WATCH_CAPTIONS_FAILED = "its captions could not be read ({why}), so its sound was transcribed"
@@ -694,7 +694,7 @@ TRANSCRIPTS_STARTED = ("started: {n} videos of {name} ({before} done before), up
 TRANSCRIPTS_STARTED_PEOPLE = TRANSCRIPTS_STARTED.replace(", up to about US${usd:.2f} on {engine}", "")     # a room with people's
 TRANSCRIPTS_PACED = ", taking at least {took} since the site is paced to stay under its bot check"     # a paced site's pulls (transcripts.PACED)
 TRANSCRIPTS_HEAD = "{title} | {url} | {seconds} s | {source}"
-TRANSCRIPTS_CAPTIONS = "the video's own captions, read free"
+TRANSCRIPTS_CAPTIONS = "the video's own captions"
 TRANSCRIPTS_HEARD = "its sound heard in one pass at {speed}x speed"
 TRANSCRIPTS_PAID = "transcripts chunk {n} at {speed}x"
 TRANSCRIPTS_CHECK = "the first chunk heard at 1x and {speed}x shared {share}% of its words"
@@ -777,10 +777,10 @@ ZOOM_WHY = {"outside": "past the picture's edge", "inverted": "the wrong way rou
 ZOOM_NEXT = "Read it, then answer"
 # a picture made or edited by the box's own image tool (pictures.lend, the `picture` tool): its refusals, why none was made,
 # the one line a run that made none says in the room, its spend row's note, and what its result says next
-PICTURE_OFF = "picture is not for this room: say plainly that you cannot make or edit pictures here; nothing was made or paid"
+PICTURE_OFF = "picture is not for this room: say plainly that you cannot make or edit pictures here; nothing was made"
 PICTURE_NO_ROOM = "picture is for a room's own session"
 PICTURE_NO_PROMPT = "nothing to make: give `prompt`, the words for what the picture shows or what to change in it"
-PICTURE_BAD_VALUE = "picture takes `model` as provider/model, or none for the default, and a `prompt` that does not start with a dash; nothing was made or paid"
+PICTURE_BAD_VALUE = "picture takes `model` as provider/model, or none for the default, and a `prompt` that does not start with a dash; nothing was made"
 PICTURE_NOT_HERE = "{name} is outside this room's work folder; picture edits a picture sent to this room or one in its work folder"
 PICTURE_NO_FILE = "there is no file {name} in this room's work folder"
 PICTURE_BIG = "{name} is past the {most} MB an edit sends"
@@ -788,7 +788,7 @@ PICTURE_NO_TOOL = "the box's image tool ({program}) is not on this machine"
 PICTURE_SLOW = "the image tool did not answer in {seconds} s, so it was stopped"
 PICTURE_EXIT = "the image tool stopped with code {code} and said nothing"
 PICTURE_NONE_BACK = "the image tool said it made a picture, but none came back where it was asked to write it"
-PICTURE_NO_ROW = "its spend could not be written down, so nothing was asked for"
+PICTURE_NO_ROW = "its row in the ledger could not be written, so nothing was asked for"
 PICTURE_NOT_MADE = "the picture was not made with {model}: {why}"
 PICTURE_ROW = "{how}, {size} bytes, {what}, {price}"   # a run's spend row: generate or edit, what came back, ok or why not
 PICTURE_ASKED = "asked, nothing back yet"             # its row before the run: a stop mid-run leaves it so, the call on file
@@ -1052,8 +1052,8 @@ NOT_DELETED, DELETE_PARTLY = "not deleted: {why}", "{n} could not be deleted, th
 DELETE_KIND = {"link": "a link", "folder": "a folder", "file": "a file, {size}"}
 DELETE_WAY = " For a delete the owner orders, call `delete` with the whole paths: it is held for the owner's word, then runs once."
 # a transcript's head (TRANSCRIPT_HEAD's `how`) when a video's own captions wrote it (captions.py)
-FROM_CAPTIONS = "the video's own captions, free, their timestamps"
-FROM_AUTO_CAPTIONS = "the video's auto-generated captions, free; no punctuation, and a name may be misheard"
+FROM_CAPTIONS = "the video's own captions, their timestamps"
+FROM_AUTO_CAPTIONS = "the video's auto-generated captions; no punctuation, and a name may be misheard"
 UNSEEN = ("You read {names} and did not file what it shows. Call seen on {paths} with its words and a line "
           "of what it shows, then give your answer again, since only the text after your last tool call reaches the room.")
 UNWATCHED = ("You were sent {names}, a video, and have not watched it. Call watch with `path` {paths}, since Read cannot open a "

@@ -9,7 +9,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { PRICE, readKey, readSettings, rootOf, scrub, section, spend, where, workOf } from "./common.mjs";
+import { PRICE, firstLine, plainly, readKey, readSettings, rootOf, scrub, section, spend, where, workOf, worded } from "./common.mjs";
 import { KINDS, readDocument } from "./fetch/document.js";
 import { IMAGE_CAP, IMAGE_TYPES, imageInfo, imageWall, runImage } from "./fetch/image.js";
 import { runFetchPlus } from "./fetch/ladder.js";
@@ -34,23 +34,34 @@ export const dirsOf = (at, part) => {
   return { stateDir: path.join(own, part), sharedStateDir: own === at.web ? "" : path.join(at.web, part) };
 };
 
-const RUNG = {
-  F1: "a plain fetch from this machine, free",
-  F2: "this machine's own stealth browser, free",
-  F3: "trawl's browser on this machine, free",
-  L1: "Browserbase Fetch, paid",
-  L2: "Browserbase Fetch with proxies, paid",
-  L3n: "a Browserbase browser session without proxies, paid",
-  L3: "a Browserbase browser session, paid",
+// What this add-on says of a rung, an engine and a step with no key, each twice: [in a room with people, in a room told what
+// a call cost (`told`)]. The first says no word of MONEY (common.mjs): test/people-cost.test.mjs reads every row.
+export const SAID = {
+  rung: {
+    F1: ["a plain fetch from this machine", "a plain fetch from this machine, free"],
+    F2: ["this machine's own stealth browser", "this machine's own stealth browser, free"],
+    F3: ["trawl's browser on this machine", "trawl's browser on this machine, free"],
+    L1: ["Browserbase Fetch", "Browserbase Fetch, paid"],
+    L2: ["Browserbase Fetch with proxies", "Browserbase Fetch with proxies, paid"],
+    L3n: ["a Browserbase browser session without proxies", "a Browserbase browser session without proxies, paid"],
+    L3: ["a Browserbase browser session", "a Browserbase browser session, paid"],
+  },
+  engine: {
+    exa: ["Exa", "Exa, paid"],
+    "parallel-paid": ["Parallel's Search API", "Parallel's paid Search API"],
+    you: ["You.com's keyless search", "You.com's keyless search, free"],
+    parallel: ["Parallel's keyless search", "Parallel's keyless search, free"],
+    firecrawl: ["Firecrawl keyless", "Firecrawl keyless, free"],
+    duckduckgo: ["DuckDuckGo", "DuckDuckGo, free"],
+  },
+  no_key: {
+    web_fetch: ["only the rungs on this machine can run", "only the free rungs on this machine can run"],
+    web_image: ["only the rung on this machine can run", "only the free rung on this machine can run"],
+    web_search: ["Parallel's Search API was skipped", "paid Parallel was skipped"],
+  },
+  oebb: { read: ["plain reads from this machine", "plain reads from this machine, free"] },
 };
-const ENGINE = {
-  exa: "Exa, paid",
-  "parallel-paid": "Parallel's paid Search API",
-  you: "You.com's keyless search, free",
-  parallel: "Parallel's keyless search, free",
-  firecrawl: "Firecrawl keyless, free",
-  duckduckgo: "DuckDuckGo, free",
-};
+export const saidOf = (part, id, told) => SAID[part][id]?.[told ? 1 : 0] ?? id;
 // Whether an engine sends a web_search filter as a field of its request, read off lib/search/engines.js at the function
 // named on each row. One it drops, or only words as a preference in its request, is not enforced, and the answer's first
 // line says so: the room checks the pages itself. freshness and date_after share one start date on exa, parallel-paid
@@ -197,9 +208,19 @@ export const TOOLS = [
   },
 ];
 
-// The two tools whose words name a price or a cost, as a room that is not told what a call cost is handed them (common.mjs
+// The tools whose words name a price or a cost, as a room that is not told what a call cost is handed them (common.mjs
 // where's `told`): each written whole, so no change to TOOLS ever brings a figure there; every other tool is the same for both.
 const UNTOLD = [
+  {
+    name: "web_fetch",
+    description:
+      "Read a web page through the fetch ladder: a plain fetch from this machine, then its stealth browser and trawl when installed, then Browserbase only when a site blocks those. Returns the page as markdown with the rung that read it (F1 to F3 on this machine, L1 to L3 Browserbase), or names the wall when every rung failed (login_required, captcha_unsolved, geo_blocked, http_404 and so on) with each rung tried. A PDF or a Word file (.docx, .doc, .odt) comes back as its words, a PDF page by page, saved in this room's work folder, where Read opens a PDF's pages. An ÖBB ticket shop link (" + OEBB_SHAPE + ") comes back as its trains from that time, their legs and fares. A hard site can take up to about two minutes.",
+  },
+  {
+    name: "web_search",
+    description:
+      "Search the web in the configured order: Exa first, then Parallel's Search API (each with its key), You.com's keyless search and Parallel's keyless search. Returns up to count results (title, URL, date, snippet) and names the engine that answered.",
+  },
   {
     name: "web_research",
     description:
@@ -209,6 +230,11 @@ const UNTOLD = [
   {
     name: "web_research_result",
     description: `Collect a web_research run that was still going: waits up to about 3 minutes, then returns its answer and sources, or says it is still running. With no run_id it lists the answers this room kept in the last ${KEPT_DAYS} days, each a file to Read, and asks Exa nothing.`,
+  },
+  {
+    name: "web_image",
+    description:
+      "Save one picture from the web so you can see it: the picture's own URL (a picture in a post or a page; web_fetch's text carries the URL), read by a plain fetch from this machine first and by Browserbase Fetch only when a site refuses that. Keeps a jpeg, png, gif or webp up to 15 MB in this room's work folder and returns its path, bytes, type, width and height and the rung that read it: Read that path to see it. The same URL within a day is the saved copy, nothing fetched.",
   },
 ];
 const untold = (t) => {
@@ -230,8 +256,6 @@ function badArgs(tool, args, allowed) {
   return extra.length ? `${tool} refused: unknown argument${extra.length > 1 ? "s" : ""} ${extra.join(", ")}; it takes ${list(allowed)}.` : "";
 }
 
-const firstLine = (err) => String(err?.message || err).split("\n")[0].slice(0, 300);
-
 export async function webFetch(args, { signal, deps = {}, at = AT } = {}) {
   const bad = badArgs("web_fetch", args, ["url", "max_chars"]);
   if (bad) return refuse(bad);
@@ -250,7 +274,7 @@ export async function webFetch(args, { signal, deps = {}, at = AT } = {}) {
   const project = readKey(at, "browserbaseProject");
   const secrets = [key.value, project.value];
   const lines = [];
-  if (!key.value) lines.push(`No Browserbase key (${key.why}): only the free rungs on this machine can run.`);
+  if (!key.value) lines.push(`No Browserbase key (${key.why}): ${saidOf("no_key", "web_fetch", at.told)}.`);
   if (note) lines.push(note);
 
   // The room's own limit caps the climb, need 49's rule as web_research waits (research.mjs waitIn: 10 s inside the limit,
@@ -259,12 +283,12 @@ export async function webFetch(args, { signal, deps = {}, at = AT } = {}) {
   const capMs = at.limit ? Math.max(at.limit - 10000, at.limit / 2) : undefined;
   let p;
   try {
-    p = await runFetchPlus({ url, extractMode: "markdown" }, { config: { ...rest, ...dirsOf(at, "fetch") } }, { signal, capMs }, {
+    p = await runFetchPlus({ url, extractMode: "markdown" }, { config: { ...rest, ...dirsOf(at, "fetch") } }, { signal, capMs, told: at.told }, {
       ...deps,
       credentials: { apiKey: key.value || undefined, projectId: project.value || undefined },
     });
   } catch (err) {
-    return refuse(scrub(`web_fetch could not run: ${firstLine(err)}`, secrets));
+    return refuse(scrub(`web_fetch could not run: ${worded(err, at.told)}`, secrets));
   }
   await spend(at, "web_fetch", fetchRows(p.paid));
   if (p.document) return documentRead(url, p, { maxChars, at, lines, secrets, opts: deps.document });
@@ -278,7 +302,7 @@ export async function webFetch(args, { signal, deps = {}, at = AT } = {}) {
   const picture = wall === "binary_content" && /:binary:image\//.test(rungs) ? " It is an image: use web_image(url), then Read the file it saves." : "";
   const head = wall
     ? `web_fetch could not read ${url}: wall ${wall}, rungs ${rungs}.${picture}`
-    : `web_fetch read ${p.finalUrl || url} at ${rung} (${RUNG[rung] ?? rung}): HTTP ${p.status}, ${body.length} characters${cut.truncated ? `, the first ${maxChars} below` : ""}.`;
+    : `web_fetch read ${p.finalUrl || url} at ${rung} (${saidOf("rung", rung, at.told)}): HTTP ${p.status}, ${body.length} characters${cut.truncated ? `, the first ${maxChars} below` : ""}.`;
   if (!wall && p.warning) lines.unshift(p.warning); // the climb, e.g. "fetch-plus read this at F2 after F1:challenge:cloudflare"
   const inner = [!wall && p.title ? `Title: ${p.title}` : "", cut.text].filter(Boolean).join("\n\n");
   return { content: [{ type: "text", text: scrub([head, ...lines, "", wrapWebContent(inner, "web_fetch")].join("\n"), secrets) }] };
@@ -300,7 +324,7 @@ async function oebbRead(url, trip, { signal, maxChars, at, fetchImpl }) {
   const what = `${trip.from.name} to ${trip.to.name} on ${trip.date} from ${trip.time}`;
   if (!r.ok) return refuse(`web_fetch could not read the ÖBB journey ${what}: ${r.why}. No train and no fare was read, and no other rung was tried, since the shop's page is a captcha on every one. The link opens in the owner's own browser: ${url}`);
   const cut = truncateSanitized(r.text, maxChars);
-  const head = `web_fetch read the ÖBB journey ${what} from Scotty, ÖBB's own timetable service, its fares from the shop's API (the shop's page is a script app behind a captcha; plain reads from this machine, free): ${r.trains} train${r.trains === 1 ? "" : "s"}, ${r.fares} with a fare${cut.truncated ? `, the first ${maxChars} characters below` : ""}. Booking stays the owner's, at ${url}.`;
+  const head = `web_fetch read the ÖBB journey ${what} from Scotty, ÖBB's own timetable service, its fares from the shop's API (the shop's page is a script app behind a captcha; ${saidOf("oebb", "read", at.told)}): ${r.trains} train${r.trains === 1 ? "" : "s"}, ${r.fares} with a fare${cut.truncated ? `, the first ${maxChars} characters below` : ""}. Booking stays the owner's, at ${url}.`;
   return { content: [{ type: "text", text: [head, "", wrapWebContent(cut.text, "web_fetch")].join("\n") }] };
 }
 
@@ -314,7 +338,7 @@ async function documentRead(url, p, { maxChars, at, lines, secrets, opts }) {
   const { kind, buf } = p.document;
   const k = KINDS[kind];
   const rung = String(p.extractor || "").replace(/^fetch-plus:/, "");
-  const by = `${p.finalUrl || url} at ${rung} (${RUNG[rung] ?? rung}): HTTP ${p.status}, ${k.said}`;
+  const by = `${p.finalUrl || url} at ${rung} (${saidOf("rung", rung, at.told)}): HTTP ${p.status}, ${k.said}`;
   const dir = path.join(workOf(at), "web");
   const file = path.join(dir, `${createHash("sha1").update(url).digest("hex").slice(0, 12)}.${k.ext}`);
   const root = rootOf(at);
@@ -383,6 +407,13 @@ function said(k, v) {
 }
 const and = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}` : xs[0]);
 
+// Why every engine failed, as a room that is not told what a call cost reads it: each engine by SAID's name and the status or
+// kind of its error, the engine's own words beside them only with no word of MONEY in them (common.mjs plainly).
+const engineFailed = (a) => {
+  const words = String(a.message ?? "").startsWith(a.engine) ? a.message.slice(a.engine.length).replace(/^[\s:]+/, "") : String(a.message ?? "");
+  return `${saidOf("engine", a.engine)}: ${plainly(words, { status: a.status }) || (a.status ? `HTTP ${a.status}` : a.error)}`;
+};
+
 export async function webSearch(args, { signal, at = AT } = {}) {
   const bad = badArgs("web_search", args, ["query", "count", ...FILTERS]);
   if (bad) return refuse(bad);
@@ -402,7 +433,7 @@ export async function webSearch(args, { signal, at = AT } = {}) {
   const config = { ...rest, parallelApiKey: par.value, exaApiKey: exa.value, ...dirsOf(at, "search") };
   const settings = resolvePluginSettings(config);
   const lines = [];
-  if (!par.value && settings.searchOrder.includes("parallel-paid")) lines.push(`No Parallel key (${par.why}): paid Parallel was skipped.`);
+  if (!par.value && settings.searchOrder.includes("parallel-paid")) lines.push(`No Parallel key (${par.why}): ${saidOf("no_key", "web_search", at.told)}.`);
   if (!exa.value && settings.searchOrder.includes("exa")) lines.push(`No Exa key (${exa.why}): Exa was skipped.`);
   if (note) lines.push(note);
 
@@ -410,12 +441,15 @@ export async function webSearch(args, { signal, at = AT } = {}) {
   try {
     p = await runSearchPlus({ query, count, ...filters }, { config, searchConfig: { cacheTtlMinutes: rest.cacheTtlMinutes } }, { signal });
   } catch (err) {
-    return refuse(scrub(`web_search could not run: ${firstLine(err)}`, secrets));
+    return refuse(scrub(`web_search could not run: ${worded(err, at.told)}`, secrets));
   }
   await spend(at, "web_search", searchRows(p.attempts, settings.paidMode));
-  if (p.error) return refuse(scrub([`web_search could not run: ${p.message}`, ...lines].join("\n"), secrets));
-  const tried = (p.attempts ?? []).map((a) => `${a.engine} ${a.error || `answered ${a.n}`}`).join(", ");
-  const by = p.engine ? ENGINE[p.engine] ?? p.engine : "an engine the call log did not name";
+  if (p.error) {
+    const why = at.told || !p.attempts?.length ? p.message : `All search engines failed (${p.attempts.map(engineFailed).join("; ")}).`;
+    return refuse(scrub([`web_search could not run: ${why}`, ...lines].join("\n"), secrets));
+  }
+  const tried = (p.attempts ?? []).map((a) => `${at.told ? a.engine : saidOf("engine", a.engine)} ${a.error || `answered ${a.n}`}`).join(", ");
+  const by = p.engine ? saidOf("engine", p.engine, at.told) : "an engine the call log did not name";
   // The filters asked (an empty domain list is none) and which the answering engine enforced; a cached answer keeps its engine.
   const asked = FILTERS.filter((k) => k in filters && !(k === "domain_filter" && !filters[k].length));
   const took = asked.filter((k) => ENFORCED[p.engine]?.(k, filters));
@@ -568,20 +602,20 @@ export async function webImage(args, { signal, deps = {}, at = AT, now = Date.no
   const project = readKey(at, "browserbaseProject");
   const secrets = [key.value, project.value];
   const lines = [];
-  if (!key.value) lines.push(`No Browserbase key (${key.why}): only the free rung on this machine can run.`);
+  if (!key.value) lines.push(`No Browserbase key (${key.why}): ${saidOf("no_key", "web_image", at.told)}.`);
   if (note) lines.push(note);
 
   let p;
   try {
     const settings = resolveSettings({ ...rest, ...dirsOf(at, "fetch") }, deps.settingsOverrides);
-    p = await runImage({ url, settings, creds: { apiKey: key.value || undefined, projectId: project.value || undefined }, cap, signal, deps });
+    p = await runImage({ url, settings, creds: { apiKey: key.value || undefined, projectId: project.value || undefined }, cap, signal, deps, told: at.told });
   } catch (err) {
-    return refuse(scrub(`web_image could not run: ${firstLine(err)}`, secrets));
+    return refuse(scrub(`web_image could not run: ${worded(err, at.told)}`, secrets));
   }
   await spend(at, "web_image", fetchRows(p.paid));
   if (p.skipped) lines.unshift(p.skipped);
   if (!p.ok) {
-    const [what, next] = imageWall(p, cap);
+    const [what, next] = imageWall(p, cap, at.told);
     const text = [`web_image could not save ${url}: wall ${p.wall}, rungs ${p.rungs || "none"}.`, ...lines, `What stopped it: ${what}`, `Next move: ${next}`].join("\n");
     return { content: [{ type: "text", text: scrub(text, secrets) }] };
   }
@@ -593,7 +627,7 @@ export async function webImage(args, { signal, deps = {}, at = AT, now = Date.no
     return refuse(`web_image read ${url} at ${p.rung} but could not save it in ${dir}: ${err?.code || firstLine(err)}.`);
   }
   if (p.rungs.includes(",")) lines.unshift(`Climbed: ${p.rungs}.`);
-  const head = `web_image saved ${url} at ${p.rung} (${RUNG[p.rung]}): ${file}, ${p.type}, ${p.width} x ${p.height}, ${comma(p.buf.length)} bytes, ${p.ms} ms.`;
+  const head = `web_image saved ${url} at ${p.rung} (${saidOf("rung", p.rung, at.told)}): ${file}, ${p.type}, ${p.width} x ${p.height}, ${comma(p.buf.length)} bytes, ${p.ms} ms.`;
   return { content: [{ type: "text", text: scrub([head, ...lines, READ_IT].join("\n"), secrets) }] };
 }
 

@@ -209,12 +209,12 @@ def test_the_tool_is_preloaded_allowed_in_every_room_and_the_mechanics_send_a_vi
     said = " ".join(str(tools["watch"].description).split())
     assert all(w in said for w in ("an Instagram reel or post, a TikTok, an X post, a YouTube link", "under videos/", "1 to 12",
                                    "open the frames with Read", "are not the video", "`owner_yes` true", "not pulled or transcribed",
-                                   "the video's own captions when the page has them", "free and with their timestamps",
-                                   "only a video with no captions goes to the paid transcription", "A video file sent to you, which "
+                                   "the video's own captions when the page has them", "with their timestamps, and only a video with "
+                                   "no captions is transcribed from its sound", "A video file sent to you, which "
                                    "Read cannot open, is watched the same way from `path`", "[attachment] line", "nothing is pulled"))
     line = next(x for x in context.MECHANICS.read_text().splitlines() if "`watch`" in x)
     assert "open them with Read" in line and "are not the video" in line and "says so" in line
-    assert "the video's own captions when it has them, free" in line and "without captions is transcribed from its sound" in line
+    assert "the video's own captions when it has them, and only a video without captions is transcribed from its sound" in line
     assert "(a video file sent to you: on its `path`, since Read cannot open one)" in line and shape.offenses(line) == []
     assert card.step("mcp__yerk__watch", {"url": REEL, "frames": 6}) == "watching a video on www.instagram.com"   # the host, never the link
     assert card.step("mcp__yerk__watch", {"path": f"/s/inbox/{INBOX}/clip.mov"}) == "watching the video clip"   # its name, never its path

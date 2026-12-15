@@ -77,7 +77,7 @@ def test_yerk_web_watchs_help_is_in_docs_commands_md_as_yerk_docs_own_writes_it(
 # D8: the one place a room learns to pick this over a worker
 WATCH_CLAUSE = "this room is told its output when there is any, at most `wakes` turns an hour, default 6)."
 WEB_WATCH = ('A thing the web will say plainly one day ("tell me when X is announced") is such a watch, its line `yerk web-watch "Has X '
-             'been announced?"`: each run is one paid search and no model, this room is told once when the answer turns yes and it then '
+             'been announced?"`: each run is one search and no model, this room is told once when the answer turns yes and it then '
              'stops searching, so that is never an agent job.')
 
 

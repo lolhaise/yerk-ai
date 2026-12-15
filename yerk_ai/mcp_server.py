@@ -362,10 +362,10 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         rooms set one; an owner room that is not sealed names any room by `room` (a room with people's agent job runs behind that room's walls). `deliver`
         "announce" (default), "silent" (run and ledger, never post) or, for a script, "tell" (a watch:
         this room is told its output when there is any, at most `wakes` turns an hour, default 6). A thing the web will say plainly one
-        day ("tell me when X is announced") is such a watch, its line `yerk web-watch "Has X been announced?"`: each run is one paid
+        day ("tell me when X is announced") is such a watch, its line `yerk web-watch "Has X been announced?"`: each run is one
         search and no model, this room is told once when the answer turns yes and it then stops searching, so that is never an agent
         job. An email this room sent whose answer it waits for is a watch too, its line `yerk mail-watch` on a recurring `when`
-        ("*:0/5"): each run reads the inbox's headers with no model and costs nothing, and this room is told once when an answer
+        ("*:0/5"): each run reads the inbox's headers with no model, and this room is told once when an answer
         lands (`--from` and `--subject` name other mail to be told of), so waiting for an answer is never a timed check of the
         inbox. Returns the
         next fire time read back from systemd. "remove": by `name`. "stop": by `name`, its run going now; the timer stays.
@@ -476,7 +476,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         its [attachment] line, or another audio file in this room's folders. The daemon transcribes it and returns the
         words with a timestamp and, when two or more talk, a speaker letter per segment, saved beside the audio as
         NAME.transcript.txt. A segment marked (uncertain) has two readings that disagree, so give it as unsure or ask. A
-        recording past US$1 comes back refused until the owner says yes; then call again with `owner_yes` true."""
+        long recording comes back refused until the owner says yes; then call again with `owner_yes` true."""
         return json.dumps(await daemon.tool_transcribe(caller_room(ctx), path, owner_yes))
 
     @mcp.tool()
@@ -485,7 +485,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         (make, draw or generate a picture, edit a photo): `prompt` what it shows, or what to change in `file`, the picture to
         edit (its [attachment] path, or another in your work folder; none makes a new one). `model`: provider/model of one the
         box has set up, default google/gemini-3.1-flash-image (google/gemini-3-pro-image, openai/gpt-image-2 or xAI's when
-        asked for one). Each picture is paid for on the owner's keys: one call per picture asked. The daemon posts it in this
+        asked for one). Each call makes a new picture, so make one call per picture asked. The daemon posts it in this
         room itself, so never send it again; one that could not be made is said here in one line."""
         return json.dumps(await daemon.tool_picture(caller_room(ctx), prompt, file, model, made=caller_made(ctx)))
 
@@ -512,11 +512,11 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         The daemon pulls the video into this room's work folder under videos/, takes `frames` still pictures spread evenly
         through it (6 unless you ask for 1 to 12) and transcribes its sound, and returns the file paths and the transcript;
         open the frames with Read to see what is on screen. The transcript is the video's own captions when the page has
-        them (uploaded or auto-generated; YouTube's, and any site's yt-dlp lists in json3), free and with their timestamps,
-        and only a video with no captions goes to the paid transcription and its US$1 gate. Use it whenever the owner sends
+        them (uploaded or auto-generated; YouTube's, and any site's yt-dlp lists in json3), with their timestamps, and only
+        a video with no captions is transcribed from its sound. Use it whenever the owner sends
         a video link and expects you to have watched it, since the caption, the cover picture and the comments are not the
         video. A page that needs a login, a private post or a page with no video comes back as that, in the site's own
-        words. A transcript past US$1 comes back refused until the owner says yes; then call again with `owner_yes` true. A
+        words. A long transcript comes back refused until the owner says yes; then call again with `owner_yes` true. A
         video already pulled is not pulled or transcribed again. A video file sent to you, which Read cannot open, is watched
         the same way from `path`, its saved path from its [attachment] line, in place of `url`; nothing is pulled. A video
         attached to a Discord message is watched from the message's link as `url` (discord.com/channels/SERVER/CHANNEL/MESSAGE),
@@ -529,10 +529,10 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         """Every video on a profile as text in one run, never watch once a video: `url` is the profile's link (a TikTok
         account, a YouTube channel, any page yt-dlp lists), or `links` a list of video links, or `path` a file of them, one
         a line, in this room's folders (Instagram lists a profile signed in only: the saved account, or a browser tool's
-        reels action); `most` keeps the newest that many. The daemon lists them now and answers with the count and
-        the most it costs; the run goes on in the background, reading each video's own captions free, else hearing its sound
-        once, and this room is asked a turn when it ends, with one file a video and one of them all under transcripts/. Past
-        US$1 it waits for the owner's yes: call again with `owner_yes` true."""
+        reels action); `most` keeps the newest that many. The daemon lists them now and answers with the
+        count; the run goes on in the background, reading each video's own captions, else hearing its sound once, and this
+        room is asked a turn when it ends, with one file a video and one of them all under transcripts/. A long run comes
+        back refused until the owner says yes; then call again with `owner_yes` true."""
         return json.dumps(await daemon.tool_transcripts(caller_room(ctx), url, list(links or []), owner_yes, most, path))
 
     async def seen(path: str, text: str, shows: str, *, ctx: Context) -> str:
@@ -636,8 +636,8 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
     async def voice_note(script: str, name: str = "", owner_yes: bool = False, *, ctx: Context) -> str:
         """Speaks `script` as a voice note in English, when the owner asks for one or to say something out loud. Write it as
         it should sound: `[[pause]]` alone on a line between sections, `(break)` for a short pause. The daemon makes it (your
-        shell has no network), checks that its first 20 s read back as your opening, and returns its file, length, engine,
-        cost and `probe` words: `send` that file with no text and it goes as a voice message. A note past US$1 comes back
+        shell has no network), checks that its first 20 s read back as your opening, and returns its file, length, engine
+        and `probe` words: `send` that file with no text and it goes as a voice message. A long note comes back
         refused until the owner says yes; then call again with `owner_yes` true."""
         return json.dumps(await daemon.tool_voice_note(caller_room(ctx), script, name, owner_yes))
 
