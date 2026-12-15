@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from yerk_ai import cli, context, memindex, memory
+from yerk_ai import cli, config, context, memindex, memory
 from yerk_ai.config import EXAMPLE_PRIVATE, budgets, load_toml, rooms, state_dir, uncapped
 from yerk_ai.lifted.clock import clock_line
 from yerk_ai.lifted.trim import truncate
@@ -68,6 +68,31 @@ def test_planted_over_budget_file_in_an_uncapped_install_is_sent_whole_and_repor
     with pytest.warns(UserWarning, match=r"^uncapped, past its line: planted-room ") as seen:     # its mechanics too (PAID)
         assert held(private, bad, "planted-room") == []
     assert any(str(w.message).startswith("uncapped, past its line: planted-room persona: ") for w in seen)
+
+
+SUMS = ("[session_start]\n{total}[session_start.claude_code]\nprompt = 3\ntools = 4\n[session_start.appended]\nmechanics = 5\n"
+        "[per_message]\ntypical = 1\n{cap}[per_message.parts]\nclock = 6\n[per_message.on_hit]\nrecall = 7\ntaste = 8\n")
+
+
+def swapped_budgets(tmp_path, monkeypatch, text):
+    """config.budgets on a budgets.toml of `text`, every other table as it is."""
+    (f := tmp_path / "budgets.toml").write_text(text)
+    real = config.table
+    monkeypatch.setattr(config, "table", lambda name: f if name == "budgets.toml" else real(name))
+    return budgets()
+
+
+def test_the_loader_adds_the_two_sums_a_budgets_file_leaves_out(tmp_path, monkeypatch):
+    """budgets.toml writes no `total` and no `cap`: config.budgets adds each, the sum of the lines below it, so every reader
+    of the two (the start checks, `yerk map`, the morning's gap line, an add-on's raise) reads what it read."""
+    b = swapped_budgets(tmp_path, monkeypatch, SUMS.format(total="", cap=""))
+    assert b["session_start"]["total"] == 3 + 4 + 5 and b["per_message"]["cap"] == 6 + 7 + 8
+
+
+def test_a_budgets_file_that_writes_the_two_sums_keeps_its_own_numbers(tmp_path, monkeypatch):
+    """An install's own budgets.toml may keep writing them: each number stands as written."""
+    b = swapped_budgets(tmp_path, monkeypatch, SUMS.format(total="total = 100\n", cap="cap = 50\n"))
+    assert b["session_start"]["total"] == 100 and b["per_message"]["cap"] == 50
 
 
 def test_the_code_stays_at_its_ceiling_which_only_goes_down():

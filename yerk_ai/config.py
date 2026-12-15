@@ -86,8 +86,11 @@ def discord_id(value: Any) -> int | None:
 
 
 def budgets(conf: dict[str, Any] | None = None) -> dict[str, Any]:
-    """budgets.toml; with the private yerkd.toml's `conf` and its [limits] uncapped true, `limits` beside its tables (uncapped)."""
+    """budgets.toml, its `total` and `cap` each the sum of the lines below it where the file leaves it out (a file that writes
+    one keeps its own number); with the private yerkd.toml's `conf` and its [limits] uncapped true, `limits` beside its tables (uncapped)."""
     b = load_toml(table("budgets.toml"))
+    for t, key, under in ((b["session_start"], "total", ("claude_code", "appended")), (b["per_message"], "cap", ("parts", "on_hit"))):
+        t.setdefault(key, sum(sum(t[u].values()) for u in under))
     return {**b, "limits": {"uncapped": True}} if flag(dict((conf or {}).get("limits") or {}).get("uncapped")) else b
 
 

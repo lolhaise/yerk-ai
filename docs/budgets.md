@@ -1751,7 +1751,7 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-15, people-cost-2026-12-15 (fix 1): the web plug-in's answers name no figure in a room with people either, told by the same one rule: the daemon writes its answer into each add-on's env at every start, not folded to fit: mcp_server.py 7 (room_servers' `told`), config.py 3 (TOLD_COST), workers.py 2 (a worker's add-ons), daemon.py 1. The plug-in's own lines are outside this count. 51,943: 51,930 plus 13.
 
-- `lines = 51943`
+- `lines = 51946`
 
 ## Uncapped
 
