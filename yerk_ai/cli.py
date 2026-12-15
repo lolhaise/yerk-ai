@@ -899,14 +899,15 @@ def cmd_cards(a: argparse.Namespace) -> int:
 
 def cmd_abilities(a: argparse.Namespace) -> int:
     """Every ability in the manifest, one line each, state first: on, needs <provider>, runs on the
-    free path, known but not built."""
-    from . import abilities, memory
+    free path, known but not built; the last line counts them."""
+    from . import abilities, memory, words
     from .config import state_dir
     s = memory.settings(private_dir(a.private), state := state_dir(a.state))
     tab = abilities.manifest(state)
     for name, ab in sorted(tab.items(), key=lambda kv: kv[1].get("state", "built") == "described"):
         print(abilities.line(name, ab, tab, s))
-    print("yerk explain <ability>: what it does, needs and costs")
+    known = sum(ab.get("state", "built") == "described" for ab in tab.values())
+    print(f"yerk explain <ability>: what it does, needs and costs ({len(tab)} abilities: {len(tab) - known} built, {known} {words.ability('described')[1]})")
     return 0
 
 
