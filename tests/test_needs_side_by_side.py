@@ -162,9 +162,9 @@ def test_each_new_line_at_its_widest_is_one_line_that_fits_a_rooms_line():
 def test_a_ready_need_behind_main_is_folded_uncounted_and_merges_on_its_read_when_its_own_change_is_the_same(wide, tmp_path, same):
     y, rec, hub, units, weeks = wide
     day = filed(y, 1)
-    tree = daemon_tree(y, tmp_path, {"yerk_ai/tool.py": "x = 1\n", "budgets.toml": "[code]\nlines = 10\n", "CHANGELOG.md": "# log\n"})
+    tree = daemon_tree(y, tmp_path, {"yerk_ai/tool.py": "x = 1\n", "budgets.toml": "[code]\nlines = 10\n", "changes/README.md": "# changes\n"})
     wt = tmp_path / "builder-wt"
-    sha = commit(tree, wt, f"need-{day}-1", {"yerk_ai/tool.py": "x = 1\ny = 2\n", "CHANGELOG.md": "# log\n- a placeholder block\n"})
+    sha = commit(tree, wt, f"need-{day}-1", {"yerk_ai/tool.py": "x = 1\ny = 2\n", (record := f"changes/need-{day}-1.md"): "- a placeholder block\n"})
     git(tree, *ID, "commit", "-q", "--allow-empty", "-m", "main moves")
     (tree / "budgets.toml").write_text("[code]\nlines = 12\n")
     git(tree, "add", "-A")
@@ -178,11 +178,13 @@ def test_a_ready_need_behind_main_is_folded_uncounted_and_merges_on_its_read_whe
     assert rec.lines[-1] == words.NEED_FOLDING.format(n=1, pr=7) and merges(hub) == []
     brief = Path(y.ledger.worker_get(r["worker"])["brief"]).read_text()
     assert words.NEED_FOLD in brief and "uv run yerk docs own" in brief and SIX[0][1] not in brief      # never the asks
+    assert f"CHANGELOG.md and changes/ are main's, and the branch's own record is its one file, {record}" in brief and "keeps every block" not in brief
     git(wt, *ID, "merge", "-q", "--no-edit", "origin/main")
+    (wt / record).write_text("- a placeholder block, its words mended in the fold\n")       # the need's record is no code: a paper
     if not same:                                         # the fold changed the need's own code too
         (wt / "yerk_ai" / "tool.py").write_text("x = 1\ny = 3\n")
-        git(wt, "add", "-A")
-        git(wt, *ID, "commit", "-q", "-m", "the fold")
+    git(wt, "add", "-A")
+    git(wt, *ID, "commit", "-q", "-m", "the fold")
     folded = git(wt, "rev-parse", "HEAD")
     end(y, r["worker"], f"fixed: {folded[:7]}")
     assert row(y, day, 1)["state"] == "pr" and rec.lines[-1] == words.NEED_FOLDED.format(n=1, pr=7)
@@ -315,6 +317,13 @@ def test_the_line_file_holds_the_land_head_first_then_the_ready_heads_in_order_o
     assert json.loads(f.read_text()) == [{"pr": 9, "head": "c" * 40}, {"pr": 7, "head": "1" * 40}, {"pr": 8, "head": "2" * 40}]
     assert oct(f.stat().st_mode & 0o777) == "0o600"
     assert {f"docs/{n}" for n in owndocs.pages()} <= set(pipeline.PAPERS)
+
+
+def test_the_fold_words_name_the_papers_two_branches_still_meet_on():
+    """A change's record is a file of its own, so a fold's conflicts are in abilities.toml's lines, GUIDE's sentences and the dated
+    notes of budgets.toml: never CHANGELOG.md, which no branch edits."""
+    assert "conflict in abilities.toml's lines, in docs/GUIDE.md's sentences and in budgets.toml's dated notes, a figure both sides wrote" in words.NEED_FOLD
+    assert "CHANGELOG" not in words.NEED_FOLD and {"CHANGELOG.md", "changes"} <= set(pipeline.PAPERS)
 
 
 def test_at_once_one_writes_no_line_file_and_a_cold_reads_merge_merges_at_once(wide):
