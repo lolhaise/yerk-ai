@@ -1249,6 +1249,9 @@ NEED_DOWN_NOT = "not taken back: need {n} is {state}, never turned down"
 NEED_BACK = WORKING + " need {n} taken back by the owner: {ability}; {then}"
 NEED_BACK_THEN = ("queued, so it starts by itself", "`yerk needs build {day} {n}` starts its builder")   # [needs] auto, else
 NEED_DOWN_CLAUSE = "one clause at its end, this one: the owner turned this ability down, so it is not built"
+# the need tool's look before it files (abilities.met, need 202's lesson): an ask a built ability or a lend of the box meets
+NEED_MET = "not filed: {name} is here already, so nothing is built for it: {use}"
+NEED_MET_BY = "{use} ({by})"                    # the lend's room tool, or the built ability's `yerk` command, after its use
 # the needs pipeline (pipeline.py): each change one line in the machine room; live also one line in each room that filed it
 NEED_STARTS = WORKING + " need {n} from {room}: {ability}; its builder starts"
 NEED_QUEUED = WORKING + " need {n} from {room}: {ability}; queued behind need {behind}"

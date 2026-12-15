@@ -426,6 +426,6 @@ def test_the_hand_road_builder_starts_past_the_hold_and_the_pipelines_own_waits(
     hand = asyncio.run(y.control({"needs": {"action": "build", "day": day, "n": 1}}))
     assert hand["ok"] and "waiting" not in hand and len(y.workers.launcher.calls) == 1
     assert y.ledger.worker_get(hand["id"])["past"] == "now"
-    other = need(y, "example-room", "turn a voice note into text", "no transcriber", "transcribe a voice note")
+    other = need(y, "example-room", "what does this chalkboard say", "no board reader", "read a chalkboard")   # nothing built names it
     own = asyncio.run(y.need_build({"day": other["day"], "n": other["n"]}))   # the pipeline's road: no hand
     assert own["ok"] and own["waiting"] == W.WAITING_PC and len(y.workers.launcher.calls) == 1

@@ -1,0 +1,21 @@
+# The fake private folder's lend list (example): what the box this install runs on lends the rooms beside Yerk's own
+# abilities, each entry written by hand. The need tool reads it at each call, before it files: an ask whose own words
+# (what was asked, what was needed) name one of an entry's `asked_as` phrases is answered with the entry's `use`, its
+# `tool` named after it, and nothing is filed or built. A missing file is an empty list. Every entry here is invented.
+#   name      the lend's name, as the room's answer and the ledger line say it
+#   what      what it is, in a sentence
+#   asked_as  the phrases an ask names it by, matched as whole words in any case
+#   use       the line the room is told: how to use it
+#   tool      the room tool it points to, when it has one
+# The answer a room gets for the entry below, when its ask says "print a sticker":
+#   not filed: label-printer is here already, so nothing is built for it: call print_label with the label's text, and
+#   it prints on the box's own printer (mcp__example__print_label)
+# A built ability of abilities.toml that the ask names is answered first; a described one (known, not built) never
+# answers, since it is what the needs pipeline builds, so the ask is filed as before.
+
+[[lend]]
+name = "label-printer"
+what = "The box's label printer, lent to the rooms through an example tool."
+asked_as = ["print a label", "label printer", "print a sticker"]
+use = "call print_label with the label's text, and it prints on the box's own printer"
+tool = "mcp__example__print_label"
