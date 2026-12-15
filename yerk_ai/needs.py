@@ -449,7 +449,9 @@ def brief(r: dict[str, Any], repo: Path, check: str = "", offered: dict[str, dic
         f"from main, made under your own folder: `git -C {repo} worktree add <your folder>/wt -b {branch} main`. Read first: "
         "README.md, STYLE.md and yerk_ai/words.py (every line a room or a card prints), abilities.toml (the new ability gets its "
         "entry and its place in [menu]), yerk_ai/mechanics.md (one line, only when every room must know the new way), yerk_ai/mcp_server.py and "
-        "yerk_ai/daemon.py (the tools a room calls), budgets.toml (every size line, each raise with its dated reason).\n\n"
+        "yerk_ai/daemon.py (the tools a room calls), budgets.toml (changed only where one of its bound tests fails for the change, "
+        "the code ceiling, Yerk's own tools or the recall census: that bound raised, with one dated line of why; a line measured "
+        "outside the package, a plug-in's tools, raised with its dated reason as before).\n\n"
         + plugged(offered or {}, there or {}, branch) +
         "## What done looks like\n"
         "1. The ability built once, the one best way, in Yerk itself, so one deploy gives every room the same way: never a "
@@ -546,9 +548,9 @@ def fold_brief(r: dict[str, Any], repo: Path, check: str, offered: dict[str, dic
     return (f"# Yerk: fold origin/main into PR {r.get('pr')}, need {r['n']} of {r['day']}: \"{r['ability']}\"\n\n" + where(r, repo) +
             plugged(offered or {}, dict(r.get("plugins") or {}), f"need-{r['day']}-{r['n']}") +
             f"Other needs are built at the same time as this one, and main moved since its branch was cut. {words.NEED_FOLD}. Then "
-            "settle the shared papers on the merged tree: every dated note in budgets.toml kept, both sides; `[code] lines` the "
-            "merged tree's own count (wc -l of every .py under yerk_ai/); each measured line in budgets.toml measured again on the "
-            "merged tree the house's way, and tests/test_budget.py's pinned sums moved with them; CHANGELOG.md keeps every block "
+            "settle the shared papers on the merged tree: every dated note in budgets.toml kept, both sides; a figure both sides "
+            "wrote there main's, a bound raised only where the merged tree's own test fails for it (one dated line of why), and a "
+            "line measured outside the package measured again only where both sides moved it; CHANGELOG.md keeps every block "
             "under its date, main's first; then `uv run yerk docs own` writes the pages it owns again, never merged by hand. Change "
             "nothing in the need's own code but what a conflict asks. A new commit, never an amend, a squash or a rebase: every "
             "commit on the branch is pushed within seconds. Never push, open a PR, merge or deploy.\n"
