@@ -1693,6 +1693,14 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-14, room-tmp-2026-12-13, its judge's fix: the folder's length held to 73 bytes, not 68 (SOCKET_MAX the 108 bytes of a socket path Linux binds, less the longer bridge socket's 35), and tmp_emptied's docstring saying it empties an owner room's tmp too and what its no live process rests on, not folded to fit: walls.py 7 (the comment above SOCKET_MAX 3, tmp_emptied's docstring 4). 51,000: 50,993 plus 7.
 
+2026-12-13, post-roads-2-2026-12-13 (C5g-1b): a gate's line and a job's posts compared right before the send with the audience of who made the words, not folded to fit: daemon.py 34 (the hook's session, its line and held file under keys, the withheld hold closed), jobs.py 19 (post, alert and edit carry the run's stamp to the send), channels/discord.py 12 (the notice's line in place, edit_post's comparison), engine.py 8 (session_of_id), ledger.py 6 (hold_withheld), words.py 2 (HELD_OTHERS). 50,094: 50,013 plus 81.
+
+2026-12-14, post-roads-2-2026-12-13 folded over room-needs-off-2026-12-14 (main bfa6adc0, at 50,870): 50,951, the folded tree counted, 50,870 plus the branch's 81 (its 50,094 less 2430aa66's 50,013: daemon.py 34, jobs.py 19, channels/discord.py 12, engine.py 8, ledger.py 6, words.py 2), no line both sides wrote alike; the six files both changed, daemon.py, jobs.py, channels/discord.py, engine.py, ledger.py and words.py, merged by themselves.
+
+2026-12-14, post-roads-2-2026-12-13 fix 1 (C5g-1b part two): a gate's held file goes out with its own hold, a hold opens to the approval word only once its line and file were shown, a held file withheld after its line closes its hold and says so, and a job's output an older release left pending is compared at the first start, not folded to fit: daemon.py 19 (_notice, pre_tool's held file and waiting hold), ledger.py 15 (hold_add's waits, hold_shown, hold_withheld's and holds_open's conditions), channels/discord.py 4 (_kept), words.py 2 (HELD_FILE_OTHERS). 50,991: 50,951 plus 40.
+
+2026-12-14, post-roads-2-2026-12-13 folded again over room-tmp-2026-12-13 (main 576d2b8e, at 51,000): 51,121, the folded tree counted, 51,000 plus the branch's 121 (its 50,991 less bfa6adc0's 50,870, its 81 and fix 1's 40: daemon.py 53, ledger.py 21, jobs.py 19, channels/discord.py 16, engine.py 8, words.py 4), no line both sides wrote alike; the three files both changed, daemon.py, engine.py and words.py, merged by themselves.
+
 2026-12-14, need-2026-12-14-201: a need turned down on the owner's word (an owner's stop of its builder had read as a failed build, so it started again), declined, its worker stopped, never changed by the pipeline again and taken back on the same word, not folded to fit: daemon.py 67 (turn_down, need_down, need_back, the hand road's claim, a builder started while its need was turned down stopped, /control's decline), needs.py 28 (DOWN, said, update's wall, turn_down, named, the listing's order), words.py 13, mcp_server.py 9 (the tool and its sentence), cli.py 3 (decline, done's check). 50,871: main's 50,751 plus 120.
 
 2026-12-14, need-2026-12-14-201 folded over need-2026-11-16-103-rebuild (main 8fe5f341, at 50,859): 50,979, the folded tree counted, 50,859 plus the branch's 120 (its 50,871 less ff5be82f's 50,751: daemon.py 67, needs.py 28, words.py 13, mcp_server.py 9, cli.py 3), no line both sides wrote alike; the files both changed, daemon.py and words.py, merged by themselves.
@@ -1701,7 +1709,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-14, need-2026-12-14-201 folded again over same-sitting-2026-12-14 and room-tmp-2026-12-13 (main 576d2b8e, at 51,000): 51,120, the folded tree counted, 51,000 plus the branch's 120 (daemon.py 67, needs.py 28, words.py 13, mcp_server.py 9, cli.py 3), no line both sides wrote alike; the files both changed, daemon.py, mcp_server.py and words.py, merged by themselves.
 
-- `lines = 51120`
+2026-12-14, need-2026-12-14-201 folded again over post-roads-2-2026-12-13 (main 6237b472, at 51,121): 51,241, the folded tree counted, 51,121 plus the branch's 120 (daemon.py 67, needs.py 28, words.py 13, mcp_server.py 9, cli.py 3), no line both sides wrote alike; the files both changed, daemon.py and words.py, merged by themselves.
+
+- `lines = 51241`
 
 ## Uncapped
 

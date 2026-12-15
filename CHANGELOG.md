@@ -141,6 +141,29 @@ files into pieces changes.
 
 ## 2026-12-13
 
+### post-roads-2-2026-12-13 (a gate's line in the room and a job's posts are compared right before they post, by who made their words)
+
+- When the approval gate holds a call, the room is shown the call's own words only while it answers who the session that
+  made the call was made for, compared right before the line posts and again before the file that holds a long one. Once
+  it answers others, the room gets one line in its place that names nothing of the call, and that hold is closed: no word
+  releases it, so a yes said for a hold that was shown never runs one that was not. Ask again in the room as it now is to
+  see it. A failed delete's line, which names the files, and a refused restart's line are compared the same.
+- A script job's output, its late output, its alert and the edit of an alert are compared right before each send with
+  who the run was made for. A difference posts none of it: the output reads as held, as one held before the post does, and
+  an alert gets Yerk's own line in its place, which names no job. A run's output cut by a restart keeps who the run was
+  made for and is sent again only where the room still answers that.
+- A gate's held call too long to show goes out as a file with its own hold, never with another call's, whatever order two
+  calls of one room are held in. A hold opens to the approval word only once its line, and its file where it has one,
+  were shown in the room: a word said or written before that takes nothing. A held file withheld because who the room
+  answers changed after its line went out closes its hold, and Yerk's own line in the file's place says so. A job's
+  output an older release left unsent is compared at the first start, as made for the owner alone.
+- **Upgrading:** nothing to set, and the ledger keeps its shape: a closed hold is kept as approved at time 0 by
+  `withheld`, a time no approval window reaches, so an earlier release reads it as closed too; a gate's hold is kept as
+  approved at -1 by `waiting` until its line and file went out, which the previous release reads as a closed hold, so a
+  hold whose line had not gone out at a rollback stays closed and its session asks again. budgets.toml's `[code] lines`
+  rises by 81, and by 40 more with the fix, each with its dated note; an install with its own budgets.toml takes the
+  same line.
+
 ### room-profile-file-tools-2026-12-13 (a room's Write and Edit no longer reach the browser profile its form browser runs on, nor the KEEP beside it)
 
 - A room with people that reads files has Write and Edit, with the Edit rule on its whole work folder. Its form
