@@ -506,43 +506,8 @@ def test_the_morning_stamp_holds_the_pack_under_its_own_key_and_the_start_size_l
     assert context.start_size(got) == context.start_size({k: v for k, v in got.items() if k != context.FIRST})
     assert context.FIRST not in morning.STATIC
     b = budgets()
-    # 2026-12-03, a-watch-asks-the-web-2026-12-03: 135,084 to 135,383, the `schedule` tool's sentence on a web watch (299 as sent)
-    # 2026-12-04, a-mail-watch-2026-12-04: 135,383 to 135,750, the `schedule` tool's sentence on a mail watch (367 as sent)
-    # 2026-12-04, need-2026-12-04-147: 135,750 to 136,426, the `unsend` tool's entry (676 as sent)
-    # 2026-12-05, an-event-is-over-with-its-day-2026-12-05: 136,426 to 136,959, the `remember` tool's `event` and its sentence (533 as sent)
-    # 2026-12-05, need-2026-12-05-149: 136,959 to 138,007, the `transcripts` tool's entry (1,048 as sent)
-    # 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: 138,007 to 138,955, the `saved` tool's entry (948 as sent)
-    # 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: 138,955 to 139,039, the `saved` tool's description: a button, not a direct message (84 more)
-    # 2026-12-06, need-2026-12-06-152: 139,039 to 139,139, the mechanics line's 100 for the code line's clause on a plug-in's checkout
-    # 2026-12-06, need-2026-12-05-151: 139,139 to 140,258, the `logins` tool's entry (1,119 as sent)
-    # 2026-12-06, need-2026-12-06-157: 140,258 to 140,820, `transcripts`'s `path` (157) and the hands browser's `reels` (405)
-    # 2026-12-07, need-2026-12-07-158: 140,820 to 142,220, the web plug-in's `web_browser` entry in the other entries (1,400)
-    # 2026-12-08, need-2026-12-07-158: 142,220 to 142,400, that entry measured as a room sends it (1,580)
-    # 2026-12-08, need-2026-12-08-161: 142,400 to 142,659, the hands browser's `download` (259)
-    # 2026-12-08, setup-menu-2026-12-08: 142,659 to 143,289, Yerk AI's `setup` tool (630)
-    # 2026-12-10, need-2026-12-09-165: 143,289 to 143,489, the mechanics line's 200 for another room's work files
-    # 2026-12-09, need-2026-12-09-169: 143,489 to 143,709, web_browser's `hand` and `take` (220)
-    # 2026-12-10, need-2026-12-09-166: 143,709 to 143,808, the `logins` tool's sentence on a person's own /login (99)
-    # 2026-12-10, need-2026-12-09-170: 143,489 to 144,567, Yerk AI's `new_room` tool (1,078)
-    # 2026-12-10, need-2026-12-09-170's third fix: 144,567 to 144,586, that entry measured again (1,097)
-    # 2026-12-10, need-2026-12-09-170 with main ee4fd4cb folded in: both of the above, 144,806
-    # 2026-12-10, need-2026-12-09-166 with main 9f698e76 folded in: 143,709 plus the 99 and the 1,097, 144,905
-    # 2026-12-10, need-2026-12-09-167: 144,905 to 145,701, Yerk AI's `usage` tool (796 as a room's JSON spaces its entry)
-    # 2026-12-11, need-2026-12-10-175: 145,674 to 146,500, Yerk AI's `codes` tool (826 as a room's JSON spaces its entry)
-    # 2026-12-11, need-2026-12-11-179: 146,500 to 147,229, Yerk AI's `ask` tool (729 as a room's JSON spaces its entry)
-    # 2026-12-12, need-2026-12-12-186: 147,229 to 147,568, the `people` tool's `site` and `room` (339 as a room's JSON spaces its entry)
-    # 2026-12-12, need-2026-12-12-181 folded over it: 147,568 to 147,709, the hands browser's pay clause on another card (141 as a room's JSON spaces it)
-    # 2026-12-12, need-2026-12-12-184 folded over both: 147,709 to 147,908, the `worker` and `schedule` tools' words on `room` (199)
-    # 2026-12-12, need-2026-12-12-184's fix: 147,908 to 147,962, those words' "that is not sealed" (54)
-    # 2026-12-12, need-2026-12-12-188 folded over need-2026-12-12-184: 147,962 to 148,581, Yerk AI's `form_file` tool (619 as a room's JSON spaces its entry)
-    # 2026-12-12, need-2026-12-12-185 folded over need-2026-12-12-188: 148,581 to 149,705, the hands desktop's Mac side and mac's clause on it (1,124 as a room sends them)
-    # 2026-12-13, need-2026-12-12-185's fix: 149,705 to 149,770, the desktop entry's window words on the match and on typing (65 as a room sends them)
-    # 2026-12-13, need-2026-12-13-192: 149,770 to 150,050, the `schedule` tool's `standing` and `said` (280 as a room's JSON spaces its entry)
-    # 2026-12-13, need-2026-12-13-193 folded over need-2026-12-13-192: 150,050 to 150,599, the hands browser's `fetch` (549 as a room's JSON spaces it)
-    # 2026-12-13, need-2026-12-13-194 folded over need-2026-12-13-193: 150,599 to 150,717, `ask`'s words on a room that watches no channel (118 as a room's JSON spaces them)
-    # 2026-12-13, need-2026-12-13-195 folded over need-2026-12-13-194: 150,717 to 150,979, the `new_room` tool's `standing` and its words asked for no more (262 as a room's JSON spaces its entry)
-    assert b["session_start"]["total"] == 152816 and context.PACK not in b["session_start"]["appended"]
-    assert b[context.FIRST] == {context.PACK: 6000, "due": 2400} and b["per_message"]["cap"] == 6649   # need-2026-12-04-146, need-2026-12-06-152 (need-2026-12-05-151 on the same 100) and need-2026-12-07-159 (need-2026-12-07-158 on the same 100): the recall line's 100 each; need-2026-12-09-166 folded over need-2026-12-09-169: its 5; and over need-2026-12-09-170: its 10; need-2026-12-09-167: its 12; need-2026-12-10-174: its 13; need-2026-12-10-175 folded over it: its 12; need-2026-12-10-172: its 14; need-2026-12-11-179: its 15; need-2026-12-12-186: its 12; need-2026-12-12-181 folded over it: its 14; need-2026-12-12-184 folded over both: its 12; need-2026-12-12-187 folded over that: its 15; need-2026-12-12-188 folded over need-2026-12-12-187: its 17; owner-config-2026-12-12: its 14; need-2026-12-12-190 folded over it: its 14; need-2026-12-12-185 folded over need-2026-12-12-190: its 12; need-2026-12-13-191: its 15; need-2026-12-13-192: its 15; need-2026-12-13-193 folded over it: its 11; need-2026-12-13-194 folded over that: its 16; need-2026-12-13-195 folded over need-2026-12-13-194: its 16; need-2026-12-13-196: its 12; need-2026-12-14-198: its 13 · need-2026-11-05-60-rebuild folded over it: +10
+    assert context.PACK not in b["session_start"]["appended"]
+    assert b[context.FIRST] == {context.PACK: 6000, "due": 2400}
 
 
 def test_the_start_size_counts_every_part_of_a_start_and_leaves_out_the_first_messages_key_alone():

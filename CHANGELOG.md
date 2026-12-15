@@ -32,6 +32,24 @@ files into pieces changes.
 - **Upgrading:** nothing to set; a room reads the new texts from its next start after the upgrade. An add-on of your own
   keeps its words: what its entry says it does and needs is said in a room with people too, so name no price there.
 
+### p4a-figures-2026-12-15 (a change that moves no bound writes no figure in budgets.toml or the tests)
+
+- budgets.toml no longer writes `[session_start] total` or `[per_message] cap`: each is the sum of the lines under it,
+  added when the file is read, so the start checks, `yerk map` and the morning's gap line read the same figures as
+  before. docs/budgets.md still prints both where they stood, as the loader adds them.
+- Three lines are bounds with headroom now, no longer records every change rewrites: `[code] lines` 65,000,
+  `yerk_tools` 52,000 and `recall` 3,600. A change that stays under a bound writes no figure; a change that crosses one
+  raises it in the same change, with one dated line of why. The code ceiling no longer has to equal the code's count.
+- A new test measures Yerk AI's own tools, each entry as a room is handed it, against `yerk_tools` in every run; before,
+  only a live deploy could see that line drift under them. The tests no longer pin `total`, `cap`, `recall` or
+  `mechanics` as numbers: they hold each sum to its lines and each part under its line.
+- README.md's "About 50,000 lines of Python" is the code's own count to the ten thousand, held by its test.
+- A builder's brief and a fold's brief say the new rule for budgets.toml, so a fold no longer recounts anything.
+- **Upgrading:** nothing to set. budgets.toml no longer writes `total` or `cap` (each is the sum of its lines);
+  `[code] lines` is a ceiling of 65,000, `yerk_tools` a bound of 52,000 and `recall` one of 3,600, so a session start's
+  total is 159,075 and a message's cap 7,250. An install with its own budgets.toml may keep writing the two sums: a
+  number written there stands as written.
+
 ### post-roads-pins-2026-12-13 (six lines that keep a session's words out of a room that now answers someone else are each held by a test)
 
 - Tests only: nothing you see changes. Six lines that post-roads-2026-12-13 wrote now each have a test that fails when
