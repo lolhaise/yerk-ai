@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 from zoneinfo import ZoneInfo
 
-from . import lessons, memindex, mentions, nolink, words
+from . import hidden, lessons, memindex, mentions, nolink, words
 from .config import INDEX_HEADER, REPO, audience as answering, flag, load_toml, people, room_id, write_private
 
 MARK = re.compile(r"\[m:([^\]\s]+)\]$", re.M)        # the message id that ends each captured line
@@ -572,7 +572,7 @@ class DailyLog:
         carries its own UTC offset (the zone resolved for that instant), the room its stable id with the name as the
         label, the author a role and, when known, who (a handle), and the line its room's class and who the room answers
         as it is filed (`heard`, read at each capture: the people tool changes a room's conf in place)."""
-        files = files or []
+        text, who, files = hidden.out(text), hidden.out(who), hidden.deep(files or [])   # first: a key one split is caught (keys_out)
         at = (when or datetime.now(timezone.utc)).astimezone(self.tz)
         day = at.strftime("%Y-%m-%d")
         from .sources import keys_out          # late: sources reads the index's grammar, as this module does

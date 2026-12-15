@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Iterator, Protocol
 
 from mcp.server.fastmcp import Context, FastMCP
+from mcp.server.fastmcp.exceptions import ToolError
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 
@@ -129,6 +130,21 @@ def json_out(value: Any) -> str:
     it first (hidden.deep), so none reaches the model as itself or as an escape it can still decode. Every tool here answers
     through it; tests/test_hidden.py reads this file's syntax tree for that."""
     return json.dumps(hidden.deep(value))
+
+
+class Tools(FastMCP):
+    """FastMCP, but a tool that raises is answered as FastMCP answers it ("Error executing tool NAME: the exception's words")
+    with those words cleaned (hidden.out): FastMCP says them past json_out, and a failed call's words no hook can replace.
+    The server build makes and the one worker_server makes are each one."""
+
+    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+        try:
+            return await super().call_tool(name, arguments)
+        except ToolError as e:
+            said = str(e)
+            if (kept := hidden.out(said)) is said:
+                raise
+            raise ToolError(kept) from e
 
 
 def caller_room(ctx: Context) -> str:
@@ -233,7 +249,7 @@ def app(mcp: FastMCP, check: Check, beside: frozenset[str] = frozenset()) -> Any
 
 def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = None, status: Handler | None = None,
           live: Any = None) -> FastMCP:
-    mcp = FastMCP("yerk", host="127.0.0.1", port=port, stateless_http=True, json_response=True, log_level="WARNING")
+    mcp = Tools("yerk", host="127.0.0.1", port=port, stateless_http=True, json_response=True, log_level="WARNING")
 
     @mcp.tool()
     async def send(room: str, text: str = "", file: str = "", *, ctx: Context) -> str:
@@ -799,7 +815,7 @@ def worker_server(state: Path, room: str, tools: list[str], token: str = "") -> 
     token (`token`, its file) instead, which reads its room's memory alone whatever room a call names."""
     from .jobs import post_control                       # late: jobs imports workers, which builds this config
     from .workers import WORKER_TOOLS
-    mcp = FastMCP("yerk")
+    mcp = Tools("yerk")
     allowed = [t for t in WORKER_TOOLS if t in tools]
 
     async def call(payload: dict[str, Any]) -> str:

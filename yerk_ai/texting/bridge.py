@@ -10,6 +10,8 @@ import logging
 from datetime import datetime
 from typing import Any, Callable
 
+from .. import hidden
+
 log = logging.getLogger("yerk.texting")
 LINE = 16 * 1024 * 1024      # the longest line the bridge may send (a history with attachments)
 TIMEOUT = 30.0               # seconds a request waits for its answer
@@ -85,7 +87,7 @@ class Bridge:
         try:
             while line := await self.reader.readline():
                 try:
-                    msg = json.loads(line)
+                    msg = hidden.deep(json.loads(line))     # a live text, its names, a thread: none with a character a screen does not show
                 except ValueError:
                     log.warning("texting: a line from the bridge was not JSON (%d bytes)", len(line))
                     continue

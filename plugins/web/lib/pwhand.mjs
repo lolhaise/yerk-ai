@@ -348,11 +348,11 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
       notes.delete(msg.id); // the note of an end before this hand, over now
       return answer(msg.id, waits(name));
     }
-    // every result of the server's goes on without the characters a screen does not show (hidden.mjs), deep; one with none
-    // of them, and every message that is no result, goes on as the very line that came
-    const clean = reply ? hiddenOut(msg.result) : msg.result;
-    if (clean !== msg.result) {
-      msg.result = clean;
+    // every message of the server's goes on without the characters a screen does not show (hidden.mjs), deep, a result, an
+    // error and a notification alike; one with none of them goes on as the very line that came
+    const clean = hiddenOut(msg);
+    if (clean !== msg) {
+      msg = clean;
       line = JSON.stringify(msg);
     }
     if (reply && lists.delete(msg.id) && Array.isArray(msg.result?.tools) && !msg.result.tools.some((t) => t?.name === HAND)) {
