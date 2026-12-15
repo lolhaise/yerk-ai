@@ -1,4 +1,5 @@
 """The budget test: every example room's context fits budgets.toml, and a planted file fails."""
+import asyncio
 import json
 import os
 import re
@@ -9,8 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from yerk_ai import cli, config, context, memindex, memory, owndocs
+from yerk_ai import cli, config, context, mcp_server, memindex, memory, owndocs
 from yerk_ai.config import EXAMPLE_PRIVATE, budgets, load_toml, rooms, state_dir, uncapped
+from yerk_ai.daemon import Yerkd
 from yerk_ai.lifted.clock import clock_line
 from yerk_ai.lifted.trim import truncate
 
@@ -107,7 +109,23 @@ def test_the_budgets_page_prints_each_sum_once_under_its_table_as_the_loader_add
 def test_the_code_stays_at_or_under_its_ceiling():
     ceiling = budgets()["code"]["lines"]
     lines = sum(f.read_bytes().count(b"\n") for f in Path(context.__file__).parent.rglob("*.py"))
-    assert lines <= ceiling, f"yerk_ai/ is {lines} lines, over the ceiling of {ceiling} in budgets.toml: cut as much as you add"
+    assert lines <= ceiling, (f"yerk_ai/ is {lines:,} lines, over the ceiling of {ceiling:,} in budgets.toml [code]: cut, or raise the "
+                              "ceiling in this change, with one dated line of why")
+
+
+def test_yerk_ais_own_tools_as_a_room_is_sent_them_fit_their_line(tmp_path):
+    """No test measured Yerk AI's own tools against `yerk_tools` (the wire test reads a constant), so the line drifted
+    under them and only a deploy could see it. Each entry as the MCP server hands it to a room, measured as budgets.toml's
+    notes measure it (`mcp__yerk__<name>`, its description and input schema as a room's JSON spaces them): the sum is at or
+    under the line, a bound, and a change that crosses it raises the line in the same change with one dated line of why."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    tools = asyncio.run(mcp_server.build(y, y.port, y.hook).list_tools())
+    sizes = sorted(((context.chars(json.dumps({"name": "mcp__yerk__" + t.name, "description": t.description, "input_schema": t.inputSchema})),
+                     t.name) for t in tools), reverse=True)
+    total, line = sum(n for n, _ in sizes), budgets()["session_start"]["claude_code"]["yerk_tools"]
+    assert total <= line, (f"Yerk AI's {len(sizes)} tools come to {total:,} as a room's JSON spaces them, over yerk_tools = {line:,} in "
+                           f"budgets.toml (the largest: {', '.join(f'{name} {n:,}' for n, name in sizes[:3])}): raise the line in this "
+                           "change, with one dated line of why")
 
 
 @pytest.mark.skipif(not os.environ.get("YERK_PRIVATE"), reason="the real private layer exists only on the box")

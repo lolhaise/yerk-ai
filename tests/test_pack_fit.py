@@ -180,9 +180,9 @@ def test_the_per_message_parts_fit_their_keys_by_whole_lines_too():
     """The topic hit's absence lines, code's word, go whole while they fit; the taste part, still over with each reply at 80,
     drops its last reply whole where it cut characters off the end."""
     cap = budgets()["per_message"]["on_hit"]["recall"]
-    absent = [f"example thing {i}" for i in range(80)]
+    absent = [f"example thing {i}" for i in range(cap // 20)]                # more than the part holds, whatever its line
     lines = hooks.render_recall([], [], cap, [], absent).split("\n")
-    assert context.chars("\n".join(lines)) <= cap and 0 < len(lines) < 80
+    assert context.chars("\n".join(lines)) <= cap and 0 < len(lines) < len(absent)
     assert lines == [words.ABSENT.format(what=a) for a in absent[:len(lines)]]
     rows = [{"room": ROOM, "reply_id": i, "verdict": "pos" if i % 2 else "neg", "signal": "😤" * 200, "reply": "😤" * 900} for i in range(6)]
     part = taste.render(rows, ROOM, 700)
