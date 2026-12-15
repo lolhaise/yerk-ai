@@ -285,7 +285,8 @@ async def add(a: argparse.Namespace, say: Callable[[str], None] = print) -> int:
             a.step = "rooms"
             wrote = await asyncio.to_thread(append)
         if old:                                     # a new room has no history to file
-            log = memory.DailyLog(s.daily, s.tz, {room: (room_id(room, block), memory.room_class(block))}, lambda n: memory.filed_under(room, block))
+            log = memory.DailyLog(s.daily, s.tz, {room: (room_id(room, block), memory.room_class(block))},
+                                  lambda n: context.filing(priv, state, rooms(priv), conf)(n))     # rooms.toml as it now stands
             since = datetime.fromisoformat(a.since).replace(tzinfo=s.tz) if a.since else SINCE
             roles = {str(d["owner"]): "owner", **({str(a.person): "person"} if a.person else {})}
             n = await history(http, log, room, old, roles, saved, since, dry)
@@ -420,8 +421,8 @@ async def imports(a: argparse.Namespace) -> int:
                 print(f"{where}: {'a forum, its posts are the threads under it' if c['type'] in (15, 16) else 'left as it is'}; {about}", flush=True)
                 continue
             mates = answers(state, ids[rid], rs[ids[rid]]) if cls == "room" and rid in ids else frozenset()
-            heard = memory.filed_under(ids[rid], rs[ids[rid]]) if rid in ids else ""      # who its room answers: each line's mark
-            log, n, why = memory.DailyLog(s.daily, s.tz, {label: (rid, cls)}, lambda _: heard), None, \
+            log, n, why = memory.DailyLog(s.daily, s.tz, {label: (rid, cls)},       # who its room answers: each line's mark
+                                          lambda _: context.filing(priv, state, rs, conf)(ids[rid]) if rid in ids else ""), None, \
                 "its channel is not readable" if pid in walled else ""
             try:
                 if not why:

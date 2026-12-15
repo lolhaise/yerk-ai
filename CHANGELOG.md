@@ -18,11 +18,26 @@ files into pieces changes.
   question about the past), the recall and read_memory tools, the due part and the paste check alike.
 - A people worker reads as who it was started for, also after the room's people change and for a worker an owner room
   started for that room; a read that cannot tell which worker asks gets none of the room's own lines.
-- Each change of who a room answers is kept in its state folder (heard.json, 0600); a line filed before this release is
-  given only while no change on record is newer than it, and as before for a room with no change on record.
+- Who each room answers is kept on record by the room's id (`<state>/heard/`, one file a room, 0600), so a rename that
+  keeps its channel keeps it: its first sighting, then each change with the audience it left, put there at the start, at
+  each change the people tool makes, before the room answers the new people, and at the top of every run.
+- A line filed with no mark (before this release, or while a room answered no one) is given only to the audience that
+  held the room at its time by that record; back to that audience, the room is given those lines again. A line filed in
+  the very second of a change is given to no one.
+- A change of people first seen at a start, from a room's people to others while no daemon of this release ran, holds
+  the lines filed since the record's last entry for no one, since no one can say whom they were said to; a room that
+  answered no one before keeps them as its own.
+- `yerk calls fix`, `yerk room add`'s history and `yerk import` mark each line with who its room answers as the daemon
+  answers it, the people the owner added with the people tool joined in, read again at each line.
+- A recall hit read in after a correction shows no audience mark, as every other hit.
 - An owner room reads every line of its own as before.
-- **Upgrading:** nothing to set; lines filed before this release carry no mark and are read as said above. budgets.toml's
-  `[code] lines` rises by 110 to 50,123, with its dated note; an install with its own budgets.toml takes the same line.
+- **Upgrading:** nothing to set. Each room's first start after the release puts who it answers on record
+  (`<state>/heard/`), and lines filed before the release are given to that audience alone. A rollback to a release
+  before this one hides a room with people's marked lines (every line it filed since) until rolled forward; lines
+  filed while rolled back carry no mark and are given, after the roll forward, to the room's own audience when its
+  people did not change meanwhile, and to no one when they did (a room that answered no one before keeps them).
+  budgets.toml's `[code] lines` rises by 183 to 51,183 (over room-tmp-2026-12-13's 51,000); an install with
+  its own budgets.toml takes the same line.
 
 ### room-tmp-2026-12-13 (a room with people keeps its temp files and its shell's network sockets in a folder of its own)
 

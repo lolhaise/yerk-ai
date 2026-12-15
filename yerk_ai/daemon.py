@@ -191,7 +191,12 @@ class Yerkd:
         context.walls(private, state, self.memory.scope.roots, self.room_confs)
         self.listed = {n: people(n, c) for n, c in self.room_confs.items()}   # rooms.toml's; tool_people's join them
         for n in (n for n in self.room_confs if added(state, n)):
-            self.join_added(n)
+            self.join_added(n, start=True)
+        for n, c in self.room_confs.items():     # who each answers on record, its first sighting or a change made while down (D4)
+            try:
+                memory.heard_now(state, room_id(n, c), audience(n, c), alone=audience(n, {**c, "people": []}))
+            except OSError as e:                  # its record stays as it was; the start goes on
+                log.warning("room %s: who it answers could not be put on record: %s", n, e)
         for n in (n for n, c in self.room_confs.items() if trusted(c)):
             self.walled(n)                         # a trusted room's wall that cannot be built stops the start here
         self.daily = memory.DailyLog(self.memory.daily, self.memory.tz,
@@ -2071,12 +2076,19 @@ class Yerkd:
         if (hear := getattr(self.channels.get(room), "hear", None)) is not None:
             hear(room, self.sites_on(room))
 
-    def join_added(self, room: str) -> None:
+    def join_added(self, room: str, start: bool = False) -> None:
         """The people the owner had `room` answer by asking (tool_people), joined to rooms.toml's in its conf: at the start, and
         after each change. None on a room that can answer no one but the owner now (unpeopled: rooms.toml changed since) and no
-        [watch] assistant, each said in the log; the file keeps them for the owner's next word."""
+        [watch] assistant, each said in the log; the file keeps them for the owner's next word. A change goes on record before
+        the conf answers it (memory.heard_now, D4); at the `start` the start's own comparison, after its joins, puts it there."""
         ids, conf, why = [int(p["id"]) for p in added(self.state, room)], self.room_confs[room], self.unpeopled(room)
-        conf["people"] = joined(room, self.listed[room], self.state, self.conf, why)     # the one rule, every job's stamp's too
+        new = joined(room, self.listed[room], self.state, self.conf, why)
+        try:
+            if not start:
+                memory.heard_now(self.state, room_id(room, conf), audience(room, {**conf, "people": new}))
+        except OSError as e:                      # its record stays as it was; the change goes on
+            log.warning("room %s: who it answers could not be put on record: %s", room, e)
+        conf["people"] = new                      # the one rule, every job's stamp's too
         if ids and why:
             log.warning("people: room %s answers none of the %d the owner added: %s", room, len(ids), why.splitlines()[0])
         elif gone := sorted(set(ids) - set(conf["people"])):      # not joined, the room answering others: an assistant's

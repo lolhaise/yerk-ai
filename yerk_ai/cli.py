@@ -268,7 +268,7 @@ def cmd_calls(a: argparse.Namespace) -> int:
     if not got["ok"]:
         print(f"not fixed: {got['error']}", file=sys.stderr)
         return 2
-    log = memory.DailyLog(s.daily, s.tz, {n: (room_id(n, x), memory.room_class(x)) for n, x in confs.items()}, lambda n: memory.filed_under(n, confs.get(n)))
+    log = memory.DailyLog(s.daily, s.tz, {n: (room_id(n, x), memory.room_class(x)) for n, x in confs.items()}, context.filing(priv, state, confs, conf))
     note = words.CALL_FIX.format(note=a.note, id=a.id, room=c["room"], call=words.line(str(c["call"]), 80))
     if not (r := memory.remember(s, log, str(c["room"]), f"call-{a.id}", note, old=(a.source,)))["ok"]:
         print(f"not fixed: {r['error']}", file=sys.stderr)

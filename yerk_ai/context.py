@@ -108,12 +108,23 @@ def unpeopled(private: Path, state: Path, roots: tuple[Path, ...], rooms: dict[s
     return ""
 
 
-def answering(private: Path, state: Path, rooms: dict[str, dict[str, Any]], name: str, conf: dict[str, Any]) -> str:
-    """Who room `name` answers as the daemon answers it (Yerkd.join_added), read from the files with no daemon asked: audience over
-    rooms.toml's people joined to those the owner added (config.joined). `yerk schedule add` stamps a job with it; `conf` is yerkd.toml."""
+def answered(private: Path, state: Path, rooms: dict[str, dict[str, Any]], name: str, conf: dict[str, Any]) -> dict[str, Any]:
+    """Room `name`'s conf as the daemon answers it (Yerkd.join_added), read from the files with no daemon asked: rooms.toml's
+    people joined to those the owner added (config.joined); `conf` is yerkd.toml."""
     listed, roots = people(name, rooms[name]), memory.settings(private, state, dict(conf.get("memory", {}))).scope.roots
     why = unpeopled(private, state, roots, rooms, name, listed)
-    return audience(name, {**rooms[name], "people": joined(name, listed, state, conf, why)})
+    return {**rooms[name], "people": joined(name, listed, state, conf, why)}
+
+
+def answering(private: Path, state: Path, rooms: dict[str, dict[str, Any]], name: str, conf: dict[str, Any]) -> str:
+    """Who room `name` answers as the daemon answers it (answered), as config.audience. `yerk schedule add` stamps a job with it."""
+    return audience(name, answered(private, state, rooms, name, conf))
+
+
+def filing(private: Path, state: Path, rooms: dict[str, dict[str, Any]], conf: dict[str, Any]) -> Callable[[str], str]:
+    """A DailyLog's `heard` for a command that files a room's lines (`yerk calls fix`, a move's history, an import): who each
+    room answers as the daemon answers it (answered), read again at each capture, as the daemon's own log reads its conf."""
+    return lambda n: memory.filed_under(n, answered(private, state, rooms, n, conf)) if n in rooms else ""
 
 
 def cited(path: Path, text: str) -> str:

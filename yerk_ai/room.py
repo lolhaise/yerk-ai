@@ -76,7 +76,7 @@ from typing import Any, Callable, Protocol
 from . import memory, nolink, pictures, transcribe, watch, words
 from .accounts import Account, Cooldowns, pick
 from .card import Card
-from .config import STARTS, audience, fast_on, flag, override, pinned, write_private
+from .config import STARTS, audience, fast_on, flag, override, pinned, room_id, write_private
 from .context import MOVE_KEPT_DAYS, PACK, PACK_KEPT, SEED_KEPT, carried, kept_pack, kept_seed, moved, packless, summary_of
 from .hooks import record
 from .engine import FAST_MODELS, RoomProcess, RoomSpec, SessionTable, Turn, answers, fast_reaches, made_for
@@ -1517,7 +1517,12 @@ class Room:
         """At the top of every run, before a recap or a seed is taken: when who the room answers changed (_answers_now), the
         session made for the others and all it would carry go (_new_audience) and the run starts fresh with AUDIENCE_RECAP,
         which carries nothing of it; else the recap _take_fresh gives, if any. With it, who it may be given to (the write
-        compares it): /new's line, the audience of the session whose reply it carries; else `otherwise`."""
+        compares it): /new's line, the audience of the session whose reply it carries; else `otherwise`. First, whatever sessions
+        exist, who it answers goes on record (memory.heard_now, D4), so no read of this run's is of a change not on record."""
+        try:
+            memory.heard_now(self.state, room_id(self.name, self.conf), audience(self.name, self.conf))
+        except OSError as e:                      # its record stays as it was; the run goes on
+            log.warning("room %s: who it answers could not be put on record: %s", self.name, e)
         if self._answers_now():
             recap, said = self._take_fresh()
             return recap, said or otherwise
@@ -1530,11 +1535,11 @@ class Room:
         move go unread, a copy in flight is dropped, the live process closes as respec closes it, and the last reply and the
         size are forgotten. Its memory stays, read as the room reads it now; the way back (moved.json) stays for back to refuse.
         `keep`: the live process, started for another audience than its run's recap was chosen for, nothing written to it yet
-        (the run's write): it stays, the rest goes as ever. The change goes on record first (memory.heard_changed, D3): a line
-        filed before audiences, older than it, is given to no read from here (memory.heard)."""
+        (the run's write): it stays, the rest goes as ever. The change goes on record first (memory.heard_now, D4; "same" when
+        the run's top put it there): a line filed with no mark before it is given only to the audience on record then (memory.heard)."""
         folder = self.state / "rooms" / self.name
         try:
-            memory.heard_changed(self.state, self.name, audience(self.name, self.conf))
+            memory.heard_now(self.state, room_id(self.name, self.conf), audience(self.name, self.conf))
         except OSError as e:                      # a line filed before audiences stays as it was read; the session still goes
             log.warning("room %s: the change of who it answers could not be put on record: %s", self.name, e)
         with self.lock:

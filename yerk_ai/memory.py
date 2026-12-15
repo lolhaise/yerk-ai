@@ -229,7 +229,8 @@ def room_class(conf: dict[str, Any]) -> str:
 
 
 AUDIENCE = re.compile(r"[0-9a-f]{16}")      # config.audience's form: what a day-log line's [a:] mark carries (D1)
-HEARD = "heard.json"                        # in a room's state folder: its last change of audience on record (D3)
+HEARD_DIR = "heard"                         # under the state folder: each room's record of who it answered, by its id (heard_now)
+HEARD_LOCK = threading.Lock()               # one comparison of a record at a time: the start's, the people tool's, a run's
 NOBODY = "nobody"                           # an audience no line carries: a read that cannot say whom it answers gets no own line
 UNHEARD = re.compile(r" \[a:[0-9a-f]{16}\](?= \[m:)")     # that mark where a room is shown a line's raw text (unheard)
 
@@ -243,26 +244,32 @@ def unheard(text: str) -> str:
 @dataclass(frozen=True)
 class Heard:
     """Who a read of a room's own lines answers (D2): `audience`, config.audience of who it answers (a room's: who it answers
-    now; a worker's: who its spec was started for), and `since`, the room's last change of audience on record (HEARD), "" none."""
+    now; a worker's: who its spec was started for), and `held`, who held the room's lines from when (hearing: its record's
+    periods, each (audience, from), the first from ""; none: `audience` itself)."""
     audience: str = ""
-    since: str = ""
+    held: tuple[tuple[str, str], ...] = ()
 
 
 def heard(ln: Line, day: str, by: Heard | None) -> bool:
     """The one comparison every read of a room's own lines makes (room_lines, allowed_text): a line filed under `by`'s audience;
-    one filed before audiences (none on it, D1) only when it is newer than the room's last change on record, and with none on
-    record as ever. No `by`: every line, a read that answers no audience of its own (an owner's)."""
+    one filed with no mark (D1) when the period holding at its time (`by.held`) is `by`'s audience, never a NOBODY period's, a
+    change's own second or a time that does not read. No `by`: every line, a read that answers no audience of its own (an owner's)."""
     if by is None:
         return True
     if ln.audience:
         return ln.audience == by.audience
-    if not by.since:
-        return True
+    who = by.held[0][0] if by.held else by.audience      # before the first change: who the room answered at its first sighting
     try:
-        since, at = datetime.fromisoformat(by.since), datetime.fromisoformat(f"{day}T{ln.time}{ln.offset}")
-        return (at if at.tzinfo else at.replace(tzinfo=since.tzinfo or timezone.utc)) > since
+        at = datetime.fromisoformat(f"{day}T{ln.time}{ln.offset}")
+        for a, t in by.held[1:]:
+            since = datetime.fromisoformat(t)
+            if (at := at if at.tzinfo else at.replace(tzinfo=since.tzinfo or timezone.utc)) <= since:
+                who = NOBODY if at == since else who     # a change's own second: neither side's
+                break
+            who = a
     except (ValueError, TypeError):            # a day or time that does not read: not shown, the stricter
         return False
+    return who != NOBODY and who == by.audience
 
 
 def filed_under(room: str, conf: dict[str, Any] | None) -> str:
@@ -280,23 +287,60 @@ def filed_under(room: str, conf: dict[str, Any] | None) -> str:
 
 def hearing(state: Path, room: str, conf: dict[str, Any] | None, audience: str = "") -> Heard | None:
     """The Heard a read for `room` answers: `audience` when given (a worker's, its spec's), else who the room answers now
-    (config.audience of `conf`, which the people tool changes in place), with the room's last change of audience on record
-    (HEARD in its state folder, heard_changed); None for a name that is no room."""
+    (config.audience of `conf`, which the people tool changes in place), with who held its lines when, from its record by its
+    id (heard_record): the first change's `left` from the start, each change's `now` from its time, NOBODY where a change's
+    `now` is not the next one's `left`; with no record, who it answers now. None for a name that is no room."""
     if conf is None:
         return None
-    since = ""
-    with suppress(OSError, ValueError, AttributeError):
-        since = str(json.loads((state / "rooms" / room / HEARD).read_text()).get("at") or "")
-    return Heard(audience or answering(room, conf), since)
+    now, rec = answering(room, conf), heard_record(state, room_id(room, conf))
+    if not rec:
+        return Heard(audience or now, ((now, ""),))
+    changes = rec["changes"]
+    held = [(str(changes[0].get("left") if changes else rec["first"].get("audience")), "")]
+    for c, then in zip(changes, [*(x.get("left") for x in changes[1:]), None]):
+        held.append((str(c.get("now")) if then in (None, c.get("now")) else NOBODY, str(c.get("at") or "")))
+    return Heard(audience or now, tuple(held))
 
 
-def heard_changed(state: Path, room: str, now: str, at: datetime | None = None) -> None:
-    """Who `room` answers changed (Room._new_audience), on record (D3): `now`, the audience it answers from here, and the time
-    of the change, in its state folder's HEARD, written whole (write_private: its own temp file renamed, 0600)."""
-    folder = state / "rooms" / room
-    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+def heard_file(state: Path, rid: str) -> Path:
+    """Where the record of who room `rid` answered is kept (D4): by its id (config.room_id), so a rename that keeps its channel
+    keeps it as its lines keep their `rid`; a hash, a safe file name whatever the id holds."""
+    return state / HEARD_DIR / f"{hashlib.sha256(rid.encode()).hexdigest()[:16]}.json"
+
+
+def heard_record(state: Path, rid: str) -> dict[str, Any]:
+    """Room `rid`'s record (heard_now): {"room", "first": {"audience", "at"}, "changes": [{"left", "now", "at"}, ...]}; {} when
+    there is none or it does not read as one."""
+    with suppress(OSError, ValueError):
+        rec = json.loads(heard_file(state, rid).read_text())
+        if isinstance(rec, dict) and isinstance(rec.get("first"), dict) and isinstance(rec.get("changes"), list) and all(
+                isinstance(c, dict) for c in rec["changes"]):
+            return rec
+    return {}
+
+
+def heard_now(state: Path, rid: str, now: str, at: datetime | None = None, alone: str = "") -> str:
+    """Who room `rid` answers, `now` (config.audience), compared with its record (D4) at the daemon's start, the people tool's
+    change and every run's top: none yet, its first sighting on record ("first"); its last audience `now`, nothing written
+    ("same"); else the change, the audience it left, `now` and its time ("changed"). `alone`, the start's: the room's audience
+    with no people listed; a change seen there from a last audience that is not it (its people changed while no daemon of
+    this release ran) is two, the span since the record's last entry held by NOBODY, since the lines filed in it carry no
+    mark and no one can say whom they were said to. Written whole (write_private, 0600) under HEARD_LOCK; an OSError is the
+    caller's, to log and go on from."""
     when = (at or datetime.now(timezone.utc)).isoformat(timespec="seconds")
-    write_private(folder / HEARD, json.dumps({"audience": now, "at": when}) + "\n")
+    with HEARD_LOCK:
+        if not (rec := heard_record(state, rid)):
+            rec, told = {"room": rid, "first": {"audience": now, "at": when}, "changes": []}, "first"
+        else:
+            last = rec["changes"][-1] if rec["changes"] else {**rec["first"], "now": rec["first"].get("audience")}
+            if (left := str(last.get("now"))) == now:
+                return "same"
+            rec["changes"] += [{"left": left, "now": NOBODY, "at": str(last.get("at") or when)}, {"left": NOBODY, "now": now, "at": when}] \
+                if alone and left != alone else [{"left": left, "now": now, "at": when}]
+            told = "changed"
+        heard_file(state, rid).parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        write_private(heard_file(state, rid), json.dumps(rec) + "\n")
+    return told
 
 
 @dataclass(frozen=True)
@@ -1289,7 +1333,7 @@ def live_first(s: Settings, r: dict[str, Any], reader: Reader | None = None) -> 
                 ok = x is not None and allowed_text(reader, f, x.whole, daily=s.daily) is not None
                 return (f"{cite(s, f)}:{x.front().count(chr(10)) + 1}", x.whole) if ok and x else ("", "")
             got = read(s, c, lines=1)
-            line = (allowed_text(reader, Path(got["path"]), got["text"], daily=s.daily) or "").strip() if got["ok"] else ""
+            line = unheard((allowed_text(reader, Path(got["path"]), got["text"], daily=s.daily) or "").strip()) if got["ok"] else ""
             if got["ok"] and (not got["text"].strip() or MOVED.fullmatch(got["text"].strip())):     # a line a merge moved, blank or
                 line, at, c = "", "", kept.get(f"{cite(s, Path(got['path']))}:{got['from']}", "")   # its pointer: on through its row
                 continue
