@@ -9,6 +9,17 @@ files into pieces changes.
 
 ## 2026-12-15
 
+### hidden-text-2026-12-09 (text from outside reaches the model without the characters a screen does not show)
+
+- A page, a search result or a kept research answer the web add-on hands a room reaches it without Unicode TAG
+  characters, which spell out words a person cannot see, and without the controls that make a line read one way on
+  screen and another way to the model. A flag emoji like Scotland's and a joined emoji like a family stay whole.
+- The room's own browser behind the web add-on's proxy (`hand-proxy.mjs`) answers the same way, every answer of its
+  server cleaned before it reaches the room; an answer with nothing to take out goes on exactly as it came.
+- Every answer of Yerk AI's own tools (texts, recall, read_memory and the rest) is cleaned the same way before it is
+  sent, through one helper; a test reads the server's code and fails when a tool answers without it.
+- `yerk import` writes a text's line, and a mail's sender, subject and body, without those characters.
+- **Upgrading:** nothing to do.
 ### p4a-figures-2026-12-15 (a change that moves no bound writes no figure in budgets.toml or the tests)
 
 - budgets.toml no longer writes `[session_start] total` or `[per_message] cap`: each is the sum of the lines under it,
