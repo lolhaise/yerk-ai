@@ -233,8 +233,23 @@ def cmd_needs(a: argparse.Namespace) -> int:
         out = _control(a.state, {"needs": {"action": a.action, "day": a.day, "n": a.n, "why": a.why}}, 120)
         print(out.get("line") or json.dumps(out) if a.action == "decline" else json.dumps(out))
         return 0 if out.get("ok") else 1
+    from .config import load_toml
     priv, state = private_dir(a.private), state_dir(a.state)
-    r = needs.update(memory.settings(priv, state), state, a.day, a.n, {"state": "merged", "pr": a.pr, "merged_at": time.time()},
+    s, conf = memory.settings(priv, state), load_toml(priv / "yerkd.toml") if (priv / "yerkd.toml").is_file() else {}
+    try:
+        was = needs.find(needs.load(state), a.day, a.n)
+    except needs.Unreadable as e:
+        print(e, file=sys.stderr)
+        return 1
+    if was is None:
+        print(words.NEED_NONE.format(day=a.day, n=a.n))
+        return 2
+    m = pipeline.by_hand(priv, str(dict(conf.get("needs") or {}).get("repo") or ""), a.pr, needs.filed_at(was, s.tz))
+    if not m["ok"]:                                      # its merge and that commit's time on the row, or nothing: never a guess
+        print((words.NEED_DONE_UNSEEN if m.get("sha") else words.NEED_DONE_NONE).format(n=a.n, day=a.day, pr=a.pr, sha=str(m.get("sha"))[:7]),
+              file=sys.stderr)
+        return 1
+    r = needs.update(s, state, a.day, a.n, {"state": "merged", "pr": a.pr, "merge": m["sha"], "merged_at": m["at"]},
                      lambda r: True)                     # a person's merge, of a need turned down too (needs.DOWN)
     if needs.refused(r):
         print(r["error"], file=sys.stderr)

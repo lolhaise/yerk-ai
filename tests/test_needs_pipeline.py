@@ -14,7 +14,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
-from test_needs import ASK, FLYER, listed, need, ops, spoil, there, twins
+from test_needs import ASK, FLYER, listed, merges, need, ops, spoil, there, twins
 from test_pictures import Rec
 from test_slash import OWNER, run_discord
 
@@ -618,6 +618,7 @@ def test_no_token_skips_github_says_so_once_and_done_still_closes_it_by_hand(pip
     asyncio.run(y.pipeline.tick())
     asyncio.run(y.pipeline.tick())
     assert hub.calls == [] and rec.lines.count(words.NEED_NO_TOKEN.format(n=1)) == 1 and row(y, day)["state"] == "built"
+    merges(monkeypatch)
     assert cli.main(["needs", "done", day, "1", "7", "--state", str(y.state), "--private", str(EXAMPLE_PRIVATE)]) == 0
     assert capsys.readouterr().out.strip() == f"need 1 of {day}: merged, PR 7"
     asyncio.run(y.pipeline.tick())
@@ -769,6 +770,7 @@ def test_done_by_hand_lands_the_needs_plugin_branch_too(pipe, tmp_path, monkeypa
     sha = commit_on(p, tmp_path / "worker-plugin-wt", f"need-{day}-1", "export const gate = 'the page marks';\n")
     end(y, row(y, day)["worker"], f"branch need-{day}-1 at 1234567: it reads pictures")
     capsys.readouterr()
+    merges(monkeypatch)
     assert cli.main(["needs", "done", day, "1", "7", "--state", str(y.state), "--private", str(EXAMPLE_PRIVATE)]) == 0
     assert capsys.readouterr().out == f"need 1 of {day}: merged, PR 7\nthe example-plugin plug-in landed\n"
     assert git(p, "rev-parse", "main") == sha and "the page marks" in (p / "server.mjs").read_text()
@@ -862,6 +864,7 @@ def test_the_hand_road_reaches_the_same_drop_and_with_no_token_github_is_never_c
     day = need(y, "example-room", *ASK)["day"]
     tree = shipped(y, tmp_path, f"need-{day}-1")
     end(y, row(y, day)["worker"], f"branch need-{day}-1 at 1234567: it reads pictures")
+    merges(monkeypatch)
     assert cli.main(["needs", "done", day, "1", "7", "--state", str(y.state), "--private", str(EXAMPLE_PRIVATE)]) == 0
     sha = head(REPO)
     asyncio.run(y.pipeline.set(row(y, day), {"merge": sha}))
@@ -1092,7 +1095,7 @@ def test_risk_g_a_folder_takes_each_file_below_it_and_an_entry_never_a_longer_na
     assert y.pipeline.waits({"head": below})["paths"] == ["units/deep/yerk-new.service", "yerk_ai/texting/new.py"]
 
 
-def test_risk_h_a_person_releases_it_the_hand_road_way_and_it_deploys_and_goes_live(risk, tmp_path, capsys):
+def test_risk_h_a_person_releases_it_the_hand_road_way_and_it_deploys_and_goes_live(risk, tmp_path, capsys, monkeypatch):
     """risk (h): the need of (a), then a person merges its PR and runs `yerk needs done DAY N PR`: it goes on to the deploy
     and live as any held need does, that road unchanged."""
     y, rec, hub, units, rooms = risk
@@ -1100,6 +1103,7 @@ def test_risk_h_a_person_releases_it_the_hand_road_way_and_it_deploys_and_goes_l
     end(y, row(y, day)["worker"], "merge")
     assert row(y, day)["state"] == "held" and row(y, day)["deeper"]["paths"] == ["yerk_ai/emails.py"]
     capsys.readouterr()
+    merges(monkeypatch)
     assert cli.main(["needs", "done", day, "1", "7", "--state", str(y.state), "--private", str(EXAMPLE_PRIVATE)]) == 0
     assert capsys.readouterr().out.strip() == f"need 1 of {day}: merged, PR 7"
     asyncio.run(y.pipeline.tick())

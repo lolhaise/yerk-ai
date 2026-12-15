@@ -35,6 +35,21 @@ files into pieces changes.
   an old need goes live, a room with people whose filing is in it is told it is live in Yerk's words alone. needs.json
   is not rewritten; nothing to set. A need's state `riding` is new.
 
+### live-rule-2026-12-14 (a need released by hand is live only on a deploy that holds its own merge)
+
+- `yerk needs done DAY N PR` records the pull request's merge on the need: its merge commit as GitHub has it (with a
+  GitHub token), else the newest commit on origin/main whose message is that pull request's merge or squash line and
+  that was made after the need was filed. The time on the need is that commit's own, no longer the time of the command.
+- So a deploy of the merge made before you ran `done` counts: the need goes live on it, and the same commit is not
+  deployed a second time.
+- A need is live only on a deploy that holds its own merge. A pull request of the same number older than the need (this
+  repository's history has many such numbers) never counts, also for a need `done` marked merged before this change.
+- When `done` finds no such merge it says so and writes nothing; for a merge made a moment ago, `git fetch origin` first.
+- Three guards of the hand-off to the box's other assistant now each have a test of their own; nothing changes in how it
+  runs.
+- **Upgrading:** nothing to set. budgets.toml's `[code] lines` rises by 60 to 51,789 (over recall-session-reads-2026-12-13's
+  51,729); an install with its own budgets.toml takes the same line.
+
 ### recall-session-reads-2026-12-13 (a room's session reads as the people it was made for, also in the turn its room's people change)
 
 - A room's session reads the room's own lines as the audience it was made for, not as whoever the room answers at the

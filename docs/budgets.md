@@ -1735,13 +1735,17 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-15, recall-session-reads-2026-12-13 (C5b, fix 20b part two): a room session's own reads, its per-message recall, its recall and its read_memory, read as the audience the session was made for, not as who its room answers at the call, not folded to fit: mcp_server.py 21 (read_as, the set and its reset around the room's recall and read_memory, a call with no request at all no session's; its imports), daemon.py 8 (the hook's set and reset; HEARD_BY's line moved out; the reader's and the hook's sentences), memory.py 4 (HEARD_BY, its two comment lines and the import). 51,729: main e775ca67's 51,696 plus 33.
 
+2026-12-15, live-rule-2026-12-14: a need released by hand is live only on a deploy that holds its own merge, not folded to fit: pipeline.py 27 (found, a number's merge made since the need's filing; by_hand, done's merge from GitHub or else origin/main, with that commit's own time; holds' fallback through found and its sentence), cli.py 15 (done reads the row first, then records the merge and its time, or says none was found and writes nothing), needs.py 15 (filed_at and its imports), words.py 3 (NEED_DONE_NONE, NEED_DONE_UNSEEN). 51,789: main 00ff4db9's 51,729 plus 60.
+
 2026-12-15, needs-across-rooms-2026-12-13: a need's words stay on their own side of the wall (a filing folds only into its own side's need and rides one across the wall as a need of its own, live with it; every room hears its own words; a need's lines and workers go to an owner's room alone), not folded to fit: needs.py 36 (side, own, told, ANSWER, the stamp, the lookup, the answer, said's riding), pipeline.py 28 (hear, riders, room's owner read, say's owners), words.py 8 (seven lines), daemon.py 6 (tool_need's ride line, its keys and a refusal with no path, need_built's owner read), doctor.py 1 (mine). 51,775: main e775ca67's 51,696 plus 79.
 
 2026-12-15, needs-across-rooms-2026-12-13 folded over recall-session-reads-2026-12-13 (main 00ff4db9, at 51,729): 51,808, the folded tree counted, 51,729 plus the branch's 79 (its 51,775 less e775ca67's 51,696: needs.py 36, pipeline.py 28, words.py 8, daemon.py 6, doctor.py 1), no line both sides wrote alike; the one file both changed, daemon.py, merged by itself.
 
 2026-12-15, needs-across-rooms-2026-12-13 (fix 1): a riding need the owner turned down and takes back rides the need it rode again while that need is on file, never built by itself, not folded to fit: daemon.py 6 (need_back's rider, read with the store under its lock, and its line's clause), needs.py 1 (update reads a change off the need and the store under its lock), words.py 1 (NEED_BACK_RIDES). 51,816: the fold's 51,808 plus 8.
 
-- `lines = 51816`
+2026-12-15, needs-across-rooms-2026-12-13 folded over live-rule-2026-12-14 (main e56e9a17, at 51,789): 51,876, the folded tree counted, 51,789 plus the branch's 87 (its 51,816 less 00ff4db9's 51,729: needs.py 37, pipeline.py 28, daemon.py 12, words.py 9, doctor.py 1), no line both sides wrote alike; needs.py, pipeline.py and words.py, which both changed, merged by themselves.
+
+- `lines = 51876`
 
 ## Uncapped
 

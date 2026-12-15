@@ -171,6 +171,34 @@ def resume(state: Path, need: str = "") -> bool:
     return True
 
 
+def found(pr: Any, since: float, rev: str) -> tuple[str, float] | None:
+    """PR N's merge in rev's history: the newest commit whose message holds its merge line ("Merge pull request #N from") or
+    its squash line ("(#N)") and whose committer time is not before `since`, the need's filing (`needs.filed_at`), as (its
+    full sha, that time); None when there is none. This repository's history holds older pull requests of the same numbers,
+    and one of them made a need live on a deploy that lacked its merge: a commit older than the need is never its merge."""
+    p = subprocess.run(["git", "-C", str(REPO), "log", "--format=%H %ct", "-E", f"--grep=^Merge pull request #{pr} from |\\(#{pr}\\)$",
+                        rev, "--"], capture_output=True, text=True)
+    hits = [(sha, float(t)) for sha, _, t in (x.partition(" ") for x in p.stdout.splitlines()) if t.isdigit() and float(t) >= since]
+    return max(hits, key=lambda h: h[1], default=None)
+
+
+def by_hand(private: Path, named: str, pr: int, since: float) -> dict[str, Any]:
+    """`yerk needs done DAY N PR`'s merge, never a guess: GitHub's merge commit of PR N (`github.pull`, the token and the
+    repository as the tick reads them, `named` its [needs] repo), else the newest of origin/main's made since the need was
+    filed (`found`); with that commit's own committer time, so `ship` sees a deploy of it made before the command.
+    {"ok": True, "sha", "at"}; else {"ok": False}, with "sha" when GitHub's merge is not in this checkout yet."""
+    tok = github.token(private)
+    repo = github.slug(REPO, named) if tok else ""
+    p = github.pull(repo, pr, tok) if tok and repo else {}
+    if p.get("ok") and p.get("merged") and p.get("sha"):
+        t = subprocess.run(["git", "-C", str(REPO), "log", "-1", "--format=%ct", f"{p['sha']}^{{commit}}", "--"], capture_output=True, text=True)
+        if t.returncode or not t.stdout.strip().isdigit():
+            return {"ok": False, "sha": str(p["sha"])}
+        return {"ok": True, "sha": str(p["sha"]), "at": float(t.stdout)}
+    m = found(pr, since, "refs/remotes/origin/main")
+    return {"ok": True, "sha": m[0], "at": m[1]} if m else {"ok": False}
+
+
 class Pipeline:
     def __init__(self, y: Any) -> None:
         self.y, self.units, self.now, self.tree = y, Units(), time.time, REPO
@@ -999,14 +1027,13 @@ class Pipeline:
 
     # the deploy, and live
     def holds(self, after: str, r: dict[str, Any]) -> bool:
-        """The deployed commit `after` holds the need's merge: its merge commit an ancestor, else (merged by a person, no
-        sha) a merge or squash of its PR in after's history."""
+        """The deployed commit `after` holds the need's merge: its merge commit an ancestor (ancestry alone, whatever after's
+        history says of its number), else (merged by a person on a row with no sha) a merge or squash of its PR in after's
+        history made since the need was filed (`found`), never an older pull request's of the same number."""
         if r.get("merge"):
             return subprocess.run(["git", "-C", str(REPO), "merge-base", "--is-ancestor", str(r["merge"]), after],
                                   capture_output=True).returncode == 0
-        p = subprocess.run(["git", "-C", str(REPO), "log", "-1", "--format=%H", "-E",
-                            f"--grep=^Merge pull request #{r['pr']} from |\\(#{r['pr']}\\)$", after], capture_output=True, text=True)
-        return bool(p.stdout.strip())
+        return found(r["pr"], needs.filed_at(r, self.y.memory.tz), after) is not None
 
     async def ship(self, r: dict[str, Any], tok: str) -> None:
         rows = [d for d in self.y.ledger.deploys(float(r["merged_at"]) - 1) if d.get("kind") == "deploy"]
