@@ -435,9 +435,14 @@ class Ledger:
         return [r for r in rows if r["key"].rsplit(":", 1)[0] == key]
 
     # observability (beat.py, status.py, morning.py)
-    def spend(self, **row: Any) -> int:
-        """One paid call (room, tool, engine, usd, note), so the morning diff carries the day's spend (decision 32)."""
-        return self._insert("spend", {"t": time.time(), **row})
+    def spend(self, row_id: int = 0, **row: Any) -> int:
+        """One paid call (room, tool, engine, usd, note), so the morning diff carries the day's spend (decision 32); given one's
+        id, its columns set instead (the `picture` tool writes its row before its run and sets it once the run is back)."""
+        if not row_id:
+            return self._insert("spend", {"t": time.time(), **row})
+        known(row, {"room", "tool", "engine", "usd", "note"}, "spend")
+        self._update("spend", "id", row_id, row)
+        return row_id
 
     def stall(self, **row: Any) -> int:
         return self._insert("stalls", row)

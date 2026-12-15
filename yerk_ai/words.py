@@ -111,7 +111,7 @@ STEP = {"bash": "running a command", "read": "reading {what}", "read_memory": "r
         "transcripts": "listing the videos on {what}",
         "github_state": "checking {what} on GitHub", "texts": "reading the owner's texts", "usage": "counting a room's use of the accounts",
         "codes": "checking the mail for a code", "ask": "asking the other assistant", "turn_down": "turning down a need",
-        "zoom": "zooming in on {what}", "show": "putting {what} on your screen",
+        "zoom": "zooming in on {what}", "show": "putting {what} on your screen", "picture": "drawing with {what}",
         "todowrite": "updating the plan", "task": "handing off {what}", "agent": "handing off {what}", "toolsearch": "loading a tool"}
 WORKER_STEP = {"start": "starting a worker", "list": "listing the workers", "stop": "stopping worker {id}",
                "report": "reading worker {id}'s report"}
@@ -769,6 +769,26 @@ ZOOM_BOX = ("the box {box} is {why}: x0, y0, x1, y1 are fractions of the picture
             "x1 and y0 below y1, 0, 0 its top left (0, 0, 1, 1 is the whole picture)")
 ZOOM_WHY = {"outside": "past the picture's edge", "inverted": "the wrong way round", "empty": "too small to hold a pixel"}
 ZOOM_NEXT = "Read it, then answer"
+# a picture made or edited by the box's own image tool (pictures.lend, the `picture` tool): its refusals, why none was made,
+# the one line a run that made none says in the room, its spend row's note, and what its result says next
+PICTURE_OFF = "picture is not for this room: say plainly that you cannot make or edit pictures here; nothing was made or paid"
+PICTURE_NO_ROOM = "picture is for a room's own session"
+PICTURE_NO_PROMPT = "nothing to make: give `prompt`, the words for what the picture shows or what to change in it"
+PICTURE_BAD_VALUE = "picture takes `model` as provider/model, or none for the default, and a `prompt` that does not start with a dash; nothing was made or paid"
+PICTURE_NOT_HERE = "{name} is outside this room's work folder; picture edits a picture sent to this room or one in its work folder"
+PICTURE_NO_FILE = "there is no file {name} in this room's work folder"
+PICTURE_BIG = "{name} is past the {most} MB an edit sends"
+PICTURE_NO_TOOL = "the box's image tool ({program}) is not on this machine"
+PICTURE_SLOW = "the image tool did not answer in {seconds} s, so it was stopped"
+PICTURE_EXIT = "the image tool stopped with code {code} and said nothing"
+PICTURE_NONE_BACK = "the image tool said it made a picture, but none came back where it was asked to write it"
+PICTURE_NO_ROW = "its spend could not be written down, so nothing was asked for"
+PICTURE_NOT_MADE = "the picture was not made with {model}: {why}"
+PICTURE_ROW = "{how}, {size} bytes, {what}, {price}"   # a run's spend row: generate or edit, what came back, ok or why not
+PICTURE_ASKED = "asked, nothing back yet"             # its row before the run: a stop mid-run leaves it so, the call on file
+PICTURE_NO_PRICE, PICTURE_PRICE = "price not stated", "US${usd:.4f}"
+PICTURE_POSTED = "posted in this room already, made by {model}: never send it again; say what you would add, if anything"
+PICTURE_EDIT_STEP = "editing with {what}"             # its card line, an edit's; STEP["picture"] a new one's: each names the model
 # a file of a room's work folder put where its own browser, one that sees its browser folder alone, reads a form's file from
 FORM_FILE_NO_BROWSER = "this room's browser reads its work folder itself: give its upload the file's own path"
 FORM_FILE_NOT_HERE = "{name} is outside this room's work folder; form_file takes a file of it"

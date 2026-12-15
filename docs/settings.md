@@ -33,6 +33,7 @@ One `[rooms.NAME]` table a room; `yerk doctor` names any other key as a typo.
 - `page`: true: a live page for the room, a browser tab at the address `yerk room page NAME` prints, where the owner's typing, drawing and test runs reach the room as the owner's messages and its replies and the page tool render (default false; the page tool's open and off switch it with no restart, kept in the room's override over this)
 - `people`: Discord user ids answered in the room besides the owner, as sender person (unset: the owner only); needs privacy family or shared
 - `persona`: the persona file, the session start's persona part
+- `pictures`: true or false: the room makes and edits pictures with the box's image tool, each paid on the owner's keys (the picture tool: off its allow and refused at the call when false); unset: true in an owner room, false in a room with people
 - `pinned_memory`: the pinned memory file, the session start's pinned_memory part
 - `precompact_midturn`: on: a turn that reaches precompact_within's band mid-turn starts that copy at the call that reached it, once a turn, its exchange given to the copy as one request already answered; log: one line saying it would have, nothing started; off, the default, also for any other value (said once at the start)
 - `precompact_within`: the share of compact_window under Claude Code's own line within which a turn's end compacts a copy of the session, the room left free, and the copy becomes its session once compacted, at a turn's end (unset: budgets.toml [session]; 0: never)

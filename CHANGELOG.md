@@ -9,6 +9,29 @@ files into pieces changes.
 
 ## 2026-12-14
 
+### pictures-lend-2026-12-14 (a room makes and edits pictures with the box's own image tool)
+
+- A room asked for a picture had no way to make one, and filed a need to build image generation the box already has
+  through OpenClaw's image providers. A room now has a `picture` tool: it makes a picture from words, or edits one sent
+  to the room, by running `openclaw infer image generate` or `openclaw infer image edit` from the daemon, never the
+  room's shell, on the providers and keys OpenClaw holds, and posts the picture in the room. With no model named it runs
+  google/gemini-3.1-flash-image; a room may name another OpenClaw has set up. Yerk adds no image code and no key.
+  A model not written as provider/model, or a prompt that starts with a dash, is refused before anything runs or is
+  paid, so nothing a room gives is ever read as one of OpenClaw's own options.
+- Nothing spends unseen: each run writes its spend row before it starts, and a row that cannot be written stops the run;
+  after it the row says the room, the provider and model, generate or edit, the bytes that came back, ok or why not, and
+  the price when OpenClaw states one, else `price not stated`. The room's card line names the model, and a run that made
+  no picture says so in the room in one line.
+- A room's table takes `pictures = true` or `pictures = false`; unset, it is on in an owner room and off in a room with
+  people. Off, the tool is off the room's allow and refused at the call.
+- `yerk explain pictures`, and a room asked to make a picture or edit a photo, answer from the new `pictures` ability, on
+  where OpenClaw is set up (its config file, looked at, never read) and `openclaw` is on the daemon's PATH; the described
+  `photo-edit` names it as its built part. Transcribe's provider words are shorter, so "what can you do" still rides whole
+  on a fresh install.
+- **Upgrading**: OpenClaw on the machine with its image providers set up; `YERK_OPENCLAW` in yerkd's environment names
+  another program. Add `pictures = true` to a room with people that should make pictures, or `pictures = false` to an
+  owner room that should not.
+
 ### recall-audience-2026-12-12 (a room with people is given only what was said under the audience it answers now)
 
 - Each line a room with people files carries who the room answered then, a short mark before its message id; what a
