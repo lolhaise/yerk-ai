@@ -42,8 +42,8 @@ from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
 from .channels import page
 from .channels.page import Page
 from .config import (EFFORTS, REPO, SHELLS, STARTS, account_and_model, account_named, added, assistants, audience, budgets, clamped_window, discord_id, fast_on,
-                     flag, joined, load_toml, models, override, people, pinned, private_dir, read_secret, room_id, room_settings, room_tools, rooms, state_dir, table, trusted,
-                     uncapped, write_private, writes_own)
+                     flag, joined, load_toml, models, override, owner_alone, people, pinned, private_dir, read_secret, room_id, room_settings, room_tools,
+                     rooms, state_dir, table, trusted, uncapped, write_private, writes_own)
 from .engine import FAST_MODELS, RoomSpec, SessionTable, answers, fast_probe, made_for
 from .ledger import Ledger
 from .lifted.classify import FailureTable
@@ -801,6 +801,12 @@ class Yerkd:
         """An owner room (rooms.toml privacy, "owner" when unset); a name that is no room is not one."""
         return room in self.room_confs and str(self.room_confs[room].get("privacy", "owner")) == "owner"
 
+    def told_cost(self, room: str) -> bool:
+        """Whether `room` is told what a paid call cost: a room that answers the owner alone (config.owner_alone, read now from
+        its conf, people joined), so its paid tools' answers carry their `usd` and their gates' figures; a room with people's
+        carry neither, and say nothing of money in their place. The ledger books each call the same either way."""
+        return room in self.room_confs and owner_alone(room, self.room_confs[room])
+
     def admin(self, room: str) -> bool:
         """An owner room that is not sealed: it administers every room of the install with its own tools (need 184), booking
         jobs and starting workers for any room (owner_only) and reading every room's work folder and own files (room_reads,
@@ -1208,11 +1214,12 @@ class Yerkd:
         if (at := self.held_file(room, p)) is None:   # not audio: ffmpeg says so before anything is paid
             return {"ok": False, "error": f"there is no file {p.name} in this room's folders"}
         whole, paid = uncapped(self.budgets), list[float]()     # [limits] uncapped: no money gate, the cost in the result instead
+        told = self.told_cost(room)                   # a room with people: no `usd` in the result, no figure in the gate's words
         with at:                                      # its folder held for the whole run: the read and the transcript's write
             r = await asyncio.to_thread(transcribe.run, at.path / p.name, self.memory.embeddings_key, self.private / transcribe.GROQ_KEY,
                                         self.booker(room, "transcribe", paid), owner_yes or whole, self.private / transcribe.META_KEY,
-                                        self.private / transcribe.GEMINI_KEY, scratch=self.state / "rooms" / room, into=at)
-        r = {**r, "usd": round(sum(paid), 4)} if whole else r
+                                        self.private / transcribe.GEMINI_KEY, scratch=self.state / "rooms" / room, into=at, figures=told)
+        r = {**r, "usd": round(sum(paid), 4)} if whole and told else r
         log.info("transcribe: %s, %s", room, f"{r['segments']} segments, {r['uncertain']} uncertain" if r["ok"] else r["error"][:160])
         return r
 
@@ -1325,9 +1332,12 @@ class Yerkd:
             except watch.Failed as e:
                 return {"ok": False, "error": str(e)}
 
+        told = self.told_cost(room)                        # a room with people: no figure in the gate's words, as transcribe's
+
         def hear(video: Path, at: nolink.Folder) -> dict[str, Any]:
             return transcribe.run(video, self.memory.embeddings_key, self.private / transcribe.GROQ_KEY, self.booker(room, "watch"),
-                                  owner_yes, self.private / transcribe.META_KEY, self.private / transcribe.GEMINI_KEY, scratch=home, into=at)
+                                  owner_yes, self.private / transcribe.META_KEY, self.private / transcribe.GEMINI_KEY, scratch=home, into=at,
+                                  figures=told)
         home = self.state / "rooms" / room                 # its folders held from here, the room's own (nolink)
         root = home / "work" / watch.FOLDER
         own = self.held_file(room, p) if p else None         # the file's folder held for the whole call, its kind read through it
@@ -1412,9 +1422,11 @@ class Yerkd:
         todo = [v for v in got["videos"] if not watch.regular(into, f"{v['id']}.txt")]
         usd, minutes = transcripts.estimate(todo, name), round(sum(v["seconds"] or transcripts.GUESS for v in todo) / 60)
         engine = f"{name}/{transcribe.PASSES[name][1]}" if name else words.TRANSCRIPTS_NO_ENGINE    # its host too, as its spend rows say
+        told = self.told_cost(room)                    # a room with people: no figure in the gate's words or the started answer
         if usd > transcribe.GATE_USD and not (owner_yes or uncapped(self.budgets)):
             into.close()
-            return {"ok": False, "error": words.TRANSCRIPTS_OVER_GATE.format(n=len(todo), minutes=minutes, usd=usd, engine=engine)}
+            return {"ok": False, "error": (words.TRANSCRIPTS_OVER_GATE if told else words.TRANSCRIPTS_OVER_GATE_PEOPLE).format(
+                n=len(todo), minutes=minutes, usd=usd, engine=engine)}
         self.transcribing[room] = (got["name"], len(todo), made)
         line = float("inf") if owner_yes or uncapped(self.budgets) else transcribe.GATE_USD     # the run books no more than it was let
         said = words.TRANSCRIPTS_FILE.format(n=len(got["videos"]), name=p.name) if p else words.TRANSCRIPTS_LINKS.format(n=len(got["videos"]))
@@ -1427,10 +1439,10 @@ class Yerkd:
         signed = words.TRANSCRIPTS_SIGNED.format(sites=", ".join(paced), low=signin.APART[0], high=signin.APART[1], took=words.span(
             signin.APART[0] * max(0, max(paced.values()) - 1))) if paced else ""
         took = transcripts.paced([v for v in todo if signin.site(v["url"]) not in held])    # a paced site's least, read signed out
-        return {"ok": True, "videos": len(got["videos"]), "to_do": len(todo), "most_usd": round(usd, 2), "folder": str(folder),
-                "line": words.TRANSCRIPTS_STARTED.format(n=len(got["videos"]), name=got["name"], before=len(got["videos"]) - len(todo),
-                                                         usd=usd, engine=engine, signed=signed, folder=folder,
-                                                         paced=words.TRANSCRIPTS_PACED.format(took=words.span(took)) if took else "")}
+        return {"ok": True, "videos": len(got["videos"]), "to_do": len(todo), **({"most_usd": round(usd, 2)} if told else {}), "folder": str(folder),
+                "line": (words.TRANSCRIPTS_STARTED if told else words.TRANSCRIPTS_STARTED_PEOPLE).format(
+                    n=len(got["videos"]), name=got["name"], before=len(got["videos"]) - len(todo), usd=usd, engine=engine, signed=signed,
+                    folder=folder, paced=words.TRANSCRIPTS_PACED.format(took=words.span(took)) if took else "")}
 
     async def transcripts_run(self, room: str, url: str, got: dict[str, Any], into: nolink.Folder, line: float, made: str) -> None:
         """The run off the loop, then its one turn in the room (a run that broke says why in its turn); the room is free
@@ -1448,10 +1460,11 @@ class Yerkd:
         finally:
             self.transcribing.pop(room, None)
             into.close()
+        told = self.told_cost(room)                      # its turn, as the room answers when it ends: a room with people's, no figure
         if r["ok"]:
             fails, (why, most) = r["failed"], transcripts.most_failed(r["failed"])
             why = (words.TRANSCRIPTS_MOST if len(fails) > 1 else words.TRANSCRIPTS_ONLY).format(n=most, why=why) if fails else ""
-            text = words.TRANSCRIPTS_DONE.format(
+            text = (words.TRANSCRIPTS_DONE if told else words.TRANSCRIPTS_DONE_PEOPLE).format(
                 name=got["name"], got=r["captions"] + r["heard"] + r["before"], n=r["videos"], captions=r["captions"], heard=r["heard"],
                 before=r["before"], failed=len(fails), why=why, speed=f"{r['speed']:g}",
                 wall=words.TRANSCRIPTS_WALL.format(why=r["wall"], left=r["left"], s="" if r["left"] == 1 else "s") if r["wall"] else "",
@@ -1459,6 +1472,7 @@ class Yerkd:
                 all=transcripts.ALL, folder=r["folder"])
         else:
             text = words.TRANSCRIPTS_BROKE.format(name=got["name"], why=r["error"])
+        text = text if told else text.replace(words.TRANSCRIPTS_AT_LINE, words.TRANSCRIPTS_AT_LINE_PEOPLE)
         log.info("transcripts: %s, %s", room, text[:200])
         if held := made != self.workers.answering(room):
             text = words.TRANSCRIPTS_HELD
@@ -3079,14 +3093,15 @@ class Yerkd:
         if room not in self.rooms:
             return {"ok": False, "error": f"no room {room!r}; rooms: {', '.join(self.rooms)}"}
         owner_yes = owner_yes and bool(self.rooms[room].owner_turn())   # the owner's yes, in the owner's own turn alone
+        told = self.told_cost(room)                   # a room with people: no `usd` in the result, no figure in the gate's words
         try:                       # held from the room's own folder (nolink): a link on the way refused, never followed
             with nolink.Folder(self.state / "rooms" / room, "work", voice_note.FOLDER) as into:
                 r = into.named(await asyncio.to_thread(voice_note.run, script, name, into.proc(), self.private, self.memory.embeddings_key,
-                                                       self.booker(room, "voice_note"), owner_yes or uncapped(self.budgets)))
+                                                       self.booker(room, "voice_note"), owner_yes or uncapped(self.budgets), figures=told))
         except OSError as e:
             r = {"ok": False, "error": e.strerror or str(e)}
         log.info("voice_note: %s, %s", room, f"{r['engine']}, {r['duration_s']} s, US${r['usd']:.4f}" if r["ok"] else r["error"][:160])
-        return r
+        return r if told else {k: v for k, v in r.items() if k != "usd"}
 
     def booker(self, room: str, tool: str, paid: list[float] | None = None) -> transcribe.Book:
         """A paid tool's spend writer: one ledger row per paid call (decision 32), the morning diff's day total; each call's

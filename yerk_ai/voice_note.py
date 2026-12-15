@@ -214,9 +214,10 @@ def target(folder: Path, name: str) -> Path:
 
 
 def run(script: str, name: str, folder: Path, private: Path, openai_key: Path, book: transcribe.Book,
-        owner_yes: bool = False) -> dict[str, Any]:
+        owner_yes: bool = False, *, figures: bool = True) -> dict[str, Any]:
     """The tool's whole call, blocking (the daemon runs it off the loop): {"ok": False, "error"} on any stop, else the note's
-    file, its length, the engine, the probe's words and the cost. Nothing is paid before the keys and the gate pass."""
+    file, its length, the engine, the probe's words and the cost. Nothing is paid before the keys and the gate pass. `figures`
+    false (a room with people, config.owner_alone): the gate's refusal names no amount (VOICE_OVER_GATE_PEOPLE)."""
     secs, words_said = sections(script), said(script)
     if not secs or not words_said:
         return {"ok": False, "error": words.VOICE_EMPTY}
@@ -227,7 +228,7 @@ def run(script: str, name: str, folder: Path, private: Path, openai_key: Path, b
         return {"ok": False, "error": words.VOICE_NO_CHECK}
     size = sum(len(for_fish(s).encode()) for s in secs)
     if (est := size * ENGINES[used][3] + PROBE * transcribe.PASSES["openai"][2]) > GATE_USD and not owner_yes:
-        return {"ok": False, "error": words.VOICE_OVER_GATE.format(chars=size, usd=est)}
+        return {"ok": False, "error": (words.VOICE_OVER_GATE if figures else words.VOICE_OVER_GATE_PEOPLE).format(chars=size, usd=est)}
     paid: list[float] = []
 
     def pay(engine: str, usd: float, note: str) -> None:

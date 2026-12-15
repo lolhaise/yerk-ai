@@ -632,6 +632,13 @@ def audience(name: str, conf: dict[str, Any]) -> str:
 OWNER_AUDIENCE = audience("", {})       # an owner room's: privacy owner, no people; a row from before audiences goes on there alone
 
 
+def owner_alone(name: str, conf: dict[str, Any]) -> bool:
+    """A room that answers the owner alone (its audience OWNER_AUDIENCE): the one test of who is told what a call cost. Such a
+    room's start carries PAID (context.session_start) and its paid tools' answers their `usd` and their gates' figures (the
+    daemon's); a room with people is told neither, and the ledger books every call the same either way."""
+    return audience(name, conf) == OWNER_AUDIENCE
+
+
 def assistants(conf: dict[str, Any], humans: frozenset[int | None] = frozenset()) -> frozenset[int]:
     """Other assistants' Discord user ids (`[watch] assistants` in yerkd.toml): in a channel a room watches, their messages
     are filed as theirs and never answered; unset, none. Anything but a list of ids, or one of `humans`, stops the start."""
