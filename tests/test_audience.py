@@ -2617,8 +2617,11 @@ def test_the_transcripts_turn_goes_only_to_a_session_made_for_who_its_calling_se
 
     async def go():
         assert (await y.tool_transcripts("example-room", "https://www.example.com/profile", [], False, 1))["ok"]
-        while y.later:
-            await asyncio.gather(*list(y.later))
+        until = time.monotonic() + 20                     # a deadline: what the call left running that never settles
+        while y.later:                                    # fails here, named, never a wait without end
+            if time.monotonic() > until:
+                pytest.fail(f"{len(y.later)} task(s) the transcripts call left were not done in 20 s")
+            await asyncio.wait(list(y.later), timeout=max(0.01, until - time.monotonic()))
     asyncio.run(go())
     if changed:
         assert asked == [("example-room", words.TRANSCRIPTS_HELD, "", words.TRANSCRIPTS_HELD)]

@@ -1056,3 +1056,142 @@ def test_f2_the_plain_road_a_jobs_output_mains_code_planned_as_yerks_own_is_sent
         room_.shutdown()
     assert _posted(client) == [f"{REDELIVERED}\na made-up job output: {CANARY}"], _posted(client)
     assert [r["state"] for r in y.ledger.deliveries_of("her-room", "job-7-out")] == ["sent"]
+
+
+# C5g-1b pins: six lines of the post roads, each held by a test that turns red where its line is undone
+@pytest.mark.parametrize("room", ["answers a person", "answers the owner alone"])
+def test_p1_a_send_from_a_session_row_with_no_audience_on_file_is_refused_where_the_room_answers_a_person_and_sent_where_it_answers_the_owner_alone(
+        tmp_path, monkeypatch, room):
+    """The calling session's row keeps no audience (its `audience` empty, as a row from before the field): a send over the
+    tool server is compared as made for the owner alone (Room.fits_kept, never Room.fits, which lets an unstamped one by),
+    so where the room answers a person it is refused and nothing of it posts, and where it answers the owner alone it posts."""
+    from yerk_ai.config import OWNER_AUDIENCE
+    y, room_, d, client, _, _, _ = (_send_room if room == "answers a person" else _owners_send_room)(tmp_path, monkeypatch)
+    token = room_.rp.spec.token
+    try:
+        y.sessions.update("her-room", audience="")         # no audience on file for the calling session
+        got = y.sessions.session_of_token(token)
+        out = over_the_server(y, token, "send", {"room": "her-room", "text": f"a line: {CANARY}"}, lambda: None)
+    finally:
+        room_.shutdown()
+    assert got is not None and got["audience"] == "", got
+    if room == "answers a person":
+        assert audience("her-room", y.room_confs["her-room"]) != OWNER_AUDIENCE
+        assert _posted(client) == [] and out == {"ok": False, "error": words.POST_OTHERS}, (out, _posted(client))
+    else:
+        assert out["ok"] and _posted(client) == [f"a line: {CANARY}"], (out, _posted(client))
+
+
+def test_p2_a_comparison_with_no_audience_of_its_own_plans_its_rows_null_and_is_never_sent_again_where_the_room_answers_a_person(
+        tmp_path, monkeypatch):
+    """A send whose registered comparison is a plain callable, naming no one audience (no `made`), cut by a restart: its row
+    keeps no audience (NULL), read at the next start as made for the owner alone, so where the room answers a person none of
+    it is sent again and its row fails POST_OTHERS."""
+    from yerk_ai.config import OWNER_AUDIENCE
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    key = "x2p0made0up-s1"
+    try:
+        d.post_check("her-room", key, lambda: True)       # a comparison that names no audience of its own
+        _crashed(d, d.send_text("her-room", f"a made-up line: {CANARY}", key=key))
+        before = [(r["state"], r["audience"]) for r in y.ledger.deliveries_of("her-room", key)]
+        _restarted(y, room_, client)
+    finally:
+        room_.shutdown()
+    assert audience("her-room", y.room_confs["her-room"]) != OWNER_AUDIENCE      # her-room answers a person
+    assert before == [("pending", None)], before
+    assert [p for p in _posted(client) if CANARY in p] == [], _posted(client)
+    assert [(r["state"], r["error"]) for r in y.ledger.deliveries_of("her-room", key)] == [("failed", words.POST_OTHERS)]
+
+
+def test_p3_a_post_of_several_parts_cut_after_its_first_part_went_out_has_the_rest_compared_when_sent_again(tmp_path, monkeypatch):
+    """As t6, but the daemon dies at the second part's step right before its send: the first part went out, the rest is
+    pending. A person is added while it is down; at the next start the rest is compared as its rows keep it, the sent part
+    beside them changing nothing: none of it posted, each of those rows failed POST_OTHERS."""
+    from test_audience import joined
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    made, key = room_.rp.spec.audience, "x3p0made0up-s1"
+    text, steps = "\n".join(f"a made-up line {i} of the session's own: {CANARY}" for i in range(120)), []
+
+    async def crash(point):                               # the second part's step right before its send
+        if point == "before-post":
+            steps.append(point)
+            if len(steps) == 2:
+                raise Crash()
+    try:
+        d.post_check("her-room", key, room_.fits(made))
+        d._debug_pause = crash
+        with pytest.raises(Crash):
+            asyncio.run(d.send_text("her-room", text, key=key))
+        first = _posted(client)
+        cut = [r["state"] for r in sorted(y.ledger.deliveries_of("her-room", key), key=lambda r: int(r["key"].rsplit(":", 1)[1]))]
+        joined(y, 41)                                     # while the daemon was down
+        _restarted(y, room_, client)
+    finally:
+        room_.shutdown()
+    assert len(cut) >= 3 and cut == ["sent"] + ["pending"] * (len(cut) - 1), cut
+    assert len(first) == 1 and _posted(client) == first, _posted(client)
+    rows = sorted(y.ledger.deliveries_of("her-room", key), key=lambda r: int(r["key"].rsplit(":", 1)[1]))
+    assert rows[0]["state"] == "sent" and {(r["state"], r["error"]) for r in rows[1:]} == {("failed", words.POST_OTHERS)}, rows
+
+
+def test_p4_a_link_at_a_folder_on_the_way_to_a_pictures_sidecar_is_never_followed_when_its_batch_ends(tmp_path):
+    """As t10, but the link is at a folder on the way: the picture's folder moved aside and a link put at its name, to a
+    folder of the owner's holding a file of the sidecar's name. The batch's end changes nothing the link names."""
+    from test_pictures import Rec, Units, daemon, picture
+    y = daemon(tmp_path, "example-room", "her-room")
+    y.room_confs["ops-room"] = {**y.room_confs["example-room"], "role": "machine", "id": "ops-room-id"}
+    y.daily.rooms["ops-room"] = ("ops-room-id", "private")
+    ops = Rec()
+    y.add_room("ops-room", ops)
+    y.workers.launcher = Units()
+    pic = picture(tmp_path, "example-room", "m-00", at=1_760_000_000.0)
+    r = asyncio.run(y.control({"pictures": {"room": "example-room"}}))
+    (owners := tmp_path / "owners-own-folder").mkdir()
+    (theirs := owners / pictures.sidecar(pic).name).write_text("a made-up file of the owner's\n")
+    theirs.chmod(0o644)
+    pic.parent.rename(tmp_path / "moved-aside")           # the picture's folder moved aside
+    os.symlink(owners, pic.parent)                        # and a shell's link at its name, on the way to the sidecar
+    d = Path(r["staging"])
+    (d / "TASKS.md").write_text((d / "TASKS.md").read_text().replace("- [ ]", "- [x]"))
+    (d / "REPORT.md").write_text("0 filed\n")
+    (d / "exit.json").write_text(json.dumps({"result": "success", "code": "exited", "status": "0"}))
+    asyncio.run(y.workers.complete(r["id"]))
+    assert theirs.stat().st_mode & 0o777 == 0o644 and pic.parent.is_symlink()
+    assert ops.lines == ["pictures backfill example-room: batch 1 of 1 finished clean, 0 of 1 filed; done"], ops.lines
+
+
+def test_p5_a_turns_reply_cut_by_a_restart_in_a_room_whose_people_changed_is_not_sent_again(tmp_path, monkeypatch):
+    """A turn's reply, the road `reply` takes (_finish, kind reply), its comparison registered as the room's guard registers
+    it, cut by a restart: its rows keep who its session was made for, so with a person added while the daemon was down none
+    of it is sent again, its rows failed POST_OTHERS."""
+    from test_audience import joined
+    from yerk_ai.channels.discord import DONE
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    made, key = room_.rp.spec.audience, "t5p0made0up"
+    try:
+        d.post_check("her-room", key, room_.fits(made))
+        _crashed(d, d._finish("her-room", f"a made-up reply of the session's own: {CANARY}", [], DONE, key=key))
+        before = [(r["kind"], r["state"], r["audience"]) for r in y.ledger.deliveries_of("her-room", key)]
+        joined(y, 41)                                     # while the daemon was down
+        _restarted(y, room_, client)
+    finally:
+        room_.shutdown()
+    assert before == [("reply", "pending", made)], before
+    assert [p for p in _posted(client) if CANARY in p] == [], _posted(client)
+    assert [(r["state"], r["error"]) for r in y.ledger.deliveries_of("her-room", key)] == [("failed", words.POST_OTHERS)]
+
+
+def test_p6_a_session_row_whose_audience_belongs_to_another_session_is_compared_as_unknown(tmp_path, monkeypatch):
+    """The calling session's row keeps who the room answers now as its `audience`, but written for another session (its
+    `audience_for` a made-up id): the token check reads it as no audience on file (made_for), so where the room answers a
+    person its send is refused and nothing of it posts."""
+    y, room_, d, client, _, _, _ = _send_room(tmp_path, monkeypatch)
+    token = room_.rp.spec.token
+    try:
+        y.sessions.update("her-room", audience=audience("her-room", y.room_confs["her-room"]), audience_for="sid-of-another-session")
+        got = y.sessions.session_of_token(token)
+        out = over_the_server(y, token, "send", {"room": "her-room", "text": f"a line: {CANARY}"}, lambda: None)
+    finally:
+        room_.shutdown()
+    assert got is not None and got["audience"] == "", got
+    assert _posted(client) == [] and out == {"ok": False, "error": words.POST_OTHERS}, (out, _posted(client))

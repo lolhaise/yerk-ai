@@ -9,6 +9,18 @@ files into pieces changes.
 
 ## 2026-12-15
 
+### post-roads-pins-2026-12-13 (six lines that keep a session's words out of a room that now answers someone else are each held by a test)
+
+- Tests only: nothing you see changes. Six lines that post-roads-2026-12-13 wrote now each have a test that fails when
+  the line is undone. A send from a session whose row keeps no audience, or keeps one written for another session, is
+  refused where the room answers a person and posts where it answers the owner alone. A send whose comparison names no
+  audience of its own keeps none on its rows, so it is never sent again after a restart where the room answers a person.
+  The rest of a long post cut after its first part went out, and a turn's reply cut by a restart, are compared again as
+  their rows keep it. A link at a folder on the way to a picture's sidecar is never followed when its batch ends.
+- A test that waited without end for the work a transcripts call left running now stops at 20 seconds and says how many
+  tasks were left.
+- **Upgrading:** nothing to do. budgets.toml's `[code] lines` is unchanged: no line under yerk_ai/ changed.
+
 ### people-cost-2026-12-15 (a person in a room is never told what a call cost)
 
 - What a call cost is the owner's to see. On an uncapped install every room's session start told it to say each paid
