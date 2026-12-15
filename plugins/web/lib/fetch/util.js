@@ -67,6 +67,7 @@ export const DEFAULTS = Object.freeze({
   browserHandListen: "", // web_browser hand: a tailnet or LAN address to serve the view on; empty: the box's tailnet address, else loopback
   browserHandPort: 0, // web_browser hand: the first port the view may use (1024 to 65535), so a tailnet share can name its range; 0: any free port
   browserHandPortCount: 8, // web_browser hand: how many ports from browserHandPort the view may use (1 to 64, cut at 65535): the install's rooms share them, one view a port
+  browserHandPublic: "", // web_browser hand: the https address of the owner's own front (a tunnel or a reverse proxy) that forwards /PORT/ to the view on each port of browserHandPort's range; the link is then on it, for a person anywhere (need 191)
   browserCheckWaitMs: 5000, // web_browser: how long a click on a form's send waits for a robot check drawn after it
   browserEngine: "", // web_browser: "" the headless Chromium above; "chrome" a real Chrome on the owner's PC, a profile a room (chrome.mjs)
   browserChromePath: "", // web_browser chrome: the PC's chrome.exe as the box runs it (/mnt/c/...); no machine's path by default
@@ -219,6 +220,7 @@ export function resolveSettings(config, overrides = {}) {
     browserHandListen: typeof m.browserHandListen === "string" ? m.browserHandListen.trim() : DEFAULTS.browserHandListen,
     browserHandPort: Number.isInteger(m.browserHandPort) && m.browserHandPort >= 1024 && m.browserHandPort <= 65535 ? m.browserHandPort : DEFAULTS.browserHandPort,
     browserHandPortCount: Number.isInteger(m.browserHandPortCount) && m.browserHandPortCount >= 1 && m.browserHandPortCount <= 64 ? m.browserHandPortCount : DEFAULTS.browserHandPortCount,
+    browserHandPublic: typeof m.browserHandPublic === "string" ? m.browserHandPublic.trim() : DEFAULTS.browserHandPublic,
     browserCheckWaitMs: intIn(m.browserCheckWaitMs, 0, 30000, DEFAULTS.browserCheckWaitMs),
     browserEngine: m.browserEngine === "chrome" ? "chrome" : "",
     browserChromePath: pathOf(m.browserChromePath),

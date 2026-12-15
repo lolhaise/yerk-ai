@@ -5,8 +5,15 @@ adapter's `progress`, `reply` and `notice`. Turns run on one thread per busy roo
 adapter's event loop.
 
 - A message for an idle room starts a turn; a message for a busy room goes straight to the
-  process's stdin (the fold) and is answered inside the running turn, a line ahead of it saying it
-  came in while the room was answering and that the reply names it (words.FOLDED).
+  process's stdin (the fold) and is answered inside the running turn, a line ahead of it (words.FOLDED)
+  saying who sent it by class (the owner, a person; never a name), that they can see it reached the room,
+  and to turn to it now, before the next step. The owner's message folds into any turn (folds_into), a
+  person's only into a turn of that same person (joins compares key: the sender's class and, for a person,
+  which person), and never past a waiting message of its own sender; a turn holding a person's message runs
+  nothing that needs the owner's own turn (owner_turn). Claude Code's replay of a fold marks it taken on the
+  sender's message (Channel.taken); a message queued behind a running turn is marked waiting until it is
+  written (Channel.waiting, unwait), and one that waited while the turn's process started is written into
+  that turn as it begins reading (_drain).
 - Each `result` covers every message Claude Code replayed (accepted) before it, and one replay may
   carry several waiting messages joined with newlines (seen live on 2.1.316). A message written
   but not yet accepted when a result lands gets the next result, which Claude Code starts by itself.
@@ -46,7 +53,7 @@ adapter's event loop.
   room posted on an earlier day is turned back once, in `send` before it posts and in the final text at Stop (paste); a
   document or a pasted block an owner's room ships with no claims sheet written that turn is turned back once the same
   way (sheet); a person's message that folded into the result and was taken in, whose content (its numbers, a short
-  one's words) the final never names, bounces once (fold).
+  one's words) neither the final nor a `send` posted after it was taken in names, bounces once (fold).
 - A message from the harness itself (sender `yerk`: a worker's relay) runs like any other but is
   not a human message for the clock line or the idle rule; it may cap its reply and name a line the
   reply must carry, and it hears how its turn ended.
@@ -100,16 +107,33 @@ class Inbound:
     sent: str = ""                        # the exact text written to stdin (a recap or the fold's line ahead of it too): what its replay carries
     made: str = ""                        # a worker's report: written only into a session made for this audience (RELAY_HELD else)
     held: str = ""                        # a note's, a watch's or a transcripts turn's own line in its place there (RELAY_HELD unset)
+    by: str = ""                          # who sent it on the channel: its Discord author's id (a site's webhook id), "several"
+                                          # for a watched channel's hold merged from more than one; "" from elsewhere
 
 
 HARNESS = "yerk"                          # the sender of Yerk AI's own messages (a worker's relay)
+SEVERAL = "several"                       # Inbound.by of a hold merged from several people: no one person's
+
+
+def key(m: Inbound) -> tuple[str, str]:
+    """Who a message is from, for joins: its sender's class, and for a person which person (every person in a room is
+    "person" to the adapter)."""
+    return m.sender, m.by if m.sender == "person" else ""
 
 
 def joins(msg: Inbound, turn: list[Inbound]) -> bool:
-    """Whether `msg` may be answered in the turn of `turn` (folded into it, or batched with it): only when the person in it
-    sent it. Yerk AI's own messages, and a turn with no person in it yet, keep the old rule: it joins."""
-    who = next((m.sender for m in turn if m.sender != HARNESS), None)
-    return msg.sender == HARNESS or who is None or msg.sender == who
+    """Whether `msg` may be answered in the turn of `turn` (folded into it, or batched with it): only when the one who sent
+    the turn's first message sent it, by key, so one person's message never joins another's (nor a hold merged from several
+    people anyone's). Yerk AI's own messages, and a turn with no one in it yet, keep the old rule: it joins."""
+    who = next((key(m) for m in turn if m.sender != HARNESS), None)
+    return msg.sender == HARNESS or who is None or key(msg) == who != ("person", SEVERAL)
+
+
+def folds_into(msg: Inbound, turn: list[Inbound]) -> bool:
+    """Whether `msg` may be written into the running turn of `turn` (submit, the drain): as joins, and the owner's own
+    message in any turn, a person's too, since what needs the owner's own turn is refused in a mixed one (Room.owner_turn).
+    A batch keeps joins: the owner's waiting message never starts as part of a person's turn."""
+    return joins(msg, turn) or msg.sender == "owner"
 RESERVE = 33000                           # Claude Code compacts at its window less this (2.1.304's output reserve and buffer)
 FILING = ("remember", "schedule", "hold", "settings", "people")   # Yerk AI's calls that file or set something, answering nothing
 STUB_CHARS = 200                          # the stub rule's size line (Room.stub_check)
@@ -143,14 +167,16 @@ def fit(text: str, cap: int, must: list[str]) -> str:
     return f"{body}\n{tail}" if tail else body
 
 
-def covered_by(replays: list[str], sent: list[str]) -> int:
+def covered_by(replays: list[str], sent: list[str], found: set[int] | None = None) -> int:
     """How many of the messages written to stdin (`sent`, oldest first, as `_write` handed them) a turn's replays carry: one
     replay may carry every line waiting when a turn ends, joined with newlines (seen live on 2.1.316).
-    A replay that matches nothing at the cursor counts as one, as before; a message no replay carries is never counted."""
-    i = 0
+    A replay that matches nothing at the cursor counts as one, as before; a message no replay carries is never counted.
+    `found` gets the index of each message a replay carries word for word (Room._taken's)."""
+    i, found = 0, set() if found is None else found
     for r in replays:
         j = i
         while r and j < len(sent) and (r == sent[j] or r.startswith(sent[j] + "\n")):
+            found.add(j)
             r, j = r[len(sent[j]) + 1:], j + 1      # one message taken: the rest of the replay is the next one's
         i = max(j, i + 1)                          # nothing matched at the cursor: one, today's count
     return i
@@ -242,6 +268,9 @@ class Channel(Protocol):
                card: str | None = None, key: str | None = None) -> list[str]: ...  # `card`, else `text` posted
     def silent(self, room: str, inbound: list[str], card: str,         # a final of exactly NO_REPLY: nothing posted,
                key: str | None = None) -> list[str]: ...              # the card kept with `card`
+    def taken(self, room: str, message_id: str) -> None: ...         # a fold Claude Code took into the running reply: marked
+    def waiting(self, room: str, message_id: str) -> None: ...       # a message queued behind a running turn: marked
+    def unwait(self, room: str, message_id: str) -> None: ...        # ... and that mark off where it is written
 
 
 class Room:
@@ -262,6 +291,8 @@ class Room:
         self.pending: deque[Inbound] = deque()    # written to stdin, not yet accepted
         self.inflight: list[Inbound] = []         # written since the last delivered result
         self.folds: list[Inbound] = []            # of those, folded into the result being read, marked (the fold rule's)
+        self.took: dict[str, float] = {}          # of those, each one a replay carried, by id: its take-in time, its mark asked once
+        self.waited: set[str] = set()             # ids queued behind a running turn, marked waiting: unmarked where each is written
         self.replays: list[str] = []              # the replays of the result being read, as the stream gives them
         self.last_active = time.time()
         self.last_human: float | None = ledger.last_received(name)   # survives a daemon restart
@@ -331,6 +362,15 @@ class Room:
         """A turn is running that answers a person (not only the harness's own messages)."""
         with self.lock:
             return self.busy and any(m.sender != HARNESS for m in [*self.inflight, *self.pending])
+
+    def owner_turn(self) -> list[Inbound]:
+        """The running turn's messages when it is the owner's own: it holds a message, and every one of them not the harness's
+        is the owner's, read under the lock in one go; else none. What needs the owner's own turn (Yerkd.owner_said, an
+        `owner_yes`) reads it, so a turn that holds a person's or a test webhook's message runs none of it, by construction:
+        a person's message never folds into the owner's turn (joins), only the owner's into a person's (folds_into)."""
+        with self.lock:
+            turn = list(self.inflight)
+            return turn if turn and all(m.sender == "owner" for m in turn if m.sender != HARNESS) else []
 
     def current_ids(self) -> set[str]:
         """The ids of the messages this turn is answering (the topic hit leaves them out)."""
@@ -943,8 +983,9 @@ class Room:
             self.seen[msg.text.strip()] = msg
             while len(self.seen) > 200:
                 self.seen.pop(next(iter(self.seen)))
-            if self.reading and self.rp and self.rp.alive() and not self.queue and not msg.alone and joins(msg, self.inflight) \
-                    and answers(self.rp.spec.audience, audience(self.name, self.conf)):     # never into a session made for others
+            if self.reading and self.rp and self.rp.alive() and not any(key(m) == key(msg) for m in self.queue) and not msg.alone \
+                    and folds_into(msg, self.inflight) and answers(self.rp.spec.audience, audience(self.name, self.conf)):   # never
+                # past a waiting message of its own sender, never into a session made for others
                 self._write(msg, folded=True)
                 self.ledger.inbound_set(msg.id, state="running", folded=1, attempts=msg.attempt + 1)
                 return "folded"
@@ -952,11 +993,43 @@ class Room:
             if self.shortening and not self.early:   # waiting on a compaction: its card says so from now, its turn takes it over
                 self.early = True
                 self._new_card(words.COMPACTING)
-            if self.busy:
-                return "queued"
-            self.busy = True
+            if not (queued := self.busy):
+                self.busy = True
+        if queued:
+            self._wait_mark(msg)
+            return "queued"
         threading.Thread(target=self._run, name=f"room-{self.name}", daemon=True).start()
         return "started"
+
+    def _wait_mark(self, msg: Inbound) -> None:
+        """A message queued behind a running turn is marked waiting (outside the lock), then kept in `waited` for the write
+        that takes the mark off (_unwait). Written already in that gap, it is unmarked here, so the mark is never asked off
+        before it was asked on. The harness's own messages have no post to mark."""
+        if msg.sender == HARNESS:
+            return
+        self._sign("waiting", [msg.id])
+        with self.lock:
+            if still := any(m is msg for m in self.queue):
+                self.waited.add(msg.id)
+        if not still:
+            self._sign("unwait", [msg.id])
+
+    def _unwait(self, written: list[Inbound]) -> None:
+        """The waiting mark off each message just written (its own turn's batch, the drain) or ended unwritten (_end); the room's
+        thread, outside the lock."""
+        with self.lock:
+            ids = [m.id for m in written if m.id in self.waited]
+            self.waited.difference_update(ids)
+        self._sign("unwait", ids)
+
+    def _sign(self, how: str, ids: list[str]) -> None:
+        """A mark on each message's own post (Channel.taken, waiting, unwait): best effort, never inside the room's lock, and
+        never holding a turn: a channel that fails it is logged and the turn goes on."""
+        for mid in ids:
+            try:
+                getattr(self.channel, how)(self.name, mid)
+            except Exception as e:
+                log.warning("room %s: the %s mark on message %s was not asked: %s", self.name, how, mid, e)
 
     def revise(self, message_id: str, text: str) -> bool:
         """An edit of a message still waiting for its turn: it runs as edited. False once written."""
@@ -974,6 +1047,7 @@ class Room:
             for m in list(self.queue):
                 if m.id == message_id:
                     self.queue.remove(m)
+                    self.waited.discard(message_id)    # its post is gone, and its mark with it
                     return True
         return False
 
@@ -1174,14 +1248,18 @@ class Room:
         into that turn, and the one reply covering both answered the first and never said the second): a person's message
         that folded into this result and was taken in (its marked text in a replay of the result being read), whose content
         tokens (fold_tokens) the final carries none of, bounces once, quoting it: (the bounce, what was found), or None. A
-        fold Claude Code runs as its next result is that result's own message, never checked; nor is a final of NO_REPLY."""
+        fold Claude Code runs as its next result is that result's own message, never checked; nor is a final of NO_REPLY.
+        A `send` of this turn posted at or after the fold's take-in time (`took`) that carries one of its tokens answered it
+        already (the fold's line asks for that when the work left is long), so it passes too; one posted before never does."""
         if active or not text or text.strip() == words.NO_REPLY or self.fold_bounced:
             return None
         with self.lock:
             taken = [f"\n{r}\n" for r in self.replays]
             folds = [m for m in self.folds if m.sender != HARNESS and any(f"\n{m.sent}\n" in r for r in taken)]
+            took, turn_key = dict(self.took), self.turn_key
         for m in folds:
-            if (tokens := fold_tokens(m.text)) and not any(carries(text, t) for t in tokens):
+            if (tokens := fold_tokens(m.text)) and not any(carries(text, t) for t in tokens) and not (
+                    m.id in took and any(carries(s, t) for s in self.ledger.sends(turn_key, took[m.id]) for t in tokens)):
                 self.fold_bounced = True
                 return (words.FOLD.format(text=" ".join(own_words(m.text).split())[:60]),
                         f"message {m.id} folded in with {', '.join(sorted(tokens)[:5])}, and the final names none of it")
@@ -1240,6 +1318,21 @@ class Room:
             finally:
                 self.exited.set()
         return later
+
+    def reconnect(self, servers: list[str], why: str) -> str:
+        """Each of `servers`, the room's add-ons that read a file at their start alone (a person's room's browser.env, which a
+        make just wrote), started again in its live process, mid-turn too (RoomProcess.reconnect), so they read it now; a
+        copy compacting off to the side runs its add-ons on the old file and is dropped (_drop_fork). "" once every one is
+        back; else why not, and the process closes at its turn's end, or now with no turn running (respec), so its next turn
+        starts them on the file."""
+        with self.lock:
+            rp = self.rp if self.rp is not None and self.rp.alive() else None
+            if rp is not None:
+                self._drop_fork(why)
+        if not (not_back := next((w for s in servers if (w := rp.reconnect(s))), "") if rp else words.ROOM_NOT_RUNNING):
+            return ""
+        self.respec(why)
+        return not_back
 
     def renew(self) -> None:
         """/new: the room's next run (the next message, or a running turn's messages still waiting) starts a
@@ -1488,11 +1581,15 @@ class Room:
         """`folded`: submit's path, a turn being read. The fold's line goes ahead of the text, decided here and never kept on
         the message, so the same message written again (a rerun, its own turn after a failed one) goes bare; a message from
         the channel the room watches says how it is answered (words.THERE) and goes bare too. Its seconds are since the
-        message written before it (the person's previous one, unless the turn is a relay's)."""
+        message written before it (the person's previous one, unless the turn is a relay's); it names who sent it by class
+        (the owner, a person), never by name."""
         assert self.rp
         if folded and not msg.text.startswith(words.THERE):
             above = self.inflight[-1].received if self.inflight else (msg.prev_human or msg.received)
-            recap = words.FOLDED.format(n=max(round(msg.received - above), 0))      # placed as a recap is
+            who = words.OWNER if msg.sender == "owner" else words.A_PERSON
+            recap = words.FOLDED.format(who=who, n=max(round(msg.received - above), 0))      # placed as a recap is
+            if msg.sender == "owner" and next((m.sender for m in self.inflight if m.sender != HARNESS), "owner") != "owner":
+                recap = f"{recap[:-1]}{words.FOLDED_OWNER_IN}]"     # into a person's turn: what that turn cannot do
             self.folds.append(msg)
         self.pending.append(msg)
         self.inflight.append(msg)
@@ -1613,9 +1710,12 @@ class Room:
                     self._end(batch, words.why(why, "crashed"), "crashed")         # here: discord.py imports this module)
 
     def _on_event(self, turn: Turn, ev: dict[str, Any]) -> None:
-        """The card from the stream: narration, thinking line, tool rows; the result's replays, for the fold rule; the size
-        each of the room's calls starts at, once it is the turn's most yet, for a copy started mid-turn (_midturn)."""
+        """The card from the stream: narration, thinking line, tool rows; the result's replays, for the fold rule and the
+        taken mark (_taken); the size each of the room's calls starts at, once it is the turn's most yet, for a copy started
+        mid-turn (_midturn)."""
         self.replays = turn.replayed
+        if ev.get("type") == "user" and ev.get("isReplay"):
+            self._taken(turn)
         if turn.reached > self.midturn_at and self.midturn != "off":
             try:
                 self._midturn(turn)
@@ -1624,6 +1724,17 @@ class Room:
         self.card_made.add(self.rp.spec.audience if self.rp else "")   # this turn's thread: the process whose stream it reads
         if self.card.feed(ev):
             self._show()
+
+    def _taken(self, turn: Turn) -> None:
+        """A replay came: each fold the result's replays carry, matched as covered_by walks them (one replay may carry several
+        joined with newlines), not marked yet, gets its take-in time (`took`, the fold rule's) and the taken mark, once."""
+        with self.lock:
+            found: set[int] = set()
+            covered_by(turn.replayed, [m.sent for m in self.pending], found)
+            new = [m for j, m in enumerate(self.pending) if j in found and m.id not in self.took and any(m is f for f in self.folds)]
+            for m in new:
+                self.took[m.id] = turn.accepted[-1] if turn.accepted else time.time()
+        self._sign("taken", [m.id for m in new if m.sender != HARNESS])
 
     def _midturn(self, turn: Turn) -> None:
         """A call of the running turn started at more tokens than any before it in the turn (`reached`, from its message_start;
@@ -1753,11 +1864,12 @@ class Room:
             for m in resend:                      # a report briefed for others than the session it is written into (`made`, read
                 if m.made and not answers(made, m.made):   # once; unstamped, the owner's), never the conf again: the line alone
                     m.text, m.must, m.made = m.held or words.RELAY_HELD, "", ""
+            drained: list[Inbound] = []           # what waited meanwhile and is written into the turn as it starts (_drain)
             with self.lock:                       # Room.stop sets `stopped` under this lock: it sees `reading`
                 halted = self.stopped             # and TERMs the process, or nothing is written here
                 if not halted:
                     self.pending.clear()
-                    self.inflight, self.folds = [], []    # written now, with no turn read: none of these is a fold
+                    self.inflight, self.folds, self.took = [], [], {}    # written now, with no turn read: none of these is a fold
                     if seed is not None and resend:       # kept before the write too, and owed as the pack is
                         self._seed_given(seed[0], seed[2])
                     if pack is not None and resend:       # kept before the write: the prompt hook takes it off by that file
@@ -1768,9 +1880,11 @@ class Room:
                     if tail:
                         tail[1].unlink(missing_ok=True)   # given once: a rerun of this message goes without it
                     self.reading = True
+                    drained = self._drain()
             if halted:                            # it landed while the process started
                 self._end(resend, words.STOPPED, "/stop", "stopped")
                 return
+            self._unwait([*resend, *drained])     # written: a waiting mark comes off
             recap_sid = self.rp.session_id if note else recap_sid
             step, turn = self._results(account, hop, bool(note))
             with self.lock:
@@ -1828,6 +1942,26 @@ class Room:
             self._end(resend, plain, f.cls if f else turn.outcome)
             return
 
+    def _drain(self) -> list[Inbound]:
+        """Under the lock, the turn's batch just written and read from now: each message that waited meanwhile (it came while
+        the process started or the room was held) and would have folded had the turn been reading (folds_into, not alone,
+        the session made for whom the room answers) is written into it now as a fold, in order, never past a message of its
+        own sender still waiting; the rest wait for their own turn."""
+        drained: list[Inbound] = []
+        if not (self.rp and self.rp.alive() and answers(self.rp.spec.audience, audience(self.name, self.conf))):
+            return drained
+        waiting, ahead = list(self.queue), set()
+        self.queue.clear()
+        for m in waiting:
+            if m.alone or key(m) in ahead or not folds_into(m, self.inflight):
+                self.queue.append(m)
+                ahead.add(key(m))
+                continue
+            self._write(m, folded=True)
+            self.ledger.inbound_set(m.id, state="running", folded=1, attempts=m.attempt + 1)
+            drained.append(m)
+        return drained
+
     def _end(self, resend: list[Inbound], plain: str, why: str, state: str = "failed") -> None:
         """A turn that ends unanswered: its card kept saying what was owed, its messages ledgered `state`. A message
         that folded into a failed turn after it started (seen live: a greeting during a 36-step job) is no part
@@ -1843,11 +1977,12 @@ class Room:
             self.ledger.inbound_set(m.id, state=state, note=why, reply_ids=",".join(notice_ids))
             self._then(m, "failed", notice_ids, 0)
         with self.lock:
-            old, self.rp, self.inflight, self.folds = self.rp, None, [], []
+            old, self.rp, self.inflight, self.folds, self.took = self.rp, None, [], [], {}
             self.pending.clear()
             self.queue.extendleft(reversed([replace(m, after=True) for m in resend if m not in own]))
             if self.midturn_of and self.midturn_of == self.turn_key:
                 self._drop_fork("the turn the copy was made in ended unanswered")
+        self._unwait(resend)                      # one never written (/stop as it started): its notice stands, the mark goes
         if old:
             old.close()
 
@@ -1883,7 +2018,7 @@ class Room:
             with self.lock:
                 n = max(covered_by(turn.replayed, [m.sent for m in self.pending]), len(turn.accepted)) or (1 if turn.outcome == "ok" else 0)
                 covered = [self.pending.popleft() for _ in range(min(n, len(self.pending)))]
-                self.folds = []                   # its Stop has run: a fold it did not take opens the next result
+                self.folds, self.took = [], {}    # its Stop has run: a fold it did not take opens the next result
                 if self.pack_msg is not None and any(m is self.pack_msg for m in covered):   # Claude Code took the pack:
                     self.pack_msg = None          # the session holds it, the mark goes
                     self._pack_taken(self.rp.session_id)

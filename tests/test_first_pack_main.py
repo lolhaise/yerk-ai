@@ -101,6 +101,15 @@ class Chan:
     def open_card(self, room, text, kind="turn"):
         pass
 
+    def taken(self, room, message_id):
+        pass
+
+    def waiting(self, room, message_id):
+        pass
+
+    def unwait(self, room, message_id):
+        pass
+
     def progress(self, room, text):
         pass
 

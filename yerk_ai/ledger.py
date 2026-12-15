@@ -162,12 +162,13 @@ ADDED["job_runs"] = {**ADDED["job_runs"], "week_under": "REAL"}   # the line on 
 MADE_WITH = ("room", "made", "deliver", "generation", "cap", "tz", "week_under")  # a run's own record: written at its making, never again
 TEXTING = ("person", "handle", "inbound", "decision", "parts", "react", "reply_to", "statements", "verdict", "delay",
            "fire_at", "state", "reason", "approval_id", "card", "handed", "claimed", "account", "seconds", "tokens", "mode",
-           "shown", "why")
+           "shown", "why", "shown_at")
 ADDED["workers"] = {**ADDED["workers"], "queued": "REAL", "waiting": "INTEGER"}   # in line for its account
 ADDED["workers"] = {**ADDED["workers"], "tokens_in": "INTEGER", "tokens_cached": "INTEGER", "tokens_out": "INTEGER",
                     "usd": "REAL"}   # the run's use of its account, its last result's (workers.run_use)
 ADDED["workers"] = {**ADDED["workers"], "past": "TEXT"}   # past the machine's hold: "ask" given `now`, "now" started so, "most" held past hold_most
 ADDED["texting"] = {"shown": "TEXT", "why": "TEXT"}   # a held card as last shown (texting/holds.py); the writer's whole reason, never on a card
+ADDED["texting"] = {**ADDED["texting"], "shown_at": "REAL"}   # when its card first showed this draft: his said send counts only after it
 ADDED["inbound"] = {**ADDED["inbound"], "digest": "TEXT"}   # a text's words, hashed: the sender's recheck (texting/)
 INBOUND = ("room", "channel", "sender", "received", "chars", "state", "attempts", "folded", "accepted",
            "answered", "turn_id", "reply_ids", "note", "created", "digest")
@@ -301,6 +302,24 @@ class Ledger:
         self._update("approvals", "id", r[0]["id"], {"approved": time.time(), "approved_by": by})
         return r[0]
 
+    def go_ahead(self, room: str, by: str, window_s: float, rules: tuple[str, ...], said: str, at: float,
+                 prev: float | None) -> tuple[dict[str, Any] | None, int]:
+        """A plain go-ahead (need 60), new message `said` reaching the room `at`, the previous human one `prev`: the room's one
+        hold waiting for a word, under one of `rules`, is approved as the word approves it when it was shown before the go-ahead
+        was typed (its row's earlier times too: Discord ledgers a message before it builds it, one read late keeps its own
+        time), nothing reached the room since (a relay, a message, an edit coming in again: `prev`) and `said` was never
+        edited (its row's note). Two holds waiting, the same email held twice too, are two. (it, holds waiting)."""
+        r = self._select("SELECT * FROM approvals WHERE room = ? AND approved IS NULL AND held > ? ORDER BY id DESC",
+                         (room, time.time() - window_s))
+        own = self._first("SELECT received, created, note FROM inbound WHERE message_id = ?", (said,)) or {}
+        at = min([at, *(t for t in (own.get("received"), own.get("created")) if t is not None)])
+        if len(r) != 1 or r[0]["rule"] not in rules or r[0]["held"] >= at or (prev or 0) > r[0]["held"] or "edited" in str(
+                own.get("note") or "") or self._first("SELECT 1 FROM inbound WHERE room = ? AND received > ? AND message_id != ?",
+                                                       (room, r[0]["held"], said)):
+            return None, len(r)
+        self._update("approvals", "id", r[0]["id"], {"approved": time.time(), "approved_by": by})
+        return r[0], 1
+
     def release(self, room: str, rule: str, call: str, cwd: str | None, window_s: float) -> dict[str, Any] | None:
         """The approved hold of exactly this call (its normalised text, and its working folder unless `cwd` is None:
         gates.bound_to), not yet used, takes it through once; another call under the same rule is not released by it."""
@@ -368,6 +387,14 @@ class Ledger:
         one = "(SELECT count(*) FROM deliveries WHERE key >= ? AND key < ? AND +state = 'sent')"      # +: the key's own index
         r = self._select(f"SELECT {one} + {one} AS n", (f"{turn_key}:", f"{turn_key};", f"{turn_key}-s", f"{turn_key}-t"))
         return int(r[0]["n"])
+
+    def sends(self, turn_key: str, since: float) -> list[str]:
+        """The words of a turn's sends in the room posted at or after `since` (a fold's take-in time: Room.fold_check), by
+        the sends' key range landed reads."""
+        if not turn_key:
+            return []
+        return [str(r["body"] or "") for r in self._select("SELECT body FROM deliveries WHERE key >= ? AND key < ? AND +state = 'sent' "
+                                                           "AND sent >= ?", (f"{turn_key}-s", f"{turn_key}-t", since))]
 
     def said(self, room: str, session_id: str, before: float) -> str:
         """The replies `room` posted in session `session_id` before `before`, its turn's start: what the Stop check read.

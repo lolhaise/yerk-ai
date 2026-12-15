@@ -1068,7 +1068,8 @@ class Mirror:
     """A room's channel with its page beside it: every call goes to the channel as before, and the room's replies, notices and
     sends to itself also render on the page, each with the messages it answers (`inbound`; a send's, its turn's, comma-joined
     as send_file takes them), so only its answers to what was said there are bubbles, and a turn's end, said or silent, takes
-    the page's typing mark away (Page.said, Page.ended)."""
+    the page's typing mark away (Page.said, Page.ended). The marks on a message (taken, waiting, unwait) are no-ops on the
+    page, which draws none: they go to the channel under it as every other call does, which marks only its own messages."""
 
     def __init__(self, inner: Any, page: Page):
         self.inner, self.page = inner, page
@@ -1188,15 +1189,16 @@ def addon_mac(servers: Any, state: Path | None = None) -> str:
     return str(addon_file(servers, state).get("ssh") or "")
 
 
-def addon_file(servers: Any, state: Path | None = None) -> dict[str, Any]:
+def addon_file(servers: Any, state: Path | None = None, name: str = MAC_FILE) -> dict[str, Any]:
     """The MAC_FILE beside a server's script whose `ssh` is a host or user@host (SSH_HOST), never an option, its keys as it
     has them (`servers`: the owner rooms' MCP tables; the hands plug-in keeps its mac tool's host there, and the Mac's
-    texts bridge beside it, texts.reach). Only a file of the owner's that no other user may write (its group the owner's
-    own) and none under Yerk's state folder, where each room's folder is, so neither a room nor another user steers the
-    ssh, the one-time address it carries or a text; {} when none names one."""
+    texts bridge beside it, texts.reach); another `name`, the first such file's keys whole (handoff's assistant.json). Only
+    a file of the owner's that no other user may write (its group the owner's own) and none under Yerk's state folder, where
+    each room's folder is, so neither a room nor another user steers the ssh, the one-time address it carries, a text or a
+    command; {} when none names one."""
     for srv in (x for x in servers if isinstance(x, dict)):
         said = [srv.get("command"), *(a if isinstance(a := srv.get("args"), list) else [])]
-        for f in (Path(x).parent / MAC_FILE for x in said if isinstance(x, str) and x.startswith("/")):
+        for f in (Path(x).parent / name for x in said if isinstance(x, str) and x.startswith("/")):
             try:
                 st = f.stat()
                 g = grp.getgrgid(st.st_gid)
@@ -1206,6 +1208,8 @@ def addon_file(servers: Any, state: Path | None = None) -> dict[str, Any]:
                 host = str((got := json.loads(f.read_text())).get("ssh") or "").strip()
             except (OSError, ValueError, KeyError, AttributeError):
                 continue
+            if name != MAC_FILE:
+                return dict(got)
             if SSH_HOST.fullmatch(host):
                 return {**got, "ssh": host}
     return {}

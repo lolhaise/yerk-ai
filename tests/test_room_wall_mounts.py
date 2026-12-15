@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from test_trusted_room import covered, layout
 
-from yerk_ai import workers
+from yerk_ai import walls, workers
 from yerk_ai.daemon import Yerkd
 
 SECOND = Path("/mnt/wslg/distro")      # WSLg's second mount of the root disk (findmnt: the same source as /)
@@ -50,18 +50,19 @@ def test_an_owner_rooms_wall_names_no_mount(tmp_path, monkeypatch):
 def test_a_people_rooms_wall_reopens_the_resolver_file_when_it_lives_under_mnt(tmp_path, monkeypatch, case):
     """[resolver]: the file that says where DNS is, by its real path, re-opened read only (allowRead) inside a room with people's
     wall when it lives under the /mnt that wall shuts (a made-up one here, as WSL's sits at /mnt/wsl/resolv.conf), and nothing
-    added when it lives elsewhere, even under another door the worker units shut (a made-up /run here, systemd-resolved's).
+    added when it lives under no door (a made-up /etc here; under another door, a made-up /run, tests/test_room_wall_doors.py).
     An owner room's wall, which shuts no /mnt, re-opens nothing for it."""
     home, private, state = layout(tmp_path, monkeypatch)
     mnt, run, conf = tmp_path / "mnt", tmp_path / "run", tmp_path / "resolv.conf"
-    real = {"under": mnt / "wsl" / "resolv.conf", "outside": run / "resolve" / "stub-resolv.conf"}[case]
+    real = {"under": mnt / "wsl" / "resolv.conf", "outside": tmp_path / "etc" / "resolv.conf"}[case]
     real.parent.mkdir(parents=True)
     real.write_text("# a made-up resolver file\n")
     conf.symlink_to(real)
     monkeypatch.setattr(workers, "MNT", mnt, raising=False)
     monkeypatch.setattr(workers, "DOORS", ((run, "empty"), (mnt, "empty")))
+    monkeypatch.setattr(walls, "VAR_TMP", tmp_path / "var-tmp", raising=False)   # the test's folder may sit under the box's /var/tmp
     monkeypatch.setattr(workers, "resolver", functools.partial(workers.resolver, conf))     # the box's file, made up
-    assert workers.resolver() == [real], "the road was not driven: the worker units would not bind the made-up file back"
+    assert workers.resolver() == ([real] if case == "under" else []), "the road was not driven: the worker units bind the made-up file back or not"
     y = Yerkd(private, state)
     opened = y.spec_for("family-room").settings["sandbox"]["filesystem"]["allowRead"]
     assert (str(real) in opened) == (case == "under"), (f"a room with people's wall {'does not re-open' if case == 'under' else 're-opens'} "

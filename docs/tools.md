@@ -197,7 +197,8 @@ job. An email this room sent whose answer it waits for is a watch too, its line 
 lands (`--from` and `--subject` name other mail to be told of), so waiting for an answer is never a timed check of the
 inbox. Returns the
 next fire time read back from systemd. "remove": by `name`. "stop": by `name`, its run going now; the timer stays.
-"list": the jobs this room may see.
+"list": the jobs this room may see. "standing": the owner's standing word that a job this room books in `room` is never
+held for their approve, on their own words in this turn (`said`, three or more); `what` "off" takes it back, no `room` lists them.
 <example>"remind me Saturday at 10 to call the clinic": action "add", kind "note", name
 "call-clinic", when "2026-10-24 10:00", what "Remind them to call the clinic now."</example>
 ```
@@ -216,6 +217,7 @@ next fire time read back from systemd. "remove": by `name`. "stop": by `name`, i
 - `effort`: string, default ""
 - `addons`: list of string or null, default null
 - `wakes`: integer, default 0
+- `said`: string, default ""
 
 ## settings
 
@@ -284,11 +286,12 @@ room's own; with none, its line says the one filter your person sets, once, to f
 ## ask
 
 ```text
-Asks the other assistant in the channel this room watches for a step only it can do, when the work you were asked
-needs one (a page signed in only on its browser, a mailbox or a screen only it reaches): `text` the whole ask as it
-should read there, with what it should send back. It is posted there under a mention of that assistant and your turn
-ends: its answer comes back here as a turn of its own, or a line that none came within the wait (10 min, longer while
-it shows it is at work). One ask at a time; the owner's own rooms only.
+Asks the other assistant, the box's own, for a step only it can do or hands it a note to act on, when the work you
+were asked needs one (a page signed in only on its browser, a mailbox, a screen or a file only it reaches): `text` the
+whole ask as it should read there, with what it should send back. It is posted under a mention of that assistant in
+the channel this room watches, else handed to it by the box's own command, and your turn ends: its answer comes back
+here as a turn of its own, or a line that none came within the wait (10 min there, longer while it shows it is at
+work; 15 by the command). One ask at a time; the owner's own rooms only.
 ```
 
 - `text`: string, required
@@ -313,15 +316,17 @@ NAME-on-yerk (`name`: lowercase letters, digits, hyphens) with `person` let in (
 a test the owner plays), sealed, with a new persona and rulebook and the wall of `like`, a person room (default the
 last one); `voice`, a file of its instructions in your work folder or one your sandbox writes; `who`, one sentence on
 who the person is to the owner. It answers after Yerk's quiet restart. `said`: the owner's own words in this turn
-asking it, three or more. Say its `line`.
+asking it, three or more; none on their standing word for `like`, a room for the owner alone, a few a day, which
+`standing` on or off with `like` and `said` keeps or takes back (no `like`: the list). Say its `line`.
 ```
 
-- `name`: string, required
-- `person`: string, required
-- `voice`: string, required
-- `who`: string, required
-- `said`: string, required
+- `name`: string, default ""
+- `person`: string, default ""
+- `voice`: string, default ""
+- `who`: string, default ""
+- `said`: string, default ""
 - `like`: string, default ""
+- `standing`: string, default ""
 
 ## config
 

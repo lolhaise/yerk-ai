@@ -6,12 +6,16 @@
 // close, or its time, and a view still open then says it ended.
 // Its address is one: browserHandListen when set (a tailnet or LAN address; 127.0.0.1 keeps it on this machine alone),
 // else the box's own tailnet address as `tailscale ip -4` prints it, else loopback; never a wildcard, a public address or
-// a host name, as yerkd's live page is kept. Its key, 32 random bytes, rides in the link's fragment, which a browser never
-// sends and a link preview never reads; the view keeps it in its tab's session storage, takes it out of the address bar
-// and sends it in the x-yerk-hand header on each call. A request whose Host is not the address it came to (a name made to
-// point at it) is refused, and so is every call once 50 came with a wrong key. The view reaches that one tab alone: a tap
-// at a point inside its last frame, text typed into what has focus, a few named keys and a scroll; never an address, a
-// script or another tab, and the wall stays on every connection the tab makes.
+// a host name, as yerkd's live page is kept. With browserHandPublic (need 191) the link is on the owner's own front
+// instead, an https address of a host alone that a tunnel or a reverse proxy of the owner's forwards to the view, path
+// /PORT/ to each port of browserHandPort's range (so it needs browserHandPort): a person on any network opens it, and the
+// view, still on its one address, answers under /PORT/ and takes the front's host in Host too. Its key, 32 random bytes,
+// rides in the link's fragment, which a browser never sends and a link preview never reads; the view keeps it in its
+// tab's session storage, takes it out of the address bar and sends it in the x-yerk-hand header on each call. A request
+// whose Host is not the address it came to (a name made to point at it) is refused, and so is every call once 50 came
+// with a wrong key. The view reaches that one tab alone: a tap at a point inside its last frame, text typed into what
+// has focus, a few named keys and a scroll; never an address, a script or another tab, and the wall stays on every
+// connection the tab makes.
 // The process serves the room's every web tool, so nothing a caller sends, with a key or none, ends it: a request the
 // view cannot read is refused alone, a body past 4 KB is answered 413 and its connection closed, and a fault met
 // answering one ends that one request (viewServer). An ended view answers "ended" for a minute. With browserHandPort set
@@ -60,6 +64,30 @@ export async function handHost(listen, ask = tailnetAddress) {
   return { host: tailnet(ip) ? ip : "" };
 }
 
+// The owner's front the link is on, web.json's browserHandPublic: { origin, why }, origin "" when none is set or it is
+// not taken, `why` a setting that was not taken. It is an https address of a host alone (no path, query, fragment or
+// login), and it needs `port`, browserHandPort: the front forwards /PORT/ to each port of that fixed range.
+export function handPublic(front, port) {
+  const want = String(front ?? "").trim();
+  if (!want) return { origin: "" };
+  let u = null;
+  try {
+    u = new URL(want);
+  } catch {}
+  const bare = u?.protocol === "https:" && u.hostname && !u.username && !u.password && u.pathname === "/" && !/[?#]/.test(want);
+  if (!bare) return { origin: "", why: `browserHandPublic ${want} is no https address of a host alone, so the link is the view's own address` };
+  if (!port) return { origin: "", why: "browserHandPublic needs browserHandPort, the range its front forwards, so the link is the view's own address" };
+  return { origin: u.origin };
+}
+
+// Where the room's answer says a hand's link opens: anywhere through the owner's front, else where the view's own
+// address reaches. `why` is a browserHandListen not taken, `off` a browserHandPublic not taken.
+export function handWhere(hand, why = "", off = "") {
+  if (hand.front) return "on any phone or computer, on any network (through the front web.json's browserHandPublic names)";
+  if (hand.host === "127.0.0.1") return `on this machine alone (${[why || "it has no tailnet address: tailscale is not up, or web.json's browserHandListen keeps it there", off].filter(Boolean).join("; ")})`;
+  return `on a phone or computer on this machine's ${tailnet(hand.host) ? "tailnet" : "network"}${off ? ` (${off})` : ""}`;
+}
+
 // The view: no key, room or page in it; the key comes from the link's fragment.
 const VIEW = (nonce) => `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>The form, live</title>
@@ -78,7 +106,7 @@ const end = (why) => { live = false; s.textContent = why; };
 async function frame() {
   if (!live) return;
   try {
-    const r = await call("/hand/frame");
+    const r = await call("hand/frame");
     if (r.status === 410 || r.status === 403) return end(await r.text());
     if (r.ok) {
       size = [Number(r.headers.get("x-yerk-width")), Number(r.headers.get("x-yerk-height"))];
@@ -90,14 +118,14 @@ async function frame() {
   } catch { s.textContent = "reconnecting"; }
   setTimeout(frame, 700);
 }
-const send = async (b) => { if (!live) return; try { const r = await call("/hand/input", b); if (!r.ok) s.textContent = await r.text(); } catch { s.textContent = "reconnecting"; } };
+const send = async (b) => { if (!live) return; try { const r = await call("hand/input", b); if (!r.ok) s.textContent = await r.text(); } catch { s.textContent = "reconnecting"; } };
 v.addEventListener("click", (e) => { const r = v.getBoundingClientRect(); if (r.width && size[0]) send({ tap: [Math.round((e.clientX - r.left) * size[0] / r.width), Math.round((e.clientY - r.top) * size[1] / r.height)] }); });
 document.getElementById("go").onclick = () => { if (t.value) { send({ text: t.value }); t.value = ""; } };
 t.addEventListener("keydown", (e) => { if (e.key === "Enter") document.getElementById("go").click(); });
 for (const b of document.querySelectorAll("[data-k]")) b.onclick = () => send({ key: b.dataset.k });
 document.getElementById("up").onclick = () => send({ scroll: -400 });
 document.getElementById("dn").onclick = () => send({ scroll: 400 });
-document.getElementById("done").onclick = async () => { if (!live) return; try { await call("/hand/done", {}); } catch {} end("handed back: the room reads the page next"); };
+document.getElementById("done").onclick = async () => { if (!live) return; try { await call("hand/done", {}); } catch {} end("handed back: the room reads the page next"); };
 frame();
 </script></html>`;
 
@@ -169,12 +197,13 @@ export function judgeInput(b, size) {
 }
 
 // One hand of `page`: the server on `host` (loopback when ""), on the first port from `port` to `last` it can have (any
-// free one when `port` is 0). In order: a port this process's own ended view is still on is taken over (that view closed,
-// its keys answered here); one in use by anything else (another room's view, another program) is skipped; any other
-// listen error ends the start at once; every port in use is refused in words. `onEnd(why)` runs once, when it ends.
-// Returns { link, host, port, minutes, until, took, end(why), ended(), close() }, `took` true when it answers the keys
-// of an ended view it took over.
-export async function startHand(page, { host = "", port = 0, last = port, minutes = 15, onEnd = () => {}, key = randomBytes(32).toString("base64url"), now = Date.now } = {}) {
+// free one when `port` is 0), its link on `front` when that is set (handPublic's origin). In order: a port this
+// process's own ended view is still on is taken over (that view closed, its keys answered here); one in use by anything
+// else (another room's view, another program) is skipped; any other listen error ends the start at once; every port in
+// use is refused in words. `onEnd(why)` runs once, when it ends.
+// Returns { link, host, port, front, minutes, until, took, end(why), ended(), close() }, `took` true when it answers the
+// keys of an ended view it took over.
+export async function startHand(page, { host = "", port = 0, last = port, minutes = 15, front = "", onEnd = () => {}, key = randomBytes(32).toString("base64url"), now = Date.now } = {}) {
   const at = host || "127.0.0.1";
   const want = Buffer.from(key);
   const past = [];
@@ -190,10 +219,13 @@ export async function startHand(page, { host = "", port = 0, last = port, minute
     return got.length === k.length && timingSafeEqual(got, k);
   };
   const server = viewServer(async (req, res) => {
-    // the path as it came, up to its query, never parsed: a target no URL parse takes (`//a:99999`) is a path not served
-    const pathname = String(req.url ?? "").split("?")[0];
-    const named = [`${at}:${bound}`, ...(host ? [] : [`localhost:${bound}`])];
-    if (!named.includes(String(req.headers.host ?? ""))) return reply(res, 421, "this view answers only at the address in its link");
+    // the path as it came, up to its query, never parsed: a target no URL parse takes (`//a:99999`) is a path not served;
+    // through the front it comes under /PORT/, this view's own port, which is taken off (a front that took it off already
+    // sends it bare)
+    let pathname = String(req.url ?? "").split("?")[0];
+    if (front && pathname.startsWith(`/${bound}/`)) pathname = pathname.slice(`/${bound}`.length);
+    const named = [`${at}:${bound}`, ...(host ? [] : [`localhost:${bound}`]), ...(front ? [new URL(front).host] : [])];
+    if (!named.includes(String(req.headers.host ?? "").toLowerCase())) return reply(res, 421, "this view answers only at the address in its link");
     if (req.method === "GET" && pathname === "/hand") {
       const nonce = randomUUID().replace(/-/g, "");
       return reply(res, 200, VIEW(nonce), "text/html; charset=utf-8", {
@@ -287,6 +319,7 @@ export async function startHand(page, { host = "", port = 0, last = port, minute
   const hand = {
     host: at,
     port: bound,
+    front,
     minutes,
     until: now() + minutes * 60000,
     took: past.length > 0,
@@ -294,7 +327,7 @@ export async function startHand(page, { host = "", port = 0, last = port, minute
     ended: () => ended,
     close: shut,
   };
-  hand.link = `http://${at}:${hand.port}/hand#key=${key}`;
+  hand.link = front ? `${front}/${hand.port}/hand#key=${key}` : `http://${at}:${hand.port}/hand#key=${key}`;
   timer = setTimeout(() => end(`its ${minutes} minutes ran out`), minutes * 60000);
   timer.unref?.();
   return hand;
