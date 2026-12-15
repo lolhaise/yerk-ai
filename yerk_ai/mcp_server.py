@@ -36,8 +36,9 @@ import hmac
 import inspect
 import json
 import logging
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Protocol
+from typing import Any, Awaitable, Callable, Iterator, Protocol
 
 from mcp.server.fastmcp import Context, FastMCP
 from starlette.requests import Request
@@ -45,7 +46,7 @@ from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingR
 
 from . import words
 from .mailcodes import MINUTES as CODE_MINUTES
-from .memory import READ_LINES, RECALL_K
+from .memory import HEARD_BY, NOBODY, READ_LINES, RECALL_K
 from .shape import PINS
 
 log = logging.getLogger("yerk.http")
@@ -136,6 +137,24 @@ def caller_made(ctx: Context) -> str | None:
     req = ctx.request_context.request
     auth = getattr(req.state, "yerk_auth", None) if req is not None else None
     return str(auth["audience"]) if isinstance(auth, dict) and auth.get("kind") == "room" and "audience" in auth else None
+
+
+@contextmanager
+def read_as(ctx: Context) -> Iterator[None]:
+    """A room session's own read (recall, read_memory) as who that session was made for (caller_made), not as who its room answers
+    at the call: memory.HEARD_BY set for the call and put back after it, a row with no audience ("") as NOBODY, none of a people
+    room's own lines. A call no session's token made (None: the install's own, or one with no request at all, an in-process
+    call_tool) sets nothing: the room as it answers now."""
+    try:
+        made = caller_made(ctx)
+    except ValueError:                  # FastMCP's Context outside a request: no token, so no session's
+        made = None
+    heard = None if made is None else HEARD_BY.set(made or NOBODY)
+    try:
+        yield
+    finally:
+        if heard is not None:
+            HEARD_BY.reset(heard)
 
 
 Handler = Callable[[dict[str, Any], Auth], Awaitable[dict[str, Any]]]
@@ -245,11 +264,13 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
 
     @mcp.tool(description=RECALL)
     async def recall(query: str, k: int = RECALL_K, since: str = "", until: str = "", *, ctx: Context) -> str:
-        return json.dumps(await daemon.tool_recall(caller_room(ctx), query, k, since, until))
+        with read_as(ctx):
+            return json.dumps(await daemon.tool_recall(caller_room(ctx), query, k, since, until))
 
     @mcp.tool(description=READ_MEMORY)
     async def read_memory(path: str, from_line: int = 1, lines: int = READ_LINES, *, ctx: Context) -> str:
-        return json.dumps(await daemon.tool_read_memory(caller_room(ctx), path, from_line, lines))
+        with read_as(ctx):
+            return json.dumps(await daemon.tool_read_memory(caller_room(ctx), path, from_line, lines))
 
     async def remember(text: str, about: str = "", replaces: list[str] | None = None, job: str = "", triggers: list[str] | None = None,
                        said: str = "", source: str = "", older: list[str] | None = None, retire: str = "", due: str = "", owes: str = "", until: str = "",

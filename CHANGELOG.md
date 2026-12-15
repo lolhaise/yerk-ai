@@ -9,6 +9,19 @@ files into pieces changes.
 
 ## 2026-12-15
 
+### recall-session-reads-2026-12-13 (a room's session reads as the people it was made for, also in the turn its room's people change)
+
+- A room's session reads the room's own lines as the audience it was made for, not as whoever the room answers at the
+  moment of the read: the recall each message gets, and the recall and read_memory tools.
+- So between a change of a room's people and the end of the session made for the earlier people, that session is given
+  none of the new people's lines, and its own people's lines stay its own.
+- A session from before audiences, whose row names none, reads none of a room with people's own lines; an owner room
+  reads every line as before.
+- The owner's own calls, and a hook call that carries no room's token, read the room as it answers now, as before; a
+  people worker reads as the audience it was started for, as before.
+- **Upgrading:** nothing to set. budgets.toml's `[code] lines` rises by 33 to 51,729 (over account-switch-2026-12-14's
+  51,696); an install with its own budgets.toml takes the same line.
+
 ### account-switch-2026-12-14 (a room's hop to another account keeps its own session on Claude Code 2.1.341 and later)
 
 - Claude Code 2.1.341 and later stop `claude -p --resume` of a session another account or API key began, unless told to

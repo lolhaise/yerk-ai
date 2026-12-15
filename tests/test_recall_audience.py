@@ -12,6 +12,7 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import test_import
 import test_move
@@ -21,7 +22,7 @@ from test_move import layer  # noqa: F401  (a fixture, asked for by name)
 from test_people import install
 from test_room_scope import sync
 
-from yerk_ai import cli, context, memory, workers
+from yerk_ai import cli, context, mcp_server, memory, workers
 from yerk_ai.accounts import Account
 from yerk_ai.config import OWNER_AUDIENCE, audience, room_id, rooms
 from yerk_ai.daemon import Yerkd
@@ -655,3 +656,123 @@ def test_a_moves_history_in_a_room_the_people_tool_added_to_carries_the_audience
     answered = audience("cousin-on-yerk", {**conf, "people": [test_move.COUSIN, test_move.UNCLE]})
     marks = [memory.parse_line(x).audience for x in test_move.day_lines(priv)]
     assert marks and set(marks) == {answered} and answered != audience("cousin-on-yerk", conf), marks
+
+
+# P5 (fix 20b part two): a room session's own reads, the per-message recall, its recall and its read_memory, read as the audience the
+# session that calls was made for (its token's, as the token check gives it), not as who its room answers at the call
+SID_A, TOKEN_A = "sa1", "ta" * 16                     # the session made for the first audience, and its process's token
+INSTALL = {"kind": "install", "room": ""}             # the install's own call, as the token check gives it (mcp_server.checker)
+ASK = "is the copper kettle still on the porch"
+
+
+def made_then_changed(tmp_path, monkeypatch, made=None):
+    """her-room's session bound for the audience it answers (A), or for `made`, with its token; A's line filed; the people tool
+    adds 41 (the room answers B); B's line filed; indexed. The session's row is not dropped: no turn runs. (y, A, B)"""
+    y, _, state = her_room(tmp_path, monkeypatch)
+    a = audience(ROOM, y.room_confs[ROOM])
+    SessionTable(state / "sessions.json").bind(ROOM, SID_A, "one", token=TOKEN_A, audience=a if made is None else made)
+    filed(y, "c1", EARLY)
+    joined(y, 41)
+    filed(y, "c2", LATE, who="p41")
+    sync(y)
+    assert audience(ROOM, y.room_confs[ROOM]) != a
+    return y, a, audience(ROOM, y.room_confs[ROOM])
+
+
+def call_as(auth):
+    """A tool call's context as the server hands it to the tool: its request's state holds who the token check found (Guard)."""
+    return SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(state=SimpleNamespace(yerk_auth=auth))))
+
+
+def tool(y, name):
+    """The room's tool as the server keeps it (mcp_server.build), its own function."""
+    return mcp_server.build(y, y.port, y.hook)._tool_manager.get_tool(name).fn
+
+
+def prompt_context(y, auth):
+    """What the hook's UserPromptSubmit hands the session that `auth` names (None: a call with no token) for ASK."""
+    out = asyncio.run(y.hook({"hook_event_name": "UserPromptSubmit", "session_id": SID_A, "prompt": ASK}, auth))
+    return out["hookSpecificOutput"]["additionalContext"]
+
+
+def day_text(y, auth):
+    got = json.loads(asyncio.run(tool(y, "read_memory")(path=f"daily/{now(y):%Y-%m-%d}.md", from_line=1, lines=50, ctx=call_as(auth))))
+    assert got["ok"], got
+    return got["text"]
+
+
+def recalled(y, auth):
+    return hits(json.loads(asyncio.run(tool(y, "recall")(query="copper kettle porch", k=10, ctx=call_as(auth)))))
+
+
+# P5a: the per-message recall of the session made for A, its room answering B since
+def test_a_sessions_own_per_message_recall_reads_the_audience_it_was_made_for_after_its_rooms_people_change(tmp_path, monkeypatch):
+    y, a, _ = made_then_changed(tmp_path, monkeypatch)
+    auth = y.check()("/hook", TOKEN_A)
+    assert auth == {"kind": "room", "room": ROOM, "session_id": SID_A, "audience": a}     # the call, as the token check builds it
+    said = prompt_context(y, auth)
+    assert EARLY in said and LATE not in said, said
+
+
+# P5b: the room's recall tool, called by that session
+def test_a_sessions_own_recall_tool_reads_the_audience_it_was_made_for_after_its_rooms_people_change(tmp_path, monkeypatch):
+    y, a, _ = made_then_changed(tmp_path, monkeypatch)
+    auth = y.check()("/mcp", TOKEN_A)
+    assert auth == {"kind": "room", "room": ROOM, "session_id": SID_A, "audience": a}
+    got = recalled(y, auth)
+    assert EARLY in got and LATE not in got, got
+
+
+# P5c: the room's read_memory, called by that session
+def test_a_sessions_own_read_memory_reads_the_audience_it_was_made_for_after_its_rooms_people_change(tmp_path, monkeypatch):
+    y, a, _ = made_then_changed(tmp_path, monkeypatch)
+    day = day_text(y, y.check()("/mcp", TOKEN_A))
+    assert EARLY in day and LATE not in day, day
+
+
+# P5d (control): a call no session's token made, the install's own, reads the room as it answers now
+def test_an_install_call_to_the_rooms_recall_and_read_memory_reads_the_room_as_it_answers_now(tmp_path, monkeypatch):
+    y, _, _ = made_then_changed(tmp_path, monkeypatch)
+    real = mcp_server.caller_room
+    monkeypatch.setattr(mcp_server, "caller_room", lambda ctx: real(ctx) or ROOM)      # the install's call names no room: her-room here
+    got, day = recalled(y, INSTALL), day_text(y, INSTALL)
+    assert LATE in got and EARLY not in got, got
+    assert LATE in day and EARLY not in day, day
+
+
+# P5e: a session row with no audience ("", a row from before audiences) reads none of a people room's own lines, at any of its doors
+def test_a_session_row_with_no_audience_reads_none_of_a_people_rooms_own_lines(tmp_path, monkeypatch):
+    y, _, _ = made_then_changed(tmp_path, monkeypatch, made="")
+    auth = y.check()("/mcp", TOKEN_A)
+    assert auth == {"kind": "room", "room": ROOM, "session_id": SID_A, "audience": ""}
+    for read in (recalled(y, auth), day_text(y, auth), prompt_context(y, y.check()("/hook", TOKEN_A))):
+        assert CANARY not in read and "new lid" not in read, read
+
+
+# P5f: after the session's own recall, an install call in the same context reads the room as it answers now (the reset)
+def test_after_a_sessions_own_read_an_install_call_in_the_same_context_reads_the_room_as_it_answers_now(tmp_path, monkeypatch):
+    y, _, _ = made_then_changed(tmp_path, monkeypatch)
+    real = mcp_server.caller_room
+    monkeypatch.setattr(mcp_server, "caller_room", lambda ctx: real(ctx) or ROOM)
+    recall, mine = tool(y, "recall"), call_as(y.check()("/mcp", TOKEN_A))
+
+    async def both():                                  # one task: the two calls share its context
+        first = hits(json.loads(await recall(query="copper kettle porch", k=10, ctx=mine)))
+        return first, hits(json.loads(await recall(query="copper kettle porch", k=10, ctx=call_as(INSTALL))))
+    first, then = asyncio.run(both())
+    assert EARLY in first and LATE not in first, first
+    assert LATE in then and EARLY not in then, then
+
+
+# P5g (control): a hook call with no token whose payload names the A session reads the room as it answers now (that row is a
+# gate line's comparison, C5g-1b F1, and not made a read), also right after that session's own hook call in the same context
+def test_a_hook_call_with_no_token_naming_the_earlier_session_reads_the_room_as_it_answers_now(tmp_path, monkeypatch):
+    y, a, _ = made_then_changed(tmp_path, monkeypatch)
+    assert y.hook_made(ROOM, {"session_id": SID_A}, None) == a
+    ask = {"hook_event_name": "UserPromptSubmit", "session_id": SID_A, "prompt": ASK}
+
+    async def both():                                  # one task: the two calls share its context
+        await y.hook(ask, y.check()("/hook", TOKEN_A))
+        return (await y.hook(ask))["hookSpecificOutput"]["additionalContext"]
+    for said in (prompt_context(y, None), asyncio.run(both())):
+        assert LATE in said and EARLY not in said, said
