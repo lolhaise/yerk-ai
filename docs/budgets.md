@@ -1711,7 +1711,15 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-14, need-2026-12-14-201 folded again over post-roads-2-2026-12-13 (main 6237b472, at 51,121): 51,241, the folded tree counted, 51,121 plus the branch's 120 (daemon.py 67, needs.py 28, words.py 13, mcp_server.py 9, cli.py 3), no line both sides wrote alike; the files both changed, daemon.py and words.py, merged by themselves.
 
-- `lines = 51241`
+2026-12-13, recall-audience-2026-12-12 (C5b, fix 20): a room with people given only what was said under the audience it answers now, not folded to fit: memory.py 84 (a line's audience mark and its reading, the one comparison heard, hearing and the change on record, the Reader's audience, the mark kept out of what a room is shown), workers.py 10 (a people worker's audience beside its token), daemon.py 8, room.py 5 (the change put on record), move.py 2, context.py 1. 50,123: 50,013 plus 110.
+
+2026-12-14, recall-audience-2026-12-12 folded over room-tmp-2026-12-13 (main 576d2b8e, at 51,000): 51,110, the folded tree counted, 51,000 plus the branch's 110 (its 50,123 less 2430aa66's 50,013: memory.py 84, workers.py 10, daemon.py 8, room.py 5, move.py 2, context.py 1, cli.py 0, memindex.py 0), no line both sides wrote alike; the one line both changed, workers.py's import line, holds both names; the five files both changed, cli.py, context.py, daemon.py, room.py and workers.py, merged by themselves.
+
+2026-12-14, recall-audience-2026-12-12 (C5b, fix 20b part one): who each room answers kept on record by its id at the start, at the people tool's change and at every run's top, a line with no mark given to the audience that held the room at its time, the command line's writers by the one rule and the mark out of a read-in recall hit, not folded to fit: memory.py 44 (heard_file, heard_record, heard_now and its lock, Heard's periods, heard and hearing by them; heard_changed and HEARD gone), daemon.py 12 (the start's comparison for every room, join_added's before the conf changes), context.py 11 (answered and filing beside answering), room.py 5 (the run's top), move.py 1, cli.py 0. 51,183: 51,110 plus 73.
+
+2026-12-15, recall-audience-2026-12-12 folded again over need-2026-12-14-201 (main 989c52f0, at 51,241): 51,424, the folded tree counted, 51,241 plus the branch's 183 (memory.py 128, daemon.py 20, context.py 12, room.py 10, workers.py 10, move.py 3), no line both sides wrote alike; the files both changed, cli.py and daemon.py, merged by themselves.
+
+- `lines = 51424`
 
 ## Uncapped
 

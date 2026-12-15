@@ -76,6 +76,7 @@ CONFIG_KINDS = ("test-sender-add", "test-sender-remove", "test-sender-make", "ke
 SENDER_MOST, KEY_MOST = 1024, 64 * 1024     # bytes: a file of a test sender's address, a key the config tool puts in the secrets folder
 WEBHOOK = re.compile(r"https://(?:(?:canary|ptb)\.)?discord(?:app)?\.com/api(?:/v\d{1,2})?/webhooks/(\d{1,20})/[A-Za-z0-9_-]{1,200}")   # its id, then token
 CONFIG_CAP = 5.0          # s: yerkd's stop waits so long for a config call in flight to end with its row (configs_end)
+HEARD_BY: contextvars.ContextVar[str] = contextvars.ContextVar("heard_by", default="")   # a people worker's read: its spec's audience
 CUT: contextvars.ContextVar[tuple[bool | str, str, str]] = contextvars.ContextVar("config_cut")   # a config call's row, were it cut here
 UNSEND_MOST = 20       # the messages one `unsend` call takes back, each read and then deleted or edited on its own
 SAVED_PARTS = {"card": paycards.PARTS, "login": logins.PARTS}   # what the `saved` tool's tap and /saved show of each kind, in order
@@ -191,11 +192,17 @@ class Yerkd:
         context.walls(private, state, self.memory.scope.roots, self.room_confs)
         self.listed = {n: people(n, c) for n, c in self.room_confs.items()}   # rooms.toml's; tool_people's join them
         for n in (n for n in self.room_confs if added(state, n)):
-            self.join_added(n)
+            self.join_added(n, start=True)
+        for n, c in self.room_confs.items():     # who each answers on record, its first sighting or a change made while down (D4)
+            try:
+                memory.heard_now(state, room_id(n, c), audience(n, c), alone=audience(n, {**c, "people": []}))
+            except OSError as e:                  # its record stays as it was; the start goes on
+                log.warning("room %s: who it answers could not be put on record: %s", n, e)
         for n in (n for n, c in self.room_confs.items() if trusted(c)):
             self.walled(n)                         # a trusted room's wall that cannot be built stops the start here
         self.daily = memory.DailyLog(self.memory.daily, self.memory.tz,
-                                     {n: (room_id(n, c), memory.room_class(c)) for n, c in self.room_confs.items()})
+                                     {n: (room_id(n, c), memory.room_class(c)) for n, c in self.room_confs.items()},
+                                     lambda n: memory.filed_under(n, self.room_confs.get(n)))   # the conf in place: the people tool's
         # crash repair before anything reads a day log, assembled log or bound transcript (doctor.py): a hard power-off
         # zeroes the line a file was writing; a room the crash left with a message waiting is left for the daily run
         log.info("%s", doctor.start(private, state, self.memory, {str(r["room"]) for r in self.ledger.inbound_open()}))
@@ -214,7 +221,7 @@ class Yerkd:
         self.page = Page(state, self.ledger, capture=self.daily.capture)   # rooms with page = true: a live page each (channels/page.py)
         self.http: Any = None
         self.sends = 0
-        self.pastes: dict[str, tuple[str, dict[str, tuple[str, str]]]] = {}   # room -> (today, its earlier days' blocks)
+        self.pastes: dict[str, tuple[tuple[str, memory.Heard | None], dict[str, tuple[str, str]]]] = {}   # room -> ((today, who it answers), its blocks)
         self.paste_lock = threading.Lock()
         self.rooms_lock = asyncio.Lock()     # rooms.toml's writers here, new_room and setup: each reads what the last one wrote
         # a worker's unit never sees the install's secret, any room's folder (each room's token, settings and override)
@@ -852,7 +859,9 @@ class Yerkd:
         return location.part(self.location, conf, now) if (conf := self.room_confs.get(room)) is not None else ""
 
     def reader(self, room: str) -> memory.Reader:
-        return memory.reader_of(room, self.room_confs.get(room))
+        """Who a read from `room` is for (memory.reader_of), its own lines admitted by who the read answers (memory.hearing):
+        the room's audience now, or a people worker's own in its /control call (HEARD_BY)."""
+        return memory.reader_of(room, conf := self.room_confs.get(room), memory.hearing(self.state, room, conf, HEARD_BY.get()))
 
     def check(self) -> mcp_server.Check:
         return mcp_server.checker(self.secret, self.worker_secret, self.sessions.session_of_token, self.page.room_of,
@@ -916,13 +925,13 @@ class Yerkd:
         """The paste rule's view of `room` (memory.earlier_blocks, read as the room's own lines are for its recall pack): built on
         the first fenced text that asks for it each day and kept until the date changes, since a block posted today never
         enters it; a restart builds it again from the day logs. Called off the loop."""
-        today = memory.window(self.memory, days=1)[0]
+        today, heard = memory.window(self.memory, days=1)[0], memory.hearing(self.state, room, self.room_confs.get(room))
         with self.paste_lock:
-            if (kept := self.pastes.get(room)) and kept[0] == today:
+            if (kept := self.pastes.get(room)) and kept[0] == (today, heard):
                 return kept[1]
-        view = memory.earlier_blocks(self.memory, room, rid=room_id(room, self.room_confs.get(room, {})), owner=self.owner(room))
+        view = memory.earlier_blocks(self.memory, room, rid=room_id(room, self.room_confs.get(room, {})), owner=self.owner(room), audience=heard)
         with self.paste_lock:
-            self.pastes[room] = (today, view)
+            self.pastes[room] = ((today, heard), view)
         return view
 
     async def paste(self, room: Room, text: str, active: bool, at: str) -> tuple[str, str] | None:
@@ -2084,12 +2093,19 @@ class Yerkd:
         if (hear := getattr(self.channels.get(room), "hear", None)) is not None:
             hear(room, self.sites_on(room))
 
-    def join_added(self, room: str) -> None:
+    def join_added(self, room: str, start: bool = False) -> None:
         """The people the owner had `room` answer by asking (tool_people), joined to rooms.toml's in its conf: at the start, and
         after each change. None on a room that can answer no one but the owner now (unpeopled: rooms.toml changed since) and no
-        [watch] assistant, each said in the log; the file keeps them for the owner's next word."""
+        [watch] assistant, each said in the log; the file keeps them for the owner's next word. A change goes on record before
+        the conf answers it (memory.heard_now, D4); at the `start` the start's own comparison, after its joins, puts it there."""
         ids, conf, why = [int(p["id"]) for p in added(self.state, room)], self.room_confs[room], self.unpeopled(room)
-        conf["people"] = joined(room, self.listed[room], self.state, self.conf, why)     # the one rule, every job's stamp's too
+        new = joined(room, self.listed[room], self.state, self.conf, why)
+        try:
+            if not start:
+                memory.heard_now(self.state, room_id(room, conf), audience(room, {**conf, "people": new}))
+        except OSError as e:                      # its record stays as it was; the change goes on
+            log.warning("room %s: who it answers could not be put on record: %s", room, e)
+        conf["people"] = new                      # the one rule, every job's stamp's too
         if ids and why:
             log.warning("people: room %s answers none of the %d the owner added: %s", room, len(ids), why.splitlines()[0])
         elif gone := sorted(set(ids) - set(conf["people"])):      # not joined, the room answering others: an assistant's
@@ -3417,7 +3433,7 @@ class Yerkd:
                 deep += [{"key": "", "text": x["text"], "cite": x["cite"], "named": what} for x in got if x["at"] not in cards]
                 absent += [] if got or what in keyed else [what]
         topics = memory.topic_hits(self.memory, room, prompt, mine, rid=room_id(room, conf),
-                                   owner=self.owner(room)) if conf.get("topic_recall", True) else []
+                                   owner=self.owner(room), audience=rd.heard) if conf.get("topic_recall", True) else []
         hits = context.NONE if uncapped(self.budgets) else int(self.budgets["per_message"]["on_hit"]["recall"])
         past = [h for h in self.search(room, prompt, PAST_HITS, hits, 2.0, 3.0, docs=False)
                 .get("hits", []) if not any(f"[m:{m}" in h["text"] for m in mine)] if back else []
@@ -3944,14 +3960,18 @@ class Yerkd:
         if isinstance(payload.get("discord"), dict):    # `yerk texting discord-add KEY --first NAME`, the id on its stdin
             return await self.discord_add(dict(payload["discord"]))
         mine = str(auth.get("room") or "") if auth and auth.get("kind") == "worker" else ""   # a people room's worker: its room's
-        if isinstance(payload.get("recall"), dict):     # a worker's read-only tools, from its own stdio server
-            req = dict(payload["recall"])
-            return await self.tool_recall(mine or str(req.get("room", "")), str(req.get("query", "")), int(req.get("k") or memory.RECALL_K),
-                                          str(req.get("since") or ""), str(req.get("until") or ""))
-        if isinstance(payload.get("read_memory"), dict):
-            req = dict(payload["read_memory"])
-            return await self.tool_read_memory(mine or str(req.get("room", "")), str(req.get("path", "")),
-                                               int(req.get("start") or 1), int(req.get("lines") or memory.READ_LINES))
+        heard = HEARD_BY.set(self.workers.heard_in(mine) if mine else "")    # read as who its spec was started for (D4)
+        try:
+            if isinstance(payload.get("recall"), dict):     # a worker's read-only tools, from its own stdio server
+                req = dict(payload["recall"])
+                return await self.tool_recall(mine or str(req.get("room", "")), str(req.get("query", "")), int(req.get("k") or memory.RECALL_K),
+                                              str(req.get("since") or ""), str(req.get("until") or ""))
+            if isinstance(payload.get("read_memory"), dict):
+                req = dict(payload["read_memory"])
+                return await self.tool_read_memory(mine or str(req.get("room", "")), str(req.get("path", "")),
+                                                   int(req.get("start") or 1), int(req.get("lines") or memory.READ_LINES))
+        finally:
+            HEARD_BY.reset(heard)
         if isinstance(payload.get("morning") or payload.get("machine"), dict):   # the morning diff, a deploy card:
             req = dict(payload.get("morning") or payload["machine"])                # the machine room only (L197)
             name = str(req.get("room", ""))

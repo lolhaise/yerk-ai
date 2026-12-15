@@ -204,19 +204,19 @@ class Scope:
         return out
 
 
-# the day-log line: `- HH:MM:SS+hh:mm label#id role@who: body [c:class] [m:id]`, every field after the
-# time optional, so the line written before the offset, the id, the author and the class still reads
+# the day-log line: `- HH:MM:SS+hh:mm label#id role@who: body [c:class] [a:audience] [m:id]`, every field after the
+# time optional, so the line written before the offset, the id, the author, the class and the audience still reads
 LINE = re.compile(r"^- (\d\d:\d\d:\d\d)([+-]\d\d:\d\d)? (\S+?)(?:#(\S+))? ([\w-]+)(?:@(\S+))?: (.*?)"
-                  r"(?: \[c:(\w+)\])?(?: \[m:([^\]\s]+)\])?$")
+                  r"(?: \[c:(\w+)\])?(?: \[a:([0-9a-f]{16})\])?(?: \[m:([^\]\s]+)\])?$")
 DAY_HEAD = re.compile(r"^# \d{4}-\d{2}-\d{2}\b")      # the day log's first line
 
 
-def lane(line: str) -> tuple[str, str] | None:
-    """Who may read a line, as memory.allowed_text reads it: (room id, class) of a day-log line; ("", "") for a free-form
-    line, the owner's alone; None for a blank, the day header or an attachment line, which go with the line above."""
+def lane(line: str) -> tuple[str, str, str] | None:
+    """Who may read a line, as memory.allowed_text reads it: (room id, class, audience) of a day-log line; ("", "", "") for a
+    free-form line, the owner's alone; None for a blank, the day header or an attachment line, which go with the line above."""
     if (m := LINE.match(line)):
-        return m.group(4) or m.group(3), m.group(8) or ""
-    return None if not line.strip() or DAY_HEAD.match(line) or line.startswith("  - attachment: ") else ("", "")
+        return m.group(4) or m.group(3), m.group(8) or "", m.group(9) or ""
+    return None if not line.strip() or DAY_HEAD.match(line) or line.startswith("  - attachment: ") else ("", "", "")
 
 
 def skip_dir(name: str) -> bool:
@@ -242,7 +242,7 @@ def chunks_of(text: str, path: str = "") -> list[tuple[int, int, str]]:
     """(first line, last line, text) per chunk. A heading starts a chunk, a blank line past half the
     size ends one, lines gather up to CHUNK_MAX and a longer line is cut in pieces. A chunk depends
     only on the lines up to the one after it, so appending to a file changes its last chunk only.
-    A day log is chunked by room id and class too (`lane`): a line of another lane than the chunk's starts a new one, and an
+    A day log is chunked by room id, class and audience too (`lane`): a line of another lane than the chunk's starts a new one, and an
     attachment line stays with its line (after a line cut in pieces it is a chunk of its own), so a room that may read a chunk reads all of it.
     A lesson file (lessons.py, under a rules/ folder) is one chunk from its summary, its front matter out, since the job and scope
     words every lesson carries there would match a search for a room's name."""
@@ -252,7 +252,7 @@ def chunks_of(text: str, path: str = "") -> list[tuple[int, int, str]]:
     out: list[tuple[int, int, str]] = []
     buf: list[str] = []
     start = size = n = 0
-    key: tuple[str, str] | None = None                 # the chunk's lane, from its first line that has one
+    key: tuple[str, str, str] | None = None            # the chunk's lane, from its first line that has one
 
     def flush(end: int) -> None:
         nonlocal buf, size, key

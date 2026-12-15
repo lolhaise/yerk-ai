@@ -9,6 +9,36 @@ files into pieces changes.
 
 ## 2026-12-14
 
+### recall-audience-2026-12-12 (a room with people is given only what was said under the audience it answers now)
+
+- Each line a room with people files carries who the room answered then, a short mark before its message id; what a
+  room shows of a line is unchanged.
+- A room with people, and each worker started from one, gets of the room's own lines only those filed under the audience
+  it answers: the first message's recall pack, the recall each message gets (its topic, a name or thing it asks about, a
+  question about the past), the recall and read_memory tools, the due part and the paste check alike.
+- A people worker reads as who it was started for, also after the room's people change and for a worker an owner room
+  started for that room; a read that cannot tell which worker asks gets none of the room's own lines.
+- Who each room answers is kept on record by the room's id (`<state>/heard/`, one file a room, 0600), so a rename that
+  keeps its channel keeps it: its first sighting, then each change with the audience it left, put there at the start, at
+  each change the people tool makes, before the room answers the new people, and at the top of every run.
+- A line filed with no mark (before this release, or while a room answered no one) is given only to the audience that
+  held the room at its time by that record; back to that audience, the room is given those lines again. A line filed in
+  the very second of a change is given to no one.
+- A change of people first seen at a start, from a room's people to others while no daemon of this release ran, holds
+  the lines filed since the record's last entry for no one, since no one can say whom they were said to; a room that
+  answered no one before keeps them as its own.
+- `yerk calls fix`, `yerk room add`'s history and `yerk import` mark each line with who its room answers as the daemon
+  answers it, the people the owner added with the people tool joined in, read again at each line.
+- A recall hit read in after a correction shows no audience mark, as every other hit.
+- An owner room reads every line of its own as before.
+- **Upgrading:** nothing to set. Each room's first start after the release puts who it answers on record
+  (`<state>/heard/`), and lines filed before the release are given to that audience alone. A rollback to a release
+  before this one hides a room with people's marked lines (every line it filed since) until rolled forward; lines
+  filed while rolled back carry no mark and are given, after the roll forward, to the room's own audience when its
+  people did not change meanwhile, and to no one when they did (a room that answered no one before keeps them).
+  budgets.toml's `[code] lines` rises by 183 to 51,424 (over need-2026-12-14-201's 51,241); an install with
+  its own budgets.toml takes the same line.
+
 ### room-tmp-2026-12-13 (a room with people keeps its temp files and its shell's network sockets in a folder of its own)
 
 - A room whose privacy is not owner (a room with people, its shell trusted or no shell at all) gets a folder of its own
