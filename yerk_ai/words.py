@@ -1234,6 +1234,9 @@ NEED_OFF = "need is not for this room: say plainly that you cannot do that here;
 NEED_CLAUSE = "one clause at its end, this one: what you needed is filed for the owner to build for every room"
 NEED_NOT_YOURS = "not filed: a need from this room names only its own files, and {path} is not one"
 NEED_NONE = "no need {n} of {day}; `yerk needs list` shows them"
+NEED_DONE_NONE = ("need {n} of {day}: no merge of PR {pr} made since it was filed, on GitHub or in origin/main's history "
+                  "(`git fetch origin` first for a merge made just now); nothing written")
+NEED_DONE_UNSEEN = "need {n} of {day}: GitHub merged PR {pr} as {sha}, a commit this checkout does not hold yet (`git fetch origin` first); nothing written"
 NEED_BUSY = "need {n} is {state}: one builder a need, so nothing started"
 NEED_OF = "{n} of {day}"         # needs.called: the {n} of a line above and below when another need holds that number too
 # turn_down (need 201): a need declined on the owner's word, never built again, and taken back the same way

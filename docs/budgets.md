@@ -1735,7 +1735,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-15, recall-session-reads-2026-12-13 (C5b, fix 20b part two): a room session's own reads, its per-message recall, its recall and its read_memory, read as the audience the session was made for, not as who its room answers at the call, not folded to fit: mcp_server.py 21 (read_as, the set and its reset around the room's recall and read_memory, a call with no request at all no session's; its imports), daemon.py 8 (the hook's set and reset; HEARD_BY's line moved out; the reader's and the hook's sentences), memory.py 4 (HEARD_BY, its two comment lines and the import). 51,729: main e775ca67's 51,696 plus 33.
 
-- `lines = 51729`
+2026-12-15, live-rule-2026-12-14: a need released by hand is live only on a deploy that holds its own merge, not folded to fit: pipeline.py 27 (found, a number's merge made since the need's filing; by_hand, done's merge from GitHub or else origin/main, with that commit's own time; holds' fallback through found and its sentence), cli.py 15 (done reads the row first, then records the merge and its time, or says none was found and writes nothing), needs.py 15 (filed_at and its imports), words.py 3 (NEED_DONE_NONE, NEED_DONE_UNSEEN). 51,789: main 00ff4db9's 51,729 plus 60.
+
+- `lines = 51789`
 
 ## Uncapped
 

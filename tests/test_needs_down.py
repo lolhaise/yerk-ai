@@ -12,7 +12,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from test_needs import ASK, FLYER, listed, need, ops, twins
+from test_needs import ASK, FLYER, listed, merges, need, ops, twins
 from test_needs_pipeline import SLUG, end, pipe, row, to_pr  # noqa: F401
 
 from yerk_ai import cli, mcp_server, needs, words
@@ -213,7 +213,7 @@ def test_without_auto_a_turn_down_taken_back_is_filed_for_its_command(tmp_path):
     assert needs.find(needs.load(y.state), day, 1)["state"] == "filed" and y.workers.launcher.calls == []
 
 
-def test_no_step_of_the_pipeline_changes_a_turned_down_need_and_the_owners_own_commands_still_do(tmp_path, capsys):
+def test_no_step_of_the_pipeline_changes_a_turned_down_need_and_the_owners_own_commands_still_do(tmp_path, capsys, monkeypatch):
     """A step that raced the turn-down (an update with no check of its own) changes nothing; `yerk needs build` is the
     owner's own word and builds it, and `yerk needs done` records a person's merge. List shows it after the open ones."""
     y, rec = ops(tmp_path, "example-room")
@@ -228,6 +228,7 @@ def test_no_step_of_the_pipeline_changes_a_turned_down_need_and_the_owners_own_c
     assert asyncio.run(y.need_build({"day": day, "n": 1}))["ok"] is False          # the pipeline's own road: never
     assert asyncio.run(y.need_build({"day": day, "n": 1}, hand=True))["ok"] and row(y, day)["state"] == "building"
     needs.turn_down(y.memory, y.state, day, 1, {})
+    merges(monkeypatch)
     assert cli.main(["needs", "done", day, "1", "9", "--state", str(tmp_path), "--private", str(y.private)]) == 0
     assert row(y, day)["state"] == "merged"
 

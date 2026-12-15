@@ -16,7 +16,7 @@ import pytest
 from test_pictures import Rec, Units
 from test_remember import daemon
 
-from yerk_ai import cli, context, curate, mcp_server, needs, words, workers
+from yerk_ai import cli, context, curate, mcp_server, needs, pipeline, words, workers
 from yerk_ai.config import EXAMPLE_PRIVATE, REPO, budgets
 
 ASK = ("what does the picture in this post say", "web_fetch of the post: its text and the picture's address, no way to look at it",
@@ -38,6 +38,12 @@ def ops(tmp_path: Path, *rooms: str):
 
 def need(y, room: str, asked: str, tried: str, needed: str, shadow: str = "") -> dict:
     return asyncio.run(y.tool_need(room, asked, tried, needed, shadow))
+
+
+def merges(monkeypatch, sha: str = "c" * 40) -> None:
+    """`yerk needs done` finds its merge, `sha` made a minute ago (pipeline.by_hand, read against a history of its own in
+    test_needs_live.py), so a test of a road after the merge needs no history."""
+    monkeypatch.setattr(pipeline, "by_hand", lambda private, named, pr, since: {"ok": True, "sha": sha, "at": time.time() - 60})
 
 
 def listed(tmp_path: Path, capsys) -> list[str]:
@@ -145,7 +151,7 @@ def test_a_builders_brief_quoting_a_path_its_unit_hides_starts_and_tells_the_bui
     assert f"- Not there for you, since your unit hides them: {other}. " in (Path(r["staging"]) / "PROMPT.md").read_text()
 
 
-def test_build_starts_one_builder_on_the_needs_account_and_its_end_sets_the_state_list_and_done_follow(tmp_path, capsys):
+def test_build_starts_one_builder_on_the_needs_account_and_its_end_sets_the_state_list_and_done_follow(tmp_path, capsys, monkeypatch):
     y, rec = ops(tmp_path, "example-room", "her-room")
     units, names = y.workers.launcher, [a.name for a in y.accounts]
     y.conf["curate"], y.conf["needs"] = {"account": names[0]}, {"account": names[-1], "auto": False}
@@ -173,6 +179,7 @@ def test_build_starts_one_builder_on_the_needs_account_and_its_end_sets_the_stat
     assert listed(tmp_path, capsys) == [f"{day} 1 PR 123: {ASK[2]} (asked 2 times)"]
     text = (y.memory.root / needs.FOLDER / f"{day}.md").read_text()
     assert "STATE: PR 123, asked 2 times" in text and text.count("\n## 1. need: ") == 1      # each change rewrites its one block
+    merges(monkeypatch)
     assert cli.main(["needs", "done", day, "1", "123", "--state", str(tmp_path), "--private", str(EXAMPLE_PRIVATE)]) == 0
     assert capsys.readouterr().out.strip() == f"need 1 of {day}: merged, PR 123"
     assert listed(tmp_path, capsys) == [f"{day} 1 merged, PR 123: {ASK[2]} (asked 2 times)"]
