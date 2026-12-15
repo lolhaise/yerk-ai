@@ -1,6 +1,7 @@
 // The browser_ tools' hand (need 190): a room whose browser is a Playwright MCP server (browser_navigate, browser_click,
 // browser_fill_form and the rest, as Microsoft's @playwright/mcp names them) runs it behind this proxy, which passes every
-// message between the room's Claude Code and that server through as it came and adds one tool, browser_hand: the server's
+// message between the room's Claude Code and that server through as it came, a result of the server's without the
+// characters a screen does not show (hidden.mjs), and adds one tool, browser_hand: the server's
 // current tab put on the person's own screen as the live view web_browser's hand serves (hand.mjs), so the person passes a
 // robot check in front of a form the room filled there and presses its send themselves. The browser never solves a check.
 // The view draws and drives the tab through the server's own browser_run_code_unsafe, with code this proxy writes from
@@ -18,6 +19,7 @@
 // and the first answer after an end says why it ended and which of the two, with any frame the sweep could not reach by
 // its count. A worker never hands: it has no person to hand to.
 import { handHost, handPublic, handWhere, startHand } from "./hand.mjs";
+import { hiddenOut } from "./hidden.mjs";
 
 export const HAND = "browser_hand";
 export const DRIVE = "browser_run_code_unsafe";
@@ -345,6 +347,13 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
     if (name !== undefined && slot) {
       notes.delete(msg.id); // the note of an end before this hand, over now
       return answer(msg.id, waits(name));
+    }
+    // every result of the server's goes on without the characters a screen does not show (hidden.mjs), deep; one with none
+    // of them, and every message that is no result, goes on as the very line that came
+    const clean = reply ? hiddenOut(msg.result) : msg.result;
+    if (clean !== msg.result) {
+      msg.result = clean;
+      line = JSON.stringify(msg);
     }
     if (reply && lists.delete(msg.id) && Array.isArray(msg.result?.tools) && !msg.result.tools.some((t) => t?.name === HAND)) {
       msg.result.tools.push(HAND_TOOL);

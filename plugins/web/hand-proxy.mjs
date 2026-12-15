@@ -2,7 +2,8 @@
 // The browser_ tools' hand (lib/pwhand.mjs): a room's Playwright MCP server run behind it, over stdio, as Yerk runs a
 // server whose rooms.toml table says hand = true:
 //   node plugins/web/hand-proxy.mjs [--private <private folder>] -- <the server's command> [its args...]
-// The server is this process's child, its stderr the room's; every message goes on as it came but browser_hand's. The
+// The server is this process's child, its stderr the room's; every message goes on as it came but browser_hand's, a
+// result of the server's without the characters a screen does not show (lib/hidden.mjs). The
 // hand's settings are web.json's fetch section (browserHandListen, browserHandPort, browserHandPortCount,
 // browserHandPublic, browserHandMinutes), as web_browser's are. It ends when either side does, the server's own exit
 // status its own; at the room's end a live hand's end runs first, what the person typed emptied while the server still
