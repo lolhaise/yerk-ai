@@ -1298,9 +1298,13 @@ class DiscordChannel:
     def _kept(self, room: Room, rows: list[dict[str, Any]]) -> Callable[[], bool] | None:
         """The comparison a redelivery's posts meet right before each send: each pending row's words with who its session was
         made for, as the row keeps it (Room.fits_kept: a row from before the column as made for the owner alone, since where
-        no audience is known none of the words is posted); None when every one holds no session's words (OWN)."""
-        each = [room.fits_kept(m) for m in dict.fromkeys(str(r.get("audience") or "") for r in rows
-                                                       if r["state"] == "pending" and r.get("audience") != OWN)]
+        no audience is known none of the words is posted); None when every one holds no session's words (OWN). A job's output
+        planned as OWN, as main's code planned it before a run's stamp reached its rows, holds a run's words all the same:
+        compared as made for the owner alone, since its row keeps no audience."""
+        def made(r: dict[str, Any]) -> str | None:
+            a = r.get("audience")
+            return ("" if str(r["key"]).startswith("job-") else None) if a == OWN else str(a or "")
+        each = [room.fits_kept(m) for m in dict.fromkeys(made(r) for r in rows if r["state"] == "pending") if m is not None]
         return each[0] if len(each) == 1 else (lambda: all(f() for f in each)) if each else None   # one: its audience kept
 
     async def _redeliver_file(self, ch: Any, room: str, r: dict[str, Any], seen: list[tuple[str, str, int]], claimed: set[str],
@@ -1857,9 +1861,14 @@ class DiscordChannel:
         self.keep_offers([r for r in self.offers() if r.get("token") != row.get("token")])
         return True
 
-    async def edit_post(self, room: str, message_id: str, text: str) -> None:
-        """A post of its own in `room`'s channel edited by its id, after a restart too (a text card, texting/holds.py)."""
-        await (await self._channel(room)).get_partial_message(int(message_id)).edit(content=text[:MAX])
+    async def edit_post(self, room: str, message_id: str, text: str, fits: Callable[[], bool] | None = None) -> None:
+        """A post of its own in `room`'s channel edited by its id, after a restart too (a text card, texting/holds.py). With
+        `fits` (a job's alert post, Jobs.edit), the comparison is made on the loop right before the edit, with no await
+        between: a difference edits nothing and raises OtherAudience."""
+        ch = await self._channel(room)
+        if fits is not None and not fits():
+            raise OtherAudience()
+        await ch.get_partial_message(int(message_id)).edit(content=text[:MAX])
         self.ledger.outbound(room=room, channel=str(self.names[room]), kind="card-edit", message_id=str(message_id), chars=len(text), body=text[:MAX])
 
     # worker cards (workers.py), on the event loop
@@ -2063,20 +2072,27 @@ class DiscordChannel:
         """A send's rows answer no message (a redelivery marks none answered); `inbound`, its turn's, is for the page (page.Mirror)."""
         return await self._post(room, text, "send", [], key)
 
-    async def notify(self, room: str, text: str, key: str | None = None) -> list[str]:
+    async def notify(self, room: str, text: str, key: str | None = None, in_place: str = "",
+                     withheld: Callable[[], None] | None = None) -> list[str]:
         """A visible notice that answers no message (a refused send); under `key`, one that carries a session's words with the
-        comparison its caller handed for that key (post_check): a difference posts Yerk's own line in its place (_notice)."""
-        return await (self._notice(room, text, key) if key else self._post(room, text, "notice", []))
+        comparison its caller handed for that key (post_check): a difference posts Yerk's own line in its place (_notice),
+        `in_place` when given (a gate's hold line's: words.HELD_OTHERS), and calls `withheld` first."""
+        return await (self._notice(room, text, key, in_place, withheld) if key else self._post(room, text, "notice", []))
 
-    async def _notice(self, room: str, text: str, key: str) -> list[str]:
-        """A notice that carries a session's words (the name of a file it chose: NOT_SENT, NOT_SENT_AGAIN) under `key`, whose
-        comparison (the post it speaks of, registered where the key is made) is made on the loop right before its send
-        (_deliver): a difference posts Yerk's own line in its place, which names nothing of the session's. With none registered
+    async def _notice(self, room: str, text: str, key: str, in_place: str = "",
+                      withheld: Callable[[], None] | None = None) -> list[str]:
+        """A notice that carries a session's words (the name of a file it chose: NOT_SENT, NOT_SENT_AGAIN; a gate's line that
+        quotes its call) under `key`, whose comparison (the post it speaks of, registered where the key is made) is made on the
+        loop right before its send (_deliver): a difference posts Yerk's own line in its place (`in_place`, else NOT_DONE
+        POST_OTHERS), which names nothing of the session's, and tells the caller so by `withheld`, called once before that line
+        (Yerkd._notice closes the hold whose line it was), never by a second read of the comparison. With none registered
         it posts as any notice."""
         try:
             return await self._post(room, text, "notice", [], key=key)
         except OtherAudience:
-            return await self._post(room, f"{words.NOT_DONE} {words.POST_OTHERS}", "notice", [])
+            if withheld is not None:
+                withheld()
+            return await self._post(room, in_place or f"{words.NOT_DONE} {words.POST_OTHERS}", "notice", [])
 
     def file_problem(self, ch: Any, path: Path) -> str | None:
         """Why a file cannot go to this room, or None."""

@@ -49,6 +49,7 @@ import time
 import tomllib
 import urllib.error
 import urllib.request
+import uuid
 from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -64,7 +65,7 @@ from .engine import answers
 from .ledger import Ledger
 from .lifted.killtree import stop_group
 from .meters import Meters
-from .room import HARNESS, Inbound
+from .room import HARNESS, Fits, Inbound, OtherAudience
 from .words import DONE, NOT_DONE, NOTHING, PHONE
 from .workers import ENV_KEEP, Workers, for_memory, last_message, oom_note, retold, room_addons, systemctl, took, unit_line
 
@@ -1792,15 +1793,23 @@ class Jobs:
 
     async def post(self, run: dict[str, Any], text: str, key: str, what: str = "output") -> list[str] | None:
         """A run's output into its own room through the gate (`_channel`) with the stamp the run was made with: None when it is
-        held from there, nothing posted; else the post's ids, none when the room has no channel or the post failed."""
-        room = str(run["room"])
-        if (got := self._channel(made_of(run), room, what, str(run["job"])))[0]:
+        held from there, nothing posted; else the post's ids, none when the room has no channel or the post failed. The gate's
+        comparison goes with the post (post_check, under its key): made on the channel's loop right before each send, and kept
+        on its rows as the run's stamp, so a redelivery after a restart compares that stamp (Room.fits_kept); a difference
+        there posts none of it and reads as held."""
+        room, made = str(run["room"]), made_of(run)
+        if (got := self._channel(made, room, what, str(run["job"])))[0]:
             return None
         if (ch := got[1]) is None:
             log.warning("jobs: no channel for room %r; nothing posted", room)
             return []
         try:
+            if (check := getattr(ch, "post_check", None)) is not None:
+                check(room, key, Fits(made, lambda: self.reaches(made, room)))
             return list(await ch.send_text(room, text, key=key))
+        except OtherAudience:
+            log.warning("job %s: its %s not posted in %s: %s", run["job"], what, room, words.POST_OTHERS)
+            return None
         except Exception:
             log.exception("jobs: posting to %s failed", room)
             return []
@@ -1859,10 +1868,15 @@ class Jobs:
         target = self.alert_room(str(run.get("room") or ""))
         if self._channel(made_of(rows[0]), target, what, name)[0]:
             return False
-        if (edit := getattr(self._channel(made_of(run), target, what, name)[1], "edit_post", None)) is None:
+        if (edit := getattr(ch := self._channel(made_of(run), target, what, name)[1], "edit_post", None)) is None:
             return False
-        try:
-            await edit(target, str(rows[0]["message_ids"]).split(",")[0], text)
+        mid = str(rows[0]["message_ids"]).split(",")[0]
+        try:                                      # both gates again, on the channel's loop right before the edit (edit_post)
+            if getattr(ch, "post_check", None) is not None:
+                await edit(target, mid, text, fits=Fits(made_of(run), lambda: self.reaches(made_of(rows[0]), target)
+                                                        and self.reaches(made_of(run), target)))
+            else:
+                await edit(target, mid, text)
         except Exception as e:
             log.warning("jobs: the alert post of %s could not be edited (%s); posted anew", name, e)
             return False
@@ -1922,7 +1936,12 @@ class Jobs:
             log.warning("jobs: no room to alert (%r); %s", target, line)
             return []
         try:
-            ids = list(await ch.notify(target, line[:ALERT_MAX]))
+            if (check := getattr(ch, "post_check", None)) is not None:   # compared right before its send: NOT_DONE POST_OTHERS
+                made, k = made_of(run), f"a{uuid.uuid4().hex[:12]}"           # in its place, which names no job
+                check(target, k, Fits(made, lambda: self.reaches(made, target)))
+                ids = list(await ch.notify(target, line[:ALERT_MAX], key=k))
+            else:
+                ids = list(await ch.notify(target, line[:ALERT_MAX]))
         except Exception:
             log.exception("jobs: the alert to %s failed", target)
             return []
