@@ -1749,7 +1749,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-15, people-cost-2026-12-15: a room with people is told no paid call's cost, one rule (config.owner_alone) read by the session start's PAID line and by the daemon's paid tools, not folded to fit: daemon.py 15 (told_cost and its reads in transcribe, watch, transcripts and voice_note), words.py 10 (the six lines a room with people is given in a figure's place), config.py 7 (owner_alone), context.py 2, transcribe.py 2, voice_note.py 1 (`figures`), owndocs.py 1 (the uncapped page's receipt, an owner room's alone). 51,930: main's 51,892 plus 38.
 
-- `lines = 51930`
+2026-12-15, people-cost-2026-12-15 (fix 1): the web plug-in's answers name no figure in a room with people either, told by the same one rule: the daemon writes its answer into each add-on's env at every start, not folded to fit: mcp_server.py 7 (room_servers' `told`), config.py 3 (TOLD_COST), workers.py 2 (a worker's add-ons), daemon.py 1. The plug-in's own lines are outside this count. 51,943: 51,930 plus 13.
+
+- `lines = 51943`
 
 ## Uncapped
 

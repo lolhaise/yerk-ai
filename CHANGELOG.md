@@ -19,9 +19,16 @@ files into pieces changes.
   call refused for what it would cost (transcribe's, voice_note's, watch's transcript, the transcripts tool's, a run
   stopped at the gate) says there that it was not made and waits for the owner's yes, with no amount. It never says
   "free" in a figure's place. An owner room's answers and words are as before.
+- The web add-on tells a room with people no figure either. `web_research`'s two refusals (effort xhigh, the day's
+  limit reached), the last line of a finished run, the file its answer is kept in, the list of kept answers and the
+  descriptions of `web_research` and `web_research_result` say the same there with no price and no cost. Yerk hands
+  each add-on its own answer, by the same one rule, in the add-on's environment (`YERK_TOLD_COST`, 1 for a room that
+  answers the owner alone, else 0) at every start of a room and of its workers; the web add-on, told nothing it can
+  read, answers as to a room with people.
 - Every call is booked in the ledger as before: what `yerk usage`, `yerk status` and the morning diff show is unchanged.
 - **Upgrading:** nothing to set. A room counts as answering the owner alone when its privacy is owner (or unset) and it
-  answers no one else; any room with `people`, or whose privacy is family or shared, is told no cost.
+  answers no one else; any room with `people`, or whose privacy is family or shared, is told no cost. An answer such a
+  room's `web_research` kept before this version still has its `Cost:` line, in the file under its `research` folder.
 
 ### needs-across-rooms-2026-12-13 (a need's words stay on their own side of the wall)
 
