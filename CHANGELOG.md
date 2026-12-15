@@ -90,9 +90,17 @@ files into pieces changes.
   who the run was made for. A difference posts none of it: the output reads as held, as one held before the post does, and
   an alert gets Yerk's own line in its place, which names no job. A run's output cut by a restart keeps who the run was
   made for and is sent again only where the room still answers that.
+- A gate's held call too long to show goes out as a file with its own hold, never with another call's, whatever order two
+  calls of one room are held in. A hold opens to the approval word only once its line, and its file where it has one,
+  were shown in the room: a word said or written before that takes nothing. A held file withheld because who the room
+  answers changed after its line went out closes its hold, and Yerk's own line in the file's place says so. A job's
+  output an older release left unsent is compared at the first start, as made for the owner alone.
 - **Upgrading:** nothing to set, and the ledger keeps its shape: a closed hold is kept as approved at time 0 by
-  `withheld`, a time no approval window reaches, so an earlier release reads it as closed too. budgets.toml's `[code]
-  lines` rises by 81 to 50,094, with its dated note; an install with its own budgets.toml takes the same line.
+  `withheld`, a time no approval window reaches, so an earlier release reads it as closed too; a gate's hold is kept as
+  approved at -1 by `waiting` until its line and file went out, which the previous release reads as a closed hold, so a
+  hold whose line had not gone out at a rollback stays closed and its session asks again. budgets.toml's `[code] lines`
+  rises by 81, and by 40 more with the fix, each with its dated note; an install with its own budgets.toml takes the
+  same line.
 
 ### room-profile-file-tools-2026-12-13 (a room's Write and Edit no longer reach the browser profile its form browser runs on, nor the KEEP beside it)
 

@@ -250,7 +250,6 @@ class Yerkd:
         self.transcribing: dict[str, tuple[str, int, str]] = {}  # a room's transcripts run now: its profile's name, its videos, who started it
         self.handing: set[str] = set()                            # a room whose ask the box's hand command has now (handoff)
         self.stopping = threading.Event()        # set at a stop: a transcripts run pulls and hears no more (transcripts.run)
-        self.held_files: dict[str, Path] = {}                    # room -> a held call's exact text too long to show
         self.timing: list[tuple[str, dict[str, Any]]] = []       # hook and tool timings, written in batches
         self.timing_lock = threading.Lock()
         self.flushing = False
@@ -3454,17 +3453,26 @@ class Yerkd:
                       hold: int = 0) -> None:
         """The line, and the held file after it, each under its own key with the session's comparison, made on the channel's
         loop right before each send: a difference posts `in_place` (the adapter's own line when "") and none of the session's
-        words, and closes the hold whose line it was (Ledger.hold_withheld), so a word said for a hold that was shown never
-        releases it. A channel with no post_check (a stand-in) or no comparison: posted as any notice."""
+        words, and closes the hold whose line it was (Ledger.hold_withheld). A gate's hold is made waiting (pre_tool) and is
+        opened to the word here alone, once its line and its file went out (Ledger.hold_shown), so no word takes a hold whose
+        call the room was not shown. A file withheld after its line went out closes the hold too, and Yerk's own line in its
+        place says so (HELD_FILE_OTHERS); a file that could not go out leaves it waiting. A channel with no post_check (a
+        stand-in) or no comparison: posted as any notice."""
         ch = self.channels[room]
         check = getattr(ch, "post_check", None) if fits is not None else None
         key = f"g{uuid.uuid4().hex[:12]}" if check is not None else None
+        closed: list[int] = []                         # the line's comparison failed: the adapter calls close, once
+
+        def close() -> None:
+            closed.append(1)
+            if hold:
+                self.ledger.hold_withheld(hold)
         if check is None or key is None:
             await ch.notify(room, text)
         else:
             check(room, key, fits)
-            await ch.notify(room, text, key=key, in_place=in_place,
-                            withheld=(lambda: self.ledger.hold_withheld(hold)) if hold else None)
+            await ch.notify(room, text, key=key, in_place=in_place, withheld=close)
+        shown = not closed
         if file is not None:
             try:
                 if check is None or key is None:
@@ -3474,8 +3482,16 @@ class Yerkd:
                     await ch.send_file(room, file, caption=words.HELD_FILE, key=f"{key}-f")
             except (OSError, ValueError) as e:            # send_file has already posted a visible notice
                 log.warning("room %s: the held call's text file did not go out: %s", room, e)
+                shown = False                              # its text was not shown: the hold stays waiting
             except OtherAudience:                          # its row failed POST_OTHERS (send_file); nothing of it posted
                 log.info("room %s: the held call's text file not sent: %s", room, words.POST_OTHERS)
+                if shown:                                  # its line went out saying the file follows
+                    if hold:
+                        self.ledger.hold_withheld(hold)    # closed first: a refused line below leaves it closed
+                    await ch.notify(room, f"{words.WORKING} {words.HELD_FILE_OTHERS}")
+                shown = False
+        if shown and hold:
+            self.ledger.hold_shown(hold)
 
     def time_row(self, table: str, row: dict[str, Any]) -> None:
         """Queue a timing row; one flush per batch runs on a thread, beside the hook's answer."""
@@ -3554,9 +3570,9 @@ class Yerkd:
         if event == "PreToolUse":
             if not room or not name:
                 return {}
-            out, line, in_place, hold = await asyncio.to_thread(self.pre_tool, name, room, sid, payload)
+            out, line, in_place, hold, held = await asyncio.to_thread(self.pre_tool, name, room, sid, payload)
             if line:                          # compared as the session that made the call, right before its send (hook_made)
-                self.notify_later(name, line, self.held_files.pop(name, None), room.fits_kept(made), in_place, hold)
+                self.notify_later(name, line, held, room.fits_kept(made), in_place, hold)
             return out
         if event in ("PostToolUse", "PostToolUseFailure"):
             if room and name:
@@ -3692,9 +3708,11 @@ class Yerkd:
             self.rooms[name].evidence.give(f"{prompt}\n{added}", recall=any(h in added for h in hooks.HEADS))
         return out
 
-    def pre_tool(self, name: str, room: Room, sid: str, payload: dict[str, Any]) -> tuple[dict[str, Any], str, str, int]:
+    def pre_tool(self, name: str, room: Room, sid: str, payload: dict[str, Any]) -> tuple[dict[str, Any], str, str, int, Path | None]:
         """The PreToolUse gates in order: hardline, trash, restart, approval. (answer, line for the room, the line in its place
-        where the room's comparison fails: HELD_OTHERS for a hold, "" for the channel's own, and the hold's id, 0 for none)."""
+        where the room's comparison fails: HELD_OTHERS for a hold, "" for the channel's own, the hold's id, 0 for none, and the
+        held call's exact text as a file when too long to show, None for none: it rides with its own hold, never by the room's
+        name)."""
         tool, ti = str(payload.get("tool_name") or ""), dict(payload.get("tool_input") or {})
         v = None
         if tool == "Bash":
@@ -3742,22 +3760,23 @@ class Yerkd:
                 v = gates.Verdict("approval", "hold", model, line, f"{what}: {call}", rule=rule)
         if v is None:                 # no gate has a word on it: a command with no description, all its card row can say, is asked for one
             bare = tool == "Bash" and not str(ti.get("description") or "").replace("`", "").split()
-            return ({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": words.STEP_UNSAID}} if bare else {}), "", "", 0
+            return ({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": words.STEP_UNSAID}} if bare else {}), "", "", 0, None
         gid = self.ledger.gate(room=name, session_id=sid, turn=room.turn_key, gate=v.gate, decision=v.decision,
                                tool=tool, rule=v.rule, detail=v.detail)
-        hold, in_place = 0, ""
+        hold, in_place, held = 0, "", None
         if v.decision == "hold":
-            hold = self.ledger.hold_add(name, v.rule, v.detail.split(":")[0], gid, key, cwd)    # the exact call: the receipt
+            hold = self.ledger.hold_add(name, v.rule, v.detail.split(":")[0], gid, key, cwd,
+                                        waits=True)       # the exact call: the receipt; waiting until its line and file went out (_notice)
             in_place = f"{words.WORKING} {words.HELD_OTHERS}"     # names nothing of the call and does not say the word
             if len(shown) > gates.SHOW:                   # too long for one message: the text shown, as a file
                 path = self.state / "rooms" / name / "held" / f"{gid}.txt"
                 path.parent.mkdir(parents=True, exist_ok=True)
                 write_private(path, shown + "\n")
-                self.held_files[name] = path
+                held = path
         if v.decision == "rewrite" and v.new_input:
             self.rewrites[str(payload.get("tool_use_id") or "")] = (name, str(v.new_input.get("command")), v.names)
         log.info("room %s: gate %s %s: %s", name, v.gate, v.decision, v.detail[:160])
-        return v.output(), v.line, in_place, hold
+        return v.output(), v.line, in_place, hold, held
 
     def said_in_turn(self, name: str, sid: str, prompt: str) -> Inbound | None:
         """The message behind a prompt, for the approval word: the hook call must carry the room's bound

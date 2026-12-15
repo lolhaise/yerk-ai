@@ -1298,9 +1298,13 @@ class DiscordChannel:
     def _kept(self, room: Room, rows: list[dict[str, Any]]) -> Callable[[], bool] | None:
         """The comparison a redelivery's posts meet right before each send: each pending row's words with who its session was
         made for, as the row keeps it (Room.fits_kept: a row from before the column as made for the owner alone, since where
-        no audience is known none of the words is posted); None when every one holds no session's words (OWN)."""
-        each = [room.fits_kept(m) for m in dict.fromkeys(str(r.get("audience") or "") for r in rows
-                                                       if r["state"] == "pending" and r.get("audience") != OWN)]
+        no audience is known none of the words is posted); None when every one holds no session's words (OWN). A job's output
+        planned as OWN, as main's code planned it before a run's stamp reached its rows, holds a run's words all the same:
+        compared as made for the owner alone, since its row keeps no audience."""
+        def made(r: dict[str, Any]) -> str | None:
+            a = r.get("audience")
+            return ("" if str(r["key"]).startswith("job-") else None) if a == OWN else str(a or "")
+        each = [room.fits_kept(m) for m in dict.fromkeys(made(r) for r in rows if r["state"] == "pending") if m is not None]
         return each[0] if len(each) == 1 else (lambda: all(f() for f in each)) if each else None   # one: its audience kept
 
     async def _redeliver_file(self, ch: Any, room: str, r: dict[str, Any], seen: list[tuple[str, str, int]], claimed: set[str],

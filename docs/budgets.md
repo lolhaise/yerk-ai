@@ -1685,7 +1685,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-14, post-roads-2-2026-12-13 folded over room-needs-off-2026-12-14 (main bfa6adc0, at 50,870): 50,951, the folded tree counted, 50,870 plus the branch's 81 (its 50,094 less 2430aa66's 50,013: daemon.py 34, jobs.py 19, channels/discord.py 12, engine.py 8, ledger.py 6, words.py 2), no line both sides wrote alike; the six files both changed, daemon.py, jobs.py, channels/discord.py, engine.py, ledger.py and words.py, merged by themselves.
 
-- `lines = 50951`
+2026-12-14, post-roads-2-2026-12-13 fix 1 (C5g-1b part two): a gate's held file goes out with its own hold, a hold opens to the approval word only once its line and file were shown, a held file withheld after its line closes its hold and says so, and a job's output an older release left pending is compared at the first start, not folded to fit: daemon.py 19 (_notice, pre_tool's held file and waiting hold), ledger.py 15 (hold_add's waits, hold_shown, hold_withheld's and holds_open's conditions), channels/discord.py 4 (_kept), words.py 2 (HELD_FILE_OTHERS). 50,991: 50,951 plus 40.
+
+- `lines = 50991`
 
 ## Uncapped
 
