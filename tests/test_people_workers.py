@@ -360,7 +360,7 @@ def test_a_people_workers_add_ons_are_its_rooms_own_served_from_outside_its_unit
     tables = folder / workers.ADDONS
     assert tables.stat().st_mode & 0o777 == 0o600 and (folder / "work").stat().st_mode & 0o777 == 0o700
     assert json.loads(tables.read_text()) == {"servers": {"browser": {**BROWSER, "env": {
-        "BROWSER_MODE": "plain", "YERK_WORKER": out["id"], "YERK_WORK_DIR": str(folder / "work"), "YERK_ROOM": "family-room"}}}}
+        "BROWSER_MODE": "plain", "YERK_WORKER": out["id"], "YERK_WORK_DIR": str(folder / "work"), "YERK_ROOM": "family-room", "YERK_TOLD_COST": "0"}}}}
     unit = f"{out['unit']}{workers.ADDONS_UNIT}"
     served, = p.units.served
     assert served["argv"][-2:] == ["addons", str(folder)] and served["sockets"] == [sock] and served["cap"] == 45 * 60 + 120
@@ -453,10 +453,11 @@ def test_a_people_workers_add_ons_are_named_their_room_so_the_web_plug_in_works_
     folder; an owner room's worker's add-ons, inside its own unit, are as they were: no YERK_ROOM."""
     p = people(tmp_path, monkeypatch)
     out, folder, got = started_addons(p, "family-room", WEB)
-    assert got["web"]["env"] == {"WEB_MODE": "plain", "YERK_WORKER": out["id"], "YERK_WORK_DIR": str(folder / "work"), "YERK_ROOM": "family-room"}
+    assert got["web"]["env"] == {"WEB_MODE": "plain", "YERK_WORKER": out["id"], "YERK_WORK_DIR": str(folder / "work"), "YERK_ROOM": "family-room",
+                                 "YERK_TOLD_COST": "0"}
     assert got["web"]["args"] == WEB["args"] and got["web"]["command"] == "node"
     out, folder, got = started_addons(p, "work-room", WEB)
-    assert got["web"]["env"] == {"WEB_MODE": "plain", "YERK_WORKER": out["id"], "YERK_WORK_DIR": str(folder)}
+    assert got["web"]["env"] == {"WEB_MODE": "plain", "YERK_WORKER": out["id"], "YERK_WORK_DIR": str(folder), "YERK_TOLD_COST": "1"}
 
 
 def test_a_people_workers_add_on_table_naming_another_room_in_its_env_gets_its_own_rooms_name(tmp_path, monkeypatch):

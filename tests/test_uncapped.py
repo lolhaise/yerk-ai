@@ -271,7 +271,7 @@ def test_an_uncapped_install_lifts_the_money_gates_and_transcribes_result_carrie
         book("openai/whisper-1", 0.125, "chunk 2 of 2")
         return {"ok": True, "file": "memo.transcript.txt", "text": "hi", "segments": 1, "uncertain": 0}
 
-    def spoke(script, name, folder, private, key, book, owner_yes=False):
+    def spoke(script, name, folder, private, key, book, owner_yes=False, **_):
         asked.append(owner_yes)
         book("fish/s3-pro-free", 0.5, "section 1 of 1")
         return {"ok": True, "engine": "fish/s3-pro-free", "duration_s": 3.0, "usd": 0.5}

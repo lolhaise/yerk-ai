@@ -687,8 +687,11 @@ TRANSCRIPTS_LISTING = "this room is listing {name} for its transcripts now; call
 TRANSCRIPTS_BUSY_HELD = "a transcripts run is going in this room, told only to who started it; call again once it has ended"
 TRANSCRIPTS_OVER_GATE = ("not started: {n} videos, up to {minutes} min of sound, could cost up to US${usd:.2f} on {engine}, past the US$1 "
                          "a call spends only with the owner's yes; say so, then call again with `owner_yes` true")
+TRANSCRIPTS_OVER_GATE_PEOPLE = ("not started, since a run of {n} videos, up to {minutes} min of sound, starts only with the owner's yes; "
+                                "say so, then call again with `owner_yes` true")      # a room with people's: no figure (config.owner_alone)
 TRANSCRIPTS_STARTED = ("started: {n} videos of {name} ({before} done before), up to about US${usd:.2f} on {engine}{paced}{signed}, the files in "
                        "{folder}; it runs in the background and this room is asked a turn when it ends, so say it started and end the turn")
+TRANSCRIPTS_STARTED_PEOPLE = TRANSCRIPTS_STARTED.replace(", up to about US${usd:.2f} on {engine}", "")     # a room with people's
 TRANSCRIPTS_PACED = ", taking at least {took} since the site is paced to stay under its bot check"     # a paced site's pulls (transcripts.PACED)
 TRANSCRIPTS_HEAD = "{title} | {url} | {seconds} s | {source}"
 TRANSCRIPTS_CAPTIONS = "the video's own captions, read free"
@@ -702,6 +705,8 @@ TRANSCRIPTS_PIECES = "the site serves this video's sound in pieces this tool doe
 TRANSCRIPTS_TOO_BIG = "its sound alone is more than one request to the engine may carry (past {mb} MB), so it was not heard"
 TRANSCRIPTS_AT_LINE = ("not heard: the run stopped at the US$1 a call spends without the owner's yes; the files written stay, and the "
                        "same call with `owner_yes` true hears the rest")
+TRANSCRIPTS_AT_LINE_PEOPLE = ("not heard, since the run stopped where it goes on only with the owner's yes; the files written stay, and "
+                              "the same call with `owner_yes` true hears the rest")      # a room with people's
 TRANSCRIPTS_STOPPED = "Yerk AI stopped before it was read; a call on the same profile takes it up"
 # transcripts signed in (signin.py): the started line's pace, the wall met signed in, an Instagram listing's misses
 TRANSCRIPTS_SIGNED = (", read signed in to {sites} by the saved account, one video at a time and {low:g} to {high:g} s apart so it is "
@@ -722,6 +727,7 @@ TRANSCRIPTS_ALL_HEAD = "Every video of {url} with words: {n} of {of}, each with 
 TRANSCRIPTS_DONE = ("[transcripts of {name} finished] {got} of {n} videos have a file ({captions} from captions, {heard} heard, "
                     "{before} done before), {failed} failed{why}{wall}; heard at {speed}x{check}; US${usd:.2f} on {engine}. One file a "
                     "video and the one file of them all, {all}, are in {folder}. [tell the room in your own voice, in a few lines]")
+TRANSCRIPTS_DONE_PEOPLE = TRANSCRIPTS_DONE.replace("; US${usd:.2f} on {engine}", "")      # a room with people's: no figure
 TRANSCRIPTS_BROKE = "[transcripts of {name} stopped] {why}. [tell the room in your own voice, in a line]"
 TRANSCRIPTS_HELD = ("[a transcripts run started before who this room answers changed has ended; its line is kept for the owner and "
                     "is not told here: say that in one line, nothing more]")     # the room's in its turn's place (daemon.transcripts_run)
@@ -1353,6 +1359,8 @@ MORE_IN_FILE = "(the rest is in the file: Read it from this line on)"
 NO_SPEECH_KEY = "no OpenAI key in the private folder (secrets/openai.key), so the recording could not be transcribed"
 OVER_GATE = ("not transcribed yet, since {minutes} min of audio is about US${usd:.2f}, past the US$1 a call spends only with the "
              "owner's yes: ask, then call again with owner_yes true once the owner says yes")
+OVER_GATE_PEOPLE = ("not transcribed yet, since {minutes} min of audio is transcribed only with the owner's yes: ask, then call again "
+                    "with owner_yes true once the owner says yes")      # a room with people's: no figure (config.owner_alone)
 # a voice note made (voice_note.py): what its result says next, why one was not made, and a send that was not a voice message
 VOICE_NEXT = ("Send it now with send, file set to this path and no text, so it goes as a voice message; words of yours go in a "
               "message of their own. `probe` is its first 20 seconds read back, a check of the note: call it checking, never "
@@ -1366,6 +1374,8 @@ VOICE_PROBE_FAILED = ("the note failed its check, so it was deleted: its first 2
                       "script opens \"{said}\"; make it once more, or answer in text")
 VOICE_OVER_GATE = ("not made yet, since {chars:,} characters is about US${usd:.2f}, past the US$1 a call spends only with the "
                    "owner's yes: ask, then call again with owner_yes true once the owner says yes")
+VOICE_OVER_GATE_PEOPLE = ("not made yet, since a script of {chars:,} characters is made only with the owner's yes: ask, then call again "
+                          "with owner_yes true once the owner says yes")      # a room with people's: no figure
 VOICE_AS_FILE = "it went as a plain audio file, not a voice message ({why}), so say so in your reply"
 VOICE_PLAIN = "Discord took it without the voice message flag"
 

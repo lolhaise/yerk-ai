@@ -22,6 +22,9 @@ import path from "node:path";
 // folder is mounted read-only (need 109 of 2026-11-18: every web_fetch in a worker failed on the rate window's lock), is
 // it <its folder>/web; <state>/web stays `web` there, read for what every room's process booked and learned (takeWindow's
 // `also`, the site memory) and never written. `writable` asks once, for a worker only; the tests stand in for it.
+// `told`: this room is told what a call cost, YERK_TOLD_COST set to 1, the daemon's own answer (yerk_ai/config.py
+// owner_alone: a room that answers the owner alone), which it writes after the table's own env at each start of the room
+// or of its worker. Anything else there, or nothing, is a room with people: no answer of this add-on names a figure.
 const canWrite = (dir) => {
   try {
     fs.accessSync(dir, fs.constants.W_OK);
@@ -48,7 +51,8 @@ export function where(argv = process.argv.slice(2), env = process.env, cwd = pro
   const web = path.join(state, "web");
   // people: an add-on of a Yerk worker from a room with people (its add-ons unit sets YERK_PEOPLE_WORKER after the table's own env)
   const people = env.YERK_PEOPLE_WORKER === "1" ? { people: true } : {};
-  return { private: priv ? path.resolve(priv) : "", state, web, own: worker && !writable(state) ? path.join(path.resolve(folder), "web") : web, worker, room: room || null, work, limit: Number.isInteger(limit) && limit >= 1000 ? limit : null, ...people };
+  const told = env.YERK_TOLD_COST === "1" ? { told: true } : {};
+  return { private: priv ? path.resolve(priv) : "", state, web, own: worker && !writable(state) ? path.join(path.resolve(folder), "web") : web, worker, room: room || null, work, limit: Number.isInteger(limit) && limit >= 1000 ? limit : null, ...people, ...told };
 }
 
 // The room's work folder, as where() names it; an `at` made by hand (the tests) gives the folder its room implies.

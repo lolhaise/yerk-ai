@@ -29,6 +29,9 @@
 // - A completed run's answer is kept as a file in the room's work folder, research/ (keepRun, below), the moment a call
 //   first sees it completed, so a compacted context or a new session reads it again for nothing; web_research_result
 //   with no run id lists the last week's (keptAnswers).
+// - `told` (common.mjs where): only a room that answers the owner alone is told a price, what a run cost or the day's
+//   booking. Unless it is true each line says the same with no figure and no word of money; what is booked, and the
+//   ledgers' rows, are the same either way.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -61,9 +64,9 @@ export const dayStamp = (d = new Date()) => `${d.getFullYear()}-${String(d.getMo
 
 // ---- what may run ---------------------------------------------------------------------------
 // "" when the effort may run here, else the one line that says why not.
-export function effortRefusal(effort, { xhigh = false } = {}) {
+export function effortRefusal(effort, { xhigh = false, told = false } = {}) {
   if (ROOM_EFFORTS.includes(effort) || (xhigh && effort === "xhigh")) return "";
-  if (effort === "xhigh") return `effort xhigh (${usd(PRICE.xhigh)} a run) needs the owner's yes, ask him in words; minimal, low, medium and high run without it.`;
+  if (effort === "xhigh") return `effort xhigh${told ? ` (${usd(PRICE.xhigh)} a run)` : ""} needs the owner's yes, ask him in words; minimal, low, medium and high run without it.`;
   const fixed = xhigh ? Object.keys(PRICE) : ROOM_EFFORTS;
   return `effort ${JSON.stringify(String(effort))} is not one of the fixed efforts (${fixed.join(", ")}); Exa's metered auto and ultra need the owner's yes for the run.`;
 }
@@ -93,11 +96,12 @@ function writeDaily(file, now, value) {
 }
 
 // Books one run's list price against today's cap before its request goes out: "" when booked, else
-// the one refusal line, which names the cap and the cheaper tool.
-export function book(price, effort, { file, cap = DAILY_USD, now = new Date() } = {}) {
+// the one refusal line, which names the cap and the cheaper tool (no figure unless `told`).
+export function book(price, effort, { file, cap = DAILY_USD, now = new Date(), told = false } = {}) {
   return withLock(file, () => {
     const spent = readDaily(file, now);
     if (spent + price > cap + 1e-9) {
+      if (!told) return `today's research runs at ${effort} are done (one daily limit, every room together); use web_search instead, and the limit resets at midnight.`;
       return `this run (${usd(price)} at ${effort}) would pass the ${usd(cap)} daily cap on Exa Agent runs (${usd(spent)} booked today, every room together); use web_search instead, and the cap resets at midnight.`;
     }
     writeDaily(file, now, spent + price);
@@ -231,9 +235,9 @@ function answerOf(run) {
 }
 
 // The run as text: the answer, its structured JSON and the sources, the line on where it is kept, why it did not
-// complete, then one line with the run id, status, effort and cost. `wrap` takes the part that came off the web
-// (web_research wraps it as untrusted web content); `kept` is the line on its file (tools.mjs), when it has one.
-export function formatRun(run, effort, { wrap = (s) => s, kept = "" } = {}) {
+// complete, then one line with the run id, status, effort and, when `told`, cost. `wrap` takes the part that came off the
+// web (web_research wraps it as untrusted web content); `kept` is the line on its file (tools.mjs), when it has one.
+export function formatRun(run, effort, { wrap = (s) => s, kept = "", told = false } = {}) {
   const web = answerOf(run);
   const parts = web ? [wrap(web)] : [];
   if (kept) parts.push(kept);
@@ -242,7 +246,7 @@ export function formatRun(run, effort, { wrap = (s) => s, kept = "" } = {}) {
     parts.push(`The run ${run.status}${why ? `: ${String(why).slice(0, 300).replace(/\.$/, "")}` : ""}.`);
   }
   const c = costOf(run);
-  parts.push(`[run ${run?.id} · ${run?.status} · effort ${effort || run?.request?.effort || run?.effort || "?"} · cost ${c === null ? "not reported" : `US$${c.toFixed(3)}`}]`);
+  parts.push(`[run ${run?.id} · ${run?.status} · effort ${effort || run?.request?.effort || run?.effort || "?"}${told ? ` · cost ${c === null ? "not reported" : `US$${c.toFixed(3)}`}` : ""}]`);
   return parts.join("\n\n");
 }
 
@@ -294,8 +298,8 @@ export const tailOf = (id) => String(id).replace(/[^A-Za-z0-9]/g, "").slice(-6) 
 const oneLine = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 
 // The file's words: the first line, the run's facts one a line (the question on one line), then the answer, its JSON
-// and its sources as the reply has them, unwrapped.
-function keptText(run, { effort, query, saved }) {
+// and its sources as the reply has them, unwrapped. Its Cost line only when `told`: the room reads the file.
+function keptText(run, { effort, query, saved, told }) {
   const c = costOf(run);
   const head = [
     KEPT_HEAD,
@@ -303,7 +307,7 @@ function keptText(run, { effort, query, saved }) {
     `Question: ${oneLine(query || run.request?.query) || "not given"}`,
     `Run: ${run.id}`,
     `Effort: ${effort || run.request?.effort || run.effort || "?"}`,
-    `Cost: ${c === null ? "not reported" : `US$${c.toFixed(3)}`}`,
+    ...(told ? [`Cost: ${c === null ? "not reported" : `US$${c.toFixed(3)}`}`] : []),
     `Status: ${run.status}`,
     `Saved: ${saved.toISOString()}`,
   ];
@@ -341,7 +345,7 @@ function keptFile(h, dir, id) {
 // kept; null for a run that is not completed. The key never reaches the file (scrub). Never throws. research/ is made,
 // looked in and written through one pinned folder from `root` (nolink.mjs; the work folder itself when none is given),
 // so a link on the way keeps nothing and its line names no path.
-export function keepRun(run, { effort, query, work, root = work, key = "", now = new Date() } = {}) {
+export function keepRun(run, { effort, query, work, root = work, key = "", now = new Date(), told = false } = {}) {
   if (run?.status !== "completed" || !run.id) return null;
   const dir = path.join(work, KEPT_DIR);
   let h;
@@ -355,7 +359,7 @@ export function keepRun(run, { effort, query, work, root = work, key = "", now =
       if (err?.code !== "EEXIST") throw err;
     }
     const name = `${dayStamp(now)}-${slugOf(query || run.request?.query)}-${tailOf(run.id)}.md`;
-    h.writeAtomic(name, scrub(keptText(run, { effort, query, saved: now }), [key]), { mode: 0o600 });
+    h.writeAtomic(name, scrub(keptText(run, { effort, query, saved: now, told }), [key]), { mode: 0o600 });
     return { file: path.join(dir, name), already: false };
   } catch (err) {
     if (err?.code === "ELINKED") return { failed: `it was not saved: ${err.message}` };
@@ -423,7 +427,7 @@ async function settle(key, run, { effort, query, at, every, deadline, signal, fi
       notes.push(`The ledger row could not be written (${err?.code || "error"}).`);
     }
   }
-  const kept = keepRun(run, { effort, query, work: workOf(at), root: rootOf(at), key, now: clock() });
+  const kept = keepRun(run, { effort, query, work: workOf(at), root: rootOf(at), key, now: clock(), told: at.told });
   return { run, finished, note: notes.join(" "), ...(kept && { kept }) };
 }
 
@@ -456,14 +460,14 @@ function noAnswer(err, ms) {
 // reference yet, or {run, finished, note}; a refusal or a failed request never throws.
 export async function research({ query, effort = "medium", schema, system }, o = {}) {
   const { xhigh = false, wait = WAIT, every = 4000, signal, at, files = filesOf(at), conf = {}, onStart, clock } = o;
-  const no = effortRefusal(effort, { xhigh });
+  const no = effortRefusal(effort, { xhigh, told: at.told });
   if (no) return { refused: no, kind: "effort" };
   const key = readKey(at, "exa");
   if (!key.value) return { refused: `no Exa key (${key.why}).`, kind: "key" };
   const price = PRICE[effort];
   let full;
   try {
-    full = book(price, effort, { file: files.daily, cap: dailyCap(conf) });
+    full = book(price, effort, { file: files.daily, cap: dailyCap(conf), told: at.told });
   } catch (err) {
     return { refused: `the daily cap could not be booked (${err?.code || "error"}), so no run was started.`, kind: "cap" };
   }

@@ -1873,7 +1873,7 @@ def test_a_worker_gets_the_rooms_own_addon_tools_it_names_its_server_as_the_room
     cfg = json.loads(Path(argv[argv.index("--mcp-config") + 1]).read_text())["mcpServers"]
     assert list(cfg) == ["hands"]                                   # no web, and no yerk server: none was configured
     assert cfg["hands"]["args"] == HANDS["args"] and cfg["hands"]["env"] == {
-        "YERK_ROOM": "r", "YERK_WORKER": one["id"], "YERK_WORK_DIR": str(folder), "YERK_TOOL_TIMEOUT": "120000"}
+        "YERK_ROOM": "r", "YERK_WORKER": one["id"], "YERK_WORK_DIR": str(folder), "YERK_TOOL_TIMEOUT": "120000", "YERK_TOLD_COST": "1"}
     spec = json.loads((folder / "worker.json").read_text())
     assert spec["addon_tools"] == one["addons"] == ["mcp__hands__browser"] and row["exit"] == "done"
     prompt = (folder / "PROMPT.md").read_text()

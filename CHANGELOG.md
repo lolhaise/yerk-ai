@@ -19,7 +19,28 @@ files into pieces changes.
   their rows keep it. A link at a folder on the way to a picture's sidecar is never followed when its batch ends.
 - A test that waited without end for the work a transcripts call left running now stops at 20 seconds and says how many
   tasks were left.
-- **Upgrading:** nothing to do. budgets.toml's `[code] lines` is unchanged at 51,241: no line under yerk_ai/ changed.
+- **Upgrading:** nothing to do. budgets.toml's `[code] lines` is unchanged: no line under yerk_ai/ changed.
+
+### people-cost-2026-12-15 (a person in a room is never told what a call cost)
+
+- What a call cost is the owner's to see. On an uncapped install every room's session start told it to say each paid
+  call's cost, a room with people's too; now only a room that answers the owner alone is told so, and a room with
+  people gets the mechanics with no word of cost.
+- A paid tool's answer to a room with people carries no cost: transcribe's and voice_note's `usd`, the transcripts
+  tool's `most_usd`, the dollars in its started line and in the turn it asks when its run ends are left out there. A
+  call refused for what it would cost (transcribe's, voice_note's, watch's transcript, the transcripts tool's, a run
+  stopped at the gate) says there that it was not made and waits for the owner's yes, with no amount. It never says
+  "free" in a figure's place. An owner room's answers and words are as before.
+- The web add-on tells a room with people no figure either. `web_research`'s two refusals (effort xhigh, the day's
+  limit reached), the last line of a finished run, the file its answer is kept in, the list of kept answers and the
+  descriptions of `web_research` and `web_research_result` say the same there with no price and no cost. Yerk hands
+  each add-on its own answer, by the same one rule, in the add-on's environment (`YERK_TOLD_COST`, 1 for a room that
+  answers the owner alone, else 0) at every start of a room and of its workers; the web add-on, told nothing it can
+  read, answers as to a room with people.
+- Every call is booked in the ledger as before: what `yerk usage`, `yerk status` and the morning diff show is unchanged.
+- **Upgrading:** nothing to set. A room counts as answering the owner alone when its privacy is owner (or unset) and it
+  answers no one else; any room with `people`, or whose privacy is family or shared, is told no cost. An answer such a
+  room's `web_research` kept before this version still has its `Cost:` line, in the file under its `research` folder.
 
 ### needs-across-rooms-2026-12-13 (a need's words stay on their own side of the wall)
 

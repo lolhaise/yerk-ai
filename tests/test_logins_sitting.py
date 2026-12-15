@@ -59,7 +59,7 @@ def test_the_wall_a_launcher_handed_the_room_s_name_alone_starts_again_by_its_ma
     finally:
         room.busy = False
     given = json.loads((tmp_path / "rooms" / ROOM / "mcp.json").read_text())["mcpServers"]
-    assert given["browser"] == {"command": LAUNCHER, "args": [ROOM]} and y.room_confs[ROOM]["mcp"]["browser"]["reads_logins"] is True
+    assert given["browser"] == {"command": LAUNCHER, "args": [ROOM], "env": {"YERK_TOLD_COST": "0"}} and y.room_confs[ROOM]["mcp"]["browser"]["reads_logins"] is True
 
 
 def test_the_mark_counts_as_a_toml_true_on_a_stdio_table_beside_the_path_rule():

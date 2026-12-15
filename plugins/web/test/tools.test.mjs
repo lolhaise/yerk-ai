@@ -46,7 +46,7 @@ function privateFolder(name, keys) {
 }
 
 const STATE = path.join(TMP, "state");
-const at = (priv, room = "test-room", state = STATE) => ({ private: priv, state, web: path.join(state, "web"), room });
+const at = (priv, room = "test-room", state = STATE) => ({ private: priv, state, web: path.join(state, "web"), room, told: true }); // told: an owner room, its answers with their figures (people-cost.test.mjs has both)
 const WITH = at(privateFolder("with", FAKE));
 const WITHOUT = at(privateFolder("without", {}));
 const WITH_EXA = at(privateFolder("with-exa", { ...FAKE, exa: FAKE_EXA }));
