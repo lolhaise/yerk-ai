@@ -110,7 +110,7 @@ STEP = {"bash": "running a command", "read": "reading {what}", "read_memory": "r
         "voice_note": "making a voice note", "seen": "filing a picture", "need": "filing what it needs", "watch": "watching a video on {what}",
         "transcripts": "listing the videos on {what}",
         "github_state": "checking {what} on GitHub", "texts": "reading the owner's texts", "usage": "counting a room's use of the accounts",
-        "codes": "checking the mail for a code", "ask": "asking the other assistant",
+        "codes": "checking the mail for a code", "ask": "asking the other assistant", "turn_down": "turning down a need",
         "zoom": "zooming in on {what}", "show": "putting {what} on your screen",
         "todowrite": "updating the plan", "task": "handing off {what}", "agent": "handing off {what}", "toolsearch": "loading a tool"}
 WORKER_STEP = {"start": "starting a worker", "list": "listing the workers", "stop": "stopping worker {id}",
@@ -546,6 +546,10 @@ SENT_AGAIN = "sent again after a restart"
 # the gates (gates.py): the room hears one notice, state first, and only when it must act or know
 HELD = "held: {what}\nsay {word} here to let it run once"
 HELD_ATTACHED, HELD_FILE = "the exact text is in the file below", "the exact text held for approval"
+HELD_OTHERS = ("held: an action this room's session asked for, not shown here: who the room answers changed since that session "
+               "made it. It is closed and no word runs it: ask for it again to see it")   # a hold's line in its place (daemon _notice)
+HELD_FILE_OTHERS = ("the exact text of the action held above is not shown here: who the room answers changed since its "
+                    "session made it. That hold is closed and no word runs it: ask for it again to see it")   # a held file's line in its place (daemon _notice)
 REFUSED = "not done: {what}\nit would restart Yerk AI\n{why}"
 REBUILDING = "the memory index is rebuilding"
 IN_PROGRESS = "a conversation is in progress"
@@ -1212,6 +1216,19 @@ NEED_NOT_YOURS = "not filed: a need from this room names only its own files, and
 NEED_NONE = "no need {n} of {day}; `yerk needs list` shows them"
 NEED_BUSY = "need {n} is {state}: one builder a need, so nothing started"
 NEED_OF = "{n} of {day}"         # needs.called: the {n} of a line above and below when another need holds that number too
+# turn_down (need 201): a need declined on the owner's word, never built again, and taken back the same way
+NEED_DOWN = NOTHING + " need {n} turned down by the owner, so it is never built: {ability}"
+NEED_DOWN_STOPPED = "\nits {what} was stopped"                         # the worker it had, by the state it was in
+NEED_DOWN_WHAT = {"building": "builder", "reading": "cold read", "fixing": "fix worker", "folding": "fold worker"}
+NEED_DOWN_PR = "\nits PR {pr} is left as it is on GitHub, for a person to close"
+NEED_DOWN_ALREADY = "need {n} is turned down already: {ability}"
+NEED_DOWN_LATE = "not turned down: need {n} is {state}, so a revert takes it out"
+NEED_DOWN_OWNER_ONLY = "not changed: turn_down answers in the owner's own rooms only"
+NEED_DOWN_WHICH = "no need {need}: `need` is its number as the lines say it, such as 12 or 12 of 2026-10-24"
+NEED_DOWN_NOT = "not taken back: need {n} is {state}, never turned down"
+NEED_BACK = WORKING + " need {n} taken back by the owner: {ability}; {then}"
+NEED_BACK_THEN = ("queued, so it starts by itself", "`yerk needs build {day} {n}` starts its builder")   # [needs] auto, else
+NEED_DOWN_CLAUSE = "one clause at its end, this one: the owner turned this ability down, so it is not built"
 # the needs pipeline (pipeline.py): each change one line in the machine room; live also one line in each room that filed it
 NEED_STARTS = WORKING + " need {n} from {room}: {ability}; its builder starts"
 NEED_QUEUED = WORKING + " need {n} from {room}: {ability}; queued behind need {behind}"

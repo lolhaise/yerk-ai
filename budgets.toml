@@ -13,7 +13,8 @@
 # this branch's 118 on yerk_tools; no other line lowered.
 # 2026-12-13, need-2026-12-13-195 folded over need-2026-12-13-194 (main 057010e6, at 150,717): 150,979, main's 150,717
 # plus this branch's 262 on yerk_tools (its 150,861 less 16351469's 150,599); no other line lowered.
-total = 150979
+# 2026-12-14, need-2026-12-14-201: 150,979 to 151,814, the 835 of `turn_down`'s entry on yerk_tools below; no other line lowered.
+total = 151814
 
 # Load order, most stable first, so the cached start of the prompt survives.
 # The first parts are Claude Code's own (its default prompt, the built-in tools
@@ -683,10 +684,14 @@ total = 150979
 # 2026-12-13, need-2026-12-13-195 folded over need-2026-12-13-194 (main 057010e6, at 43,642): 43,904, main's 43,642
 # plus this branch's 262 (the `new_room` entry), neither side having touched the other's entry (`ask` on main);
 # the total by the same 262 to 150,979.
+# 2026-12-14, need-2026-12-14-201: Yerk's own `turn_down` tool (a need the rooms filed declined on the owner's own words of
+# the turn, its worker stopped and never built again, or taken back; the owner's rooms alone), 835 as a room's JSON spaces
+# its entry, measured the way the `codes` (826) and `usage` (769) lines were, each of those read again at its own figure on
+# this tree: yerk_tools 43,904 to 44,739. No other line was lowered to pay for it, the total rose by the 835 (to 151,814).
 [session_start.claude_code]
 claude_code_prompt = 10966
 builtin_tools = 12132
-yerk_tools = 43904
+yerk_tools = 44739
 deferred_tool_names = 6180
 mcp__hands__ = 16284
 mcp__web-ladder__web_image = 913
@@ -3863,6 +3868,45 @@ secs = 60
 # of a socket path Linux binds, less the longer bridge socket's 35), and tmp_emptied's docstring saying it empties an owner
 # room's tmp too and what its no live process rests on, not folded to fit: walls.py 7 (the comment above SOCKET_MAX 3,
 # tmp_emptied's docstring 4). 51,000: 50,993 plus 7.
+# 2026-12-13, post-roads-2-2026-12-13 (C5g-1b): a gate's line and a job's posts compared right before the send with the
+# audience of who made the words, not folded to fit: daemon.py 34 (the hook's session, its line and held file under keys,
+# the withheld hold closed), jobs.py 19 (post, alert and edit carry the run's stamp to the send), channels/discord.py 12
+# (the notice's line in place, edit_post's comparison), engine.py 8 (session_of_id), ledger.py 6 (hold_withheld),
+# words.py 2 (HELD_OTHERS). 50,094: 50,013 plus 81.
+# 2026-12-14, post-roads-2-2026-12-13 folded over room-needs-off-2026-12-14 (main bfa6adc0, at 50,870): 50,951, the folded
+# tree counted, 50,870 plus the branch's 81 (its 50,094 less 2430aa66's 50,013: daemon.py 34, jobs.py 19, channels/discord.py 12,
+# engine.py 8, ledger.py 6, words.py 2), no line both sides wrote alike; the six files both changed, daemon.py, jobs.py,
+# channels/discord.py, engine.py, ledger.py and words.py, merged by themselves.
+# 2026-12-14, post-roads-2-2026-12-13 fix 1 (C5g-1b part two): a gate's held file goes out with its own hold, a hold opens to
+# the approval word only once its line and file were shown, a held file withheld after its line closes its hold and says so,
+# and a job's output an older release left pending is compared at the first start, not folded to fit: daemon.py 19 (_notice,
+# pre_tool's held file and waiting hold), ledger.py 15 (hold_add's waits, hold_shown, hold_withheld's and holds_open's
+# conditions), channels/discord.py 4 (_kept), words.py 2 (HELD_FILE_OTHERS). 50,991: 50,951 plus 40.
+# 2026-12-14, post-roads-2-2026-12-13 folded again over room-tmp-2026-12-13 (main 576d2b8e, at 51,000): 51,121, the
+# folded tree counted, 51,000 plus the branch's 121 (its 50,991 less bfa6adc0's 50,870, its 81 and fix 1's 40: daemon.py 53,
+# ledger.py 21, jobs.py 19, channels/discord.py 16, engine.py 8, words.py 4), no line both sides wrote alike; the three
+# files both changed, daemon.py, engine.py and words.py, merged by themselves.
+# 2026-12-14, need-2026-12-14-201: a need turned down on the owner's word (an owner's stop of its builder had read as a
+# failed build, so it started again), declined, its worker stopped, never changed by the pipeline again and taken back on
+# the same word, not folded to fit: daemon.py 67 (turn_down, need_down, need_back, the hand road's claim, a builder started
+# while its need was turned down stopped, /control's decline), needs.py 28 (DOWN, said, update's wall, turn_down, named,
+# the listing's order), words.py 13, mcp_server.py 9 (the tool and its sentence), cli.py 3 (decline, done's check).
+# 50,871: main's 50,751 plus 120.
+# 2026-12-14, need-2026-12-14-201 folded over need-2026-11-16-103-rebuild (main 8fe5f341, at 50,859): 50,979, the
+# folded tree counted, 50,859 plus the branch's 120 (its 50,871 less ff5be82f's 50,751: daemon.py 67, needs.py 28,
+# words.py 13, mcp_server.py 9, cli.py 3), no line both sides wrote alike; the files both changed, daemon.py and
+# words.py, merged by themselves.
+# 2026-12-14, need-2026-12-14-201 folded again over room-needs-off-2026-12-14 (main bfa6adc0, at 50,870): 50,990, the
+# folded tree counted, 50,870 plus the branch's 120 (daemon.py 67, needs.py 28, words.py 13, mcp_server.py 9, cli.py 3),
+# no line both sides wrote alike; the files both changed, daemon.py (OWNER_TOOLS' second line and NEED_TOOL kept, side by
+# side) and words.py, merged.
+# 2026-12-14, need-2026-12-14-201 folded again over same-sitting-2026-12-14 and room-tmp-2026-12-13 (main 576d2b8e, at
+# 51,000): 51,120, the folded tree counted, 51,000 plus the branch's 120 (daemon.py 67, needs.py 28, words.py 13,
+# mcp_server.py 9, cli.py 3), no line both sides wrote alike; the files both changed, daemon.py, mcp_server.py and
+# words.py, merged by themselves.
+# 2026-12-14, need-2026-12-14-201 folded again over post-roads-2-2026-12-13 (main 6237b472, at 51,121): 51,241, the
+# folded tree counted, 51,121 plus the branch's 120 (daemon.py 67, needs.py 28, words.py 13, mcp_server.py 9,
+# cli.py 3), no line both sides wrote alike; the files both changed, daemon.py and words.py, merged by themselves.
 # 2026-12-13, recall-audience-2026-12-12 (C5b, fix 20): a room with people given only what was said under the audience it
 # answers now, not folded to fit: memory.py 84 (a line's audience mark and its reading, the one comparison heard, hearing and
 # the change on record, the Reader's audience, the mark kept out of what a room is shown), workers.py 10 (a people worker's
@@ -3879,4 +3923,7 @@ secs = 60
 # memory.py 44 (heard_file, heard_record, heard_now and its lock, Heard's periods, heard and hearing by them; heard_changed
 # and HEARD gone), daemon.py 12 (the start's comparison for every room, join_added's before the conf changes), context.py
 # 11 (answered and filing beside answering), room.py 5 (the run's top), move.py 1, cli.py 0. 51,183: 51,110 plus 73.
-lines = 51183
+# 2026-12-15, recall-audience-2026-12-12 folded again over need-2026-12-14-201 (main 989c52f0, at 51,241): 51,424, the
+# folded tree counted, 51,241 plus the branch's 183 (memory.py 128, daemon.py 20, context.py 12, room.py 10, workers.py
+# 10, move.py 3), no line both sides wrote alike; the files both changed, cli.py and daemon.py, merged by themselves.
+lines = 51424

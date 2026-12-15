@@ -229,12 +229,13 @@ def cmd_needs(a: argparse.Namespace) -> int:
     if not (a.day and a.n) or a.action == "done" and not a.pr:
         print(f"{a.action} needs DAY N" + " PR" * (a.action == "done"), file=sys.stderr)
         return 2
-    if a.action == "build":
-        out = _control(a.state, {"needs": {"action": "build", "day": a.day, "n": a.n}}, 120)
-        print(json.dumps(out))
+    if a.action in ("build", "decline"):                 # decline: the daemon stops its worker and says the line (need_down)
+        out = _control(a.state, {"needs": {"action": a.action, "day": a.day, "n": a.n, "why": a.why}}, 120)
+        print(out.get("line") or json.dumps(out) if a.action == "decline" else json.dumps(out))
         return 0 if out.get("ok") else 1
     priv, state = private_dir(a.private), state_dir(a.state)
-    r = needs.update(memory.settings(priv, state), state, a.day, a.n, {"state": "merged", "pr": a.pr, "merged_at": time.time()})
+    r = needs.update(memory.settings(priv, state), state, a.day, a.n, {"state": "merged", "pr": a.pr, "merged_at": time.time()},
+                     lambda r: True)                     # a person's merge, of a need turned down too (needs.DOWN)
     if needs.refused(r):
         print(r["error"], file=sys.stderr)
         return 1
@@ -1100,11 +1101,13 @@ def parser() -> argparse.ArgumentParser:
     fl.add_argument("--root", help="a folder the room lists in rooms.toml (read or also): its files in place of the inbox's")
     nd = sub.add_parser("needs", help="what the rooms could not do and filed with `need`: list (each one's state), build DAY N "
                         "(a builder worker on [needs] account, its card in the machine room; needs a running yerkd), done DAY N PR, "
-                        "resume (the land line a failed deploy paused merges again)")
-    nd.add_argument("action", choices=["list", "build", "done", "resume"])
-    nd.add_argument("day", nargs="?", default="", help="build, done: the day it was filed (YYYY-MM-DD), as list shows it")
-    nd.add_argument("n", nargs="?", type=int, default=0, help="build, done: its number that day")
+                        "resume (the land line a failed deploy paused merges again), decline DAY N (turned down, never built "
+                        "again, its worker stopped; needs a running yerkd; build takes it back)")
+    nd.add_argument("action", choices=["list", "build", "done", "resume", "decline"])
+    nd.add_argument("day", nargs="?", default="", help="build, done, decline: the day it was filed (YYYY-MM-DD), as list shows it")
+    nd.add_argument("n", nargs="?", type=int, default=0, help="build, done, decline: its number that day")
     nd.add_argument("pr", nargs="?", type=int, default=0, help="done: the pull request that merged it")
+    nd.add_argument("--why", default="", help="decline: a few words on why, which list shows")
     cl = sub.add_parser("calls", help="fix ID PATH:LINE NOTE: a call (as the morning diff numbers it) that stood on a wrong line gets "
                         "the correction filed beside that line the way remember files one, never into a persona or a rule")
     cl.add_argument("action", choices=["fix"])

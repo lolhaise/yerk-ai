@@ -287,9 +287,20 @@ class Ledger:
         """One gate decision: a rewrite, a refusal, a hold or a release."""
         return self._insert("gates", {"t": time.time(), **row})
 
-    def hold_add(self, room: str, rule: str, what: str, gate_id: int, call: str = "", cwd: str = "") -> int:
+    def hold_add(self, room: str, rule: str, what: str, gate_id: int, call: str = "", cwd: str = "", waits: bool = False) -> int:
+        """A hold of exactly this call. `waits` (a gate's hold, daemon pre_tool): made closed to the word, approved at -1 by
+        `waiting`, a time no window reaches, until its line and its file went out (hold_shown)."""
         return self._insert("approvals", {"room": room, "rule": rule, "what": what, "held": time.time(),
-                                          "gate_id": gate_id, "call": call, "cwd": cwd})
+                                          "gate_id": gate_id, "call": call, "cwd": cwd,
+                                          **({"approved": -1.0, "approved_by": "waiting"} if waits else {})})
+
+    def hold_shown(self, hold_id: int) -> None:
+        """A waiting hold whose line, and its file where it has one, went out: open to the word from now. `held` is set to now,
+        so a word written before the room was shown it never takes it (approve's `before`) and its window runs from then. A row
+        that is not waiting (withheld, approved, released, or made before this) is left as it is."""
+        with self.lock:
+            self.db.execute("UPDATE approvals SET approved = NULL, approved_by = NULL, held = ? WHERE id = ? AND approved = -1.0",
+                            (time.time(), hold_id))
 
     def approve(self, room: str, by: str, window_s: float, before: float | None = None) -> dict[str, Any] | None:
         """The owner's word: the room's newest hold not yet approved (inside the window) is approved. `before`, when the word
@@ -338,9 +349,19 @@ class Ledger:
         """One hold approved by its id (a text hold, by the owner's word on its card), never the room's newest."""
         self._update("approvals", "id", hold_id, {"approved": time.time(), "approved_by": by})
 
+    def hold_withheld(self, hold_id: int) -> None:
+        """A hold whose line or file was never shown (who the room answers changed since its session made it): closed, so a word
+        said for a hold that was shown never releases this one. Approved at 0 by `withheld`, a time no window reaches. Only a
+        hold not yet approved, open or waiting, is closed: an owner's approval, and a release, are never written over."""
+        with self.lock:
+            self.db.execute("UPDATE approvals SET approved = 0.0, approved_by = 'withheld' WHERE id = ? AND released IS NULL "
+                            "AND (approved IS NULL OR approved < 0)", (hold_id,))
+
     def holds_open(self, room: str, since: float) -> list[dict[str, Any]]:
-        """The room's holds made after `since` and not approved yet: what a word said there could still approve."""
-        return self._select("SELECT * FROM approvals WHERE room = ? AND approved IS NULL AND held > ? ORDER BY id", (room, since))
+        """The room's holds made after `since` and not approved yet, a gate's hold still waiting for its line included: what a
+        word said there could still approve, now or once it is shown (texting's bare-word guard reads it)."""
+        return self._select("SELECT * FROM approvals WHERE room = ? AND (approved IS NULL OR approved < 0) AND held > ? ORDER BY id",
+                            (room, since))
 
     def many(self, rows: list[tuple[str, dict[str, Any]]]) -> None:
         """Timing rows for hook_calls and tool_times in one transaction: one disk sync per batch, never

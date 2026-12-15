@@ -36,7 +36,7 @@ files into pieces changes.
   before this one hides a room with people's marked lines (every line it filed since) until rolled forward; lines
   filed while rolled back carry no mark and are given, after the roll forward, to the room's own audience when its
   people did not change meanwhile, and to no one when they did (a room that answered no one before keeps them).
-  budgets.toml's `[code] lines` rises by 183 to 51,183 (over room-tmp-2026-12-13's 51,000); an install with
+  budgets.toml's `[code] lines` rises by 183 to 51,424 (over need-2026-12-14-201's 51,241); an install with
   its own budgets.toml takes the same line.
 
 ### room-tmp-2026-12-13 (a room with people keeps its temp files and its shell's network sockets in a folder of its own)
@@ -115,6 +115,24 @@ files into pieces changes.
   reply alone. budgets.toml's `[code] lines` rises by 90 to 50,776, with its dated note; an install with its own
   budgets.toml takes the same line.
 
+### need-2026-12-14-201 (turn a need down on your word, so it is never built)
+
+- When you tell an owner room not to build a need the rooms filed, its new `turn_down` tool turns it down on your own
+  words of that turn: the need is declined, its running builder, cold read, fix or fold worker is stopped, and nothing
+  of the pipeline's starts it again. Before, a stop of its builder read as a failed build and the builder started once more.
+- The same ability filed again later is counted on the turned-down need and never built, and the room is told so. A need
+  already merged, deploying or live is a revert's to take out, never a turn-down's; its PR, if it has one, is left for you.
+- `turn_down` with `back` takes it back on your word: queued and built in its turn (with `[needs] auto` off, filed for
+  `yerk needs build`). On the box, `yerk needs decline DAY N [--why WORDS]` does the same through the running yerkd, and
+  `yerk needs build DAY N` still builds a turned-down need, since it is your own command. `yerk needs list` shows it,
+  with its why, after the open needs.
+- Tests now hold three things this change already did, so a change back fails them: a need turned down while its
+  builder is still starting has that builder stopped as soon as its start answers; the `turn_down` tool's own call hands
+  your room and each of its words to yerkd, `back` among them; and the need queued behind a turned-down one starts at
+  once, not at the pipeline's next look up to two minutes later. No code changed.
+
+**Upgrading:** nothing to do.
+
 ### need-2026-11-05-60-rebuild (in your own room, a plain "send it" sends the one held email)
 
 - In an owner room, when the room holds one email for your word and has shown it to you, a new message of yours that is a
@@ -152,6 +170,29 @@ files into pieces changes.
   with its own budgets.toml takes the same lines.
 
 ## 2026-12-13
+
+### post-roads-2-2026-12-13 (a gate's line in the room and a job's posts are compared right before they post, by who made their words)
+
+- When the approval gate holds a call, the room is shown the call's own words only while it answers who the session that
+  made the call was made for, compared right before the line posts and again before the file that holds a long one. Once
+  it answers others, the room gets one line in its place that names nothing of the call, and that hold is closed: no word
+  releases it, so a yes said for a hold that was shown never runs one that was not. Ask again in the room as it now is to
+  see it. A failed delete's line, which names the files, and a refused restart's line are compared the same.
+- A script job's output, its late output, its alert and the edit of an alert are compared right before each send with
+  who the run was made for. A difference posts none of it: the output reads as held, as one held before the post does, and
+  an alert gets Yerk's own line in its place, which names no job. A run's output cut by a restart keeps who the run was
+  made for and is sent again only where the room still answers that.
+- A gate's held call too long to show goes out as a file with its own hold, never with another call's, whatever order two
+  calls of one room are held in. A hold opens to the approval word only once its line, and its file where it has one,
+  were shown in the room: a word said or written before that takes nothing. A held file withheld because who the room
+  answers changed after its line went out closes its hold, and Yerk's own line in the file's place says so. A job's
+  output an older release left unsent is compared at the first start, as made for the owner alone.
+- **Upgrading:** nothing to set, and the ledger keeps its shape: a closed hold is kept as approved at time 0 by
+  `withheld`, a time no approval window reaches, so an earlier release reads it as closed too; a gate's hold is kept as
+  approved at -1 by `waiting` until its line and file went out, which the previous release reads as a closed hold, so a
+  hold whose line had not gone out at a rollback stays closed and its session asks again. budgets.toml's `[code] lines`
+  rises by 81, and by 40 more with the fix, each with its dated note; an install with its own budgets.toml takes the
+  same line.
 
 ### room-profile-file-tools-2026-12-13 (a room's Write and Edit no longer reach the browser profile its form browser runs on, nor the KEEP beside it)
 

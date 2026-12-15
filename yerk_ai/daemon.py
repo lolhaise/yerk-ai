@@ -50,7 +50,7 @@ from .lifted.classify import FailureTable
 from .lifted.loopguard import LoopGuard
 from .lifted.systemd_notify import notify
 from .meters import Meters
-from .room import HARNESS, MIDTURN, CardText, Channel, Inbound, OtherAudience, Room
+from .room import HARNESS, MIDTURN, CardText, Channel, Fits, Inbound, OtherAudience, Room
 from .texting import check as tcheck, hands as thands, holds as tholds, intake as tintake, link as tlink, people as tpeople, \
     sender as tsender, writer as twriter
 from .texting import discord as tdiscord
@@ -63,9 +63,10 @@ YERK_TOOLS = ["mcp__yerk__send", "mcp__yerk__hold", "mcp__yerk__recall", "mcp__y
               "mcp__yerk__github_state", "mcp__yerk__page", "mcp__yerk__texts", "mcp__yerk__transcripts",
               "mcp__yerk__attachments", "mcp__yerk__zoom", "mcp__yerk__texting", "mcp__yerk__show", "mcp__yerk__people", "mcp__yerk__unsend",
               "mcp__yerk__saved", "mcp__yerk__logins", "mcp__yerk__setup", "mcp__yerk__new_room", "mcp__yerk__usage", "mcp__yerk__codes",
-              "mcp__yerk__ask", "mcp__yerk__form_file", "mcp__yerk__config"]
+              "mcp__yerk__ask", "mcp__yerk__form_file", "mcp__yerk__config", "mcp__yerk__turn_down"]
 SETUP_TOOL = "mcp__yerk__setup"      # the owner's rooms' alone: spec_for leaves it off every other room's allow
-OWNER_TOOLS = (SETUP_TOOL, "mcp__yerk__new_room", "mcp__yerk__usage", "mcp__yerk__ask", "mcp__yerk__config")     # each the owner's rooms' alone, as setup is
+OWNER_TOOLS = (SETUP_TOOL, "mcp__yerk__new_room", "mcp__yerk__usage", "mcp__yerk__ask", "mcp__yerk__config",
+               "mcp__yerk__turn_down")     # each the owner's rooms' alone, as setup is
 NEED_TOOL = "mcp__yerk__need"         # off a room whose rooms.toml says needs = false (files_needs): not allowed, denied, refused
 USAGE_DAYS = 31        # the most days back one `usage` call sums, a month's
 FORM_MOST = 20 << 20   # bytes of a file form_file puts in a room's browser folder, as the web plug-in's upload takes
@@ -257,7 +258,6 @@ class Yerkd:
         self.transcribing: dict[str, tuple[str, int, str]] = {}  # a room's transcripts run now: its profile's name, its videos, who started it
         self.handing: set[str] = set()                            # a room whose ask the box's hand command has now (handoff)
         self.stopping = threading.Event()        # set at a stop: a transcripts run pulls and hears no more (transcripts.run)
-        self.held_files: dict[str, Path] = {}                    # room -> a held call's exact text too long to show
         self.timing: list[tuple[str, dict[str, Any]]] = []       # hook and tool timings, written in batches
         self.timing_lock = threading.Lock()
         self.flushing = False
@@ -1629,7 +1629,24 @@ class Yerkd:
                 n=needs.called(self.state, r) if r["folded"] else r["n"], room=room, ability=words.line(r["ability"], 80),
                 day=r["day"], count=r["count"]), 0)
         log.info("need: %s, %s %s, %s", room, r["day"], r["n"], "folded" if r["folded"] else "filed")
-        return {**r, "next": words.FILED_NEXT.format(clause=words.NEED_CLAUSE)}
+        return {**r, "next": words.FILED_NEXT.format(clause=words.NEED_DOWN_CLAUSE if r["down"] else words.NEED_CLAUSE)}
+
+    async def tool_turn_down(self, room: str, need: str, said: str, why: str = "", back: bool = False) -> dict[str, Any]:
+        """The `turn_down` tool (need 201): a need the rooms filed declined on the owner's own words of this turn (`said`,
+        owner_said), so it is never built (need_down), or with `back` a turn-down taken back (need_back). The owner's rooms
+        alone, as spec_for leaves it off every other room's allow."""
+        if room not in self.rooms or not self.owner(room):
+            return {"ok": False, "line": words.NEED_DOWN_OWNER_ONLY}
+        if (m := self.owner_said(room, said)) is None:
+            return {"ok": False, "line": words.PEOPLE_NOT_SAID}
+        try:
+            r = needs.named(await asyncio.to_thread(needs.load, self.state), need)
+        except needs.Unreadable as e:
+            return {"ok": False, "error": str(e)}
+        if r is None:
+            return {"ok": False, "line": words.NEED_DOWN_WHICH.format(need=words.line(need, 40))}
+        day, n = str(r["day"]), int(r["n"])
+        return await (self.need_back(day, n, f"m:{m.id}") if back else self.need_down(day, n, why, f"m:{m.id}"))
 
     def files_needs(self, name: str) -> bool:
         """Whether a room may file a need: rooms.toml's `needs`, true when unset. False keeps the need tool off the room's allow,
@@ -2842,7 +2859,8 @@ class Yerkd:
         if (acct := self.pipeline.account() if hand else await self.pipeline.spare("build")) is None:
             return {"ok": False, "waits": True, "error": words.NEED_NO_ACCOUNT, "day": day, "n": n}   # nothing claimed: it waits
         if needs.refused(got := await asyncio.to_thread(needs.update, self.memory, self.state, day, n, {"state": "building",
-                         "worker": "", "fixes": 0}, lambda r: r.get("state", "filed") in ("filed", "queued", "held", "stuck"))):
+                         "worker": "", "fixes": 0}, lambda r: r.get("state", "filed") in ("filed", "queued", "held", "stuck",
+                                                                                         *(needs.DOWN,) * hand))):
             return got                                   # the store cannot be read: nothing claimed, nothing started
         if got is None:
             row = needs.find(needs.load(self.state), day, n)
@@ -2857,11 +2875,56 @@ class Yerkd:
                                            account=acct, cap_minutes=float(conf.get("cap_minutes") or needs.CAP),
                                            tasks=list(needs.TASKS), more={"need": {"day": day, "n": n}}, now=hand)
         if out.get("ok") or not self.pipeline.auto():
-            await asyncio.to_thread(needs.update, self.memory, self.state, day, n, {"worker": out["id"]} if out.get("ok") else {"state": "filed"})
+            kept = await asyncio.to_thread(needs.update, self.memory, self.state, day, n, {"worker": out["id"]} if out.get("ok") else {"state": "filed"})
+            if out.get("ok") and kept is None:           # turned down while its builder started (needs.DOWN): that builder stops
+                await self.workers.stop(str(out["id"]))
         else:                                            # said in the machine room, and the next queued need starts
             await self.pipeline.stop({**row, "day": day, "n": n}, "held", words.NEED_NO_BUILDER.format(error=out.get("error")))
         log.info("needs: build %s %s: %s", day, n, out.get("id") or out.get("error"))
         return {**out, "day": day, "n": n}
+
+    async def need_down(self, day: str, n: int, why: str = "", by: str = "") -> dict[str, Any]:
+        """A need turned down on the owner's word (turn_down, `yerk needs decline`; need 201: a builder the owner stopped was
+        read as a failed build and started again): declined first (needs.turn_down), so the end of the worker it had acts for
+        nothing, then that worker stopped, one line in the machine room, and the next queued need starts. A need merged,
+        deploying or live is a revert's to take out, never a turn-down's."""
+        got, was = await asyncio.to_thread(needs.turn_down, self.memory, self.state, day, n,
+                                           {"why": words.line(why, 160), "by": by, "down_at": round(time.time(), 3)})
+        if needs.refused(got):
+            return got
+        if not was:
+            return {"ok": False, "line": words.NEED_NONE.format(day=day, n=n)}
+        num, ab = needs.called(self.state, was), words.line(str(was["ability"]), 80)
+        if got is None:
+            return ({"ok": True, "line": words.NEED_DOWN_ALREADY.format(n=num, ability=ab)} if was.get("state") == needs.DOWN
+                    else {"ok": False, "line": words.NEED_DOWN_LATE.format(n=num, state=needs.said(was))})
+        line = words.NEED_DOWN.format(n=num, ability=ab)
+        if (wid := str(was.get("worker") or "")) and (await self.workers.stop(wid)).get("ok"):
+            line += words.NEED_DOWN_STOPPED.format(what=words.NEED_DOWN_WHAT.get(str(was.get("state")), "worker"))
+        line += words.NEED_DOWN_PR.format(pr=was["pr"]) if was.get("pr") else ""
+        await self.jobs.alert(None, line, 0)
+        log.info("needs: need %s of %s turned down", n, day)
+        await self.pipeline.next()                       # it left the road, if it was on it: the next queued need starts
+        return {"ok": True, "line": line}
+
+    async def need_back(self, day: str, n: int, by: str = "") -> dict[str, Any]:
+        """A turn-down taken back on the owner's word: queued under [needs] auto, so the queue starts its builder in its turn,
+        else filed for `yerk needs build`, its failed builds counted from none again; one line in the machine room."""
+        auto = self.pipeline.auto()
+        got = await asyncio.to_thread(needs.update, self.memory, self.state, day, n, {"state": "queued" if auto else "filed",
+                                      "why": "", "back": by, "fails": 0}, lambda r: r.get("state") == needs.DOWN)
+        if needs.refused(got):
+            return got
+        if got is None:
+            r = needs.find(await asyncio.to_thread(needs.load, self.state), day, n)
+            return {"ok": False, "line": words.NEED_NONE.format(day=day, n=n) if r is None else
+                    words.NEED_DOWN_NOT.format(n=needs.called(self.state, r), state=needs.said(r))}
+        line = words.NEED_BACK.format(n=needs.called(self.state, got), ability=words.line(str(got["ability"]), 80),
+                                      then=words.NEED_BACK_THEN[not auto].format(day=day, n=n))
+        await self.jobs.alert(None, line, 0)
+        if auto:
+            await self.pipeline.next()
+        return {"ok": True, "line": line}
 
     async def need_built(self, row: dict[str, Any], end: dict[str, Any]) -> bool:
         """A need's builder ended (workers.hooks): the need's state from its report's first line (needs.ended) and one line to
@@ -3479,20 +3542,59 @@ class Yerkd:
                 return n
         return None
 
-    def notify_later(self, room: str, text: str, file: Path | None = None) -> None:
+    def notify_later(self, room: str, text: str, file: Path | None = None, fits: Fits | None = None, in_place: str = "",
+                     hold: int = 0) -> None:
         """A gate's one line to the room, posted beside the hook's answer so the hook never waits on it;
-        a held call's exact text too long to show goes right after it as a file."""
-        task = asyncio.get_running_loop().create_task(self._notice(room, text, file))
+        a held call's exact text too long to show goes right after it as a file. With `fits`, the comparison of the session
+        whose call it is (hook_made), both are compared right before their sends (_notice); `in_place`, the line posted
+        instead on a difference, and `hold`, the hold that line closes."""
+        task = asyncio.get_running_loop().create_task(self._notice(room, text, file, fits, in_place, hold))
         self.later.add(task)
         task.add_done_callback(self.later.discard)
 
-    async def _notice(self, room: str, text: str, file: Path | None) -> None:
-        await self.channels[room].notify(room, text)
+    async def _notice(self, room: str, text: str, file: Path | None, fits: Fits | None = None, in_place: str = "",
+                      hold: int = 0) -> None:
+        """The line, and the held file after it, each under its own key with the session's comparison, made on the channel's
+        loop right before each send: a difference posts `in_place` (the adapter's own line when "") and none of the session's
+        words, and closes the hold whose line it was (Ledger.hold_withheld). A gate's hold is made waiting (pre_tool) and is
+        opened to the word here alone, once its line and its file went out (Ledger.hold_shown), so no word takes a hold whose
+        call the room was not shown. A file withheld after its line went out closes the hold too, and Yerk's own line in its
+        place says so (HELD_FILE_OTHERS); a file that could not go out leaves it waiting. A channel with no post_check (a
+        stand-in) or no comparison: posted as any notice."""
+        ch = self.channels[room]
+        check = getattr(ch, "post_check", None) if fits is not None else None
+        key = f"g{uuid.uuid4().hex[:12]}" if check is not None else None
+        closed: list[int] = []                         # the line's comparison failed: the adapter calls close, once
+
+        def close() -> None:
+            closed.append(1)
+            if hold:
+                self.ledger.hold_withheld(hold)
+        if check is None or key is None:
+            await ch.notify(room, text)
+        else:
+            check(room, key, fits)
+            await ch.notify(room, text, key=key, in_place=in_place, withheld=close)
+        shown = not closed
         if file is not None:
             try:
-                await self.channels[room].send_file(room, file, caption=words.HELD_FILE)
+                if check is None or key is None:
+                    await ch.send_file(room, file, caption=words.HELD_FILE)
+                else:
+                    check(room, f"{key}-f", fits)
+                    await ch.send_file(room, file, caption=words.HELD_FILE, key=f"{key}-f")
             except (OSError, ValueError) as e:            # send_file has already posted a visible notice
                 log.warning("room %s: the held call's text file did not go out: %s", room, e)
+                shown = False                              # its text was not shown: the hold stays waiting
+            except OtherAudience:                          # its row failed POST_OTHERS (send_file); nothing of it posted
+                log.info("room %s: the held call's text file not sent: %s", room, words.POST_OTHERS)
+                if shown:                                  # its line went out saying the file follows
+                    if hold:
+                        self.ledger.hold_withheld(hold)    # closed first: a refused line below leaves it closed
+                    await ch.notify(room, f"{words.WORKING} {words.HELD_FILE_OTHERS}")
+                shown = False
+        if shown and hold:
+            self.ledger.hold_shown(hold)
 
     def time_row(self, table: str, row: dict[str, Any]) -> None:
         """Queue a timing row; one flush per batch runs on a thread, beside the hook's answer."""
@@ -3527,7 +3629,7 @@ class Yerkd:
                             event or "?", str(payload.get("session_id", ""))[:8] or "?", (auth or {}).get("kind") or "no")
                 return (out := dict(hooks.UNBOUND))
             self.learn_transcript(name, payload)
-            return (out := await self._hook(event, name, payload))
+            return (out := await self._hook(event, name, payload, self.hook_made(name, payload, auth)))
         finally:
             if (room := self.rooms.get(name or "")) and event != "SessionStart":   # SessionStart alone proved nothing
                 room.hooked = True        # the process's hooks are alive (room._results says so when none came)
@@ -3556,15 +3658,24 @@ class Yerkd:
         if row.get("session_id") == sid and row.get("transcript") != path:
             self.sessions.update(name, transcript=path)
 
-    async def _hook(self, event: str, name: str | None, payload: dict[str, Any]) -> dict[str, Any]:
+    def hook_made(self, name: str, payload: dict[str, Any], auth: dict[str, str] | None) -> str | None:
+        """Who the session whose hook call it is was made for: a room's token's, as its row gave it at the token check
+        (session_of_token), else the row whose session the payload names, taken only when that row's room is the call's own;
+        None when no row has it, which Room.fits_kept reads as the owner's alone."""
+        if auth and auth.get("kind") == "room":
+            return str(auth.get("audience") or "")
+        row = self.sessions.session_of_id(str(payload.get("session_id", "")))
+        return row["audience"] if row and row["room"] == name else None
+
+    async def _hook(self, event: str, name: str | None, payload: dict[str, Any], made: str | None = None) -> dict[str, Any]:
         sid = str(payload.get("session_id", ""))
         room = self.rooms.get(name or "")
         if event == "PreToolUse":
             if not room or not name:
                 return {}
-            out, line = await asyncio.to_thread(self.pre_tool, name, room, sid, payload)
-            if line:
-                self.notify_later(name, line, self.held_files.pop(name, None))
+            out, line, in_place, hold, held = await asyncio.to_thread(self.pre_tool, name, room, sid, payload)
+            if line:                          # compared as the session that made the call, right before its send (hook_made)
+                self.notify_later(name, line, held, room.fits_kept(made), in_place, hold)
             return out
         if event in ("PostToolUse", "PostToolUseFailure"):
             if room and name:
@@ -3578,7 +3689,7 @@ class Yerkd:
                                              "failed": int(failed), "error": err[:500] or None})
                 if failed and str(payload.get("tool_use_id") or "") in self.rewrites:
                     line = await asyncio.to_thread(self.trash_failed, name, room, sid, payload)
-                    self.notify_later(name, line)
+                    self.notify_later(name, line, fits=room.fits_kept(made))    # it names the session's files
                 else:
                     self.rewrites.pop(str(payload.get("tool_use_id") or ""), None)
             return {}
@@ -3700,8 +3811,11 @@ class Yerkd:
             self.rooms[name].evidence.give(f"{prompt}\n{added}", recall=any(h in added for h in hooks.HEADS))
         return out
 
-    def pre_tool(self, name: str, room: Room, sid: str, payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
-        """The PreToolUse gates in order: hardline, trash, restart, approval. (answer, line for the room)."""
+    def pre_tool(self, name: str, room: Room, sid: str, payload: dict[str, Any]) -> tuple[dict[str, Any], str, str, int, Path | None]:
+        """The PreToolUse gates in order: hardline, trash, restart, approval. (answer, line for the room, the line in its place
+        where the room's comparison fails: HELD_OTHERS for a hold, "" for the channel's own, the hold's id, 0 for none, and the
+        held call's exact text as a file when too long to show, None for none: it rides with its own hold, never by the room's
+        name)."""
         tool, ti = str(payload.get("tool_name") or ""), dict(payload.get("tool_input") or {})
         v = None
         if tool == "Bash":
@@ -3749,20 +3863,23 @@ class Yerkd:
                 v = gates.Verdict("approval", "hold", model, line, f"{what}: {call}", rule=rule)
         if v is None:                 # no gate has a word on it: a command with no description, all its card row can say, is asked for one
             bare = tool == "Bash" and not str(ti.get("description") or "").replace("`", "").split()
-            return ({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": words.STEP_UNSAID}} if bare else {}), ""
+            return ({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": words.STEP_UNSAID}} if bare else {}), "", "", 0, None
         gid = self.ledger.gate(room=name, session_id=sid, turn=room.turn_key, gate=v.gate, decision=v.decision,
                                tool=tool, rule=v.rule, detail=v.detail)
+        hold, in_place, held = 0, "", None
         if v.decision == "hold":
-            self.ledger.hold_add(name, v.rule, v.detail.split(":")[0], gid, key, cwd)    # the exact call: the receipt
+            hold = self.ledger.hold_add(name, v.rule, v.detail.split(":")[0], gid, key, cwd,
+                                        waits=True)       # the exact call: the receipt; waiting until its line and file went out (_notice)
+            in_place = f"{words.WORKING} {words.HELD_OTHERS}"     # names nothing of the call and does not say the word
             if len(shown) > gates.SHOW:                   # too long for one message: the text shown, as a file
                 path = self.state / "rooms" / name / "held" / f"{gid}.txt"
                 path.parent.mkdir(parents=True, exist_ok=True)
                 write_private(path, shown + "\n")
-                self.held_files[name] = path
+                held = path
         if v.decision == "rewrite" and v.new_input:
             self.rewrites[str(payload.get("tool_use_id") or "")] = (name, str(v.new_input.get("command")), v.names)
         log.info("room %s: gate %s %s: %s", name, v.gate, v.decision, v.detail[:160])
-        return v.output(), v.line
+        return v.output(), v.line, in_place, hold, held
 
     def said_in_turn(self, name: str, sid: str, prompt: str) -> Inbound | None:
         """The message behind a prompt, for the approval word: the hook call must carry the room's bound
@@ -3835,8 +3952,11 @@ class Yerkd:
             return await self.jobs.handle(str(req.get("room") or ""), req)
         if isinstance(payload.get("pictures"), dict):   # `yerk pictures backfill ROOM`
             return await self.pictures(dict(payload["pictures"]))
-        if isinstance(payload.get("needs"), dict):      # `yerk needs build DAY N`
-            return await self.need_build(dict(payload["needs"]), hand=True)
+        if isinstance(payload.get("needs"), dict):      # `yerk needs build DAY N`, `yerk needs decline DAY N`
+            req = dict(payload["needs"])
+            if req.get("action") == "decline":
+                return await self.need_down(str(req.get("day") or ""), int(req.get("n") or 0), str(req.get("why") or ""))
+            return await self.need_build(req, hand=True)
         if isinstance(payload.get("discord"), dict):    # `yerk texting discord-add KEY --first NAME`, the id on its stdin
             return await self.discord_add(dict(payload["discord"]))
         mine = str(auth.get("room") or "") if auth and auth.get("kind") == "worker" else ""   # a people room's worker: its room's
