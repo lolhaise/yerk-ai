@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from types import SimpleNamespace
 
 import pytest
 from test_needs import ASK, FLYER, listed, need, ops, twins
@@ -53,6 +54,51 @@ def test_an_owners_stop_of_a_builder_starts_it_again_and_a_turn_down_stops_it_fo
     assert row(y, day)["state"] == needs.DOWN and len(y.workers.launcher.calls) == 2
     assert needs.said(row(y, day)) == "turned down by the owner: an example reason"
     assert rec.lines[-1] == line                                      # no line of a failed build after it
+
+
+def test_a_turn_down_said_while_its_builder_starts_stops_that_builder_once_its_start_answers(pipe, monkeypatch):  # noqa: F811
+    """need_build claims the need (building, no worker on the row yet), awaits its builder's start, and only then keeps the
+    builder's id. A turn-down said inside that await finds no worker on the row to stop, so the id's write is refused on the
+    turned-down row and need_build stops that builder itself; its end starts nothing."""
+    y, rec, hub, units, rooms = pipe
+    real_start, claims, answers, builders = y.workers.start, [], [], []
+
+    async def starting(*args, **kw):
+        begun = await real_start(*args, **kw)
+        r = row(y, kw["more"]["need"]["day"])
+        claims.append((r["state"], r["worker"]))
+        owner_says(y)                                                 # the owner's words in an owner's room meanwhile
+        answers.append(await y.tool_turn_down("example-room", "1", SAID, "an example reason"))
+        builders.append(str(begun.get("id")))
+        return begun
+    monkeypatch.setattr(y.workers, "start", starting)
+    day = need(y, "her-room", *ASK)["day"]
+    assert claims == [("building", "")] and answers == [{"ok": True, "line": words.NEED_DOWN.format(n=1, ability=ASK[2])}]
+    assert (row(y, day)["state"], row(y, day)["worker"], row(y, day)["why"]) == (needs.DOWN, "", "an example reason")
+    assert y.ledger.worker_get(builders[0])["stop_requested"]
+    end(y, builders[0], "no branch: stopped", ok=False)
+    for step in (y.pipeline.tick, y.pipeline.next, y.pipeline.pickup):
+        asyncio.run(step())
+    assert row(y, day)["state"] == needs.DOWN and len(y.workers.launcher.calls) == 1
+
+
+def test_a_turn_down_starts_the_need_queued_behind_it_before_it_answers_not_at_the_next_tick(pipe):  # noqa: F811
+    """The need turned down leaves the road and need_down asks the queue for its next need itself: the one queued behind it
+    is building when the turn-down answers, its builder in the account's line behind the one stopped, and launched at that
+    one's end, with no tick of the watch (pipeline.EVERY) between."""
+    y, rec, hub, units, rooms = pipe
+    day = need(y, "example-room", *ASK)["day"]
+    first = row(y, day)["worker"]
+    assert need(y, "her-room", "post a reel", "no upload tool", "upload a video")["n"] == 2
+    assert row(y, day, 2)["state"] == "queued" and len(y.workers.launcher.calls) == 1
+    owner_says(y)
+    got = down(y, "1")
+    assert got["ok"] and row(y, day)["state"] == needs.DOWN
+    second = row(y, day, 2)
+    assert second["state"] == "building" and y.ledger.worker_get(second["worker"])["waiting"]
+    assert rec.lines[-2:] == [got["line"], words.NEED_STARTS.format(n=2, room="her-room", ability="upload a video")]
+    end(y, first, "no branch: stopped", ok=False)
+    assert len(y.workers.launcher.calls) == 2 and not y.ledger.worker_get(second["worker"])["waiting"]
 
 
 def test_the_same_ability_filed_again_is_counted_on_the_turned_down_need_and_never_built(pipe):  # noqa: F811
@@ -128,6 +174,31 @@ def test_the_owners_word_takes_a_turn_down_back_and_it_is_built_in_its_turn(pipe
     assert down(y, "1")["ok"] and len(y.workers.launcher.calls) == 1
     end(y, builder, "no branch: stopped", ok=False)
     got = down(y, "1", back=True)
+    assert got == {"ok": True, "line": words.NEED_BACK.format(n=1, ability=ASK[2], then=words.NEED_BACK_THEN[0])}
+    r = row(y, day)
+    assert (r["state"], r["back"], r["fails"], len(y.workers.launcher.calls)) == ("building", "m:m-9", 0, 2)
+
+
+def from_room(room: str) -> SimpleNamespace:
+    """A tool call's context as the server hands it to the tool: its request's binding, set at the token check, names `room`."""
+    return SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(state=SimpleNamespace(yerk_auth={"kind": "room", "room": room}))))
+
+
+def test_the_turn_down_tools_own_function_hands_its_room_and_each_word_to_the_daemon_back_among_them(pipe):  # noqa: F811
+    """The tool as the server keeps it, called with a context naming the room the call comes from: a room not the owner's is
+    refused, the owner's room turns the need down with its why and takes it back with `back`. The other tests call
+    tool_turn_down itself, so a tool that dropped `back` or swapped two of its words would pass them."""
+    y, rec, hub, units, rooms = pipe
+    day = need(y, "example-room", *ASK)["day"]
+    builder = row(y, day)["worker"]
+    turn_down = mcp_server.build(y, y.port, y.hook)._tool_manager.get_tool("turn_down").fn
+    owner_says(y)
+    got = json.loads(asyncio.run(turn_down(need="1", said=SAID, ctx=from_room("her-room"))))
+    assert got == {"ok": False, "line": words.NEED_DOWN_OWNER_ONLY} and row(y, day)["state"] == "building"
+    got = json.loads(asyncio.run(turn_down(need="1", said=SAID, why="an example reason", ctx=from_room("example-room"))))
+    assert got["ok"] and (row(y, day)["state"], row(y, day)["why"]) == (needs.DOWN, "an example reason")
+    end(y, builder, "no branch: stopped", ok=False)
+    got = json.loads(asyncio.run(turn_down(need="1", said=SAID, back=True, ctx=from_room("example-room"))))
     assert got == {"ok": True, "line": words.NEED_BACK.format(n=1, ability=ASK[2], then=words.NEED_BACK_THEN[0])}
     r = row(y, day)
     assert (r["state"], r["back"], r["fails"], len(y.workers.launcher.calls)) == ("building", "m:m-9", 0, 2)

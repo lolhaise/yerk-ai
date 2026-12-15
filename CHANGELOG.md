@@ -96,6 +96,10 @@ files into pieces changes.
   `yerk needs build`). On the box, `yerk needs decline DAY N [--why WORDS]` does the same through the running yerkd, and
   `yerk needs build DAY N` still builds a turned-down need, since it is your own command. `yerk needs list` shows it,
   with its why, after the open needs.
+- Tests now hold three things this change already did, so a change back fails them: a need turned down while its
+  builder is still starting has that builder stopped as soon as its start answers; the `turn_down` tool's own call hands
+  your room and each of its words to yerkd, `back` among them; and the need queued behind a turned-down one starts at
+  once, not at the pipeline's next look up to two minutes later. No code changed.
 
 **Upgrading:** nothing to do.
 
