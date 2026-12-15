@@ -3944,4 +3944,7 @@ secs = 60
 # folded tree counted, 51,424 plus the branch's 192 (its 51,433 less 989c52f0's 51,241: pictures.py 82, daemon.py 67,
 # words.py 19, mcp_server.py 11, ledger.py 5, abilities.py 3, card.py 3, config.py 2), no line both sides wrote alike;
 # the one file both changed, daemon.py, merged by itself.
-lines = 51616
+# 2026-12-15, pictures-lend-2026-12-14 (fix 1): no value of a room reaches the box's image tool as one of its own flags, a
+# model not written as provider/model or a prompt starting with a dash refused before the spend row, not folded to fit:
+# daemon.py 2 (tool_picture's check), pictures.py 1 (MODEL_NAME), words.py 1 (PICTURE_BAD_VALUE). 51,620: 51,616 plus 4.
+lines = 51620

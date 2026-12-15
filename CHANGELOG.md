@@ -16,6 +16,8 @@ files into pieces changes.
   to the room, by running `openclaw infer image generate` or `openclaw infer image edit` from the daemon, never the
   room's shell, on the providers and keys OpenClaw holds, and posts the picture in the room. With no model named it runs
   google/gemini-3.1-flash-image; a room may name another OpenClaw has set up. Yerk adds no image code and no key.
+  A model not written as provider/model, or a prompt that starts with a dash, is refused before anything runs or is
+  paid, so nothing a room gives is ever read as one of OpenClaw's own options.
 - Nothing spends unseen: each run writes its spend row before it starts, and a row that cannot be written stops the run;
   after it the row says the room, the provider and model, generate or edit, the bytes that came back, ok or why not, and
   the price when OpenClaw states one, else `price not stated`. The room's card line names the model, and a run that made

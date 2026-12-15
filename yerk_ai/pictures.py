@@ -49,6 +49,7 @@ EDGE, MOST_UP = 2000, 4.0    # pixels on the long side Read shows at most (Claud
 ZOOM, TIMEOUT = "zoom", 60   # under a room's work folder: zoom/<its folder's name, a message id>/STEM.zoom-N.png; seconds
 OPENCLAW = "YERK_OPENCLAW"     # the variable naming the box's image tool's program, else `openclaw` on the daemon's PATH
 MODEL = "google/gemini-3.1-flash-image"     # a `picture` call that names none; a room may name another the box has set up
+MODEL_NAME = re.compile(r"[a-z0-9][a-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._:-]*")   # provider/model whole: never one of the tool's flags
 MADE, SECONDS, EDIT_MOST = "pictures", 300, 20 << 20   # under a room's work folder; a run's limit; the bytes an edit sends
 SOF = {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}   # a JPEG's frame headers
 

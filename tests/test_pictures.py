@@ -16,6 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 from zoneinfo import ZoneInfo
 
+import pytest
 from test_logins import slash as login
 from test_remember import daemon
 from test_slash import FAKE, wire
@@ -995,3 +996,56 @@ def test_t8_a_room_asked_for_a_picture_hears_the_pictures_entry_on_where_the_box
     (none := tmp_path / "no-programs").mkdir()
     monkeypatch.setattr(abilities, "daemon_path", lambda state: str(none))
     assert abilities.state("pictures", ab, tab, y.memory)[1] == "needs OpenClaw; openclaw not on this machine"
+
+
+ROOT_BOOL, ROOT_VALUE = ("--dev", "--no-color"), ("--profile", "--log-level", "--container")
+
+
+def root_flags(argv: list[str]) -> list[str]:
+    """The tokens the box's image tool (OpenClaw 2026.9.3) takes as its own root options at ANY place before `--`, before its
+    parser runs: `--dev` and `--no-color`, and `--profile`, `--log-level` and `--container`, bare or with `=` (its root-option
+    scan, which takes the profile and container ones out of argv, and its program's own options, which its parser takes
+    anywhere)."""
+    got = []
+    for a in argv:
+        if a == "--":
+            break
+        if a in ROOT_BOOL or a in ROOT_VALUE or a.startswith(tuple(f"{f}=" for f in ROOT_VALUE)):
+            got.append(a)
+    return got
+
+
+@pytest.mark.parametrize("prompt,model", [(ASKED, "--dev"), (ASKED, "--profile=x"), (ASKED, "--container=x"), (ASKED, "--log-level=debug"),
+                                          (ASKED, "--no-color"), ("--dev", ""), ("--profile=x", ""), ("--dev", "--no-color")])
+def test_no_value_of_a_room_reaches_the_image_tool_as_one_of_its_own_flags(tmp_path, monkeypatch, prompt, model):
+    """The box's image tool reads every argv token as one of its own root options wherever it stands (a profile, a container,
+    a log level) before its parser runs, so a room's `model` or `prompt` starting with a dash would be read as one, and two
+    of them together parse: a paid picture made under another profile or inside a container the room names, on a model Yerk
+    did not choose. A model not of the box's provider/model form, or a prompt starting with a dash, is refused before the
+    call: the tool never run, no spend row, nothing posted or said in the room."""
+    log = lent_fake(tmp_path, monkeypatch)
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    ch = lent_room(y, "example-room")
+    r = lent(y, "example-room", prompt, "", model)
+    got = calls(log)
+    taken = root_flags(got[0]["argv"][3:]) if got else []
+    assert taken == [], f"the image tool would take {taken} as its own"
+    assert words.PICTURE_BAD_VALUE == ("picture takes `model` as provider/model, or none for the default, and a `prompt` that does not "
+                                       "start with a dash; nothing was made or paid")
+    assert r == {"ok": False, "error": words.PICTURE_BAD_VALUE}
+    assert got == [] and rows(y) == [] and ch.files == [] and ch.lines == []
+
+
+def test_a_model_of_the_boxs_own_form_and_a_prompt_with_a_dash_inside_it_still_run_one_row_each(tmp_path, monkeypatch):
+    """A model named as the box names its image models (provider/model) and a prompt with a dash inside it run as before:
+    each its own run with its values as given, one spend row each, the picture posted."""
+    log = lent_fake(tmp_path, monkeypatch)
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    ch = lent_room(y, "example-room")
+    asked = ((ASKED, "google/gemini-3.1-flash-image"), (ASKED, "openai/gpt-image-2"), ("a cat - in a hat", ""))
+    for prompt, model in asked:
+        assert lent(y, "example-room", prompt, "", model)["ok"], (prompt, model)
+    ran = [(a[a.index("--prompt") + 1], a[a.index("--model") + 1]) for a in (c["argv"] for c in calls(log))]
+    assert ran == [(ASKED, "google/gemini-3.1-flash-image"), (ASKED, "openai/gpt-image-2"), ("a cat - in a hat", pictures.MODEL)]
+    assert [(x["engine"], x["note"]) for x in rows(y)] == [(m, f"generate, {len(MADE)} bytes, ok, price not stated") for _, m in ran]
+    assert [d for _, d in ch.files] == [MADE] * 3 and ch.lines == []

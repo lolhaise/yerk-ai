@@ -1230,6 +1230,8 @@ class Yerkd:
         if not prompt.strip():
             return {"ok": False, "error": words.PICTURE_NO_PROMPT}
         want, own = model.strip() or pictures.MODEL, self.state / "rooms" / room
+        if not pictures.MODEL_NAME.fullmatch(want) or prompt.startswith("-"):    # no value of the room's is read as the tool's own flag
+            return {"ok": False, "error": words.PICTURE_BAD_VALUE}
         p = Path(file).expanduser().resolve() if file.strip() else None
         if p is not None and not (p.is_relative_to((own / "work").resolve()) and self.may_send(room, p)):
             return {"ok": False, "error": words.PICTURE_NOT_HERE.format(name=p.name)}      # its work folder alone: never its layer
