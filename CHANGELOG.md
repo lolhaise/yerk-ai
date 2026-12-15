@@ -21,7 +21,145 @@ files into pieces changes.
   tasks were left.
 - **Upgrading:** nothing to do. budgets.toml's `[code] lines` is unchanged at 51,241: no line under yerk_ai/ changed.
 
+### needs-across-rooms-2026-12-13 (a need's words stay on their own side of the wall)
+
+- A room's filing of a need folded into any open need of the same ability, whatever room filed first, and the room was
+  handed that need's words, number, count and state at the filing and its words again when it went live: a room with
+  people could read what one of the owner's rooms asked, two rooms with people each other's, and an owner's ask went
+  into the brief of a need a person's room filed. Now each need is on one side of a wall: the owner's rooms are one
+  side, each room with people a side of its own. A filing folds only into its own side's open need. Across the wall it
+  rides the open one as a need of its own (state `riding`, its own number and words): it is never built by itself,
+  it goes live with the need it rides, and its rooms are told then. One ability is still built once.
+- Every room hears its own words: its answer names its own need, its own words and its own count, and a need's live
+  line names what that room asked, or the need's number alone where its words are not its own. A room riding a need
+  hears "filed", "live" or, when the owner turned that need down, "turned down by the owner", never the other need's
+  number, words, pull request or why; a room with people never hears the owner's why for a need the owner turned down.
+- A need whose rider's matched need is no longer on file is held for a person: `yerk needs build DAY N` builds it by
+  itself. `yerk needs list` and the day's page show a rider as `riding need N of DAY`.
+- A riding need the owner turns down and then takes back rides the need it rode again, never built by itself: it goes
+  live with that need (on the pipeline's next tick, within two minutes, when that need is live already), and its room
+  is told once. One whose need is no longer on file is queued, or filed for `yerk needs build`, as any need taken back.
+- `yerk needs build DAY N` on a riding need the owner turned down takes it back the same way while the need it rode is
+  on file: it rides that need again, no builder starts, and the command says so and why (one ability is built once).
+  One whose need is no longer on file is built by itself, as before.
+- A need's lines go to the machine room only while it is an owner's room, need workers start there only then (else in
+  the owner's first room), and a builder's end posts its line in its room only while that room is the owner's. A refused
+  filing names no path of the box to a room with people.
+- **Upgrading:** needs on file from before carry no side on their filings; each such filing reads as an owner's room's.
+  An owner's room still folds into an old need; a room with people that files the same ability rides it instead; when
+  an old need goes live, a room with people whose filing is in it is told it is live in Yerk's words alone. needs.json
+  is not rewritten; nothing to set. A need's state `riding` is new.
+
+### live-rule-2026-12-14 (a need released by hand is live only on a deploy that holds its own merge)
+
+- `yerk needs done DAY N PR` records the pull request's merge on the need: its merge commit as GitHub has it (with a
+  GitHub token), else the newest commit on origin/main whose message is that pull request's merge or squash line and
+  that was made after the need was filed. The time on the need is that commit's own, no longer the time of the command.
+- So a deploy of the merge made before you ran `done` counts: the need goes live on it, and the same commit is not
+  deployed a second time.
+- A need is live only on a deploy that holds its own merge. A pull request of the same number older than the need (this
+  repository's history has many such numbers) never counts, also for a need `done` marked merged before this change.
+- When `done` finds no such merge it says so and writes nothing; for a merge made a moment ago, `git fetch origin` first.
+- Three guards of the hand-off to the box's other assistant now each have a test of their own; nothing changes in how it
+  runs.
+- **Upgrading:** nothing to set. budgets.toml's `[code] lines` rises by 60 to 51,789 (over recall-session-reads-2026-12-13's
+  51,729); an install with its own budgets.toml takes the same line.
+
+### recall-session-reads-2026-12-13 (a room's session reads as the people it was made for, also in the turn its room's people change)
+
+- A room's session reads the room's own lines as the audience it was made for, not as whoever the room answers at the
+  moment of the read: the recall each message gets, and the recall and read_memory tools.
+- So between a change of a room's people and the end of the session made for the earlier people, that session is given
+  none of the new people's lines, and its own people's lines stay its own.
+- A session from before audiences, whose row names none, reads none of a room with people's own lines; an owner room
+  reads every line as before.
+- The owner's own calls, and a hook call that carries no room's token, read the room as it answers now, as before; a
+  people worker reads as the audience it was started for, as before.
+- **Upgrading:** nothing to set. budgets.toml's `[code] lines` rises by 33 to 51,729 (over account-switch-2026-12-14's
+  51,696); an install with its own budgets.toml takes the same line.
+
+### account-switch-2026-12-14 (a room's hop to another account keeps its own session on Claude Code 2.1.341 and later)
+
+- Claude Code 2.1.341 and later stop `claude -p --resume` of a session another account or API key began, unless told to
+  go on. Yerk resumes a room's own session on the next account when one rests, and a room put on another account resumes
+  there at every start, so every Claude Code process Yerk starts now has `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1`, which
+  lets that resume go on. The `--allow-account-switch` flag is never passed: a Claude Code before 2.1.341 does not know it.
+- A resume stopped anyway, its line starting "This session was started with", is read by a new `session_elsewhere` entry
+  in failures.toml: the room starts a fresh session with its one-line recap and the turn is answered, where it ended in a
+  failure notice.
+- **Upgrading:** nothing to set. Take this release before Claude Code moves to 2.1.341 or later.
+
+### need-met-2026-12-14 (a room is told what is already there before it files a need, and nothing is filed for it)
+
+- A room could file a need to build an ability Yerk already had, or one the box it runs on already lends, and the
+  pipeline started a builder for it. Now the `need` tool reads the ask's own words first (what was asked and what was
+  needed): where they name a built ability of abilities.toml by one of its `asked_as` phrases, or an entry of the
+  private folder's new lend list, `lends.toml` (what the box lends the rooms), nothing is filed and nothing is built.
+  The room is told in one line what is there and how to use it (a built ability's own description with its `yerk`
+  command, a lend's `use` with its tool), and the ledger keeps one line of it (gate `need`, decision `met, not filed`,
+  the room, and the ability's or the lend's name).
+- A described ability, known and not built, is still filed, since it is what the pipeline builds; an ask that names
+  nothing is filed, folded and counted as before, a turned-down need's answer and count included; a room with
+  `needs = false` is still refused first.
+- `lends.toml` is read at each call: missing or unreadable, it is an empty list, said once in the log. The example layer
+  ships one invented entry, `examples/private/lends.toml`, which shows its shape.
+- **Upgrading**: nothing to do. To lend the rooms what the box has outside Yerk, write `lends.toml` in the private
+  folder, a `[[lend]]` table an entry (`name`, `what`, `asked_as`, `use`, `tool`), as the example's shows.
+
 ## 2026-12-14
+
+### pictures-lend-2026-12-14 (a room makes and edits pictures with the box's own image tool)
+
+- A room asked for a picture had no way to make one, and filed a need to build image generation the box already has
+  through OpenClaw's image providers. A room now has a `picture` tool: it makes a picture from words, or edits one sent
+  to the room, by running `openclaw infer image generate` or `openclaw infer image edit` from the daemon, never the
+  room's shell, on the providers and keys OpenClaw holds, and posts the picture in the room. With no model named it runs
+  google/gemini-3.1-flash-image; a room may name another OpenClaw has set up. Yerk adds no image code and no key.
+  A model not written as provider/model, or a prompt that starts with a dash, is refused before anything runs or is
+  paid, so nothing a room gives is ever read as one of OpenClaw's own options.
+- Nothing spends unseen: each run writes its spend row before it starts, and a row that cannot be written stops the run;
+  after it the row says the room, the provider and model, generate or edit, the bytes that came back, ok or why not, and
+  the price when OpenClaw states one, else `price not stated`. The room's card line names the model, and a run that made
+  no picture says so in the room in one line.
+- A room's table takes `pictures = true` or `pictures = false`; unset, it is on in an owner room and off in a room with
+  people. Off, the tool is off the room's allow and refused at the call.
+- `yerk explain pictures`, and a room asked to make a picture or edit a photo, answer from the new `pictures` ability, on
+  where OpenClaw is set up (its config file, looked at, never read) and `openclaw` is on the daemon's PATH; the described
+  `photo-edit` names it as its built part. Transcribe's provider words are shorter, so "what can you do" still rides whole
+  on a fresh install.
+- **Upgrading**: OpenClaw on the machine with its image providers set up; `YERK_OPENCLAW` in yerkd's environment names
+  another program. Add `pictures = true` to a room with people that should make pictures, or `pictures = false` to an
+  owner room that should not.
+
+### recall-audience-2026-12-12 (a room with people is given only what was said under the audience it answers now)
+
+- Each line a room with people files carries who the room answered then, a short mark before its message id; what a
+  room shows of a line is unchanged.
+- A room with people, and each worker started from one, gets of the room's own lines only those filed under the audience
+  it answers: the first message's recall pack, the recall each message gets (its topic, a name or thing it asks about, a
+  question about the past), the recall and read_memory tools, the due part and the paste check alike.
+- A people worker reads as who it was started for, also after the room's people change and for a worker an owner room
+  started for that room; a read that cannot tell which worker asks gets none of the room's own lines.
+- Who each room answers is kept on record by the room's id (`<state>/heard/`, one file a room, 0600), so a rename that
+  keeps its channel keeps it: its first sighting, then each change with the audience it left, put there at the start, at
+  each change the people tool makes, before the room answers the new people, and at the top of every run.
+- A line filed with no mark (before this release, or while a room answered no one) is given only to the audience that
+  held the room at its time by that record; back to that audience, the room is given those lines again. A line filed in
+  the very second of a change is given to no one.
+- A change of people first seen at a start, from a room's people to others while no daemon of this release ran, holds
+  the lines filed since the record's last entry for no one, since no one can say whom they were said to; a room that
+  answered no one before keeps them as its own.
+- `yerk calls fix`, `yerk room add`'s history and `yerk import` mark each line with who its room answers as the daemon
+  answers it, the people the owner added with the people tool joined in, read again at each line.
+- A recall hit read in after a correction shows no audience mark, as every other hit.
+- An owner room reads every line of its own as before.
+- **Upgrading:** nothing to set. Each room's first start after the release puts who it answers on record
+  (`<state>/heard/`), and lines filed before the release are given to that audience alone. A rollback to a release
+  before this one hides a room with people's marked lines (every line it filed since) until rolled forward; lines
+  filed while rolled back carry no mark and are given, after the roll forward, to the room's own audience when its
+  people did not change meanwhile, and to no one when they did (a room that answered no one before keeps them).
+  budgets.toml's `[code] lines` rises by 183 to 51,424 (over need-2026-12-14-201's 51,241); an install with
+  its own budgets.toml takes the same line.
 
 ### room-tmp-2026-12-13 (a room with people keeps its temp files and its shell's network sockets in a folder of its own)
 

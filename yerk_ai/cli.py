@@ -233,8 +233,23 @@ def cmd_needs(a: argparse.Namespace) -> int:
         out = _control(a.state, {"needs": {"action": a.action, "day": a.day, "n": a.n, "why": a.why}}, 120)
         print(out.get("line") or json.dumps(out) if a.action == "decline" else json.dumps(out))
         return 0 if out.get("ok") else 1
+    from .config import load_toml
     priv, state = private_dir(a.private), state_dir(a.state)
-    r = needs.update(memory.settings(priv, state), state, a.day, a.n, {"state": "merged", "pr": a.pr, "merged_at": time.time()},
+    s, conf = memory.settings(priv, state), load_toml(priv / "yerkd.toml") if (priv / "yerkd.toml").is_file() else {}
+    try:
+        was = needs.find(needs.load(state), a.day, a.n)
+    except needs.Unreadable as e:
+        print(e, file=sys.stderr)
+        return 1
+    if was is None:
+        print(words.NEED_NONE.format(day=a.day, n=a.n))
+        return 2
+    m = pipeline.by_hand(priv, str(dict(conf.get("needs") or {}).get("repo") or ""), a.pr, needs.filed_at(was, s.tz))
+    if not m["ok"]:                                      # its merge and that commit's time on the row, or nothing: never a guess
+        print((words.NEED_DONE_UNSEEN if m.get("sha") else words.NEED_DONE_NONE).format(n=a.n, day=a.day, pr=a.pr, sha=str(m.get("sha"))[:7]),
+              file=sys.stderr)
+        return 1
+    r = needs.update(s, state, a.day, a.n, {"state": "merged", "pr": a.pr, "merge": m["sha"], "merged_at": m["at"]},
                      lambda r: True)                     # a person's merge, of a need turned down too (needs.DOWN)
     if needs.refused(r):
         print(r["error"], file=sys.stderr)
@@ -269,7 +284,7 @@ def cmd_calls(a: argparse.Namespace) -> int:
     if not got["ok"]:
         print(f"not fixed: {got['error']}", file=sys.stderr)
         return 2
-    log = memory.DailyLog(s.daily, s.tz, {n: (room_id(n, x), memory.room_class(x)) for n, x in confs.items()})
+    log = memory.DailyLog(s.daily, s.tz, {n: (room_id(n, x), memory.room_class(x)) for n, x in confs.items()}, context.filing(priv, state, confs, conf))
     note = words.CALL_FIX.format(note=a.note, id=a.id, room=c["room"], call=words.line(str(c["call"]), 80))
     if not (r := memory.remember(s, log, str(c["room"]), f"call-{a.id}", note, old=(a.source,)))["ok"]:
         print(f"not fixed: {r['error']}", file=sys.stderr)
@@ -805,7 +820,7 @@ def texting_replay(a: argparse.Namespace, priv: Any, conf: dict[str, Any]) -> in
         search, reader, owner = Yerkd.search, Yerkd.reader, Yerkd.owner
 
         def __init__(self) -> None:                  # as Yerkd.__init__ makes them
-            self.room_confs, self.memory = room_confs, memory.settings(priv, state, dict(conf.get("memory", {})))
+            self.room_confs, self.memory, self.state = room_confs, memory.settings(priv, state, dict(conf.get("memory", {}))), state
             self.scoped = {n: self.memory.only(priv, n, c["also"]) for n, c in room_confs.items() if "also" in c}
     d: Any = Search()
 
@@ -837,7 +852,7 @@ def cmd_due(a: argparse.Namespace) -> int:
         if (conf := (rs := rooms(priv)).get(a.room)) is None:
             print(f"no room {a.room!r} in {priv / 'rooms.toml'}; rooms: {', '.join(rs) or 'none'}", file=sys.stderr)
             return 2
-        rd, s = memory.reader_of(a.room, conf), s.only(priv, a.room, conf["also"]) if "also" in conf else s
+        rd, s = memory.reader_of(a.room, conf, memory.hearing(state_dir(a.state), a.room, conf)), s.only(priv, a.room, conf["also"]) if "also" in conf else s
     items = (idx := due.Index(s.due)).load()
     if idx.stamp == (0, 0):
         print(f"no list of what is due reads at {s.due}; yerk-index writes it (`systemctl --user status yerk-index`)", file=sys.stderr)

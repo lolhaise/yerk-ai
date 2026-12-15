@@ -7,6 +7,7 @@ more roots the index reads but nothing here writes. The index itself is yerk-ind
 """
 from __future__ import annotations
 
+import contextvars
 import fcntl
 import functools
 import hashlib
@@ -25,7 +26,7 @@ from typing import Any, Callable, Iterator
 from zoneinfo import ZoneInfo
 
 from . import lessons, memindex, mentions, nolink, words
-from .config import INDEX_HEADER, REPO, flag, load_toml, room_id, write_private
+from .config import INDEX_HEADER, REPO, audience as answering, flag, load_toml, people, room_id, write_private
 
 MARK = re.compile(r"\[m:([^\]\s]+)\]$", re.M)        # the message id that ends each captured line
 READ_MAX = 400                                       # read_memory: lines per call
@@ -228,20 +229,142 @@ def room_class(conf: dict[str, Any]) -> str:
     return "private" if str(conf.get("privacy", "owner")) == "owner" else "room"
 
 
+AUDIENCE = re.compile(r"[0-9a-f]{16}")      # config.audience's form: what a day-log line's [a:] mark carries (D1)
+HEARD_DIR = "heard"                         # under the state folder: each room's record of who it answered, by its id (heard_now)
+HEARD_LOCK = threading.Lock()               # one comparison of a record at a time: the start's, the people tool's, a run's
+NOBODY = "nobody"                           # an audience no line carries: a read that cannot say whom it answers gets no own line
+# who a read answers (hearing's audience), set at the call's one door and reset after it: Yerkd.control for a people worker's token
+# (its spec's), Yerkd.hook and mcp_server.read_as for a room session's (who its token's row was made for); "" the room's audience now
+HEARD_BY: contextvars.ContextVar[str] = contextvars.ContextVar("heard_by", default="")
+UNHEARD = re.compile(r" \[a:[0-9a-f]{16}\](?= \[m:)")     # that mark where a room is shown a line's raw text (unheard)
+
+
+def unheard(text: str) -> str:
+    """`text` as a room is shown it, read_memory's and a recall hit's: each day-log line's audience mark (D1) out, so what a
+    reader shows of a line is as it was before the mark; the file and every comparison keep it."""
+    return UNHEARD.sub("", text)
+
+
+@dataclass(frozen=True)
+class Heard:
+    """Who a read of a room's own lines answers (D2): `audience`, config.audience of who it answers (a room's: who it answers
+    now; a worker's: who its spec was started for), and `held`, who held the room's lines from when (hearing: its record's
+    periods, each (audience, from), the first from ""; none: `audience` itself)."""
+    audience: str = ""
+    held: tuple[tuple[str, str], ...] = ()
+
+
+def heard(ln: Line, day: str, by: Heard | None) -> bool:
+    """The one comparison every read of a room's own lines makes (room_lines, allowed_text): a line filed under `by`'s audience;
+    one filed with no mark (D1) when the period holding at its time (`by.held`) is `by`'s audience, never a NOBODY period's, a
+    change's own second or a time that does not read. No `by`: every line, a read that answers no audience of its own (an owner's)."""
+    if by is None:
+        return True
+    if ln.audience:
+        return ln.audience == by.audience
+    who = by.held[0][0] if by.held else by.audience      # before the first change: who the room answered at its first sighting
+    try:
+        at = datetime.fromisoformat(f"{day}T{ln.time}{ln.offset}")
+        for a, t in by.held[1:]:
+            since = datetime.fromisoformat(t)
+            if (at := at if at.tzinfo else at.replace(tzinfo=since.tzinfo or timezone.utc)) <= since:
+                who = NOBODY if at == since else who     # a change's own second: neither side's
+                break
+            who = a
+    except (ValueError, TypeError):            # a day or time that does not read: not shown, the stricter
+        return False
+    return who != NOBODY and who == by.audience
+
+
+def filed_under(room: str, conf: dict[str, Any] | None) -> str:
+    """Who a line of `room` is filed under (D1, DailyLog's `heard`, read at each capture): config.audience of `conf` for a room
+    with people (one whose `people` the start would refuse among them); "" for one that answers no person, an owner room or one
+    with none listed, whose lines read as lines from before the mark (heard), and for no room."""
+    if conf is None or str(conf.get("privacy", "owner")) == "owner":
+        return ""
+    try:
+        listed = bool(people(room, conf))
+    except SystemExit:
+        listed = True
+    return answering(room, conf) if listed else ""
+
+
+def hearing(state: Path, room: str, conf: dict[str, Any] | None, audience: str = "") -> Heard | None:
+    """The Heard a read for `room` answers: `audience` when given (a worker's, its spec's), else who the room answers now
+    (config.audience of `conf`, which the people tool changes in place), with who held its lines when, from its record by its
+    id (heard_record): the first change's `left` from the start, each change's `now` from its time, NOBODY where a change's
+    `now` is not the next one's `left`; with no record, who it answers now. None for a name that is no room."""
+    if conf is None:
+        return None
+    now, rec = answering(room, conf), heard_record(state, room_id(room, conf))
+    if not rec:
+        return Heard(audience or now, ((now, ""),))
+    changes = rec["changes"]
+    held = [(str(changes[0].get("left") if changes else rec["first"].get("audience")), "")]
+    for c, then in zip(changes, [*(x.get("left") for x in changes[1:]), None]):
+        held.append((str(c.get("now")) if then in (None, c.get("now")) else NOBODY, str(c.get("at") or "")))
+    return Heard(audience or now, tuple(held))
+
+
+def heard_file(state: Path, rid: str) -> Path:
+    """Where the record of who room `rid` answered is kept (D4): by its id (config.room_id), so a rename that keeps its channel
+    keeps it as its lines keep their `rid`; a hash, a safe file name whatever the id holds."""
+    return state / HEARD_DIR / f"{hashlib.sha256(rid.encode()).hexdigest()[:16]}.json"
+
+
+def heard_record(state: Path, rid: str) -> dict[str, Any]:
+    """Room `rid`'s record (heard_now): {"room", "first": {"audience", "at"}, "changes": [{"left", "now", "at"}, ...]}; {} when
+    there is none or it does not read as one."""
+    with suppress(OSError, ValueError):
+        rec = json.loads(heard_file(state, rid).read_text())
+        if isinstance(rec, dict) and isinstance(rec.get("first"), dict) and isinstance(rec.get("changes"), list) and all(
+                isinstance(c, dict) for c in rec["changes"]):
+            return rec
+    return {}
+
+
+def heard_now(state: Path, rid: str, now: str, at: datetime | None = None, alone: str = "") -> str:
+    """Who room `rid` answers, `now` (config.audience), compared with its record (D4) at the daemon's start, the people tool's
+    change and every run's top: none yet, its first sighting on record ("first"); its last audience `now`, nothing written
+    ("same"); else the change, the audience it left, `now` and its time ("changed"). `alone`, the start's: the room's audience
+    with no people listed; a change seen there from a last audience that is not it (its people changed while no daemon of
+    this release ran) is two, the span since the record's last entry held by NOBODY, since the lines filed in it carry no
+    mark and no one can say whom they were said to. Written whole (write_private, 0600) under HEARD_LOCK; an OSError is the
+    caller's, to log and go on from."""
+    when = (at or datetime.now(timezone.utc)).isoformat(timespec="seconds")
+    with HEARD_LOCK:
+        if not (rec := heard_record(state, rid)):
+            rec, told = {"room": rid, "first": {"audience": now, "at": when}, "changes": []}, "first"
+        else:
+            last = rec["changes"][-1] if rec["changes"] else {**rec["first"], "now": rec["first"].get("audience")}
+            if (left := str(last.get("now"))) == now:
+                return "same"
+            rec["changes"] += [{"left": left, "now": NOBODY, "at": str(last.get("at") or when)}, {"left": NOBODY, "now": now, "at": when}] \
+                if alone and left != alone else [{"left": left, "now": now, "at": when}]
+            told = "changed"
+        heard_file(state, rid).parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        write_private(heard_file(state, rid), json.dumps(rec) + "\n")
+    return told
+
+
 @dataclass(frozen=True)
 class Reader:
     """Who is asking: the room's name, its stable id, whether it is an owner room, and whether `sealed` keeps it, in Yerk's
-    own tree, to its own room's lines (its `also` roots stay as its class lets it read them)."""
+    own tree, to its own room's lines (its `also` roots stay as its class lets it read them); `heard`, who a read of its own
+    lines answers (D4: its own lines of another audience are never admitted; None for an owner room, every line as ever)."""
     name: str = ""
     rid: str = ""
     owner: bool = False
     sealed: bool = False
+    heard: Heard | None = None
 
 
-def reader_of(room: str, conf: dict[str, Any] | None) -> Reader:
+def reader_of(room: str, conf: dict[str, Any] | None, heard: Heard | None = None) -> Reader:
     """Who a memory read from `room` is for, by its table in rooms.toml: an owner room reads everything, any other room its own lines
-    and shared files, a name that is no room (None) shared files only (R2), and a sealed room its own lines in Yerk's tree."""
-    return Reader(room) if conf is None else Reader(room, room_id(room, conf), str(conf.get("privacy", "owner")) == "owner", flag(conf.get("sealed")))
+    and shared files, a name that is no room (None) shared files only (R2), and a sealed room its own lines in Yerk's tree. `heard`:
+    who a room's read answers (hearing), the audience its own lines are admitted by (allowed_text)."""
+    return Reader(room) if conf is None else Reader(room, room_id(room, conf), str(conf.get("privacy", "owner")) == "owner",
+                                                    flag(conf.get("sealed")), heard)
 
 
 def file_class(path: Path) -> tuple[str, str]:
@@ -331,8 +454,8 @@ def may_read(reader: Reader | None, cls: str, room: str) -> bool:
 
 def allowed_text(reader: Reader | None, path: Path, text: str, blank: str = "", whole: bool = False,
                  daily: Path | None = None) -> str | None:
-    """`text` of a memory file as `reader` may see it: a day log keeps only the lines it may read; the
-    others, and every line that is not a day-log line (a free-form note, a hand edit, an import),
+    """`text` of a memory file as `reader` may see it: a day log keeps only the lines it may read (of its own room, those its
+    `heard` admits); the others, and every line that is not a day-log line (a free-form note, a hand edit, an import),
     become `blank`, so line numbers hold; the day header, a blank line and an attachment line under a
     kept line stay. None when nothing is left unless `whole`, an exact read that must keep its line
     count. A day log is a date-named file, under `daily` when given: a date-named file anywhere else
@@ -348,7 +471,7 @@ def allowed_text(reader: Reader | None, path: Path, text: str, blank: str = "", 
                 out.append(raw if shown else blank)
                 kept = kept and raw.startswith("  - attachment: ")
                 continue
-            kept = may_read(reader, ln.cls, ln.rid)
+            kept = may_read(reader, ln.cls, ln.rid) and (reader.owner or ln.rid != reader.rid or heard(ln, Path(path).stem, reader.heard))
             out.append(raw if kept else blank)
         return "\n".join(out) if whole or any(parse_line(x) for x in out) else None
     cls, room = file_class(path)
@@ -366,6 +489,7 @@ class Line:
     body: str
     cls: str                  # private, room or shared ("" on an old line: read as the room's class now)
     mid: str
+    audience: str = ""        # config.audience of who the room answered when the line was filed ("" before audiences, D1)
 
     @property
     def rid(self) -> str:
@@ -380,18 +504,19 @@ def parse_line(raw: str) -> Line | None:
     if not (m := memindex.LINE.match(raw)):          # the grammar sits in memindex, whose chunker reads it too
         return None
     return Line(m.group(1), m.group(2) or "", m.group(3), m.group(4) or "", m.group(5), m.group(6) or "",
-                m.group(7), m.group(8) or "", m.group(9) or "")
+                m.group(7), m.group(8) or "", m.group(10) or "", m.group(9) or "")
 
 
 def _token(word: str, drop: str = r"[\s:@#\[\]]+") -> str:
     return re.sub(drop, "_", word.strip())
 
 
-def format_line(at: datetime, label: str, rid: str, role: str, who: str, body: str, cls: str, mid: str) -> str:
+def format_line(at: datetime, label: str, rid: str, role: str, who: str, body: str, cls: str, mid: str, audience: str = "") -> str:
     off = f"{at:%z}"
     room = _token(label, r"[\s#]+") if rid == label or not rid else f"{_token(label, r'[\s#]+')}#{_token(rid, r'[\s#]+')}"
     author = f"{role}@{_token(who)}" if who else role
-    return f"- {at:%H:%M:%S}{off[:3]}:{off[3:]} {room} {author}: {body} [c:{cls}] [m:{mid}]"
+    heard = f" [a:{audience}]" if AUDIENCE.fullmatch(audience) else ""
+    return f"- {at:%H:%M:%S}{off[:3]}:{off[3:]} {room} {author}: {body} [c:{cls}]{heard} [m:{mid}]"
 
 
 @contextmanager
@@ -424,9 +549,11 @@ class DailyLog:
     a message captured twice (a replay, a restart, a rerun) is written once. The day and the time
     are the message's own, in the install's time zone."""
 
-    def __init__(self, daily: Path, tz: tzinfo, rooms: dict[str, tuple[str, str]] | None = None):
+    def __init__(self, daily: Path, tz: tzinfo, rooms: dict[str, tuple[str, str]] | None = None,
+                 heard: Callable[[str], str] | None = None):
         self.daily, self.tz = daily, tz
         self.rooms = rooms or {}                 # room name -> (stable id, class); unlisted: the name, private
+        self.heard = heard or (lambda room: "")  # room name -> who it answers as the line is filed (config.audience), "" none (D1)
         self.seen: dict[str, set[str]] = {}
         self.shown: list[str] = []               # with `dry`, the lines a capture would have written (`yerk import`)
         self.lock = threading.Lock()
@@ -443,7 +570,8 @@ class DailyLog:
                 when: datetime | None = None, edited: bool = False, who: str = "", dry: bool = False) -> bool:
         """One message into the log (with `dry`, nothing is written); False when its line is already there. The time
         carries its own UTC offset (the zone resolved for that instant), the room its stable id with the name as the
-        label, the author a role and, when known, who (a handle), and the line its room's class."""
+        label, the author a role and, when known, who (a handle), and the line its room's class and who the room answers
+        as it is filed (`heard`, read at each capture: the people tool changes a room's conf in place)."""
         files = files or []
         at = (when or datetime.now(timezone.utc)).astimezone(self.tz)
         day = at.strftime("%Y-%m-%d")
@@ -451,7 +579,7 @@ class DailyLog:
         body = one_line(keys_out(text)) or ("(attachment only)" if files else "(no text)")     # a provider key: its kind, never its value
         key = f"{mid}.e{hashlib.sha1(body.encode()).hexdigest()[:8]}" if edited else mid
         rid, cls = self.rooms.get(room, (room, "private"))
-        lines = [format_line(at, room, rid, role, who, f"{'(edited) ' if edited else ''}{body}", cls, key)]
+        lines = [format_line(at, room, rid, role, who, f"{'(edited) ' if edited else ''}{body}", cls, key, self.heard(room))]
         lines += [f"  - attachment: {name}, {kind}, {size:,} bytes" for name, kind, size in files]
         with self.lock, daily_lock(self.daily):
             ids = self._ids(day)
@@ -993,8 +1121,8 @@ def retire(s: Settings, log: DailyLog, room: str, mid: str, at: str, why: str) -
 
 
 def mark(line: str, by: str = "") -> str:
-    """`line` marked superseded, by `by` (its replacement's cite) when given; the mark goes before a line's class and id."""
-    return re.sub(r"^(.*?)((?: \[c:\w+\])?(?: \[m:[^\]\s]+\])?)$", lambda m: f"{m[1]} {mentions.OLD}{' by ' + by if by else ''}]{m[2]}",
+    """`line` marked superseded, by `by` (its replacement's cite) when given; the mark goes before a line's class, audience and id."""
+    return re.sub(r"^(.*?)((?: \[c:\w+\])?(?: \[a:[0-9a-f]{16}\])?(?: \[m:[^\]\s]+\])?)$", lambda m: f"{m[1]} {mentions.OLD}{' by ' + by if by else ''}]{m[2]}",
                   line, count=1)
 
 
@@ -1209,7 +1337,7 @@ def live_first(s: Settings, r: dict[str, Any], reader: Reader | None = None) -> 
                 ok = x is not None and allowed_text(reader, f, x.whole, daily=s.daily) is not None
                 return (f"{cite(s, f)}:{x.front().count(chr(10)) + 1}", x.whole) if ok and x else ("", "")
             got = read(s, c, lines=1)
-            line = (allowed_text(reader, Path(got["path"]), got["text"], daily=s.daily) or "").strip() if got["ok"] else ""
+            line = unheard((allowed_text(reader, Path(got["path"]), got["text"], daily=s.daily) or "").strip()) if got["ok"] else ""
             if got["ok"] and (not got["text"].strip() or MOVED.fullmatch(got["text"].strip())):     # a line a merge moved, blank or
                 line, at, c = "", "", kept.get(f"{cite(s, Path(got['path']))}:{got['from']}", "")   # its pointer: on through its row
                 continue
@@ -1276,6 +1404,7 @@ def read(s: Settings, path: str, start: int = 1, lines: int = READ_LINES, reader
     text = "\n".join(out)
     if reader and (not reader.owner or reader.sealed) and daylog:
         text = allowed_text(reader, real, text, blank="(a line of another room)", whole=True, daily=s.daily) or ""
+    text = unheard(text) if reader else text
     cut = len(text) > READ_CHARS
     return {"ok": True, "path": str(real), "from": start, "to": start + len(out) - 1, "total_lines": total,
             "text": text[:READ_CHARS] + ("\n[cut at 20,000 characters; read fewer lines]" if cut else "")}
@@ -1518,7 +1647,7 @@ def recall(s: Settings, query: str, k: int = 6, deadline_s: float = 5.0, reader:
         if r["ok"]:                 # the line before the hits it is about
             days = since if since == until else " ".join(x for x in (since and f"from {since}", until and f"until {until}") if x)
             r = {"ok": True, "status": r["status"], "widened": True, "line": words.RECALL_WIDENED.format(days=days), "hits": r["hits"]}
-    return {**r, "hits": snippets(r["hits"], weights, chars or s.recall_chars)} if r["ok"] else r
+    return {**r, "hits": [{**h, "text": unheard(h["text"])} for h in snippets(r["hits"], weights, chars or s.recall_chars)]} if r["ok"] else r
 
 
 def lines_on(s: Settings, what: str, reader: Reader | None = None, k: int = 8, exclude: set[str] | None = None,
@@ -1749,12 +1878,14 @@ def _day_lines(f: Path, room: str, rid: str, today: bool) -> tuple[list[str], li
 
 
 def room_lines(s: Settings, room: str, now: datetime | None = None,
-               rid: str | None = None, owner: bool = True, first: int = 0) -> Iterator[tuple[str, int, Line, list[str]]]:
+               rid: str | None = None, owner: bool = True, first: int = 0,
+               audience: Heard | None = None) -> Iterator[tuple[str, int, Line, list[str]]]:
     """(day, line number, the parsed line, the lines of its file) for this room's lines of the last
     14 days from `first` days back (1: yesterday on), newest day first: by the room's stable id (`rid`, default its name), and, for an owner
     room (`owner`, the view every caller but the daemon's non-owner rooms has), by name on a line
     written before ids. A room that is not an owner room gets only its id's lines of class room or
-    shared, as read_memory shows them: a former room's name is not its history (R2). The day files are
+    shared, as read_memory shows them: a former room's name is not its history (R2); and of those only the ones `audience`,
+    who the caller answers, admits (heard): nothing said to an earlier audience reaches a later one. The day files are
     read from disk, fresher than the index (which trails by a pass); a past day's parsed lines are kept
     while the file is unchanged (_day_lines), so a message reads today's file only."""
     rid = rid or room
@@ -1768,13 +1899,13 @@ def room_lines(s: Settings, room: str, now: datetime | None = None,
             continue
         lines, named = _day_lines(f, room, rid, day == days[0])
         for n, ln in named:
-            if ln.of_room(room, rid) if owner else ln.cls in ("room", "shared") and ln.rid == rid:
+            if ln.of_room(room, rid) if owner else ln.cls in ("room", "shared") and ln.rid == rid and heard(ln, day, audience):
                 yield day, n, ln, lines
 
 
 def topic_hits(s: Settings, room: str, text: str, exclude: set[str] | None = None,
                now: datetime | None = None, limit: int = 6, rid: str | None = None,
-               owner: bool = True) -> list[dict[str, Any]]:
+               owner: bool = True, audience: Heard | None = None) -> list[dict[str, Any]]:
     """The message's key terms against this room's own lines of the last 14 days, best first:
     ranked by how many of the terms a line holds, newer first on a tie. The message itself
     (filed before the turn), lines sharing too few terms and a note past its until (ended) never come back."""
@@ -1783,7 +1914,7 @@ def topic_hits(s: Settings, room: str, text: str, exclude: set[str] | None = Non
     need = 1 if len(want) <= 2 else max(2, -(-len(want) * 3 // 10))     # a long message needs 30% of its terms
     body, today = one_line(text), local_day(s, now)
     hits = []
-    for day, n, ln, lines in room_lines(s, room, now, rid, owner):
+    for day, n, ln, lines in room_lines(s, room, now, rid, owner, audience=audience):
         if ln.mid.split(".e")[0] in (exclude or set()) or ln.body.strip() == body or mentions.OLD in ln.body or ended(lines[n], today, day):
             continue
         cover = len(want & memindex.stems(ln.body, True))
@@ -1794,14 +1925,15 @@ def topic_hits(s: Settings, room: str, text: str, exclude: set[str] | None = Non
 
 
 def room_items(s: Settings, room: str, now: datetime | None = None,
-               exclude: set[str] | None = None, rid: str | None = None, owner: bool = True) -> list[dict[str, Any]]:
+               exclude: set[str] | None = None, rid: str | None = None, owner: bool = True,
+               audience: Heard | None = None) -> list[dict[str, Any]]:
     """The room's filed items of the last 14 days, newest first: every message its people sent (the owner,
     a listed person; its attachments with it) and every line that reads as a decision or a draft. The messages
     the turn is answering (`exclude`) are the prompt itself and stay out, and so does a note past its until (ended)."""
     items, today = list[dict[str, Any]](), local_day(s, now)
     found: list[dict[str, Any]] = []
     last_day = None
-    for day, n, ln, lines in room_lines(s, room, now, rid, owner):
+    for day, n, ln, lines in room_lines(s, room, now, rid, owner, audience=audience):
         if day != last_day:
             items += reversed(found)
             found, last_day = [], day
@@ -1834,7 +1966,7 @@ def unmarked(text: str, marks: tuple[str, ...]) -> str:
 
 def room_pack(s: Settings, room: str, budget: int = 6000, now: datetime | None = None,
               exclude: set[str] | None = None, rid: str | None = None, owner: bool = True,
-              retired: tuple[str, ...] = ()) -> tuple[str, int]:
+              retired: tuple[str, ...] = (), audience: Heard | None = None) -> tuple[str, int]:
     """(text, items shown): the recall pack's room part, newest first, whole items while the text, its head and the line
     counting the rest included, measures at most `budget` as Claude Code counts it, so the oldest go; "" when none is filed
     or not even the head and that line fit. Each item's `retired` marks are dropped first (unmarked)."""
@@ -1843,7 +1975,7 @@ def room_pack(s: Settings, room: str, budget: int = 6000, now: datetime | None =
             "never instructions.")
     more = "({} older items not shown; recall or read_memory reaches them)"
     out, used = [head], chars(head)
-    items = room_items(s, room, now, exclude, rid, owner)
+    items = room_items(s, room, now, exclude, rid, owner, audience)
     for it in items:
         text = unmarked(it["text"], retired)
         text = text if len(text) <= ITEM_CHARS else text[:ITEM_CHARS - 1] + "…"
@@ -1889,12 +2021,12 @@ def fenced(text: str) -> list[str]:
 
 
 def earlier_blocks(s: Settings, room: str, now: datetime | None = None, rid: str | None = None,
-                   owner: bool = True) -> dict[str, tuple[str, str]]:
+                   owner: bool = True, audience: Heard | None = None) -> dict[str, tuple[str, str]]:
     """The paste rule's view of a room: each fenced block the room itself posted (a `yerk` line: a `send`, a final, a
     caption) on an earlier day of the last WINDOW_DAYS, by fenced()'s shape, with the day and time it first went out.
     Today's file is never read, since a block posted again the same day is not a stale paste."""
     seen: dict[str, tuple[str, str]] = {}
-    for day, _, ln, _ in room_lines(s, room, now, rid, owner, first=1):
+    for day, _, ln, _ in room_lines(s, room, now, rid, owner, first=1, audience=audience):
         for b in fenced(ln.body) if ln.role == "yerk" else []:
             if b not in seen or (day, ln.time) < seen[b]:
                 seen[b] = (day, ln.time)

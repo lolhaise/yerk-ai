@@ -9,6 +9,9 @@ for every room, so every room shares the same one best way of doing each thing.
   takes an earlier one's (until 2026-11-11 the count restarted each day; curate.rules gives its own proposals the numbers the
   day's needs leave and keeps their blocks when it rewrites the page), and one line in the machine room.
 - Folded: a filing naming the ability of an open need (`same`) is a line under it, its count + 1, never a second builder.
+  A need is of one side of the wall (`side`: the owner's rooms, or one room with people): a filing folds into its own side's
+  need alone and rides one across the wall as a need of its own (`riding`, live with it, never built), and each room hears
+  its own words (`own`, `told`), never another side's.
 - `yerk needs build DAY N`: the need as a worker brief (`brief`: the asks, the tries, the repo, the shape of done) on [needs]
   account (default: [curate] account), its card in the machine room. A worker never pushes or opens a PR (gates.EXTERNAL), so
   it commits a branch; the push and the PR come from outside it and the owner's cold read merges, so one deploy gives every
@@ -28,13 +31,14 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import os
 import re
 import shlex
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timezone, tzinfo
 from pathlib import Path
 from typing import Any, Callable, TypeGuard
 
@@ -56,6 +60,7 @@ FLIGHT = ("building", "built", "pr", "fixing", "reading", "folding", "merged", "
 ROAD = (*FLIGHT, "ready")                          # [needs] at_once above 1: a need in one takes a slot (Pipeline.road)
 CLOSED = ("merged", "deploying", "live")           # a filing of the same ability after these is a new need
 DOWN = "declined"                                  # turned down on the owner's word (`turn_down`): never built, never closed
+ANSWER = ("ok", "day", "n", "ability", "count", "folded", "again", "state", "down")   # `file`'s keys a room reads, no other
 TOKEN = re.compile(r"[^\s'\"`;,()<>]+")
 NAMED = re.compile(r"(?:need )?#?(\d+)(?: of (\d{4}-\d\d-\d\d))?|(\d{4}-\d\d-\d\d) #?(\d+)", re.I)   # `named`: 12, 12 of DAY, DAY 12
 TASKS = ["worktree on its own branch", "the ability, with its tests", "the full suite green", "GUIDE, CHANGELOG, abilities",
@@ -127,12 +132,36 @@ def filed(a: dict[str, Any]) -> str:
     return f"- {a['room']}, {a['at']}: asked: {a['asked']}; tried: {a['tried']}; needed: {a['needed']}{did} [m:{a['mid']}]"
 
 
+def side(a: dict[str, Any]) -> str:
+    """A filing's side of the wall: "" for an owner's room's (one filed before the stamp reads as one), else its room."""
+    return "" if a.get("owner", True) else str(a["room"])
+
+
+def own(r: dict[str, Any], room: str, mine: Callable[[str], bool]) -> str:
+    """What `room` asked for in need `r`, its first filing's words; "" when it has none there, or when that filing reads as
+    an owner's room's and `room` is not the owner's now (`mine`)."""
+    a = next((x for x in r.get("asks") or () if x.get("room") == room), None)
+    return "" if a is None or not side(a) and not mine(room) else str(a["needed"])
+
+
+def told(r: dict[str, Any], mine: bool, rides: dict[str, Any] | None = None) -> str:
+    """Its state as a filing room hears it: a need riding another "live" or "filed", nothing of the need it rides, or
+    NEED_DOWN_TOLD while that one (`rides`, as `find` reads it now) is turned down; a need turned down NEED_DOWN_TOLD, its
+    why to an owner's room alone (`mine`); any other `said`."""
+    if r.get("state") == DOWN:
+        return said(r) if mine else words.NEED_DOWN_TOLD
+    if r.get("rides"):
+        return words.NEED_DOWN_TOLD if (rides or {}).get("state") == DOWN else "live" if r.get("state") == "live" else "filed"
+    return said(r)
+
+
 def said(r: dict[str, Any]) -> str:
     """Its state in words: filed, queued (and what it waits behind), building WORKER, built on branch B (no PR seen yet), PR N
     and its checks (and a fix owed), fixing PR N (k of the cap its fix started with), cold read of PR N, read cold and waiting
-    its turn to land or landing (ready), main folded in at its turn (folding), held: why, stuck: why, merged, deploying, live."""
+    its turn to land or landing (ready), main folded in at its turn (folding), held: why, stuck: why, merged, deploying, live,
+    riding need N of DAY (`file`: the same ability filed across the wall, live with it)."""
     st, last, pr = str(r.get("state", "filed")), f", last build {r['last']}" if r.get("last") else "", r.get("pr")
-    ran, plug = [v[0] for v in dict(r.get("checks") or {}).values()], with_plugins(r)
+    ran, plug, rides = [v[0] for v in dict(r.get("checks") or {}).values()], with_plugins(r), dict(r.get("rides") or {})
     return {"queued": "queued behind a need in flight, a need waiting on its checks or the machine's hold; it starts by itself",
             "building": f"building {r.get('worker')}", "built": f"built on branch {r.get('branch')}{plug}",
             "pr": f"PR {pr}" + (f", checks {ran.count('success')} of {len(ran)} passed" if ran else "") + plug
@@ -141,7 +170,8 @@ def said(r: dict[str, Any]) -> str:
             "reading": f"cold read of PR {pr}{plug}, {r.get('worker')}", "held": f"held: {' '.join(str(r.get('why')).splitlines())}",
             "ready": f"PR {pr} read cold at {str(r.get('read_head'))[:7]}{plug}, " + ("landing" if r.get("landing") else "waiting its turn to land"),
             "folding": f"PR {pr}, origin/main folded in at its turn to land (no fix counted), {r.get('worker')}",
-            "stuck": f"stuck: {r.get('why')}", DOWN: "turned down by the owner" + f": {r.get('why')}" * bool(r.get("why")),
+            "stuck": f"stuck: {r.get('why')}", DOWN: words.NEED_DOWN_TOLD + f": {r.get('why')}" * bool(r.get("why")),
+            "riding": f"riding need {rides.get('n')} of {rides.get('day')}",
             "merged": f"merged, PR {pr}", "deploying": f"merged, PR {pr}, deploying", "live": f"live, PR {pr}"}.get(st, "filed" + last)
 
 
@@ -188,40 +218,48 @@ def page(s: Settings, rows: list[dict[str, Any]], day: str) -> Path:
 
 
 def file(s: Settings, state: Path, room: str, mid: str, asked: str, tried: str, needed: str, shadow: str = "",
-         now: float | None = None) -> dict[str, Any]:
-    """One filing: folded into the open need of the same ability (its count + 1), else a new need numbered past every
-    proposal of the day and every need of any day; the page's block written. A retried call files once."""
-    a = {k: one_line(v).strip() for k, v in (("asked", asked), ("tried", tried), ("needed", needed), ("shadow", shadow))}
+         now: float | None = None, *, mine: Callable[[str], bool]) -> dict[str, Any]:
+    """One filing, stamped with its side (`mine`: whether `room` is the owner's): folded into the open need of the same
+    ability whose every filing is of its side (its count + 1), else a new need riding the first open one across the wall
+    that rides none (`riding`: built once, live with it), else a new need; a new one numbered past every proposal of the
+    day and every need of any day, the page's block written. A retried call files once. The answer names the room's own
+    words alone (`own`, `told`); `rides` is for the daemon, never the room (ANSWER)."""
+    a: dict[str, Any] = {k: one_line(v).strip() for k, v in (("asked", asked), ("tried", tried), ("needed", needed), ("shadow", shadow))}
     if not (a["asked"] and a["tried"] and a["needed"]):
         return {"ok": False, "error": "a need is three things, each as text: what was asked, what you tried, what you needed"}
     at = datetime.fromtimestamp(time.time() if now is None else now, timezone.utc).astimezone(s.tz)
-    a |= {"room": room, "at": f"{at:%Y-%m-%d %H:%M}", "mid": mid}
+    a |= {"room": room, "at": f"{at:%Y-%m-%d %H:%M}", "mid": mid, "owner": bool(mine(room))}
     with daily_lock(s.daily):                          # the memory writers' lock: curate's rewrite of the page waits on it too
         try:
             rows = load(state)
         except Unreadable as e:
             return {"ok": False, "error": str(e)}
-        r = next((x for x in rows if x.get("state") not in CLOSED and same(str(x["ability"]), a["needed"])), None)
+        like = [x for x in rows if x.get("state") not in CLOSED and same(str(x["ability"]), a["needed"])]
+        r = next((x for x in like if {side(y) for y in x["asks"]} == {side(a)}), None)
         again = r is not None and any((x["room"], x["mid"], x["needed"]) == (room, mid, a["needed"]) for x in r["asks"])
         if r is None:
             day, p = at.date().isoformat(), s.root / FOLDER / f"{at.date().isoformat()}.md"
             used = {int(x) for x in HEAD.findall(p.read_text())} if p.is_file() else set()
-            r = {"day": day, "n": max(used | {int(x["n"]) for x in rows}, default=0) + 1,
-                 "ability": a["needed"], "state": "filed", "asks": []}
+            m = next((x for x in like if x.get("state") != "riding"), None)      # a rider is never ridden: no chain
+            r = {"day": day, "n": max(used | {int(x["n"]) for x in rows}, default=0) + 1, "ability": a["needed"],
+                 **({"state": "riding", "rides": {"day": m["day"], "n": m["n"]}} if m else {"state": "filed"}), "asks": []}
             rows.append(r)
         if not again:
             r["asks"].append(a)
             write_private(state / STORE, json.dumps(rows, indent=1, ensure_ascii=False))
             page(s, rows, str(r["day"]))
-    return {"ok": True, "day": r["day"], "n": r["n"], "ability": r["ability"], "count": len(r["asks"]),
-            "folded": len(r["asks"]) > 1, "again": again, "state": said(r), "down": r.get("state") == DOWN}
+        m = find(rows, str(r["rides"]["day"]), int(r["rides"]["n"])) if r.get("rides") else None
+    return {"ok": True, "day": r["day"], "n": r["n"], "ability": own(r, room, mine), "count": len(r["asks"]),
+            "folded": len(r["asks"]) > 1, "again": again, "state": told(r, bool(mine(room)), m),
+            "down": r.get("state") == DOWN or (m or {}).get("state") == DOWN, "rides": r.get("rides")}
 
 
-def update(s: Settings, state: Path, day: str, n: int, changes: dict[str, Any],
+def update(s: Settings, state: Path, day: str, n: int, changes: dict[str, Any] | Callable[[dict[str, Any], list[dict[str, Any]]], dict[str, Any]],
            when: Callable[[dict[str, Any]], bool] | None = None) -> dict[str, Any] | None:
     """The need's record changed and its block written again, under the lock, so a check (`when`) and its change are one
     step; None when there is no such need or `when` does not hold; {"ok": False, "error"} when the store cannot be read.
-    A need turned down (DOWN) changes only where a `when` holds for it, so a step that raced the turn-down builds nothing."""
+    A need turned down (DOWN) changes only where a `when` holds for it, so a step that raced the turn-down builds nothing.
+    `changes` read off the need and the store (a function of both) is read under the same lock (Yerkd.need_back's rider)."""
     with daily_lock(s.daily):
         try:
             rows = load(state)
@@ -229,8 +267,8 @@ def update(s: Settings, state: Path, day: str, n: int, changes: dict[str, Any],
             return {"ok": False, "error": str(e)}
         if (r := find(rows, day, n)) is None or not (when(r) if when is not None else r.get("state") != DOWN):
             return None
-        r.update(changes)
-        if (w := changes.get("worker")) and w not in (r.get("workers") or []):   # every worker it has had: a hidden one's kin
+        r.update(c := changes(r, rows) if callable(changes) else changes)
+        if (w := c.get("worker")) and w not in (r.get("workers") or []):   # every worker it has had: a hidden one's kin
             r["workers"] = [*(r.get("workers") or []), w]
         write_private(state / STORE, json.dumps(rows, indent=1, ensure_ascii=False))
         page(s, rows, day)
@@ -260,6 +298,28 @@ def turn_down(s: Settings, state: Path, day: str, n: int, changes: dict[str, Any
         was.update(r)                                  # read under the lock, before the change: the worker to stop
         return r.get("state") not in (*CLOSED, DOWN)
     return update(s, state, day, n, {**changes, "state": DOWN, "worker": "", "landing": 0, "owed": []}, open_), was
+
+
+def back(r: dict[str, Any], rows: list[dict[str, Any]], by: str = "") -> dict[str, Any] | None:
+    """A turn-down taken back, read off the need and the store under the store's lock (update), on either road (Yerkd.need_back,
+    `yerk needs build` by hand): a rider (`rides`) whose need is on file, which can still go live in any state, rides it again,
+    never built by itself, live with it (Pipeline.riders); None for any other, a need of its own."""
+    on = bool(r.get("rides")) and find(rows, str(r["rides"]["day"]), int(r["rides"]["n"])) is not None
+    return {"state": "riding", "why": "", "back": by, "fails": 0} if on else None
+
+
+def filed_at(r: dict[str, Any], tz: tzinfo) -> float:
+    """When the need was filed, as its row has it: its first ask's minute (`file` writes each in the memory's zone, `tz`), else
+    its day's start; inf when the row says neither. No commit older than this is its merge (`pipeline.found`): this
+    repository's history holds older pull requests of the same numbers."""
+    def at(x: str) -> float | None:
+        try:
+            return datetime.strptime(x, "%Y-%m-%d %H:%M").replace(tzinfo=tz).timestamp()
+        except ValueError:
+            return None
+    t = min((x for a in r.get("asks") or [] if isinstance(a, dict) and (x := at(str(a.get("at")))) is not None), default=None)
+    t = at(f"{r.get('day')} 00:00") if t is None else t
+    return math.inf if t is None else t
 
 
 def listing(state: Path) -> list[str]:

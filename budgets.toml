@@ -14,7 +14,9 @@
 # 2026-12-13, need-2026-12-13-195 folded over need-2026-12-13-194 (main 057010e6, at 150,717): 150,979, main's 150,717
 # plus this branch's 262 on yerk_tools (its 150,861 less 16351469's 150,599); no other line lowered.
 # 2026-12-14, need-2026-12-14-201: 150,979 to 151,814, the 835 of `turn_down`'s entry on yerk_tools below; no other line lowered.
-total = 151814
+# 2026-12-14, pictures-lend-2026-12-14 over need-2026-12-14-201 (main 989c52f0, at 151,814): 151,814 to 152,816, the 1,002
+# of Yerk AI's `picture` tool's entry on yerk_tools below; no other line lowered.
+total = 152816
 
 # Load order, most stable first, so the cached start of the prompt survives.
 # The first parts are Claude Code's own (its default prompt, the built-in tools
@@ -688,10 +690,16 @@ total = 151814
 # the turn, its worker stopped and never built again, or taken back; the owner's rooms alone), 835 as a room's JSON spaces
 # its entry, measured the way the `codes` (826) and `usage` (769) lines were, each of those read again at its own figure on
 # this tree: yerk_tools 43,904 to 44,739. No other line was lowered to pay for it, the total rose by the 835 (to 151,814).
+# 2026-12-14, pictures-lend-2026-12-14 over need-2026-12-14-201 (main 989c52f0, at 44,739): Yerk AI's `picture` tool (a picture
+# made from words, or one of the room's edited, by the box's own image tool, which the daemon runs and lends; on in an owner
+# room, in a room with people only where its table says pictures = true), 1,002 as a room's JSON spaces its entry, built
+# from the MCP server as a room is handed it and measured the way the `new_room` (1,359) and `schedule` (4,115) lines were,
+# each read again at that figure on this tree: yerk_tools 44,739 to 45,741. No other line was lowered to pay for it, the
+# total rose by the 1,002: 151,814 to 152,816.
 [session_start.claude_code]
 claude_code_prompt = 10966
 builtin_tools = 12132
-yerk_tools = 44739
+yerk_tools = 45741
 deferred_tool_names = 6180
 mcp__hands__ = 16284
 mcp__web-ladder__web_image = 913
@@ -3907,4 +3915,78 @@ secs = 60
 # 2026-12-14, need-2026-12-14-201 folded again over post-roads-2-2026-12-13 (main 6237b472, at 51,121): 51,241, the
 # folded tree counted, 51,121 plus the branch's 120 (daemon.py 67, needs.py 28, words.py 13, mcp_server.py 9,
 # cli.py 3), no line both sides wrote alike; the files both changed, daemon.py and words.py, merged by themselves.
-lines = 51241
+# 2026-12-13, recall-audience-2026-12-12 (C5b, fix 20): a room with people given only what was said under the audience it
+# answers now, not folded to fit: memory.py 84 (a line's audience mark and its reading, the one comparison heard, hearing and
+# the change on record, the Reader's audience, the mark kept out of what a room is shown), workers.py 10 (a people worker's
+# audience beside its token), daemon.py 8, room.py 5 (the change put on record), move.py 2, context.py 1. 50,123: 50,013
+# plus 110.
+# 2026-12-14, recall-audience-2026-12-12 folded over room-tmp-2026-12-13 (main 576d2b8e, at 51,000): 51,110, the
+# folded tree counted, 51,000 plus the branch's 110 (its 50,123 less 2430aa66's 50,013: memory.py 84, workers.py 10,
+# daemon.py 8, room.py 5, move.py 2, context.py 1, cli.py 0, memindex.py 0), no line both sides wrote alike; the one
+# line both changed, workers.py's import line, holds both names; the five files both changed, cli.py, context.py,
+# daemon.py, room.py and workers.py, merged by themselves.
+# 2026-12-14, recall-audience-2026-12-12 (C5b, fix 20b part one): who each room answers kept on record by its id at the
+# start, at the people tool's change and at every run's top, a line with no mark given to the audience that held the room
+# at its time, the command line's writers by the one rule and the mark out of a read-in recall hit, not folded to fit:
+# memory.py 44 (heard_file, heard_record, heard_now and its lock, Heard's periods, heard and hearing by them; heard_changed
+# and HEARD gone), daemon.py 12 (the start's comparison for every room, join_added's before the conf changes), context.py
+# 11 (answered and filing beside answering), room.py 5 (the run's top), move.py 1, cli.py 0. 51,183: 51,110 plus 73.
+# 2026-12-15, recall-audience-2026-12-12 folded again over need-2026-12-14-201 (main 989c52f0, at 51,241): 51,424, the
+# folded tree counted, 51,241 plus the branch's 183 (memory.py 128, daemon.py 20, context.py 12, room.py 10, workers.py
+# 10, move.py 3), no line both sides wrote alike; the files both changed, cli.py and daemon.py, merged by themselves.
+# 2026-12-14, pictures-lend-2026-12-14 over need-2026-12-14-201 (main 989c52f0, at 51,241): a room makes and edits pictures
+# with the box's own image tool, OpenClaw's, which the daemon runs and lends (the owner's ask: a room gets what the box
+# already has, never a build of it), not folded to fit: pictures.py 82 (lend, envelope, failed, price), daemon.py 67
+# (PICTURE_TOOL, makes_pictures, spec_for's allow, tool_picture, picture_not_made), words.py 19 (the tool's words),
+# mcp_server.py 11 (the tool and its protocol line), ledger.py 5 (spend sets a row by its id), abilities.py 3 (OpenClaw's
+# config as a key), card.py 3 (its row names the model), config.py 2 (ROOM_WORDS' pictures). 51,433: 51,241 plus 192.
+# 2026-12-15, pictures-lend-2026-12-14 folded over recall-audience-2026-12-12 (main a636340c, at 51,424): 51,616, the
+# folded tree counted, 51,424 plus the branch's 192 (its 51,433 less 989c52f0's 51,241: pictures.py 82, daemon.py 67,
+# words.py 19, mcp_server.py 11, ledger.py 5, abilities.py 3, card.py 3, config.py 2), no line both sides wrote alike;
+# the one file both changed, daemon.py, merged by itself.
+# 2026-12-15, pictures-lend-2026-12-14 (fix 1): no value of a room reaches the box's image tool as one of its own flags, a
+# model not written as provider/model or a prompt starting with a dash refused before the spend row, not folded to fit:
+# daemon.py 2 (tool_picture's check), pictures.py 1 (MODEL_NAME), words.py 1 (PICTURE_BAD_VALUE). 51,620: 51,616 plus 4.
+# 2026-12-15, need-met-2026-12-14: before a room files a need, the need tool reads what the ask's own words name, a built
+# ability of the manifest or an entry of the private folder's lend list (lends.toml), and files nothing for either, not
+# folded to fit: abilities.py 62 (lends, the list read at each call, missing or unreadable an empty one said once; met, the
+# built ability or the lend an ask names, never a described one; the module's sentence), daemon.py 8 (the look before
+# needs.file, its answer and its ledger line), words.py 3. 51,693: main 949271d0's 51,620 plus 73.
+# 2026-12-15, account-switch-2026-12-14: a room's hop to another account keeps its own session on Claude Code 2.1.341 and
+# later, not folded to fit: accounts.py 3 (account_env's CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG, and two docstring lines on
+# why, and why never the --allow-account-switch flag). 51,696: main 6109c141's 51,693 plus 3.
+# 2026-12-15, recall-session-reads-2026-12-13 (C5b, fix 20b part two): a room session's own reads, its per-message recall,
+# its recall and its read_memory, read as the audience the session was made for, not as who its room answers at the call,
+# not folded to fit: mcp_server.py 21 (read_as, the set and its reset around the room's recall and read_memory, a call
+# with no request at all no session's; its imports), daemon.py 8 (the hook's set and reset; HEARD_BY's line moved out;
+# the reader's and the hook's sentences), memory.py 4 (HEARD_BY, its two comment lines and the import).
+# 51,729: main e775ca67's 51,696 plus 33.
+# 2026-12-15, live-rule-2026-12-14: a need released by hand is live only on a deploy that holds its own merge, not folded
+# to fit: pipeline.py 27 (found, a number's merge made since the need's filing; by_hand, done's merge from GitHub or else
+# origin/main, with that commit's own time; holds' fallback through found and its sentence), cli.py 15 (done reads the
+# row first, then records the merge and its time, or says none was found and writes nothing), needs.py 15 (filed_at and
+# its imports), words.py 3 (NEED_DONE_NONE, NEED_DONE_UNSEEN). 51,789: main 00ff4db9's 51,729 plus 60.
+# 2026-12-15, needs-across-rooms-2026-12-13: a need's words stay on their own side of the wall (a filing folds only into its
+# own side's need and rides one across the wall as a need of its own, live with it; every room hears its own words; a
+# need's lines and workers go to an owner's room alone), not folded to fit: needs.py 36 (side, own, told, ANSWER, the
+# stamp, the lookup, the answer, said's riding), pipeline.py 28 (hear, riders, room's owner read, say's owners), words.py 8
+# (seven lines), daemon.py 6 (tool_need's ride line, its keys and a refusal with no path, need_built's owner read),
+# doctor.py 1 (mine). 51,775: main e775ca67's 51,696 plus 79.
+# 2026-12-15, needs-across-rooms-2026-12-13 folded over recall-session-reads-2026-12-13 (main 00ff4db9, at 51,729):
+# 51,808, the folded tree counted, 51,729 plus the branch's 79 (its 51,775 less e775ca67's 51,696: needs.py 36,
+# pipeline.py 28, words.py 8, daemon.py 6, doctor.py 1), no line both sides wrote alike; the one file both changed,
+# daemon.py, merged by itself.
+# 2026-12-15, needs-across-rooms-2026-12-13 (fix 1): a riding need the owner turned down and takes back rides the need it
+# rode again while that need is on file, never built by itself, not folded to fit: daemon.py 6 (need_back's rider, read
+# with the store under its lock, and its line's clause), needs.py 1 (update reads a change off the need and the store under
+# its lock), words.py 1 (NEED_BACK_RIDES). 51,816: the fold's 51,808 plus 8.
+# 2026-12-15, needs-across-rooms-2026-12-13 folded over live-rule-2026-12-14 (main e56e9a17, at 51,789): 51,876,
+# the folded tree counted, 51,789 plus the branch's 87 (its 51,816 less 00ff4db9's 51,729: needs.py 37, pipeline.py 28,
+# daemon.py 12, words.py 9, doctor.py 1), no line both sides wrote alike; needs.py, pipeline.py and words.py, which
+# both changed, merged by themselves.
+# 2026-12-15, needs-across-rooms-2026-12-13 (fix 2, F5): `yerk needs build` by hand on a riding need the owner turned
+# down takes it back to riding the need it rode while that need is on file, in the claim's one step under the store's
+# lock, and starts no builder, not folded to fit: daemon.py 8 (the hand claim reads needs.back, its answer, the
+# take-back's line in took_back for both roads), needs.py 8 (back, fix 1's rule lifted out of need_back so both
+# roads read one). 51,892: the fold's 51,876 plus 16.
+lines = 51892

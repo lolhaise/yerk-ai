@@ -12,7 +12,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from test_needs import ASK, FLYER, listed, need, ops, twins
+from test_needs import ASK, FLYER, listed, merges, need, ops, twins
 from test_needs_pipeline import SLUG, end, pipe, row, to_pr  # noqa: F401
 
 from yerk_ai import cli, mcp_server, needs, words
@@ -106,13 +106,13 @@ def test_the_same_ability_filed_again_is_counted_on_the_turned_down_need_and_nev
     day = need(y, "example-room", *ASK)["day"]
     owner_says(y)
     assert down(y, "1")["ok"]
-    again = need(y, "her-room", *FLYER)                               # the same ability, from another room
-    assert (again["n"], again["count"], again["folded"], again["down"]) == (1, 2, True, True)
-    assert again["state"] == "turned down by the owner" and len(y.workers.launcher.calls) == 1
+    again = need(y, "her-room", *FLYER)                               # the same ability, from a room across the wall: it rides
+    assert (again["n"], again["count"], again["folded"], again["again"], again["down"]) == (2, 1, False, False, True)
+    assert again["state"] == "turned down by the owner" and again["ability"] == FLYER[2] and len(y.workers.launcher.calls) == 1
     assert again["next"] == words.FILED_NEXT.format(clause=words.NEED_DOWN_CLAUSE)
-    assert row(y, day)["state"] == needs.DOWN
+    assert row(y, day)["state"] == needs.DOWN and (len(row(y, day)["asks"]), row(y, day)["ability"]) == (1, ASK[2])
     fresh = need(y, "example-room", "post a reel", "no upload tool", "upload a video")    # another ability still builds
-    assert (fresh["n"], fresh["down"], row(y, day, 2)["state"]) == (2, False, "building")
+    assert (fresh["n"], fresh["down"], row(y, day, 3)["state"]) == (3, False, "building")
 
 
 def test_a_cold_read_in_flight_is_stopped_and_its_merge_verdict_merges_nothing(pipe):  # noqa: F811
@@ -213,7 +213,7 @@ def test_without_auto_a_turn_down_taken_back_is_filed_for_its_command(tmp_path):
     assert needs.find(needs.load(y.state), day, 1)["state"] == "filed" and y.workers.launcher.calls == []
 
 
-def test_no_step_of_the_pipeline_changes_a_turned_down_need_and_the_owners_own_commands_still_do(tmp_path, capsys):
+def test_no_step_of_the_pipeline_changes_a_turned_down_need_and_the_owners_own_commands_still_do(tmp_path, capsys, monkeypatch):
     """A step that raced the turn-down (an update with no check of its own) changes nothing; `yerk needs build` is the
     owner's own word and builds it, and `yerk needs done` records a person's merge. List shows it after the open ones."""
     y, rec = ops(tmp_path, "example-room")
@@ -228,6 +228,7 @@ def test_no_step_of_the_pipeline_changes_a_turned_down_need_and_the_owners_own_c
     assert asyncio.run(y.need_build({"day": day, "n": 1}))["ok"] is False          # the pipeline's own road: never
     assert asyncio.run(y.need_build({"day": day, "n": 1}, hand=True))["ok"] and row(y, day)["state"] == "building"
     needs.turn_down(y.memory, y.state, day, 1, {})
+    merges(monkeypatch)
     assert cli.main(["needs", "done", day, "1", "9", "--state", str(tmp_path), "--private", str(y.private)]) == 0
     assert row(y, day)["state"] == "merged"
 

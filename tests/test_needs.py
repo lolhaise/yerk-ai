@@ -16,7 +16,7 @@ import pytest
 from test_pictures import Rec, Units
 from test_remember import daemon
 
-from yerk_ai import cli, context, curate, mcp_server, needs, words, workers
+from yerk_ai import cli, context, curate, mcp_server, needs, pipeline, words, workers
 from yerk_ai.config import EXAMPLE_PRIVATE, REPO, budgets
 
 ASK = ("what does the picture in this post say", "web_fetch of the post: its text and the picture's address, no way to look at it",
@@ -38,6 +38,12 @@ def ops(tmp_path: Path, *rooms: str):
 
 def need(y, room: str, asked: str, tried: str, needed: str, shadow: str = "") -> dict:
     return asyncio.run(y.tool_need(room, asked, tried, needed, shadow))
+
+
+def merges(monkeypatch, sha: str = "c" * 40) -> None:
+    """`yerk needs done` finds its merge, `sha` made a minute ago (pipeline.by_hand, read against a history of its own in
+    test_needs_live.py), so a test of a road after the merge needs no history."""
+    monkeypatch.setattr(pipeline, "by_hand", lambda private, named, pr, since: {"ok": True, "sha": sha, "at": time.time() - 60})
 
 
 def listed(tmp_path: Path, capsys) -> list[str]:
@@ -145,7 +151,7 @@ def test_a_builders_brief_quoting_a_path_its_unit_hides_starts_and_tells_the_bui
     assert f"- Not there for you, since your unit hides them: {other}. " in (Path(r["staging"]) / "PROMPT.md").read_text()
 
 
-def test_build_starts_one_builder_on_the_needs_account_and_its_end_sets_the_state_list_and_done_follow(tmp_path, capsys):
+def test_build_starts_one_builder_on_the_needs_account_and_its_end_sets_the_state_list_and_done_follow(tmp_path, capsys, monkeypatch):
     y, rec = ops(tmp_path, "example-room", "her-room")
     units, names = y.workers.launcher, [a.name for a in y.accounts]
     y.conf["curate"], y.conf["needs"] = {"account": names[0]}, {"account": names[-1], "auto": False}
@@ -160,38 +166,40 @@ def test_build_starts_one_builder_on_the_needs_account_and_its_end_sets_the_stat
     assert (d / "BRIEF.md").read_text() == needs.brief(needs.find(needs.load(y.state), day, 1), REPO)
     assert (d / "TASKS.md").read_text().splitlines()[0] == "- [ ] worktree on its own branch"
     assert listed(tmp_path, capsys) == [f"{day} 1 building {r['id']}: {ASK[2]} (asked 1 time)"]
-    # the same ability from another room is folded into it: its count, no second builder, and build refuses a second
+    # the same ability from a room across the wall rides it: a need of its own, no second builder; build refuses a second
     f = need(y, "her-room", *FLYER)
-    assert (f["n"], f["count"], f["folded"]) == (1, 2, True) and len(units.calls) == 1
-    assert rec.lines[-1] == words.NEED_AGAIN.format(n=1, room="her-room", count=2, ability=ASK[2])
+    assert (f["n"], f["count"], f["folded"]) == (2, 1, False) and len(units.calls) == 1
+    assert rec.lines[-1] == words.NEED_RIDES.format(n=2, room="her-room", ability=FLYER[2], m=1)
     assert asyncio.run(y.control({"needs": {"action": "build", "day": day, "n": 1}})) == {
         "ok": False, "error": words.NEED_BUSY.format(n=1, state=f"building {r['id']}")}
     (d / "REPORT.md").write_text(f"PR 123: web_image reads a picture in a post\nbranch need-{day}-1 at abc1234\n")
     (d / "exit.json").write_text(json.dumps({"result": "success", "code": "exited", "status": "0"}))
     asyncio.run(y.workers.complete(r["id"]))
     assert rec.lines[-1] == words.NEED_PR.format(n=1, pr=123, ability=ASK[2]) and y.ledger.worker_get(r["id"])["relay"] == "skipped"
-    assert listed(tmp_path, capsys) == [f"{day} 1 PR 123: {ASK[2]} (asked 2 times)"]
+    assert f"{day} 1 PR 123: {ASK[2]} (asked 1 time)" in listed(tmp_path, capsys)            # each line read by its number
     text = (y.memory.root / needs.FOLDER / f"{day}.md").read_text()
-    assert "STATE: PR 123, asked 2 times" in text and text.count("\n## 1. need: ") == 1      # each change rewrites its one block
+    assert "STATE: PR 123, asked 1 time" in text and text.count("\n## 1. need: ") == 1       # each change rewrites its one block
+    merges(monkeypatch)
     assert cli.main(["needs", "done", day, "1", "123", "--state", str(tmp_path), "--private", str(EXAMPLE_PRIVATE)]) == 0
     assert capsys.readouterr().out.strip() == f"need 1 of {day}: merged, PR 123"
-    assert listed(tmp_path, capsys) == [f"{day} 1 merged, PR 123: {ASK[2]} (asked 2 times)"]
-    # a wall met again after the merge is a new need; a builder that ends with no branch files it again, to be built again
+    assert f"{day} 1 merged, PR 123: {ASK[2]} (asked 1 time)" in listed(tmp_path, capsys)   # after the open rider
+    # a wall met again after the merge is a new need, never a rider of a rider; a builder that ends with no branch files it
+    # again, to be built again
     again = need(y, "example-room", *ASK)
-    assert (again["n"], again["folded"]) == (2, False)
-    r2 = asyncio.run(y.control({"needs": {"action": "build", "day": day, "n": 2}}))
+    assert (again["n"], again["folded"]) == (3, False)
+    r2 = asyncio.run(y.control({"needs": {"action": "build", "day": day, "n": 3}}))
     (Path(r2["staging"]) / "REPORT.md").write_text("no branch: the suite would not run\n")
     (Path(r2["staging"]) / "exit.json").write_text(json.dumps({"result": "exit-code", "code": "exited", "status": "1"}))
     asyncio.run(y.workers.complete(r2["id"]))
-    assert rec.lines[-1].startswith(f"{words.NOT_DONE} need 2: its builder ") and rec.lines[-1].endswith(f"; filed again: {ASK[2]}")
-    assert listed(tmp_path, capsys)[0].startswith(f"{day} 2 filed, last build {r2['id']}: ")
-    r3 = asyncio.run(y.control({"needs": {"action": "build", "day": day, "n": 2}}))
+    assert rec.lines[-1].startswith(f"{words.NOT_DONE} need 3: its builder ") and rec.lines[-1].endswith(f"; filed again: {ASK[2]}")
+    assert any(x.startswith(f"{day} 3 filed, last build {r2['id']}: ") for x in listed(tmp_path, capsys))
+    r3 = asyncio.run(y.control({"needs": {"action": "build", "day": day, "n": 3}}))
     assert r3["ok"] and len(units.calls) == 3
     # a report that says "no branch" built nothing, whatever PR or branch its why names, on a clean exit too
-    (Path(r3["staging"]) / "REPORT.md").write_text(f"no branch: PR 98 already does it, so branch need-{day}-2 was never made\n")
+    (Path(r3["staging"]) / "REPORT.md").write_text(f"no branch: PR 98 already does it, so branch need-{day}-3 was never made\n")
     (Path(r3["staging"]) / "exit.json").write_text(json.dumps({"result": "success", "code": "exited", "status": "0"}))
     asyncio.run(y.workers.complete(r3["id"]))
-    assert listed(tmp_path, capsys)[0].startswith(f"{day} 2 filed, last build {r3['id']}: ")
+    assert any(x.startswith(f"{day} 3 filed, last build {r3['id']}: ") for x in listed(tmp_path, capsys))
 
 
 def test_a_persons_room_files_a_need_about_its_own_files_only_never_one_naming_another_rooms(tmp_path):
@@ -204,7 +212,8 @@ def test_a_persons_room_files_a_need_about_its_own_files_only_never_one_naming_a
     own = tmp_path / "rooms" / "her-room" / "work" / "inbox" / "m-3" / "lease.pdf"
     assert need(y, "her-room", "read my lease", f"Read {own} and ./inbox/m-3/lease.pdf: no text layer", "read a scanned PDF")["ok"]
     theirs = tmp_path / "rooms" / "her-room" / "work" / "notes.md"
-    assert need(y, "example-room", "read the notes", f"Read {theirs}: a scan", "read a scanned PDF")["folded"]   # the owner's room
+    o = need(y, "example-room", "read the notes", f"Read {theirs}: a scan", "read a scanned PDF")   # the owner's room rides it
+    assert (o["n"], o["folded"]) == (2, False)
 
 
 def test_curates_rewrite_of_the_page_keeps_each_need_its_number_and_its_block(tmp_path, monkeypatch):
@@ -234,15 +243,15 @@ def test_a_new_need_never_takes_a_number_an_earlier_need_held_whatever_its_day(t
     past every number a need on record holds; its day and number still name it everywhere."""
     y = daemon(tmp_path)
     noon = [datetime(2026, 11, d, 12, tzinfo=timezone.utc).timestamp() for d in (9, 10, 11)]
-    first = needs.file(y.memory, y.state, "example-room", "m-1", *ASK, now=noon[0])
+    first = needs.file(y.memory, y.state, "example-room", "m-1", *ASK, now=noon[0], mine=y.owner)
     later_day = datetime.fromtimestamp(noon[1], timezone.utc).astimezone(y.memory.tz).date().isoformat()
     assert later_day != first["day"] and not (y.memory.root / needs.FOLDER / f"{later_day}.md").exists()   # its page is empty
-    later = needs.file(y.memory, y.state, "her-room", "m-2", "post a reel", "no upload tool", "upload a video", now=noon[1])
+    later = needs.file(y.memory, y.state, "her-room", "m-2", "post a reel", "no upload tool", "upload a video", now=noon[1], mine=y.owner)
     assert (first["n"], later["day"], later["n"]) == (1, later_day, 2) and needs.find(needs.load(y.state), later_day, 2)["ability"] == "upload a video"
     # a day whose page already holds curate's proposals past every need's number: the need still goes past the page
     third = datetime.fromtimestamp(noon[2], timezone.utc).astimezone(y.memory.tz).date().isoformat()
     (y.memory.root / needs.FOLDER / f"{third}.md").write_text("".join(f"\n## {i}. cut: rule {i}\n" for i in range(1, 6)))
-    memo = needs.file(y.memory, y.state, "example-room", "m-3", "what does this voice memo say", "no audio tool", "hear a voice memo", now=noon[2])
+    memo = needs.file(y.memory, y.state, "example-room", "m-3", "what does this voice memo say", "no audio tool", "hear a voice memo", now=noon[2], mine=y.owner)
     assert (memo["day"], memo["n"]) == (third, 6) and "\n## 5. cut: rule 5\n" in (y.memory.root / needs.FOLDER / f"{third}.md").read_text()
 
 
@@ -259,11 +268,11 @@ def twins(y) -> None:
 def test_a_number_two_needs_hold_is_said_with_its_day_and_one_only_one_holds_reads_as_before(tmp_path):
     y, rec = ops(tmp_path, "example-room", "her-room")
     twins(y)
-    f = need(y, "her-room", "read my lease", "Read on the PDF: no text layer", "read scanned PDFs")
+    f = need(y, "example-room", "read my lease", "Read on the PDF: no text layer", "read scanned PDFs")   # m-1, not twins' m-0
     assert (f["day"], f["n"], f["folded"]) == ("2026-11-10", 81, True)
-    assert rec.lines[-1] == words.NEED_AGAIN.format(n="81 of 2026-11-10", room="her-room", count=2, ability="read a scanned PDF")
-    assert need(y, "her-room", "post a reel", "no upload tool", "upload a video")["n"] == 82        # 82 is one need's alone
-    assert rec.lines[-1] == words.NEED_AGAIN.format(n=82, room="her-room", count=2, ability="upload a video")
+    assert rec.lines[-1] == words.NEED_AGAIN.format(n="81 of 2026-11-10", room="example-room", count=2, ability="read a scanned PDF")
+    assert need(y, "example-room", "post a reel", "no upload tool", "upload a video")["n"] == 82    # 82 is one need's alone
+    assert rec.lines[-1] == words.NEED_AGAIN.format(n=82, room="example-room", count=2, ability="upload a video")
     assert asyncio.run(y.control({"needs": {"action": "build", "day": "2026-11-09", "n": 81}})) == {
         "ok": False, "error": words.NEED_BUSY.format(n="81 of 2026-11-09", state="live, PR 40")}
     r = asyncio.run(y.control({"needs": {"action": "build", "day": "2026-11-10", "n": 81}}))

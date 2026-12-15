@@ -14,12 +14,19 @@ rooms.toml (`read` or `also`), each sidecar beside its picture, indexed under th
 lost; a part of it, as fractions of its width and height, is cut out and scaled by ffmpeg to EDGE on its long side (lanczos,
 enlarged MOST_UP times at most) and written as a PNG under the room's work/ZOOM/, which no scan of the pictures sent reads
 and the scratch sweep takes. size() reads a picture's width and height off its header, never a decode.
+`lend` (the `picture` tool): a picture made from words, or one of a room's edited, by the box's own image tool, OpenClaw's
+`infer image generate|edit` on the providers and keys it holds, run by the daemon and never in a room's shell; Yerk adds no
+image code and no key of its own.
 """
 from __future__ import annotations
 
+import contextlib
+import json
 import os
 import re
 import shutil
+import signal
+import stat
 import struct
 import subprocess
 import tempfile
@@ -40,6 +47,10 @@ NONE = "(no words on it)"
 SHOWS = "what it shows: "
 EDGE, MOST_UP = 2000, 4.0    # pixels on the long side Read shows at most (Claude Code 2.1.316); the most a zoom enlarges
 ZOOM, TIMEOUT = "zoom", 60   # under a room's work folder: zoom/<its folder's name, a message id>/STEM.zoom-N.png; seconds
+OPENCLAW = "YERK_OPENCLAW"     # the variable naming the box's image tool's program, else `openclaw` on the daemon's PATH
+MODEL = "google/gemini-3.1-flash-image"     # a `picture` call that names none; a room may name another the box has set up
+MODEL_NAME = re.compile(r"[a-z0-9][a-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._:-]*")   # provider/model whole: never one of the tool's flags
+MADE, SECONDS, EDIT_MOST = "pictures", 300, 20 << 20   # under a room's work folder; a run's limit; the bytes an edit sends
 SOF = {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}   # a JPEG's frame headers
 
 
@@ -170,6 +181,78 @@ def ffmpeg(exe: str, src: Path, fit: str, out: Path) -> str:
         out.unlink(missing_ok=True)
         return why or words.WATCH_NO_WHY
     return ""
+
+
+def lend(prompt: str, model: str, own: Path, into: nolink.Folder, source: nolink.Folder | None = None, name: str = "") -> dict[str, Any]:
+    """The `picture` tool's call, blocking (the daemon runs it off the loop): `openclaw infer image generate`, or `edit` of
+    `name` in the held folder `source`, with `--json`, in a scratch folder of its own in the room's own folder `own` (no shell
+    of the room writes there), its `--output` a new name there; an edit's picture read O_NOFOLLOW through its held folder
+    and copied in first, so the tool never reads a link of the room's. The picture its envelope names there is made new in
+    the held `into` (Folder.take). Its run is stopped past SECONDS, its whole process group with it. {ok, how, model
+    (provider/model as it ran), name, size, usd (None: no price stated), error}."""
+    how = "edit" if source else "generate"
+    got: dict[str, Any] = {"ok": False, "how": how, "model": model, "name": "", "size": 0, "usd": None, "error": ""}
+    with nolink.scratch(own, ".picture-") as t:
+        if not (exe := os.environ.get(OPENCLAW) or shutil.which("openclaw") or ""):
+            return got | {"error": words.PICTURE_NO_TOOL.format(program="openclaw")}
+        argv = [exe, "infer", "image", how, "--prompt", prompt, "--model", model]
+        if source:
+            with source.open(name) as f:
+                data = f.read(EDIT_MOST + 1)
+            if len(data) > EDIT_MOST:
+                return got | {"error": words.PICTURE_BIG.format(name=name, most=EDIT_MOST >> 20)}
+            argv += ["--file", str(t.write(name, data))]
+        out = f"picture-{datetime.now().strftime('%Y%m%d-%H%M%S')}-{os.urandom(3).hex()}.png"
+        argv += ["--output", str(t.real / out), "--json"]
+        try:
+            p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                 cwd=t.real, start_new_session=True)
+        except OSError:
+            return got | {"error": words.PICTURE_NO_TOOL.format(program=Path(argv[0]).name)}
+        try:
+            said, err = p.communicate(timeout=SECONDS)
+        except subprocess.TimeoutExpired:
+            with contextlib.suppress(OSError):
+                os.killpg(p.pid, signal.SIGKILL)
+            p.communicate()
+            return got | {"error": words.PICTURE_SLOW.format(seconds=round(SECONDS))}
+        env = envelope(said)
+        ran = str(env.get("model") or "")                 # provider/model as it ran, its provider named once
+        got["model"] = ran if "/" in ran else "/".join(x for x in (str(env.get("provider") or ""), ran) if x) or model
+        if p.returncode or env.get("ok") is not True:
+            return got | {"error": failed(env, err, p.returncode)}
+        got["usd"] = price(env)
+        for o in env.get("outputs") or []:
+            at = Path(str(o.get("path") or "")) if isinstance(o, dict) else Path()
+            if at.name and at.name != name and os.path.realpath(at.parent) == os.path.realpath(t.real):
+                if (k := t.kind(at.name)) is not None and stat.S_ISREG(k.st_mode) and k.st_size:
+                    return got | {"ok": True, "name": into.take(t, at.name), "size": k.st_size}
+        return got | {"error": words.PICTURE_NONE_BACK}
+
+
+def envelope(said: str) -> dict[str, Any]:
+    """OpenClaw's `--json` envelope on a run's stdout (its whole text, else from its first brace on), {} when none is there."""
+    for text in (said, said[said.find("{"):] if "{" in said else ""):
+        with contextlib.suppress(ValueError):
+            if isinstance(got := json.loads(text), dict):
+                return got
+    return {}
+
+
+def failed(env: dict[str, Any], err: str, code: int | None) -> str:
+    """Why a run made no picture, in one line with no path: its envelope's `error` (its text, or its message), its first
+    line, else the last line it wrote to stderr, else its exit code."""
+    e = env.get("error")
+    why = next((x for x in str((e.get("message") if isinstance(e, dict) else e) or "").splitlines() if x.strip()), "")
+    why = why or next((x for x in reversed(err.splitlines()) if x.strip()), "") or words.PICTURE_EXIT.format(code=code)
+    return words.line(words.no_paths(why), 160)
+
+
+def price(env: dict[str, Any]) -> float | None:
+    """The dollars a run's envelope states (`usd`, else `cost`, a number), None when it states none: OpenClaw's documented
+    envelope has no price field, so its rows read `price not stated` unless it adds one."""
+    v = next((env[k] for k in ("usd", "cost") if k in env), None)
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 else None
 
 
 def sidecar(picture: Path) -> Path:

@@ -12,6 +12,7 @@ Example files to copy or read: a fake private folder, room templates, an example
   - `accounts.toml`: two example Claude Code accounts.
   - `evals/`: invented questions for the recall bench, the weekly test of memory search.
   - `jobs.toml`: scheduled jobs, one of each kind, which `yerk jobs sync` turns into timers.
+  - `lends.toml`: what the box lends the rooms beside Yerk's own abilities, one invented entry; the need tool reads it before it files, and an ask it names is told the entry's use, never filed.
   - `memory/`: invented memory: three day logs in `daily/`, open items in `open-loops.md`, pinned facts in `pinned.md`.
   - `persona.md`: an invented persona, who the assistant is.
   - `rooms/`: the voice of each example room.

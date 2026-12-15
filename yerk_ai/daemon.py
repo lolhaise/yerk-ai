@@ -63,11 +63,12 @@ YERK_TOOLS = ["mcp__yerk__send", "mcp__yerk__hold", "mcp__yerk__recall", "mcp__y
               "mcp__yerk__github_state", "mcp__yerk__page", "mcp__yerk__texts", "mcp__yerk__transcripts",
               "mcp__yerk__attachments", "mcp__yerk__zoom", "mcp__yerk__texting", "mcp__yerk__show", "mcp__yerk__people", "mcp__yerk__unsend",
               "mcp__yerk__saved", "mcp__yerk__logins", "mcp__yerk__setup", "mcp__yerk__new_room", "mcp__yerk__usage", "mcp__yerk__codes",
-              "mcp__yerk__ask", "mcp__yerk__form_file", "mcp__yerk__config", "mcp__yerk__turn_down"]
+              "mcp__yerk__ask", "mcp__yerk__form_file", "mcp__yerk__config", "mcp__yerk__turn_down", "mcp__yerk__picture"]
 SETUP_TOOL = "mcp__yerk__setup"      # the owner's rooms' alone: spec_for leaves it off every other room's allow
 OWNER_TOOLS = (SETUP_TOOL, "mcp__yerk__new_room", "mcp__yerk__usage", "mcp__yerk__ask", "mcp__yerk__config",
                "mcp__yerk__turn_down")     # each the owner's rooms' alone, as setup is
 NEED_TOOL = "mcp__yerk__need"         # off a room whose rooms.toml says needs = false (files_needs): not allowed, denied, refused
+PICTURE_TOOL = "mcp__yerk__picture"   # off a room whose pictures switch is off (makes_pictures): not allowed, refused at the call
 USAGE_DAYS = 31        # the most days back one `usage` call sums, a month's
 FORM_MOST = 20 << 20   # bytes of a file form_file puts in a room's browser folder, as the web plug-in's upload takes
 WHO_MOST = 300         # characters: the new_room tool's sentence on who the person is, written into the new room's persona
@@ -191,11 +192,17 @@ class Yerkd:
         context.walls(private, state, self.memory.scope.roots, self.room_confs)
         self.listed = {n: people(n, c) for n, c in self.room_confs.items()}   # rooms.toml's; tool_people's join them
         for n in (n for n in self.room_confs if added(state, n)):
-            self.join_added(n)
+            self.join_added(n, start=True)
+        for n, c in self.room_confs.items():     # who each answers on record, its first sighting or a change made while down (D4)
+            try:
+                memory.heard_now(state, room_id(n, c), audience(n, c), alone=audience(n, {**c, "people": []}))
+            except OSError as e:                  # its record stays as it was; the start goes on
+                log.warning("room %s: who it answers could not be put on record: %s", n, e)
         for n in (n for n, c in self.room_confs.items() if trusted(c)):
             self.walled(n)                         # a trusted room's wall that cannot be built stops the start here
         self.daily = memory.DailyLog(self.memory.daily, self.memory.tz,
-                                     {n: (room_id(n, c), memory.room_class(c)) for n, c in self.room_confs.items()})
+                                     {n: (room_id(n, c), memory.room_class(c)) for n, c in self.room_confs.items()},
+                                     lambda n: memory.filed_under(n, self.room_confs.get(n)))   # the conf in place: the people tool's
         # crash repair before anything reads a day log, assembled log or bound transcript (doctor.py): a hard power-off
         # zeroes the line a file was writing; a room the crash left with a message waiting is left for the daily run
         log.info("%s", doctor.start(private, state, self.memory, {str(r["room"]) for r in self.ledger.inbound_open()}))
@@ -214,7 +221,7 @@ class Yerkd:
         self.page = Page(state, self.ledger, capture=self.daily.capture)   # rooms with page = true: a live page each (channels/page.py)
         self.http: Any = None
         self.sends = 0
-        self.pastes: dict[str, tuple[str, dict[str, tuple[str, str]]]] = {}   # room -> (today, its earlier days' blocks)
+        self.pastes: dict[str, tuple[tuple[str, memory.Heard | None], dict[str, tuple[str, str]]]] = {}   # room -> ((today, who it answers), its blocks)
         self.paste_lock = threading.Lock()
         self.rooms_lock = asyncio.Lock()     # rooms.toml's writers here, new_room and setup: each reads what the last one wrote
         # a worker's unit never sees the install's secret, any room's folder (each room's token, settings and override)
@@ -299,7 +306,8 @@ class Yerkd:
         token = secrets.token_hex(16)                      # this process's credential, bound with its session
         header = write_private(rdir / "hook-header", f"{mcp_server.HEADER}: {token}\n")    # curl reads it: never in an argv
         code = [*self.code_reads(), *self.plugin_reads(), *self.worker_reads(name), *self.docs_reads(name), *self.room_reads(name), *self.layer_reads(name)] if self.owner(name) else []   # the checkouts that run, each worker's folder, Yerk's docs, the other rooms' work and own files
-        ours = [t for t in YERK_TOOLS if (t not in OWNER_TOOLS or self.owner(name)) and (t != NEED_TOOL or self.files_needs(name))]
+        ours = [t for t in YERK_TOOLS if (t not in OWNER_TOOLS or self.owner(name)) and (t != NEED_TOOL or self.files_needs(name))
+                and (t != PICTURE_TOOL or self.makes_pictures(name))]      # a picture is paid on the owner's keys: a room says yes
         browser = work.resolve() / "browser"
         shut = [] if self.owner(name) else [f"Edit(/{browser / 'profile'}/**)", f"Edit(/{browser / 'KEEP'})"]   # a room not the owner's, shell or none: its file tools get the denies the wall gives the shell on the profile and KEEP, since the sandbox covers shell commands only and the owner-run browser opens that profile by path
         settings: dict[str, Any] = {"permissions": {"allow": [f"Read(/{layer}/**)", *code, *ours, *conf.get("allow", [])],
@@ -852,7 +860,10 @@ class Yerkd:
         return location.part(self.location, conf, now) if (conf := self.room_confs.get(room)) is not None else ""
 
     def reader(self, room: str) -> memory.Reader:
-        return memory.reader_of(room, self.room_confs.get(room))
+        """Who a read from `room` is for (memory.reader_of), its own lines admitted by who the read answers (memory.hearing):
+        the room's audience now, or who the caller was made for (memory.HEARD_BY): a people worker's in its /control call, a room
+        session's in its hook call and its recall and read_memory (mcp_server.read_as)."""
+        return memory.reader_of(room, conf := self.room_confs.get(room), memory.hearing(self.state, room, conf, memory.HEARD_BY.get()))
 
     def check(self) -> mcp_server.Check:
         return mcp_server.checker(self.secret, self.worker_secret, self.sessions.session_of_token, self.page.room_of,
@@ -916,13 +927,13 @@ class Yerkd:
         """The paste rule's view of `room` (memory.earlier_blocks, read as the room's own lines are for its recall pack): built on
         the first fenced text that asks for it each day and kept until the date changes, since a block posted today never
         enters it; a restart builds it again from the day logs. Called off the loop."""
-        today = memory.window(self.memory, days=1)[0]
+        today, heard = memory.window(self.memory, days=1)[0], memory.hearing(self.state, room, self.room_confs.get(room))
         with self.paste_lock:
-            if (kept := self.pastes.get(room)) and kept[0] == today:
+            if (kept := self.pastes.get(room)) and kept[0] == (today, heard):
                 return kept[1]
-        view = memory.earlier_blocks(self.memory, room, rid=room_id(room, self.room_confs.get(room, {})), owner=self.owner(room))
+        view = memory.earlier_blocks(self.memory, room, rid=room_id(room, self.room_confs.get(room, {})), owner=self.owner(room), audience=heard)
         with self.paste_lock:
-            self.pastes[room] = (today, view)
+            self.pastes[room] = ((today, heard), view)
         return view
 
     async def paste(self, room: Room, text: str, active: bool, at: str) -> tuple[str, str] | None:
@@ -1204,6 +1215,67 @@ class Yerkd:
         r = {**r, "usd": round(sum(paid), 4)} if whole else r
         log.info("transcribe: %s, %s", room, f"{r['segments']} segments, {r['uncertain']} uncertain" if r["ok"] else r["error"][:160])
         return r
+
+    async def tool_picture(self, room: str, prompt: str, file: str = "", model: str = "", made: str | None = None) -> dict[str, Any]:
+        """The `picture` tool: a picture made from `prompt`, or `file` edited (a picture of the calling room's work folder, one
+        sent to it among them), by the box's own image tool, run here off the loop and never in the room's shell
+        (pictures.lend: OpenClaw, on the providers and keys it holds), into the room's work/pictures/, then posted in the room
+        by the send tool's own path under the calling session's comparison (`made`). A room whose switch is off
+        (makes_pictures) is refused. Each run's spend row is written before it starts, and a row not written stops it there
+        (no row, no call); the row is set to what came back after. A run that made none is said in the room in one line."""
+        if not self.makes_pictures(room):                     # pictures = false, or a room with people whose table says no true
+            return {"ok": False, "error": words.PICTURE_OFF}
+        if room not in self.rooms:
+            return {"ok": False, "error": words.PICTURE_NO_ROOM}
+        if not prompt.strip():
+            return {"ok": False, "error": words.PICTURE_NO_PROMPT}
+        want, own = model.strip() or pictures.MODEL, self.state / "rooms" / room
+        if not pictures.MODEL_NAME.fullmatch(want) or prompt.startswith("-"):    # no value of the room's is read as the tool's own flag
+            return {"ok": False, "error": words.PICTURE_BAD_VALUE}
+        p = Path(file).expanduser().resolve() if file.strip() else None
+        if p is not None and not (p.is_relative_to((own / "work").resolve()) and self.may_send(room, p)):
+            return {"ok": False, "error": words.PICTURE_NOT_HERE.format(name=p.name)}      # its work folder alone: never its layer
+        if (at := self.held_file(room, p) if p is not None else None) is None and p is not None:
+            return {"ok": False, "error": words.PICTURE_NO_FILE.format(name=p.name)}
+        how, unpriced = "edit" if p else "generate", words.PICTURE_NO_PRICE
+        with at or contextlib.nullcontext():
+            try:                                              # no row, no call: nothing spends unseen
+                row = self.ledger.spend(room=room, tool="picture", engine=want, note=words.PICTURE_ROW.format(
+                    how=how, size=0, what=words.PICTURE_ASKED, price=unpriced))
+            except Exception as e:
+                log.warning("picture: %s, no spend row could be written, so no run: %s", room, e)
+                return await self.picture_not_made(room, made, want, words.PICTURE_NO_ROW)
+            try:                   # made and held from the room's own folder (nolink): a link on the way refused, never followed
+                with nolink.Folder(own, "work", pictures.MADE) as into:
+                    r = await asyncio.to_thread(pictures.lend, prompt, want, own, into, at, p.name if p else "")
+            except OSError as e:
+                r = {"ok": False, "how": how, "model": want, "name": "", "size": 0, "usd": None, "error": e.strerror or str(e)}
+        note = words.PICTURE_ROW.format(how=how, size=r["size"], what="ok" if r["ok"] else words.line(r["error"], 80),
+                                        price=unpriced if r["usd"] is None else words.PICTURE_PRICE.format(usd=r["usd"]))
+        try:
+            self.ledger.spend(row, engine=r["model"], usd=r["usd"], note=note)
+        except Exception as e:                                # its row from before the run stays: the call is on file
+            log.warning("picture: %s, its spend row %d was not set (%s): %s", room, row, note, e)
+        log.info("picture: %s, %s on %s, %s", room, how, r["model"], f"{r['name']}, {r['size']} bytes" if r["ok"] else r["error"][:160])
+        if not r["ok"]:
+            return await self.picture_not_made(room, made, r["model"], r["error"])
+        path = own / "work" / pictures.MADE / r["name"]
+        sent = await self.tool_send(room, "", str(path), room, made)     # the room's own send path, its comparison with it
+        return ({"ok": True, "file": str(path), "model": r["model"], "message_ids": sent["message_ids"],
+                 "next": words.PICTURE_POSTED.format(model=r["model"])} if sent["ok"] else {**sent, "file": str(path)})
+
+    async def picture_not_made(self, room: str, made: str | None, model: str, why: str) -> dict[str, Any]:
+        """A `picture` call that made none, said in its room in one line of Yerk's own, under the calling session's comparison
+        as the send tool's refusal is (none posted where who it was made for cannot be known), and in the tool's answer."""
+        said = f"{words.NOT_DONE} {words.PICTURE_NOT_MADE.format(model=model, why=why)}"
+        if made is not None:
+            ch = self.channels[room]
+            if (check := getattr(ch, "post_check", None)) is not None:
+                check(room, key := f"x{uuid.uuid4().hex[:11]}-notice", self.rooms[room].fits_kept(made))
+                await ch.notify(room, said, key=key)
+            else:
+                await ch.notify(room, said)
+        return {"ok": False, "error": said, "told": made is not None}
 
     async def tool_render(self, room: str, path: str, width: int = render.WIDTH[2], scale: int = render.SCALE[2]) -> dict[str, Any]:
         """The `render` tool: a document from the calling room's own folders (may_send's rule, as transcribe's) made a PDF
@@ -1599,8 +1671,11 @@ class Yerkd:
         return {"ok": True, "path": there, "line": words.FORM_FILE_PUT.format(name=p.name, path=there)}
 
     async def tool_need(self, room: str, asked: str, tried: str, needed: str, shadow: str = "") -> dict[str, Any]:
-        """The `need` tool: what a room could not do, filed as one line (needs.file), folded into an open need of the same
-        ability, and one line in the machine room; a person's room names only its own files (needs.foreign)."""
+        """The `need` tool: what a room could not do, filed as one line (needs.file), folded into its own side's open need of
+        the same ability or riding one across the wall, and one line in the machine room while it is the owner's; a person's
+        room names only its own files (needs.foreign) and reads no path in a refusal (words.no_paths). An ask a built
+        ability or the box's lend list already meets (abilities.met, need 202's lesson) is filed nowhere: the room is told
+        what is there and how to use it, and one ledger line counts it."""
         if not self.files_needs(room):                   # rooms.toml needs = false: nothing filed, nothing built
             return {"ok": False, "error": words.NEED_OFF}
         if room not in self.rooms:
@@ -1608,19 +1683,28 @@ class Yerkd:
         others = [r for r in self.room_confs if r != room]
         if not self.owner(room) and (bad := needs.foreign([asked, tried, needed, shadow], self.state / "rooms" / room, others)):
             return {"ok": False, "line": words.NEED_NOT_YOURS.format(path=words.no_paths(bad))}
+        if (met := await asyncio.to_thread(abilities.met, [asked, needed], self.memory)) is not None:   # built or lent: no build
+            rp = self.rooms[room].rp
+            self.ledger.gate(room=room, session_id=rp.session_id if rp else "", turn=self.rooms[room].turn_key, gate="need",
+                             decision="met, not filed", tool=NEED_TOOL, rule=met["name"], detail=f"{met['kind']}: {words.line(needed, 200)}")
+            log.info("need: %s, met by the %s %s, not filed", room, met["kind"], met["name"])
+            return {"ok": True, "filed": False, "line": words.NEED_MET.format(name=met["name"], use=met["use"])}
         with self.rooms[room].lock:
             mid = ",".join(m.id for m in self.rooms[room].inflight) or f"x{self.rooms[room].turn_key}"
-        r = await asyncio.to_thread(needs.file, self.memory, self.state, room, mid, asked, tried, needed, shadow)
-        if not r["ok"]:
-            return r
-        if not r["again"] and not r["folded"] and self.pipeline.auto():   # [needs] auto: built now, or queued
+        r = await asyncio.to_thread(needs.file, self.memory, self.state, room, mid, asked, tried, needed, shadow, mine=self.owner)
+        if not r["ok"]:                                  # a room with people reads no path of the box
+            return r if self.owner(room) else {**r, "error": words.no_paths(str(r["error"]))}
+        if r["rides"] and not r["again"] and not r["folded"]:   # across the wall: never built by itself, live with the one it rides
+            await self.jobs.alert(None, words.NEED_RIDES.format(n=r["n"], room=room, ability=words.line(r["ability"], 80),
+                                                                m=needs.called(self.state, r["rides"])), 0, owners=True)
+        elif not r["again"] and not r["folded"] and self.pipeline.auto():   # [needs] auto: built now, or queued
             await self.pipeline.filed(r, room)
         elif not r["again"]:                              # a retried call is said once; NEED_FILED's {n} is in its command too
             await self.jobs.alert(None, (words.NEED_AGAIN if r["folded"] else words.NEED_FILED).format(
                 n=needs.called(self.state, r) if r["folded"] else r["n"], room=room, ability=words.line(r["ability"], 80),
-                day=r["day"], count=r["count"]), 0)
-        log.info("need: %s, %s %s, %s", room, r["day"], r["n"], "folded" if r["folded"] else "filed")
-        return {**r, "next": words.FILED_NEXT.format(clause=words.NEED_DOWN_CLAUSE if r["down"] else words.NEED_CLAUSE)}
+                day=r["day"], count=r["count"]), 0, owners=True)
+        log.info("need: %s, %s %s, %s", room, r["day"], r["n"], "folded" if r["folded"] else "rides" if r["rides"] else "filed")
+        return {**{k: r[k] for k in needs.ANSWER}, "next": words.FILED_NEXT.format(clause=words.NEED_DOWN_CLAUSE if r["down"] else words.NEED_CLAUSE)}
 
     async def tool_turn_down(self, room: str, need: str, said: str, why: str = "", back: bool = False) -> dict[str, Any]:
         """The `turn_down` tool (need 201): a need the rooms filed declined on the owner's own words of this turn (`said`,
@@ -1644,6 +1728,12 @@ class Yerkd:
         puts it in its deny and refuses it at the call (a room whose people should never start a build);
         read from room_confs at each call."""
         return flag(self.room_confs.get(name, {}).get("needs"), True)
+
+    def makes_pictures(self, name: str) -> bool:
+        """Whether a room may make pictures with the box's image tool (the `picture` tool, each picture paid on the owner's
+        keys): rooms.toml's `pictures`, true when unset for an owner room and false for a room with people. False keeps the
+        tool off the room's allow and refuses it at the call; read from room_confs at each call."""
+        return flag(self.room_confs.get(name, {}).get("pictures"), self.owner(name))
 
     def text_refusal(self, room: str, to: str, text: str) -> str:
         """Why a text from `room` to `to` cannot go, "" when it can: asked at the gate, so the owner is never asked to approve
@@ -2084,12 +2174,19 @@ class Yerkd:
         if (hear := getattr(self.channels.get(room), "hear", None)) is not None:
             hear(room, self.sites_on(room))
 
-    def join_added(self, room: str) -> None:
+    def join_added(self, room: str, start: bool = False) -> None:
         """The people the owner had `room` answer by asking (tool_people), joined to rooms.toml's in its conf: at the start, and
         after each change. None on a room that can answer no one but the owner now (unpeopled: rooms.toml changed since) and no
-        [watch] assistant, each said in the log; the file keeps them for the owner's next word."""
+        [watch] assistant, each said in the log; the file keeps them for the owner's next word. A change goes on record before
+        the conf answers it (memory.heard_now, D4); at the `start` the start's own comparison, after its joins, puts it there."""
         ids, conf, why = [int(p["id"]) for p in added(self.state, room)], self.room_confs[room], self.unpeopled(room)
-        conf["people"] = joined(room, self.listed[room], self.state, self.conf, why)     # the one rule, every job's stamp's too
+        new = joined(room, self.listed[room], self.state, self.conf, why)
+        try:
+            if not start:
+                memory.heard_now(self.state, room_id(room, conf), audience(room, {**conf, "people": new}))
+        except OSError as e:                      # its record stays as it was; the change goes on
+            log.warning("room %s: who it answers could not be put on record: %s", room, e)
+        conf["people"] = new                      # the one rule, every job's stamp's too
         if ids and why:
             log.warning("people: room %s answers none of the %d the owner added: %s", room, len(ids), why.splitlines()[0])
         elif gone := sorted(set(ids) - set(conf["people"])):      # not joined, the room answering others: an assistant's
@@ -2838,18 +2935,22 @@ class Yerkd:
         account, else the workers' own pick, its card in the machine room. One builder a need: the need is claimed under the
         lock, so only one filed, queued, held or stuck starts one (the pipeline's road from there, pipeline.py). A builder that
         cannot start holds the need with why under [needs] auto, as a fix's or a read's does; on the hand road it is filed. The
-        hand road (`hand`) is never held, so its builder starts past the machine's hold as a start given `now` does."""
+        hand road (`hand`) is never held, so its builder starts past the machine's hold as a start given `now` does. Its claim of
+        a turned-down rider whose need is on file takes it back to riding it instead (needs.back, need_back's rule): no builder."""
         day, n = str(req.get("day") or ""), int(req.get("n") or 0)
         if (acct := self.pipeline.account() if hand else await self.pipeline.spare("build")) is None:
             return {"ok": False, "waits": True, "error": words.NEED_NO_ACCOUNT, "day": day, "n": n}   # nothing claimed: it waits
-        if needs.refused(got := await asyncio.to_thread(needs.update, self.memory, self.state, day, n, {"state": "building",
-                         "worker": "", "fixes": 0}, lambda r: r.get("state", "filed") in ("filed", "queued", "held", "stuck",
-                                                                                         *(needs.DOWN,) * hand))):
+        if needs.refused(got := await asyncio.to_thread(needs.update, self.memory, self.state, day, n, lambda r, rows: (
+                         r.get("state") == needs.DOWN and needs.back(r, rows)) or {"state": "building", "worker": "", "fixes": 0},
+                         lambda r: r.get("state", "filed") in ("filed", "queued", "held", "stuck", *(needs.DOWN,) * hand))):
             return got                                   # the store cannot be read: nothing claimed, nothing started
         if got is None:
             row = needs.find(needs.load(self.state), day, n)
             return {"ok": False, "error": words.NEED_NONE.format(day=day, n=n) if row is None else
                     words.NEED_BUSY.format(n=needs.called(self.state, row), state=needs.said(row))}
+        if got["state"] == "riding":                     # taken back by hand (needs.back): it rides its need, so nothing started
+            return {"ok": False, "error": words.NEED_BUSY.format(n=needs.called(self.state, got), state=needs.said(got)),
+                    "line": await self.took_back(got), "day": day, "n": n}
         row, conf = needs.find(needs.load(self.state), day, n) or {}, self.pipeline.conf()
         found = await asyncio.to_thread(needs.plugins, self.room_confs, REPO)      # the plug-in repositories a fix may live in
         there = await asyncio.to_thread(needs.ahead, found, f"need-{day}-{n}")
@@ -2893,22 +2994,32 @@ class Yerkd:
 
     async def need_back(self, day: str, n: int, by: str = "") -> dict[str, Any]:
         """A turn-down taken back on the owner's word: queued under [needs] auto, so the queue starts its builder in its turn,
-        else filed for `yerk needs build`, its failed builds counted from none again; one line in the machine room."""
+        else filed for `yerk needs build`, its failed builds counted from none again; one line in the machine room. A rider
+        (`rides`) whose need is on file, which can still go live in any state, rides it again in the same step: never built
+        by itself, live with it (Pipeline.riders); one whose need left the store, which never goes live, is a need of its own."""
         auto = self.pipeline.auto()
-        got = await asyncio.to_thread(needs.update, self.memory, self.state, day, n, {"state": "queued" if auto else "filed",
-                                      "why": "", "back": by, "fails": 0}, lambda r: r.get("state") == needs.DOWN)
+
+        def back(r: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:   # a rider whose need is on file: needs.back
+            return needs.back(r, rows, by) or {"state": "queued" if auto else "filed", "why": "", "back": by, "fails": 0}
+        got = await asyncio.to_thread(needs.update, self.memory, self.state, day, n, back, lambda r: r.get("state") == needs.DOWN)
         if needs.refused(got):
             return got
         if got is None:
             r = needs.find(await asyncio.to_thread(needs.load, self.state), day, n)
             return {"ok": False, "line": words.NEED_NONE.format(day=day, n=n) if r is None else
                     words.NEED_DOWN_NOT.format(n=needs.called(self.state, r), state=needs.said(r))}
-        line = words.NEED_BACK.format(n=needs.called(self.state, got), ability=words.line(str(got["ability"]), 80),
-                                      then=words.NEED_BACK_THEN[not auto].format(day=day, n=n))
-        await self.jobs.alert(None, line, 0)
+        line = await self.took_back(got, auto)
         if auto:
             await self.pipeline.next()
         return {"ok": True, "line": line}
+
+    async def took_back(self, got: dict[str, Any], auto: bool = False) -> str:
+        """A turn-down taken back (need_back, and need_build's hand claim of a rider): its one line in the machine room."""
+        line = words.NEED_BACK.format(n=needs.called(self.state, got), ability=words.line(str(got["ability"]), 80),
+                                      then=words.NEED_BACK_RIDES.format(m=needs.called(self.state, got["rides"])) if got["state"] == "riding"
+                                      else words.NEED_BACK_THEN[not auto].format(day=got["day"], n=got["n"]))
+        await self.jobs.alert(None, line, 0)
+        return line
 
     async def need_built(self, row: dict[str, Any], end: dict[str, Any]) -> bool:
         """A need's builder ended (workers.hooks): the need's state from its report's first line (needs.ended) and one line to
@@ -2948,7 +3059,9 @@ class Yerkd:
                 n=num, branch=r.get("branch"), ability=ab) if st == "built" else words.NEED_CUT_BUILD.format(n=num, ability=ab)
                 if st == "queued" else words.NEED_FAILED.format(n=num, how=how, ability=ab))
             line += words.NEED_PLUGIN.format(names=", ".join(r.get("plugins") or ())) * bool(st in ("pr", "built") and r.get("plugins"))
-            note = await self.posted(str(row["room"]), line, "need build")
+            to = str(row["room"])                        # read right before the post: a build runs up to an hour
+            note = (await self.posted(to, line, "need build") if self.owner(to) else
+                    words.LINE_NOT_POSTED.format(what="need build", why=words.NEED_LINE_OWNERS))
             log.info("%s", line)
         self.ledger.worker_set(str(row["id"]), relay="skipped", relay_note="; ".join([note, *kept]))
         if r is not None and r.get("state") == "filed" and self.pipeline.auto():     # failed: once more, then stuck
@@ -3417,7 +3530,7 @@ class Yerkd:
                 deep += [{"key": "", "text": x["text"], "cite": x["cite"], "named": what} for x in got if x["at"] not in cards]
                 absent += [] if got or what in keyed else [what]
         topics = memory.topic_hits(self.memory, room, prompt, mine, rid=room_id(room, conf),
-                                   owner=self.owner(room)) if conf.get("topic_recall", True) else []
+                                   owner=self.owner(room), audience=rd.heard) if conf.get("topic_recall", True) else []
         hits = context.NONE if uncapped(self.budgets) else int(self.budgets["per_message"]["on_hit"]["recall"])
         past = [h for h in self.search(room, prompt, PAST_HITS, hits, 2.0, 3.0, docs=False)
                 .get("hits", []) if not any(f"[m:{m}" in h["text"] for m in mine)] if back else []
@@ -3602,7 +3715,9 @@ class Yerkd:
     async def hook(self, payload: dict[str, Any], auth: dict[str, str] | None = None) -> dict[str, Any]:
         """Every hook event, timed: the daemon's own time per call goes to the hook_calls ledger, so
         the overhead per turn is a query on that table, never a guess. A call no binding
-        explains is answered with the unbound marker and logged, never with a silent {}."""
+        explains is answered with the unbound marker and logged, never with a silent {}. A room's token's call reads as who its
+        session was made for (hook_made into memory.HEARD_BY, "" as NOBODY: its per-message recall), whoever the room answers now;
+        a call with no token reads the room as it answers now (the row its payload names is a gate line's comparison alone)."""
         t0 = time.monotonic()
         event = str(payload.get("hook_event_name") or "")
         name = self.room_of(payload, auth)
@@ -3613,7 +3728,13 @@ class Yerkd:
                             event or "?", str(payload.get("session_id", ""))[:8] or "?", (auth or {}).get("kind") or "no")
                 return (out := dict(hooks.UNBOUND))
             self.learn_transcript(name, payload)
-            return (out := await self._hook(event, name, payload, self.hook_made(name, payload, auth)))
+            made = self.hook_made(name, payload, auth)
+            heard = memory.HEARD_BY.set(made or memory.NOBODY) if auth and auth.get("kind") == "room" else None
+            try:                                        # to_thread copies it into the prompt hook's thread (recall_for's reader)
+                return (out := await self._hook(event, name, payload, made))
+            finally:
+                if heard is not None:
+                    memory.HEARD_BY.reset(heard)
         finally:
             if (room := self.rooms.get(name or "")) and event != "SessionStart":   # SessionStart alone proved nothing
                 room.hooked = True        # the process's hooks are alive (room._results says so when none came)
@@ -3944,14 +4065,18 @@ class Yerkd:
         if isinstance(payload.get("discord"), dict):    # `yerk texting discord-add KEY --first NAME`, the id on its stdin
             return await self.discord_add(dict(payload["discord"]))
         mine = str(auth.get("room") or "") if auth and auth.get("kind") == "worker" else ""   # a people room's worker: its room's
-        if isinstance(payload.get("recall"), dict):     # a worker's read-only tools, from its own stdio server
-            req = dict(payload["recall"])
-            return await self.tool_recall(mine or str(req.get("room", "")), str(req.get("query", "")), int(req.get("k") or memory.RECALL_K),
-                                          str(req.get("since") or ""), str(req.get("until") or ""))
-        if isinstance(payload.get("read_memory"), dict):
-            req = dict(payload["read_memory"])
-            return await self.tool_read_memory(mine or str(req.get("room", "")), str(req.get("path", "")),
-                                               int(req.get("start") or 1), int(req.get("lines") or memory.READ_LINES))
+        heard = memory.HEARD_BY.set(self.workers.heard_in(mine) if mine else "")    # read as who its spec was started for (D4)
+        try:
+            if isinstance(payload.get("recall"), dict):     # a worker's read-only tools, from its own stdio server
+                req = dict(payload["recall"])
+                return await self.tool_recall(mine or str(req.get("room", "")), str(req.get("query", "")), int(req.get("k") or memory.RECALL_K),
+                                              str(req.get("since") or ""), str(req.get("until") or ""))
+            if isinstance(payload.get("read_memory"), dict):
+                req = dict(payload["read_memory"])
+                return await self.tool_read_memory(mine or str(req.get("room", "")), str(req.get("path", "")),
+                                                   int(req.get("start") or 1), int(req.get("lines") or memory.READ_LINES))
+        finally:
+            memory.HEARD_BY.reset(heard)
         if isinstance(payload.get("morning") or payload.get("machine"), dict):   # the morning diff, a deploy card:
             req = dict(payload.get("morning") or payload["machine"])                # the machine room only (L197)
             name = str(req.get("room", ""))

@@ -137,6 +137,21 @@ def test_a_missing_session_starts_fresh_with_a_recap():
     assert (f.cls, f.action, f.source) == ("fatal", "fresh_with_recap", "pattern:session_missing")
 
 
+ELSEWHERE = "This session was started with a different account. Use --allow-account-switch to continue it here."
+
+
+@pytest.mark.parametrize("text", [ELSEWHERE, ELSEWHERE.lower(), ELSEWHERE.upper(), f"Error: {ELSEWHERE}"])
+def test_a_resume_stopped_as_another_accounts_session_starts_fresh_with_a_recap(text):
+    """Claude Code 2.1.341 and later stop a -p resume of a session another account or API key began, with a line the docs
+    start "This session was started with" (the rest made up here): read in any case, it is session_elsewhere, a fresh start
+    with the room's recap, never the fatal notice, and a missing session's own line still reads as session_missing."""
+    f = T.classify(None, text)
+    assert (f.cls, f.action, f.kind, f.source) == ("fatal", "fresh_with_recap", None, "pattern:session_elsewhere")
+    assert T.classify("unknown", text).source == "pattern:session_elsewhere"            # Claude Code's catch-all type lets it speak
+    m = T.classify(None, "No conversation found with session ID: 0f3c")
+    assert (m.cls, m.action, m.kind, m.source) == ("fatal", "fresh_with_recap", None, "pattern:session_missing")
+
+
 def test_invalid_request_lets_the_text_speak_first():
     assert T.classify("invalid_request", "Prompt is too long").cls == "overflow"
     assert T.classify("invalid_request", "Extra inputs are not permitted").source == "pattern:request"

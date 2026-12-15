@@ -62,6 +62,11 @@ def no_bwrap(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def no_openclaw_setup(monkeypatch, tmp_path):
+    monkeypatch.setenv("OPENCLAW_CONFIG_PATH", str(tmp_path / "no-openclaw.json"))   # no test reads the box's own OpenClaw setup
+
+
+@pytest.fixture(autouse=True)
 def no_uv(monkeypatch, tmp_path):
     monkeypatch.setattr(science, "UV", str(tmp_path / "no-uv"))     # no test builds the rooms' Python from the network
 

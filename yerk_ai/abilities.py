@@ -2,7 +2,9 @@
 what each needs and costs, and says each one's state on this install. `yerk abilities`, `yerk explain` and a room message
 that asks about one ("can you do
 voice?") all read it here through the same explain lines, so the answer is the same everywhere
-and comes from the file, never from a guess (decision 16; the list itself, decisions 23 and 26).
+and comes from the file, never from a guess (decision 16; the list itself, decisions 23 and 26). The need tool reads it
+too, with the private folder's lend list (lends.toml: what the box lends the rooms), before it files (`met`): an ask a
+built ability or a lend already meets is answered with its use and never filed (need 202's lesson).
 """
 from __future__ import annotations
 
@@ -25,6 +27,9 @@ FROM = "email-name"                 # its answer says whether [gmail] name is se
 HOW = {"built": "How it works:", "described": "How it would be built:"}     # its `how` lines
 PROC = Path("/proc")                # where the running yerkd's own PATH is read; a test points it at its own
 DAEMON = (b"yerk_ai.daemon", b"yerkd")      # its program, as deploy.unit_of knows it from its command line
+LENDS = "lends.toml"                # the private folder's lend list (lends): read by the need tool before it files
+USE = 300                           # a built ability's `what`, held to one line of this many columns: its use in that answer
+_SAID: set[str] = set()             # a lend list's failure already said in the log, by its path and why
 
 
 _KEPT: dict[tuple[tuple[str, int, int] | None, ...], dict[str, dict[str, Any]]] = {}     # the last read, by its files' stamps
@@ -60,7 +65,10 @@ def has(key: Path | None) -> bool:
 
 def key(name: str, s: Any) -> Path | None:
     """A key an entry's `keys` names: openai is the install's one OpenAI key file ([memory] embeddings_key), github the
-    pipeline's token (github.TOKEN), any other secrets/NAME.key in the private folder."""
+    pipeline's token (github.TOKEN), openclaw OpenClaw's own config (OPENCLAW_CONFIG_PATH, else ~/.openclaw/openclaw.json),
+    where its providers and their keys are set up and never Yerk's; any other secrets/NAME.key in the private folder."""
+    if name == "openclaw":
+        return Path(os.environ.get("OPENCLAW_CONFIG_PATH") or "~/.openclaw/openclaw.json").expanduser()
     private = getattr(s, "private", None)
     if name == "openai" or not private:
         return getattr(s, "embeddings_key", None) if name == "openai" else None
@@ -227,3 +235,60 @@ def asked(prompt: str, s: Any, tab: dict[str, dict[str, Any]] | None = None) -> 
     low = prompt.lower()
     return [{"key": name, "text": brief(name, ab, tab, s), "cite": f"yerk explain {name}"} for name, ab in tab.items()
             if any(phrase(str(p).lower()).search(low) for p in ab.get("asked_as", []))]
+
+
+def lends(private: Path | None) -> list[dict[str, Any]]:
+    """The private folder's lend list (LENDS), read at each call: each [[lend]] entry with a `name` and a `use` (the line a
+    room is told), its `what`, its `asked_as` phrases and the room `tool` it points to ("" for none). A list that is missing
+    or cannot be read is an empty one, said once in the log and never raised, so the need tool files as it did without it."""
+    if private is None:
+        return []
+    f = Path(private) / LENDS
+    try:
+        rows = load_toml(f).get("lend", [])
+    except FileNotFoundError:
+        why = "is not there"
+    except (OSError, ValueError) as e:
+        why = f"cannot be read ({e})"
+    else:
+        out = []
+        for row in rows if isinstance(rows, list) else []:
+            if isinstance(row, dict) and str(row.get("name") or "").strip() and str(row.get("use") or "").strip():
+                ps = row.get("asked_as") or []
+                out.append({"name": str(row["name"]), "what": str(row.get("what") or ""), "asked_as": [str(p) for p in (
+                    [ps] if isinstance(ps, str) else ps) if str(p).strip()], "use": " ".join(str(row["use"]).split()),
+                    "tool": str(row.get("tool") or "")})
+        return out
+    if f"{f} {why}" not in _SAID:
+        _SAID.add(f"{f} {why}")
+        (log.info if why == "is not there" else log.warning)("lends: %s %s, so nothing is lent", f, why)
+    return []
+
+
+def _named(phrases: Any, low: str) -> bool:
+    """`low` names one of `phrases` as `asked` reads a message: a whole phrase, any case; an empty phrase names nothing."""
+    return any(str(p).strip() and phrase(str(p).lower()).search(low) for p in phrases or [])
+
+
+def met(texts: list[str], s: Any) -> dict[str, str] | None:
+    """What already meets a need a room is about to file (the need tool, before needs.file; need 202's lesson: a room filed a
+    build of what the box already did): the first built ability whose `asked_as` phrase the need's own words name (`texts`:
+    what was asked, what was needed), else the first lend that they name, as its kind, name and use (a built ability's
+    `what` on one line, its `yerk` command after it; a lend's `use`, its tool after it); None when none does. A described
+    ability is what the pipeline builds, so it meets nothing."""
+    low = "\n".join(texts).lower()
+    try:
+        tab = manifest(getattr(s, "state", None))
+    except (OSError, ValueError, KeyError) as e:
+        log.warning("abilities: the manifest could not be read: %s", e)
+        tab = {}
+    for name, ab in tab.items():
+        if ab.get("state", "built") == "built" and _named(ab.get("asked_as"), low):
+            use = words.line(str(ab.get("what") or ""), USE)
+            return {"kind": "ability", "name": name,
+                    "use": words.NEED_MET_BY.format(use=use, by=f"`yerk {ab['command']}`") if ab.get("command") else use}
+    for lend in lends(getattr(s, "private", None)):
+        if _named(lend["asked_as"], low):
+            return {"kind": "lend", "name": lend["name"], "use": words.NEED_MET_BY.format(use=lend["use"], by=lend["tool"])
+                    if lend["tool"] and lend["tool"] not in lend["use"] else lend["use"]}
+    return None

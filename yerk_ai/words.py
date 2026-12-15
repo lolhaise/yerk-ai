@@ -111,7 +111,7 @@ STEP = {"bash": "running a command", "read": "reading {what}", "read_memory": "r
         "transcripts": "listing the videos on {what}",
         "github_state": "checking {what} on GitHub", "texts": "reading the owner's texts", "usage": "counting a room's use of the accounts",
         "codes": "checking the mail for a code", "ask": "asking the other assistant", "turn_down": "turning down a need",
-        "zoom": "zooming in on {what}", "show": "putting {what} on your screen",
+        "zoom": "zooming in on {what}", "show": "putting {what} on your screen", "picture": "drawing with {what}",
         "todowrite": "updating the plan", "task": "handing off {what}", "agent": "handing off {what}", "toolsearch": "loading a tool"}
 WORKER_STEP = {"start": "starting a worker", "list": "listing the workers", "stop": "stopping worker {id}",
                "report": "reading worker {id}'s report"}
@@ -769,6 +769,26 @@ ZOOM_BOX = ("the box {box} is {why}: x0, y0, x1, y1 are fractions of the picture
             "x1 and y0 below y1, 0, 0 its top left (0, 0, 1, 1 is the whole picture)")
 ZOOM_WHY = {"outside": "past the picture's edge", "inverted": "the wrong way round", "empty": "too small to hold a pixel"}
 ZOOM_NEXT = "Read it, then answer"
+# a picture made or edited by the box's own image tool (pictures.lend, the `picture` tool): its refusals, why none was made,
+# the one line a run that made none says in the room, its spend row's note, and what its result says next
+PICTURE_OFF = "picture is not for this room: say plainly that you cannot make or edit pictures here; nothing was made or paid"
+PICTURE_NO_ROOM = "picture is for a room's own session"
+PICTURE_NO_PROMPT = "nothing to make: give `prompt`, the words for what the picture shows or what to change in it"
+PICTURE_BAD_VALUE = "picture takes `model` as provider/model, or none for the default, and a `prompt` that does not start with a dash; nothing was made or paid"
+PICTURE_NOT_HERE = "{name} is outside this room's work folder; picture edits a picture sent to this room or one in its work folder"
+PICTURE_NO_FILE = "there is no file {name} in this room's work folder"
+PICTURE_BIG = "{name} is past the {most} MB an edit sends"
+PICTURE_NO_TOOL = "the box's image tool ({program}) is not on this machine"
+PICTURE_SLOW = "the image tool did not answer in {seconds} s, so it was stopped"
+PICTURE_EXIT = "the image tool stopped with code {code} and said nothing"
+PICTURE_NONE_BACK = "the image tool said it made a picture, but none came back where it was asked to write it"
+PICTURE_NO_ROW = "its spend could not be written down, so nothing was asked for"
+PICTURE_NOT_MADE = "the picture was not made with {model}: {why}"
+PICTURE_ROW = "{how}, {size} bytes, {what}, {price}"   # a run's spend row: generate or edit, what came back, ok or why not
+PICTURE_ASKED = "asked, nothing back yet"             # its row before the run: a stop mid-run leaves it so, the call on file
+PICTURE_NO_PRICE, PICTURE_PRICE = "price not stated", "US${usd:.4f}"
+PICTURE_POSTED = "posted in this room already, made by {model}: never send it again; say what you would add, if anything"
+PICTURE_EDIT_STEP = "editing with {what}"             # its card line, an edit's; STEP["picture"] a new one's: each names the model
 # a file of a room's work folder put where its own browser, one that sees its browser folder alone, reads a form's file from
 FORM_FILE_NO_BROWSER = "this room's browser reads its work folder itself: give its upload the file's own path"
 FORM_FILE_NOT_HERE = "{name} is outside this room's work folder; form_file takes a file of it"
@@ -1214,6 +1234,9 @@ NEED_OFF = "need is not for this room: say plainly that you cannot do that here;
 NEED_CLAUSE = "one clause at its end, this one: what you needed is filed for the owner to build for every room"
 NEED_NOT_YOURS = "not filed: a need from this room names only its own files, and {path} is not one"
 NEED_NONE = "no need {n} of {day}; `yerk needs list` shows them"
+NEED_DONE_NONE = ("need {n} of {day}: no merge of PR {pr} made since it was filed, on GitHub or in origin/main's history "
+                  "(`git fetch origin` first for a merge made just now); nothing written")
+NEED_DONE_UNSEEN = "need {n} of {day}: GitHub merged PR {pr} as {sha}, a commit this checkout does not hold yet (`git fetch origin` first); nothing written"
 NEED_BUSY = "need {n} is {state}: one builder a need, so nothing started"
 NEED_OF = "{n} of {day}"         # needs.called: the {n} of a line above and below when another need holds that number too
 # turn_down (need 201): a need declined on the owner's word, never built again, and taken back the same way
@@ -1228,7 +1251,12 @@ NEED_DOWN_WHICH = "no need {need}: `need` is its number as the lines say it, suc
 NEED_DOWN_NOT = "not taken back: need {n} is {state}, never turned down"
 NEED_BACK = WORKING + " need {n} taken back by the owner: {ability}; {then}"
 NEED_BACK_THEN = ("queued, so it starts by itself", "`yerk needs build {day} {n}` starts its builder")   # [needs] auto, else
+NEED_BACK_RIDES = "it rides need {m} again, the same ability filed across a wall: built once, live with it"   # a rider whose need is on file
 NEED_DOWN_CLAUSE = "one clause at its end, this one: the owner turned this ability down, so it is not built"
+NEED_DOWN_TOLD = "turned down by the owner"   # needs.said's DOWN without the why: what a room with people hears (needs.told)
+# the need tool's look before it files (abilities.met, need 202's lesson): an ask a built ability or a lend of the box meets
+NEED_MET = "not filed: {name} is here already, so nothing is built for it: {use}"
+NEED_MET_BY = "{use} ({by})"                    # the lend's room tool, or the built ability's `yerk` command, after its use
 # the needs pipeline (pipeline.py): each change one line in the machine room; live also one line in each room that filed it
 NEED_STARTS = WORKING + " need {n} from {room}: {ability}; its builder starts"
 NEED_QUEUED = WORKING + " need {n} from {room}: {ability}; queued behind need {behind}"
@@ -1251,6 +1279,7 @@ NEED_CUT_BUILD = WORKING + " need {n}: its builder was cut off by a stop nobody 
 WORKTREE_KEPT = "its worktree {name} stays: {why}"                  # a need worker's note, after its line's
 WORKTREE_CHANGES, WORKTREE_REFUSED = "it has changes", "git would not remove it"
 LINE_POSTED, LINE_NOT_POSTED = "{what}: its line went to the machine room", "{what}: its line could not be posted: {why}"
+NEED_LINE_OWNERS = "a need's line goes to an owner's room alone, and this room is not one now"   # Yerkd.need_built
 LINE_NONE = "{what}: no line was made"                              # its need merged meanwhile, or another worker's
 NO_CHANNEL_HERE = "this daemon has no channel for {room}"            # a worker's line, its room's channel not here
 NEED_CHECKS_NEVER, NEED_CHECKS_PENDING = "checks never came: {final} of {of} in {span} on {head}", ", still pending: {names}"
@@ -1296,6 +1325,12 @@ NEED_DEPLOYING = WORKING + " need {n}: deploying PR {pr} onto the daemon"
 NEED_DEPLOY_AGAIN = WORKING + " need {n}: the deploy of PR {pr} gave up waiting for quiet, so it runs again\n{why}"
 NEED_LIVE = DONE + " need {n} is built and live: {ability}"
 NEED_LIVE_ROOM = DONE + " need {n} is built and live: {ability}\nthis room has it from its next message, when its session starts on the new code"
+NEED_LIVE_ROOM_BARE = DONE + " need {n} is built and live\nthis room has it from its next message, when its session starts on the new code"
+# a need filed across the wall rides the open one (needs.file): built once, live with it (Pipeline.riders)
+NEED_RIDES = WORKING + " need {n} from {room}: {ability}; it rides need {m}, the same ability filed across a wall: built once, live with it"
+NEED_LIVE_RIDER = DONE + " need {n} is live with need {m}: {ability}"
+NEED_RIDE_GONE = NOT_DONE + " need {n} rode need {m}, which is no longer on file, so it is held: `yerk needs build {day} {n}` builds it by itself"
+NEED_RIDE_GONE_WHY = "a person decides whether it is built by itself"
 CHECKED = "checked by a second pass: {n} of {of} segments uncertain"
 PART_CHECKED = "checked by a second pass but for chunk {chunks}, where it failed: {n} of {of} segments uncertain"
 UNCHECKED = "one pass only, so nothing in it was checked: a second pass needs a Groq key at secrets/groq.key"

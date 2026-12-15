@@ -11,7 +11,8 @@
 # with its own acceptance measurement.
 # keys: a key-tier ability is on when each key named is in the private folder (openai: the install's OpenAI key file,
 # [memory] embeddings_key; github: the pipeline's token, secrets/github.token; any other NAME: secrets/NAME.key; "a|b":
-# either), looked at, never read.
+# either; openclaw: OpenClaw's own config, OPENCLAW_CONFIG_PATH else ~/.openclaw/openclaw.json, where its providers and
+# their keys are set up, never Yerk's), looked at, never read.
 # programs: what a built ability's own code cannot work without, each by the name the code looks it up with on the PATH
 # ("a|b": either); one only some inputs need stays in `needs`. Its state names each one the running yerkd would not find
 # on its own PATH as not on this machine (looked up, never run). Not read for a described ability or an add-on.
@@ -64,6 +65,10 @@ layer = 10
 # need-2026-12-14-201 found the answer at a fresh install's recall cap (2,999 as the hook renders it) with turn-down's name
 # 11 over, and cut the GitHub abilities' provider words from "(its REST API, on the pipeline's token)" to "(on the
 # pipeline's token)", github-state's first how line naming its REST API whole (14 fewer), so it renders at 2,996.
+# pictures-lend-2026-12-14 found the answer at a fresh install's recall cap (2,999 as the hook renders it) with pictures'
+# name and its group of its own (needs OpenClaw) 27 over, and cut transcribe's provider words from "OpenAI, Groq for the
+# second pass, Meta for the speakers, and Gemini for the tone" to "OpenAI, with Groq, Meta and Gemini if there", its how
+# lines and needs naming each pass and key whole (37 fewer), so it renders at 2,989.
 [abilities.abilities]
 state = "built"
 what = "Says what Yerk AI can do."
@@ -1089,7 +1094,7 @@ how = [
 ]
 tier = "key"
 keys = ["openai"]
-provider = "OpenAI, Groq for the second pass, Meta for the speakers, and Gemini for the tone"
+provider = "OpenAI, with Groq, Meta and Gemini if there"
 model = "whisper-1, then whisper-large-v3-turbo, and muse-voice-transcribe-1.0 for the speakers"
 needs = "ffmpeg on the machine; the install's OpenAI key (secrets/openai.key in the private folder, the one embeddings use); a Groq key at secrets/groq.key for the second pass, optional; a Meta key at secrets/meta.key for the speaker letters, optional; a Gemini key at secrets/gemini.key for the tone notes, optional"
 programs = ["ffmpeg"]
@@ -1197,6 +1202,27 @@ needs = "A Chromium on the machine (a headless shell is enough: `npx playwright 
 price = "none"
 free_path = "none: without a Chromium or bubblewrap the room says so, and names the setting"
 asked_as = ["html to png", "card as a picture", "screenshot of a page", "picture of a page"]
+
+# pictures-lend-2026-12-14: a room asked for a picture filed a need to build image generation, which the box already had:
+# OpenClaw's own image providers, set up once. Yerk lends them from the daemon; it adds no image code and no key of its own.
+[abilities.pictures]
+state = "built"
+what = "Makes a picture from words, or edits one sent to the room, with the box's own image tool: the picture tool on Yerk's own MCP server runs OpenClaw's `infer image generate` or `infer image edit` from the daemon, on the image providers OpenClaw has set up, and posts the picture in the room. On in an owner room unless rooms.toml says pictures = false, and in a room with people only where it says pictures = true; a room with it off has no picture tool."
+how = [
+  "The lend: the daemon, never the room's shell, runs `openclaw infer image generate`, or `edit` with the room's picture as --file, with --json and --output a new name in the room's own folder, and moves the picture into its work/pictures/ (YERK_OPENCLAW names another program).",
+  "Models: google/gemini-3.1-flash-image when the room names none; google/gemini-3-pro-image, openai/gpt-image-2 or xAI's when it names one OpenClaw has set up.",
+  "Spend: each run writes its spend row before it starts, and a row not written stops it; after, the row says the model, generate or edit, the bytes back, ok or why not, and the price when OpenClaw states one, else price not stated. The room's card line names the model.",
+  "A failure: a run that made no picture (a refusal, a timeout, no tool) says so in the room in one line.",
+]
+tier = "key"
+keys = ["openclaw"]
+programs = ["openclaw"]
+provider = "OpenClaw"
+model = "google/gemini-3.1-flash-image unless the room names another"
+needs = "OpenClaw on the machine with its image providers set up (their keys are OpenClaw's own, never Yerk's), and the room's pictures switch on"
+price = "each provider's own price per picture, paid on the owner's keys there; the spend row says it when OpenClaw states one"
+free_path = "none: every picture is a provider's paid call"
+asked_as = ["make a picture", "make me a picture", "edit this photo", "edit a photo", "generate an image", "generate a picture", "draw me", "make an image"]
 
 [abilities.watch]
 state = "built"
@@ -1531,7 +1557,8 @@ needs = "an image vendor key in the private folder"
 price = "the vendor's per-image price, paid to the vendor"
 free_path = "none for model edits"
 why_not = "After the rooms move."
-asked_as = ["edit this photo", "photo edit", "fix this picture"]
+upgrade = "pictures"
+asked_as = ["photo edit", "fix this picture"]
 
 [abilities.read-documents]
 state = "described"
@@ -3105,5 +3132,5 @@ needs = ["later", "key:github"]
 what = "always on: memory, rooms, jobs, workers, the gates and the docs"
 group = "core"
 default = "on"
-abilities = ["abilities", "assistant-ask", "assistant-files", "assistant-hand", "attachments", "browser-folder", "browser-uploads", "capture", "claude-docs", "data-science", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "logins-now", "memory-index", "mention-recall", "new-room", "open-loops", "owner-config", "person-logins", "person-writes", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-admin", "room-files", "room-people", "room-settings", "room-sites", "room-usage", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "standing-rooms", "standing-word", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
+abilities = ["abilities", "assistant-ask", "assistant-files", "assistant-hand", "attachments", "browser-folder", "browser-uploads", "capture", "claude-docs", "data-science", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "logins-now", "memory-index", "mention-recall", "new-room", "open-loops", "owner-config", "person-logins", "person-writes", "pictures", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-admin", "room-files", "room-people", "room-settings", "room-sites", "room-usage", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "standing-rooms", "standing-word", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
 needs = []
