@@ -13,7 +13,7 @@ from fake_channel import ConsoleChannel
 from test_pictures import lent, lent_fake, lent_room, rows
 from test_transcripts import PROFILE, VIDEO
 
-from yerk_ai import config, context, memory, transcribe, transcripts, voice_note, watch, words
+from yerk_ai import config, context, memory, transcribe, transcripts, voice_note, watch, words, workers
 from yerk_ai.config import EXAMPLE_PRIVATE, OWNER_AUDIENCE, audience, owner_alone
 from yerk_ai.daemon import Yerkd
 
@@ -99,15 +99,19 @@ def openai_key(y: Yerkd) -> None:
 
 # D1: the mechanics' PAID line, an owner room's start alone
 
-def test_t1_a_room_with_peoples_start_holds_no_paid_line_and_no_word_of_cost(tmp_path):
+def test_t1_a_room_with_peoples_start_holds_no_paid_line_and_no_word_of_cost(tmp_path, monkeypatch):
     """T1: on an uncapped install, a room with people's session start carries mechanics.md as a start sends it there (the
     relay's length lifted, as every room's), with no PAID line in any part and no word of what a call cost in Yerk's own
-    (the persona and rulebook are the layer's own files, sent as they are)."""
+    (the persona and rulebook are the layer's own files, sent as they are). The checkout's path, which the mechanics name, is
+    where Yerk is and no word it says: here its folder is named for a cost."""
+    monkeypatch.setattr(context, "REPO", here := Path("/srv/what-a-call-cost/yerk-ai"))
     parts = start(tmp_path, people=True)
     whole = "\n".join(parts.values())
     assert context.PAID not in whole and parts["mechanics"] == context.mechanics(True, False)
     assert parts["mechanics"] == context.mechanics(True).removesuffix("\n" + context.PAID)
-    assert not re.search(r"`?usd`?|\bcosts?\b|US\$|US dollars|\bpaid call|\bprices?\b|money gates", parts["mechanics"] + parts["rules"], re.I)
+    said = (parts["mechanics"] + parts["rules"]).replace(str(here), "")
+    assert str(here) in parts["mechanics"]
+    assert not re.search(r"`?usd`?|\bcosts?\b|US\$|US dollars|\bpaid call|\bprices?\b|money gates", said, re.I)
     assert list(parts) == list(start(tmp_path / "owner", people=False))          # the parts and their order as an owner room's
 
 
@@ -293,6 +297,36 @@ def test_transcripts_started_answer_and_its_end_turn_name_no_cost_in_a_room_with
     y, r, asked = transcripts_call(tmp_path / "owner", monkeypatch, False, failed=at_line)
     assert list(r) == ["ok", "videos", "to_do", "most_usd", "folder", "line"] and "up to about US$" in r["line"]
     assert "; US$0.01 on deepinfra." in asked[0] and words.TRANSCRIPTS_AT_LINE in asked[0]
+
+
+# The web add-on's answers (plugins/web, a process of its own): the daemon tells it which room it serves
+
+def test_t11_the_daemon_tells_each_rooms_add_ons_by_its_one_rule_whether_the_room_is_told_what_a_call_cost(tmp_path):
+    """T11: at every process start the daemon writes its own answer (told_cost, config.owner_alone over the conf it answers by)
+    into each stdio add-on's env in the room's mcp.json, 1 for a room that answers the owner alone and 0 for any other, after
+    the table's own env, so no table answers for it; a worker of the room is handed the same. The web plug-in reads it by this
+    name and takes 1 alone for an owner room's (plugins/web/test/people-cost.test.mjs: T8 to T10)."""
+    web = {"type": "stdio", "command": "node", "args": ["/opt/example/web/server.mjs", "--room", ROOM], "timeout": 60000}
+    far = {"type": "http", "url": "http://127.0.0.1:1/mcp"}
+    y = daemon(tmp_path)
+    conf = y.room_confs[ROOM]
+    conf.update({"allow": [*conf.get("allow", []), "mcp__web-ladder"], "mcp": {
+        "web-ladder": web, "says-yes": {"command": "x", "env": {"YERK_TOLD_COST": "1"}}, "says-no": {"command": "x", "env": {"YERK_TOLD_COST": "0"}},
+        "far": far}})
+
+    def told() -> list[str | None]:
+        got = json.loads(Path(str(y.spec_for(ROOM).mcp_config)).read_text())["mcpServers"]
+        assert got["far"] == far and "env" not in got["yerk"] and got["web-ladder"]["env"]["YERK_TOOL_TIMEOUT"] == "60000"
+        given = workers.room_addons(conf, ["web-ladder"], "0a1b2c", tmp_path)
+        assert not isinstance(given, str)
+        return [(t.get("env") or {}).get("YERK_TOLD_COST") for t in (*(got[s] for s in ("web-ladder", "says-yes", "says-no")), given[0]["web-ladder"])]
+    assert y.told_cost(ROOM) and told() == ["1"] * 4
+    conf.update(WITH_PEOPLE)                                  # who the room answers changed: its next start is told so
+    assert not y.told_cost(ROOM) and told() == ["0"] * 4
+    conf["people"] = []                                       # a family room that answers no one else yet: not the owner's
+    assert not y.told_cost(ROOM) and told() == ["0"] * 4
+    assert "env" not in web and config.TOLD_COST == "YERK_TOLD_COST"       # the room's own table left as it was
+    assert f'env.{config.TOLD_COST} === "1" ? {{ told: true }} : {{}}' in (config.REPO / "plugins" / "web" / "lib" / "common.mjs").read_text()
 
 
 def test_the_people_words_say_no_money_and_keep_the_prompting_guides_shape():

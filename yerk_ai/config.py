@@ -639,6 +639,9 @@ def owner_alone(name: str, conf: dict[str, Any]) -> bool:
     return audience(name, conf) == OWNER_AUDIENCE
 
 
+TOLD_COST = "YERK_TOLD_COST"      # owner_alone's answer, 1 or 0, in each stdio add-on's env (mcp_server.room_servers, workers.room_addons)
+
+
 def assistants(conf: dict[str, Any], humans: frozenset[int | None] = frozenset()) -> frozenset[int]:
     """Other assistants' Discord user ids (`[watch] assistants` in yerkd.toml): in a channel a room watches, their messages
     are filed as theirs and never answered; unset, none. Anything but a list of ids, or one of `humans`, stops the start."""
