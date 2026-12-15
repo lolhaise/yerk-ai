@@ -151,7 +151,7 @@ const trail = (attempts) => attempts.map((a) => `${a.rung}:${a.outcome}`).join("
 
 // Success: { ok, rung, buf, type, ext, width, height, served, status, ms, attempts, paid, skipped }; failure: { ok: false,
 // wall, type, attempts, paid, ms, skipped }. `paid` is the Browserbase calls it paid for, as fetchRows books them.
-export async function runImage({ url, settings, creds = {}, cap = IMAGE_CAP, signal, deps = {} }) {
+export async function runImage({ url, settings, creds = {}, cap = IMAGE_CAP, signal, deps = {}, told = false }) {
   const t0 = Date.now();
   const fetchImpl = deps.fetchImpl || fetch;
   const host = hostOf(url) || "invalid";
@@ -178,7 +178,7 @@ export async function runImage({ url, settings, creds = {}, cap = IMAGE_CAP, sig
   const rest = settings.localEnabled ? localCooldownFor(settings, hostLc) : null;
   const capped = settings.localEnabled && !rest ? takeLocalSlot(settings, hostLc) : null;
   if (rest) skipped = `F1 skipped: ${hostLc} refused a plain read from this machine and rests from it until ${new Date(rest.until).toISOString().slice(0, 16).replace("T", " ")} UTC.`;
-  else if (capped) skipped = "F1 skipped: this machine's free reads are at their per-minute cap, shared by every room.";
+  else if (capped) skipped = `F1 skipped: this machine's ${told ? "free" : "plain"} reads are at their per-minute cap, shared by every room.`;
   if (settings.localEnabled && !rest && !capped) {
     const r = await f1Rung({ url, settings, cap, signal, fetchImpl: deps.localFetchImpl || fetch });
     attempts.push(r);
@@ -198,12 +198,12 @@ export async function runImage({ url, settings, creds = {}, cap = IMAGE_CAP, sig
 
 // ---- what a wall says ----------------------------------------------------------------------------
 // [what stopped it, the next move] for a failed climb; the ladder's own words for a wall it shares (a Browserbase
-// refusal, TLS, DNS, an address that is not public, an HTTP code).
-export function imageWall(p, cap = IMAGE_CAP) {
+// refusal, TLS, DNS, an address that is not public, an HTTP code). `told`: a room told what a call cost (tools.mjs).
+export function imageWall(p, cap = IMAGE_CAP, told = false) {
   const shot = "Ask the owner for a screenshot.";
   const http = /^http_(\d{3})$/.exec(p.wall || "");
   switch (p.wall) {
-    case "no_key": return ["The free rung did not get the picture, and there is no Browserbase key for the paid ones.", "Put a Browserbase key in the private folder's secrets/browserbase.key, or ask the owner for a screenshot."];
+    case "no_key": return [told ? "The free rung did not get the picture, and there is no Browserbase key for the paid ones." : "The plain fetch did not get the picture, and there is no Browserbase key for the rungs after it.", "Put a Browserbase key in the private folder's secrets/browserbase.key, or ask the owner for a screenshot."];
     case "timeout": return ["The picture did not arrive inside the time cap.", "Retry; the site may be slow right now."];
     case "too_large": return [p.outcome === "too_large" ? "The picture is over Browserbase Fetch's 5 MB limit." : `The picture is over the cap of ${cap.toLocaleString("en-US")} bytes.`, shot];
     case "not_image": return [`The URL serves ${p.type}, not a picture.`, p.type === "text/html" ? "A page: web_fetch reads it, and a picture on it has a URL of its own." : "web_image keeps a jpeg, png, gif or webp picture only."];
@@ -213,6 +213,6 @@ export function imageWall(p, cap = IMAGE_CAP) {
     case "blocked": return ["The site refused every rung tried.", shot];
     default:
       if (http && (http[1] === "404" || http[1] === "410")) return [`The site says the picture is not there (HTTP ${http[1]}).`, "Check the URL."];
-      return ((w) => [w[0], w[2]])(describeWall(p.wall));
+      return ((w) => [w[0], w[2]])(describeWall(p.wall, told));
   }
 }

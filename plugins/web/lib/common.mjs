@@ -24,7 +24,8 @@ import path from "node:path";
 // `also`, the site memory) and never written. `writable` asks once, for a worker only; the tests stand in for it.
 // `told`: this room is told what a call cost, YERK_TOLD_COST set to 1, the daemon's own answer (yerk_ai/config.py
 // owner_alone: a room that answers the owner alone), which it writes after the table's own env at each start of the room
-// or of its worker. Anything else there, or nothing, is a room with people: no answer of this add-on names a figure.
+// or of its worker. Anything else there, or nothing, is a room with people: no answer of this add-on names a figure or says a
+// word of MONEY (below).
 const canWrite = (dir) => {
   try {
     fs.accessSync(dir, fs.constants.W_OK);
@@ -117,6 +118,24 @@ export function scrub(text, secrets) {
   for (const s of secrets) if (s && s.length >= 6) t = t.split(s).join("<key>");
   return t;
 }
+
+// ---- what a call cost, and who is told it ---------------------------------------------------------
+// A figure, or a word of price, cost, money or a provider's bill. In a room that is not told what a call cost (where's
+// `told`) no line and no description of this add-on's own holds one, and a provider's words on a failed request pass only
+// without one (plainly). test/people-cost.test.mjs reads every text by this same MONEY.
+export const MONEY = /US\$|\$\s?\d|\b(?:usd|costs?|prices?|priced|pricing|paid|unpaid|prepaid|pay-per-\w+|spen[dt]s?|free|dollars?|cents?|money|bill(?:s|ed|ing)?|charge[sd]?|fees?|cheap(?:er|est)?|credits?|budgets?|balance|quotas?|subscriptions?|invoices?|metered)\b/i;
+
+export const firstLine = (err) => String(err?.message || err).split("\n")[0].slice(0, 300);
+
+// A provider's own `words`, as this room reads them: whole in a room told what a call cost; in any other only when they hold
+// no word of MONEY and answer no HTTP 402, which is a bill whatever it says, else `instead`.
+export const plainly = (words, { told, status, instead = "" }) => (told || (status !== 402 && !MONEY.test(words)) ? words : instead);
+
+// A failed request as this room reads it: the error's first line by `plainly`, else the HTTP status alone.
+export const worded = (err, told) => {
+  const status = err?.status ?? err?.httpStatus;
+  return plainly(firstLine(err), { told, status, instead: status ? `HTTP ${status}` : "the request failed" });
+};
 
 // ---- one writer at a time on a shared state file ------------------------------------------------
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);

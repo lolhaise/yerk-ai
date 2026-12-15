@@ -3550,7 +3550,8 @@ class Yerkd:
         hits = context.NONE if uncapped(self.budgets) else int(self.budgets["per_message"]["on_hit"]["recall"])
         past = [h for h in self.search(room, prompt, PAST_HITS, hits, 2.0, 3.0, docs=False)
                 .get("hits", []) if not any(f"[m:{m}" in h["text"] for m in mine)] if back else []
-        return abilities.asked(prompt, self.memory) + names + deep, topics, past, absent     # "can you do voice": the manifest's answer
+        known = abilities.asked(prompt, self.memory, told_cost=self.told_cost(room))     # "can you do voice": the manifest's answer
+        return known + names + deep, topics, past, absent
 
     def day_cite(self, mid: str, when: float) -> str:
         """The day-log cite (file:line) of message `mid`, sent at `when`, "" when its line is not there (Room._tail)."""

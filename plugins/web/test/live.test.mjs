@@ -12,7 +12,7 @@ import { webFetch, webSearch } from "../lib/tools.mjs";
 
 const LIVE = process.env.YERK_WEB_LIVE === "1";
 const TMP = LIVE ? fs.mkdtempSync(path.join(os.tmpdir(), "yerk-web-live-")) : "";
-const at = { ...where([], process.env), state: TMP, web: path.join(TMP, "web"), room: "live-test" };
+const at = { ...where([], process.env), state: TMP, web: path.join(TMP, "web"), room: "live-test", told: true };
 const keyed = LIVE && Boolean(readKey(at, "exa").value || readKey(at, "parallel").value);
 after(() => TMP && fs.rmSync(TMP, { recursive: true, force: true }));
 
