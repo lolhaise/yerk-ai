@@ -275,11 +275,22 @@ class Yerkd:
 
     # a room's Claude Code process, rebuilt at every process start
     def spec_for(self, name: str) -> RoomSpec:
+        """A room's Claude Code process. A room whose privacy is not owner (a room with people, its shell trusted or no shell at
+        all) is handed a temp folder of its own, <state>/rooms/<name>/tmp, made before its wall and its settings (walls.room_tmp;
+        beside work/, which its shell writes), as TMPDIR and CLAUDE_CODE_TMPDIR both, never one alone: its Claude Code keeps its
+        temp root and its shell's network bridge sockets there, never in the /tmp every session of the user shares. A folder
+        past walls.TMP_MAX bytes is said at each start, its shell then failing to start; an owner room is handed none."""
         conf = self.room_confs[name]
         rdir = self.state / "rooms" / name
         (work := rdir / "work").mkdir(parents=True, exist_ok=True)
         if self.people(name) and (found := walls.room_browser(work)):   # its browser's folder, profile and KEEP first: the wall's denies land on them
             raise NotADirectoryError(found)     # as the profile's mkdir under a file raised: no process on a browser folder that is none
+        mine = not self.owner(name)       # a room with people, its shell trusted or none: a temp folder of its own (walls.room_tmp)
+        if mine and not walls.room_tmp(rdir):                       # made before the wall and the settings
+            raise NotADirectoryError(words.ROOM_TMP_NOT_FOLDER)     # a file at its name: no process on a temp folder that is none
+        tmp = str((rdir / "tmp").resolve()) if mine else ""
+        if len(os.fsencode(tmp)) > walls.TMP_MAX:     # its bridge's sockets would not fit: no shell, said at each start, never /tmp
+            log.warning("%s", words.ROOM_TMP_LONG.format(room=name, n=len(os.fsencode(tmp)), most=walls.TMP_MAX))
         layer = context.layer_dir(self.private, conf)
         self.rules_news(name)          # first, the look a new session starts with: a rule filed meanwhile is told twice, never lost
         parts = context.session_start(self.private, conf, self.budgets, self.memory.root / memory.RULES, name)   # no pack: first_pack
@@ -309,6 +320,7 @@ class Yerkd:
         if flag(conf.get("thinking_panel")) and self.owner(name):
             extra += ["--thinking-display", "summarized"]      # the panel's text; off: the stream says nothing
         env = {"PATH": science.path_for(self.state, os.environ.get("PATH", ""))} if SHELLS & set(conf.get("tools") or []) else {}
+        env.update({"TMPDIR": tmp, "CLAUDE_CODE_TMPDIR": tmp} if tmp else {})     # Claude Code's temp root and bridge: the room's own
         return RoomSpec(room=name, model=now["model"][0], cwd=work, tools=room_tools(name, conf), settings=settings,
                         context_file=ctx, mcp_config=mcp_server.room_config(f"{self.url}/mcp", name, rdir / "mcp.json", token, conf.get("mcp"), self.private),
                         extra_args=extra, token=token, add_dirs=dirs, fast=fast_on(self.state, name),   # engine.fast_reaches decides
@@ -409,8 +421,9 @@ class Yerkd:
         the room's own (logins.save with the room, stamped with that id), in a person's room only, never an owner's, whose
         logins are the owner's, nor one that answers more than one person or anyone but them, whose browser would type it
         for someone else, unsaid: the count here is a first answer, the rule is save's, under the room's lock; its
-        browser.env made first where none is (browsers). Once saved the room's process closes, now or at its turn's end (Room.respec),
-        since its browser reads that file at its own start alone: the login signs in from the room's next turn."""
+        browser.env made first where none is (browsers). Once saved, its browser, which reads that file at its own start alone,
+        starts again on it as a make's does (browser_again, need 196), so the room signs in with it in the same sitting; when
+        it cannot, the room's process closes, now or at its turn's end (Room.respec), and it signs in from the next turn."""
         if person is not None and (room not in self.rooms or self.owner(room) or not logins.apart(room)):
             log.warning("room %s: a person's /login refused: the room keeps no logins of its own", room)
             return {"ok": False, "line": words.LOGIN_OWN_ROOM}
@@ -423,9 +436,10 @@ class Yerkd:
                                     person, functools.partial(self.alone, room))
         log.info("room %s: /login%s %s %s", room, " by a person" if person is not None else "", "saved" if r["ok"] else "refused",
                  f"{r['name']} for {r['site']}" if r["ok"] else "")
-        if person is not None and r["ok"]:
-            later = await asyncio.to_thread(self.rooms[room].respec, "a person saved a login with /login")
-            r["line"] += "\n" + (words.LOGIN_OWN_AFTER if later else words.LOGIN_OWN_NEXT)
+        if person is not None and r["ok"]:              # its browser started again on the file, as a make's (need 196)
+            why = await asyncio.to_thread(logins.restarted, functools.partial(self.browser_again, room, "a person saved a login with /login"), room)
+            r["restarted"], later = not why, bool(why) and self.rooms[room].stale     # not back: closed now, or at its turn's end
+            r["line"] += "\n" + (words.LOGIN_OWN_NOW if not why else words.LOGIN_OWN_AFTER if later else words.LOGIN_OWN_NEXT)
         return r
 
     def setup_card(self) -> tuple[list[str], list[tuple[str, list[tuple[str, str, str]]]]]:
@@ -522,14 +536,21 @@ class Yerkd:
                  "" if "restarted" not in r else ", its browser started again" if r["restarted"] else ", its browser from the next turn")
         return r
 
-    def browser_again(self, room: str) -> str:
-        """A person's room's browser started again on the browser.env a make just wrote (need 196): each of its add-ons that
-        names the file (logins.readers) restarted in its live process (Room.reconnect), so the room types the new login in
-        the same sitting; "" once each is back, else why not, its process then closing as its turn ends (respec)."""
-        if names := logins.readers(room, self.room_confs[room].get("mcp")):
-            return self.rooms[room].reconnect(names, "a login was made, and its browser starts again with it")
-        self.rooms[room].respec("a login was made, and none of its add-ons names its browser.env")
-        return words.LOGIN_NO_READER
+    def browser_again(self, room: str, why: str = "a login was made") -> str:
+        """A person's room's browser started again on the browser.env a make or a person's /login just wrote (need 196): each
+        of its add-ons that reads the file (logins.readers: its table's mark, or the file named) restarted in its live process
+        (Room.reconnect), so the room types the login in the same sitting; "" once each is back, else why not, its process
+        then closing as its turn ends (respec), a fault on the way too (RESTART_FAILED), so the line's next turn is true."""
+        try:
+            if names := logins.readers(room, self.room_confs[room].get("mcp")):
+                return self.rooms[room].reconnect(names, f"{why}, and its browser starts again with it")
+            self.rooms[room].respec(f"{why}, and none of its add-ons reads its browser.env")
+            return words.LOGIN_NO_READER
+        except Exception as e:                           # never the make's error: the login is written
+            log.warning("logins: room %s: its browser was not started again: %r", room, e)
+            with contextlib.suppress(Exception):
+                self.rooms[room].respec(f"{why}, and its browser could not start again")
+            return words.RESTART_FAILED
 
     async def tool_codes(self, room: str, minutes: int = mailcodes.MINUTES, wait: int = 0) -> dict[str, Any]:
         """The `codes` tool (need 175): the mail a site sent the room's person, forwarded by their own filter to the room's own
@@ -2220,6 +2241,8 @@ class Yerkd:
         rs = rooms(self.private, own=True)
         if not logins.NAME.fullmatch(n) or f"{n}-on-yerk" in rs or n in move.OWN_NAMES or (self.private / n).exists():
             return {"ok": False, "line": words.NEW_ROOM_NAME.format(name=words.no_paths(name.strip())[:60])}
+        if (most := walls.tmp_name_max(self.state)) >= len("a-on-yerk") and len(f"{n}-on-yerk") > most:   # its shell's sockets fit
+            return {"ok": False, "line": words.NEW_ROOM_LONG.format(name=f"{n}-on-yerk", most=most - len("-on-yerk"))}
         if not pid:
             return {"ok": False, "line": words.NEW_ROOM_PERSON}
         text, why = self.voice_of(room, voice)
@@ -4109,6 +4132,7 @@ def main(argv: list[str] | None = None) -> int:
     logging.getLogger("mcp").setLevel(logging.WARNING)   # the MCP library logs every request at INFO: two thirds of the journal
     priv, state = private_dir(a.private), state_dir(a.state)
     claim(state)                                 # before the ledger opens: a second daemon writes nothing
+    walls.tmp_emptied(state)                     # no room's process is alive: each room's temp folder emptied, here alone
     y = Yerkd(priv, state, port=a.port, idle_minutes=a.idle_minutes,
               only_account=from_dir(a.config_dir) if a.config_dir else None, log_dir=state / "logs")
     log.info("%s", docs.start(state, priv))     # Yerk's own docs for every room, as this checkout has them (docs.own)

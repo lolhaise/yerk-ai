@@ -9,6 +9,50 @@ files into pieces changes.
 
 ## 2026-12-14
 
+### room-tmp-2026-12-13 (a room with people keeps its temp files and its shell's network sockets in a folder of its own)
+
+- A room whose privacy is not owner (a room with people, its shell trusted or no shell at all) gets a folder of its own
+  beside its work folder, `rooms/<name>/tmp` in the state folder, and its Claude Code starts with TMPDIR and
+  CLAUDE_CODE_TMPDIR both set to it: Claude Code keeps its per-user temp folder (each command's output and working-folder
+  file, its own temp files) and the sockets of the shell's network bridge there, no longer in the /tmp every Claude Code
+  session of the user shares. A link at the folder's name is taken out, never followed; anything else there that is not a
+  folder stops the room's start with one line. The daemon empties each of these folders when it starts, never while a
+  room's process runs. An owner room is as it was.
+- Linux binds a socket's path of 108 bytes at most. Claude Code makes its shell's bridge socket in that folder,
+  `claude-http-` and 16 hex digits, 34 bytes with its slash, and a second, `claude-socks-`, a byte longer, only when its
+  settings name a SOCKS proxy port of their own; so that folder's path is held within 73 bytes, where both fit. A room past
+  it is named in the daemon's log at each of its starts, and its shell will not start until its name is shorter. The
+  `new_room` tool refuses a name that would pass it, saying how many characters the part before `-on-yerk` may have,
+  wherever the state folder leaves room for a name at all.
+- A room with people's wall names each door whether or not it is there: Claude Code reads each named path again at every
+  command, so a door that appears while a room's process runs is hidden from its next command.
+- /tmp itself stays open to a room with people's shell; the change after this one shuts it.
+- **Upgrading:** nothing to set; a room with people takes its folder at its next start. budgets.toml's `[code] lines`
+  rises by 76 to 51,000 (over same-sitting-2026-12-14's 50,924), with its dated notes; an install with its own
+  budgets.toml takes the same line.
+
+### same-sitting-2026-12-14 (a person's room types a login it just made, or its person just saved, in the same sitting, on a browser its launcher starts by the room's name)
+
+- Since need 196 a login made in a person's room starts that room's browser again, so the room types it in the same
+  conversation; but only an add-on whose table named the room's `browser.env` was started again. A browser started by a
+  launcher handed the room's name alone (`run ROOM`) names no file, so every make there waited for the room's next turn.
+- A room's `[rooms.NAME.mcp.SERVER]` table now takes `reads_logins = true`: that add-on reads the room's `browser.env` when
+  it starts, and a make starts it again as one naming the file is. Only a TOML true counts, on a stdio table, never an
+  http one; Claude Code is never given the key, a table with `hand = true` too still runs behind the hand proxy, a worker's
+  copy holds neither, and a room made like another keeps it.
+- A person's own `/login` in their room takes the same restart: its answer says the browser signs in now, or from their
+  next message, or once the room's answer is done, when it cannot start again.
+- When the browser cannot start again, the line's why is Yerk's own words (Claude Code's error, no answer in time, the ask
+  not reaching the room's process, a fault in Yerk), never an error's text such as `[Errno 32] Broken pipe`, and a restart
+  that fails in Yerk itself still answers the login made, never an error, so a retry is not told its name is taken.
+- The line after a restart says what it loses: every page closed and one blank tab left, a tab on a person's screen ended
+  with what was typed in it, and, as a launcher can bring up a fresh browser, a site signed in to earlier in the
+  conversation may need signing in again.
+- **Upgrading**: add `reads_logins = true` to a person's room's browser table whose launcher reads the room's file
+  (`secrets/rooms/ROOM/browser.env`) by the room's name at each start; a table naming the file needs nothing.
+  budgets.toml's `[code] lines` rises by 54 to 50,924, with its dated note; an install with its own budgets.toml takes
+  the same line.
+
 ### room-needs-off-2026-12-14 (a room whose rooms.toml says `needs = false` files no needs)
 
 - A room whose people should never start a build could file a need, and the pipeline started a builder for it.

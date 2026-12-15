@@ -677,11 +677,11 @@ asked_as = ["make me an account", "create an account for me", "make an account f
 # password sent in a message stays in the chat.
 [abilities.person-logins]
 state = "built"
-what = "Saves a login a person already has for their own room's browser: in a person's room, a person the room answers types /login there, the name, the site, their user and their password, and the daemon keeps it as that room's own login with its browser.env, so the room's browser signs in with it by name from the room's next turn and no room, reply or log line holds the password."
+what = "Saves a login a person already has for their own room's browser: in a person's room, a person the room answers types /login there, the name, the site, their user and their password, and the daemon keeps it as that room's own login with its browser.env, so the room's browser signs in with it by name in the same conversation, started again on the file as a make's is (logins-now), or from the room's next turn when it cannot be, and no room, reply or log line holds the password."
 how = [
   "Saved with /login in the person's own room's channel, the command the owner saves theirs with: a slash command reaches the daemon alone, never a room's session as a message would, and the answer only the person sees names the login, its site and their user, never the password.",
   "Kept as the room's own login, secrets/rooms/ROOM/NAME.login in the private folder, 0600 in 0700 folders no room reads, and written to the room's browser.env with it as NAME_USER and NAME_PASSWORD, the two or neither, under the room's lock (site-accounts); the same name again is the person's new password, and a link in its place is refused.",
-  "The room's process then closes, at once or when its answer ends, since its browser reads browser.env at its own start alone: the room's next turn signs in with the login, which its logins list shows, made by no room.",
+  "Its browser started again: it reads browser.env at its own start alone, so the daemon starts it again on the file as a make does (logins-now), and the answer says it signs in now, its pages closed; when it cannot, the room's process closes, at once or when its answer ends, and the room's next turn signs in with the login, which its logins list shows, made by no room.",
   "Never the owner's: a person's /login saves in their own person's room alone, never in an owner room, the channel a room watches or another room, and every other command stays the owner's; the owner's own /login saves the owner's login, as before.",
   "A room offered a password in a message asks the person to save it with /login instead, never for the password itself: the logins tool's words and its list say so.",
   "Refused before anything is written, in words of its own: a user or a password holding ' a backtick and \" (or ' a backtick and a backslash) together, which no browser.env line carries, so the browser would type its name in place of it; and a person's /login in a room that answers more than one person, whose browser types the room's logins for any of them.",
@@ -699,16 +699,17 @@ asked_as = ["use my existing login", "save the password i already use", "take my
 # to close and start again.
 [abilities.logins-now]
 state = "built"
-what = "Types a login a person's room just made in the same conversation: the make starts the room's browser again on its browser.env, so the sign-up goes on there and then, never at the room's next start hours later."
+what = "Types a login a person's room just made, or its person just saved with /login, in the same conversation: the make or the save starts the room's browser again on its browser.env, so the sign-up goes on there and then, never at the room's next start hours later."
 how = [
-  "Started again at the make: once the login and the room's browser.env are written, the daemon has Claude Code start each of the room's add-ons that names that file (a --secrets path, a container's bind of it) again in the room's running process, by Claude Code's own control request (mcp_reconnect), mid-turn; its other add-ons stay as they were.",
+  "Started again at the make: once the login and the room's browser.env are written, the daemon has Claude Code start each of the room's add-ons that reads that file, its rooms.toml table naming it (a --secrets path, a container's bind of it) or saying reads_logins = true (a launcher that works the path out from the room's name), again in the room's running process, by Claude Code's own control request (mcp_reconnect), mid-turn; its other add-ons stay as they were.",
   "Typed in the same turn: Claude Code answers once the browser is back, and the room's next browser call reaches the new start, which holds the login, so the make's line has the room type it now by its two names, as site-accounts says.",
-  "Its pages opened again: a browser started again closes the pages it had open, so the line says to open the sign-up page again and fill it from the start.",
+  "Its pages opened again: a browser started again closes every page it had open, a tab on a person's screen too, and may come back as a fresh browser, so the line says to open the sign-up page again and fill it from the start, and that a site signed in to earlier may need signing in again.",
   "No stale copy: a copy of the session compacting off to the side runs its add-ons on the old file, so it is dropped, as a settings change drops one.",
-  "When it cannot: a browser that does not come back (Claude Code's own error, or no answer in 60 s) or a room none of whose add-ons names the file hears why, and types nothing and sends no sign-up in this turn; its process closes as the turn ends, so its next message or job starts the browser on the file.",
+  "When it cannot: a browser that does not come back (Claude Code's own error, no answer in 60 s, the ask not reaching the process, a fault in Yerk) or a room none of whose add-ons reads the file hears why in Yerk's own words, never an error's text, and types nothing and sends no sign-up in this turn; its process closes as the turn ends, so its next message or job starts the browser on the file.",
+  "A person's own login too: /login in a person's room (person-logins) takes the same restart, and its answer says the browser signs in now, or from the next message when it cannot.",
 ]
 tier = "free"
-needs = "a person's room whose browser add-on is started with the room's browser.env as its secrets file (site-accounts), on a Claude Code with the mcp_reconnect control request (2.1.321 has it)"
+needs = "a person's room whose browser add-on is started with the room's browser.env as its secrets file (site-accounts), its rooms.toml table naming that file or saying reads_logins = true, on a Claude Code with the mcp_reconnect control request (2.1.321 has it)"
 price = "none"
 free_path = "this is the free path"
 asked_as = ["the login you just made", "type the new login now", "sign up with the new login now", "new login in this conversation"]

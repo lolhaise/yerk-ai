@@ -28,9 +28,11 @@ def owner_room(private: Path) -> None:
     rooms.write_text(rooms.read_text().replace("[rooms.work-room]\n", '[rooms.work-room]\nshell = "trusted"\n', 1))
 
 
-def test_a_people_rooms_shell_is_denied_each_door_its_workers_units_shut_that_is_there_and_var_tmp(tmp_path, monkeypatch):
-    """[T1]: a room with people's wall, as its settings carry it to the room's start, denies its shell every door of DOORS that
-    is there, in DOORS' order, and /var/tmp (the unit's own, PrivateTmp) after them; a door that is not there is not named."""
+def test_a_people_rooms_shell_is_denied_each_door_its_workers_units_shut_whether_or_not_it_is_there_and_var_tmp(tmp_path, monkeypatch):
+    """[T1]: a room with people's wall, as its settings carry it to the room's start, denies its shell every door of DOORS, in
+    DOORS' order, and /var/tmp (the unit's own, PrivateTmp) after them; a door that is not there is named all the same, by its
+    own path: the wall is built once per process start and Claude Code reads each named deny again at every command, so a door
+    that appears while the process runs is hidden from its next command, and one left out would stay open until it ends."""
     home, private, state = layout(tmp_path, monkeypatch)
     run, log, shm, absent, var_tmp = made_up(tmp_path, "run", "log", "shm", "absent-vsock", "var-tmp")
     assert getattr(walls, "VAR_TMP", None) == Path("/var/tmp"), "a room with people's wall names no /var/tmp, the unit's own by PrivateTmp"
@@ -40,8 +42,8 @@ def test_a_people_rooms_shell_is_denied_each_door_its_workers_units_shut_that_is
     assert y.people("family-room"), "the road was not driven: the family room is not a room with people"
     deny = y.spec_for("family-room").settings["sandbox"]["filesystem"]["denyRead"]
     shut = [e for e in deny if Path(e).is_relative_to(tmp_path / "box")]
-    assert shut == [str(run), str(log), str(shm), str(var_tmp)], (f"a room with people's shell is not denied each door its "
-                                                                  f"workers' units shut that is there, then /var/tmp: {shut}")
+    assert shut == [str(run), str(log), str(absent), str(shm), str(var_tmp)], (f"a room with people's shell is not denied each door "
+                                                                               f"its workers' units shut, there or not, then /var/tmp: {shut}")
 
 
 def test_a_people_rooms_wall_reopens_the_resolver_file_when_it_lives_under_a_door_it_shuts(tmp_path, monkeypatch):
@@ -123,3 +125,51 @@ def test_a_door_that_holds_a_people_rooms_own_folders_is_denied_around_them(tmp_
     mine = [p for p in (private / "mom", state / "rooms" / "family-room") if covered(p.resolve(), deny)]
     assert mine == [], f"a door that holds a room with people's own folders denies them to its shell: {mine}"
     assert str(tmp_path / "box") in deny and str(tmp_path) not in deny, f"the door is not denied around the room's own folders: {deny}"
+
+
+def test_a_door_that_is_a_link_holding_a_people_rooms_own_folders_is_denied_around_them_by_its_real_path(tmp_path, monkeypatch):
+    """[T6]: a door that is a link to a folder holding the whole made-up home: read by its real path, as the sandbox lays each
+    deny, nothing of the room's own folders is covered and an entry beside them is denied."""
+    real = tmp_path / "real-door"
+    real.mkdir()
+    home, private, state = layout(real, monkeypatch)
+    (link := tmp_path / "door-link").symlink_to(real)
+    (beside := real / "beside").mkdir()
+    monkeypatch.setattr(workers, "DOORS", ((link, "gone"),))
+    monkeypatch.setattr(walls, "VAR_TMP", tmp_path / "absent-var-tmp", raising=False)
+    y = Yerkd(private, state)
+    assert y.people("family-room"), "the road was not driven: the family room is not a room with people"
+    deny = [str(Path(e).resolve()) for e in y.wall("family-room")["filesystem"]["denyRead"]]
+    mine = [p for p in (private / "mom", state / "rooms" / "family-room") if covered(p.resolve(), deny)]
+    assert mine == [], f"a door that is a link denies a room with people its own folders: {mine}"
+    assert str(beside.resolve()) in deny, f"the door is not denied around the room's own folders: {deny}"
+
+
+def test_the_resolver_file_under_a_door_that_is_a_link_is_reopened_by_its_real_path(tmp_path, monkeypatch):
+    """[T7]: the resolver's file under a made-up /run that DOORS names through a link: re-opened read only by its real path."""
+    home, private, state = layout(tmp_path, monkeypatch)
+    real_run, link_run = tmp_path / "box" / "real-run", tmp_path / "box" / "run-link"
+    (real_run / "resolve").mkdir(parents=True)
+    link_run.symlink_to(real_run)
+    real, conf = real_run / "resolve" / "stub-resolv.conf", tmp_path / "box" / "resolv.conf"
+    real.write_text("# a made-up resolver file\n")
+    conf.symlink_to(real)
+    monkeypatch.setattr(workers, "DOORS", ((link_run, "empty"),))
+    monkeypatch.setattr(walls, "VAR_TMP", tmp_path / "absent-var-tmp", raising=False)
+    monkeypatch.setattr(workers, "resolver", functools.partial(workers.resolver, conf))
+    fs = Yerkd(private, state).wall("family-room")["filesystem"]
+    opened = [e for e in fs["allowRead"] if Path(e).is_relative_to(tmp_path / "box")]
+    assert opened == [str(real)], f"the resolver under a door that is a link is not re-opened: {opened}"
+
+
+def test_a_door_that_is_a_link_is_named_by_its_real_path_as_the_sandbox_lays_it(tmp_path, monkeypatch):
+    """[T8]: the deny the settings carry for a door that is a link is the door's real path, where the sandbox hides it."""
+    home, private, state = layout(tmp_path, monkeypatch)
+    real_run, link_run = tmp_path / "box" / "real-run", tmp_path / "box" / "run-link"
+    real_run.mkdir(parents=True)
+    link_run.symlink_to(real_run)
+    monkeypatch.setattr(workers, "DOORS", ((link_run, "empty"),))
+    monkeypatch.setattr(walls, "VAR_TMP", tmp_path / "absent-var-tmp", raising=False)
+    deny = Yerkd(private, state).wall("family-room")["filesystem"]["denyRead"]
+    shut = [e for e in deny if Path(e).is_relative_to(tmp_path / "box")]
+    assert shut == [str(real_run)], f"a door that is a link is not named by its real path: {shut}"

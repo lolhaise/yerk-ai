@@ -3845,6 +3845,29 @@ secs = 60
 # 2026-12-14, room-needs-off-2026-12-14: a room whose rooms.toml says needs = false files no needs (the need tool off its
 # allow, in its deny, refused at the call), not folded to fit: daemon.py 9 (NEED_TOOL, files_needs, spec_for's allow and
 # deny, tool_need's refusal), config.py 1 (ROOM_WORDS' needs), words.py 1 (NEED_OFF). 50,870: 50,859 plus 11.
+# 2026-12-14, same-sitting-2026-12-14: a person's room types a login it just made, or its person just saved with /login,
+# in the same sitting on a browser its launcher starts by the room's name alone (need 196's second half), not folded to
+# fit: logins.py 21 (MARK, reads_logins = true on a stdio table, read by readers beside the path rule; restarted, so a
+# restart that raises or answers no line of the set is the failed line, never an error nor an exception's text;
+# LOGIN_MADE_LATER when none is handed over; the logger and the docstrings), words.py 17 (LOGIN_MADE_NOW's closed pages,
+# a person's tab and earlier sign-ins; LOGIN_MADE_LATER; the fixed whys and RESTART_WHYS; LOGIN_OWN_NOW), daemon.py 9
+# (a fault in browser_again closes the room as its turn ends; a person's /login takes the same restart), engine.py 3
+# (mcp_reconnect's why a fixed line), config.py 2 (ROOM_WORDS' mcp), mcp_server.py 2 (handed takes the mark out).
+# 50,924: 50,870 plus 54.
+# 2026-12-14, room-tmp-2026-12-13 (C5c-2a): a room whose privacy is not owner handed a temp folder of its own,
+# <state>/rooms/<name>/tmp, made before its wall through its room folder held open and handed as TMPDIR and
+# CLAUDE_CODE_TMPDIR, its length past 68 bytes said at each start and new_room's names held to it, each emptied at the
+# daemon's start; a door named whether or not it is there; not folded to fit: walls.py 49 (room_tmp 9, tmp_name_max 7 and
+# tmp_emptied 27, each with the blank lines after it; SOCKET_MAX and TMP_MAX with their comment 4; shutil 1; the wall's
+# docstring 1), daemon.py 15 (spec_for's docstring 5, the folder 4, the length line 2, the variables 1, new_room's refusal
+# 2, main's call 1), words.py 5 (the three lines). 50,547: 50,478 plus 69.
+# 2026-12-14, room-tmp-2026-12-13 folded over same-sitting-2026-12-14 (main add9ab13, at 50,924): 50,993, the
+# folded tree counted, 50,924 plus the branch's 69 (its 50,547 less 04079b58's 50,478: walls.py 49, daemon.py 15,
+# words.py 5), no line both sides wrote alike; the two files both changed, daemon.py and words.py, merged by themselves.
+# 2026-12-14, room-tmp-2026-12-13, its judge's fix: the folder's length held to 73 bytes, not 68 (SOCKET_MAX the 108 bytes
+# of a socket path Linux binds, less the longer bridge socket's 35), and tmp_emptied's docstring saying it empties an owner
+# room's tmp too and what its no live process rests on, not folded to fit: walls.py 7 (the comment above SOCKET_MAX 3,
+# tmp_emptied's docstring 4). 51,000: 50,993 plus 7.
 # 2026-12-14, need-2026-12-14-201: a need turned down on the owner's word (an owner's stop of its builder had read as a
 # failed build, so it started again), declined, its worker stopped, never changed by the pipeline again and taken back on
 # the same word, not folded to fit: daemon.py 67 (turn_down, need_down, need_back, the hand road's claim, a builder started
@@ -3859,4 +3882,8 @@ secs = 60
 # folded tree counted, 50,870 plus the branch's 120 (daemon.py 67, needs.py 28, words.py 13, mcp_server.py 9, cli.py 3),
 # no line both sides wrote alike; the files both changed, daemon.py (OWNER_TOOLS' second line and NEED_TOOL kept, side by
 # side) and words.py, merged.
-lines = 50990
+# 2026-12-14, need-2026-12-14-201 folded again over same-sitting-2026-12-14 and room-tmp-2026-12-13 (main 576d2b8e, at
+# 51,000): 51,120, the folded tree counted, 51,000 plus the branch's 120 (daemon.py 67, needs.py 28, words.py 13,
+# mcp_server.py 9, cli.py 3), no line both sides wrote alike; the files both changed, daemon.py, mcp_server.py and
+# words.py, merged by themselves.
+lines = 51120
