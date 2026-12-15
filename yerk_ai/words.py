@@ -1249,6 +1249,7 @@ NEED_DOWN_NOT = "not taken back: need {n} is {state}, never turned down"
 NEED_BACK = WORKING + " need {n} taken back by the owner: {ability}; {then}"
 NEED_BACK_THEN = ("queued, so it starts by itself", "`yerk needs build {day} {n}` starts its builder")   # [needs] auto, else
 NEED_DOWN_CLAUSE = "one clause at its end, this one: the owner turned this ability down, so it is not built"
+NEED_DOWN_TOLD = "turned down by the owner"   # needs.said's DOWN without the why: what a room with people hears (needs.told)
 # the need tool's look before it files (abilities.met, need 202's lesson): an ask a built ability or a lend of the box meets
 NEED_MET = "not filed: {name} is here already, so nothing is built for it: {use}"
 NEED_MET_BY = "{use} ({by})"                    # the lend's room tool, or the built ability's `yerk` command, after its use
@@ -1319,6 +1320,12 @@ NEED_DEPLOYING = WORKING + " need {n}: deploying PR {pr} onto the daemon"
 NEED_DEPLOY_AGAIN = WORKING + " need {n}: the deploy of PR {pr} gave up waiting for quiet, so it runs again\n{why}"
 NEED_LIVE = DONE + " need {n} is built and live: {ability}"
 NEED_LIVE_ROOM = DONE + " need {n} is built and live: {ability}\nthis room has it from its next message, when its session starts on the new code"
+NEED_LIVE_ROOM_BARE = DONE + " need {n} is built and live\nthis room has it from its next message, when its session starts on the new code"
+# a need filed across the wall rides the open one (needs.file): built once, live with it (Pipeline.riders)
+NEED_RIDES = WORKING + " need {n} from {room}: {ability}; it rides need {m}, the same ability filed across a wall: built once, live with it"
+NEED_LIVE_RIDER = DONE + " need {n} is live with need {m}: {ability}"
+NEED_RIDE_GONE = NOT_DONE + " need {n} rode need {m}, which is no longer on file, so it is held: `yerk needs build {day} {n}` builds it by itself"
+NEED_RIDE_GONE_WHY = "a person decides whether it is built by itself"
 CHECKED = "checked by a second pass: {n} of {of} segments uncertain"
 PART_CHECKED = "checked by a second pass but for chunk {chunks}, where it failed: {n} of {of} segments uncertain"
 UNCHECKED = "one pass only, so nothing in it was checked: a second pass needs a Groq key at secrets/groq.key"

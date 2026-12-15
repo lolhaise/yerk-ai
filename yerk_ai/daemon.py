@@ -1671,8 +1671,9 @@ class Yerkd:
         return {"ok": True, "path": there, "line": words.FORM_FILE_PUT.format(name=p.name, path=there)}
 
     async def tool_need(self, room: str, asked: str, tried: str, needed: str, shadow: str = "") -> dict[str, Any]:
-        """The `need` tool: what a room could not do, filed as one line (needs.file), folded into an open need of the same
-        ability, and one line in the machine room; a person's room names only its own files (needs.foreign). An ask a built
+        """The `need` tool: what a room could not do, filed as one line (needs.file), folded into its own side's open need of
+        the same ability or riding one across the wall, and one line in the machine room; a person's
+        room names only its own files (needs.foreign) and reads no path in a refusal (words.no_paths). An ask a built
         ability or the box's lend list already meets (abilities.met, need 202's lesson) is filed nowhere: the room is told
         what is there and how to use it, and one ledger line counts it."""
         if not self.files_needs(room):                   # rooms.toml needs = false: nothing filed, nothing built
@@ -1690,17 +1691,20 @@ class Yerkd:
             return {"ok": True, "filed": False, "line": words.NEED_MET.format(name=met["name"], use=met["use"])}
         with self.rooms[room].lock:
             mid = ",".join(m.id for m in self.rooms[room].inflight) or f"x{self.rooms[room].turn_key}"
-        r = await asyncio.to_thread(needs.file, self.memory, self.state, room, mid, asked, tried, needed, shadow)
-        if not r["ok"]:
-            return r
-        if not r["again"] and not r["folded"] and self.pipeline.auto():   # [needs] auto: built now, or queued
+        r = await asyncio.to_thread(needs.file, self.memory, self.state, room, mid, asked, tried, needed, shadow, mine=self.owner)
+        if not r["ok"]:                                  # a room with people reads no path of the box
+            return r if self.owner(room) else {**r, "error": words.no_paths(str(r["error"]))}
+        if r["rides"] and not r["again"] and not r["folded"]:   # across the wall: never built by itself, live with the one it rides
+            await self.jobs.alert(None, words.NEED_RIDES.format(n=r["n"], room=room, ability=words.line(r["ability"], 80),
+                                                                m=needs.called(self.state, r["rides"])), 0)
+        elif not r["again"] and not r["folded"] and self.pipeline.auto():   # [needs] auto: built now, or queued
             await self.pipeline.filed(r, room)
         elif not r["again"]:                              # a retried call is said once; NEED_FILED's {n} is in its command too
             await self.jobs.alert(None, (words.NEED_AGAIN if r["folded"] else words.NEED_FILED).format(
                 n=needs.called(self.state, r) if r["folded"] else r["n"], room=room, ability=words.line(r["ability"], 80),
                 day=r["day"], count=r["count"]), 0)
-        log.info("need: %s, %s %s, %s", room, r["day"], r["n"], "folded" if r["folded"] else "filed")
-        return {**r, "next": words.FILED_NEXT.format(clause=words.NEED_DOWN_CLAUSE if r["down"] else words.NEED_CLAUSE)}
+        log.info("need: %s, %s %s, %s", room, r["day"], r["n"], "folded" if r["folded"] else "rides" if r["rides"] else "filed")
+        return {**{k: r[k] for k in needs.ANSWER}, "next": words.FILED_NEXT.format(clause=words.NEED_DOWN_CLAUSE if r["down"] else words.NEED_CLAUSE)}
 
     async def tool_turn_down(self, room: str, need: str, said: str, why: str = "", back: bool = False) -> dict[str, Any]:
         """The `turn_down` tool (need 201): a need the rooms filed declined on the owner's own words of this turn (`said`,
