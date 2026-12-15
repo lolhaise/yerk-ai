@@ -113,7 +113,8 @@ def test_a_person_rooms_shell_runs_the_data_science_python_and_its_wall_reopens_
     monkeypatch.setenv("PATH", "/usr/local/bin:/usr/bin:/bin")
     y = Yerkd(private, state)
     spec = y.spec_for("family-room")
-    assert spec.env == {"PATH": f"{state / 'science' / 'bin'}:/usr/local/bin:/usr/bin:/bin"}
+    tmp = str((state / "rooms" / "family-room" / "tmp").resolve())       # its own temp folder too (test_room_tmp.py)
+    assert spec.env == {"PATH": f"{state / 'science' / 'bin'}:/usr/local/bin:/usr/bin:/bin", "TMPDIR": tmp, "CLAUDE_CODE_TMPDIR": tmp}
     assert [p for p in spec.settings["sandbox"]["filesystem"]["allowRead"] if "science" in p] == []
     (state / "science" / "bin").mkdir(parents=True)
     (state / "science" / science.STAMP).write_text("{}")

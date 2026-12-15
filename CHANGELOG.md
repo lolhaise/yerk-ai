@@ -9,6 +9,28 @@ files into pieces changes.
 
 ## 2026-12-14
 
+### room-tmp-2026-12-13 (a room with people keeps its temp files and its shell's network sockets in a folder of its own)
+
+- A room whose privacy is not owner (a room with people, its shell trusted or no shell at all) gets a folder of its own
+  beside its work folder, `rooms/<name>/tmp` in the state folder, and its Claude Code starts with TMPDIR and
+  CLAUDE_CODE_TMPDIR both set to it: Claude Code keeps its per-user temp folder (each command's output and working-folder
+  file, its own temp files) and the sockets of the shell's network bridge there, no longer in the /tmp every Claude Code
+  session of the user shares. A link at the folder's name is taken out, never followed; anything else there that is not a
+  folder stops the room's start with one line. The daemon empties each of these folders when it starts, never while a
+  room's process runs. An owner room is as it was.
+- Linux binds a socket's path of 108 bytes at most. Claude Code makes its shell's bridge socket in that folder,
+  `claude-http-` and 16 hex digits, 34 bytes with its slash, and a second, `claude-socks-`, a byte longer, only when its
+  settings name a SOCKS proxy port of their own; so that folder's path is held within 73 bytes, where both fit. A room past
+  it is named in the daemon's log at each of its starts, and its shell will not start until its name is shorter. The
+  `new_room` tool refuses a name that would pass it, saying how many characters the part before `-on-yerk` may have,
+  wherever the state folder leaves room for a name at all.
+- A room with people's wall names each door whether or not it is there: Claude Code reads each named path again at every
+  command, so a door that appears while a room's process runs is hidden from its next command.
+- /tmp itself stays open to a room with people's shell; the change after this one shuts it.
+- **Upgrading:** nothing to set; a room with people takes its folder at its next start. budgets.toml's `[code] lines`
+  rises by 76 to 51,000 (over same-sitting-2026-12-14's 50,924), with its dated notes; an install with its own
+  budgets.toml takes the same line.
+
 ### same-sitting-2026-12-14 (a person's room types a login it just made, or its person just saved, in the same sitting, on a browser its launcher starts by the room's name)
 
 - Since need 196 a login made in a person's room starts that room's browser again, so the room types it in the same

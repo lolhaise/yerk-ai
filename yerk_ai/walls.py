@@ -8,6 +8,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+import shutil
 import stat
 from pathlib import Path
 from typing import Any, Iterable
@@ -22,10 +23,17 @@ log = logging.getLogger("yerk.workers")     # the browser setup's lines, as they
 SANDBOX = {"enabled": True, "autoAllowBashIfSandboxed": True}
 # A trusted room's (shell = "trusted"): no command retried outside it, no start without it (Claude Code would run unsandboxed)
 WALL = {**SANDBOX, "allowUnsandboxedCommands": False, "failIfUnavailable": True}
-# A room with people's shell is denied each of the worker units' DOORS that is there and this, the second folder PrivateTmp gives
+# A room with people's shell is denied each of the worker units' DOORS, there or not, and this, the second folder PrivateTmp gives
 # a unit of its own (wall). Not /tmp: Claude Code 2.1.321 keeps there its per-user temp folder, every session's of the user, which
 # it binds back whole inside a denied /tmp as the room's own write path, and the sockets of its network bridge, which it would hide
 VAR_TMP = Path("/var/tmp")
+# A room with people's temp folder (room_tmp) holds its Claude Code's network bridge sockets, and Linux binds a socket path of
+# at most 108 bytes (sun_path, no NUL needed). Claude Code 2.1.321 makes one in every session, `claude-http-`, 16 hex and `.sock`
+# (34 bytes past the folder with its slash), and `claude-socks-` (35) only when the settings name a SOCKS proxy port other than the
+# HTTP one, which no Yerk setting does: measured, a folder of 74 bytes runs with the one and 75 fails; held to 73 for the second.
+# Not 103: that is the cap of its messaging socket, cc-socks/<pid>.sock, made under XDG_RUNTIME_DIR, which yerkd's unit sets.
+SOCKET_MAX = 108
+TMP_MAX = SOCKET_MAX - len("/claude-socks-0123456789abcdef.sock")
 
 
 def around(root: Path, own: list[Path]) -> list[Path]:
@@ -99,7 +107,8 @@ def wall(name: str, room_confs: dict[str, dict[str, Any]], state: Path, shut: li
     browser/ holds it from the room's own folder (nolink), a people worker's unit takes nothing of it (a tmpfs of its own
     over it, workers.Systemd.back), and the rest of it stays the shell's: a browser that sees
     that folder alone (a container's) puts a file on a form from there (need 164). A room with people's shell is denied
-    every door a worker's unit shuts that is there, read from workers.DOORS as the wall is built (/run, the user's runtime
+    every door a worker's unit shuts, there or not (Claude Code reads each named deny again at every command: a door that
+    appears while the process runs is hidden from its next command), read from workers.DOORS as the wall is built (/run, the user's runtime
     folder, /mnt, /dev/shm, the journals' /var/log, /dev/vsock, /dev/fuse, /dev/dxg), and /var/tmp (VAR_TMP): one list,
     so a door shut to a people room's workers is shut to its shell, and a door added to DOORS later to both. /mnt whole,
     whatever is mounted there: WSLg mounts the whole disk again under it and Windows' drives sit there, where the sandbox,
@@ -113,7 +122,7 @@ def wall(name: str, room_confs: dict[str, dict[str, Any]], state: Path, shut: li
     walled = [str(p) for p in shut]
     outbox = str((state / "rooms" / name / "outbox").resolve())
     browser = [str((state / "rooms" / name / "work").resolve() / "browser" / p) for p in ("profile", "KEEP")] if people else []
-    doors = [q for p in [*(d for d, _ in workers.DOORS), VAR_TMP] if p.exists() for q in around(p.resolve(), kept)] if people else []   # owner rooms: none
+    doors = [q for p in [*(d for d, _ in workers.DOORS), VAR_TMP] for q in around(p.resolve(), kept)] if people else []   # owner rooms: none
     fs["denyRead"] = list(dict.fromkeys([*fs.get("denyRead", []), *walled, *map(str, doors)]))
     fs["denyWrite"] = list(dict.fromkeys([*fs.get("denyWrite", []), *walled, outbox, *browser]))
     fs["allowRead"] = [str(p) for p in [*site_packages(), *science.reads(state), *workers.resolver(doors=doors)]]   # the rooms' data-science Python too, DNS
@@ -145,6 +154,53 @@ def room_browser(work: Path) -> str:
         if not keep or stat.S_ISLNK(keep):            # the nightly sweep's mark (retention.KEEP): a link at it replaced
             b.write("KEEP", "this room's own browser profile: its sign-ins\n")
     return ""
+
+
+def room_tmp(room: Path) -> bool:
+    """A room with people's temp folder, `tmp` in its own folder `room` (<state>/rooms/<name>, which no shell of the room writes),
+    made before its wall and its settings (Yerkd.spec_for) through that folder held open (nolink): a link at the name taken out,
+    never followed, a missing folder made 0700 (made). Whether a real folder stands there after: Claude Code makes its temp
+    root and its network bridge's sockets in it from outside the sandbox, so never through a link, and never in work/."""
+    with nolink.Folder(room.parent, room.name) as r:
+        return stat.S_ISDIR(made(r, "tmp"))
+
+
+def tmp_name_max(state: Path) -> int:
+    """The longest room name whose <state>/rooms/<name>/tmp stays within TMP_MAX bytes, counted from the state folder's resolved
+    path (the one Claude Code binds): 62 less its bytes, so zero for a state folder of 62 bytes and below zero past it. No side
+    effect: the length line of a room's start and Yerkd.new_room read it."""
+    return TMP_MAX - len(os.fsencode(state.resolve())) - len("/rooms//tmp")
+
+
+def tmp_emptied(state: Path) -> None:
+    """Every `tmp` under <state>/rooms emptied, an owner room's too if one stands there (Yerkd.spec_for makes and hands the folder
+    to a room with people alone, room_tmp): its entries removed through the folder held open with no link followed (a link
+    unlinked, a folder by shutil.rmtree, which never follows one), a link at `tmp` itself unlinked, a room's folder that is a link
+    passed by. Called by daemon.main alone, right after claim: one daemon holds the state folder, and no room's process is alive
+    because every room's Claude Code is a child in yerkd's own unit, whose stop ends them all (KillMode=mixed), and the daemon is
+    only ever started by that unit; a daemon started by hand on the same state folder leaves its rooms' processes alive when it
+    dies. Never at a process start (a compaction copy runs beside the live process on the same spec) and never in the nightly
+    sweep."""
+    try:
+        names = sorted(e.name for e in os.scandir(state / "rooms") if e.is_dir(follow_symlinks=False))
+    except OSError:
+        return
+    for name in names:
+        try:
+            with nolink.Folder(state / "rooms", name, make=False) as r:
+                if stat.S_ISLNK(os.stat("tmp", dir_fd=r.fd, follow_symlinks=False).st_mode):
+                    os.unlink("tmp", dir_fd=r.fd)
+                    continue
+            with nolink.Folder(state / "rooms", name, "tmp", make=False) as t:
+                for e in os.listdir(t.fd):
+                    if stat.S_ISDIR(os.stat(e, dir_fd=t.fd, follow_symlinks=False).st_mode):
+                        shutil.rmtree(e, dir_fd=t.fd)
+                    else:
+                        os.unlink(e, dir_fd=t.fd)
+        except FileNotFoundError:
+            continue
+        except OSError as e:
+            log.warning("rooms: %s's temp folder was not emptied: %s", name, e)
 
 
 def made(at: nolink.Folder, name: str) -> int:
