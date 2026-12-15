@@ -198,6 +198,26 @@ def test_t12_two_owners_rooms_fold_as_before_and_each_hears_its_own_words(pipe):
     assert quiet.lines == [words.NEED_LIVE_ROOM.format(n=1, ability=FLYER[2])]
 
 
+def test_t13_a_machine_room_that_is_not_the_owners_hears_no_need_line_and_starts_no_need_worker(tmp_path, caplog):
+    y, rec = ops(tmp_path, "example-room", "her-room")
+    day = need(y, "example-room", *ASK)["day"]
+    r = asyncio.run(y.control({"needs": {"action": "build", "day": day, "n": 1}}))
+    assert r["room"] == "ops-room" and len(rec.lines) == 1               # started while the machine room was the owner's
+    y.room_confs["ops-room"]["privacy"] = "family"                       # a room with people now, before the builder's end
+    (Path(r["staging"]) / "REPORT.md").write_text(f"PR 123: it reads a picture in a post\nbranch need-{day}-1 at abc1234\n")
+    (Path(r["staging"]) / "exit.json").write_text(json.dumps({"result": "success", "code": "exited", "status": "0"}))
+    asyncio.run(y.workers.complete(r["id"]))
+    assert row(y, day)["state"] == "pr" and len(rec.lines) == 1          # its end posts nothing there
+    assert y.ledger.worker_get(r["id"])["relay_note"] == words.LINE_NOT_POSTED.format(what="need build", why=words.NEED_LINE_OWNERS)
+    lease = need(y, "example-room", "read the scanned lease", "Read on the PDF: no text layer", "read a scanned PDF")
+    asyncio.run(y.pipeline.stop(row(y, day, lease["n"]), "held", "a reason"))
+    assert len(rec.lines) == 1                                           # the filing and the stop: the log has them
+    for line in (words.NEED_FILED.format(n=lease["n"], room="example-room", ability="read a scanned PDF", day=day),
+                 words.NEED_HELD.format(n=lease["n"], ability="read a scanned PDF", why="a reason")):
+        assert f"jobs: not said in ops-room, a room that is not the owner's: {line}" in caplog.text
+    assert asyncio.run(y.control({"needs": {"action": "build", "day": day, "n": lease["n"]}}))["room"] == "example-room"
+
+
 def test_t14_a_store_that_cannot_be_read_names_no_path_to_a_room_with_people(tmp_path):
     y, rec = ops(tmp_path, "example-room", "her-room")
     need(y, "example-room", *ASK)

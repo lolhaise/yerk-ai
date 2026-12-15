@@ -234,8 +234,8 @@ class Pipeline:
         return bool((self.kept() or {}).get("pause"))
 
     def room(self) -> str:
-        """Where a need's worker cards and lines go: the machine room, else the owner's first room."""
-        return next((r for r, c in self.y.room_confs.items() if c.get("role") == "machine" and r in self.y.channels),
+        """Where a need's worker cards and lines go: the machine room while it is an owner's room, else the owner's first room."""
+        return next((r for r, c in self.y.room_confs.items() if c.get("role") == "machine" and r in self.y.channels and self.y.owner(r)),
                     next((r for r in self.y.rooms if self.y.owner(r)), ""))
 
     def held(self) -> bool:
@@ -437,7 +437,7 @@ class Pipeline:
         return None if needs.refused(got) else got
 
     async def say(self, line: str) -> None:
-        await self.y.jobs.alert(None, line, 0)
+        await self.y.jobs.alert(None, line, 0, owners=True)   # the owner's alone: a machine room with people has it in the log
         log.info("%s", line)
 
     # the start, and the queue

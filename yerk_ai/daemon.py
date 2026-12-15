@@ -1672,7 +1672,7 @@ class Yerkd:
 
     async def tool_need(self, room: str, asked: str, tried: str, needed: str, shadow: str = "") -> dict[str, Any]:
         """The `need` tool: what a room could not do, filed as one line (needs.file), folded into its own side's open need of
-        the same ability or riding one across the wall, and one line in the machine room; a person's
+        the same ability or riding one across the wall, and one line in the machine room while it is the owner's; a person's
         room names only its own files (needs.foreign) and reads no path in a refusal (words.no_paths). An ask a built
         ability or the box's lend list already meets (abilities.met, need 202's lesson) is filed nowhere: the room is told
         what is there and how to use it, and one ledger line counts it."""
@@ -1696,13 +1696,13 @@ class Yerkd:
             return r if self.owner(room) else {**r, "error": words.no_paths(str(r["error"]))}
         if r["rides"] and not r["again"] and not r["folded"]:   # across the wall: never built by itself, live with the one it rides
             await self.jobs.alert(None, words.NEED_RIDES.format(n=r["n"], room=room, ability=words.line(r["ability"], 80),
-                                                                m=needs.called(self.state, r["rides"])), 0)
+                                                                m=needs.called(self.state, r["rides"])), 0, owners=True)
         elif not r["again"] and not r["folded"] and self.pipeline.auto():   # [needs] auto: built now, or queued
             await self.pipeline.filed(r, room)
         elif not r["again"]:                              # a retried call is said once; NEED_FILED's {n} is in its command too
             await self.jobs.alert(None, (words.NEED_AGAIN if r["folded"] else words.NEED_FILED).format(
                 n=needs.called(self.state, r) if r["folded"] else r["n"], room=room, ability=words.line(r["ability"], 80),
-                day=r["day"], count=r["count"]), 0)
+                day=r["day"], count=r["count"]), 0, owners=True)
         log.info("need: %s, %s %s, %s", room, r["day"], r["n"], "folded" if r["folded"] else "rides" if r["rides"] else "filed")
         return {**{k: r[k] for k in needs.ANSWER}, "next": words.FILED_NEXT.format(clause=words.NEED_DOWN_CLAUSE if r["down"] else words.NEED_CLAUSE)}
 
@@ -3045,7 +3045,9 @@ class Yerkd:
                 n=num, branch=r.get("branch"), ability=ab) if st == "built" else words.NEED_CUT_BUILD.format(n=num, ability=ab)
                 if st == "queued" else words.NEED_FAILED.format(n=num, how=how, ability=ab))
             line += words.NEED_PLUGIN.format(names=", ".join(r.get("plugins") or ())) * bool(st in ("pr", "built") and r.get("plugins"))
-            note = await self.posted(str(row["room"]), line, "need build")
+            to = str(row["room"])                        # read right before the post: a build runs up to an hour
+            note = (await self.posted(to, line, "need build") if self.owner(to) else
+                    words.LINE_NOT_POSTED.format(what="need build", why=words.NEED_LINE_OWNERS))
             log.info("%s", line)
         self.ledger.worker_set(str(row["id"]), relay="skipped", relay_note="; ".join([note, *kept]))
         if r is not None and r.get("state") == "filed" and self.pipeline.auto():     # failed: once more, then stuck
