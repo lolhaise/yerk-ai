@@ -13,7 +13,8 @@
 # this branch's 118 on yerk_tools; no other line lowered.
 # 2026-12-13, need-2026-12-13-195 folded over need-2026-12-13-194 (main 057010e6, at 150,717): 150,979, main's 150,717
 # plus this branch's 262 on yerk_tools (its 150,861 less 16351469's 150,599); no other line lowered.
-total = 150979
+# 2026-12-14, need-2026-12-14-201: 150,979 to 151,814, the 835 of `turn_down`'s entry on yerk_tools below; no other line lowered.
+total = 151814
 
 # Load order, most stable first, so the cached start of the prompt survives.
 # The first parts are Claude Code's own (its default prompt, the built-in tools
@@ -683,10 +684,14 @@ total = 150979
 # 2026-12-13, need-2026-12-13-195 folded over need-2026-12-13-194 (main 057010e6, at 43,642): 43,904, main's 43,642
 # plus this branch's 262 (the `new_room` entry), neither side having touched the other's entry (`ask` on main);
 # the total by the same 262 to 150,979.
+# 2026-12-14, need-2026-12-14-201: Yerk's own `turn_down` tool (a need the rooms filed declined on the owner's own words of
+# the turn, its worker stopped and never built again, or taken back; the owner's rooms alone), 835 as a room's JSON spaces
+# its entry, measured the way the `codes` (826) and `usage` (769) lines were, each of those read again at its own figure on
+# this tree: yerk_tools 43,904 to 44,739. No other line was lowered to pay for it, the total rose by the 835 (to 151,814).
 [session_start.claude_code]
 claude_code_prompt = 10966
 builtin_tools = 12132
-yerk_tools = 43904
+yerk_tools = 44739
 deferred_tool_names = 6180
 mcp__hands__ = 16284
 mcp__web-ladder__web_image = 913
@@ -3881,4 +3886,25 @@ secs = 60
 # folded tree counted, 51,000 plus the branch's 121 (its 50,991 less bfa6adc0's 50,870, its 81 and fix 1's 40: daemon.py 53,
 # ledger.py 21, jobs.py 19, channels/discord.py 16, engine.py 8, words.py 4), no line both sides wrote alike; the three
 # files both changed, daemon.py, engine.py and words.py, merged by themselves.
-lines = 51121
+# 2026-12-14, need-2026-12-14-201: a need turned down on the owner's word (an owner's stop of its builder had read as a
+# failed build, so it started again), declined, its worker stopped, never changed by the pipeline again and taken back on
+# the same word, not folded to fit: daemon.py 67 (turn_down, need_down, need_back, the hand road's claim, a builder started
+# while its need was turned down stopped, /control's decline), needs.py 28 (DOWN, said, update's wall, turn_down, named,
+# the listing's order), words.py 13, mcp_server.py 9 (the tool and its sentence), cli.py 3 (decline, done's check).
+# 50,871: main's 50,751 plus 120.
+# 2026-12-14, need-2026-12-14-201 folded over need-2026-11-16-103-rebuild (main 8fe5f341, at 50,859): 50,979, the
+# folded tree counted, 50,859 plus the branch's 120 (its 50,871 less ff5be82f's 50,751: daemon.py 67, needs.py 28,
+# words.py 13, mcp_server.py 9, cli.py 3), no line both sides wrote alike; the files both changed, daemon.py and
+# words.py, merged by themselves.
+# 2026-12-14, need-2026-12-14-201 folded again over room-needs-off-2026-12-14 (main bfa6adc0, at 50,870): 50,990, the
+# folded tree counted, 50,870 plus the branch's 120 (daemon.py 67, needs.py 28, words.py 13, mcp_server.py 9, cli.py 3),
+# no line both sides wrote alike; the files both changed, daemon.py (OWNER_TOOLS' second line and NEED_TOOL kept, side by
+# side) and words.py, merged.
+# 2026-12-14, need-2026-12-14-201 folded again over same-sitting-2026-12-14 and room-tmp-2026-12-13 (main 576d2b8e, at
+# 51,000): 51,120, the folded tree counted, 51,000 plus the branch's 120 (daemon.py 67, needs.py 28, words.py 13,
+# mcp_server.py 9, cli.py 3), no line both sides wrote alike; the files both changed, daemon.py, mcp_server.py and
+# words.py, merged by themselves.
+# 2026-12-14, need-2026-12-14-201 folded again over post-roads-2-2026-12-13 (main 6237b472, at 51,121): 51,241, the
+# folded tree counted, 51,121 plus the branch's 120 (daemon.py 67, needs.py 28, words.py 13, mcp_server.py 9,
+# cli.py 3), no line both sides wrote alike; the files both changed, daemon.py and words.py, merged by themselves.
+lines = 51241

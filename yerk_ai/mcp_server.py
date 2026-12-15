@@ -2,11 +2,11 @@
 # official Python SDK) and the send tool's shape are adapted from Hermes Agent v0.22.2,
 # mcp_serve.py (create_mcp_server, messages_send), https://github.com/NousResearch/hermes-agent
 # Copyright (c) 2025 Nous Research. MIT License. See NOTICE.
-"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: thirty-five tools (send,
-unsend, hold, recall, read_memory, remember, worker, schedule, settings, transcribe, voice_note, seen, render, watch, transcripts, need, text, email, delete, github_state,
-page, texts, texting, attachments, zoom, show, people, saved, logins, setup, new_room, usage, codes, ask, form_file; setup, new_room, usage and ask the owner's rooms' alone,
-new_room because no room writes rooms.toml or acts as the bot, usage because it shows every room and every account and no room reads the ledger, ask because
-the other assistant it asks acts as the owner). Transcribe, voice_note, watch, transcripts, text, email, github_state, attachments, unsend, ask
+"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: thirty-six tools (send,
+unsend, hold, recall, read_memory, remember, worker, schedule, settings, transcribe, voice_note, seen, render, watch, transcripts, need, turn_down, text, email, delete,
+github_state, page, texts, texting, attachments, zoom, show, people, saved, logins, setup, new_room, usage, codes, ask, form_file; setup, new_room, usage, ask and
+turn_down the owner's rooms' alone, new_room because no room writes rooms.toml or acts as the bot, usage because it shows every room and every account and no room
+reads the ledger, ask because the other assistant it asks acts as the owner, turn_down because only the owner's word turns a need down). Transcribe, voice_note, watch, transcripts, text, email, github_state, attachments, unsend, ask
 and saved are here and not plug-ins because the daemon has the network (github_state the token, unsend, ask and saved the bot) and a room's shell has none, saved
 also because only the daemon reads the secrets and no room may, codes for both (the mailbox's login is a secret), logins because no room
 writes the secrets folder, form_file because a room may have no shell to copy a file where its browser reads it, seen because no owner
@@ -95,6 +95,7 @@ class Daemon(Protocol):
                                path: str = "") -> dict[str, Any]: ...
     async def tool_seen(self, room: str, path: str, text: str, shows: str) -> dict[str, Any]: ...
     async def tool_need(self, room: str, asked: str, tried: str, needed: str, shadow: str = "") -> dict[str, Any]: ...
+    async def tool_turn_down(self, room: str, need: str, said: str, why: str = "", back: bool = False) -> dict[str, Any]: ...
     async def tool_text(self, room: str, to: str, text: str) -> dict[str, Any]: ...
     async def tool_delete(self, room: str, paths: list[str]) -> dict[str, Any]: ...
     async def tool_email(self, room: str, ti: dict[str, Any]) -> dict[str, Any]: ...
@@ -517,6 +518,14 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         how it failed, `needed` the ability in a few plain words ("see a picture in a post"), `shadow` what you did anyway, if
         anything. The same ability filed again is counted on the open one."""
         return json.dumps(await daemon.tool_need(caller_room(ctx), asked, tried, needed, shadow))
+
+    @mcp.tool()
+    async def turn_down(need: str, said: str, why: str = "", back: bool = False, *, ctx: Context) -> str:
+        """When the owner says a need the rooms filed is not to be built: it never is, its running worker is stopped, and the
+        same ability filed again is counted on it. `need` its number as the lines say it ("12", or "12 of 2026-10-24");
+        `said` the owner's own words in this turn asking it, three or more; `why` a few words for the list; `back` true
+        takes a turn-down back on the owner's word, and it is built in its turn. The owner's rooms alone. Say its `line`."""
+        return json.dumps(await daemon.tool_turn_down(caller_room(ctx), need, said, why, back))
 
     @mcp.tool()
     async def text(to: str, text: str, *, ctx: Context) -> str:
