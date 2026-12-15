@@ -44,7 +44,7 @@ from mcp.server.fastmcp import Context, FastMCP
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 
-from . import words
+from . import hidden, words
 from .config import TOLD_COST
 from .mailcodes import MINUTES as CODE_MINUTES
 from .memory import HEARD_BY, NOBODY, READ_LINES, RECALL_K
@@ -122,6 +122,13 @@ class Daemon(Protocol):
     async def tool_usage(self, room: str, of: str = "", days: int = 7) -> dict[str, Any]: ...
     async def tool_codes(self, room: str, minutes: int = CODE_MINUTES, wait: int = 0) -> dict[str, Any]: ...
     async def tool_ask(self, room: str, text: str) -> dict[str, Any]: ...
+
+
+def json_out(value: Any) -> str:
+    """A tool's answer as the model reads it: JSON, with the characters a screen does not show taken out of every string in
+    it first (hidden.deep), so none reaches the model as itself or as an escape it can still decode. Every tool here answers
+    through it; tests/test_hidden.py reads this file's syntax tree for that."""
+    return json.dumps(hidden.deep(value))
 
 
 def caller_room(ctx: Context) -> str:
@@ -233,7 +240,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         """Post to a room now, before your reply: text, or a file (absolute path) with the text as its
         caption; a voice_note file goes as a voice message. `room` is a room's name; this room's own name or its
         channel id both mean this room. Returns the posted message ids."""
-        return json.dumps(await daemon.tool_send(room, text, file, caller_room(ctx), made=caller_made(ctx)))
+        return json_out(await daemon.tool_send(room, text, file, caller_room(ctx), made=caller_made(ctx)))
 
     @mcp.tool()
     async def unsend(messages: list[str], text: str = "", *, ctx: Context) -> str:
@@ -241,7 +248,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         deleted, or with `text` edited to read that instead (the rest kept, a part taken out). `messages`: each one's id, as
         `send` returned it or the [m:] of its day-log line, or its link. Only Yerk's own posts there, never a person's message
         or another channel's. Returns what was taken back and why any was not."""
-        return json.dumps(await daemon.tool_unsend(caller_room(ctx), messages, text, made=caller_made(ctx)))
+        return json_out(await daemon.tool_unsend(caller_room(ctx), messages, text, made=caller_made(ctx)))
 
     @mcp.tool()
     async def saved(name: str = "", part: str = "", *, ctx: Context) -> str:
@@ -253,7 +260,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         secret, never say where it sits or that it exists without this tool's answer: "nothing is saved under that name" is
         an answer, and /card or /login saves one. With no `name`: what is saved, by name, a card's brand and last four, a
         login's site."""
-        return json.dumps(await daemon.tool_saved(caller_room(ctx), name, part))
+        return json_out(await daemon.tool_saved(caller_room(ctx), name, part))
 
     @mcp.tool()
     async def hold(wait_for: str, reason: str, *, ctx: Context) -> str:
@@ -261,17 +268,17 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         line saying what you are waiting for, and make no more tool calls. A worker's result comes back to
         the room by itself. Nothing watches any other event: the room hears of one only from the next
         message, or from a job you schedule to check it."""
-        return json.dumps(await daemon.tool_hold(caller_room(ctx), wait_for, reason))
+        return json_out(await daemon.tool_hold(caller_room(ctx), wait_for, reason))
 
     @mcp.tool(description=RECALL)
     async def recall(query: str, k: int = RECALL_K, since: str = "", until: str = "", *, ctx: Context) -> str:
         with read_as(ctx):
-            return json.dumps(await daemon.tool_recall(caller_room(ctx), query, k, since, until))
+            return json_out(await daemon.tool_recall(caller_room(ctx), query, k, since, until))
 
     @mcp.tool(description=READ_MEMORY)
     async def read_memory(path: str, from_line: int = 1, lines: int = READ_LINES, *, ctx: Context) -> str:
         with read_as(ctx):
-            return json.dumps(await daemon.tool_read_memory(caller_room(ctx), path, from_line, lines))
+            return json_out(await daemon.tool_read_memory(caller_room(ctx), path, from_line, lines))
 
     async def remember(text: str, about: str = "", replaces: list[str] | None = None, job: str = "", triggers: list[str] | None = None,
                        said: str = "", source: str = "", older: list[str] | None = None, retire: str = "", due: str = "", owes: str = "", until: str = "",
@@ -313,10 +320,10 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         `until`: the last day (YYYY-MM-DD) a state holds (away, an offer, a hold), never on a history ("worked there until ...");
         from the day after, the line is no longer handed to you as current, then a fact file's line is removed."""
         if (due or owes or event) and (job or retire):
-            return json.dumps({"ok": False, "error": words.DUE_JOB})
+            return json_out({"ok": False, "error": words.DUE_JOB})
         if until and (job or retire):
-            return json.dumps({"ok": False, "error": words.UNTIL_JOB})
-        return json.dumps(await (daemon.tool_retire(caller_room(ctx), retire, text) if retire else
+            return json_out({"ok": False, "error": words.UNTIL_JOB})
+        return json_out(await (daemon.tool_retire(caller_room(ctx), retire, text) if retire else
                                  daemon.tool_rule(caller_room(ctx), text, job, triggers, older) if job else
                                  daemon.tool_remember(caller_room(ctx), text, about, replaces or [], said, source, due, owes, until, event)))
     mcp.tool(description=inspect.cleandoc(remember.__doc__ or "").replace("LESSON_SHAPE", LESSON_SHAPE))(remember)
@@ -339,7 +346,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         req = {"action": action, "brief": brief, "id": id, "room": room, "tasks": tasks or [],
                "cap_minutes": cap_minutes, "account": account, "model": model, "effort": effort, "addons": addons or [],
                "now": now}
-        return json.dumps(await daemon.tool_worker(caller_room(ctx), req))
+        return json_out(await daemon.tool_worker(caller_room(ctx), req))
 
     @mcp.tool()
     async def schedule(action: str, name: str = "", when: str = "", what: str = "", kind: str = "",
@@ -376,7 +383,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         req = {"action": action, "name": name, "when": when, "what": what, "kind": kind, "tz": tz, "deliver": deliver,
                "room": room, "cap_minutes": cap_minutes, "account": account, "model": model, "effort": effort,
                "addons": addons or [], "wakes": wakes, "said": said}
-        return json.dumps(await daemon.tool_schedule(caller_room(ctx), req))
+        return json_out(await daemon.tool_schedule(caller_room(ctx), req))
 
     @mcp.tool()
     async def settings(model: str = "", effort: str = "", account: str = "", *, ctx: Context) -> str:
@@ -385,7 +392,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         medium, high, xhigh or max, `account` an account's name (tried first, the others behind it); "default" for any
         goes back to the room's own. It applies from the next reply on, in the same conversation unless the line says
         a new session starts; with none it says what the room runs now. Say its `line`."""
-        return json.dumps(await daemon.tool_settings(caller_room(ctx), model, effort, account))
+        return json_out(await daemon.tool_settings(caller_room(ctx), model, effort, account))
 
     @mcp.tool()
     async def people(op: str = "", person: str = "", said: str = "", room: str = "", *, ctx: Context) -> str:
@@ -396,7 +403,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         `drop` with their handle or id stops one so added; no op says who is answered. `room`, from the owner's rooms
         alone: another room by its name, read or changed in this one's place. `said` is the owner's own words in this
         turn asking it, three or more. Say its `line`."""
-        return json.dumps(await daemon.tool_people(caller_room(ctx), op, person, said, room))
+        return json_out(await daemon.tool_people(caller_room(ctx), op, person, said, room))
 
     @mcp.tool()
     async def logins(op: str = "", name: str = "", site: str = "", user: str = "", length: int = 16, symbols: bool = True, *,
@@ -409,7 +416,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         characters (16 unless the site's rule says other) with both cases, a digit and a symbol unless `symbols` is false.
         A saved name is never made again. Then the browser's type with that login types each part unseen. A login a person
         already has is theirs to save with /login in their own room, never in a message. Say its `line`."""
-        return json.dumps(await daemon.tool_logins(caller_room(ctx), op, name, site, user, length, symbols))
+        return json_out(await daemon.tool_logins(caller_room(ctx), op, name, site, user, length, symbols))
 
     @mcp.tool()
     async def codes(minutes: int = CODE_MINUTES, wait: int = 0, *, ctx: Context) -> str:
@@ -418,7 +425,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         how far back (15 unless asked, up to 1440); `wait` seconds to keep looking while none has come (0 to 120): after a
         send that mails a code, wait 90. Each mail's sender, subject, text and links, newest first, and `address`, the
         room's own; with none, its line says the one filter your person sets, once, to forward only the sites' mail there."""
-        return json.dumps(await daemon.tool_codes(caller_room(ctx), minutes, wait))
+        return json_out(await daemon.tool_codes(caller_room(ctx), minutes, wait))
 
     @mcp.tool()
     async def ask(text: str, *, ctx: Context) -> str:
@@ -428,7 +435,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         the channel this room watches, else handed to it by the box's own command, and your turn ends: its answer comes back
         here as a turn of its own, or a line that none came within the wait (10 min there, longer while it shows it is at
         work; 15 by the command). One ask at a time; the owner's own rooms only."""
-        return json.dumps(await daemon.tool_ask(caller_room(ctx), text))
+        return json_out(await daemon.tool_ask(caller_room(ctx), text))
 
     @mcp.tool()
     async def setup(op: str = "list", name: str = "", *, ctx: Context) -> str:
@@ -436,7 +443,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         each, state first; op on or off with an entry's `name` turns it on or off as `yerk setup on NAME` does, a job's room
         this one. An entry that asks for a key is refused: the owner types a key on the /setup card, never in a room. The
         owner's own rooms only. Say its lines."""
-        return json.dumps(await daemon.tool_setup(caller_room(ctx), op, name))
+        return json_out(await daemon.tool_setup(caller_room(ctx), op, name))
 
     @mcp.tool()
     async def new_room(name: str = "", person: str = "", voice: str = "", who: str = "", said: str = "", like: str = "",
@@ -448,7 +455,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         who the person is to the owner. It answers after Yerk's quiet restart. `said`: the owner's own words in this turn
         asking it, three or more; none on their standing word for `like`, a room for the owner alone, a few a day, which
         `standing` on or off with `like` and `said` keeps or takes back (no `like`: the list). Say its `line`."""
-        return json.dumps(await daemon.tool_new_room(caller_room(ctx), name, person, voice, who, said, like, standing))
+        return json_out(await daemon.tool_new_room(caller_room(ctx), name, person, voice, who, said, like, standing))
 
     @mcp.tool()
     async def config(kind: str, room: str = "", name: str = "", file: str = "", id: str = "", said: str = "", *, ctx: Context) -> str:
@@ -459,7 +466,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         secrets folder as `name`; restart, Yerk's quiet restart, whose outcome is said here after it. A test sender is live at
         once. `said`: the owner's own words in this turn asking it, three or more. Never write an address, a token or a key
         in a message. Say its `line`."""
-        return json.dumps(await daemon.tool_config(caller_room(ctx), kind, room, name, file, id, said))
+        return json_out(await daemon.tool_config(caller_room(ctx), kind, room, name, file, id, said))
 
     @mcp.tool()
     async def usage(room: str = "", days: int = 7, *, ctx: Context) -> str:
@@ -468,7 +475,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         tokens, and on each account its `share` of the use Yerk recorded there over the same days, that account's weekly
         meter as last read and its `part` of that week, an estimate, and `counted_from` when the record began inside the
         window. The owner's own rooms only. Say its figures with its `note`."""
-        return json.dumps(await daemon.tool_usage(caller_room(ctx), room, days))
+        return json_out(await daemon.tool_usage(caller_room(ctx), room, days))
 
     @mcp.tool()
     async def transcribe(path: str, owner_yes: bool = False, *, ctx: Context) -> str:
@@ -477,7 +484,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         words with a timestamp and, when two or more talk, a speaker letter per segment, saved beside the audio as
         NAME.transcript.txt. A segment marked (uncertain) has two readings that disagree, so give it as unsure or ask. A
         recording past US$1 comes back refused until the owner says yes; then call again with `owner_yes` true."""
-        return json.dumps(await daemon.tool_transcribe(caller_room(ctx), path, owner_yes))
+        return json_out(await daemon.tool_transcribe(caller_room(ctx), path, owner_yes))
 
     @mcp.tool()
     async def picture(prompt: str, file: str = "", model: str = "", *, ctx: Context) -> str:
@@ -487,7 +494,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         box has set up, default google/gemini-3.1-flash-image (google/gemini-3-pro-image, openai/gpt-image-2 or xAI's when
         asked for one). Each picture is paid for on the owner's keys: one call per picture asked. The daemon posts it in this
         room itself, so never send it again; one that could not be made is said here in one line."""
-        return json.dumps(await daemon.tool_picture(caller_room(ctx), prompt, file, model, made=caller_made(ctx)))
+        return json_out(await daemon.tool_picture(caller_room(ctx), prompt, file, model, made=caller_made(ctx)))
 
     @mcp.tool()
     async def render(path: str, width: int = 1200, scale: int = 2, *, ctx: Context) -> str:
@@ -503,7 +510,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         own styles and a picture it shows lies in its own folder. Use it whenever the owner is to see a card, a table, a
         chart or a layout in the chat: write the page, render it, Read the PNG to see it as they will, then `send` the PNG.
         The answer gives the picture's size in pixels; a page too tall for one picture says so."""
-        return json.dumps(await daemon.tool_render(caller_room(ctx), path, width, scale))
+        return json_out(await daemon.tool_render(caller_room(ctx), path, width, scale))
 
     @mcp.tool()
     async def watch(url: str = "", path: str = "", frames: int = 6, owner_yes: bool = False, *, ctx: Context) -> str:
@@ -521,7 +528,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         the same way from `path`, its saved path from its [attachment] line, in place of `url`; nothing is pulled. A video
         attached to a Discord message is watched from the message's link as `url` (discord.com/channels/SERVER/CHANNEL/MESSAGE),
         saved to this room's inbox first; a message in a channel this room does not read is refused."""
-        return json.dumps(await daemon.tool_watch(caller_room(ctx), url, frames, owner_yes, path))
+        return json_out(await daemon.tool_watch(caller_room(ctx), url, frames, owner_yes, path))
 
     @mcp.tool()
     async def transcripts(url: str = "", links: list[str] | None = None, owner_yes: bool = False, most: int = 0, path: str = "", *,
@@ -533,7 +540,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         the most it costs; the run goes on in the background, reading each video's own captions free, else hearing its sound
         once, and this room is asked a turn when it ends, with one file a video and one of them all under transcripts/. Past
         US$1 it waits for the owner's yes: call again with `owner_yes` true."""
-        return json.dumps(await daemon.tool_transcripts(caller_room(ctx), url, list(links or []), owner_yes, most, path))
+        return json_out(await daemon.tool_transcripts(caller_room(ctx), url, list(links or []), owner_yes, most, path))
 
     async def seen(path: str, text: str, shows: str, *, ctx: Context) -> str:
         """After you Read a picture sent to you and before your answer: file what you read on it, so a later recall finds
@@ -541,7 +548,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         screenshot keeps who said what as shown), SEEN_LEFT_OUT; "" if none; `shows` one or two lines of what it shows, a
         person in it "the owner" (in a person's room "the sender") unless its own text says otherwise, anyone else named only
         by that text, else "a man" or "a woman". Saved beside it as NAME.seen.txt."""
-        return json.dumps(await daemon.tool_seen(caller_room(ctx), path, text, shows))
+        return json_out(await daemon.tool_seen(caller_room(ctx), path, text, shows))
     mcp.tool(description=inspect.cleandoc(seen.__doc__ or "").replace("SEEN_LEFT_OUT", words.SEEN_LEFT_OUT))(seen)
 
     @mcp.tool()
@@ -550,7 +557,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         way of your own, so one build gives every room the same way. `asked` what you were asked, `tried` what you tried and
         how it failed, `needed` the ability in a few plain words ("see a picture in a post"), `shadow` what you did anyway, if
         anything. The same ability filed again is counted on the open one."""
-        return json.dumps(await daemon.tool_need(caller_room(ctx), asked, tried, needed, shadow))
+        return json_out(await daemon.tool_need(caller_room(ctx), asked, tried, needed, shadow))
 
     @mcp.tool()
     async def turn_down(need: str, said: str, why: str = "", back: bool = False, *, ctx: Context) -> str:
@@ -558,7 +565,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         same ability filed again is counted on it. `need` its number as the lines say it ("12", or "12 of 2026-10-24");
         `said` the owner's own words in this turn asking it, three or more; `why` a few words for the list; `back` true
         takes a turn-down back on the owner's word, and it is built in its turn. The owner's rooms alone. Say its `line`."""
-        return json.dumps(await daemon.tool_turn_down(caller_room(ctx), need, said, why, back))
+        return json_out(await daemon.tool_turn_down(caller_room(ctx), need, said, why, back))
 
     @mcp.tool()
     async def text(to: str, text: str, *, ctx: Context) -> str:
@@ -567,7 +574,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         the owner already has, those of everyone in it but the owner, comma-separated, and it goes into that chat. `text`
         the message exactly as it should arrive. It is held for the owner to read first: once they say the word, call it
         again the same and it goes once. A result with `maybe_sent` may have gone out: say so, and never send it again unasked."""
-        return json.dumps(await daemon.tool_text(caller_room(ctx), to, text))
+        return json_out(await daemon.tool_text(caller_room(ctx), to, text))
 
     @mcp.tool()
     async def email(to: list[str], subject: str, text: str, files: list[str] | None = None, *, ctx: Context) -> str:
@@ -577,7 +584,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         read first: once they say the word, call it again the same and it goes once. A result with `maybe_sent` may have gone
         out: say so, and never send it again unasked."""
         ti = {"to": to, "subject": subject, "text": text, **({"files": files} if files else {})}
-        return json.dumps(await daemon.tool_email(caller_room(ctx), ti))
+        return json_out(await daemon.tool_email(caller_room(ctx), ti))
 
     @mcp.tool()
     async def texts(limit: int = 0, *, ctx: Context) -> str:
@@ -589,12 +596,12 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         a copy on the box, refreshed whenever the Mac is awake: `as_of` says where this answer comes from. With `awake` true
         it was just read from the Mac; with it false the Mac is asleep or away and the answer is the last copy, whose age
         `as_of` gives, so say that time and do not pass a stale answer off as fresh."""
-        return json.dumps(await daemon.tool_texts(caller_room(ctx), limit))
+        return json_out(await daemon.tool_texts(caller_room(ctx), limit))
 
     @mcp.tool()
     async def texting(op: str, person: str = "", value: str = "", said: str = "", *, ctx: Context) -> str:
         """The owner's texting settings, in one owner room only. There, op `help` says what it reads and changes."""
-        return json.dumps(await daemon.tool_texting(caller_room(ctx), op, person, value, said))
+        return json_out(await daemon.tool_texting(caller_room(ctx), op, person, value, said))
 
     @mcp.tool()
     async def delete(paths: list[str], *, ctx: Context) -> str:
@@ -602,7 +609,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         inside it: for good, not to the trash, so the disk space comes back. `paths`: whole, real paths from /. Held for the
         owner to read first: once they say the word, call it again the same and it runs once. Returns what went, what failed
         and why, and the space freed."""
-        return json.dumps(await daemon.tool_delete(caller_room(ctx), paths))
+        return json_out(await daemon.tool_delete(caller_room(ctx), paths))
 
     @mcp.tool()
     async def zoom(path: str, x0: float, y0: float, x1: float, y1: float, *, ctx: Context) -> str:
@@ -612,7 +619,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         x0, y0, x1, y1 the part as fractions of its width and height from its top left (0, 0.5, 0.5, 1: its bottom left
         quarter), so look at the whole first and zoom where the answer is. Returns a PNG 2000 px on its long side (enlarged 4
         times at most): Read it, then answer. When Read refuses a picture, zoom 0, 0, 1, 1 makes the whole of it one Read opens."""
-        return json.dumps(await daemon.tool_zoom(caller_room(ctx), path, x0, y0, x1, y1))
+        return json_out(await daemon.tool_zoom(caller_room(ctx), path, x0, y0, x1, y1))
 
     @mcp.tool()
     async def form_file(path: str, *, ctx: Context) -> str:
@@ -620,7 +627,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         reads a form's file from, when that browser sees its own folder alone and its file upload cannot read the work folder:
         `path` the file's path. Returns the path to give that browser's file upload. A room whose browser reads the work folder
         itself is told so, and its upload takes the file's own path."""
-        return json.dumps(await daemon.tool_form_file(caller_room(ctx), path))
+        return json_out(await daemon.tool_form_file(caller_room(ctx), path))
 
     @mcp.tool()
     async def github_state(branch_or_pr: str, *, ctx: Context) -> str:
@@ -630,7 +637,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         (`here`: whether GitHub has its commit, how many commits each side lacks) and its pull requests: open, draft, merged
         or closed, and an open one's checks. Use it when asked whether a branch was pushed or its pull request is open,
         green or merged."""
-        return json.dumps(await daemon.tool_github_state(caller_room(ctx), branch_or_pr))
+        return json_out(await daemon.tool_github_state(caller_room(ctx), branch_or_pr))
 
     @mcp.tool()
     async def voice_note(script: str, name: str = "", owner_yes: bool = False, *, ctx: Context) -> str:
@@ -639,7 +646,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         shell has no network), checks that its first 20 s read back as your opening, and returns its file, length, engine,
         cost and `probe` words: `send` that file with no text and it goes as a voice message. A note past US$1 comes back
         refused until the owner says yes; then call again with `owner_yes` true."""
-        return json.dumps(await daemon.tool_voice_note(caller_room(ctx), script, name, owner_yes))
+        return json_out(await daemon.tool_voice_note(caller_room(ctx), script, name, owner_yes))
 
     @mcp.tool()
     async def page(code: str = "", tests: str = "", marks: list[dict[str, Any]] | None = None, hint: str | None = None,
@@ -661,7 +668,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
                                  "timer": timer if timer >= 0 else None, "stall": stall if stall >= 0 else None, "chat": chat or None,
                                  "open": open or None, "where": where or None, "screen": screen or None, "off": off or None}.items()
                if v is not None}
-        return json.dumps(await daemon.tool_page(caller_room(ctx), req))
+        return json_out(await daemon.tool_page(caller_room(ctx), req))
 
     @mcp.tool()
     async def show(path: str, screen: str = "", *, ctx: Context) -> str:
@@ -670,7 +677,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         run; `screen` the monitor they name (left, middle, right, primary or its number from the left; default [page] screen)
         puts it there maximized, woken with no click. A reload there shows its newest save; a document: render it to a PDF first.
         A page meant for the chat is a picture: `render` it and `send` the PNG; their screen is for when they ask to have it up."""
-        return json.dumps(await daemon.tool_show(caller_room(ctx), path, screen))
+        return json_out(await daemon.tool_show(caller_room(ctx), path, screen))
 
     @mcp.tool()
     async def attachments(message: str = "", name: str = "", *, ctx: Context) -> str:
@@ -679,7 +686,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         day-log line; in this room's channel or the one it watches) or its link (discord.com/channels/SERVER/CHANNEL/MESSAGE;
         an owner's room, any channel of its server); `name` a file's name: with `message`, that file only; alone, the newest
         file this room posted under it. Returns each saved path: `send` it again, Read it or attach it."""
-        return json.dumps(await daemon.tool_attachments(caller_room(ctx), message, name))
+        return json_out(await daemon.tool_attachments(caller_room(ctx), message, name))
 
     def route(path: str, handler: Handler) -> None:
         @mcp.custom_route(path, methods=["POST"])
@@ -798,9 +805,9 @@ def worker_server(state: Path, room: str, tools: list[str], token: str = "") -> 
     async def call(payload: dict[str, Any]) -> str:
         import asyncio
         try:
-            return json.dumps(await asyncio.to_thread(post_control, state, payload, 60, True, *(("control", token) if token else ())))
+            return json_out(await asyncio.to_thread(post_control, state, payload, 60, True, *(("control", token) if token else ())))
         except (OSError, ValueError) as e:
-            return json.dumps({"ok": False, "error": f"the daemon did not answer: {e}"})
+            return json_out({"ok": False, "error": f"the daemon did not answer: {e}"})
 
     if "recall" in allowed:
         async def recall(query: str, k: int = RECALL_K, since: str = "", until: str = "") -> str:
