@@ -7,6 +7,20 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-12-15
+
+### post-roads-pins-2026-12-13 (six lines that keep a session's words out of a room that now answers someone else are each held by a test)
+
+- Tests only: nothing you see changes. Six lines that post-roads-2026-12-13 wrote now each have a test that fails when
+  the line is undone. A send from a session whose row keeps no audience, or keeps one written for another session, is
+  refused where the room answers a person and posts where it answers the owner alone. A send whose comparison names no
+  audience of its own keeps none on its rows, so it is never sent again after a restart where the room answers a person.
+  The rest of a long post cut after its first part went out, and a turn's reply cut by a restart, are compared again as
+  their rows keep it. A link at a folder on the way to a picture's sidecar is never followed when its batch ends.
+- A test that waited without end for the work a transcripts call left running now stops at 20 seconds and says how many
+  tasks were left.
+- **Upgrading:** nothing to do. budgets.toml's `[code] lines` is unchanged at 51,241: no line under yerk_ai/ changed.
+
 ## 2026-12-14
 
 ### room-tmp-2026-12-13 (a room with people keeps its temp files and its shell's network sockets in a folder of its own)
