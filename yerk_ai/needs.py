@@ -28,13 +28,14 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import os
 import re
 import shlex
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timezone, tzinfo
 from pathlib import Path
 from typing import Any, Callable, TypeGuard
 
@@ -260,6 +261,20 @@ def turn_down(s: Settings, state: Path, day: str, n: int, changes: dict[str, Any
         was.update(r)                                  # read under the lock, before the change: the worker to stop
         return r.get("state") not in (*CLOSED, DOWN)
     return update(s, state, day, n, {**changes, "state": DOWN, "worker": "", "landing": 0, "owed": []}, open_), was
+
+
+def filed_at(r: dict[str, Any], tz: tzinfo) -> float:
+    """When the need was filed, as its row has it: its first ask's minute (`file` writes each in the memory's zone, `tz`), else
+    its day's start; inf when the row says neither. No commit older than this is its merge (`pipeline.found`): this
+    repository's history holds older pull requests of the same numbers."""
+    def at(x: str) -> float | None:
+        try:
+            return datetime.strptime(x, "%Y-%m-%d %H:%M").replace(tzinfo=tz).timestamp()
+        except ValueError:
+            return None
+    t = min((x for a in r.get("asks") or [] if isinstance(a, dict) and (x := at(str(a.get("at")))) is not None), default=None)
+    t = at(f"{r.get('day')} 00:00") if t is None else t
+    return math.inf if t is None else t
 
 
 def listing(state: Path) -> list[str]:
