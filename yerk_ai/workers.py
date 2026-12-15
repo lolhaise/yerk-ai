@@ -299,17 +299,23 @@ def walled_trash(gate: dict[str, Any], folder: Path) -> dict[str, Any]:
     return {**gate, "trash": [*t, "--trash-dir", str(folder / ".trash")]} if t and os.path.basename(t[0]) in ("trash", "trash-put") else gate
 
 
+CLEANS = shlex.join([sys.executable, "-I", "-S", str(PACKAGE / "hidden.py")])   # a worker's PostToolUse hook: the standard library alone
+
+
 def gate_settings(folder: Path, window: int = 0, shell: dict[str, Any] | None = None) -> Path:
     """A worker's --settings: one PreToolUse hook on every tool call, the room's gates run as a local
     process (gates.py worker-hook: no daemon round trip, no secret) with the worker's folder as the root. A hook that
     cannot start, times out or dies (a checkout that does not import mid-deploy) blocks the call (`onFailure`), as a
-    hook that cannot read it does: Claude Code lets the call through otherwise. `window`: its autoCompactWindow, set by
+    hook that cannot read it does: Claude Code lets the call through otherwise. And one PostToolUse hook on every tool,
+    hidden.py run as a program (CLEANS, no `onFailure`: the tool has run), so a result holding a character a screen does not
+    show reaches the model without it, as a room's does through the daemon. `window`: its autoCompactWindow, set by
     Yerk since Claude Code 2.1.334's own default for -p runs on a 1M model is near 400K (Workers.start); 0: no key. `shell`:
     a people room's worker's sandbox (walled_shell)."""
     cmd = shlex.join(["env", f"PYTHONPATH={PACKAGE.parent}", sys.executable, "-P", "-m", "yerk_ai.gates", "worker-hook", str(folder)])
     path = folder / "settings.json"
     gate: dict[str, Any] = {"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [
-        {"type": "command", "command": cmd, "timeout": 15, "onFailure": "block"}]}]}}
+        {"type": "command", "command": cmd, "timeout": 15, "onFailure": "block"}]}],
+        "PostToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": CLEANS, "timeout": 15}]}]}}
     path.write_text(json.dumps({**gate, **({"autoCompactWindow": window} if window else {}), **({"sandbox": shell} if shell else {})}, indent=1))
     return path
 
