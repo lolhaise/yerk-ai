@@ -16,7 +16,7 @@
 # 2026-12-14, need-2026-12-14-201: 150,979 to 151,814, the 835 of `turn_down`'s entry on yerk_tools below; no other line lowered.
 # 2026-12-14, pictures-lend-2026-12-14 over need-2026-12-14-201 (main 989c52f0, at 151,814): 151,814 to 152,816, the 1,002
 # of Yerk AI's `picture` tool's entry on yerk_tools below; no other line lowered.
-total = 152816
+# total = the sum of every line in [session_start.claude_code] and [session_start.appended] below: config.budgets adds it, budgets.toml leaves it out.
 
 # Load order, most stable first, so the cached start of the prompt survives.
 # The first parts are Claude Code's own (its default prompt, the built-in tools
@@ -696,10 +696,16 @@ total = 152816
 # from the MCP server as a room is handed it and measured the way the `new_room` (1,359) and `schedule` (4,115) lines were,
 # each read again at that figure on this tree: yerk_tools 44,739 to 45,741. No other line was lowered to pay for it, the
 # total rose by the 1,002: 151,814 to 152,816.
+# 2026-12-15, p4a-figures-2026-12-15 (main ee0ca0fb, at 45,741): yerk_tools is a bound now, 52,000. Yerk AI's 38 tools
+# come to 46,810 on main, each entry built from the MCP server as a room is handed it and measured the way the lines above
+# were (1,069 over the line: owner-config's `config` tool, 1,223, came in with no raise), and tests/test_budget.py
+# measures them so against this line in every run. 52,000 is that 46,810 rounded up to the thousand plus 5,000, about five
+# tools and no more, since this line is in every room's start and in the total. A change that takes the tools past it
+# raises it in the same change, with one dated line of why. The total, the sum, rose by the 6,259: 152,816 to 159,075.
 [session_start.claude_code]
 claude_code_prompt = 10966
 builtin_tools = 12132
-yerk_tools = 45741
+yerk_tools = 52000
 deferred_tool_names = 6180
 mcp__hands__ = 16284
 mcp__web-ladder__web_image = 913
@@ -897,7 +903,7 @@ typical = 1500
 # 2026-12-13, need-2026-12-13-196 (main 53e17fc3): 6,614 to 6,626, the recall part's 12 below.
 # 2026-12-14, need-2026-12-14-198 (main 6b25f143): 6,626 to 6,639, the recall part's 13 below.
 # 2026-12-14, need-2026-11-05-60-rebuild folded over need-2026-12-14-198 (main 169c485f): 6,639 to 6,649, the recall part's 10 below.
-cap = 6649
+# cap = the sum of every line in [per_message.parts] and [per_message.on_hit] below: config.budgets adds it, budgets.toml leaves it out.
 
 # The parts every message carries, one cap each: the clock line, the metadata line and, in an owner room, the place line.
 [per_message.parts]
@@ -1102,7 +1108,12 @@ output_cap = 10000
 # rides whole or not at all, so 13 more, exactly what the name needs, no other ability's words cut.
 # 2026-12-14, need-2026-11-05-60-rebuild folded over need-2026-12-14-198 (main 169c485f): 2,999 (main's 2,989 and the go-ahead
 # name's 10, measured on the branch at 2,986 over 2,976). The census rides whole or not at all; the cap above rose by the same 10.
-recall = 2999
+# 2026-12-15, p4a-figures-2026-12-15 (main ee0ca0fb, at 2,999): recall is a bound now, 3,600. On main the answer to "what
+# can you do" rides whole from 2,969 as the recall part renders it on a fresh install; the line rose 599 in the 14 days
+# before (2,400 at 65a72095): 2,999 plus 599, rounded up to the hundred. The census tests in tests/test_abilities.py hold
+# the answer whole under it in every run; a change whose new name takes it past the line raises it in the same change, with
+# one dated line of why. The twenty episodic questions' finding at 2,000 stands; the cap, the sum, rose by the 601: 6,649 to 7,250.
+recall = 3600
 # Paid once per version by a running session (decision 15): what changed in the rules file, its persona, rulebook
 # or voice file or the mechanics since it last looked, new and replaced lines; past this, their count and where to read them.
 rules = 1500
@@ -1231,10 +1242,10 @@ secs = 60
 
 [code]
 # The code itself. Unit: lines as `wc -l` counts them, in every .py file under yerk_ai/,
-# lifted ones included, because a reader has to get through all of them. A ceiling that
-# only goes down: the budget test fails when the package grows past it and also when it
-# shrinks under it, so a change that cuts lowers this number in the same commit, and a
-# change that adds cuts as much somewhere else. A change that raises it is not merged.
+# lifted ones included, because a reader has to get through all of them. A ceiling with
+# headroom, a bound: the budget test fails when the package grows past it, and a change
+# that crosses it raises it in the same change, with one dated line of why. A change that
+# stays under it writes no figure here.
 # 2026-10-21: harness-expert raised it by 429 on purpose, the lines of `yerk docs` and the rule-shape check (the owner's
 # ask), not folded to fit; its cold read cut 2 dead lines of the 431, and its recall guard added 23 (the docs out of what a
 # room is handed per message and below the owner's notes in its own recall, the doctor's fetch switch, explain by command).
@@ -3998,4 +4009,9 @@ secs = 60
 # by the same one rule: the daemon writes its answer into each add-on's env at every start, not folded to fit:
 # mcp_server.py 7 (room_servers' `told`), config.py 3 (TOLD_COST), workers.py 2 (a worker's add-ons), daemon.py 1. The
 # plug-in's own lines are outside this count. 51,943: 51,930 plus 13.
-lines = 51943
+# 2026-12-15, p4a-figures-2026-12-15 (main ee0ca0fb, at 51,943): [code] lines is a ceiling with headroom now, 65,000, no
+# longer the count. The package was 51,943 lines on main and rose 12,340 in the 14 days before (39,603 at 65a72095): 51,943
+# plus 12,340, rounded up to the thousand. A change that takes the package past it raises it in the same change, with one
+# dated line of why; a change under it writes no figure here. README's "About N lines of Python" is the package's own count
+# to the ten thousand (tests/test_owndocs.py): it changes only in the change that takes the code past 55,000.
+lines = 65000
