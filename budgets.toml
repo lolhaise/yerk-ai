@@ -3955,4 +3955,10 @@ secs = 60
 # 2026-12-15, account-switch-2026-12-14: a room's hop to another account keeps its own session on Claude Code 2.1.341 and
 # later, not folded to fit: accounts.py 3 (account_env's CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG, and two docstring lines on
 # why, and why never the --allow-account-switch flag). 51,696: main 6109c141's 51,693 plus 3.
-lines = 51696
+# 2026-12-15, recall-session-reads-2026-12-13 (C5b, fix 20b part two): a room session's own reads, its per-message recall,
+# its recall and its read_memory, read as the audience the session was made for, not as who its room answers at the call,
+# not folded to fit: mcp_server.py 21 (read_as, the set and its reset around the room's recall and read_memory, a call
+# with no request at all no session's; its imports), daemon.py 8 (the hook's set and reset; HEARD_BY's line moved out;
+# the reader's and the hook's sentences), memory.py 4 (HEARD_BY, its two comment lines and the import).
+# 51,729: main e775ca67's 51,696 plus 33.
+lines = 51729

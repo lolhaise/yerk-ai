@@ -7,6 +7,7 @@ more roots the index reads but nothing here writes. The index itself is yerk-ind
 """
 from __future__ import annotations
 
+import contextvars
 import fcntl
 import functools
 import hashlib
@@ -232,6 +233,9 @@ AUDIENCE = re.compile(r"[0-9a-f]{16}")      # config.audience's form: what a day
 HEARD_DIR = "heard"                         # under the state folder: each room's record of who it answered, by its id (heard_now)
 HEARD_LOCK = threading.Lock()               # one comparison of a record at a time: the start's, the people tool's, a run's
 NOBODY = "nobody"                           # an audience no line carries: a read that cannot say whom it answers gets no own line
+# who a read answers (hearing's audience), set at the call's one door and reset after it: Yerkd.control for a people worker's token
+# (its spec's), Yerkd.hook and mcp_server.read_as for a room session's (who its token's row was made for); "" the room's audience now
+HEARD_BY: contextvars.ContextVar[str] = contextvars.ContextVar("heard_by", default="")
 UNHEARD = re.compile(r" \[a:[0-9a-f]{16}\](?= \[m:)")     # that mark where a room is shown a line's raw text (unheard)
 
 
