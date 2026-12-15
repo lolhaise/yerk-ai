@@ -77,7 +77,6 @@ CONFIG_KINDS = ("test-sender-add", "test-sender-remove", "test-sender-make", "ke
 SENDER_MOST, KEY_MOST = 1024, 64 * 1024     # bytes: a file of a test sender's address, a key the config tool puts in the secrets folder
 WEBHOOK = re.compile(r"https://(?:(?:canary|ptb)\.)?discord(?:app)?\.com/api(?:/v\d{1,2})?/webhooks/(\d{1,20})/[A-Za-z0-9_-]{1,200}")   # its id, then token
 CONFIG_CAP = 5.0          # s: yerkd's stop waits so long for a config call in flight to end with its row (configs_end)
-HEARD_BY: contextvars.ContextVar[str] = contextvars.ContextVar("heard_by", default="")   # a people worker's read: its spec's audience
 CUT: contextvars.ContextVar[tuple[bool | str, str, str]] = contextvars.ContextVar("config_cut")   # a config call's row, were it cut here
 UNSEND_MOST = 20       # the messages one `unsend` call takes back, each read and then deleted or edited on its own
 SAVED_PARTS = {"card": paycards.PARTS, "login": logins.PARTS}   # what the `saved` tool's tap and /saved show of each kind, in order
@@ -862,8 +861,9 @@ class Yerkd:
 
     def reader(self, room: str) -> memory.Reader:
         """Who a read from `room` is for (memory.reader_of), its own lines admitted by who the read answers (memory.hearing):
-        the room's audience now, or a people worker's own in its /control call (HEARD_BY)."""
-        return memory.reader_of(room, conf := self.room_confs.get(room), memory.hearing(self.state, room, conf, HEARD_BY.get()))
+        the room's audience now, or who the caller was made for (memory.HEARD_BY): a people worker's in its /control call, a room
+        session's in its hook call and its recall and read_memory (mcp_server.read_as)."""
+        return memory.reader_of(room, conf := self.room_confs.get(room), memory.hearing(self.state, room, conf, memory.HEARD_BY.get()))
 
     def check(self) -> mcp_server.Check:
         return mcp_server.checker(self.secret, self.worker_secret, self.sessions.session_of_token, self.page.room_of,
@@ -3701,7 +3701,9 @@ class Yerkd:
     async def hook(self, payload: dict[str, Any], auth: dict[str, str] | None = None) -> dict[str, Any]:
         """Every hook event, timed: the daemon's own time per call goes to the hook_calls ledger, so
         the overhead per turn is a query on that table, never a guess. A call no binding
-        explains is answered with the unbound marker and logged, never with a silent {}."""
+        explains is answered with the unbound marker and logged, never with a silent {}. A room's token's call reads as who its
+        session was made for (hook_made into memory.HEARD_BY, "" as NOBODY: its per-message recall), whoever the room answers now;
+        a call with no token reads the room as it answers now (the row its payload names is a gate line's comparison alone)."""
         t0 = time.monotonic()
         event = str(payload.get("hook_event_name") or "")
         name = self.room_of(payload, auth)
@@ -3712,7 +3714,13 @@ class Yerkd:
                             event or "?", str(payload.get("session_id", ""))[:8] or "?", (auth or {}).get("kind") or "no")
                 return (out := dict(hooks.UNBOUND))
             self.learn_transcript(name, payload)
-            return (out := await self._hook(event, name, payload, self.hook_made(name, payload, auth)))
+            made = self.hook_made(name, payload, auth)
+            heard = memory.HEARD_BY.set(made or memory.NOBODY) if auth and auth.get("kind") == "room" else None
+            try:                                        # to_thread copies it into the prompt hook's thread (recall_for's reader)
+                return (out := await self._hook(event, name, payload, made))
+            finally:
+                if heard is not None:
+                    memory.HEARD_BY.reset(heard)
         finally:
             if (room := self.rooms.get(name or "")) and event != "SessionStart":   # SessionStart alone proved nothing
                 room.hooked = True        # the process's hooks are alive (room._results says so when none came)
@@ -4043,7 +4051,7 @@ class Yerkd:
         if isinstance(payload.get("discord"), dict):    # `yerk texting discord-add KEY --first NAME`, the id on its stdin
             return await self.discord_add(dict(payload["discord"]))
         mine = str(auth.get("room") or "") if auth and auth.get("kind") == "worker" else ""   # a people room's worker: its room's
-        heard = HEARD_BY.set(self.workers.heard_in(mine) if mine else "")    # read as who its spec was started for (D4)
+        heard = memory.HEARD_BY.set(self.workers.heard_in(mine) if mine else "")    # read as who its spec was started for (D4)
         try:
             if isinstance(payload.get("recall"), dict):     # a worker's read-only tools, from its own stdio server
                 req = dict(payload["recall"])
@@ -4054,7 +4062,7 @@ class Yerkd:
                 return await self.tool_read_memory(mine or str(req.get("room", "")), str(req.get("path", "")),
                                                    int(req.get("start") or 1), int(req.get("lines") or memory.READ_LINES))
         finally:
-            HEARD_BY.reset(heard)
+            memory.HEARD_BY.reset(heard)
         if isinstance(payload.get("morning") or payload.get("machine"), dict):   # the morning diff, a deploy card:
             req = dict(payload.get("morning") or payload["machine"])                # the machine room only (L197)
             name = str(req.get("room", ""))
