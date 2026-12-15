@@ -249,12 +249,16 @@ price = "none"
 free_path = "this is the free path"
 asked_as = ["delete files outside", "free up disk space", "clean up my disk", "delete old backups", "empty the trash", "delete crash dumps"]
 
+# need-2026-11-16-103 (rebuilt on main 2026-12-14): the owner answered a held card in its room with a plain send, and only a
+# reply to the card was the release, so the room asked again. His plain send said there is this entry's, as the card is:
+# a key of its own would add its name to the "what can you do" census (abilities.census), which rides whole under the cap.
 [abilities.text-as-you]
 state = "built"
 what = "Answers some of the owner's iMessage threads in their name, for the people on the reply list only, sending a checked reply on its own where the owner turned standing release on for that person and putting anything else on a card for their word."
 how = [
   "One call decides a reply, a tapback, nothing or a hold; a second call that reaches only the thread, the person's sheet and the draft checks it, and the code holds anything it cannot confirm.",
   "A card in the owner's main room for what must wait, answered send, skip or edit <text>; standing release is off for everyone until the owner turns it on for a person.",
+  "His plain send said in that room with no reply (\"send it\", \"ok send it\", \"yes send\", or send and a first name) releases one card, the one it names or, naming none, the one card waiting, and only a message written after that card showed; a question, a no, a later, a quote or a mark around the word, two cards and no name, an edit of an older message or a room with people sends nothing; a reply to a card is read the same way.",
   "Health, money, location and the other always-held classes wait for the owner's word unless a person's sheet opens one; the reply list and the sheets are files in the private folder.",
   "At the send time the thread is read again and the text goes only if the owner has not answered and they have not written again; dry writes what would have gone and sends nothing.",
   "A new person goes on the reply list from the owner's main room through the `texting` tool's `add`, on the owner's own words with each number or address in their message, release off and no sheet; the link watches them from then on, a chat that starts later included, with no restart.",
@@ -303,6 +307,23 @@ free_path = "this is the free path"
 asked_as = ["in spam", "to spam", "in people's spam", "in their spam", "in his spam", "in her spam", "spam folder", "junk folder",
             "my name on the email", "my name on my emails", "my name on the emails", "name on the from line", "the from line",
             "sender name"]
+
+# need-2026-11-05-60: the owner, shown a held email in his own room, told the room to send it, and its second try with the
+# same call was held again, since the gate took only the literal word "approve", so a second message had to be typed.
+[abilities.go-ahead]
+state = "built"
+what = "In an owner room, the owner's plain go-ahead (\"send it\", \"yes send\", \"go\") stands for the approval word for the room's one held email when it is a new message, sent after the email was shown and the next thing the room hears, so that exact email goes once, as the word sends it."
+how = [
+  "The whole message: a go verb (go, go ahead, send, send it, do it) with only yes-words before it and only now, please or thanks after it, its case aside, its only marks . , ! … and an approving emoji; a question mark in any form, a doubt or a face, a remark, a condition or another thing to send is none, and so is a no in any spelling (\"don't send it\", \"do not send\", \"don't send'em yet\"), an apostrophe kept inside its word.",
+  "A new message: one edited is never a go-ahead, whether the edit came while it waited, after it ran or before it was read, and neither is one typed before the email was shown, however late it reaches the turn.",
+  "One hold, nothing between: exactly one hold waiting in the room (two emails, the same email held twice or a hold of another kind wait for the word, and the room is told to ask for it), under a rule [gates] go_ahead names (email-out by default), and no other message since it was shown, an owner's, a worker's relay or an edit of an earlier message coming in again.",
+  "Owner rooms only: a room with people in it waits for the word, and its hold never says a go-ahead will do.",
+  "The same release: it approves the hold as the word does, so only that exact email goes, once, inside the word's window; its approval is a gate row like the word's, marked as a go-ahead.",
+]
+tier = "free"
+needs = "nothing; [gates] go_ahead in yerkd.toml names the held actions it releases ([] turns it off)"
+free_path = "this is the free path"
+asked_as = ["do i have to say approve", "instead of approve", "just say send it", "can i say send it", "the approval word"]
 
 [abilities.mail-watch]
 state = "built"
@@ -637,11 +658,11 @@ asked_as = ["make me an account", "create an account for me", "make an account f
 # password sent in a message stays in the chat.
 [abilities.person-logins]
 state = "built"
-what = "Saves a login a person already has for their own room's browser: in a person's room, a person the room answers types /login there, the name, the site, their user and their password, and the daemon keeps it as that room's own login with its browser.env, so the room's browser signs in with it by name from the room's next turn and no room, reply or log line holds the password."
+what = "Saves a login a person already has for their own room's browser: in a person's room, a person the room answers types /login there, the name, the site, their user and their password, and the daemon keeps it as that room's own login with its browser.env, so the room's browser signs in with it by name in the same conversation, started again on the file as a make's is (logins-now), or from the room's next turn when it cannot be, and no room, reply or log line holds the password."
 how = [
   "Saved with /login in the person's own room's channel, the command the owner saves theirs with: a slash command reaches the daemon alone, never a room's session as a message would, and the answer only the person sees names the login, its site and their user, never the password.",
   "Kept as the room's own login, secrets/rooms/ROOM/NAME.login in the private folder, 0600 in 0700 folders no room reads, and written to the room's browser.env with it as NAME_USER and NAME_PASSWORD, the two or neither, under the room's lock (site-accounts); the same name again is the person's new password, and a link in its place is refused.",
-  "The room's process then closes, at once or when its answer ends, since its browser reads browser.env at its own start alone: the room's next turn signs in with the login, which its logins list shows, made by no room.",
+  "Its browser started again: it reads browser.env at its own start alone, so the daemon starts it again on the file as a make does (logins-now), and the answer says it signs in now, its pages closed; when it cannot, the room's process closes, at once or when its answer ends, and the room's next turn signs in with the login, which its logins list shows, made by no room.",
   "Never the owner's: a person's /login saves in their own person's room alone, never in an owner room, the channel a room watches or another room, and every other command stays the owner's; the owner's own /login saves the owner's login, as before.",
   "A room offered a password in a message asks the person to save it with /login instead, never for the password itself: the logins tool's words and its list say so.",
   "Refused before anything is written, in words of its own: a user or a password holding ' a backtick and \" (or ' a backtick and a backslash) together, which no browser.env line carries, so the browser would type its name in place of it; and a person's /login in a room that answers more than one person, whose browser types the room's logins for any of them.",
@@ -659,16 +680,17 @@ asked_as = ["use my existing login", "save the password i already use", "take my
 # to close and start again.
 [abilities.logins-now]
 state = "built"
-what = "Types a login a person's room just made in the same conversation: the make starts the room's browser again on its browser.env, so the sign-up goes on there and then, never at the room's next start hours later."
+what = "Types a login a person's room just made, or its person just saved with /login, in the same conversation: the make or the save starts the room's browser again on its browser.env, so the sign-up goes on there and then, never at the room's next start hours later."
 how = [
-  "Started again at the make: once the login and the room's browser.env are written, the daemon has Claude Code start each of the room's add-ons that names that file (a --secrets path, a container's bind of it) again in the room's running process, by Claude Code's own control request (mcp_reconnect), mid-turn; its other add-ons stay as they were.",
+  "Started again at the make: once the login and the room's browser.env are written, the daemon has Claude Code start each of the room's add-ons that reads that file, its rooms.toml table naming it (a --secrets path, a container's bind of it) or saying reads_logins = true (a launcher that works the path out from the room's name), again in the room's running process, by Claude Code's own control request (mcp_reconnect), mid-turn; its other add-ons stay as they were.",
   "Typed in the same turn: Claude Code answers once the browser is back, and the room's next browser call reaches the new start, which holds the login, so the make's line has the room type it now by its two names, as site-accounts says.",
-  "Its pages opened again: a browser started again closes the pages it had open, so the line says to open the sign-up page again and fill it from the start.",
+  "Its pages opened again: a browser started again closes every page it had open, a tab on a person's screen too, and may come back as a fresh browser, so the line says to open the sign-up page again and fill it from the start, and that a site signed in to earlier may need signing in again.",
   "No stale copy: a copy of the session compacting off to the side runs its add-ons on the old file, so it is dropped, as a settings change drops one.",
-  "When it cannot: a browser that does not come back (Claude Code's own error, or no answer in 60 s) or a room none of whose add-ons names the file hears why, and types nothing and sends no sign-up in this turn; its process closes as the turn ends, so its next message or job starts the browser on the file.",
+  "When it cannot: a browser that does not come back (Claude Code's own error, no answer in 60 s, the ask not reaching the process, a fault in Yerk) or a room none of whose add-ons reads the file hears why in Yerk's own words, never an error's text, and types nothing and sends no sign-up in this turn; its process closes as the turn ends, so its next message or job starts the browser on the file.",
+  "A person's own login too: /login in a person's room (person-logins) takes the same restart, and its answer says the browser signs in now, or from the next message when it cannot.",
 ]
 tier = "free"
-needs = "a person's room whose browser add-on is started with the room's browser.env as its secrets file (site-accounts), on a Claude Code with the mcp_reconnect control request (2.1.321 has it)"
+needs = "a person's room whose browser add-on is started with the room's browser.env as its secrets file (site-accounts), its rooms.toml table naming that file or saying reads_logins = true, on a Claude Code with the mcp_reconnect control request (2.1.321 has it)"
 price = "none"
 free_path = "this is the free path"
 asked_as = ["the login you just made", "type the new login now", "sign up with the new login now", "new login in this conversation"]
@@ -734,6 +756,27 @@ price = "none"
 free_path = "this is the free path"
 asked_as = ["needs a request header", "send a custom header", "fetch from inside the page", "the site's json api",
             "page not found on the api", "read the signed-in api"]
+
+# need-2026-12-14-198: a room booking a table on the owner's word reached a booking site's last step, a reservation box drawn
+# as a frame of a subdomain of the site's own, and the browser refused the box's Log in and its Reserve button as a payment
+# frame, confirmed or not: the frame's address carried the slot it books, its cancellation terms under a payment key. No
+# login for the site was saved, and its sign-in takes a code it texts to the owner's phone.
+[abilities.booking-box]
+state = "built"
+what = "Books a table in a booking site's own reservation box, a frame of a subdomain of that site, through the browser ability's browser on the owner's order: its Log in, the code the site texts, its Reserve button. A frame on the tab's own site is weighed for payment words by its host and title alone, never by its address's path, query or fragment, which carry the slot it books."
+how = [
+  "A frame on the tab's own site by its host and title alone, a frame of any other site by its whole address, as before: the tab's own site is the tab's host, or one under it less a leading www., and its frames are weighed as the payment check weighs every frame since need 39.",
+  "Still a payment frame, the owner's word or not, where a host label or the title says pay, card, checkout, secure, 3ds or hosted: a frame on the tab's own site is refused for those words as a payment service's host is.",
+  "A click by x and y into the box, and typing into the field that click focused, each go on the owner's word (confirmed): the browser cannot read into a frame of another origin, so the click is read off a picture of the tab, and a payment page around the box keeps every refusal.",
+  "Signed in by the site's own code, read with the text ability's texts where the owner's Messages are in reach, else asked of the owner: the owner's phone number typed into the box's field, the code typed the same way; no password is typed or saved.",
+  "Reserved on the owner's word, a card or a deposit the owner's own through tab-hold: the box's Reserve button clicked by x and y with confirmed, then a new picture read for the site's own words, the booking and its cancellation terms; a box that asks for a card or a deposit is a payment step.",
+]
+tier = "free"
+needs = "the browser ability, with a plug-in whose frame check weighs a frame on the tab's own site by its host and title, and the text ability's texts for the code (else the owner reads it out)"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["reservation box is a frame", "booking box frame", "log in button sits inside a frame", "reserve button sits inside a frame",
+            "sign in by phone code", "the booking site texts a code", "frame of the site's own subdomain"]
 
 # need-2026-11-01-33: a room asked to cancel a booking by the Cancel link in its confirmation mail had the mail's words and
 # no link's address, since the mail tool's text strips the tags, and the mail would not open by its row in the browser.
@@ -2227,7 +2270,7 @@ asked_as = ["add a test sender", "a test webhook for this room", "put this key w
 
 [abilities.retention]
 state = "built"
-what = "Keeps the state folder from growing forever: `yerk retention` runs each night (units/yerk-retention.timer) and keeps a room's stream log and assembled log 14 days, gzipped a day at a time; a room's Claude Code transcripts 30 days after their last write, and never the session the room is on, one written in the last 24 hours or one of a room mid-turn or with a message waiting; the ledger's timing rows 90 days; a finished worker's folder and its transcript 30 days; a room's scratch, its work folder but the person's files and any top folder holding a file named KEEP, and the copies of what it sent, 2 days, and past 500 MB its oldest files first, never one written in the last hour or while the room has a turn running; a swept room finds what went where, and for how long, in its work/RETENTION.md. Nothing is deleted on the spot: what leaves waits 7 days in the state folder's trash, a room's scratch 1 day, so a wrong rule costs a week (scratch: a day), not data. It never touches the memory tree, the private folder, a room's attachments, a KEEP folder or a file still open. The days are [retention] in yerkd.toml; `yerk retention --dry-run` says what would go and how much, and the morning diff says what went and from which room's folders."
+what = "Keeps the state folder from growing forever: `yerk retention` runs each night (units/yerk-retention.timer) and keeps a room's stream log and assembled log 14 days, gzipped a day at a time; a room's Claude Code transcripts 30 days after their last write, and never the session the room is on, one written in the last 24 hours or one of a room mid-turn or with a message waiting; the ledger's timing rows 90 days; a finished worker's folder and its transcript 30 days, what its run built (an environment, a cache folder) and its pytest temp folders 1 day; a room's scratch, its work folder but the person's files and any top folder holding a file named KEEP, and the copies of what it sent, 2 days, and past 500 MB its oldest files first, never one written in the last hour or while the room has a turn running; a swept room finds what went where, and for how long, in its work/RETENTION.md. A worker's built and pytest folders can be built again, so they are deleted where they stand; nothing else is deleted on the spot: what leaves waits 7 days in the state folder's trash, a room's scratch 1 day, so a wrong rule costs a week (scratch: a day), not data. It never touches the memory tree, the private folder, a room's attachments, a KEEP folder or a file still open. The days are [retention] in yerkd.toml; `yerk retention --dry-run` says what would go and how much, and the morning diff says what went and from which room's folders."
 tier = "free"
 needs = "a systemd user timer (units/yerk-retention.timer) and Linux /proc, which says what is still open"
 free_path = "this is the free path"
@@ -2487,6 +2530,7 @@ how = [
   "The view draws and drives the tab through the server's own browser_run_code_unsafe, with code of fixed shapes (a frame, a tap at a point, text typed, a named key, a scroll, and at the end the emptying or the blank), the person's input as literals in them; that tool stays out of the room's allow.",
   "One tab at a time, browserHandMinutes (15) at most, on the address and ports web.json's browserHand settings name, as form-hand's; it ends on the person's Done, take, its time or either side's end, and the next answer says why and how the tab came back.",
   "Until the tab is back the room's every other browser_ call waits, its reads too, and an answer already on its way is refused; a hand starts only once the room's other calls have answered. Each field the person types in has its autocomplete off while they type, and what they typed and the page did not take is emptied when the tab comes back, or the tab sent to about:blank when that cannot run (when that fails too it stays shut until take tries again), so the person presses the form's own send before Done; browser_snapshot after says whether the form went, never taken as sent before that. A worker never hands, and a worker's copy of the server runs without the proxy.",
+  "A hand's end empties every password field on the page, the room's own included, so a room that filled one fills it again after it reads the page: in the same call as the fields the person typed in, through the browser's own protocol, in every frame and every shadow root, open or closed, each field whose type is password, whose autocomplete names a password or a one-time code, or whose name or id holds passw, pwd, passcode or passphrase, whatever the page did to it; a frame it could not reach is named by its count.",
 ]
 tier = "free"
 needs = "a stdio Playwright MCP server in the room's mcp tables with hand = true and mcp__SERVER__browser_hand in its allow, node on the daemon's PATH, and the person's device on the box's tailnet (or its network, with browserHandListen set), or on any network through the owner's own front (hand-anywhere), as form-hand's"
@@ -2959,14 +3003,14 @@ needs = ["program:bwrap"]
 what = "your own Chrome, signed in, for logins, site accounts and buying"
 group = "reach"
 default = "off"
-abilities = ["logins", "site-accounts", "buy", "another-card", "site-data"]
+abilities = ["logins", "site-accounts", "buy", "another-card", "site-data", "booking-box"]
 needs = ["private"]
 
 [menu.email]
 what = "email sent as you from your Gmail, each one after your yes"
 group = "mail"
 default = "off"
-abilities = ["email", "email-name"]
+abilities = ["email", "email-name", "go-ahead"]
 needs = ["login:gmail"]
 ask = [{ field = "address", what = "your Gmail address", secret = false }, { field = "password", what = "an app password for it, made in your Google account", secret = true, file = "secrets/gmail.password" }]
 [menu.email.yerkd.gmail]

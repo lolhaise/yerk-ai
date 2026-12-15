@@ -25,9 +25,10 @@ One `[rooms.NAME]` table a room; `yerk doctor` names any other key as a typo.
 - `idle_compact_at`: the share of compact_window past which an idle session is compacted between turns (unset: budgets.toml [session]; 0: never)
 - `idle_compact_within`: the share of compact_window under Claude Code's own line (the window less 33,000) within which a session is compacted as soon as a turn ends with nothing waiting, not idle_compact_after later (unset: budgets.toml [session]; 0: never)
 - `layer`: the folder the room's files come from, in the private folder (default: the private folder itself)
-- `mcp`: the room's own MCP servers, one [rooms.NAME.mcp.SERVER] table each; an owner room carries each [defaults] server it does not set; hand = true in a stdio Playwright MCP server's table runs it behind the web plug-in's hand proxy, which adds browser_hand (browser-hand)
+- `mcp`: the room's own MCP servers, one [rooms.NAME.mcp.SERVER] table each; an owner room carries each [defaults] server it does not set; hand = true in a stdio Playwright MCP server's table runs it behind the web plug-in's hand proxy, which adds browser_hand (browser-hand); reads_logins = true in a person's room's stdio server table says it reads the room's browser.env when it starts (a launcher that works that file out from the room's name), so a login made or saved there starts it again in the same sitting (logins-now)
 - `mention_recall`: the people and things a message names, with their best lines, in its recall part (default true)
 - `model`: the model the room runs on, an alias or id from the install's model list; also what a turn runs on while every account is out of the one the settings tool put it on
+- `needs`: false: the room files no needs: the need tool is off its allow, in its deny and refused at the call (default true)
 - `open_loops`: the open commitments file, kept whole in the recall pack a session's first message carries
 - `page`: true: a live page for the room, a browser tab at the address `yerk room page NAME` prints, where the owner's typing, drawing and test runs reach the room as the owner's messages and its replies and the page tool render (default false; the page tool's open and off switch it with no restart, kept in the room's override over this)
 - `people`: Discord user ids answered in the room besides the owner, as sender person (unset: the owner only); needs privacy family or shared
@@ -145,6 +146,7 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 - `approve_minutes`: a word older than this releases nothing (default 30)
 - `trash`: the trash command a worker's delete is rewritten into (default: one found on the machine); a room's goes to its work folder's .trash
 - `off`: the built-in outward-action rules turned off, by name
+- `go_ahead`: the rules whose one held action an owner room's plain go-ahead ("send it", "yes send", "go") releases as the word does, from a new message sent next after it was shown (default ["email-out"]; [] turns it off)
 - `external`: [gates.external.NAME] tables, outward-action rules of your own: tool, command, action and what
 - `retired_marks`: marks a reply may not hold in a room without people (an owner room, the machine room), like ["☐", "🟦"]: a final message holding one anywhere in a line outside a fenced block is turned back once at Stop, asked for a plain numbered list instead, and the session start's room pack quotes the room's earlier lines without them, a colour key line left out whole (default none: nothing is turned back or changed; a room with people keeps its own board rule)
 
@@ -272,8 +274,8 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 - `ledger`: days of the ledger's timing rows (default 90)
 - `jobs`: days a job run's folder keeps after the run ended; a run still undelivered, or a watch's finding held, keeps it (default 14)
 - `workers`: days a finished worker's folder keeps (default 30)
-- `pytest`: days a finished worker's pytest temp folders (pytest-of-*) keep; the rest of its folder keeps `workers` days (default 1)
-- `built`: days what a finished worker's run built keeps in its folder: each virtual environment (a folder holding pyvenv.cfg) and each folder named __pycache__, .mypy_cache, .ruff_cache, .pytest_cache or node_modules; the rest of its folder keeps `workers` days (default 1)
+- `pytest`: days a finished worker's pytest temp folders (pytest-of-*) keep, then deleted where they stand, never through the trash; the rest of its folder keeps `workers` days (default 1)
+- `built`: days what a finished worker's run built keeps in its folder: each virtual environment (a folder holding pyvenv.cfg) and each folder named __pycache__, .mypy_cache, .ruff_cache, .pytest_cache or node_modules, then deleted where it stands, never through the trash; the rest of its folder keeps `workers` days (default 1)
 - `scratch`: days a room's scratch, its work folder but inbox/ and any top folder holding a file named KEEP, keeps (default 2)
 - `scratch_mb`: megabytes a room's scratch keeps, its oldest files out first (default 500)
 - `trash`: days the trash keeps what left (default 7)

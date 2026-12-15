@@ -23,6 +23,7 @@ import time
 import pytest
 
 from yerk_ai import card, signin, transcripts, words
+from yerk_ai.room import Inbound
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
 from fake_channel import ConsoleChannel
@@ -742,7 +743,7 @@ def test_a_call_with_the_owners_yes_is_handed_no_line_and_its_run_books_past_it_
     monkeypatch.setattr(transcripts, "faster", lambda mp3, s, cwd: mp3)
     monkeypatch.setattr(transcripts, "hear", lambda name, secret, mp3, n: [{"start": 0.2, "end": 0.8, "text": "the same words said"}])
     y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
-    y.add_room("example-room", ConsoleChannel())
+    y.add_room("example-room", ConsoleChannel()).inflight = [Inbound("m-1", "owner", "yes, run them all")]   # the owner's own turn
     monkeypatch.setattr(y.workers, "ask", lambda room, msg: None)
     real, runs = transcripts.run, []
     monkeypatch.setattr(transcripts, "run", lambda *a, **k: runs.append((a[7], real(*a, **k))) or runs[-1][1])

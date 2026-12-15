@@ -253,17 +253,21 @@ def test_a_bare_send_or_skip_resolves_a_card_only_when_it_is_the_one_hold_open_a
     h, led, card = setup(tmp_path)
     a, b = decided(led), decided(led, "beta", "g-b", parts=("not tonight",))
     asyncio.run(h.tick())
-    assert asyncio.run(h.word("owner-room", "owner", "send", None)) is False         # two text holds open: an ordinary message
+    later = time.time() + 5                                                           # his message's own time, after both cards
+    assert asyncio.run(h.word("owner-room", "owner", "send", None, later)) is False  # two text holds open: an ordinary message
+    assert asyncio.run(h.word("owner-room", "owner", "skip", None)) is False         # skip too
     assert asyncio.run(h.word("owner-room", "owner", "skip", "101")) is True
     assert row(led, b)["state"] == "skipped" and card.edits[-1][2].split("\n")[0].endswith(" · skipped")
     gid = led.gate(room="owner-room", gate="approval", decision="hold", tool="Bash", rule="public-post", detail="")
     led.hold_add("owner-room", "public-post", "a public post", gid, call="git push origin main")
-    assert asyncio.run(h.word("owner-room", "owner", "send", None)) is False         # another hold is open in the room
+    for other in ("send", "ok send it", "skip"):                                     # another hold is open in the room
+        assert asyncio.run(h.word("owner-room", "owner", other, None, later)) is False, other
     led._update("approvals", "rule", "public-post", {"approved": time.time()})
-    for other in ("send it", "Send.", "approve", "edit hi", "ok send"):
-        assert asyncio.run(h.word("owner-room", "owner", other, None)) is False, other
+    for other in ("approve", "edit hi", "skip it"):                                  # no word with no reply (need 103 takes a send said)
+        assert asyncio.run(h.word("owner-room", "owner", other, None, later)) is False, other
+    assert asyncio.run(h.word("owner-room", "owner", "send", None)) is False         # its own time unknown: never a send
     assert row(led, a)["state"] == "held"
-    assert asyncio.run(h.word("owner-room", "owner", " SEND ", None)) is True        # exactly the word, the one hold left
+    assert asyncio.run(h.word("owner-room", "owner", " SEND ", None, later)) is True  # exactly the word, the one hold left
     assert row(led, a)["state"] == "queued"
 
 
@@ -279,7 +283,7 @@ def test_a_card_with_no_draft_only_asks_and_his_send_on_it_sends_nothing(tmp_pat
     assert row(led, a)["reason"] == "dinner friday or saturday?"            # the question stays in the ledger, off the card
     assert words.width(words.TEXTING_CARD_ASKS) <= words.PHONE and words.TEXTING_CARD_ASKS not in holds.restate(card.posts[0][2], "skipped")
     for ref in (mid, None):
-        assert asyncio.run(h.word("owner-room", "owner", "send", ref)) is True and card.posts[-1][2] == words.TEXTING_NO_DRAFT
+        assert asyncio.run(h.word("owner-room", "owner", "send", ref, time.time() + 5)) is True and card.posts[-1][2] == words.TEXTING_NO_DRAFT
     assert row(led, a)["state"] == "held" and ("text", "queued") not in gates_rows(led)
     assert led._select("SELECT * FROM approvals WHERE released IS NOT NULL", ()) == []
     assert asyncio.run(h.word("owner-room", "owner", "edit saturday works", mid)) is True
@@ -408,3 +412,234 @@ def test_a_word_in_the_card_room_is_consumed_and_every_other_room_and_message_st
     d.word = broken                               # a word that cannot be read: the message is an ordinary one, never lost
     asyncio.run(d.on_message(Msg(ours, 6, "send")))
     assert [m.id for m in room.got] == ["4", "6"]
+
+
+# ---- need 103, rebuilt on main (2026-12-14): his plain send said in the card room, with no reply, releases the one card it picks ----
+
+NAMES = frozenset({"alex", "beta"})
+SENDS = ("send it", "ok send it", "yes send", "Send.", "SEND IT", "OK SEND IT", "looks good, send it", "Looks right. OK, SEND it",
+         "go ahead and send it", "send it, thanks", "ok send it now please", "yes, send it!", "just send it")
+NOT_SENDS = ("don't send it", "dont send it", "do not send it", "not yet", "wait", "hold it", "hold on", "hold off", "no", "nope",
+             "did it send?", "send it?", "send?", "is it sent", "sent?", "resend it", "sending it now", "send it later", "send it tomorrow",
+             "send it tonight", "send it when they reply", "send it if they ask", "send it once I am back", "send me the log",
+             "send it to me", "can you send it", "you can send it", "I will send it", "send them", "send both", "send all of them",
+             "send it and the email", "send it but change the time", "ok send it. wait.", "ok send it\nhold on", "send it. not yet",
+             "Send it! Actually no", "ok send it, wait", "send it. send it.", "send it to", "send it (the short one)", "send: no",
+             "send it :)", "looks good", "ok", "approve", "skip it", "edit see you then", "")
+APOSTROPHE_AND_QUOTE_SENDS = ("don't send'em yet", "what does 'send' do?", "Do NOT 'send' it", "don't send' it", "'send' it", "send' it",
+                              "'send it'", "send'em", "SEND'EM", "ok send'em", "send’em", "‘send’ it", "“send” it",
+                              '"send" it', "`send` it", "don’t send it", "DON'T SEND IT", "ok 'send'", "send it'")
+
+
+def shown(tmp_path: Path, *who: tuple[str, str, tuple[str, ...]], mode: str = "live", to: str = "owner-room") -> tuple[holds.Holds, Ledger, Card, list[int], float]:
+    """Cards held and shown, one a (person, guid, parts); and a time after every one of them showed (his message's own)."""
+    h, led, card = setup(tmp_path, mode=mode, to=to)
+    ids = [decided(led, k, g, parts=parts) for k, g, parts in who]
+    asyncio.run(h.tick())
+    return h, led, card, ids, max(float(row(led, i)["shown_at"]) for i in ids) + 5
+
+
+def released(led: Ledger) -> list[dict[str, Any]]:
+    return led._select("SELECT * FROM approvals WHERE released IS NOT NULL", ())
+
+
+def test_his_plain_send_said_with_no_reply_releases_the_one_card_waiting_once_and_only_after_it_showed(tmp_path: Path) -> None:
+    """In the card room, his plain send with no reply ("send it", "ok send it", "yes send") sends the one card waiting, once, on the
+    card's own path: approved by id, released for the key of its texts, queued, the card edited to say sending (never sent). A
+    message whose own time is at or before the card's, or unknown, and a card never stamped as shown send nothing."""
+    for i, said in enumerate(SENDS):
+        h, led, card, (a,), later = shown(tmp_path / str(i), ("alex", "g-1", ("yes, last week",)))
+        at = float(row(led, a)["shown_at"])
+        assert asyncio.run(h.word("owner-room", "owner", said, None, at)) is False, said           # written as it showed: not after
+        assert asyncio.run(h.word("owner-room", "owner", said, None, at - 60)) is False, said      # written before it showed
+        assert asyncio.run(h.word("owner-room", "owner", said, None)) is False, said               # its own time unknown
+        assert row(led, a)["state"] == "held" and released(led) == [], said
+        assert asyncio.run(h.word("owner-room", "owner", said, None, later)) is True, said
+        assert row(led, a)["state"] == "queued" and ("approval", "approved") in gates_rows(led) and len(released(led)) == 1, said
+        assert card.edits[-1][2].split("\n")[0].endswith(" · sending") and len(card.posts) == 1, said
+        assert asyncio.run(h.word("owner-room", "owner", said, None, later + 1)) is False, said    # nothing waits now: the room's
+        assert len(released(led)) == 1 and len(card.posts) == 1, said
+    h, led, _, (a,), later = shown(tmp_path / "unstamped", ("alex", "g-1", ("yes, last week",)))
+    led.texting_set(a, shown_at=None)                                                             # shown before this build
+    assert asyncio.run(h.word("owner-room", "owner", "ok send it", None, later)) is False and row(led, a)["state"] == "held"
+    assert asyncio.run(h.word("owner-room", "owner", "send", "100")) is True and row(led, a)["state"] == "queued"   # a reply still does
+
+
+def test_nothing_but_a_plain_send_releases_a_card_no_question_negation_delay_or_retraction(tmp_path: Path) -> None:
+    """When in doubt it is no release: a question, a negation, a put-off, a send turned on him, two things, a retraction in the
+    same message with no send in it ("ok send it. wait.", the third cold read's note 3), each leaves the card held and is the
+    room's to answer; holds.release reads none of them as a send and every SENDS form as one with no name."""
+    h, led, _, (a,), later = shown(tmp_path, ("alex", "g-1", ("yes, last week",)))
+    for said in NOT_SENDS:
+        assert holds.release(said, NAMES) is None, said
+        assert asyncio.run(h.word("owner-room", "owner", said, None, later)) is False, said
+    assert row(led, a)["state"] == "held" and released(led) == [] and ("text", "queued") not in gates_rows(led)
+    assert all(holds.release(said, NAMES) == set() for said in SENDS)
+
+
+def test_a_send_touching_an_apostrophe_or_a_quote_is_read_and_never_releases_a_card(tmp_path: Path) -> None:
+    """The third cold read of need 103 (at 1a84321): a message whose send touched an ASCII apostrophe ("don't send'em yet",
+    "what does 'send' do?") never reached the check that reads it, so the card was queued, 4 of 4. Every form of the word is
+    read now, whatever touches it: an apostrophe on either side, a quote, a curly quote, a mark, a capital."""
+    h, led, _, (a,), later = shown(tmp_path, ("alex", "g-1", ("yes, last week",)))
+    for said in APOSTROPHE_AND_QUOTE_SENDS:
+        assert holds.release(said, NAMES) is None, said
+        assert asyncio.run(h.word("owner-room", "owner", said, None, later)) is False, said
+    assert row(led, a)["state"] == "held" and released(led) == []
+    assert holds.release("send beta’s", NAMES) == holds.release("send beta's", NAMES) == {"beta"}   # an apostrophe inside a name's
+
+
+def test_one_message_sends_one_card_the_one_his_words_pick_and_two_waiting_with_no_name_send_none(tmp_path: Path) -> None:
+    """Two cards waiting: his send naming none sends neither (the room asks which); his send naming one (a first name or key on
+    the reply list, as the send's object: "send Beta's", "ok send it to alex") sends that card alone; two names, a name that is
+    on no card, or a name only beside the send send nothing."""
+    h, led, _, (a, b), later = shown(tmp_path, ("alex", "g-1", ("yes, last week",)), ("beta", "g-b", ("not tonight",)))
+    for said in ("send it", "ok send it", "yes send", "send alex's and beta's", "send alex's. send beta's.", "Beta, send it",
+                 "send it, beta", "send it to Gamma", "send the other one"):
+        assert asyncio.run(h.word("owner-room", "owner", said, None, later)) is False, said
+    assert (row(led, a)["state"], row(led, b)["state"], released(led)) == ("held", "held", [])
+    assert asyncio.run(h.word("owner-room", "owner", "Send Beta’s", None, later)) is True
+    assert (row(led, a)["state"], row(led, b)["state"], len(released(led))) == ("held", "queued", 1)
+    assert asyncio.run(h.word("owner-room", "owner", "send beta's", None, later + 1)) is False     # Beta's is gone: no other goes
+    assert row(led, a)["state"] == "held"
+    assert asyncio.run(h.word("owner-room", "owner", "ok send it to alex", None, later + 2)) is True
+    assert (row(led, a)["state"], len(released(led))) == ("queued", 2)
+
+
+def test_a_first_name_that_is_a_word_picks_a_card_only_as_the_sends_object(tmp_path: Path) -> None:
+    """The third cold read's note 5: a first name that is a common word (May) matched anywhere in his words picked that card.
+    It picks only as the send's object ("send May's", "send it to may"); beside it ("yes send, may as well") it is no word of a
+    list, so nothing goes."""
+    h, led, _, (a, b), later = shown(tmp_path, ("alex", "g-1", ("yes, last week",)), ("beta", "g-b", ("not tonight",)))
+    (tmp_path / "private" / "texting" / "people.toml").write_text(LIST.replace("{rel}", "false").replace('first = "Beta"', 'first = "May"'))
+    for said in ("yes send, may as well", "may send it", "send it, may", "send it may be"):
+        assert asyncio.run(h.word("owner-room", "owner", said, None, later)) is False, said
+    assert (row(led, a)["state"], row(led, b)["state"]) == ("held", "held")
+    assert asyncio.run(h.word("owner-room", "owner", "send it to may", None, later)) is True
+    assert (row(led, a)["state"], row(led, b)["state"]) == ("held", "queued")
+
+
+def test_a_card_that_only_asks_is_not_one_his_send_could_mean_while_a_card_has_a_draft(tmp_path: Path) -> None:
+    """The third cold read's note 6: a card with no draft (it only asks) counted as a card waiting, so his "ok send it" with one
+    draft card and one asking card was refused as whose. The card with the draft goes; the asking one stays held. With only
+    the asking card his send sends nothing and says so, as before."""
+    h, led, card, (a, b), later = shown(tmp_path, ("alex", "g-1", ("yes, last week",)), ("beta", "g-b", ()))
+    assert asyncio.run(h.word("owner-room", "owner", "ok send it", None, later)) is True
+    assert (row(led, a)["state"], row(led, b)["state"], len(released(led))) == ("queued", "held", 1)
+    assert asyncio.run(h.word("owner-room", "owner", "ok send it", None, later + 1)) is True and card.posts[-1][2] == words.TEXTING_NO_DRAFT
+    assert row(led, b)["state"] == "held" and len(released(led)) == 1
+
+
+def test_a_send_said_anywhere_but_the_room_its_card_shows_in_sends_nothing(tmp_path: Path) -> None:
+    """The third cold read's note 4: in dry mode with dry_report not report, cards showed in dry_report but a send said in report
+    released them. A send is read only in the room the card shows in (dry: the DRY card room), and from the owner alone."""
+    h, led, card, (a,), later = shown(tmp_path, ("alex", "g-1", ("yes, last week",)), mode="dry", to="dry-room")
+    assert card.posts[0][0] == "dry-room"
+    for room, sender in (("owner-room", "owner"), ("example-room", "owner"), ("dry-room", "person")):
+        assert asyncio.run(h.word(room, sender, "ok send it", None, later)) is False, (room, sender)
+    assert row(led, a)["state"] == "held"
+    assert asyncio.run(h.word("dry-room", "owner", "ok send it", None, later)) is True and row(led, a)["state"] == "would-send"
+
+
+def test_a_reply_list_that_does_not_load_sends_nothing_and_leaves_nothing_behind(tmp_path: Path) -> None:
+    """The third cold read's note 1: a claim taken before the release and kept when it raised made every later send say the
+    card had already gone. Nothing is claimed now: a reply list that does not load reads no send, the card stays held, and
+    once it loads his next send sends it; nothing says sent before the row does (note 2): the card says sending."""
+    h, led, card, (a,), later = shown(tmp_path, ("alex", "g-1", ("yes, last week",)))
+    f = tmp_path / "private" / "texting" / "people.toml"
+    good = f.read_text()
+    f.write_text("[people.alex\nfirst = ")
+    assert asyncio.run(h.word("owner-room", "owner", "ok send it", None, later)) is False
+    assert row(led, a)["state"] == "held" and released(led) == [] and card.edits == []
+    f.write_text(good)
+    assert asyncio.run(h.word("owner-room", "owner", "ok send it", None, later + 1)) is True and row(led, a)["state"] == "queued"
+    assert card.edits[-1][2].split("\n")[0].endswith(" · sending") and not any("sent" in e[2].split("\n")[0] for e in card.edits)
+
+
+def test_a_send_said_is_read_only_in_an_owner_room_with_no_people_as_it_stands_now(tmp_path: Path) -> None:
+    """Owner rooms only, through the daemon's hook: a room with people in it, or a room no longer the owner's, never has a word
+    on a text card read, though it was the card room when texting started; a person's room never does."""
+    from test_texting_people import daemon
+    y, _, _, _ = daemon(tmp_path)
+    h, led, _, (a,), later = shown(tmp_path / "h", ("alex", "g-1", ("yes, last week",)))
+    y.holds = h
+    y.room_confs["owner-room"] = {**y.room_confs["owner-room"], "people": [31]}
+    assert asyncio.run(y.texting_word("owner-room", "owner", "ok send it", None, made=later)) is False
+    y.room_confs["owner-room"] = {**y.room_confs["owner-room"], "people": [], "privacy": "family"}
+    assert asyncio.run(y.texting_word("owner-room", "owner", "ok send it", None, made=later)) is False
+    assert asyncio.run(y.texting_word("person-room", "owner", "ok send it", None, made=later)) is False
+    assert row(led, a)["state"] == "held"
+    y.room_confs["owner-room"] = {**y.room_confs["owner-room"], "privacy": "owner"}
+    assert asyncio.run(y.texting_word("owner-room", "owner", "ok send it", None, made=later)) is True and row(led, a)["state"] == "queued"
+
+
+def test_an_edit_of_his_older_message_into_a_send_never_releases_a_card(tmp_path: Path) -> None:
+    """Through discord.py's own parsers: his message edited into "ok send it" runs as an edited message and sends nothing, and so
+    does a send written before the card showed (its own time on Discord); his new "ok send it" written after it sends it."""
+    from datetime import datetime, timezone
+
+    from test_owner import PILOT, FakeRoom, Parsed, payload
+    h, led, _, (a,), later = shown(tmp_path / "t", ("alex", "g-1", ("yes, last week",)), to="test-room")
+    client = Client()
+    client.user = NS(id=PILOT)
+    d = DiscordChannel("token", OWNER, [], led, client=client, state=tmp_path, word=h.word)
+    room, p = FakeRoom(tmp_path), Parsed()
+    d.add_room(ROOM_CH, room)
+
+    def made(s: float) -> int:
+        return discord.utils.time_snowflake(datetime.fromtimestamp(later + s, timezone.utc))
+    asyncio.run(d.on_message(p.create(payload(made(-3600), "ok send it"))))      # written an hour before the card showed
+    asyncio.run(d.on_message(p.create(payload(made(1), "looks good"))))
+    asyncio.run(d.on_raw_message_edit(p.update(payload(made(1), "ok send it", edited_timestamp="2026-12-14T12:00:00.000000+00:00"))))
+    assert [m.text for m in room.got] == ["ok send it", "looks good", "[an earlier message was edited; it now reads:]\nok send it"]
+    assert row(led, a)["state"] == "held" and released(led) == []
+    asyncio.run(d.on_message(p.create(payload(made(2), "ok send it"))))
+    assert len(room.got) == 3 and row(led, a)["state"] == "queued" and (led.inbound_get(str(made(2))) or {})["state"] == "filed"
+
+
+def test_a_reply_on_a_card_is_read_whole_and_sends_only_on_a_plain_send_of_that_card(tmp_path: Path) -> None:
+    """A reply to a card whose first word was send released it whatever came after, so "send it later", "send it?" or "send me
+    the log first" queued the text. A reply is read whole now, as a send said with no reply is: a plain release of that card
+    sends it ("ok send it" too), anything else is the room's; a reply written before the card showed its draft (a newer
+    burst edited it in place) sends nothing. The approval word, skip and edit are read as before."""
+    h, led, card, (a, b), later = shown(tmp_path, ("alex", "g-1", ("yes, last week",)), ("beta", "g-b", ("not tonight",)))
+    for said in ("send it later", "send it?", "send me the log first", "send it, but not yet", "send it to beta", "send'em",
+                 "send it if they ask", "send “it”", "send it. wait", "Send them both"):
+        assert asyncio.run(h.word("owner-room", "owner", said, "100", later)) is False, said
+    assert asyncio.run(h.word("owner-room", "owner", "ok send it", "100", float(row(led, a)["shown_at"]) - 1)) is False
+    assert (row(led, a)["state"], row(led, b)["state"], released(led)) == ("held", "held", [])
+    assert asyncio.run(h.word("owner-room", "owner", "looks good, send it", "100", later)) is True
+    assert (row(led, a)["state"], row(led, b)["state"]) == ("queued", "held")
+    assert asyncio.run(h.word("owner-room", "owner", "yes send Beta's", "101")) is True     # its own time unknown: as before
+    assert row(led, b)["state"] == "queued" and len(released(led)) == 2
+
+
+def test_his_send_with_thanks_after_it_still_releases_and_thanks_never_carries_a_no_or_stands_for_the_object(tmp_path: Path) -> None:
+    """A plain send with thanks after its object, in the same clause or a sentence of its own, is still his release ("send it
+    thanks", "send it. thanks", "ok send it, thank you"); thanks with anything else after it is none, a sentence of thanks
+    is none on its own, and thanks is never the send's object ("send thanks" might mean a message of thanks)."""
+    for said in ("send it thanks", "send it. thanks", "ok send it, thank you", "send it thank you", "yes send it. thanks!",
+                 "send it please thanks", "Send it, thanks."):
+        assert holds.release(said, NAMES) == set(), said
+    for said in ("send it. thanks but wait", "send it thanks no", "send thanks", "send you it", "thanks", "thank you",
+                 "send it. thank you, wait", "send it thanks. no", "send it, thanks, not yet", "send it thanks later"):
+        assert holds.release(said, NAMES) is None, said
+    h, led, _, (a,), later = shown(tmp_path, ("alex", "g-1", ("yes, last week",)))
+    assert asyncio.run(h.word("owner-room", "owner", "send it thanks", None, later)) is True and row(led, a)["state"] == "queued"
+
+
+def test_a_clause_before_his_send_that_is_not_assent_makes_it_no_release() -> None:
+    """Before the send only assent ("ok, send it", "looks good, send it"); a clause that is anything else ("no, send it",
+    "wait, send it", "hold on, send it") leaves it the room's to answer."""
+    for said in ("no, send it", "wait, send it", "hold on, send it", "not yet, send it", "nah, send it"):
+        assert holds.release(said, NAMES) is None, said
+    for said in ("ok, send it", "yes, send it", "looks good, send it"):
+        assert holds.release(said, NAMES) == set(), said
+
+
+def test_two_names_in_his_send_pick_no_card_even_while_only_one_of_them_has_one(tmp_path: Path) -> None:
+    """Two names are no plain pick: "send alex beta" sends nothing, also while only Alex has a card waiting; "send alex" does."""
+    h, led, _, (a,), later = shown(tmp_path, ("alex", "g-1", ("yes, last week",)))
+    assert holds.release("send alex beta", NAMES) == {"alex", "beta"}
+    assert asyncio.run(h.word("owner-room", "owner", "send alex beta", None, later)) is False and row(led, a)["state"] == "held"
+    assert asyncio.run(h.word("owner-room", "owner", "send alex", None, later)) is True and row(led, a)["state"] == "queued"

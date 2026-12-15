@@ -715,9 +715,11 @@ def room_config(url: str, room: str, path: Path, token: str = "", servers: dict[
 def handed(table: dict[str, Any], private: Path | None = None) -> dict[str, Any]:
     """A room's server table as Claude Code is given it (need 190): one that says `hand = true`, a stdio Playwright MCP server (its
     browser_ tools), runs behind the web plug-in's hand-proxy.mjs, which adds browser_hand, the tab put on the person's own screen as
-    web_browser's hand puts one; the key itself never reaches Claude Code. Any other table is as it came, the key taken out."""
+    web_browser's hand puts one; the key itself never reaches Claude Code, nor does logins.MARK, Yerk's own word that the server
+    reads the room's browser.env (logins.readers). Any other table is as it came, the keys taken out."""
     from .config import REPO
-    own = {k: v for k, v in table.items() if k != "hand"}
+    from .logins import MARK
+    own = {k: v for k, v in table.items() if k not in ("hand", MARK)}
     if table.get("hand") is not True or own.get("type", "stdio") != "stdio" or not own.get("command"):
         return own
     args = [str(a) for a in own.get("args") or []] if isinstance(own.get("args", []), list) else []

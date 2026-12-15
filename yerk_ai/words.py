@@ -329,10 +329,19 @@ SAID_HERE = ("{name} is quoted or paraphrased here and nothing was read this tur
              "from my notes, not their words.")      # a person's room: its own sources only, never a file outside its layer
 # the fold (seen live: a number fixed 0.8 s after the question it corrected folded into that turn, and the one reply
 # covering both answered the first and never said the second): the line ahead of a person's message written into a running
-# turn (Room._write), and the Stop rule's bounce when the reply covering it names none of its content (Room.fold_check)
-FOLDED = ("[sent {n} s after the message above, while you were answering it: answer it in this same reply; a correction replaces "
-          "the question it corrects, and whichever you answer, name it (the number, the name, the thing), since the person "
-          "cannot see it was read]")
+# turn (Room._write), and the Stop rule's bounce when the reply covering it names none of its content (Room.fold_check).
+# Its four points: who sent it (OWNER or A_PERSON, never a name), that they can see it reached the room (the taken mark),
+# to turn to it now, and how (change course, answer in the reply or at once with `send`, name it)
+FOLDED = ("[{who} sent this {n} s after the message above, while you were working on it, and can see it reached you. Turn to it "
+          "now, before your next step: if it changes the task, change course; if it asks something, answer it in the reply you "
+          "are writing, or, when the work left is long, answer it now with `send` in a line or two and go on. A correction "
+          "replaces what it corrects. Name it in what you post (the number, the name, the thing).]")
+TAKEN_MARK, WAIT_MARK = "\N{INBOX TRAY}", "\N{HOURGLASS WITH FLOWING SAND}"   # on a message: taken into the reply; queued behind it
+# inside that line's brackets when the owner's message folds into a turn answering a person (Room._write): the owner's words
+# are not the person's, and what needs the owner's own turn (Room.owner_turn) is refused while that turn runs
+FOLDED_OWNER_IN = (" The owner wrote this while you were answering a person. The owner's words are not the person's, and what "
+                   "needs the owner's own turn (who this room answers, Yerk's settings, a saved card or login, a paid step past "
+                   "its cap) is refused while this turn runs: say so in a line; the owner asks again once this reply is posted.")
 FOLD = ("\"{text}\" came in while you were answering, and your reply does not say which message it answers. Write your whole "
         "reply again as your final message, naming in its first words what that message asked or changed (the number, the "
         "name, the thing), so the person can see it was read; a correction replaces the question it corrects.")
@@ -831,8 +840,11 @@ TEXTING_OFF, TEXTING_WHERE = "texting is off", "texting works only in {room}"
 TEXTING_TOLD = (   # the report room's own block, every turn while texting is dry or live (J29); no person, no thread
     "[texting] This room is texting's own. Texting answers some of the owner's iMessage threads in their name, only for the people "
     "on the reply list. It is {mode}.\nA card in this room is posted by the texting code, never by you; the owner's reply `send`, `skip` "
-    "or `edit <text>` to a card is taken by the code before your turn starts.\nAny other word of the owner's about a card, a person on the "
-    "reply list or texting itself is yours to answer: read the `texting` tool's `why`, `log` or `sheet` in that turn first.\n"
+    "or `edit <text>` to a card is taken by the code before your turn starts, and so is a plain send of theirs with no reply (\"ok send it\", "
+    "\"yes send\", or send and a first name) once its card showed, when it picks one card: the one it names, or, naming none, the one card waiting. "
+    "When two wait and it names none, it reaches you: ask which, and say they can reply `send` on that card or say send and the name.\n"
+    "Any other word of the owner's about a card, a person on the reply list or texting itself is yours to answer: "
+    "read the `texting` tool's `why`, `log` or `sheet` in that turn first.\n"
     "Call a text sent only when its row says sent.")
 TEXTING_MODE_SAID = {"dry": "dry: replies are drafted and checked, and what would have gone is written down; nothing is sent",
                      "live": "live: a reply goes from the owner's Mac when they release its card, or when it passes the check for a person with standing release on"}
@@ -1194,6 +1206,7 @@ NEED_FILED = WORKING + " need {n} from {room}: {ability}; `yerk needs build {day
 NEED_AGAIN = WORKING + " need {n} asked again from {room}, {count} times now: {ability}"
 NEED_PR, NEED_BRANCH = DONE + " need {n} built, PR {pr}: {ability}", WORKING + " need {n} built on {branch}, no PR seen: {ability}"
 NEED_FAILED = NOT_DONE + " need {n}: its builder {how}, no branch; filed again: {ability}"
+NEED_OFF = "need is not for this room: say plainly that you cannot do that here; nothing is filed or built"
 NEED_CLAUSE = "one clause at its end, this one: what you needed is filed for the owner to build for every room"
 NEED_NOT_YOURS = "not filed: a need from this room names only its own files, and {path} is not one"
 NEED_NONE = "no need {n} of {day}; `yerk needs list` shows them"
@@ -1927,6 +1940,8 @@ LOGIN_SAVED_OWN = "login {name} saved, for {site}\nuser {user}\nkept in this roo
 LOGIN_REPLACED_OWN = "login {name} replaced, {site}\nuser {user}\nits new password is in this room's\nsecrets; tell the room it is {name}"
 LOGIN_OWN_NEXT = "the room's browser signs in with it\nfrom your next message"
 LOGIN_OWN_AFTER = "the room's browser signs in with it\nonce its answer now is done"
+LOGIN_OWN_NOW = ("the room's browser started again with\nit and signs in with it now; its open\npages closed, and a site signed in\n"
+                 "earlier may need signing in again")      # its browser started again on the file, as a make's is (need 196)
 LOGIN_OWN_ROOM = "not saved: this room keeps no\nlogins of its own; tell the owner"
 LOGIN_OWN_FOLDER = "not saved: this room's browser\nfile is a folder; tell the owner,\nwhose yerk doctor names it"
 LOGIN_OWN_UNWRITTEN = "not saved: this room's browser\nfile could not be written, so\nnothing was kept; try again"
@@ -1990,15 +2005,18 @@ LOGINS_NONE_THERE_OWN = ("no login of this room's is for {site}: make one for a 
                          "has, they save its login themselves with /login in this room, which no room sees (ask them to, "
                          "never for a password in a message), or the site's own reset sets a new password you make")
 # its browser reads browser.env at its own start alone, so a make starts it again in the room's live process (need 196:
-# Yerkd.browser_again), which closes the pages it had open; when it cannot, the process closes as the turn ends
+# Yerkd.browser_again), which closes the pages it had open, a person's tab too, and may bring up a fresh browser, whose
+# sign-ins are gone (the launcher's shape, not Yerk's to know); when it cannot, the process closes as the turn ends
 LOGIN_MADE_NOW = ("login {name} made for {site}, user {user}, kept in this room's own secrets: its password is new, and no "
                   "list, card or file of Yerk's holds it. This room's browser reads its secrets only when it starts, so it "
                   "was started again just now and types this login from here on, in this conversation too. Starting again "
-                  "closed the pages it had open: open {site}'s sign-up page again and fill it from the start, typing "
-                  "{password_env} as the text into each password field of {site}'s own form, its confirm field too, and "
-                  "{user_env} into the user field. The browser types the value in its place wherever you ask, so type it "
-                  "only there; it blanks the value's exact text in what it says back, not a page's own copies, so on that "
-                  "page read its text, never a screenshot, a script's result or a request's details.")
+                  "closed every page it had open and left one blank tab, a tab it had put on a person's screen ended first "
+                  "and what was typed in it emptied, and it may have come back as a fresh browser: a site signed in to "
+                  "earlier in this conversation may need signing in again. Open {site}'s sign-up page again and fill it "
+                  "from the start, typing {password_env} as the text into each password field of {site}'s own form, its "
+                  "confirm field too, and {user_env} into the user field. The browser types the value in its place wherever "
+                  "you ask, so type it only there; it blanks the value's exact text in what it says back, not a page's own "
+                  "copies, so on that page read its text, never a screenshot, a script's result or a request's details.")
 LOGIN_MADE_NEXT = ("login {name} made for {site}, user {user}, kept in this room's own secrets: its password is new, and no "
                    "list, card or file of Yerk's holds it. This room's browser reads its secrets only when it starts, and it "
                    "did not start again with this login now ({why}), so it types this login from this room's next turn, "
@@ -2008,8 +2026,20 @@ LOGIN_MADE_NEXT = ("login {name} made for {site}, user {user}, kept in this room
                    "and {user_env} into the user field. The browser types the value in its place wherever you ask, so type "
                    "it only there; it blanks the value's exact text in what it says back, not a page's own copies, so on that "
                    "page read its text, never a screenshot, a script's result or a request's details.")
-LOGIN_NO_READER = "none of this room's add-ons names its browser.env"
-LOGIN_NO_RESTART, ROOM_NOT_RUNNING = "nothing was asked to start it again", "this room's process had ended"
+# a make handed no restart (none of Yerk's callers in a person's room: tool_logins hands browser_again): nothing starts its
+# browser again or closes its process, so the line promises neither
+LOGIN_MADE_LATER = ("login {name} made for {site}, user {user}, kept in this room's own secrets: its password is new, and no "
+                    "list, card or file of Yerk's holds it. This room's browser reads its secrets only when it starts, and "
+                    "nothing asked it to start again: do not type this login, nor send a sign-up with it, until the owner says "
+                    "this room has started again; then type {password_env} into each password field of {site}'s own form, its "
+                    "confirm field too, and {user_env} into its user field, and nowhere else.")
+# why its browser did not start again (logins.restarted): Yerk's own words, a line a way it fails, never an exception's
+# text nor Claude Code's own (the log has those)
+LOGIN_NO_READER, ROOM_NOT_RUNNING = "none of this room's add-ons is known to read its browser.env", "this room's process had ended"
+RESTART_REFUSED, RESTART_SILENT = "Claude Code answered that it could not start it again", "Claude Code gave no answer in time"
+RESTART_ENDED, RESTART_UNASKED = "this room's process ended while it was asked", "the ask could not reach this room's process"
+RESTART_FAILED = "starting it again failed"
+RESTART_WHYS = (LOGIN_NO_READER, ROOM_NOT_RUNNING, RESTART_REFUSED, RESTART_SILENT, RESTART_ENDED, RESTART_UNASKED, RESTART_FAILED)
 LOGIN_BROWSER_FOLDER = ("not saved: this room's browser file, browser.env in its secrets, is a folder, so its browser could take "
                         "no login from it, and none was written. The owner removes that folder (yerk doctor names it); then "
                         "make it again")
