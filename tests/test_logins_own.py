@@ -53,9 +53,9 @@ def test_the_wall_a_person_room_makes_its_own_login_and_its_browser_types_it_by_
     page = f"https://{SITE}/careers/apply?job=1"
     assert call(y, PERSON, site=page) == {"ok": True, "logins": [], "line": words.LOGINS_NONE_THERE_OWN.format(site=SITE)}
     made = call(y, PERSON, "make", name="example-jobs", site=page, user=USER)
-    line = words.LOGIN_MADE_OWN.format(name="example-jobs", site=SITE, user=USER, user_env="EXAMPLE_JOBS_USER",
-                                       password_env="EXAMPLE_JOBS_PASSWORD")
-    assert made == {"ok": True, "name": "example-jobs", "site": SITE, "user": USER, "line": line}
+    line = words.LOGIN_MADE_NEXT.format(name="example-jobs", site=SITE, user=USER, user_env="EXAMPLE_JOBS_USER",
+                                        password_env="EXAMPLE_JOBS_PASSWORD", why=words.LOGIN_NO_READER)   # no add-on names its file
+    assert made == {"ok": True, "name": "example-jobs", "site": SITE, "user": USER, "line": line, "restarted": False}
     login = kept(tmp_path, PERSON, "example-jobs")
     pw = login["password"]
     assert (login["site"], login["user"], login["made"]) == (SITE, USER, PERSON) and len(pw) == logins.SIZE
@@ -249,23 +249,24 @@ def test_two_makes_at_once_in_one_room_both_end_in_its_browser_file(y, tmp_path,
     assert [x.split("=", 1)[0] for x in text.splitlines()] == ["FIRST_USER", "FIRST_PASSWORD", "SECOND_USER", "SECOND_PASSWORD"]
 
 
-def test_a_made_logins_line_says_it_types_only_from_the_browsers_next_start_never_in_the_conversation_that_made_it():
-    """Need 160's second cold read, F3: the browser reads browser.env at its own start, which comes with the room's process,
-    so a login made in a conversation never types in it; the old line had the room type it and stop if the name came out,
-    after which a sign-up could go out with the name as its password. The whole line, pinned at its widest: the longest
-    name the rule takes, a host of 253 characters and a user of the most characters a user takes."""
+def test_a_made_logins_line_whose_browser_did_not_start_again_says_it_types_from_the_next_turn_never_in_this_one():
+    """Need 160's second cold read, F3: the browser reads browser.env at its own start alone; the old line had the room type
+    it and stop if the name came out, after which a sign-up could go out with the name as its password. Since need 196 a
+    make starts the browser again (test_logins_now); when it could not, the process closes as the turn ends, and the line
+    keeps the room from typing it in this one. The whole line, pinned at its widest: the longest name the rule takes, a
+    host of 253 characters and a user of the most characters a user takes."""
     name, host = "n" * 41, ".".join(["h" * 63] * 3 + ["h" * 53, "example"])
     user, u, pw = "u" * logins.MOST, "N" * 41 + "_USER", "N" * 41 + "_PASSWORD"
     assert len(host) == 253 and logins.site(host) == host and logins.NAME.fullmatch(name)
-    line = words.LOGIN_MADE_OWN.format(name=name, site=host, user=user, user_env=u, password_env=pw)
+    line = words.LOGIN_MADE_NEXT.format(name=name, site=host, user=user, user_env=u, password_env=pw, why=words.LOGIN_NO_READER)
     assert line == (
         f"login {name} made for {host}, user {user}, kept in this room's own secrets: its password is new, and no list, "
-        f"card or file of Yerk's holds it. This room's browser reads its secrets only when it starts, so it types this login "
-        f"only once it starts again, never in the conversation that made it. It starts again with this room's process: "
-        f"when the room has had no message long enough for that process to close, when its model, effort or account "
-        f"changes, when its session moves to a new one, or when Yerk restarts. So do not type it now and send no sign-up "
-        f"with it now: finish the sign-up then, typing {pw} as the text into each password field of {host}'s own form, "
-        f"its confirm field too, and {u} into the user field. The browser types the value in its place wherever you ask, "
-        f"so type it only there; it blanks the value's exact text in what it says back, not a page's own copies, so on "
-        f"that page read its text, never a screenshot, a script's result or a request's details.")
-    assert len(line) == 2090 and "seen by no one" not in line and "in no reply" not in line and "\n" not in line
+        f"card or file of Yerk's holds it. This room's browser reads its secrets only when it starts, and it did not start "
+        f"again with this login now (none of this room's add-ons is known to read its browser.env), so it types this login from this "
+        f"room's next turn, never in this one: this room's process closes as this turn ends, and the next message or job "
+        f"starts it again with the login. So do not type it now and send no sign-up with it now: finish the sign-up then, "
+        f"typing {pw} as the text into each password field of {host}'s own form, its confirm field too, and {u} into the "
+        f"user field. The browser types the value in its place wherever you ask, so type it only there; it blanks the "
+        f"value's exact text in what it says back, not a page's own copies, so on that page read its text, never a "
+        f"screenshot, a script's result or a request's details.")
+    assert len(line) == 2070 and "seen by no one" not in line and "in no reply" not in line and "\n" not in line

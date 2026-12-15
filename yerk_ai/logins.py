@@ -33,11 +33,21 @@ Need 166: a person offered their room a login they already had, for a site whose
 room had no way to take it: make draws a new password, and one sent in a message stays in the chat. So the person saves it
 as the owner saves theirs, with /login in their own room, an interaction no room's session sees (save, with `room`): the
 room's own login, written with its browser.env as a make's is, the same name again their own new password. The daemon then
-closes the room's process, at once or at its turn's end, so its browser reads the file at the room's next turn."""
+closes the room's process, at once or at its turn's end, so its browser reads the file at the room's next turn.
+
+Need 196: a person's room made logins for sign-ups and could finish none in the conversation that made them, as its browser
+reads browser.env at its own start alone, so each sign-up waited hours for the room's process to start again. Now a make
+starts that browser again (restart): each of the room's add-ons that names the file (readers) is restarted in the room's
+live process by Claude Code's own control request, mid-turn, so the room types the login in the same sitting, on pages it
+opens again, as the restart closed those it had. When one cannot be, the process closes as its turn ends, and the login
+types from the room's next turn. A launcher that works the file's path out from the room's name names none, so its table
+says it reads the file (MARK); a person's /login takes the same restart (Yerkd.login_save), and why one did not come is
+Yerk's own words, never an exception's (restarted)."""
 from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import os
 import re
 import secrets
@@ -62,6 +72,8 @@ ROOMS, ENV = "rooms", "browser.env"                 # under secrets/: a person's
 LOCKS: dict[Path, threading.Lock] = {}              # a person's room's folder: the one lock its makes take turns under (lock)
 LOCKED = threading.Lock()                           # over LOCKS, so two first makes in one room never get a lock each
 LINE = re.compile(rb"[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=")    # a browser.env line's name (again)
+MARK = "reads_logins"           # a room's [rooms.NAME.mcp.SERVER] table: this add-on reads the room's browser.env at its start
+log = logging.getLogger("yerk.logins")
 
 
 def site(raw: str) -> str:
@@ -257,6 +269,30 @@ def folded(private: Path, names: Iterable[str]) -> list[str]:
     return [n for n in names if apart(n) and (f := own(private, n) / ENV).is_dir() and not f.is_symlink()]
 
 
+def readers(room: str, servers: Any) -> list[str]:
+    """The add-ons of a person's room's `mcp` tables, rooms.toml's as its --mcp-config names them, that read its browser.env
+    at their start: each stdio one whose table says so (MARK, a TOML true alone, as `hand`: a launcher that works the path
+    out from the room's name names no file), or whose command, an arg or an env value names that file,
+    secrets/rooms/ROOM/browser.env under any private folder (a --secrets path, a container's bind of it), so a make starts
+    those again (need 196). An http one is no process Claude Code starts, so never one, marked or not."""
+    file = re.compile(rf"(?<![\w.-])secrets/{ROOMS}/{re.escape(room)}/{re.escape(ENV)}(?![\w.-])")
+    tables = [(str(s), t) for s, t in (servers.items() if isinstance(servers, dict) else ()) if isinstance(t, dict)]
+    return [s for s, t in tables if t.get("type", "stdio") == "stdio" and (t.get(MARK) is True or any(isinstance(x, str) and file.search(x) for x in (
+        t.get("command"), *(t["args"] if isinstance(t.get("args"), list) else ()), *(t["env"].values() if isinstance(t.get("env"), dict) else ()))))]
+
+
+def restarted(restart: Callable[[], str], room: str) -> str:
+    """A person's room's browser started again on its browser.env (make's and a person's /login's `restart`): "" when it did,
+    else why not, a line of words.RESTART_WHYS alone, never an exception's text nor Claude Code's own words, which the log
+    has; a restart that raises is one that failed (RESTART_FAILED), the login kept, so a retry is never told it is taken."""
+    try:
+        why = restart()
+    except Exception as e:                               # the login and its browser.env are written: never an error now
+        log.warning("logins: room %s: its browser was not started again: %r", room, e)
+        return words.RESTART_FAILED
+    return why if not why or why in words.RESTART_WHYS else words.RESTART_FAILED
+
+
 def lock(private: Path, room: str) -> threading.Lock:
     """A person's room's one lock (its folder's, own): two makes in it take turns, so each rewrites browser.env from every
     login of the room read under it and neither is left out (browser)."""
@@ -331,7 +367,7 @@ def browser(private: Path, room: str, alone: Callable[[], int | None] | None = N
 
 
 def make(private: Path, name: str, where: str, user: str, room: str, size: int = SIZE, symbols: bool = True,
-         mine: str = "", alone: Callable[[], int | None] | None = None) -> dict[str, Any]:
+         mine: str = "", alone: Callable[[], int | None] | None = None, restart: Callable[[], str] | None = None) -> dict[str, Any]:
     """The `logins` tool's make: a new login for a site account a room opens for the owner, its password drawn here and
     written as save writes one, with the room that made it, so the browser types it by name and no one sees it. A new name
     only, never over a login saved or made before: the owner's own is replaced by /login alone. The line back names the
@@ -339,7 +375,11 @@ def make(private: Path, name: str, where: str, user: str, room: str, size: int =
     its browser.env is written again with it (browser), the line naming the two names that room's browser types. The two
     are one (need 160): a browser.env that cannot be written takes the login back out, so the line's not saved is true and
     a retry makes it; under the room's lock (lock), so two makes at once each end in the file. `alone` reads the one person
-    the room answers, called under that lock as browser writes the file (typed), never a value read before it."""
+    the room answers, called under that lock as browser writes the file (typed), never a value read before it. `restart`
+    (need 196), called once both are written and the lock let go, starts that room's browser again on the file and says
+    why not ("" when it did; restarted), its caller closing the room's process as its turn ends when it did not: the line
+    has the room type the login now, in the same sitting, or from its next turn. With none handed over, nothing starts it
+    or closes the process, so the line promises neither (LOGIN_MADE_LATER)."""
     name, host = name.strip().lower().removesuffix(".login"), site(where)
     if not NAME.fullmatch(name):
         return {"ok": False, "line": words.LOGIN_NAME}
@@ -369,10 +409,13 @@ def make(private: Path, name: str, where: str, user: str, room: str, size: int =
             except OSError:                              # kept, and said so: its browser file is what is missing
                 return {"ok": False, "name": name, "line": words.LOGIN_HALF.format(name=name)}
             return {"ok": False, "line": words.LOGIN_BROWSER_UNWRITTEN}
-    said = (words.LOGIN_MADE_OWN.format(name=name, site=host, user=login["user"], user_env=env(name, "user"),
-                                        password_env=env(name, "password")) if mine
-            else words.LOGIN_MADE.format(name=name, site=host, user=login["user"]))
-    return {"ok": True, "name": name, "site": host, "user": login["user"], "line": said}
+    said, why = words.LOGIN_MADE.format(name=name, site=host, user=login["user"]), ""
+    if mine:                                             # its browser started again on the file, else from the room's next turn
+        why = restarted(restart, mine) if restart is not None else ""
+        said = (words.LOGIN_MADE_LATER if restart is None else words.LOGIN_MADE_NEXT if why else words.LOGIN_MADE_NOW).format(
+            name=name, site=host, user=login["user"], user_env=env(name, "user"), password_env=env(name, "password"), why=why)
+    return {"ok": True, "name": name, "site": host, "user": login["user"], "line": said,
+            **({"restarted": restart is not None and not why} if mine else {})}
 
 
 def save(private: Path, name: str, where: str, user: str, password: str, room: str = "", by: int | None = None,

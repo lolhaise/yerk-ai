@@ -154,10 +154,13 @@ ROOM_WORDS = {
     "compacted as soon as a turn ends with nothing waiting, not idle_compact_after later (unset: budgets.toml [session]; 0: never)",
     "layer": "the folder the room's files come from, in the private folder (default: the private folder itself)",
     "mcp": "the room's own MCP servers, one [rooms.NAME.mcp.SERVER] table each; an owner room carries each [defaults] server it does not set; "
-    "hand = true in a stdio Playwright MCP server's table runs it behind the web plug-in's hand proxy, which adds browser_hand (browser-hand)",
+    "hand = true in a stdio Playwright MCP server's table runs it behind the web plug-in's hand proxy, which adds browser_hand (browser-hand); "
+    "reads_logins = true in a person's room's stdio server table says it reads the room's browser.env when it starts (a launcher that works "
+    "that file out from the room's name), so a login made or saved there starts it again in the same sitting (logins-now)",
     "mention_recall": "the people and things a message names, with their best lines, in its recall part (default true)",
     "model": "the model the room runs on, an alias or id from the install's model list; also what a turn runs on while every account is "
     "out of the one the settings tool put it on",
+    "needs": "false: the room files no needs: the need tool is off its allow, in its deny and refused at the call (default true)",
     "open_loops": "the open commitments file, kept whole in the recall pack a session's first message carries",
     "page": "true: a live page for the room, a browser tab at the address `yerk room page NAME` prints, where the owner's typing, drawing and "
     "test runs reach the room as the owner's messages and its replies and the page tool render (default false; the page tool's open and "
@@ -232,7 +235,10 @@ YERKD_WORDS = {
     "style": {"dialect": "the owner's own filler words (their slang), joined after the neutral ones to the pushback, lead, trailing and name-cut word lists; the package ships none"},
     "watch": {"assistants": "other assistants' Discord user ids: in a channel a room watches, their messages go in its day log under their "
               "own label once they stop changing, never answered and never an instruction; their files, there or in the room's own "
-              "channel, are saved in its work/inbox as a person's are"},
+              "channel, are saved in its work/inbox as a person's are",
+              "hand": "the box's command that hands an owner room's ask to the other assistant when the room watches no channel: "
+              "a list, the ask's file added last, what it prints that assistant's answer (default: `hand` in an assistant.json "
+              "beside an owner room's add-on's server, the hands plug-in's, a file of the owner's no one else writes)"},
     "render": {"chromium": "the browser the render tool draws a page (.html, .htm) with, its whole path (default: the first of "
                            "chrome-headless-shell, chromium, chromium-browser, google-chrome and chrome on the daemon's PATH, else the "
                            "newest headless shell and then the newest full Chromium Playwright keeps in its cache folder); a path that "
@@ -275,6 +281,8 @@ YERKD_WORDS = {
               "approve_minutes": "a word older than this releases nothing (default 30)",
               "trash": "the trash command a worker's delete is rewritten into (default: one found on the machine); a room's goes to its work folder's .trash",
               "off": "the built-in outward-action rules turned off, by name",
+              "go_ahead": "the rules whose one held action an owner room's plain go-ahead (\"send it\", \"yes send\", \"go\") releases as "
+                          "the word does, from a new message sent next after it was shown (default [\"email-out\"]; [] turns it off)",
               "external": "[gates.external.NAME] tables, outward-action rules of your own: tool, command, action and what",
               "retired_marks": "marks a reply may not hold in a room without people (an owner room, the machine room), like "
                                "[\"☐\", \"🟦\"]: a final message holding one anywhere in a line outside a fenced block is "
@@ -418,10 +426,11 @@ YERKD_WORDS = {
                   "transcripts": "days Claude Code's transcripts keep", "ledger": "days of the ledger's timing rows",
                   "jobs": "days a job run's folder keeps after the run ended; a run still undelivered, or a watch's finding held, keeps it",
                   "workers": "days a finished worker's folder keeps",
-                  "pytest": "days a finished worker's pytest temp folders (pytest-of-*) keep; the rest of its folder keeps `workers` days",
+                  "pytest": "days a finished worker's pytest temp folders (pytest-of-*) keep, then deleted where they stand, never through "
+                            "the trash; the rest of its folder keeps `workers` days",
                   "built": "days what a finished worker's run built keeps in its folder: each virtual environment (a folder holding "
-                           "pyvenv.cfg) and each folder named __pycache__, .mypy_cache, .ruff_cache, .pytest_cache or node_modules; "
-                           "the rest of its folder keeps `workers` days",
+                           "pyvenv.cfg) and each folder named __pycache__, .mypy_cache, .ruff_cache, .pytest_cache or node_modules, "
+                           "then deleted where it stands, never through the trash; the rest of its folder keeps `workers` days",
                   "scratch": "days a room's scratch, its work folder but inbox/ and any top folder holding a file named KEEP, keeps",
                   "scratch_mb": "megabytes a room's scratch keeps, its oldest files out first", "trash": "days the trash keeps what left",
                   "scratch_trash": "days the trash keeps a room's scratch"},
@@ -660,6 +669,17 @@ def added(state: Path, name: str, key: str = "people") -> list[dict[str, str]]:
     "by"} whose id is a Discord user id; [] when none. `key` "sites": the webhooks it answers as its person (`site`)."""
     raw = override(state, name).get(key)
     return [{k: str(v) for k, v in p.items()} for p in raw if isinstance(p, dict) and discord_id(p.get("id"))] if isinstance(raw, list) else []
+
+
+def joined(name: str, listed: frozenset[int], state: Path, conf: dict[str, Any], why: str = "") -> list[int]:
+    """The people room `name` answers: rooms.toml's (`listed`, people) joined to those the owner had it answer by asking (added),
+    none of those while it can answer no one but the owner (`why`, context.unpeopled) and no [watch] assistant of yerkd.toml's
+    `conf`. The one rule for the daemon's conf (Yerkd.join_added) and every job's stamp, set from the command line too."""
+    try:
+        bots = assistants(conf)
+    except SystemExit:                       # not a list of ids: the Discord start stops on it in its own words
+        bots = frozenset()
+    return [*sorted(listed), *(i for i in dict.fromkeys(int(p["id"]) for p in added(state, name)) if i not in listed | bots and not why)]
 
 
 def room_settings(conf: dict[str, Any], state: Path, name: str, listed: dict[str, str]) -> dict[str, tuple[str, str]]:

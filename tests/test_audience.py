@@ -72,6 +72,15 @@ class Chan:
     def open_card(self, room, text, kind="turn"):
         pass
 
+    def taken(self, room, message_id):
+        pass
+
+    def waiting(self, room, message_id):
+        pass
+
+    def unwait(self, room, message_id):
+        pass
+
     def progress(self, room, text):
         pass
 
@@ -2120,7 +2129,7 @@ def test_w17b_an_agent_job_edited_by_hand_in_place_with_no_sync_and_no_start_is_
         w17b_edit(t, "2099-01-03 10:00", "2099-01-04 10:00")
 
     def handoff(payload):                              # the daemon's side of the fire; the edit after the making lands here
-        if case == "brief_after_making":
+        if case == "brief_after_making" and payload["job"]["action"] == "fire":     # not on jobs.run's kept line after it
             w17b_edit(t, W17B_FIRST, W17B_HAND)
         return asyncio.run(t.j.handle("", payload["job"]))
     rc = jobs.run("w17b", t.priv, t.state, units=t.sd, handoff=handoff)

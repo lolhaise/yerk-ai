@@ -497,6 +497,7 @@ def test_a_transcript_past_the_gate_waits_for_the_owners_yes_and_the_video_is_no
     calls = hearing(monkeypatch, error=gate, gated=True)
     r = ask(y, REEL)
     assert r["ok"] and r["note"] == words.WATCH_NO_TRANSCRIPT.format(why=gate) and r["transcript"] == "" and len(r["frames"]) == 6
+    y.rooms["example-room"].inflight = [Inbound("m-1", "owner", "yes, hear it")]   # the yes counts in the owner's own turn alone
     yes = ask(y, REEL, owner_yes=True)
     assert yes["reused"] and SAID in yes["transcript"] and yes["note"] == words.WATCH_NO_CAPTIONS and yes["source"] == "heard"
     assert [c["owner_yes"] for c in calls] == [False, True] and kinds(bin_) == ["probe", "pull", "probe"]   # no transcript, so -J again

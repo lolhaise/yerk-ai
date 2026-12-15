@@ -111,7 +111,8 @@ class Daemon(Protocol):
     async def tool_logins(self, room: str, op: str = "", name: str = "", site: str = "", user: str = "", length: int = 16,
                           symbols: bool = True) -> dict[str, Any]: ...
     async def tool_setup(self, room: str, op: str = "list", name: str = "") -> dict[str, Any]: ...
-    async def tool_new_room(self, room: str, name: str, person: str, voice: str, who: str, said: str, like: str = "") -> dict[str, Any]: ...
+    async def tool_new_room(self, room: str, name: str, person: str, voice: str, who: str, said: str, like: str = "",
+                            standing: str = "") -> dict[str, Any]: ...
     async def tool_config(self, room: str, kind: str, to: str = "", name: str = "", file: str = "", hook: str = "",
                           said: str = "") -> dict[str, Any]: ...
     async def tool_usage(self, room: str, of: str = "", days: int = 7) -> dict[str, Any]: ...
@@ -320,7 +321,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
     async def schedule(action: str, name: str = "", when: str = "", what: str = "", kind: str = "",
                        tz: str = "", deliver: str = "announce", room: str = "", cap_minutes: float = 0,
                        account: str = "", model: str = "", effort: str = "", addons: list[str] | None = None,
-                       wakes: int = 0, *, ctx: Context) -> str:
+                       wakes: int = 0, said: str = "", *, ctx: Context) -> str:
         """Timed work that lands in a room, kept on systemd timers that outlive the daemon. action
         "add": `name` (lowercase letters, digits, hyphens); `when` is a date and time ("2026-03-09 09:00":
         a one-shot, removed after it fires) or a systemd calendar line, recurring ("Mon..Fri 09:00",
@@ -344,12 +345,13 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         lands (`--from` and `--subject` name other mail to be told of), so waiting for an answer is never a timed check of the
         inbox. Returns the
         next fire time read back from systemd. "remove": by `name`. "stop": by `name`, its run going now; the timer stays.
-        "list": the jobs this room may see.
+        "list": the jobs this room may see. "standing": the owner's standing word that a job this room books in `room` is never
+        held for their approve, on their own words in this turn (`said`, three or more); `what` "off" takes it back, no `room` lists them.
         <example>"remind me Saturday at 10 to call the clinic": action "add", kind "note", name
         "call-clinic", when "2026-10-24 10:00", what "Remind them to call the clinic now."</example>"""
         req = {"action": action, "name": name, "when": when, "what": what, "kind": kind, "tz": tz, "deliver": deliver,
                "room": room, "cap_minutes": cap_minutes, "account": account, "model": model, "effort": effort,
-               "addons": addons or [], "wakes": wakes}
+               "addons": addons or [], "wakes": wakes, "said": said}
         return json.dumps(await daemon.tool_schedule(caller_room(ctx), req))
 
     @mcp.tool()
@@ -396,11 +398,12 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
 
     @mcp.tool()
     async def ask(text: str, *, ctx: Context) -> str:
-        """Asks the other assistant in the channel this room watches for a step only it can do, when the work you were asked
-        needs one (a page signed in only on its browser, a mailbox or a screen only it reaches): `text` the whole ask as it
-        should read there, with what it should send back. It is posted there under a mention of that assistant and your turn
-        ends: its answer comes back here as a turn of its own, or a line that none came within the wait (10 min, longer while
-        it shows it is at work). One ask at a time; the owner's own rooms only."""
+        """Asks the other assistant, the box's own, for a step only it can do or hands it a note to act on, when the work you
+        were asked needs one (a page signed in only on its browser, a mailbox, a screen or a file only it reaches): `text` the
+        whole ask as it should read there, with what it should send back. It is posted under a mention of that assistant in
+        the channel this room watches, else handed to it by the box's own command, and your turn ends: its answer comes back
+        here as a turn of its own, or a line that none came within the wait (10 min there, longer while it shows it is at
+        work; 15 by the command). One ask at a time; the owner's own rooms only."""
         return json.dumps(await daemon.tool_ask(caller_room(ctx), text))
 
     @mcp.tool()
@@ -412,14 +415,16 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         return json.dumps(await daemon.tool_setup(caller_room(ctx), op, name))
 
     @mcp.tool()
-    async def new_room(name: str, person: str, voice: str, who: str, said: str, like: str = "", *, ctx: Context) -> str:
+    async def new_room(name: str = "", person: str = "", voice: str = "", who: str = "", said: str = "", like: str = "",
+                       standing: str = "", *, ctx: Context) -> str:
         """A new room for a person, when the owner asks (a test room, one for someone new): a private Discord channel
         NAME-on-yerk (`name`: lowercase letters, digits, hyphens) with `person` let in (a Discord user id; the owner's own for
         a test the owner plays), sealed, with a new persona and rulebook and the wall of `like`, a person room (default the
         last one); `voice`, a file of its instructions in your work folder or one your sandbox writes; `who`, one sentence on
         who the person is to the owner. It answers after Yerk's quiet restart. `said`: the owner's own words in this turn
-        asking it, three or more. Say its `line`."""
-        return json.dumps(await daemon.tool_new_room(caller_room(ctx), name, person, voice, who, said, like))
+        asking it, three or more; none on their standing word for `like`, a room for the owner alone, a few a day, which
+        `standing` on or off with `like` and `said` keeps or takes back (no `like`: the list). Say its `line`."""
+        return json.dumps(await daemon.tool_new_room(caller_room(ctx), name, person, voice, who, said, like, standing))
 
     @mcp.tool()
     async def config(kind: str, room: str = "", name: str = "", file: str = "", id: str = "", said: str = "", *, ctx: Context) -> str:
@@ -710,9 +715,11 @@ def room_config(url: str, room: str, path: Path, token: str = "", servers: dict[
 def handed(table: dict[str, Any], private: Path | None = None) -> dict[str, Any]:
     """A room's server table as Claude Code is given it (need 190): one that says `hand = true`, a stdio Playwright MCP server (its
     browser_ tools), runs behind the web plug-in's hand-proxy.mjs, which adds browser_hand, the tab put on the person's own screen as
-    web_browser's hand puts one; the key itself never reaches Claude Code. Any other table is as it came, the key taken out."""
+    web_browser's hand puts one; the key itself never reaches Claude Code, nor does logins.MARK, Yerk's own word that the server
+    reads the room's browser.env (logins.readers). Any other table is as it came, the keys taken out."""
     from .config import REPO
-    own = {k: v for k, v in table.items() if k != "hand"}
+    from .logins import MARK
+    own = {k: v for k, v in table.items() if k not in ("hand", MARK)}
     if table.get("hand") is not True or own.get("type", "stdio") != "stdio" or not own.get("command"):
         return own
     args = [str(a) for a in own.get("args") or []] if isinstance(own.get("args", []), list) else []

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import net from "node:net";
 import { test } from "node:test";
-import { handHost, judgeInput, KEYS, lan, MOST_BAD_KEYS, startHand, tailnet, viewServer } from "../lib/hand.mjs";
+import { handHost, handPublic, handWhere, judgeInput, KEYS, lan, MOST_BAD_KEYS, startHand, tailnet, viewServer } from "../lib/hand.mjs";
 
 // A stand-in tab: what the view asks of it is written down; it draws a 1366 by 900 frame of a few bytes.
 function fakeTab({ draws = true } = {}) {
@@ -69,6 +69,69 @@ test("the view's address: the box's tailnet one, else loopback; a tailnet or LAN
   }
   assert.ok(tailnet("100.64.0.1") && tailnet("100.127.255.254") && !tailnet("100.63.0.1") && !tailnet("10.0.0.1"));
   assert.ok(lan("10.1.2.3") && lan("172.16.0.1") && lan("192.168.0.1") && !lan("172.32.0.1") && !lan("100.64.0.1"));
+});
+
+// need 191: the link was the view's own address alone, which a person on no network of the owner's cannot open; the
+// owner's front (a tunnel or a reverse proxy at an https address of their own) carries the view to any network instead.
+test("the owner's front, browserHandPublic: an https address of a host alone, with browserHandPort set, is taken; anything else is named in words, and the link stays the view's own", () => {
+  assert.deepEqual(handPublic("", 41000), { origin: "" });
+  assert.deepEqual(handPublic(undefined, 41000), { origin: "" });
+  assert.deepEqual(handPublic("https://hand.example.org", 41000), { origin: "https://hand.example.org" });
+  assert.deepEqual(handPublic(" https://Hand.Example.org/ ", 41000), { origin: "https://hand.example.org" });
+  assert.deepEqual(handPublic("https://hand.example.org:8443", 41000), { origin: "https://hand.example.org:8443" });
+  for (const bad of ["http://hand.example.org", "hand.example.org", "https://hand.example.org/view", "https://hand.example.org/?a=1", "https://hand.example.org?", "https://hand.example.org/#top", ["https://someone", "hand.example.org"].join("@"), "ftp://hand.example.org"]) {
+    assert.deepEqual(handPublic(bad, 41000), { origin: "", why: `browserHandPublic ${bad} is no https address of a host alone, so the link is the view's own address` }, bad);
+  }
+  assert.deepEqual(handPublic("https://hand.example.org", 0), { origin: "", why: "browserHandPublic needs browserHandPort, the range its front forwards, so the link is the view's own address" });
+});
+
+test("where the room's answer says a link opens: anywhere through the front, else where the view's own address reaches, a front not taken named", () => {
+  const front = "https://hand.example.org";
+  assert.equal(handWhere({ host: "127.0.0.1", front }), "on any phone or computer, on any network (through the front web.json's browserHandPublic names)");
+  assert.equal(handWhere({ host: "100.64.0.7", front }), "on any phone or computer, on any network (through the front web.json's browserHandPublic names)");
+  assert.equal(handWhere({ host: "100.64.0.7", front: "" }), "on a phone or computer on this machine's tailnet");
+  assert.equal(handWhere({ host: "192.168.1.20", front: "" }, "", "a front not taken"), "on a phone or computer on this machine's network (a front not taken)");
+  assert.equal(handWhere({ host: "127.0.0.1", front: "" }), "on this machine alone (it has no tailnet address: tailscale is not up, or web.json's browserHandListen keeps it there)");
+  assert.equal(handWhere({ host: "127.0.0.1", front: "" }, "a listen not taken", "a front not taken"), "on this machine alone (a listen not taken; a front not taken)");
+});
+
+test("the view through the owner's front: its link is on the front with its port in the path, and it answers what the front forwards, under that path and the front's host, as at its own address", async () => {
+  const tab = fakeTab();
+  const ends = [];
+  const hand = await startHand(tab, { front: "https://hand.example.org", onEnd: (why) => ends.push(why) });
+  const plain = await startHand(fakeTab(), {});
+  try {
+    assert.match(hand.link, new RegExp(`^https://hand\\.example\\.org/${hand.port}/hand#key=[A-Za-z0-9_-]{43}$`));
+    assert.equal(hand.front, "https://hand.example.org");
+    const key = keyOf(hand);
+    const via = { host: "hand.example.org" }; // a tunnel keeps the Host and the path the person's browser sent
+    const page = await ask(hand, "GET", `/${hand.port}/hand`, via);
+    assert.equal(page.status, 200);
+    assert.ok(!page.text.includes(key));
+    // its calls are relative to its own page, so under the front's /PORT/ they stay under it
+    assert.ok(page.text.includes('call("hand/frame")') && page.text.includes('call("hand/input", b)') && !page.text.includes('"/hand'));
+    const frame = await ask(hand, "GET", `/${hand.port}/hand/frame`, { key, ...via });
+    assert.deepEqual([frame.status, frame.text], [200, "a jpeg's bytes"]);
+    assert.equal((await ask(hand, "POST", `/${hand.port}/hand/input`, { key, body: { tap: [300, 420] }, ...via })).status, 204);
+    assert.equal((await ask(hand, "GET", `/${hand.port}/hand/frame`, { key, host: "Hand.Example.org" })).status, 200);
+    // a front that took the path off sends it bare, and the view's own address answers as before
+    assert.equal((await ask(hand, "GET", "/hand/frame", { key, ...via })).status, 200);
+    assert.equal((await ask(hand, "GET", "/hand/frame", { key })).status, 200);
+    // the key is still asked, another name in Host is still refused, and another port's path is no path of this view
+    assert.equal((await ask(hand, "GET", `/${hand.port}/hand/frame`, via)).status, 403);
+    assert.equal((await ask(hand, "GET", `/${hand.port}/hand/frame`, { key, host: "rebound.example.org" })).status, 421);
+    assert.equal((await ask(hand, "GET", `/${hand.port + 1}/hand/frame`, { key, ...via })).status, 404);
+    // with no front, neither the front's host nor the port's path is the view's
+    assert.equal((await ask(plain, "GET", "/hand/frame", { key: keyOf(plain), host: "hand.example.org" })).status, 421);
+    assert.equal((await ask(plain, "GET", `/${plain.port}/hand/frame`, { key: keyOf(plain) })).status, 404);
+    assert.equal(plain.front, "");
+    assert.equal((await ask(hand, "POST", `/${hand.port}/hand/done`, { key, body: {}, ...via })).status, 204);
+    assert.deepEqual(ends, ["the person pressed Done"]);
+    assert.deepEqual(tab.did.filter((d) => d[0] !== "screenshot"), [["click", 300, 420]]);
+  } finally {
+    await hand.close();
+    await plain.close();
+  }
 });
 
 test("an input is a tap inside the last frame, text, a named key or a scroll, one at a time; anything else is refused before it reaches the tab", () => {

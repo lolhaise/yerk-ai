@@ -7,7 +7,7 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
-## 2026-12-13
+## 2026-12-14
 
 ### recall-audience-2026-12-12 (a room with people is given only what was said under the audience it answers now)
 
@@ -23,6 +23,396 @@ files into pieces changes.
 - An owner room reads every line of its own as before.
 - **Upgrading:** nothing to set; lines filed before this release carry no mark and are read as said above. budgets.toml's
   `[code] lines` rises by 110 to 50,123, with its dated note; an install with its own budgets.toml takes the same line.
+
+### room-tmp-2026-12-13 (a room with people keeps its temp files and its shell's network sockets in a folder of its own)
+
+- A room whose privacy is not owner (a room with people, its shell trusted or no shell at all) gets a folder of its own
+  beside its work folder, `rooms/<name>/tmp` in the state folder, and its Claude Code starts with TMPDIR and
+  CLAUDE_CODE_TMPDIR both set to it: Claude Code keeps its per-user temp folder (each command's output and working-folder
+  file, its own temp files) and the sockets of the shell's network bridge there, no longer in the /tmp every Claude Code
+  session of the user shares. A link at the folder's name is taken out, never followed; anything else there that is not a
+  folder stops the room's start with one line. The daemon empties each of these folders when it starts, never while a
+  room's process runs. An owner room is as it was.
+- Linux binds a socket's path of 108 bytes at most. Claude Code makes its shell's bridge socket in that folder,
+  `claude-http-` and 16 hex digits, 34 bytes with its slash, and a second, `claude-socks-`, a byte longer, only when its
+  settings name a SOCKS proxy port of their own; so that folder's path is held within 73 bytes, where both fit. A room past
+  it is named in the daemon's log at each of its starts, and its shell will not start until its name is shorter. The
+  `new_room` tool refuses a name that would pass it, saying how many characters the part before `-on-yerk` may have,
+  wherever the state folder leaves room for a name at all.
+- A room with people's wall names each door whether or not it is there: Claude Code reads each named path again at every
+  command, so a door that appears while a room's process runs is hidden from its next command.
+- /tmp itself stays open to a room with people's shell; the change after this one shuts it.
+- **Upgrading:** nothing to set; a room with people takes its folder at its next start. budgets.toml's `[code] lines`
+  rises by 76 to 51,000 (over same-sitting-2026-12-14's 50,924), with its dated notes; an install with its own
+  budgets.toml takes the same line.
+
+### same-sitting-2026-12-14 (a person's room types a login it just made, or its person just saved, in the same sitting, on a browser its launcher starts by the room's name)
+
+- Since need 196 a login made in a person's room starts that room's browser again, so the room types it in the same
+  conversation; but only an add-on whose table named the room's `browser.env` was started again. A browser started by a
+  launcher handed the room's name alone (`run ROOM`) names no file, so every make there waited for the room's next turn.
+- A room's `[rooms.NAME.mcp.SERVER]` table now takes `reads_logins = true`: that add-on reads the room's `browser.env` when
+  it starts, and a make starts it again as one naming the file is. Only a TOML true counts, on a stdio table, never an
+  http one; Claude Code is never given the key, a table with `hand = true` too still runs behind the hand proxy, a worker's
+  copy holds neither, and a room made like another keeps it.
+- A person's own `/login` in their room takes the same restart: its answer says the browser signs in now, or from their
+  next message, or once the room's answer is done, when it cannot start again.
+- When the browser cannot start again, the line's why is Yerk's own words (Claude Code's error, no answer in time, the ask
+  not reaching the room's process, a fault in Yerk), never an error's text such as `[Errno 32] Broken pipe`, and a restart
+  that fails in Yerk itself still answers the login made, never an error, so a retry is not told its name is taken.
+- The line after a restart says what it loses: every page closed and one blank tab left, a tab on a person's screen ended
+  with what was typed in it, and, as a launcher can bring up a fresh browser, a site signed in to earlier in the
+  conversation may need signing in again.
+- **Upgrading**: add `reads_logins = true` to a person's room's browser table whose launcher reads the room's file
+  (`secrets/rooms/ROOM/browser.env`) by the room's name at each start; a table naming the file needs nothing.
+  budgets.toml's `[code] lines` rises by 54 to 50,924, with its dated note; an install with its own budgets.toml takes
+  the same line.
+
+### room-needs-off-2026-12-14 (a room whose rooms.toml says `needs = false` files no needs)
+
+- A room whose people should never start a build could file a need, and the pipeline started a builder for it.
+  A room's table now takes `needs = false`: its session gets no `need` tool (off its allow, in its deny), and the tool
+  refuses a call from it and files nothing. Unset, a room files needs as before.
+- **Upgrading**: nothing to do; add `needs = false` to a room that should never ask for a build.
+
+### need-2026-11-16-103-rebuild (the owner's plain send said in the texting room releases the one held card it picks, and nothing else does)
+
+- In the room texting shows its cards in, the owner answered a held card with a plain send and nothing went: only a reply
+  to the card, or the bare word `send` while one card was open, released it, so the room asked again.
+- Now his plain send there with no reply ("send it", "ok send it", "yes send", "looks good, send it", or send and a first
+  name as what to send) releases exactly one held card: the one it names, or the only card with a draft waiting. It goes
+  by the card's own path, as a reply's send does: its hold approved by id and released only for the key of the texts the
+  card shows, queued (dry: would send), the card edited to say sending.
+- Only a message written after that card showed counts: the message's own time on Discord against the time the card
+  showed its draft, kept in a new `shown_at` column of the ledger's `texting` table. A card shown before this change, a
+  message whose time is unknown, and an edit of an older message (it runs as an edited message) send nothing.
+- When in doubt it is no release, and every character is read: a question, a no or a later ("don't send it", "not yet",
+  "wait", "hold it", "send it later"), a send turned on him or on two things, a retraction in the same message, the word
+  in quotes, in curly quotes, beside an apostrophe or a mark ("don't send'em yet", "what does 'send' do?"), two cards and
+  no name (the room asks which), two names, a name beside the send but not its object, and a room with people in it, read
+  as it stands now, each send nothing and reach the room as an ordinary message. A card that only asks is no card his
+  send could mean while one has a draft.
+- A reply to a card is read the same way: a first word of send no longer releases it whatever follows ("send it later",
+  "send it?" and "send me the log first" each queued the card's text). A plain release written as a reply ("ok send it")
+  sends that card, and one written before the card showed its draft (a newer burst edited it in place) sends nothing.
+  The approval word, `skip` and `edit <text>` as a reply are read as before.
+- **Upgrading:** nothing to set: the ledger adds `shown_at` at the next start, and a card shown before it is released by a
+  reply alone. budgets.toml's `[code] lines` rises by 90 to 50,776, with its dated note; an install with its own
+  budgets.toml takes the same line.
+
+### need-2026-11-05-60-rebuild (in your own room, a plain "send it" sends the one held email)
+
+- In an owner room, when the room holds one email for your word and has shown it to you, a new message of yours that is a
+  plain go-ahead ("send it", "yes send", "go", "ok go ahead", "send it 👍") is that word: the same release the word gives,
+  so that exact email goes once. A gate row says it was a go-ahead.
+- Nothing else is one: a question ("send it?", "send it?!"), a doubt ("send it 🤔"), a remark or a condition ("send it but
+  fix the date"), a no in any spelling ("don't send it", "do not send", "don't send'em yet"), a message you edited (while it
+  waited, after it ran or before Yerk read it), one typed before the email was shown, anything said in between (another
+  message, a worker's relay, an edit of an earlier message), two holds waiting (two emails, or the same one held twice), or
+  any room with people in it. Then the room asks for the word, as before.
+- Built again on today's main from need 60 of 2026-11-05, whose pull request was held; the two ways its last check found
+  an edit getting through are closed and tested.
+
+**Upgrading:** nothing to do. `[gates] go_ahead` in yerkd.toml names the held actions a go-ahead releases (default
+`["email-out"]`); `go_ahead = []` turns it off.
+### need-2026-12-14-198 (a booking site's own reservation box, a frame of a subdomain of that site, clicked into on the owner's word)
+
+- A room booking a table on the owner's word reached a booking site's last step, a reservation box drawn as a frame of
+  a subdomain of the site's own, and the hands plug-in's browser refused the box's Log in and its Reserve button as a
+  payment frame, confirmed or not: the frame's address carried the slot it books, its cancellation terms under a
+  payment key.
+- Now a frame on the tab's own site (its host the tab's, or under the tab's host less a leading www.) is weighed for
+  payment words by its host and title alone, as the payment check weighs every frame, never by its address's path,
+  query or fragment; a frame of any other site keeps the rule on its whole address (`booking-box` in `yerk abilities`;
+  hands' branch need-2026-12-14-198). A host label or a title on the tab's own site that says pay, card, checkout,
+  secure, 3ds or hosted is still refused, the owner's word or not.
+- The browser still cannot read into such a frame, so a click by x and y read off a picture of the tab, and typing into
+  the field that click focused, each go on the owner's word (confirmed). The code the site texts is read with the text
+  ability's texts where the owner's Messages are in reach, else asked of the owner; no password is typed or saved. A box
+  that asks for a card or a deposit is a payment step, the owner's own.
+- A room asked about such a box hears each of those steps in its answer, not only their lead words.
+- **Upgrading:** nothing to set: a room's browser takes the hands plug-in's frame check at its next start. budgets.toml:
+  the recall part (`recall` in `[per_message.on_hit]`) and the per-message `cap` rise by 13 to 2,989 and 6,639 (over
+  need-2026-12-13-196's 2,976 and 6,626) for the new name in "what can you do", each with its dated note; an install
+  with its own budgets.toml takes the same lines.
+
+## 2026-12-13
+
+### room-profile-file-tools-2026-12-13 (a room's Write and Edit no longer reach the browser profile its form browser runs on, nor the KEEP beside it)
+
+- A room with people that reads files has Write and Edit, with the Edit rule on its whole work folder. Its form
+  browser's profile and KEEP were denied writes by the wall alone, and the wall is Claude Code's sandbox, which covers
+  shell commands only (a room with no shell has none). So the room's Write and Edit could put a file in that profile,
+  change one there, or rewrite KEEP, and the web add-on's browser, which runs as you outside every wall, opens that
+  profile by its path.
+- Now every room that is not an owner room starts with two Edit denies, on its own `work/browser/profile` (the folder
+  whole) and `work/browser/KEEP`: the paths the wall denies its shell, spelled from the resolved work folder as its
+  Edit rule is. A deny is read before an allow, so a Write or an Edit there is refused. A room with people and no
+  shell gets them too, since it has Write and Edit and the form browser all the same.
+- The room still reads its profile, its browser keeps its sign-ins, and a file it puts beside the profile for a form
+  (in `work/browser/uploads`, say) is written by its file tools and its shell as before. An owner room's rules are as
+  they were.
+- budgets.toml's `[code]` ceiling rises by 2 to 50,391 (over need-2026-12-13-195's 50,389).
+
+**Upgrading:** nothing to do. Each room's next start gives its file tools the denies its shell has on its own browser profile and KEEP; no folder moves and no sign-in is touched.
+
+### follow-up-at-once-2026-12-13 (a follow-up is taken into the running reply at once, seen and turned to)
+
+- A message sent while a room is writing a reply shows an inbox mark on it the moment Claude Code takes it into that
+  reply, and one that waits behind the reply shows an hourglass until it is written. The line ahead of a follow-up says
+  who sent it (the owner or a person, never a name), that they can see it reached the room, and to turn to it now, before
+  the next step: change course, answer it in the reply, or answer it at once with `send` when the work left is long.
+  A follow-up answered by such a `send` passes the Stop rule that asks the reply to name it.
+- The owner's message reaches the running reply in any room, a person's room too. In a turn that holds a person's
+  message, nothing that needs the owner's own turn runs: who the room answers, texting's changes, a new room, Yerk's
+  settings, a saved card or login, and a paid step past its cap (`owner_yes` now counts in the owner's own turn alone, in
+  every room). The session is told so in the line ahead of the owner's message.
+- In a room that answers two or more people, one person's message never joins another person's turn: each is told
+  apart by who sent it on Discord, not only as "a person".
+- A message waits only behind one of its own sender, and one that came while a room's process was starting is written
+  into the turn as it starts, not held for a turn of its own.
+- **Upgrading:** nothing to set. A follow-up taken into a reply shows an inbox mark on its message, and a waiting one an
+  hourglass. budgets.toml's `[code] lines` rises to the new count, with its dated note; an install with its own
+  budgets.toml takes the same line.
+
+### disk-sweep-2026-12-13 (what a finished worker's run built is deleted where it stands, never through the trash)
+
+- The nightly sweep deletes what a finished worker's run built (each virtual environment and each `__pycache__`,
+  `.mypy_cache`, `.ruff_cache`, `.pytest_cache` and `node_modules` folder) and its pytest temp folders (`pytest-of-*`)
+  where they stand once their days are past (`[retention] built` and `pytest`, a day each by default), never through
+  the state folder's trash. They can be built again, so a week in the trash only held the disk longer. Every guard
+  stays: a finished worker inside its `workers` days only, a link never followed or removed, a folder a process holds
+  left for another night, nothing of a room. Each folder is reached through the folders above it held open from the
+  worker's own, and opened, read and deleted through them, never by its path again, so a folder on the way swapped for
+  a link after the sweep looked (the worker's folder too) deletes nothing elsewhere: it is passed over, counted nowhere,
+  and the sweep goes on. A folder that will not go stays where it is and the sweep says so once the rest went, as an
+  emptied trash day does.
+- `yerk retention` says them deleted (`built: 7 deleted`, `would be deleted` on a dry run), counted as the disk the
+  delete gave back; `retention.json` keeps its shape with each kind under its own name, so yesterday's file reads as
+  today's, and the morning line says `built ... deleted`.
+
+**Upgrading**: nothing to do. `[retention] trash` keeps its meaning for everything else, and the built trees already in
+a trash leave by its own days. budgets.toml's `[code]` ceiling rises by 32 to 50,510 (over need190-sweep-2026-12-13's
+50,478).
+
+### need190-sweep-2026-12-13 (every password field on a handed tab is emptied at the hand's end, whatever the page did to it)
+
+- `browser_hand`'s end emptied only the fields the person's own text and keys had marked, and the marks live in the
+  page's own world: a page that swapped its password field for a new element kept the typed password, so the room's next
+  `browser_snapshot`, and the page file the server writes after the room's next click, showed it; a field inside a
+  closed shadow root was never marked at all.
+- Now the end's one call empties the marked fields and then sweeps the whole page through the browser's own protocol: a
+  session for the page and one for each frame of a process of its own, each document read through its frames and its
+  open and closed shadow roots, and every input whose type is password, whose autocomplete names `current-password`,
+  `new-password` or `one-time-code`, or whose name or id holds passw, pwd, passcode or passphrase (never a checkbox,
+  radio, button, submit, reset, image, file, range or color) emptied in a world of the sweep's own, which no script of
+  the page reaches, then input and change, so a framework's state follows. The room's own password fields are emptied
+  too, and `browser_hand`'s description says so: a room that filled one fills it again after it reads the page.
+- Either both ran or the call fails and the tab is sent to about:blank, as before. Its answer is counts alone, never a
+  value of the page's: the note's field count is both together, and a frame the browser could not reach is named by its
+  count. A `take` after a tab that stayed shut, finding the page at about:blank with nothing to empty after a blank that
+  answered late, now says the page was blanked.
+- A page served as XHTML (`application/xhtml+xml`) kept a typed password the sweep should have emptied: the browser
+  names such a page's fields in lower case and the sweep read only the upper-case name. Its fields are found as on any
+  other page now.
+- The first text or key the person sends to a field now also writes `data-ac-kept` on the field, its own autocomplete
+  as it was. A page that swapped a one-time-code box, or a shown password with no password name, for a copy of itself
+  left the typed text readable, since the copy carried the mark's autocomplete `off` and nothing else to find it by;
+  now the copy carries the attribute, and the end empties every element that has it (an input, a textarea or a
+  contenteditable's copy), puts its autocomplete back and takes the attribute off. A field the page took out of the
+  document is emptied too, so it is empty when the page puts it back. A text field the room filled and the person
+  never typed in still keeps its value.
+- Still limits, in docs/GUIDE.md's words: an on-screen keypad's taps, a copy the site keeps in its script and shows
+  again or writes back into the box (after the end too), what a site writes into its own developer log, a password the
+  site puts in a new plain box of its own with no password type, autocomplete or name, and a page that takes the
+  `data-ac-kept` attribute off the box (press the site's own hide control before Done).
+
+**Upgrading:** nothing to set: a room's browser server takes it at its next start.
+
+### room-doors-2026-12-12 (a room with people's shell is shut out of the doors its workers are shut out of)
+
+- A room with people's shell is denied every door a worker started from it is shut out of, read from the same list each
+  time the room's wall is built: /run with the user's runtime folder, /mnt, /dev/shm, the journals' /var/log and the
+  devices a worker's unit takes away, each when it is there, and /var/tmp. A door added to that list later is shut to
+  both; a door that holds the room's own folders is denied around them, as the home is. The file that says where DNS is,
+  when it lives under one of them, is re-opened read only, so the room's names still resolve. An owner room's wall is as
+  it was.
+- /tmp stays as it was: Claude Code keeps its per-user temp folder there, which it binds back inside a denied /tmp as the
+  room's own write path, and the sockets of its network bridge, which a denied /tmp would hide.
+- **Upgrading:** nothing to set; a room with people takes its new wall at its next start. budgets.toml's `[code] lines`
+  rises by 12 to 50,478 (over need-2026-12-13-196's 50,466), with its dated note; an install with its own budgets.toml
+  takes the same line.
+
+### need-2026-12-13-196 (a person's room types a login it just made in the same conversation)
+
+- A person's room that made a login with the `logins` tool could not type it in the conversation that made it: its
+  browser reads the room's `browser.env` only when it starts, which came with the room's next process (after an idle
+  close, a new model, effort or account, a new session or Yerk's restart), so a sign-up on a site that wants a new
+  account stopped there until that process started again, which could be hours away.
+- Now the make starts that browser again (`yerk explain logins-now`): once the login and `browser.env` are written, each of
+  the room's add-ons whose command, an arg or an env value names that file (a `--secrets` path, a container's bind of it)
+  is restarted in the room's running process by Claude Code's own `mcp_reconnect` control request, mid-turn, and the
+  room's next browser call reaches the new start. The make's line has the room type the login now, on the sign-up page
+  opened again, since the restart closes the pages the browser had open; the room's other add-ons stay as they were, and
+  a copy of the session compacting off to the side, which runs its add-ons on the old file, is dropped.
+- When the browser does not come back (Claude Code's own error, or no answer in 60 s), or none of the room's add-ons names
+  the file, the line says why, the room types nothing and sends no sign-up in that turn, and its process closes as the
+  turn ends, so its next message or job starts the browser on the file, where before it waited for the idle close.
+- A size ask and a restart asked of one process at once each get their own answer: one control request at a time.
+
+**Upgrading:** nothing to set, on a Claude Code whose control requests take `mcp_reconnect` (2.1.321 does): a person's
+room whose browser is started with its `browser.env` as need 160's upgrade says is found by that path. A browser started
+through a script of its own that names no such path is not, and its logins type from the room's next turn. budgets.toml:
+the recall part and the per-message `cap` rise by 12 for the new name in "what can you do" (2,976 and 6,626, over
+need-2026-12-13-195's 2,964 and 6,614), and `[code] lines` by 77 to 50,466 (over need-2026-12-13-195's 50,389). An
+install that keeps its own budgets.toml raises them the same.
+
+### need-2026-12-13-195 (the owner's standing word that one of their rooms makes rooms like a person room, for the owner alone, with no words of theirs each time)
+
+- A room that keeps rooms made ahead of the people they are for took the owner's own words for each room it made (the
+  `new_room` tool's `said`), and the standing word for the jobs in such a room took a second line of theirs after the
+  restart, since `schedule`'s `standing` named no room the running daemon did not serve yet.
+- Now `new_room` takes `standing` (`yerk explain standing-rooms`): "on" with `like`, a person room, and `said`, three or
+  more of the owner's own words in the running turn, keeps the owner's standing word that this room makes rooms like that
+  one with no `said` each time; "off" takes it back the same way, and with no `like` it lists the rooms held and the day
+  each was given. A room made on it lets in no one new: its `person` is the owner's own Discord user id (a room made ahead
+  of the person it is for), five a day at most, each counted in the room's override; past that, or for anyone else, the
+  owner's words of the turn make it as before.
+- A room made on the standing word takes the standing word for jobs that the making room holds for its `like`, by that
+  same message, and the tool's line says so; and `schedule`'s `standing` names a room `new_room` made since the start, so
+  the word for its jobs is given in the turn that made it, before the restart serves it.
+- A job booked in a room `new_room` made since the start, before Yerk's quiet restart serves it, is refused by the gate
+  before any hold and by `schedule` alike, in a line that says to book it once the restart is done: it was held for
+  the owner's approve and then refused as no room. The made line says the jobs word holds once the restart serves it.
+- `new_room`'s `name`, `person`, `voice`, `who` and `said` are no longer asked for by the tool's schema, since a standing
+  call takes none of them; a make without them is refused by the tool in its own line, where the schema refused it
+  before.
+- new_room: a room made on the owner's standing word takes its one test sender (`config` test-sender-make on its
+  channel) with no words of theirs while that word stands; a second one, one on any other room and one after the word
+  is taken back still take their words.
+
+**Upgrading:** nothing to set; a room keeps the word only on the owner's own words. budgets.toml: `yerk_tools` and the
+session `total` rise by 262 for the `new_room` tool's `standing` and its words (43,904, and 150,979 over
+need-2026-12-13-194's 150,717), the recall part and the per-message `cap` by 16 for the new name in "what can you do"
+(2,964 and 6,614, over need-2026-12-13-194's 2,948 and 6,598), and `[code] lines` by 125 to 50,389 (over
+need-2026-12-13-194's 50,264). An install that keeps its own budgets.toml raises them the same.
+
+### need-2026-12-13-194 (an owner room that watches no channel hands the other assistant on its box an ask or a note)
+
+- A room asked to pass the other assistant on its box a note to act on could not: `ask` posts only in the channel a
+  room watches, and this room watched none; that assistant's own channel was no Yerk room for `send`, and an add-on's
+  Discord tool reads only, so the note stayed with the owner.
+- Now `ask` in an owner room that watches no channel hands the ask over on the box instead of posting it: the box's
+  own command, yerkd.toml `[watch] hand` (a list of words, the ask's file added last), else `hand` in an
+  `assistant.json` beside an owner room's add-on's server, read only from a file of the owner's no other user writes
+  and none under the state folder, as its `mac.json` is. For an OpenClaw assistant that is its `agent` command on the
+  lane's session key, with `--deliver` and `--message-file` last.
+- The ask, with the room it came from, goes in a 0600 file in the state folder, never on a command line, and the file
+  is removed after. The command runs off the loop for 15 minutes at most; what it prints comes back to the room as a
+  turn of its own with the ask above it, a record and never an order, and both go in the room's day log. A command
+  that fails says its own last line, a path in it by its name alone; no answer in time and no such program are said.
+- One ask at a time, the words meeting the rules a send's do, the owner's rooms only, and `[gates.external.ask-out]`
+  holds a handed ask as it holds a posted one. A room that watches a channel still asks there. With neither a watch
+  nor a command, the refusal names both ways. `yerk explain assistant-hand` has it.
+- The note is handed over under a first line that names the room it comes from and says that room's assistant wrote it,
+  not the owner, so the assistant that reads it knows whose words they are before it reads them.
+
+**Upgrading**: nothing changes until yerkd.toml names `[watch] hand` or an owner room's add-on keeps an
+`assistant.json` with `hand`. budgets.toml: `yerk_tools` and the session `total` rise by 118 for `ask`'s words (43,642
+and 150,717), the recall part and the per-message `cap` by 16 for the new name in "what can you do" (2,948 and 6,598),
+and `[code] lines` by 137 to 50,264 (over need-2026-12-13-192's 50,127). An install that keeps its own budgets.toml
+raises them the same.
+
+### web-lock-2026-12-13 (the web add-on's lockfile takes the fixed cross-spawn and css-what)
+
+- `plugins/web/package-lock.json` moves cross-spawn 7.0.6 to 7.1.2 (GHSA-w3gc-668g-rf8f, a command injection on Windows
+  when the command is not a plain program name or path, fixed from 7.1.1) and css-what 8.0.0 to 8.1.0, the version its
+  advisory names as fixed. Both fit what the add-on's dependencies already ask for (`^7.0.5` by the MCP SDK, `^8.0.0` by
+  css-select), so package.json is unchanged and nothing else in the lock moved.
+- Neither could fire in the add-on as it runs here: it runs on Linux, and it never loads the SDK's stdio client, the one
+  file there that uses cross-spawn. The update clears the repository's open dependency alerts.
+
+**Upgrading:** in `plugins/web`, `npm install --ignore-scripts` takes the two versions; `yerk deploy` does not install
+the add-on's modules. Nothing to set.
+
+### need-2026-12-13-193 (a signed-in site's own data pages, such as its JSON API, read by the page's own request with the headers its pages send)
+
+- In a room with the hands plug-in's browser, a site's own JSON API that answers only a request carrying the header its
+  own pages send (an app's id, say) met `open` with Page Not Found, since a page load sends no header; a list the page
+  shows a screen at a time could then be had only by scrolling it. Now the browser's `fetch` runs a GET inside one of
+  the room's tabs on that site, by `tab` and `url` (an address or a path) with `headers`, with the site's session: its
+  cookies go with the request as with any of the page's, and none is given, read or returned (`site-data` in
+  `yerk abilities`).
+- The tab's own site only: the address is resolved against the tab's address as the browser itself lists it, another
+  scheme, host or port is refused before the page is asked, and the page asks in the browser's same-origin mode, so a
+  redirect to another site fails in the browser itself. GET only. Refused by name: a Cookie header, a header the browser
+  sets itself and a method override; refused on sight: a tab on Discord's own app (the door to direct messages too), on
+  a payment service's host, one a saved login or card was typed into, and a held tab.
+- The answer, as text up to 2 MB, is saved whole in the room's work folder (`hands-fetch/`), scrubbed of every secret
+  the plug-in keeps, walked a part at a time and never through a link; the reply names its path and shows, inside the
+  untrusted wrap, its first 2,000 characters (`max_chars`) and a JSON answer's top level, so the room reads the file
+  with its shell and fetches the next page. The site's refusal (its answer shown), an answer that is no text, an empty
+  one and a request the page could not make are said with nothing saved (hands' branch need-2026-12-13-193).
+- **Upgrading:** budgets.toml: `mcp__hands__` 15,735 to 16,284 and `total` by 549 to 150,599 (over
+  need-2026-12-13-192's 150,050) for the browser entry's `fetch`; the recall part (`recall` in `[per_message.on_hit]`)
+  by 11 to 2,932 and the per-message `cap` by 11 to 6,582 (over need-2026-12-13-192's 2,921 and 6,571) for the new
+  name in "what can you do", each with its dated note; an install with its own budgets.toml takes the same lines.
+
+### need-2026-12-13-192 (the owner's standing word that one of their rooms books jobs in a room it names with no approve each time)
+
+- A room that runs other rooms waited for the owner's approve on every job it booked in another room: the gates hold each
+  one (`schedule-elsewhere`), and the `schedule` tool took no standing word, so one job in each of several rooms meant one
+  approve a room.
+- Now `schedule` takes `action` "standing" (`yerk explain standing-word`): with `room` and `said`, three or more of the
+  owner's own words in the running turn, it keeps the owner's standing word that every job this room books in that room,
+  of any kind, runs with no hold. `what` "off" takes it back the same way, and with no `room` it lists the rooms held and
+  the day each was given. Only an owner room that is not sealed keeps one, the one kind that books in another room; never
+  for its own room, whose jobs never wait, or for a name that is no room.
+- Each job that passes on it is a row in the gates ledger, decision `standing`, naming the owner's message. A worker
+  started there, a send there and a job in a room not named still wait for the word, and a job held in another room tells
+  the room the standing word is there to offer.
+- It is kept in the booking room's override, the daemon's own file in the state folder (rooms.toml is never written), and
+  read at each call: a room rooms.toml no longer names, or a booking room sealed since, holds none.
+
+**Upgrading:** nothing to set; a room keeps one only on the owner's own words. budgets.toml: `yerk_tools` and the session
+`total` rise by 280 for the `schedule` tool's `standing` and `said` (43,524 and 150,050), the recall part and the
+per-message `cap` by 15 for the new name in "what can you do" (2,921 and 6,571), and `[code] lines` by 65 to 50,127 (over
+job-week-harden-2026-12-12's 50,062). An install that keeps its own budgets.toml raises them the same.
+
+### job-week-harden-2026-12-12 (a job set from the command line runs in a room with people added, a hand edit to a one-shot is kept, and a card there names no account)
+
+- `yerk schedule add` stamps a job for who its room answers as the daemon answers it, the people a room's people tool
+  added joined in, so a job or a note set there is no longer held at every fire in a room where someone was added.
+- A one-shot is taken out of the jobs file after its fire only while the file holds it as it fired; one edited by hand
+  meanwhile stays there as edited, the machine room is told once, and its run's start reads its line from it.
+- A run held by its account's week says "a one-shot, so it is not tried again" only of its own one-shot; a one-shot set
+  again under the name is told by its own next fire.
+- A worker's card in a room with people names no account, waiting ("1st in line for an account"), running or done.
+- **Upgrading**: nothing to set. budgets.toml's `[code]` ceiling rises by 49 to 50,062 (over
+  post-roads-2026-12-13's 50,013).
+
+### need-2026-12-13-191 (a handed tab's live view that a person on any network opens, through the owner's own front)
+
+- A hand's link (`web_browser`'s `hand`, `browser_hand`) was the view's own address: the box's tailnet address or a LAN
+  one, so a person on neither (a phone or a laptop at their own home) could not open it. A tunnel alone did not mend it:
+  the link named the view's own address and a port that moves inside `browserHandPort`'s range.
+- Now `browserHandPublic` in web.json's `fetch` names the owner's own front, the https address of a host alone that a
+  Cloudflare tunnel or a reverse proxy of the owner's answers. With `browserHandPort` set, the link is
+  `https://FRONT/PORT/hand` with its key in the fragment, the view's port the first part of its path, so one address
+  serves every room's view; the front forwards `/PORT/` to the view on each port of the range, its path as it came
+  and in Host the front's host or the view's own address, and the room's answer says the link opens on any phone or
+  computer, on any network. The front reads the view, its key and the form's frames as it carries them.
+- The view still listens on its one address (`browserHandListen` 127.0.0.1 keeps it on loopback, where a front on the
+  box reaches it); it answers under `/PORT/` and takes the front's host in Host beside its own address, its calls now
+  relative to its own page. Its key, Done, minutes, the wrong-key end and every other limit are as before. A
+  `browserHandPublic` that is no https address of a host alone, or one without `browserHandPort`, is named in the
+  room's answer, and the link stays the view's own. `yerk explain hand-anywhere` has it; docs/GUIDE.md, Web reach,
+  says it whole, a cloudflared ingress rule a port included.
+
+**Upgrading:** nothing changes until web.json's `fetch` sets `browserHandPublic` (with `browserHandPort`), and the
+owner's front forwards `/PORT/` to the view on each port of the range. budgets.toml's recall part's line and the
+per-message cap rise by 15 each, to 2,906 and 6,556, for hand-anywhere's name in the answer to "what can you do". An
+install that keeps its own budgets.toml raises them the same.
 
 ### post-roads-2026-12-13 (a session's words are compared at every post, by the session that made them, after a restart too)
 

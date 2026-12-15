@@ -99,7 +99,7 @@ def test_thirty_five_preloaded_tools_with_slim_schemas(tmp_path):
     assert list(tools["setup"].inputSchema["properties"]) == ["op", "name"]
     assert list(tools["usage"].inputSchema["properties"]) == ["room", "days"]
     assert list(tools["codes"].inputSchema["properties"]) == ["minutes", "wait"]
-    assert list(tools["new_room"].inputSchema["properties"]) == ["name", "person", "voice", "who", "said", "like"]
+    assert list(tools["new_room"].inputSchema["properties"]) == ["name", "person", "voice", "who", "said", "like", "standing"]
     assert list(tools["transcripts"].inputSchema["properties"]) == ["url", "links", "owner_yes", "most", "path"]
     assert list(tools["logins"].inputSchema["properties"]) == ["op", "name", "site", "user", "length", "symbols"]
     assert list(tools["unsend"].inputSchema["properties"]) == ["messages", "text"]
@@ -150,9 +150,10 @@ def test_thirty_five_preloaded_tools_with_slim_schemas(tmp_path):
     assert "`account` an account's name (tried first, the others behind it)" in str(tools["settings"].description)
     assert list(tools["schedule"].inputSchema["properties"]) == ["action", "name", "when", "what", "kind", "tz",
                                                                 "deliver", "room", "cap_minutes", "account", "model", "effort",
-                                                                "addons", "wakes"]
+                                                                "addons", "wakes", "said"]       # said: the owner's standing word (need 192)
     said = " ".join(str(tools["schedule"].description).split())   # an agent job's worker on its own level and model (need 79)
     assert "`effort` its thinking level, low, medium, high, xhigh or max, and `model` one from the install's list, default this room's live ones" in said
+    assert "\"standing\": the owner's standing word that a job this room books in `room` is never held for their approve" in said
     assert list(tools["send"].inputSchema["properties"]) == ["room", "text", "file"]
     assert list(tools["hold"].inputSchema["properties"]) == ["wait_for", "reason"]
     assert list(tools["recall"].inputSchema["properties"]) == ["query", "k", "since", "until"]

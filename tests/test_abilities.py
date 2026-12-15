@@ -226,6 +226,34 @@ def test_a_room_asked_to_book_a_free_table_hears_the_page_decides_way(tmp_path):
     assert not abilities.asked("the table is booked, they texted me the confirmation", y.memory, TAB)
 
 
+def test_a_room_whose_reserve_button_sits_in_the_booking_sites_own_frame_hears_the_booking_box_way(tmp_path):
+    """need-2026-12-14-198: a room booking a table on the owner's word reached the booking site's last step, a reservation
+    box drawn as a frame of a subdomain of that site, and the browser refused its Log in and its Reserve button as a
+    payment frame, confirmed or not, since the frame's address carried the slot's cancellation terms under a payment key;
+    no login was saved and the site signs in by a code it texts. Asked that way, a room gets booking-box whole: a frame on
+    the tab's own site is weighed by its host and title alone, the code comes by texts or from the owner, each click and
+    typing there goes on the owner's word, and a card or a deposit stays the owner's own; a plain free booking still
+    gets free-bookings."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    for ask in ("the reserve button sits inside a frame the browser calls a payment frame",
+                "its log in button sits inside a frame from the site, and it wants me to sign in by phone code"):
+        found = abilities.asked(ask, y.memory, TAB)
+        assert [e["key"] for e in found] == ["booking-box"], ask
+    text = found[0]["text"]
+    assert text.startswith(f"booking-box, a Yerk AI ability ({words.ability('on')[1]}): Books a table in a booking "
+                           "site's own reservation box, a frame of a subdomain of that site")
+    for want in ("by its host and title alone, never by its address's path, query or fragment",
+                 "a frame of any other site by its whole address, as before",
+                 "read with the text ability's texts where the owner's Messages are in reach, else asked of the owner",
+                 "each go on the owner's word (confirmed)", "the owner's own through tab-hold"):
+        assert want in text, want
+    assert text in hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+    assert "booking-box" in tomllib.loads((REPO / "abilities.toml").read_text())["menu"]["desktop-browser"]["abilities"]
+    assert [e["key"] for e in abilities.asked("ok book a table for two at the place on the corner, thursday at seven",
+                                              y.memory, TAB)] == ["free-bookings"]
+    assert not abilities.asked("the frame on the wall in the hall is crooked", y.memory, TAB)
+
+
 def test_a_room_asked_to_put_a_photo_on_a_web_form_hears_the_upload_way(tmp_path):
     """need-2026-11-01-31: a room filled a listing form whose site wants a photo, and the browser's `set` on the file input
     met an InvalidStateError (a file input takes no typed value), so the form never sent. Asked that way, a room gets
@@ -776,6 +804,26 @@ def test_a_room_asked_for_the_words_of_a_text_the_owner_sent_hears_the_blank_tex
     assert not abilities.asked("she sent the photo again", y.memory, TAB)
 
 
+def test_a_room_asked_for_a_handed_tab_a_person_opens_from_home_hears_the_front_way(tmp_path):
+    """need-2026-12-13-191: a room was to hand a tab to a person who reaches it from a website, on a device of their own at
+    home, and the hand's link was the view's own address, the box's tailnet or its network, which that device is on
+    neither of; a tunnel alone did not mend it, since the link named the view's own address and a port that moves inside
+    its range. Asked that way, a room gets hand-anywhere whole: the link on the owner's own front with the view's port in
+    its path, browserHandPort needed, a setting not taken named; and form-hand's and browser-hand's needs name the front
+    where they named the tailnet alone."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    found = abilities.asked("the person is on a laptop of their own, can they open the live view from home?", y.memory, TAB)
+    assert [e["key"] for e in found] == ["hand-anywhere"]
+    text = found[0]["text"]
+    assert "browserHandPublic" in text and "The link on the owner's front, its port in its path;" in text
+    assert "Needs: form-hand or browser-hand in the room, browserHandPort set, and the owner's own front" in text
+    assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+    for name in ("form-hand", "browser-hand"):
+        assert "or on any network through the owner's own front (hand-anywhere)" in TAB[name]["needs"], name
+    assert "hand-anywhere" in tomllib.loads(table("abilities.toml").read_text())["menu"]["browser"]["abilities"]
+    assert not abilities.asked("we watched the game from home on the laptop", y.memory, TAB)
+
+
 def test_a_room_asked_to_text_a_group_chat_hears_the_group_way(tmp_path):
     """need-2026-12-02-145: a room asked to post the owner's words into a group chat they already have had a text tool that
     took one number or address. Asked that way, a room gets the text entry whole, with the group chat named by its people
@@ -1104,6 +1152,42 @@ def test_a_room_whose_checkout_shows_the_card_the_store_keeps_hears_the_another_
     assert [n for n, e in menu.items() if "another-card" in e["abilities"]] == ["desktop-browser"]
     assert [e["key"] for e in abilities.asked("buy it for me with the card i saved", y.memory, TAB)] == ["buy"]
     assert not abilities.asked("my library card expired last week", y.memory, TAB)
+
+
+def test_a_room_whose_sites_json_page_met_page_not_found_hears_the_site_data_way(tmp_path):
+    """need-2026-12-13-193: a room asked for a signed-in site's own data, a list its page shows a screen at a time, opened the
+    site's JSON API address in the browser, and the site answered Page Not Found, since a page load sends no header and that
+    API answers only a request carrying the header the site's own pages send. Asked that way, a room gets site-data whole
+    under the recall cap (it rides on the hands browser plug-in, whose test/run.mjs has the rule and the wall's case in a real
+    engine): the browser's fetch on one of the room's tabs, the page's own request with its session and no cookie given or
+    read, the tab's own site only, what is refused by name and on sight, the answer saved whole in the room's work folder and
+    the misses in words. It is built, beside another-card in the desktop browser's menu entry; an everyday line gets none."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    for ask in ("the json page says page not found on the api, can you get it another way?",
+                "it needs a request header, so opening the address won't do",
+                "can you run a fetch from inside the page instead of scrolling?"):
+        found = abilities.asked(ask, y.memory, TAB)
+        assert [e["key"] for e in found] == ["site-data"], (ask, [e["key"] for e in found])
+    ab = TAB["site-data"]
+    assert ab["state"] == "built" and "why_not" not in ab and ab["tier"] == "free"
+    text = found[0]["text"]
+    assert text.startswith(f"site-data, a Yerk AI ability ({abilities.state('site-data', ab, TAB, y.memory)[1]}): Reads a "
+                           "signed-in site's own data pages, such as its JSON API, through the browser ability's browser")
+    assert ("One browser action, fetch, on one of the room's tabs; The page's own request; The tab's own site only; Refused "
+            "before anything is asked; Saved whole in the room's work folder; Misses in words, nothing saved") in text
+    assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+    told = abilities.explain("site-data", ab, TAB, y.memory)
+    own = next(x for x in told if x.startswith("- The tab's own site only"))
+    assert all(w in own for w in ("as the browser itself lists it", "refused before the page is asked", "same-origin mode")), own
+    shut = next(x for x in told if x.startswith("- Refused before anything is asked"))
+    assert all(w in shut for w in ("a Cookie header", "a method override", "Discord's own app", "a payment service's host",
+                                   "one the owner holds")), shut
+    assert "none is given, read or returned; GET only" in next(x for x in told if x.startswith("- The page's own request"))
+    assert "scrubbed of every secret the plug-in keeps" in next(x for x in told if x.startswith("- Saved whole"))
+    assert not life(text_of(ab)) and not [w for w in DEV if w in text_of(ab)]
+    menu = tomllib.loads(table("abilities.toml").read_text())["menu"]
+    assert [n for n, e in menu.items() if "site-data" in e["abilities"]] == ["desktop-browser"]
+    assert not abilities.asked("the page took a while to load on my phone", y.memory, TAB)
 
 
 def test_the_guide_counts_the_manifest_as_it_stands():
