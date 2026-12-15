@@ -1726,6 +1726,13 @@ SAVED_PASSWORDS = ("saved passwords: {n} in {files}, first {first}; `yerk doctor
 SAVED_CARDS = ("saved card numbers: {n} in {files}, first {first}; `yerk doctor --scrub`, and since the number is out, "
                "ask its issuer for a new card and save that one with /card")
 DOCS_CHANGED, SHAPE = "docs changed: {slug}", "rule shape: {counts}"         # docs, the weekly rule-shape line
+# `yerk changelog --gather` (changelog.py): what moved into CHANGELOG.md or would, each file's line, and why nothing did
+CHANGELOG_GATHERED, CHANGELOG_WOULD = "{n} gathered into CHANGELOG.md", "{n} would be gathered into CHANGELOG.md; nothing written"
+CHANGELOG_UNDER, CHANGELOG_STAYS = "{file}: under {day}", "{file}: stays, not on main yet"
+CHANGELOG_NONE = "nothing to gather: no change under changes/ is on main"
+CHANGELOG_NO_GIT = "nothing gathered: this is no git checkout, and only git says the day main took a change"
+CHANGELOG_NO_MAIN = "nothing gathered: git has no whole history of main in this checkout, and only that says the day main took a change"
+CHANGELOG_NO_FILE = "no CHANGELOG.md beside this code: it is a package, not a checkout; the project's page has it"
 CURATE_OK, CURATE = "curate: {n} landed, {m} swept", "curate: {n} to read, {first}"     # the night's curation (curate.py)
 CURATE_RUNNING, CURATE_CUT = "curate: running since {at}", "curate: cut off at {at}, {n} to undo"
 RULES_CARD, RULES_MORE, RULES_APPLY = "rules: {n} proposed, -{chars} chars", "and {n} more in the proposals file", "apply: yerk curate --apply {day} N"

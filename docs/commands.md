@@ -385,6 +385,13 @@ the Claude docs kept as a memory root every room recalls (refresh, list, show NA
 - `--private PRIVATE`: private folder (default: $YERK_PRIVATE, else the fake example layer)
 - `--state STATE`: state folder (default: $YERK_STATE, else ~/.local/state/yerk)
 
+### yerk changelog
+
+what each change to Yerk AI changed, newest first, as one page: each file under changes/ under the day main took it, then CHANGELOG.md
+
+- `--gather`: write that page into CHANGELOG.md and remove the files it holds then, to be committed as a change of its own; a file not on main yet stays
+- `--dry-run`: say what --gather would move, write nothing
+
 ### yerk curate
 
 the night's card curation: the sweep (repeats, superseded and past-date lines, cite drift), then the day's facts proposed, knocked down, checked and landed only if the bench holds
