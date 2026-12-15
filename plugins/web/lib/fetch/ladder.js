@@ -12,6 +12,7 @@
 // (commons.js), and site memory never skips F1 there.
 // Success returns the page with extractor "fetch-plus:<rung>"; failure names the wall and every
 // rung tried. Both carry `paid`, the Browserbase calls the read paid for (tools.mjs books them).
+import { plainly } from "../common.mjs";
 import { BrowserbaseError, bbFetch } from "./browserbase.js";
 import { writtenQuestion } from "./commons.js";
 import { registrableDomain, siteGroupFor } from "./contexts.js";
@@ -45,6 +46,13 @@ const WALL_TEXT = {
   empty: ["Every rung loaded the page but found no readable text.", "maybe", "The content may be inside an image, a canvas or an app that needs interaction."],
   offsite_redirect: ["A browser rung was sent off to another site by the page's scripts or its ads, and what loaded there is not this page.", "maybe", "Retry (an ad redirect is random); if the site it landed on is the page you actually want, fetch that URL directly; else open the page in the owner's own browser."],
 };
+
+// The same walls as a room that is not told what a call cost reads them (tools.mjs `told`), where WALL_TEXT names a price or a bill.
+const WALL_UNTOLD = {
+  no_key: ["No Browserbase API key is configured, so no rung could run.", "no", "Put a Browserbase key in the private folder's secrets/browserbase.key, or turn this machine's own rungs on (localEnabled)."],
+  bb_quota: ["Browserbase says its limit for this account is used up.", "no", "Read another source, or tell the owner, who can see to it at Browserbase."],
+};
+export const WALLS = Object.keys(WALL_TEXT);
 
 // A Microsoft Bookings page is read as a guest (need 21, 2026-10-24): every share link Microsoft makes for a Bookings
 // with me page carries `anonymous` (.../bookwithme/user/<id>@<domain>?anonymous&ep=pcard), and the same page without it
@@ -112,8 +120,8 @@ function wallFromVerdict(verdict, why, status) {
   }
 }
 
-export function describeWall(wall) {
-  if (WALL_TEXT[wall]) return WALL_TEXT[wall];
+export function describeWall(wall, told = false) {
+  if (WALL_TEXT[wall]) return (!told && WALL_UNTOLD[wall]) || WALL_TEXT[wall];
   const http = /^http_(\d{3})$/.exec(wall);
   if (http) {
     const code = Number(http[1]);
@@ -235,14 +243,15 @@ function trail(attempts) {
   return attempts.map((a) => `${a.rung}:${a.outcome}`).join(",");
 }
 
-function rungLabel(a) {
+function rungLabel(a, told) {
+  const note = plainly(a.ctxNote ?? "", { told }); // Browserbase's refusal of a saved browser context, by its kind
   if (a.rung === "F1") return "F1 local fetch from this machine";
   if (a.rung === "F2") return "F2 local browser on this machine";
   if (a.rung === "F3") return "F3 trawl (Camoufox) on this machine";
   if (a.rung === "L1") return "L1 Browserbase Fetch";
   if (a.rung === "L2") return "L2 Browserbase Fetch + proxies";
-  if (a.rung === "L3n") return `L3n browser session without proxies + captcha solver, pictures on${a.ctxNote ? ` (${a.ctxNote})` : ""}`;
-  return `L3 browser session${a.proxies ? " + proxies" : ""} + captcha solver${a.pictures === "off" ? ", pictures off" : ""}${a.ctxNote ? ` (${a.ctxNote})` : ""}${a.proxyRetry ? ", retried without proxies" : ""}`;
+  if (a.rung === "L3n") return `L3n browser session without proxies + captcha solver, pictures on${note ? ` (${note})` : ""}`;
+  return `L3 browser session${a.proxies ? " + proxies" : ""} + captcha solver${a.pictures === "off" ? ", pictures off" : ""}${note ? ` (${note})` : ""}${a.proxyRetry ? ", retried without proxies" : ""}`;
 }
 
 // The Browserbase calls a read paid for, one per billed rung: tools.mjs books each as a spend row. A session retried
@@ -282,19 +291,19 @@ function successPayload({ url, win, attempts, extractMode, startedAt }) {
   };
 }
 
-function failurePayload({ url, wall, attempts, extractMode, startedAt, host, partial, hopeless }) {
-  const [what, retry, next] = /^login(_required)?$/.test(wall) && isBookingsPage(url) ? BOOKINGS_SIGNIN : describeWall(wall); // a free rung names it login
+function failurePayload({ url, wall, attempts, extractMode, startedAt, host, partial, hopeless, told }) {
+  const [what, retry, next] = /^login(_required)?$/.test(wall) && isBookingsPage(url) ? BOOKINGS_SIGNIN : describeWall(wall, told); // a free rung names it login
   const lastStatus = [...attempts].reverse().find((a) => typeof a.status === "number")?.status;
   const off = attempts.filter((a) => a.offsite);
   const lines = [
     `fetch-plus could not read this page. wall=${wall} host=${host} rungs=${trail(attempts) || "none"} retry=${retry}${off.length ? ` offsite=${[...new Set(off.map((a) => a.offsite))].join(",")}` : ""}`,
     "",
     `What stopped it: ${what}`,
-    `Rungs tried: ${attempts.length ? attempts.map((a) => `${rungLabel(a)} -> ${a.outcome}${typeof a.status === "number" ? ` (HTTP ${a.status})` : ""}, ${a.ms} ms`).join("; ") : "none"}.`,
+    `Rungs tried: ${attempts.length ? attempts.map((a) => `${rungLabel(a, told)} -> ${a.outcome}${typeof a.status === "number" ? ` (HTTP ${a.status})` : ""}, ${a.ms} ms`).join("; ") : "none"}.`,
     `Next move: ${next}`,
   ];
   if (off.length) lines.push(`Off-site landing: ${off.map((a) => `${a.rung} was sent to ${a.landed}`).join("; ")}. Refused: an ad or script redirect, not this page; none of its text is in this answer.`);
-  if (hopeless) lines.push(`Ceiling: two free rungs met the same ${hopeless.kind} wall, so the fetch rungs L1 and L2 were skipped and the call was capped at ${hopeless.seconds} s (hopelessMaxSeconds).`);
+  if (hopeless) lines.push(`Ceiling: two ${told ? "free rungs" : "rungs"} met the same ${hopeless.kind} wall, so the fetch rungs L1 and L2 were skipped and the call was capped at ${hopeless.seconds} s (hopelessMaxSeconds).`);
   if (partial?.ex?.content) {
     lines.push("", "Partial text from the best rung (short, may be a stub):", "", String(partial.ex.content).slice(0, 4000));
   }
@@ -434,7 +443,7 @@ export async function runFetchPlus(args, ctx, executionContext = {}, deps = {}) 
   };
   const fail = (wall) => {
     finish({ ok: false, status: attempts.at(-1)?.status }, wall);
-    return failurePayload({ url, wall, attempts, extractMode, startedAt, host, partial, hopeless: hopeless ? { kind: hopeless, seconds: settings.hopelessMaxSeconds } : null });
+    return failurePayload({ url, wall, attempts, extractMode, startedAt, host, partial, told: executionContext?.told === true, hopeless: hopeless ? { kind: hopeless, seconds: settings.hopelessMaxSeconds } : null });
   };
 
   let parsed;

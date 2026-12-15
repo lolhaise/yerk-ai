@@ -941,8 +941,8 @@ def test_t6_every_run_writes_its_spend_row_first_and_a_row_that_cannot_be_writte
                       ({"prompt": "make the sky purple", "file": "/x/photo.png", "model": "openai/gpt-image-2"}, "editing with gpt-image-2")):
         assert card.Row("t-1", LENT, card.step(LENT, args)).line() == f"{words.WORKING} {row}"
     line = not_made(words.PICTURE_NO_ROW)
-    assert line == ("\N{LARGE RED CIRCLE} the picture was not made with google/gemini-3.1-flash-image: its spend could not be "
-                    "written down, so nothing was asked for")
+    assert line == ("\N{LARGE RED CIRCLE} the picture was not made with google/gemini-3.1-flash-image: its row in the ledger "
+                    "could not be written, so nothing was asked for")
     assert lent(y, "example-room", ASKED) == {"ok": False, "error": line, "told": True}
     assert len(calls(log)) == 2 and len(ch.files) == 2 and ch.lines == [line] and len(rows(y)) == 2
 
@@ -1031,7 +1031,7 @@ def test_no_value_of_a_room_reaches_the_image_tool_as_one_of_its_own_flags(tmp_p
     taken = root_flags(got[0]["argv"][3:]) if got else []
     assert taken == [], f"the image tool would take {taken} as its own"
     assert words.PICTURE_BAD_VALUE == ("picture takes `model` as provider/model, or none for the default, and a `prompt` that does not "
-                                       "start with a dash; nothing was made or paid")
+                                       "start with a dash; nothing was made")
     assert r == {"ok": False, "error": words.PICTURE_BAD_VALUE}
     assert got == [] and rows(y) == [] and ch.files == [] and ch.lines == []
 

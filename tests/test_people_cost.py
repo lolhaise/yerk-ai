@@ -1,7 +1,12 @@
 """A person in a room with people is never told what a call cost. The session start's PAID line rides a room that answers
 the owner alone (config.owner_alone); a paid tool's answer to a room with people carries no `usd`, no price and no figure,
 a gate's refusal among them, and says nothing of money in its place; an owner room's answers are as they were. The ledger
-books every call the same either way. Every room, person, script and link here is made up."""
+books every call the same either way. And every text such a room can be handed is read here by one MONEY, each taken from where
+the code keeps it and never from a list of names: its session start (T1), every tool's text and the mechanics (T13), the brief of
+every ability (T12, T14), every line of words.py (T17), every line of the web add-on's code (T18); what only the running add-on can
+say, plugins/web/test/people-cost.test.mjs (T15, T16). So a tool, an ability or a line added later with a price in it is red here.
+Every room, person, script and link here is made up."""
+import ast
 import asyncio
 import json
 import re
@@ -11,16 +16,61 @@ from pathlib import Path
 
 from fake_channel import ConsoleChannel
 from test_pictures import lent, lent_fake, lent_room, rows
+from test_told_texts import SHAPES, _close, _escape, _string, mechanics_text, server_texts, web_texts
 from test_transcripts import PROFILE, VIDEO
 
-from yerk_ai import config, context, memory, transcribe, transcripts, voice_note, watch, words, workers
+from yerk_ai import abilities, config, context, mcp_server, memory, transcribe, transcripts, voice_note, watch, words, workers
 from yerk_ai.config import EXAMPLE_PRIVATE, OWNER_AUDIENCE, audience, owner_alone
 from yerk_ai.daemon import Yerkd
 
 ROOM, PERSON = "example-room", 31                    # PERSON: a made-up id, who the room with people answers besides the owner
 WITH_PEOPLE = {"privacy": "family", "people": [PERSON]}
 ON = "[limits]\nuncapped = true\n"                    # yerkd.toml's switch: an uncapped install
-MONEY = re.compile(r"US\$|\$\s?\d|\busd\b|\bcosts?\b|\bprices?\b|\bpaid\b|\bspen[dt]s?\b|\bfree\b|\bdollars?\b|\bmoney\b", re.I)
+# A figure, or a word of price, cost or payment: no text a room with people is handed holds one, but a SUBJECT's own.
+MONEY = re.compile(r"US\$|\$\s?\d|\b(?:usd|costs?|prices?|priced|paid|pay-per-\w+|spen[dt]s?|free|dollars?|cents?|money|bill(?:s|ed)?|"
+                   r"charge[sd]?|fees?|cheap(?:er|est)?|metered|subscriptions?)\b", re.I)
+# An ability about a price, a bill or a payment on the owner's word keeps the words of its own subject, and never an amount.
+SUBJECT = {
+    "gates": "a payment is one of the acts the gates hold for the owner's word",
+    "spending": "the owner's own card purchases are what it sorts",
+    "money-run": "the owner's own balances and spending are what it reads",
+    "text-as-you": "money is one of the subjects its texts wait for the owner's word on",
+    "free-bookings": "a booking that asks for no payment is what it fills",
+    "buy": "a purchase on the owner's word is what it does",
+    "upsell-pages": "an app that offers a plan on its own page is where it works",
+    "pay-filters": "a job board's Pay filter is where it works",
+    "order-forms": "an order on an invoice is what it sends",
+    "page-watch": "a page watched for a price",
+    "marketplace-watch": "listings under a price the person sets",
+}
+# The names in words.py that say a word of MONEY, by why no room with people is handed one; any other is red (T17).
+OWNERS_WORDS = {
+    "the owner's, a room with people given its _PEOPLE twin": "OVER_GATE VOICE_OVER_GATE TRANSCRIPTS_OVER_GATE TRANSCRIPTS_STARTED "
+                                                              "TRANSCRIPTS_AT_LINE TRANSCRIPTS_DONE",
+    "the ledger's, and the owner's reads of it": "PICTURE_PRICE PICTURE_NO_PRICE STATUS_PARTS ROOM_SPEND SPEND SPENT WEB_WHAT",
+    "an ability's state, on in its place to a room with people (abilities.state, T14)": "ABILITY",
+    "the owner's own commands and tools: /fast, /model, saved, new_room": "FAST_ON_NEXT FREE SAVED_SPENT NEW_ROOM_UNDONE NEW_ROOM_STRANDED",
+    "a build's fixes used up, no money in it": "NEED_FOLD_HELD",
+    "the texting writer's, a subject it holds and its log in the report room": "TEXTING_CLASSES TEXTING_KEYWORDS TEXTING_AMOUNT TEXTING_NO_ACCOUNT",
+}
+# The same of the web add-on's code, each literal by its file: what no room with people is handed, the tables and the owner's
+# tool list aside (TABLES), whose people's half T18 reads row by row, as the running add-on's own test does (T15).
+ADDONS_WORDS = {
+    "browser.mjs": ["a card field or a payment never goes through this browser: money is the owner's, on their own screen"],   # a site's payment
+    "common.mjs": ["INSERT INTO spend (t, room, tool, engine, usd, note) VALUES (?, ?, ?, ?, ?, ?)",              # the ledger, and stderr
+                   "yerk-web: spend rows went to web/spend-unledgered.jsonl, the ledger did not take them ( )"],
+    "fetch/image.js": ["free", "The free rung did not get the picture, and there is no Browserbase key for the paid ones."],       # `told`
+    "fetch/ladder.js": ["free rungs"],                                                                                             # `told`
+    "research.mjs": ["US$", "metered", "· cost", "Cost:", ", list price", ", billed"],      # `told`, and the spend row's note
+    "search/engines.js": ["parallel-paid returned non-JSON", "parallel-paid reply has no results array"],    # its id cut: engineFailed
+    "search/util.js": ["paid"],                                                                              # a counter's file
+    "tools.mjs": ["billed", "list price", "mode , list price"],                                              # the spend rows' notes
+    "watch.mjs": ["billed", "list price"],                                                                   # the same
+}
+NAME = re.compile(r"\w+(?:[-./:?=&]+\w+)+|#?(?:\$\d)+|/.*")      # an engine's id, a file or an address; a replacement's $1; a path
+TABLES = {"tools.mjs": ("export const SAID = {", "export const TOOLS = ["), "fetch/ladder.js": ("const WALL_TEXT = {",),
+          "watch.mjs": ("export const USAGE = `",)}      # USAGE: what `yerk web-watch --help` prints at a terminal
+LAYER = {"persona", "rulebook", "room_voice", "pinned_memory"}     # the parts of a session start that are the install's own files
 CHUNK = 840                                           # seconds a fake chunk holds (transcribe.RATE bytes a second)
 
 
@@ -101,17 +151,17 @@ def openai_key(y: Yerkd) -> None:
 
 def test_t1_a_room_with_peoples_start_holds_no_paid_line_and_no_word_of_cost(tmp_path, monkeypatch):
     """T1: on an uncapped install, a room with people's session start carries mechanics.md as a start sends it there (the
-    relay's length lifted, as every room's), with no PAID line in any part and no word of what a call cost in Yerk's own
-    (the persona and rulebook are the layer's own files, sent as they are). The checkout's path, which the mechanics name, is
-    where Yerk is and no word it says: here its folder is named for a cost."""
+    relay's length lifted, as every room's), with no PAID line in any part and no word of MONEY in one of Yerk's own: every
+    part but the LAYER's, the install's own files, sent as they are. The checkout's path, which the mechanics name, is where
+    Yerk is and no word it says: here its folder is named for a cost."""
     monkeypatch.setattr(context, "REPO", here := Path("/srv/what-a-call-cost/yerk-ai"))
     parts = start(tmp_path, people=True)
     whole = "\n".join(parts.values())
     assert context.PAID not in whole and parts["mechanics"] == context.mechanics(True, False)
     assert parts["mechanics"] == context.mechanics(True).removesuffix("\n" + context.PAID)
-    said = (parts["mechanics"] + parts["rules"]).replace(str(here), "")
-    assert str(here) in parts["mechanics"]
-    assert not re.search(r"`?usd`?|\bcosts?\b|US\$|US dollars|\bpaid call|\bprices?\b|money gates", said, re.I)
+    own = {n: t.replace(str(here), "") for n, t in parts.items() if n not in LAYER}          # a part added later is Yerk's own
+    assert str(here) in parts["mechanics"] and {"mechanics", "rules"} <= set(own) and LAYER <= set(parts)
+    assert {n: MONEY.findall(t) for n, t in own.items()} == {n: [] for n in own}
     assert list(parts) == list(start(tmp_path / "owner", people=False))          # the parts and their order as an owner room's
 
 
@@ -339,3 +389,169 @@ def test_the_people_words_say_no_money_and_keep_the_prompting_guides_shape():
     assert words.TRANSCRIPTS_STARTED_PEOPLE != words.TRANSCRIPTS_STARTED and words.TRANSCRIPTS_DONE_PEOPLE != words.TRANSCRIPTS_DONE
     assert all(MONEY.search(x) for x in (words.OVER_GATE, words.VOICE_OVER_GATE, words.TRANSCRIPTS_OVER_GATE, words.TRANSCRIPTS_AT_LINE,
                                          words.TRANSCRIPTS_STARTED, words.TRANSCRIPTS_DONE))
+
+
+# Every text a room with people can be handed, read where the code keeps it: a price in a new one is red with no test touched
+
+def briefs(y: Yerkd, message: str) -> dict[str, str]:
+    """Each ability's brief the daemon puts beside `message` in the example room (recall_for), by the ability's name."""
+    return {x["key"]: x["text"] for x in y.recall_for(ROOM, message)[0] if str(x["cite"]).startswith("yerk explain ")}
+
+
+def test_t12_an_abilitys_brief_in_a_room_with_people_names_no_cost_and_an_owner_rooms_is_as_before(tmp_path):
+    """T12: "can you do deep research on this?" brings a room with people the ability's name and state, what it does, how, by
+    its lead words, and its needs, with no `Cost:`, no `Free path:` and no word of MONEY; "can you do voice?", of one that is
+    known and not built, no `Why it is not built:` either. An owner room's brief is the whole one, to the character."""
+    tab, (people, owner) = abilities.manifest(), (daemon(tmp_path / who, people=who == "people") for who in ("people", "owner"))
+    for name, message in (("web", "can you do deep research on this?"), ("voice", "can you do voice?")):
+        ab = tab[name]
+        mark, said = abilities.state(name, ab, tab, owner.memory)
+        how = "; ".join(x.split(":", 1)[0] for x in ab.get("how", []))
+        told = (f"{name}, a Yerk AI ability ({said}): {ab['what']} " + (f"{abilities.HOW[ab.get('state', 'built')]} {how}. " if how else "")
+                + f"Needs: {ab['needs']}.")
+        more = f" Cost: {ab['price']}. Free path: {ab['free_path']}." + (f" Why it is not built: {ab['why_not']}" if "why_not" in ab else "")
+        assert briefs(owner, message)[name] == told + more and MONEY.search(more)
+        got = briefs(people, message)
+        assert not re.search(r"Cost:|Free path:|Why it is not built:", got[name]) and money(got[name], tmp_path) == []
+        assert got[name] == told and list(got) == list(briefs(owner, message))
+    assert "why_not" in tab["voice"] and people.told_cost(ROOM) is False and owner.told_cost(ROOM) is True
+
+
+def test_each_call_of_the_brief_in_the_code_hands_it_the_rooms_own_answer():
+    """`asked` and `brief` say a cost unless told not to, so a caller that says nothing would tell a room with people one: each
+    call of them in yerk_ai hands `told_cost`, and the daemon's is its one reader of the rule."""
+    said = [(f.name, ast.unparse(c)) for f in sorted((config.REPO / "yerk_ai").rglob("*.py")) for c in ast.walk(ast.parse(f.read_text()))
+            if isinstance(c, ast.Call) and ast.unparse(c.func) in ("abilities.asked", "abilities.brief")]
+    assert said == [("daemon.py", "abilities.asked(prompt, self.memory, told_cost=self.told_cost(room))")]
+
+
+def test_t13_no_tool_of_the_daemon_and_no_line_of_the_mechanics_names_a_price():
+    """T13: every tool's text in mcp_server.py, by the collector that reads them off its syntax tree, and mechanics.md whole
+    hold no word of MONEY; nor does any tool as the server hands it, its every parameter and each value its text reads. One
+    text for every room: what a call cost is in an owner room's answer (`usd`), never in a description."""
+    read = server_texts() + mechanics_text()
+    assert len(read) > 25 and [f"{t.key}, line {t.where[1]}: {w}" for t in read for w in MONEY.findall(t.text)] == []
+    served = asyncio.run(mcp_server.build(None, 0, None).list_tools())          # type: ignore[arg-type]
+    assert len(served) > 25 and [f"{t.name}: {w}" for t in served for w in MONEY.findall(t.model_dump_json())] == []
+
+
+def test_t14_the_brief_of_every_ability_names_no_price_in_a_room_with_people(tmp_path):
+    """T14: the brief of every entry of abilities.toml, by the real `asked` at one of its own phrases and the real `brief`, told
+    no cost, holds no word of MONEY, in every state it can be in (its key there or not, its programs there or not); a SUBJECT's
+    may hold its subject's words, never an amount, and each of them does, so the list names none that needs no place on it."""
+    y, tab = daemon(tmp_path, people=True), abilities.manifest()
+    keyed = tmp_path / "keyed"
+    (keyed / "secrets").mkdir(parents=True)
+    for k in {one for ab in tab.values() for x in ab.get("keys", []) for one in str(x).split("|")}:
+        (keyed / "secrets" / f"{k}.key").write_text("placeholder\n")
+    s = y.memory
+    ready = type("Ready", (), {"private": keyed, "state": s.state, "embeddings_key": keyed / "secrets" / "openai.key"})()
+    fired = {}
+    for name, ab in tab.items():
+        texts = [abilities.brief(name, ab, tab, x, told_cost=False) for x in (s, ready)]
+        for phrase in ab.get("asked_as", [])[:1]:
+            assert {"key": name, "text": texts[0], "cite": f"yerk explain {name}"} in abilities.asked(phrase, s, tab, told_cost=False)
+        said = " ".join(texts)
+        if name == abilities.SELF:                            # its census names every ability: a SUBJECT's name is its name
+            said = re.sub(rf"\b(?:{'|'.join(map(re.escape, SUBJECT))})\b", "", said)
+        fired[name] = [x[0] for x in (SHAPES["amount"] if name in SUBJECT else MONEY).finditer(said)]
+        assert name not in SUBJECT or MONEY.search(said), f"{name} says no word of MONEY: take it off SUBJECT"
+    assert {n: w for n, w in fired.items() if w} == {} and set(SUBJECT) <= set(tab)
+
+
+def lines_of(value: object) -> list[str]:
+    """Every text in a value of words.py: a string, a pattern, and those in a table or a list of them."""
+    if isinstance(value, dict):
+        return [x for pair in value.items() for v in pair for x in lines_of(v)]
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return [x for v in value for x in lines_of(v)]
+    return [value] if isinstance(value, str) else [value.pattern] if isinstance(value, re.Pattern) else []
+
+
+def test_t17_each_line_of_the_daemons_words_that_names_a_price_is_one_no_room_with_people_is_handed():
+    """T17: words.py holds the lines the daemon says; each whose text (its format fields out) says a word of MONEY is on
+    OWNERS_WORDS, with why no room with people is handed it, so a new one is red until it says no price or has its place
+    there. Each owner's line with a people twin has it, and watch's, the transcripts', the picture's and the folded message's,
+    which every room is handed, say none."""
+    named = {n: [w for x in lines_of(v) for w in MONEY.findall(re.sub(r"\{[^{}]*\}", "", x))] for n, v in vars(words).items() if n.isupper()}
+    listed = [n for names in OWNERS_WORDS.values() for n in names.split()]
+    assert {n: w for n, w in named.items() if w and n not in listed} == {} and [n for n in listed if not named[n]] == []
+    assert all(not named[f"{n}_PEOPLE"] for n in next(iter(OWNERS_WORDS.values())).split())
+    assert len(named) > 500 and {"WATCH_FROM_CAPTIONS", "TRANSCRIPTS_CAPTIONS", "FROM_CAPTIONS", "PICTURE_OFF", "FOLDED_OWNER_IN"} <= set(named)
+
+
+def literals(src: str, i: int = 0, end: int | None = None) -> list[str]:
+    """Every string and template in JavaScript source, comments and regular expressions out; a template's ${...} is one blank
+    in its text and its own literals are read in their turn."""
+    end, last, out = len(src) if end is None else end, "(", list[str]()
+    while i < end:
+        c = src[i]
+        if src.startswith(("//", "/*"), i):
+            i = (src.find("\n", i) % (len(src) + 1)) if src[i + 1] == "/" else src.index("*/", i) + 2
+            continue
+        if c in "\"'":
+            text, i = _string(src, i)
+            out.append(text)
+        elif c == "`":
+            text, i = "", i + 1
+            while src[i] != "`":
+                if src[i] == "\\":
+                    more, i = _escape(src, i)
+                elif src.startswith("${", i):
+                    more, start, i = " ", i + 2, _close(src, i + 2)
+                    out += literals(src, start, i - 1)
+                else:
+                    more, i = src[i], i + 1
+                text += more
+            out.append(text)
+            i += 1
+        elif c == "/" and last in "(,=:[!&|?{};>":               # a regular expression where a value starts, else a division
+            i, inside = i + 1, False
+            while src[i] != "/" or inside:
+                inside = (inside or src[i] == "[") and src[i] != "]"
+                i += 2 if src[i] == "\\" else 1
+            i += 1
+        else:
+            last, i = (last if c.isspace() else c), i + 1
+            continue
+        last = "x"                                               # a value just ended: a slash after it divides
+    return out
+
+
+def addon_words(lib: Path) -> dict[str, list[str]]:
+    """Each literal of the add-on's code that says a word of MONEY, by its file, TABLES out; a NAME is no sentence."""
+    out = {}
+    for f in sorted([*lib.rglob("*.mjs"), *lib.rglob("*.js")]):
+        src = f.read_text()
+        for opens in TABLES.get(name := str(f.relative_to(lib)), ()):
+            assert src.count(opens) == 1, f"{name}: {opens} is not there once"
+            at = src.index(opens)
+            closes = {"{": "\n};\n", "[": "\n];\n"}.get(opens[-1], "`;\n")
+            src = src[:at] + src[src.index(closes, at) + len(closes):]
+        out[name] = [said for x in literals(src) if MONEY.search(said := " ".join(x.split())) and not NAME.fullmatch(said)]
+    return out
+
+
+def test_t18_each_line_of_the_web_add_ons_code_that_names_a_price_is_one_no_room_with_people_is_handed(tmp_path):
+    """T18: every string and template of plugins/web/lib that says a word of MONEY is on ADDONS_WORDS, or in a table (TABLES)
+    whose people's half says none: each row of SAID, and each tool of TOOLS and wall of WALL_TEXT that says one has its words
+    for a room with people beside it. So a refusal, a wall, an engine or a first line added anywhere in it with a price is red
+    here, in the suite the gate runs. A made-up line planted in a copy is found, in a string, a template and a template's own
+    value, and not in a comment or a regular expression."""
+    lib = config.REPO / "plugins" / "web" / "lib"
+    found = addon_words(lib)
+    assert len(found) >= 20 and sum(len(literals(f.read_text())) for f in lib.rglob("*.mjs")) > 1000
+    assert {f: [x for x in got if x not in ADDONS_WORDS.get(f, [])] for f, got in found.items()} == {f: [] for f in found}
+    assert {f: [x for x in want if x not in found[f]] for f, want in ADDONS_WORDS.items()} == {f: [] for f in ADDONS_WORDS}
+
+    def table(file: str, opens: str) -> str:
+        return (lib / file).read_text().split(opens, 1)[1].split(f"\n{opens[-1].translate({91: 93, 123: 125})};\n", 1)[0]
+    rows = re.findall(r'\[("(?:[^"\\]|\\.)*"), "(?:[^"\\]|\\.)*"\]', table("tools.mjs", "export const SAID = {"))
+    assert len(rows) >= 17 and [x for x in rows if MONEY.search(x)] == []
+    beside = set(re.findall(r'^    name: "(\w+)"', table("tools.mjs", "const UNTOLD = ["), re.M))
+    assert {t.key.split(".")[0] for t in web_texts() if MONEY.search(t.text)} <= beside
+    walls, untold = (dict(re.findall(r"^  (\w+): (\[.*\]),$", table("fetch/ladder.js", x), re.M)) for x in ("const WALL_TEXT = {", "const WALL_UNTOLD = {"))
+    assert len(walls) >= 20 and {w for w, said in walls.items() if MONEY.search(said)} <= set(untold) <= set(walls)
+    (tmp_path / "made-up.mjs").write_text("// a comment: costs US$0.10\nconst r = /paid a price/;\nconst half = (a) => a / 2 + 4 / 2;\n"
+                                          "export const a = 'it is free here', b = `read ${half(n) ? `a paid page ${n}` : \"no\"} for US$${n}`;\n")
+    assert addon_words(tmp_path) == {"made-up.mjs": ["it is free here", "a paid page", "read for US$"]}

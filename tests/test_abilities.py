@@ -754,7 +754,7 @@ def test_a_room_asked_why_a_worker_waits_while_an_account_has_its_usage_back_hea
     text = found[0]["text"]
     assert text.startswith(f"usage-back, a Yerk AI ability ({words.ability('on')[1]}): An account's rest ends when its usage "
                            "comes back early")
-    assert "the account is free again within about 15 minutes" in text and "so Fable's week never holds Opus" in text
+    assert "the account is open again within about 15 minutes" in text and "so Fable's week never holds Opus" in text
     assert [e["key"] for e in abilities.asked("the card says it is still resting, until Sun 3a", y.memory, TAB)] == ["usage-back"]
     assert not abilities.asked("the dog is resting on the couch until dinner", y.memory, TAB)
 

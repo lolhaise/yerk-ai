@@ -4,6 +4,8 @@
 # tier: "free" runs on the box; "key" needs a provider key the user adds; "paid" is metered or a
 # subscription, with the provider and the price named. `free_path` is what runs without the key or
 # the payment, or "none". Abilities still to come say so in `layer`.
+# `what`, `needs` and the lead words of each `how` (before its colon) are said in every room, one with people too, so they
+# name no price; `price`, `free_path` and `why_not` are the owner's to read (tests/test_people_cost.py).
 # state: "built" ships in this repo; "described" is known and not built (decision 26): it says what
 # it is, `how` it would be built, what it would need and cost, and `why_not`. `yerk abilities` shows
 # it as known, not built; `yerk explain` and a room message naming one of its `asked_as` phrases
@@ -35,7 +37,7 @@ how = [
 ]
 tier = "paid"
 provider = "a realtime speech vendor (speech to text and text to speech)"
-needs = "a voice channel or a phone line the harness can join, a realtime speech vendor's key in the private folder, and the room's Claude Code subscription for the words"
+needs = "a voice channel or a phone line the harness can join, a realtime speech vendor's key in the private folder, and the room's Claude Code account for the words"
 price = "the speech vendor's per-minute price for listening and speaking, paid to the vendor; no vendor is chosen, so no price is named here; the words cost nothing beyond the Claude subscription"
 free_path = "none for live talk: text rooms are the free path"
 why_not = "The owner's call: not worth shipping in the public harness. Realtime voice is hard to make good, most users never need it, and it would pull a paid vendor into the core. It stays described here so Yerk knows how it would work and can say so when asked."
@@ -217,13 +219,13 @@ upgrade = "jobs"
 
 [abilities.stocks]
 state = "described"
-what = "Stock quotes and fundamentals from a free quote source, and an alert only when a holding moves more than a set percent."
+what = "Stock quotes and fundamentals from a quote source, and an alert only when a holding moves more than a set percent."
 how = [
   "Quotes and fundamentals: a free quote source, no key.",
   "Holdings in the private folder; an alert job that posts only past the threshold.",
 ]
 tier = "free"
-needs = "a free quote source and the jobs ability for the alert"
+needs = "a quote source and the jobs ability for the alert"
 price = "none"
 free_path = "this is the free path"
 why_not = "After the rooms move."
@@ -259,7 +261,7 @@ asked_as = ["text her for me", "text him for me", "text them for me", "send a te
 
 [abilities.delete-outside]
 state = "built"
-what = "The delete tool on Yerk's own MCP server: a room the owner orders to delete files or folders outside its work folder (old crash dumps, a full trash, old backups, to free the disk) names their whole paths, and the daemon deletes them for good, not to the trash, once the owner has read each path in the room and said the approval word; a room's shell deletes only inside its work folder, and Claude Code's sandbox keeps the rest of the disk read-only to it."
+what = "The delete tool on Yerk's own MCP server: a room the owner orders to delete files or folders outside its work folder (old crash dumps, a full trash, old backups, to make room on the disk) names their whole paths, and the daemon deletes them for good, not to the trash, once the owner has read each path in the room and said the approval word; a room's shell deletes only inside its work folder, and Claude Code's sandbox keeps the rest of the disk read-only to it."
 how = [
   "Shown first: the delete-outside gate holds each call and shows the room every path whole with what it is (a file and its size on disk, a folder, a link); the owner's approval word releases that exact call once, and the daemon deletes only a call the gate released, so a rule turned off or a hook that failed open deletes nothing.",
   "Before the ask: a person's room, a path that is not whole, not there or not its own real path (a link or a `..` on its way, so the path shown is the path deleted), the root, a top folder, the home folder, a mounted disk or a folder holding one, and Yerk AI's own folders (its code, its state and private folders, the memory, an account's folder) or one holding them are refused at the gate, so the owner is never asked to approve a delete that would not run.",
@@ -351,7 +353,7 @@ asked_as = ["do i have to say approve", "instead of approve", "just say send it"
 
 [abilities.mail-watch]
 state = "built"
-what = "A watch on the owner's mail that tells its room once when an email the room sent is answered, or when mail from a named sender or with named words in its subject lands: a script job with deliver \"tell\" whose line is `yerk mail-watch` reads the headers of new mail each run with no model and for no money, prints nothing until a mail matches, then prints one line that says where each mail is and never a word its sender wrote, and tells of each mail once."
+what = "A watch on the owner's mail that tells its room once when an email the room sent is answered, or when mail from a named sender or with named words in its subject lands: a script job with deliver \"tell\" whose line is `yerk mail-watch` reads the headers of new mail each run with no model, prints nothing until a mail matches, then prints one line that says where each mail is and never a word its sender wrote, and tells of each mail once."
 how = [
   "The read: one connection a run to the mail server [gmail] names, with the email tool's own login; INBOX and the spam box opened read only, and of the mail new since the last run only its arrival time and seven header fields (BODY.PEEK): no body, and nothing marked, moved or deleted. An answer names in its In-Reply-To or References the Message-ID of an email the room sent, read from the email tool's gate rows of the last --days (default 14); --from (an address or @domain) and --subject name other mail, matched here and never by the server's search.",
   "The line: one a run, at most five mails oldest first, each as what it is (an answer to the email sent to whom and when, or a match for a rule), its box, its UID and its arrival time, never its sender's name, address, subject or words, so the room reads the mail with its mail reader before it acts on it; a first run keeps old matches of a rule quiet, and --show prints the last two days by hand and keeps nothing.",
@@ -1090,7 +1092,7 @@ how = [
   "Pass 1: OpenAI whisper-1 on every chunk; a segment both near silence and low in confidence is dropped, the made-up line whisper writes over quiet.",
   "Pass 2: with a Groq key, Groq whisper-large-v3-turbo on the same chunks, the two aligned word by word; a segment where they differ on more than 3 words in 10 is marked uncertain with both readings, so a room gives it as unsure.",
   "Speakers: with a Meta key, Meta's Muse Voice Transcribe in DIARIZATION mode says who talks when, on 540-second mono 16 kHz WAV windows starting every 450 s, so each shares 90 s with the next (one request takes 10 minutes at most). Its letters (A, B) hold for one request only, so they are reconciled across windows by the speaking time they share in each overlap, and each whisper-1 segment takes the letter covering most of it; the words and their times stay whisper-1's. Letters, not names: the file's speakers line tells the room to say who is who as a guess unless the owner says. One voice writes no letters; a missing key or a failed window leaves the words unlabelled and the speakers line says why.",
-  "Spend: every paid call is a spend row in the ledger, the morning diff says the day's total, and a recording past US$1 waits for the owner's yes.",
+  "Its ledger row: every paid call is a spend row in the ledger, the morning diff says the day's total, and a recording past US$1 waits for the owner's yes.",
 ]
 tier = "key"
 keys = ["openai"]
@@ -1109,7 +1111,7 @@ what = "How each line of a recording was said, in the transcribe tool's one file
 how = [
   "Read: each 14-minute chunk's mp3 goes to Gemini with that chunk's whisper-1 lines, numbered, while the speakers are worked out, and it answers the numbers of the lines whose delivery carries more than their words, a note each, at low thinking.",
   "Check: a note goes on its line only when every word it stresses or quotes is in that line, in double or single quotes, straight or curly, read in the whole note before it is cut to fit, so the words and their times stay whisper-1's; a note naming another line or a word of its own is left out and counted in the tone line.",
-  "Spend: each read is one spend row for the tokens its answer says it used, and its estimate joins the US$1 gate's; a read that fails leaves its chunk's lines without notes, and the tone line says why.",
+  "Its ledger row: each read is one spend row for the tokens its answer says it used, and its estimate joins the US$1 gate's; a read that fails leaves its chunk's lines without notes, and the tone line says why.",
 ]
 tier = "key"
 keys = ["openai", "gemini"]
@@ -1130,7 +1132,7 @@ how = [
   "Sound: loudness to -14 LUFS, then opus at 48 kHz in an ogg file, what Discord plays as a voice message.",
   "Check: the first 20 seconds are read back by whisper-1 and must match the script's opening; a note that does not is deleted and the room told, so a note is never handed back unheard.",
   "Send: `send` posts it with no text as a voice message (flag 8192, its duration and waveform); one Discord refuses goes as the plain audio file, and the room says so.",
-  "Spend: every paid call is a spend row in the ledger, the morning diff says the day's total, and a note past US$1 waits for the owner's yes.",
+  "Its ledger row: every paid call is a spend row in the ledger, the morning diff says the day's total, and a note past US$1 waits for the owner's yes.",
   "English only: the voice and the check are English; another language needs another voice and another check.",
 ]
 tier = "paid"
@@ -1211,7 +1213,7 @@ what = "Makes a picture from words, or edits one sent to the room, with the box'
 how = [
   "The lend: the daemon, never the room's shell, runs `openclaw infer image generate`, or `edit` with the room's picture as --file, with --json and --output a new name in the room's own folder, and moves the picture into its work/pictures/ (YERK_OPENCLAW names another program).",
   "Models: google/gemini-3.1-flash-image when the room names none; google/gemini-3-pro-image, openai/gpt-image-2 or xAI's when it names one OpenClaw has set up.",
-  "Spend: each run writes its spend row before it starts, and a row not written stops it; after, the row says the model, generate or edit, the bytes back, ok or why not, and the price when OpenClaw states one, else price not stated. The room's card line names the model.",
+  "Its ledger row: each run writes its spend row before it starts, and a row not written stops it; after, the row says the model, generate or edit, the bytes back, ok or why not, and the price when OpenClaw states one, else price not stated. The room's card line names the model.",
   "A failure: a run that made no picture (a refusal, a timeout, no tool) says so in the room in one line.",
 ]
 tier = "key"
@@ -1506,7 +1508,7 @@ state = "described"
 what = "Pulls a video's transcript from a video site, with timestamps, cached; a video link in a room fetches it on its own."
 how = [
   "The site's own caption tracks through a download tool, one track chosen, never an auto-translated one.",
-  "A cache, so a second ask for the same video is free.",
+  "A cache, so a second ask for the same video is answered from it.",
 ]
 tier = "free"
 needs = "a caption download tool on the box"
@@ -1521,7 +1523,7 @@ state = "described"
 what = "Reads a post on X with the author's own thread replies, or researches what people there are saying about something."
 how = [
   "A post link is read as the whole thread: the author's own replies carry most of it.",
-  "Search over recent posts through the site's API on its pay-per-use plan.",
+  "Search over recent posts through the site's API.",
 ]
 tier = "paid"
 provider = "the X API's pay-per-use plan"
@@ -1949,7 +1951,7 @@ asked_as = ["push my code", "open a pull request", "git sync"]
 
 [abilities.account-relogin]
 state = "described"
-what = "Signs a subscription account back in when its login runs out, hands-free, and checks each account lane is signed into its own account."
+what = "Signs an account back in by itself when its login runs out, and checks each account lane is signed into its own account."
 how = [
   "A sign-in through the browser ability when an account's login expires.",
   "A check that each lane runs on the account it names, from what really executed and not from what was requested.",
@@ -1963,7 +1965,7 @@ asked_as = ["sign back in", "login expired", "relogin"]
 
 [abilities.usage-back]
 state = "built"
-what = "An account's rest ends when its usage comes back early. A rate limit rests an account for the model it hit until the reset the limit names, often days off; when its usage comes back before that (a reset ahead of its time), the account is free again within about 15 minutes, so the next pick, a room's turn or a worker's start, takes it rather than skipping it for a busy account. yerkd reads each account's meters with Claude Code's own /usage about every 15 minutes (no model call), and /status reads them when asked: a reading taken after the rest began with no meter binding its model full (the session, the week, and that model's own week, so Fable's week never holds Opus) ends the rest. A billing, login or hand rest is no usage and stands. A limit no meter shows is tried once: a turn that hits it again before the old end rests the account to that end, no reading ending it, until a reply on the account."
+what = "An account's rest ends when its usage comes back early. A rate limit rests an account for the model it hit until the reset the limit names, often days off; when its usage comes back before that (a reset ahead of its time), the account is open again within about 15 minutes, so the next pick, a room's turn or a worker's start, takes it rather than skipping it for a busy account. yerkd reads each account's meters with Claude Code's own /usage about every 15 minutes (no model call), and /status reads them when asked: a reading taken after the rest began with no meter binding its model full (the session, the week, and that model's own week, so Fable's week never holds Opus) ends the rest. A billing, login or hand rest is no usage and stands. A limit no meter shows is tried once: a turn that hits it again before the old end rests the account to that end, no reading ending it, until a reply on the account."
 tier = "free"
 needs = "Claude Code's /usage on each account's own login, as the status card reads it (a one-year token cannot read the meters)"
 free_path = "this is the free path"
@@ -2045,14 +2047,14 @@ asked_as = ["claude code mod", "status line", "slash command"]
 state = "built"
 what = "Heavy work leaves the room: the worker tool and `yerk worker start|list|stop|report` run a headless claude -p with a brief, a staging folder, a TASKS.md and a report, as its own systemd unit that outlives the daemon, with its own card in the room (a row per TASKS.md line, ticked live), the card settled and one short relay turn when it ends; none when its last message is exactly NO_REPLY, however it was started (the tool, or `yerk worker start` in a timer's script, at any --effort): its card settles quiet and the ledger says why. `yerk status` lists the running ones against the ledger."
 tier = "free"
-needs = "systemd user units (systemd-run --user) and Linux inotify; an account from accounts.toml, the same subscription the rooms run on"
+needs = "systemd user units (systemd-run --user) and Linux inotify; an account from accounts.toml, the same ones the rooms run on"
 free_path = "this is the free path"
 asked_as = ["worker from a script", "silent worker", "worker ends silently", "ends silently on no_reply"]
 layer = 5
 
 [abilities.worker-addons]
 state = "built"
-what = "A worker an owner room starts gets the room's own add-on tools it names, such as the browser plug-in's browser, so a long form-filling job runs outside the room while the room stays free to talk (need 83 of 2026-11-10: a worker had no browser tool and stopped in under a minute)."
+what = "A worker an owner room starts gets the room's own add-on tools it names, such as the browser plug-in's browser, so a long form-filling job runs outside the room while the room stays open to talk (need 83 of 2026-11-10: a worker had no browser tool and stopped in under a minute)."
 how = [
   "The worker tool's `addons`: a tool's name as the room has it, or a server's name for each of its tools the room's allow list names; one the room has not, or a server whose rooms.toml table passes a credential, refuses the start whole.",
   "The server runs as the room runs it, from its own table, told the worker's id and folder, so the browser plug-in acts on the room's tabs, holds a brake lease of its own and saves its pictures in the worker's folder.",
@@ -2071,7 +2073,7 @@ layer = 5
 # (EROFS), and it read each page by a plain GET from its shell; filed 2026-11-18.
 [abilities.worker-web]
 state = "built"
-what = "A worker given the web plug-in (the worker tool's `addons`, or its room's `worker_addons`) reads pages, searches and saves pictures as its room does: the plug-in, told it runs in a worker, keeps its state in the worker's own folder, since the worker's unit sees Yerk's state folder read-only, where every web_fetch failed on the free rungs' shared rate window. A worker from a room with people is the exception: its add-ons run outside its unit and can write the state folder, so its web state stays there with the rooms', never in a folder its shell can write."
+what = "A worker given the web plug-in (the worker tool's `addons`, or its room's `worker_addons`) reads pages, searches and saves pictures as its room does: the plug-in, told it runs in a worker, keeps its state in the worker's own folder, since the worker's unit sees Yerk's state folder read-only, where every web_fetch failed on the shared rate window of the machine's own rungs. A worker from a room with people is the exception: its add-ons run outside its unit and can write the state folder, so its web state stays there with the rooms', never in a folder its shell can write."
 how = [
   "Where it writes: web/ in the worker's own folder holds its rate window, site memory, call logs, meters and its stealth browser's profile; Yerk's state folder stays read-only to the worker, whose shell shares the plug-in's mounts, so a worker writes nothing a room's process reads. A worker from a room with people: Yerk's state folder's web/, as a room's process.",
   "The caps: each free read counts the one window every room's process books with the worker's own, 30 a minute and 6 a host, so a worker's reads keep to the caps with the rooms'; the rooms do not count a worker's window, which its shell could write; a people worker's add-ons book in the shared window itself. You.com's 100 searches a day count the same way.",
@@ -2300,7 +2302,7 @@ asked_as = ["messages from the website", "the website's webhook", "chat on the w
 # writes), so a person had to run it.
 [abilities.new-room]
 state = "built"
-what = "Makes a new room for a person when the owner asks an owner room for one, for a test or for someone new: the room's `new_room` tool makes a private Discord channel NAME-on-yerk with the person let in by their Discord user id (the owner's own for a test the owner plays) and the room behind it, made like a person room on Discord (its `like`, else the last one) by `yerk room add`'s own road, so that room's wall is reused and nothing else of it: sealed, a layer of its own with a new persona and rulebook from the person template (no file of that room's read; a value of it naming that room or holding one of its folders stops it), the channel letting in the owner, the bot and the person alone, the voice file the room names (in a folder it writes itself, its work folder or one its shell's sandbox lets it write, never one holding or inside Yerk's or an account's, never its layer or a `read` folder; never a hidden name there, a secret or a text of a secret's shape; read part by part with no link on the way, within the room_voice budget), its persona's section on its person filled with the room's one sentence on who the person is and the owner's name ([import] me), the block loaded and through the people guard before anything is written, rooms.toml backed up first; no test webhook; a name a channel has already refused, as is one Yerk writes a folder of at the private folder's top (backups, memory, secrets), there yet or not. Two calls run one at a time, a setup switch waiting too, and rooms.toml is read again just before the block is written, so neither loses a block. Only on the owner's own words of that turn, or their standing word for its `like` for a room the owner alone is let into (`standing-rooms`), in the owner's own rooms, the tool on no other room's allow. A failure after the channel is made deletes it and puts the rest back, rooms.toml's block by its own text, so the name is free again, or the answer says what stays. Then the quiet restart `yerk setup on` uses, which puts rooms.toml and the new layer back when yerkd gives no status on them; the channel stays then. `yerk room add NAME` with no --from makes one the same way from a terminal."
+what = "Makes a new room for a person when the owner asks an owner room for one, for a test or for someone new: the room's `new_room` tool makes a private Discord channel NAME-on-yerk with the person let in by their Discord user id (the owner's own for a test the owner plays) and the room behind it, made like a person room on Discord (its `like`, else the last one) by `yerk room add`'s own road, so that room's wall is reused and nothing else of it: sealed, a layer of its own with a new persona and rulebook from the person template (no file of that room's read; a value of it naming that room or holding one of its folders stops it), the channel letting in the owner, the bot and the person alone, the voice file the room names (in a folder it writes itself, its work folder or one its shell's sandbox lets it write, never one holding or inside Yerk's or an account's, never its layer or a `read` folder; never a hidden name there, a secret or a text of a secret's shape; read part by part with no link on the way, within the room_voice budget), its persona's section on its person filled with the room's one sentence on who the person is and the owner's name ([import] me), the block loaded and through the people guard before anything is written, rooms.toml backed up first; no test webhook; a name a channel has already refused, as is one Yerk writes a folder of at the private folder's top (backups, memory, secrets), there yet or not. Two calls run one at a time, a setup switch waiting too, and rooms.toml is read again just before the block is written, so neither loses a block. Only on the owner's own words of that turn, or their standing word for its `like` for a room the owner alone is let into (`standing-rooms`), in the owner's own rooms, the tool on no other room's allow. A failure after the channel is made deletes it and puts the rest back, rooms.toml's block by its own text, so the name can be used again, or the answer says what stays. Then the quiet restart `yerk setup on` uses, which puts rooms.toml and the new layer back when yerkd gives no status on them; the channel stays then. `yerk room add NAME` with no --from makes one the same way from a terminal."
 tier = "free"
 needs = "a person room on Discord to make it like, and Yerk's bot with Manage Channels on the server; nothing to set"
 free_path = "this is the free path"
@@ -2316,7 +2318,7 @@ asked_as = ["add a test sender", "a test webhook for this room", "put this key w
 
 [abilities.retention]
 state = "built"
-what = "Keeps the state folder from growing forever: `yerk retention` runs each night (units/yerk-retention.timer) and keeps a room's stream log and assembled log 14 days, gzipped a day at a time; a room's Claude Code transcripts 30 days after their last write, and never the session the room is on, one written in the last 24 hours or one of a room mid-turn or with a message waiting; the ledger's timing rows 90 days; a finished worker's folder and its transcript 30 days, what its run built (an environment, a cache folder) and its pytest temp folders 1 day; a room's scratch, its work folder but the person's files and any top folder holding a file named KEEP, and the copies of what it sent, 2 days, and past 500 MB its oldest files first, never one written in the last hour or while the room has a turn running; a swept room finds what went where, and for how long, in its work/RETENTION.md. A worker's built and pytest folders can be built again, so they are deleted where they stand; nothing else is deleted on the spot: what leaves waits 7 days in the state folder's trash, a room's scratch 1 day, so a wrong rule costs a week (scratch: a day), not data. It never touches the memory tree, the private folder, a room's attachments, a KEEP folder or a file still open. The days are [retention] in yerkd.toml; `yerk retention --dry-run` says what would go and how much, and the morning diff says what went and from which room's folders."
+what = "Keeps the state folder from growing forever: `yerk retention` runs each night (units/yerk-retention.timer) and keeps a room's stream log and assembled log 14 days, gzipped a day at a time; a room's Claude Code transcripts 30 days after their last write, and never the session the room is on, one written in the last 24 hours or one of a room mid-turn or with a message waiting; the ledger's timing rows 90 days; a finished worker's folder and its transcript 30 days, what its run built (an environment, a cache folder) and its pytest temp folders 1 day; a room's scratch, its work folder but the person's files and any top folder holding a file named KEEP, and the copies of what it sent, 2 days, and past 500 MB its oldest files first, never one written in the last hour or while the room has a turn running; a swept room finds what went where, and for how long, in its work/RETENTION.md. A worker's built and pytest folders can be built again, so they are deleted where they stand; nothing else is deleted on the spot: what leaves waits 7 days in the state folder's trash, a room's scratch 1 day, so a wrong rule leaves a week (scratch: a day) to undo it and loses no data. It never touches the memory tree, the private folder, a room's attachments, a KEEP folder or a file still open. The days are [retention] in yerkd.toml; `yerk retention --dry-run` says what would go and how much, and the morning diff says what went and from which room's folders."
 tier = "free"
 needs = "a systemd user timer (units/yerk-retention.timer) and Linux /proc, which says what is still open"
 free_path = "this is the free path"
@@ -2499,7 +2501,7 @@ command = "curate --rules"
 
 [abilities.web]
 state = "built"
-what = "Web reach for the rooms that attach it, as one plug-in outside the harness (plugins/web, an MCP server): web_fetch reads a page with a plain read from the machine first, then its own stealth browser and captcha solver when they are installed, then a paid cloud browser, names the wall when a page stays shut (a login, a captcha, a region) and remembers per site which step read it; web_search asks a paid engine first and keyless ones behind it; web_research runs one cited research job at a fixed price and keeps its answer as a file in the room's work folder; web_image saves one picture from a post or a page (a jpeg, png, gif or webp, read plainly from the machine first and by the paid cloud fetch only when a site refuses that) into the room's work folder, where the room's Read shows it; every paid call is a spend row, and the morning diff says the day's total."
+what = "Web reach for the rooms that attach it, as one plug-in outside the harness (plugins/web, an MCP server): web_fetch reads a page with a plain read from the machine first, then its own stealth browser and captcha solver when they are installed, then a cloud browser, names the wall when a page stays shut (a login, a captcha, a region) and remembers per site which step read it; web_search asks an engine with a key first and keyless ones behind it; web_research runs one cited research job and keeps its answer as a file in the room's work folder; web_image saves one picture from a post or a page (a jpeg, png, gif or webp, read plainly from the machine first and by the cloud fetch only when a site refuses that) into the room's work folder, where the room's Read shows it; every call on a key is a row in the ledger, and the morning diff says the day's total."
 tier = "free"
 needs = "Node 22.13 or newer and `yerk setup on browser` once: the plug-in's packages, and its server and tools under rooms.toml's [defaults] for every owner room (rooms.toml.example); every key is optional"
 price = "nothing without keys; with them, each provider's own price, paid to it (October 2026): a search about 0.7 US cents on Exa or 0.1 on Parallel, a cloud-browser read inside its plan's included calls and hours, a research run 1.2 to 50 US cents by effort under one daily cap of two US dollars for every room"
@@ -2531,7 +2533,7 @@ asked_as = ["apply to jobs for me", "fill in this application", "fill out the fo
 # the one real Chrome on the owner's PC was the owner's browser plug-in's, which serves owner rooms only.
 [abilities.room-chrome]
 state = "built"
-what = "The room's own browser as a real Google Chrome on the owner's PC, with a profile of the room's own there: with browserEngine \"chrome\" in web.json's fetch section, the web plug-in's web_browser starts the PC's own Chrome on one folder a room under browserChromeProfiles and drives it over its debug port, so a site sees the browser a person uses and nothing is paid for; never the owner's own profile, the owner's browser plug-in's or another room's."
+what = "The room's own browser as a real Google Chrome on the owner's PC, with a profile of the room's own there: with browserEngine \"chrome\" in web.json's fetch section, the web plug-in's web_browser starts the PC's own Chrome on one folder a room under browserChromeProfiles and drives it over its debug port, so a site sees the browser a person uses; never the owner's own profile, the owner's browser plug-in's or another room's."
 how = [
   "One Chrome a room, started on the first open: its profile folder named by the room under browserChromeProfiles (the PC's folder as the box sees it, /mnt/<drive>/...), its window a real one on the PC's screen, never headless and never flagged as automated; the room's browser closing quits it, the profile and its sign-ins kept for the next start.",
   "Its own port: the first of browserChromePort's range (9300, browserChromePortCount 16 ports) that no Chrome answers, the room's own last one first, and the connection goes to the browser its own profile's DevToolsActivePort names, its port and its own id, which no other room's Chrome answers.",
@@ -2606,7 +2608,7 @@ asked_as = ["open the live view from home", "the live view from outside my netwo
 
 [abilities.web-watch]
 state = "built"
-what = "A watch that asks the web one yes or no question and tells its room once: a script job with deliver \"tell\" whose line is `yerk web-watch \"QUESTION\"` makes one paid search a run and no model call, prints nothing until the search engine reads the answer as yes at or above its line, then prints one line with the reading and at most three site names, never a page's own words, and stops searching. It is a search engine's reading and not a fact, so the room looks before it tells anyone."
+what = "A watch that asks the web one yes or no question and tells its room once: a script job with deliver \"tell\" whose line is `yerk web-watch \"QUESTION\"` makes one search a run and no model call, prints nothing until the search engine reads the answer as yes at or above its line, then prints one line with the reading and at most three site names, never a page's own words, and stops searching. It is a search engine's reading and not a fact, so the room looks before it tells anyone."
 how = [
   "The search: `yerk web-watch` runs the web plug-in's watch (plugins/web/watch.mjs) under node, which asks Exa the question about its own results in the same call, a reading of yes from 0 to 1; never the other engines, which answer no question.",
   "The line: --line, above 0.5 and below 1, 0.9 unless given; --query, --site and --days shape the search; --show prints the reading once by hand and keeps nothing. Each question keeps one state file in the watch's own folder, so once it has spoken no run searches or books again.",
@@ -2624,7 +2626,7 @@ asked_as = ["tell me when it is announced", "let me know when it launches", "wat
 
 [abilities.bookings-guest]
 state = "built"
-what = "Reads a Microsoft Bookings page (Bookings with me) the way a guest sees it, with no sign-in: web_fetch adds the anonymous flag every share link Microsoft makes carries when a link lacks it, so no rung lands on Microsoft's sign-in, and the machine's own browser clicks Continue as guest on the page's sign-in-or-guest screen and reads the meeting types and open times that click brings; a page still on that screen, or whose guest view goes on to a sign-in, is named so, with the next move, never as a login to save, and no paid rung runs for it."
+what = "Reads a Microsoft Bookings page (Bookings with me) the way a guest sees it, with no sign-in: web_fetch adds the anonymous flag every share link Microsoft makes carries when a link lacks it, so no rung lands on Microsoft's sign-in, and the machine's own browser clicks Continue as guest on the page's sign-in-or-guest screen and reads the meeting types and open times that click brings; a page still on that screen, or whose guest view goes on to a sign-in, is named so, with the next move, never as a login to save, and no Browserbase rung runs for it."
 tier = "free"
 needs = "the web ability's plug-in attached to the room and the machine's own browser (F2) installed; no account, no key and no sign-in"
 free_path = "this is the free path"
@@ -2647,7 +2649,7 @@ what = "Reads ÖBB's trains for a dated journey, their times, legs and fares: we
 how = [
   "The trains: Scotty's station search and trip search (fahrplan.oebb.at/bin/mgate.exe, the service ÖBB's own apps ask), a plain request from this machine; the timetable's later trains come from the same link at a later time.",
   "The fares: the shop's page's own requests (a session with no account, its station search, its timetable, its prices), matched to each train by its departure and arrival; a refusal (the shop's bot wall answers this machine's Node with HTTP 403) is said as such and never dodged.",
-  "Never a browser, a paid rung, a login or a booking: booking stays the owner's, on each train's own shop link.",
+  "Never a browser, a Browserbase rung, a login or a booking: booking stays the owner's, on each train's own shop link.",
 ]
 tier = "free"
 needs = "the web ability's plug-in attached to the room; no key, no browser and no sign-in"

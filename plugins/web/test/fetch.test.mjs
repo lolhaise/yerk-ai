@@ -291,7 +291,7 @@ function rig({ f1 = RECAPTCHA, f2Outcome = "challenge:recaptcha", f2Ms = 0, cloc
 
 test("hopeless skip: F1 and F2 both recaptcha skips L1 and L2, names the wall and says so", async () => {
   const r = rig();
-  const p = await runFetchPlus({ url: "https://hopeless.example/booking" }, {}, {}, r.deps);
+  const p = await runFetchPlus({ url: "https://hopeless.example/booking" }, {}, { told: true }, r.deps);
   assert.equal(p.extractor, "fetch-plus:failed:captcha_unsolved");
   assert.equal(r.seen.fetch, 0, `Browserbase Fetch was called: ${r.seen.urls.join(", ")}`);
   assert.match(p.text, /rungs=F1:challenge:recaptcha,F2:challenge:recaptcha/);
@@ -323,7 +323,7 @@ test("not hopeless: a thin F1 and a recaptcha F2 still climb through L1 and L2",
 
 test("Cloudflare's title and its script marker are one kind, so F1 challenge_title plus F2 cloudflare is hopeless", async () => {
   const r = rig({ f1: CF, f2Outcome: "challenge:cloudflare" });
-  const p = await runFetchPlus({ url: "https://cf.example/page" }, {}, {}, r.deps);
+  const p = await runFetchPlus({ url: "https://cf.example/page" }, {}, { told: true }, r.deps);
   assert.equal(r.seen.fetch, 0);
   assert.match(p.text, /Ceiling: two free rungs met the same cloudflare wall/);
 });
