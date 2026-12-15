@@ -1745,7 +1745,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-15, needs-across-rooms-2026-12-13 folded over live-rule-2026-12-14 (main e56e9a17, at 51,789): 51,876, the folded tree counted, 51,789 plus the branch's 87 (its 51,816 less 00ff4db9's 51,729: needs.py 37, pipeline.py 28, daemon.py 12, words.py 9, doctor.py 1), no line both sides wrote alike; needs.py, pipeline.py and words.py, which both changed, merged by themselves.
 
-- `lines = 51876`
+2026-12-15, needs-across-rooms-2026-12-13 (fix 2, F5): `yerk needs build` by hand on a riding need the owner turned down takes it back to riding the need it rode while that need is on file, in the claim's one step under the store's lock, and starts no builder, not folded to fit: daemon.py 8 (the hand claim reads needs.back, its answer, the take-back's line in took_back for both roads), needs.py 8 (back, fix 1's rule lifted out of need_back so both roads read one). 51,892: the fold's 51,876 plus 16.
+
+- `lines = 51892`
 
 ## Uncapped
 

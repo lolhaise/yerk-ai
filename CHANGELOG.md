@@ -27,6 +27,9 @@ files into pieces changes.
 - A riding need the owner turns down and then takes back rides the need it rode again, never built by itself: it goes
   live with that need (on the pipeline's next tick, within two minutes, when that need is live already), and its room
   is told once. One whose need is no longer on file is queued, or filed for `yerk needs build`, as any need taken back.
+- `yerk needs build DAY N` on a riding need the owner turned down takes it back the same way while the need it rode is
+  on file: it rides that need again, no builder starts, and the command says so and why (one ability is built once).
+  One whose need is no longer on file is built by itself, as before.
 - A need's lines go to the machine room only while it is an owner's room, need workers start there only then (else in
   the owner's first room), and a builder's end posts its line in its room only while that room is the owner's. A refused
   filing names no path of the box to a room with people.

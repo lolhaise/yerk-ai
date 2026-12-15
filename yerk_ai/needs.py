@@ -300,6 +300,14 @@ def turn_down(s: Settings, state: Path, day: str, n: int, changes: dict[str, Any
     return update(s, state, day, n, {**changes, "state": DOWN, "worker": "", "landing": 0, "owed": []}, open_), was
 
 
+def back(r: dict[str, Any], rows: list[dict[str, Any]], by: str = "") -> dict[str, Any] | None:
+    """A turn-down taken back, read off the need and the store under the store's lock (update), on either road (Yerkd.need_back,
+    `yerk needs build` by hand): a rider (`rides`) whose need is on file, which can still go live in any state, rides it again,
+    never built by itself, live with it (Pipeline.riders); None for any other, a need of its own."""
+    on = bool(r.get("rides")) and find(rows, str(r["rides"]["day"]), int(r["rides"]["n"])) is not None
+    return {"state": "riding", "why": "", "back": by, "fails": 0} if on else None
+
+
 def filed_at(r: dict[str, Any], tz: tzinfo) -> float:
     """When the need was filed, as its row has it: its first ask's minute (`file` writes each in the memory's zone, `tz`), else
     its day's start; inf when the row says neither. No commit older than this is its merge (`pipeline.found`): this

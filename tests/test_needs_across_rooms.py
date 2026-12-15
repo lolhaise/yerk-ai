@@ -339,3 +339,31 @@ def test_f3_two_settles_of_one_rider_at_once_tell_its_room_once(pipe, monkeypatc
     asyncio.run(twice())
     assert row(y, day, 2)["state"] == "live" and rooms["her-room"].lines == [words.NEED_LIVE_ROOM.format(n=2, ability=FLYER[2])]
     assert rec.lines.count(words.NEED_LIVE_RIDER.format(n=2, m=1, ability=FLYER[2])) == 1
+
+
+def test_f5_a_rider_turned_down_while_its_need_builds_and_built_by_hand_rides_it_again_and_starts_no_builder(pipe):  # noqa: F811
+    y, rec, hub, units, rooms = pipe
+    day = need(y, "example-room", *ASK)["day"]
+    need(y, "her-room", *FLYER)
+    one = row(y, day)
+    assert one["state"] == "building" and len(y.workers.launcher.calls) == 1                   # need 1 builds
+    assert asyncio.run(y.need_down(day, 2, WHY, "m:m-9"))["ok"] and row(y, day, 2)["state"] == needs.DOWN
+    out = asyncio.run(y.control({"needs": {"action": "build", "day": day, "n": 2}}))            # `yerk needs build DAY 2`
+    two = row(y, day, 2)
+    assert (two["state"], two["rides"], two.get("worker"), two.get("workers")) == ("riding", {"day": day, "n": 1}, "", None)
+    assert list(y.workers.live) == [one["worker"]] and row(y, day)["worker"] == one["worker"]  # one builder in all, waiting or not
+    line = words.NEED_BACK.format(n=2, ability=FLYER[2], then=words.NEED_BACK_RIDES.format(m=1))
+    assert rec.lines[-1] == line
+    assert out == {"ok": False, "error": words.NEED_BUSY.format(n=2, state=f"riding need 1 of {day}"), "line": line, "day": day, "n": 2}
+
+
+def test_f5_a_rider_turned_down_and_built_by_hand_once_its_need_left_the_store_starts_its_own_builder_as_before(pipe):  # noqa: F811
+    y, rec, hub, units, rooms = pipe
+    day = need(y, "example-room", *ASK)["day"]
+    need(y, "her-room", *FLYER)
+    assert asyncio.run(y.need_down(day, 2, WHY, "m:m-9"))["ok"] and list(y.workers.live) == [one := row(y, day)["worker"]]
+    f = y.state / needs.STORE
+    f.write_text(json.dumps([x for x in json.loads(f.read_text()) if x["n"] != 1]))     # taken out by hand: it can never go live
+    out = asyncio.run(y.control({"needs": {"action": "build", "day": day, "n": 2}}))
+    two = row(y, day, 2)
+    assert out["ok"] and (two["state"], two["worker"]) == ("building", out["id"]) and list(y.workers.live) == [one, out["id"]]
