@@ -269,7 +269,7 @@ def cmd_calls(a: argparse.Namespace) -> int:
     if not got["ok"]:
         print(f"not fixed: {got['error']}", file=sys.stderr)
         return 2
-    log = memory.DailyLog(s.daily, s.tz, {n: (room_id(n, x), memory.room_class(x)) for n, x in confs.items()})
+    log = memory.DailyLog(s.daily, s.tz, {n: (room_id(n, x), memory.room_class(x)) for n, x in confs.items()}, context.filing(priv, state, confs, conf))
     note = words.CALL_FIX.format(note=a.note, id=a.id, room=c["room"], call=words.line(str(c["call"]), 80))
     if not (r := memory.remember(s, log, str(c["room"]), f"call-{a.id}", note, old=(a.source,)))["ok"]:
         print(f"not fixed: {r['error']}", file=sys.stderr)
@@ -805,7 +805,7 @@ def texting_replay(a: argparse.Namespace, priv: Any, conf: dict[str, Any]) -> in
         search, reader, owner = Yerkd.search, Yerkd.reader, Yerkd.owner
 
         def __init__(self) -> None:                  # as Yerkd.__init__ makes them
-            self.room_confs, self.memory = room_confs, memory.settings(priv, state, dict(conf.get("memory", {})))
+            self.room_confs, self.memory, self.state = room_confs, memory.settings(priv, state, dict(conf.get("memory", {}))), state
             self.scoped = {n: self.memory.only(priv, n, c["also"]) for n, c in room_confs.items() if "also" in c}
     d: Any = Search()
 
@@ -837,7 +837,7 @@ def cmd_due(a: argparse.Namespace) -> int:
         if (conf := (rs := rooms(priv)).get(a.room)) is None:
             print(f"no room {a.room!r} in {priv / 'rooms.toml'}; rooms: {', '.join(rs) or 'none'}", file=sys.stderr)
             return 2
-        rd, s = memory.reader_of(a.room, conf), s.only(priv, a.room, conf["also"]) if "also" in conf else s
+        rd, s = memory.reader_of(a.room, conf, memory.hearing(state_dir(a.state), a.room, conf)), s.only(priv, a.room, conf["also"]) if "also" in conf else s
     items = (idx := due.Index(s.due)).load()
     if idx.stamp == (0, 0):
         print(f"no list of what is due reads at {s.due}; yerk-index writes it (`systemctl --user status yerk-index`)", file=sys.stderr)
