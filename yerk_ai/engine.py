@@ -32,6 +32,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import IO, Any, Callable
 
+from . import words
 from .accounts import Account, account_env
 from .config import BUILT, OWNER_AUDIENCE, SIZES, STARTS, write_private
 from .ledger import Ledger
@@ -741,13 +742,15 @@ class RoomProcess:
         """The room's add-on `server`, by its --mcp-config name, started again in this process by Claude Code's mcp_reconnect
         control request, mid-turn too, so it reads a file it reads at its start alone (a person's room's browser.env) as the
         file is now: 2.1.321 answers once the add-on is back, and the turn's next call to it reaches the new start (probed on
-        a stand-in add-on). "" when Claude Code says it is back, else why not: its own words, or none in RECONNECT_WAIT."""
+        a stand-in add-on). "" when Claude Code says it is back, else why not in Yerk's own words, a line a way it fails
+        (words.RESTART_WHYS): its error answer, none in RECONNECT_WAIT, the process gone, not asked; the log has its text."""
         r, why = self.control("reconnect", {"subtype": "mcp_reconnect", "serverName": server}, RECONNECT_WAIT)
         if r is not None and r.get("subtype") == "success":
             return ""
         why = str(r.get("error") or r.get("subtype"))[:200] if r is not None else why
         log.info("room %s: Claude Code did not start add-on %s again (%s)", self.spec.room, server, why)
-        return why
+        return words.RESTART_REFUSED if r is not None else words.RESTART_SILENT if why.startswith("no answer") else (
+            words.RESTART_ENDED if why == "the process ended" else words.RESTART_UNASKED)
 
     def record(self, turn: Turn, inbound: list[str] | None = None, **extra: Any) -> int:
         """One ledger row for the turn; `extra` carries the room's hop, recap and out_of columns."""

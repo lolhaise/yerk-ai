@@ -1681,13 +1681,23 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-14, room-needs-off-2026-12-14: a room whose rooms.toml says needs = false files no needs (the need tool off its allow, in its deny, refused at the call), not folded to fit: daemon.py 9 (NEED_TOOL, files_needs, spec_for's allow and deny, tool_need's refusal), config.py 1 (ROOM_WORDS' needs), words.py 1 (NEED_OFF). 50,870: 50,859 plus 11.
 
+2026-12-14, same-sitting-2026-12-14: a person's room types a login it just made, or its person just saved with /login, in the same sitting on a browser its launcher starts by the room's name alone (need 196's second half), not folded to fit: logins.py 21 (MARK, reads_logins = true on a stdio table, read by readers beside the path rule; restarted, so a restart that raises or answers no line of the set is the failed line, never an error nor an exception's text; LOGIN_MADE_LATER when none is handed over; the logger and the docstrings), words.py 17 (LOGIN_MADE_NOW's closed pages, a person's tab and earlier sign-ins; LOGIN_MADE_LATER; the fixed whys and RESTART_WHYS; LOGIN_OWN_NOW), daemon.py 9 (a fault in browser_again closes the room as its turn ends; a person's /login takes the same restart), engine.py 3 (mcp_reconnect's why a fixed line), config.py 2 (ROOM_WORDS' mcp), mcp_server.py 2 (handed takes the mark out). 50,924: 50,870 plus 54.
+
+2026-12-14, room-tmp-2026-12-13 (C5c-2a): a room whose privacy is not owner handed a temp folder of its own, <state>/rooms/<name>/tmp, made before its wall through its room folder held open and handed as TMPDIR and CLAUDE_CODE_TMPDIR, its length past 68 bytes said at each start and new_room's names held to it, each emptied at the daemon's start; a door named whether or not it is there; not folded to fit: walls.py 49 (room_tmp 9, tmp_name_max 7 and tmp_emptied 27, each with the blank lines after it; SOCKET_MAX and TMP_MAX with their comment 4; shutil 1; the wall's docstring 1), daemon.py 15 (spec_for's docstring 5, the folder 4, the length line 2, the variables 1, new_room's refusal 2, main's call 1), words.py 5 (the three lines). 50,547: 50,478 plus 69.
+
+2026-12-14, room-tmp-2026-12-13 folded over same-sitting-2026-12-14 (main add9ab13, at 50,924): 50,993, the folded tree counted, 50,924 plus the branch's 69 (its 50,547 less 04079b58's 50,478: walls.py 49, daemon.py 15, words.py 5), no line both sides wrote alike; the two files both changed, daemon.py and words.py, merged by themselves.
+
+2026-12-14, room-tmp-2026-12-13, its judge's fix: the folder's length held to 73 bytes, not 68 (SOCKET_MAX the 108 bytes of a socket path Linux binds, less the longer bridge socket's 35), and tmp_emptied's docstring saying it empties an owner room's tmp too and what its no live process rests on, not folded to fit: walls.py 7 (the comment above SOCKET_MAX 3, tmp_emptied's docstring 4). 51,000: 50,993 plus 7.
+
 2026-12-13, post-roads-2-2026-12-13 (C5g-1b): a gate's line and a job's posts compared right before the send with the audience of who made the words, not folded to fit: daemon.py 34 (the hook's session, its line and held file under keys, the withheld hold closed), jobs.py 19 (post, alert and edit carry the run's stamp to the send), channels/discord.py 12 (the notice's line in place, edit_post's comparison), engine.py 8 (session_of_id), ledger.py 6 (hold_withheld), words.py 2 (HELD_OTHERS). 50,094: 50,013 plus 81.
 
 2026-12-14, post-roads-2-2026-12-13 folded over room-needs-off-2026-12-14 (main bfa6adc0, at 50,870): 50,951, the folded tree counted, 50,870 plus the branch's 81 (its 50,094 less 2430aa66's 50,013: daemon.py 34, jobs.py 19, channels/discord.py 12, engine.py 8, ledger.py 6, words.py 2), no line both sides wrote alike; the six files both changed, daemon.py, jobs.py, channels/discord.py, engine.py, ledger.py and words.py, merged by themselves.
 
 2026-12-14, post-roads-2-2026-12-13 fix 1 (C5g-1b part two): a gate's held file goes out with its own hold, a hold opens to the approval word only once its line and file were shown, a held file withheld after its line closes its hold and says so, and a job's output an older release left pending is compared at the first start, not folded to fit: daemon.py 19 (_notice, pre_tool's held file and waiting hold), ledger.py 15 (hold_add's waits, hold_shown, hold_withheld's and holds_open's conditions), channels/discord.py 4 (_kept), words.py 2 (HELD_FILE_OTHERS). 50,991: 50,951 plus 40.
 
-- `lines = 50991`
+2026-12-14, post-roads-2-2026-12-13 folded again over room-tmp-2026-12-13 (main 576d2b8e, at 51,000): 51,121, the folded tree counted, 51,000 plus the branch's 121 (its 50,991 less bfa6adc0's 50,870, its 81 and fix 1's 40: daemon.py 53, ledger.py 21, jobs.py 19, channels/discord.py 16, engine.py 8, words.py 4), no line both sides wrote alike; the three files both changed, daemon.py, engine.py and words.py, merged by themselves.
+
+- `lines = 51121`
 
 ## Uncapped
 
