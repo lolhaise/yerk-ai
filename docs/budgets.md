@@ -1739,7 +1739,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-15, needs-across-rooms-2026-12-13 folded over recall-session-reads-2026-12-13 (main 00ff4db9, at 51,729): 51,808, the folded tree counted, 51,729 plus the branch's 79 (its 51,775 less e775ca67's 51,696: needs.py 36, pipeline.py 28, words.py 8, daemon.py 6, doctor.py 1), no line both sides wrote alike; the one file both changed, daemon.py, merged by itself.
 
-- `lines = 51808`
+2026-12-15, needs-across-rooms-2026-12-13 (fix 1): a riding need the owner turned down and takes back rides the need it rode again while that need is on file, never built by itself, not folded to fit: daemon.py 6 (need_back's rider, read with the store under its lock, and its line's clause), needs.py 1 (update reads a change off the need and the store under its lock), words.py 1 (NEED_BACK_RIDES). 51,816: the fold's 51,808 plus 8.
+
+- `lines = 51816`
 
 ## Uncapped
 

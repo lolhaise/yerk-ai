@@ -6,7 +6,9 @@ another side's, and nothing of a rider's goes into the brief of the need it ride
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
+import threading
 import time
 from pathlib import Path
 
@@ -20,6 +22,7 @@ from yerk_ai.config import REPO, head
 from yerk_ai.room import Inbound
 
 WHY = "quokka trellis marzipan"                                      # made-up words of the owner's why
+KEYS = ["ok", "day", "n", "ability", "count", "folded", "again", "state", "down", "next"]   # the room's answer, written out
 
 
 def add(y, name: str) -> Rec:
@@ -54,7 +57,7 @@ def test_t1_a_persons_room_after_an_owners_room_rides_its_need_hears_its_own_wor
     assert row(y, day)["state"] == "building" and len(y.workers.launcher.calls) == 1
     f = need(y, "her-room", *FLYER)
     assert (f["n"], f["ability"], f["count"], f["folded"], f["state"]) == (2, FLYER[2], 1, False, "filed")
-    assert list(f) == [*needs.ANSWER, "next"] and f["next"] == words.FILED_NEXT.format(clause=words.NEED_CLAUSE)
+    assert list(f) == KEYS and f["next"] == words.FILED_NEXT.format(clause=words.NEED_CLAUSE)
     r2 = row(y, day, 2)
     assert (r2["state"], r2["rides"], r2["asks"][0]["owner"]) == ("riding", {"day": day, "n": 1}, False)
     assert len(y.workers.launcher.calls) == 1 and row(y, day)["asks"][0]["owner"] is True
@@ -269,3 +272,70 @@ def test_r2_a_rider_of_a_need_the_owner_turned_down_is_told_so_waits_and_goes_li
     assert h["next"] == words.FILED_NEXT.format(clause=words.NEED_CLAUSE)
     go_live(y, day)
     assert row(y, day, 2)["state"] == "live" and rooms["her-room"].lines == [words.NEED_LIVE_ROOM.format(n=2, ability=FLYER[2])]
+
+
+def test_f4_a_rider_the_owner_turned_down_and_took_back_rides_again_and_is_never_built_by_itself(pipe):  # noqa: F811
+    y, rec, hub, units, rooms = pipe
+    day = need(y, "example-room", *ASK)["day"]
+    need(y, "her-room", *FLYER)
+    assert asyncio.run(y.need_down(day, 2, WHY, "m:m-9"))["ok"] and row(y, day, 2)["state"] == needs.DOWN
+    assert asyncio.run(y.need_back(day, 2, "m:m-9"))["ok"]                     # taken back while need 1 builds
+    two = row(y, day, 2)
+    assert (two["state"], two["rides"], two.get("worker"), two.get("workers")) == ("riding", {"day": day, "n": 1}, "", None)
+    assert rec.lines[-1] == words.NEED_BACK.format(n=2, ability=FLYER[2], then=words.NEED_BACK_RIDES.format(m=1))
+    go_live(y, day)
+    asyncio.run(y.pipeline.tick())
+    two = row(y, day, 2)
+    assert (two["state"], two["pr"], two.get("worker"), two.get("workers")) == ("live", 7, "", None) and row(y, day)["state"] == "live"
+    assert rooms["her-room"].lines == [words.NEED_LIVE_ROOM.format(n=2, ability=FLYER[2])]
+
+
+def test_f1_a_rider_taken_back_after_its_need_went_live_is_live_with_it_at_the_next_tick_and_its_room_told_once(pipe):  # noqa: F811
+    y, rec, hub, units, rooms = pipe
+    day = need(y, "example-room", *ASK)["day"]
+    need(y, "her-room", *FLYER)
+    assert asyncio.run(y.need_down(day, 2, WHY, "m:m-9"))["ok"]
+    go_live(y, day)                                                            # need 1 live while its rider is turned down
+    assert (row(y, day)["state"], row(y, day, 2)["state"], rooms["her-room"].lines) == ("live", needs.DOWN, [])
+    assert asyncio.run(y.need_back(day, 2, "m:m-9"))["ok"] and row(y, day, 2)["state"] == "riding"
+    asyncio.run(y.pipeline.tick())
+    asyncio.run(y.pipeline.tick())
+    two = row(y, day, 2)
+    assert (two["state"], two["pr"], two.get("workers"), len(y.workers.launcher.calls)) == ("live", 7, None, 1)
+    assert rooms["her-room"].lines == [words.NEED_LIVE_ROOM.format(n=2, ability=FLYER[2])]
+    assert rec.lines.count(words.NEED_LIVE_RIDER.format(n=2, m=1, ability=FLYER[2])) == 1
+
+
+def test_f1_a_rider_taken_back_once_the_need_it_rides_left_the_store_is_a_need_of_its_own_filed_as_a_new_one_is(tmp_path):
+    y, rec = ops(tmp_path, "example-room", "her-room")
+    day = need(y, "example-room", *ASK)["day"]
+    need(y, "her-room", *FLYER)
+    assert asyncio.run(y.need_down(day, 2, WHY, "m:m-9"))["ok"]
+    f = y.state / needs.STORE
+    f.write_text(json.dumps([x for x in json.loads(f.read_text()) if x["n"] != 1]))     # taken out by hand: it can never go live
+    assert asyncio.run(y.need_back(day, 2, "m:m-9"))["ok"] and row(y, day, 2)["state"] == "filed"
+    assert rec.lines[-1] == words.NEED_BACK.format(n=2, ability=FLYER[2], then=words.NEED_BACK_THEN[1].format(day=day, n=2))
+    out = asyncio.run(y.need_build({"day": day, "n": 2}))
+    assert out["ok"] and row(y, day, 2)["state"] == "building" and len(y.workers.launcher.calls) == 1
+
+
+def test_f3_two_settles_of_one_rider_at_once_tell_its_room_once(pipe, monkeypatch):  # noqa: F811
+    y, rec, hub, units, rooms = pipe
+    day = need(y, "example-room", *ASK)["day"]
+    need(y, "her-room", *FLYER)
+    asyncio.run(y.pipeline.set(row(y, day), {"state": "live", "live_at": time.time(), "pr": 7}))   # need 1 live, its rider not yet
+    real, both = needs.update, threading.Barrier(2, timeout=5)
+
+    def update(*a, **k):
+        if int(a[3]) == 2:                                                     # the rider's settle: held until both settles read it
+            with contextlib.suppress(threading.BrokenBarrierError):
+                both.wait()
+        return real(*a, **k)
+
+    async def twice() -> None:
+        await asyncio.gather(y.pipeline.riders(), y.pipeline.riders())
+
+    monkeypatch.setattr(needs, "update", update)
+    asyncio.run(twice())
+    assert row(y, day, 2)["state"] == "live" and rooms["her-room"].lines == [words.NEED_LIVE_ROOM.format(n=2, ability=FLYER[2])]
+    assert rec.lines.count(words.NEED_LIVE_RIDER.format(n=2, m=1, ability=FLYER[2])) == 1

@@ -1248,6 +1248,7 @@ NEED_DOWN_WHICH = "no need {need}: `need` is its number as the lines say it, suc
 NEED_DOWN_NOT = "not taken back: need {n} is {state}, never turned down"
 NEED_BACK = WORKING + " need {n} taken back by the owner: {ability}; {then}"
 NEED_BACK_THEN = ("queued, so it starts by itself", "`yerk needs build {day} {n}` starts its builder")   # [needs] auto, else
+NEED_BACK_RIDES = "it rides need {m} again, the same ability filed across a wall: built once, live with it"   # a rider whose need is on file
 NEED_DOWN_CLAUSE = "one clause at its end, this one: the owner turned this ability down, so it is not built"
 NEED_DOWN_TOLD = "turned down by the owner"   # needs.said's DOWN without the why: what a room with people hears (needs.told)
 # the need tool's look before it files (abilities.met, need 202's lesson): an ask a built ability or a lend of the box meets

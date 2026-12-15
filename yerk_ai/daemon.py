@@ -2990,10 +2990,15 @@ class Yerkd:
 
     async def need_back(self, day: str, n: int, by: str = "") -> dict[str, Any]:
         """A turn-down taken back on the owner's word: queued under [needs] auto, so the queue starts its builder in its turn,
-        else filed for `yerk needs build`, its failed builds counted from none again; one line in the machine room."""
+        else filed for `yerk needs build`, its failed builds counted from none again; one line in the machine room. A rider
+        (`rides`) whose need is on file, which can still go live in any state, rides it again in the same step: never built
+        by itself, live with it (Pipeline.riders); one whose need left the store, which never goes live, is a need of its own."""
         auto = self.pipeline.auto()
-        got = await asyncio.to_thread(needs.update, self.memory, self.state, day, n, {"state": "queued" if auto else "filed",
-                                      "why": "", "back": by, "fails": 0}, lambda r: r.get("state") == needs.DOWN)
+
+        def back(r: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
+            on = bool(r.get("rides")) and needs.find(rows, str(r["rides"]["day"]), int(r["rides"]["n"])) is not None
+            return {"state": "riding" if on else "queued" if auto else "filed", "why": "", "back": by, "fails": 0}
+        got = await asyncio.to_thread(needs.update, self.memory, self.state, day, n, back, lambda r: r.get("state") == needs.DOWN)
         if needs.refused(got):
             return got
         if got is None:
@@ -3001,7 +3006,8 @@ class Yerkd:
             return {"ok": False, "line": words.NEED_NONE.format(day=day, n=n) if r is None else
                     words.NEED_DOWN_NOT.format(n=needs.called(self.state, r), state=needs.said(r))}
         line = words.NEED_BACK.format(n=needs.called(self.state, got), ability=words.line(str(got["ability"]), 80),
-                                      then=words.NEED_BACK_THEN[not auto].format(day=day, n=n))
+                                      then=words.NEED_BACK_RIDES.format(m=needs.called(self.state, got["rides"])) if got["state"] == "riding"
+                                      else words.NEED_BACK_THEN[not auto].format(day=day, n=n))
         await self.jobs.alert(None, line, 0)
         if auto:
             await self.pipeline.next()

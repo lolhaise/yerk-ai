@@ -253,11 +253,12 @@ def file(s: Settings, state: Path, room: str, mid: str, asked: str, tried: str, 
             "down": r.get("state") == DOWN or (m or {}).get("state") == DOWN, "rides": r.get("rides")}
 
 
-def update(s: Settings, state: Path, day: str, n: int, changes: dict[str, Any],
+def update(s: Settings, state: Path, day: str, n: int, changes: dict[str, Any] | Callable[[dict[str, Any], list[dict[str, Any]]], dict[str, Any]],
            when: Callable[[dict[str, Any]], bool] | None = None) -> dict[str, Any] | None:
     """The need's record changed and its block written again, under the lock, so a check (`when`) and its change are one
     step; None when there is no such need or `when` does not hold; {"ok": False, "error"} when the store cannot be read.
-    A need turned down (DOWN) changes only where a `when` holds for it, so a step that raced the turn-down builds nothing."""
+    A need turned down (DOWN) changes only where a `when` holds for it, so a step that raced the turn-down builds nothing.
+    `changes` read off the need and the store (a function of both) is read under the same lock (Yerkd.need_back's rider)."""
     with daily_lock(s.daily):
         try:
             rows = load(state)
@@ -265,8 +266,8 @@ def update(s: Settings, state: Path, day: str, n: int, changes: dict[str, Any],
             return {"ok": False, "error": str(e)}
         if (r := find(rows, day, n)) is None or not (when(r) if when is not None else r.get("state") != DOWN):
             return None
-        r.update(changes)
-        if (w := changes.get("worker")) and w not in (r.get("workers") or []):   # every worker it has had: a hidden one's kin
+        r.update(c := changes(r, rows) if callable(changes) else changes)
+        if (w := c.get("worker")) and w not in (r.get("workers") or []):   # every worker it has had: a hidden one's kin
             r["workers"] = [*(r.get("workers") or []), w]
         write_private(state / STORE, json.dumps(rows, indent=1, ensure_ascii=False))
         page(s, rows, day)
