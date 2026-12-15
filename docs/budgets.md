@@ -20,7 +20,7 @@ The session start: what a room's Claude Code process is handed before its first 
 
 2026-12-14, pictures-lend-2026-12-14 over need-2026-12-14-201 (main 989c52f0, at 151,814): 151,814 to 152,816, the 1,002 of Yerk AI's `picture` tool's entry on yerk_tools below; no other line lowered.
 
-- `total = 152816`
+- `total = 152816`: the sum of every line in [session_start.claude_code] and [session_start.appended] below: config.budgets adds it, budgets.toml leaves it out.
 
 ## [session_start.claude_code]
 
@@ -440,7 +440,7 @@ What the UserPromptSubmit hook adds to each message: `typical` caps the parts ev
 
 2026-12-14, need-2026-11-05-60-rebuild folded over need-2026-12-14-198 (main 169c485f): 6,639 to 6,649, the recall part's 10 below.
 
-- `cap = 6649`
+- `cap = 6649`: the sum of every line in [per_message.parts] and [per_message.on_hit] below: config.budgets adds it, budgets.toml leaves it out.
 
 ## [per_message.parts]
 
@@ -1751,7 +1751,7 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-15, people-cost-2026-12-15 (fix 1): the web plug-in's answers name no figure in a room with people either, told by the same one rule: the daemon writes its answer into each add-on's env at every start, not folded to fit: mcp_server.py 7 (room_servers' `told`), config.py 3 (TOLD_COST), workers.py 2 (a worker's add-ons), daemon.py 1. The plug-in's own lines are outside this count. 51,943: 51,930 plus 13.
 
-- `lines = 51946`
+- `lines = 51955`
 
 ## Uncapped
 

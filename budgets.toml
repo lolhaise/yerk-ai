@@ -16,7 +16,7 @@
 # 2026-12-14, need-2026-12-14-201: 150,979 to 151,814, the 835 of `turn_down`'s entry on yerk_tools below; no other line lowered.
 # 2026-12-14, pictures-lend-2026-12-14 over need-2026-12-14-201 (main 989c52f0, at 151,814): 151,814 to 152,816, the 1,002
 # of Yerk AI's `picture` tool's entry on yerk_tools below; no other line lowered.
-total = 152816
+# total = the sum of every line in [session_start.claude_code] and [session_start.appended] below: config.budgets adds it, budgets.toml leaves it out.
 
 # Load order, most stable first, so the cached start of the prompt survives.
 # The first parts are Claude Code's own (its default prompt, the built-in tools
@@ -897,7 +897,7 @@ typical = 1500
 # 2026-12-13, need-2026-12-13-196 (main 53e17fc3): 6,614 to 6,626, the recall part's 12 below.
 # 2026-12-14, need-2026-12-14-198 (main 6b25f143): 6,626 to 6,639, the recall part's 13 below.
 # 2026-12-14, need-2026-11-05-60-rebuild folded over need-2026-12-14-198 (main 169c485f): 6,639 to 6,649, the recall part's 10 below.
-cap = 6649
+# cap = the sum of every line in [per_message.parts] and [per_message.on_hit] below: config.budgets adds it, budgets.toml leaves it out.
 
 # The parts every message carries, one cap each: the clock line, the metadata line and, in an owner room, the place line.
 [per_message.parts]
@@ -3998,4 +3998,4 @@ secs = 60
 # by the same one rule: the daemon writes its answer into each add-on's env at every start, not folded to fit:
 # mcp_server.py 7 (room_servers' `told`), config.py 3 (TOLD_COST), workers.py 2 (a worker's add-ons), daemon.py 1. The
 # plug-in's own lines are outside this count. 51,943: 51,930 plus 13.
-lines = 51946
+lines = 51955

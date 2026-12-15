@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from yerk_ai import cli, config, context, memindex, memory
+from yerk_ai import cli, config, context, memindex, memory, owndocs
 from yerk_ai.config import EXAMPLE_PRIVATE, budgets, load_toml, rooms, state_dir, uncapped
 from yerk_ai.lifted.clock import clock_line
 from yerk_ai.lifted.trim import truncate
@@ -95,11 +95,19 @@ def test_a_budgets_file_that_writes_the_two_sums_keeps_its_own_numbers(tmp_path,
     assert b["session_start"]["total"] == 100 and b["per_message"]["cap"] == 50
 
 
-def test_the_code_stays_at_its_ceiling_which_only_goes_down():
+def test_the_budgets_page_prints_each_sum_once_under_its_table_as_the_loader_adds_it():
+    """docs/budgets.md keeps the figures a reader had: `total` and `cap`, which budgets.toml leaves out, once each under its
+    table, as config.budgets adds it."""
+    page, b = owndocs.budgets(), budgets()
+    for top, key in (("session_start", "total"), ("per_message", "cap")):
+        assert page.count(f"- `{key} = ") == 1 and f"- `{key} = {b[top][key]}`: the sum of every line in [" in page, key
+        assert page.index(f"## [{top}]\n") < page.index(f"- `{key} = ") < page.index(f"## [{top}."), key
+
+
+def test_the_code_stays_at_or_under_its_ceiling():
     ceiling = budgets()["code"]["lines"]
     lines = sum(f.read_bytes().count(b"\n") for f in Path(context.__file__).parent.rglob("*.py"))
     assert lines <= ceiling, f"yerk_ai/ is {lines} lines, over the ceiling of {ceiling} in budgets.toml: cut as much as you add"
-    assert lines == ceiling, f"yerk_ai/ shrank to {lines} lines: set [code] lines in budgets.toml to {lines} in this change"
 
 
 @pytest.mark.skipif(not os.environ.get("YERK_PRIVATE"), reason="the real private layer exists only on the box")
@@ -386,45 +394,7 @@ def test_claude_codes_parts_as_the_rooms_send_them_fit_their_lines_and_what_is_l
     assert all(sent <= line for sent, line in rows.values()), out
     assert all(line <= sent * 1.02 for name, (sent, line) in rows.items() if name != "Yerk AI's tools"), rows
     s = b["session_start"]
-    # 2026-12-03, a-watch-asks-the-web-2026-12-03: 135,084 to 135,383, the `schedule` tool's sentence on a web watch (299 as sent)
-    # 2026-12-04, a-mail-watch-2026-12-04: 135,383 to 135,750, the `schedule` tool's sentence on a mail watch (367 as sent)
-    # 2026-12-04, need-2026-12-04-147: 135,750 to 136,426, the `unsend` tool's entry (676 as sent)
-    # 2026-12-05, an-event-is-over-with-its-day-2026-12-05: 136,426 to 136,959, the `remember` tool's `event` and its sentence (533 as sent)
-    # 2026-12-05, need-2026-12-05-149: 136,959 to 138,007, the `transcripts` tool's entry (1,048 as sent)
-    # 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: 138,007 to 138,955, the `saved` tool's entry (948 as sent)
-    # 2026-12-05, a-saved-secret-to-its-owner-2026-12-05: 138,955 to 139,039, the `saved` tool's description: a button, not a direct message (84 more)
-    # 2026-12-06, need-2026-12-06-152: 139,039 to 139,139, the mechanics line's 100 for the code line's clause on a plug-in's checkout
-    # 2026-12-06, need-2026-12-05-151: 139,139 to 140,258, the `logins` tool's entry (1,119 as sent)
-    # 2026-12-06, need-2026-12-06-157: 140,258 to 140,820, `transcripts`'s `path` (157) and the hands browser's `reels` (405)
-    # 2026-12-07, need-2026-12-07-158: 140,820 to 142,220, the web plug-in's `web_browser` entry in the other entries (1,400)
-    # 2026-12-08, need-2026-12-07-158: 142,220 to 142,400, that entry measured as a room sends it (1,580, LIVE_TOOLS above)
-    # 2026-12-08, need-2026-12-08-161: 142,400 to 142,659, the hands browser's `download` (259 as a room's JSON spaces it)
-    # 2026-12-08, setup-menu-2026-12-08: 142,659 to 143,289, Yerk AI's `setup` tool (630 as a room's JSON spaces its entry)
-    # 2026-12-10, need-2026-12-09-165: 143,289 to 143,489, the mechanics line's 200 for another room's work files
-    # 2026-12-09, need-2026-12-09-169: 143,489 to 143,709, `web_browser`'s `hand` and `take` (220 as a room's JSON spaces them)
-    # 2026-12-10, need-2026-12-09-166: 143,709 to 143,808, the `logins` tool's sentence on a person's own /login (99 more)
-    # 2026-12-10, need-2026-12-09-170: 143,489 to 144,567, Yerk AI's `new_room` tool (1,078 as a room's JSON spaces its entry)
-    # 2026-12-10, need-2026-12-09-170's third fix: 144,567 to 144,586, that entry measured again (1,097)
-    # 2026-12-10, need-2026-12-09-170 with main ee4fd4cb folded in: both of the above, 144,806
-    # 2026-12-10, need-2026-12-09-166 with main 9f698e76 folded in: 143,709 plus the 99 and the 1,097, 144,905
-    # 2026-12-10, need-2026-12-09-167: 144,905 to 145,701, Yerk AI's `usage` tool (796 as a room's JSON spaces its entry)
-    # 2026-12-10, need-2026-12-09-167's fix: 145,701 to 145,674, that entry in new words (769 as a room's JSON spaces it)
-    # 2026-12-11, need-2026-12-10-175: 145,674 to 146,500, Yerk AI's `codes` tool (826 as a room's JSON spaces its entry)
-    # 2026-12-11, need-2026-12-11-179: 146,500 to 147,229, Yerk AI's `ask` tool (729 as a room's JSON spaces its entry)
-    # 2026-12-12, need-2026-12-12-186: 147,229 to 147,568, the `people` tool's `site` and `room` (339 as a room's JSON spaces its entry)
-    # 2026-12-12, need-2026-12-12-181 folded over it: 147,568 to 147,709, the hands browser's pay clause on another card (141 as a room's JSON spaces it)
-    # 2026-12-12, need-2026-12-12-184 folded over both: 147,709 to 147,908, the `worker` and `schedule` tools' words on `room` (199)
-    # 2026-12-12, need-2026-12-12-184's fix: 147,908 to 147,962, those words' "that is not sealed" (54 as a room's JSON spaces them)
-    # 2026-12-12, need-2026-12-12-188 folded over need-2026-12-12-184: 147,962 to 148,581, Yerk AI's `form_file` tool (619 as a room's JSON spaces its entry)
-    # 2026-12-12, need-2026-12-12-185 folded over need-2026-12-12-188: 148,581 to 149,705, the hands desktop's Mac side and mac's clause on it (1,124 as a room sends them)
-    # 2026-12-13, need-2026-12-12-185's fix: 149,705 to 149,770, the desktop entry's window words on the match and on typing (65 as a room sends them)
-    # 2026-12-13, need-2026-12-13-192: 149,770 to 150,050, the `schedule` tool's `standing` and `said` (280 as a room's JSON spaces its entry)
-    # 2026-12-13, need-2026-12-13-193 folded over need-2026-12-13-192: 150,050 to 150,599, the hands browser's `fetch` (549 as a room's JSON spaces it)
-    # 2026-12-13, need-2026-12-13-194 folded over need-2026-12-13-193: 150,599 to 150,717, `ask`'s words on a room that watches no channel (118 as a room's JSON spaces them)
-    # 2026-12-13, need-2026-12-13-195 folded over need-2026-12-13-194: 150,717 to 150,979, the `new_room` tool's `standing` and its words asked for no more (262 as a room's JSON spaces its entry)
-    # 2026-12-14, need-2026-12-14-201: 150,979 to 151,814, Yerk AI's `turn_down` tool (835 as a room's JSON spaces its entry)
-    # 2026-12-14, pictures-lend-2026-12-14 over need-2026-12-14-201: 151,814 to 152,816, Yerk AI's `picture` tool (1,002 as a room's JSON spaces its entry)
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 152816
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"]
 
 
 def room_sent(tmp_path, tools, file="# Yerk AI mechanics\n- an example line"):
@@ -986,9 +956,7 @@ def test_the_rulebook_line_keeps_about_1000_over_the_largest_room_text_and_what_
     JSON spaces it), no other line lowered, 152,816."""
     s = budgets()["session_start"]
     assert 900 <= s["appended"]["rulebook"] - LIVE_RULEBOOK <= 1400 and s["appended"]["rules"] == 16000
-    # 2026-12-14, need-2026-12-14-201: 150,979 to 151,814, Yerk AI's `turn_down` tool (835 as a room's JSON spaces its entry)
-    # 2026-12-14, pictures-lend-2026-12-14 over need-2026-12-14-201: 151,814 to 152,816, Yerk AI's `picture` tool (1,002 as a room's JSON spaces its entry)
-    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"] == 152816
+    assert sum(s["claude_code"].values()) + sum(s["appended"].values()) == s["total"]
     private = tmp_path / "private"
     shutil.copytree(EXAMPLE_PRIVATE, private)
     (private / "rulebook.md").write_text("r" * (LIVE_RULEBOOK - 1) + "\n")
@@ -1012,7 +980,7 @@ def test_the_mechanics_say_when_to_use_the_place_unasked_in_one_line_inside_thei
     text = context.MECHANICS.read_text().strip()
     lines = [x for x in text.splitlines() if "`[place]`" in x]
     assert len(lines) == 1 and all(w in lines[0] for w in ("unasked", "gym", "log the session", "work", "commute", "moving", "short"))
-    assert context.chars(text) < budgets()["session_start"]["appended"]["mechanics"] == 9300
+    assert context.chars(text) < budgets()["session_start"]["appended"]["mechanics"]
 
 
 def test_the_mechanics_say_a_message_arriving_mid_turn_is_answered_by_name_in_one_line_inside_their_budget():

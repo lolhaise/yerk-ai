@@ -145,14 +145,22 @@ def code_split(line: str) -> tuple[str, str]:
 
 def budgets() -> str:
     """budgets.toml as it reads: a comment block says what follows it, a table or a key, and a dated line starts a paragraph;
-    the comments before the first table are the file's own."""
+    the comments before the first table are the file's own. A line the file leaves to config.budgets (`total`, `cap`) is printed
+    once, its figure as config.budgets adds it, where its table's `# <key> = ...` comment line stands."""
+    from . import config
     out = head("Budgets", "budgets.toml", "The size limits in budgets.toml, table by table, each line with the comments that say what it is.")
     block: list[list[str]] = []
-    lines, i, first = table("budgets.toml").read_text().splitlines(), 0, True
+    src = table("budgets.toml").read_text()
+    lines, i, first, at, written, added = src.splitlines(), 0, True, "", tomllib.loads(src), config.budgets()
     while i < len(lines):
         s, i = lines[i].strip(), i + 1
         if s.startswith("#"):
             text = s.lstrip("#").strip()
+            if (key := text.split(" = ")[0]) in added.get(at, {}).keys() - written.get(at, {}).keys():     # a sum config.budgets adds
+                para(out, *(" ".join(b) for b in block))
+                out.append(f"- `{key} = {added[at][key]}`: {text.split(' = ', 1)[1]}")
+                block = []
+                continue
             if not block or not text or re.match(r"\d{4}-\d\d-\d\d", text):
                 block.append([])
             block[-1] += [text] if text else []
@@ -166,6 +174,7 @@ def budgets() -> str:
         while value.count("[") > value.count("]") and i < len(lines):
             value, i = value + " " + code_split(lines[i].strip())[0], i + 1
         if s.startswith("["):
+            at = value.strip("[]")
             para(out, f"## {s}")
         para(out, *(" ".join(b) for b in block))
         block = []
