@@ -27,9 +27,12 @@ WALL = {**SANDBOX, "allowUnsandboxedCommands": False, "failIfUnavailable": True}
 # a unit of its own (wall). Not /tmp: Claude Code 2.1.321 keeps there its per-user temp folder, every session's of the user, which
 # it binds back whole inside a denied /tmp as the room's own write path, and the sockets of its network bridge, which it would hide
 VAR_TMP = Path("/var/tmp")
-# A room with people's temp folder (room_tmp) holds its Claude Code's network bridge sockets, the longest `claude-socks-`, 16 hex
-# and `.sock` (34 bytes); Claude Code 2.1.321 binds a socket of at most 103 bytes (its own cap), so the folder fits in 68
-SOCKET_MAX = 103
+# A room with people's temp folder (room_tmp) holds its Claude Code's network bridge sockets, and Linux binds a socket path of
+# at most 108 bytes (sun_path, no NUL needed). Claude Code 2.1.321 makes one in every session, `claude-http-`, 16 hex and `.sock`
+# (34 bytes past the folder with its slash), and `claude-socks-` (35) only when the settings name a SOCKS proxy port other than the
+# HTTP one, which no Yerk setting does: measured, a folder of 74 bytes runs with the one and 75 fails; held to 73 for the second.
+# Not 103: that is the cap of its messaging socket, cc-socks/<pid>.sock, made under XDG_RUNTIME_DIR, which yerkd's unit sets.
+SOCKET_MAX = 108
 TMP_MAX = SOCKET_MAX - len("/claude-socks-0123456789abcdef.sock")
 
 
@@ -164,16 +167,20 @@ def room_tmp(room: Path) -> bool:
 
 def tmp_name_max(state: Path) -> int:
     """The longest room name whose <state>/rooms/<name>/tmp stays within TMP_MAX bytes, counted from the state folder's resolved
-    path (the one Claude Code binds): 57 less its bytes, so zero for a state folder of 57 bytes and below zero past it. No side
+    path (the one Claude Code binds): 62 less its bytes, so zero for a state folder of 62 bytes and below zero past it. No side
     effect: the length line of a room's start and Yerkd.new_room read it."""
     return TMP_MAX - len(os.fsencode(state.resolve())) - len("/rooms//tmp")
 
 
 def tmp_emptied(state: Path) -> None:
-    """Each room's temp folder (room_tmp) emptied: its entries removed with no link followed (a link unlinked, a folder by
-    shutil.rmtree, which never follows one), a link at `tmp` itself unlinked, a room's folder that is a link passed by. Called
-    by daemon.main alone, right after claim: one daemon holds the state folder and no room's process is alive. Never at a
-    process start (a compaction copy runs beside the live process on the same spec) and never in the nightly sweep."""
+    """Every `tmp` under <state>/rooms emptied, an owner room's too if one stands there (Yerkd.spec_for makes and hands the folder
+    to a room with people alone, room_tmp): its entries removed through the folder held open with no link followed (a link
+    unlinked, a folder by shutil.rmtree, which never follows one), a link at `tmp` itself unlinked, a room's folder that is a link
+    passed by. Called by daemon.main alone, right after claim: one daemon holds the state folder, and no room's process is alive
+    because every room's Claude Code is a child in yerkd's own unit, whose stop ends them all (KillMode=mixed), and the daemon is
+    only ever started by that unit; a daemon started by hand on the same state folder leaves its rooms' processes alive when it
+    dies. Never at a process start (a compaction copy runs beside the live process on the same spec) and never in the nightly
+    sweep."""
     try:
         names = sorted(e.name for e in os.scandir(state / "rooms") if e.is_dir(follow_symlinks=False))
     except OSError:

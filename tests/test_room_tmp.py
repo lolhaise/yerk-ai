@@ -1,10 +1,11 @@
 """Checks that a room with people keeps Claude Code's temp root and its shell's network bridge in a folder of its own,
 <state>/rooms/<name>/tmp, out of the /tmp every Claude Code session of the user shares (the owner rooms' shell output among
 them). Claude Code 2.1.321 makes its per-user temp root under CLAUDE_CODE_TMPDIR, else the system's temp folder (TMPDIR); hands
-a sandboxed command a TMPDIR under the system's temp folder when that root passes 44 bytes; and makes its bridge sockets,
-claude-http- and claude-socks- with 16 hex, under TMPDIR. So the daemon makes the folder beside work/ (which the shell writes),
-hands it as both variables, says a folder too long for the sockets at each start, refuses a new room whose name would make it
-so, and empties each such folder at its own start. Every room, person, state folder and file here is made up."""
+a sandboxed command a TMPDIR under the system's temp folder when that root passes 44 bytes; and makes its bridge socket under
+TMPDIR, claude-http- with 16 hex, with claude-socks- beside it only when the settings name a SOCKS proxy port of their own, each
+a path Linux binds within 108 bytes. So the daemon makes the folder beside work/ (which the shell writes), hands it as both
+variables, says a folder too long for the longer socket at each start, refuses a new room whose name would make it so, and
+empties each such folder at its own start. Every room, person, state folder and file here is made up."""
 import logging
 import os
 import shutil
@@ -78,16 +79,16 @@ def test_an_owner_rooms_spec_is_as_main_builds_it_with_no_temp_folder_and_no_tem
 
 
 def test_a_people_rooms_temp_folder_past_the_sockets_length_is_said_in_one_line_at_its_start_and_still_handed(tmp_path, monkeypatch, caplog):
-    """[T6]: the test's own folder is deep enough that the longest bridge socket would pass Claude Code's 103 bytes: one warning
+    """[T6]: the test's own folder is deep enough that the longer bridge socket would pass the 108 bytes Linux binds: one warning
     line with the bytes, the room still handed its own folder as both variables, never /tmp and never a refusal."""
     home, private, state = layout(tmp_path, monkeypatch)
     tmp = str((state / "rooms" / "family-room" / "tmp").resolve())
     n = len(os.fsencode(tmp))
-    assert walls.SOCKET_MAX == 103 and n + len("/claude-socks-0123456789abcdef.sock") > walls.SOCKET_MAX, "the road was not driven"
+    assert walls.SOCKET_MAX == 108 and n + len("/claude-socks-0123456789abcdef.sock") > walls.SOCKET_MAX, "the road was not driven"
     caplog.set_level(logging.WARNING)
     env = Yerkd(private, state).spec_for("family-room").env
     said = [r.getMessage() for r in caplog.records if "temp folder" in r.getMessage()]
-    assert said == [f"room family-room: its temp folder's path is {n} bytes, past the 68 its shell's network sockets fit under, so its "
+    assert said == [f"room family-room: its temp folder's path is {n} bytes, past the {walls.TMP_MAX} its shell's network sockets fit under, so its "
                     "shell will not start until the room's name is shorter"], said
     assert env["TMPDIR"] == env["CLAUDE_CODE_TMPDIR"] == tmp
 
@@ -134,18 +135,68 @@ def test_a_people_rooms_wall_denies_neither_its_temp_folder_nor_a_folder_above_i
     assert tmp.is_dir() and not covered(tmp, real), "the room's temp folder is under a deny: its bridge would be hidden"
 
 
+def test_a_state_folder_reached_through_a_link_hands_a_people_room_its_temp_folder_by_its_resolved_path(tmp_path, monkeypatch):
+    """[T9]: an install whose state folder is a link to the real one: both variables the room's folder by its real path, the
+    one Claude Code binds its sockets under and tmp_name_max counts, never the path through the link."""
+    home, private, state = layout(tmp_path, monkeypatch)
+    state.rename(elsewhere := tmp_path / "state-elsewhere")
+    state.symlink_to(elsewhere)
+    tmp = str((elsewhere / "rooms" / "family-room" / "tmp").resolve())
+    assert state.is_symlink() and tmp != str(state / "rooms" / "family-room" / "tmp"), "the road was not driven: no link on the way"
+    env = Yerkd(private, state).spec_for("family-room").env
+    assert env["TMPDIR"] == env["CLAUDE_CODE_TMPDIR"] == tmp, env.get("TMPDIR")
+
+
+def test_a_temp_folder_swapped_for_a_link_once_it_is_opened_is_emptied_through_the_folder_held_open_and_nothing_outside(tmp_path, monkeypatch):
+    """[T10]: right after the emptying lists the room's open `tmp` (os.listdir stood in for), the folder is moved aside and a
+    link to a folder outside put at its name, the outside one holding an entry of the same name: the entries go from the folder
+    held open, and the folder outside is left whole."""
+    (at := tmp_path / "state" / "rooms" / "family-room" / "tmp").mkdir(parents=True)
+    (at / "folder").mkdir()
+    (at / "folder" / "inner").write_text("made-up\n")
+    (outside := tmp_path / "outside").mkdir()
+    (outside / "folder").mkdir()
+    (outside / "folder" / "held").write_text("not the room's\n")
+    aside, listdir, seen = at.with_name("tmp-aside"), os.listdir, []
+
+    def listed(fd):
+        names = listdir(fd)
+        if not seen:             # the folder open and listed, nothing of it removed yet: its name now a link to the one outside
+            at.rename(aside)
+            at.symlink_to(outside)
+            seen.append(names)
+        return names
+
+    with monkeypatch.context() as m:
+        m.setattr(os, "listdir", listed)
+        walls.tmp_emptied(tmp_path / "state")
+    assert seen == [["folder"]], "the road was not driven: the room's folder was not swapped once listed"
+    assert [p.name for p in outside.iterdir()] == ["folder"] and (outside / "folder" / "held").read_text() == "not the room's\n"
+    assert list(aside.iterdir()) == [], "the room's own entry was not removed through the folder held open"
+
+
 def test_the_longest_room_name_a_state_folder_leaves_within_the_sockets_length_is_read_from_its_path():
-    """[T-L1]: <state>/rooms/<name>/tmp within 68 bytes: a state folder of 29 bytes leaves 28, one of 57 none, a longer one
+    """[T-L1]: <state>/rooms/<name>/tmp within 73 bytes: a state folder of 29 bytes leaves 33, one of 62 none, a longer one
     below zero."""
-    assert walls.TMP_MAX == 68
-    assert [walls.tmp_name_max(Path("/" + "s" * k)) for k in (28, 56, 75)] == [28, 0, -19]
+    assert walls.TMP_MAX == 73
+    assert [walls.tmp_name_max(Path("/" + "s" * k)) for k in (28, 61, 75)] == [33, 0, -14]
 
 
 @pytest.fixture
 def short(tmp_path, request):
     """new_room's harness on a state folder short enough for a name to fit: a link from the harness's own state folder to one
-    the test makes in the system's temp folder, removed at the end."""
-    root = Path(tempfile.mkdtemp(prefix="yk"))
+    the test makes in the system's temp folder, or in /tmp when that one is too long to leave a name (a Claude Code shell's own
+    temp folder can be), removed at the end; skipped, saying why, where neither can be made short enough."""
+    for where in (None, "/tmp"):
+        try:
+            root = Path(tempfile.mkdtemp(prefix="yk", dir=where))
+        except OSError:
+            continue
+        if walls.tmp_name_max(root) >= len("a-on-yerk"):
+            break
+        root.rmdir()
+    else:
+        pytest.skip("neither the system's temp folder nor /tmp takes a state folder short enough for a room's name to fit")
     try:
         priv, state = install(tmp_path)
         state.rmdir()
@@ -159,7 +210,7 @@ def test_a_new_room_whose_temp_folder_would_pass_the_sockets_length_is_refused_b
     """[T-L2]: the longest name whose temp folder fits is made; one character more is refused in one line, nothing made."""
     y, home, fake, changes, voice = short
     most = walls.tmp_name_max(y.state)
-    assert 9 <= most <= 48, f"the road was not driven: a state folder leaving {most}"
+    assert 9 <= most <= 53, f"the road was not driven: a state folder leaving {most}"
     kept, over, fits = tree(y.private), "a" * (most - 7), "a" * (most - 8)
     assert tool(y, name=over, voice=str(voice)) == {"ok": False, "line": (
         f"not made: {over}-on-yerk is too long a name for this box, where a room's shell keeps its network sockets in a folder "
@@ -172,6 +223,6 @@ def test_a_new_room_whose_temp_folder_would_pass_the_sockets_length_is_refused_b
 def test_a_long_new_room_name_is_made_where_the_state_folder_leaves_no_name_short_enough(made):  # noqa: F811
     """[T-L3], the control: on a state folder as long as the suite's, where no name would fit, no name is refused for it."""
     y, home, fake, changes, voice = made
-    assert len(os.fsencode(y.state.resolve())) + len("/rooms/a-on-yerk/tmp") > 68, "the road was not driven: a name fits there"
+    assert len(os.fsencode(y.state.resolve())) + len("/rooms/a-on-yerk/tmp") > walls.TMP_MAX, "the road was not driven: a name fits there"
     long = "a-long-made-up-name-for-a-tryout"
     assert tool(y, name=long, voice=str(voice))["ok"] and f"{long}-on-yerk" in rooms(y.private)

@@ -1687,7 +1687,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-14, room-tmp-2026-12-13 folded over same-sitting-2026-12-14 (main add9ab13, at 50,924): 50,993, the folded tree counted, 50,924 plus the branch's 69 (its 50,547 less 04079b58's 50,478: walls.py 49, daemon.py 15, words.py 5), no line both sides wrote alike; the two files both changed, daemon.py and words.py, merged by themselves.
 
-- `lines = 50993`
+2026-12-14, room-tmp-2026-12-13, its judge's fix: the folder's length held to 73 bytes, not 68 (SOCKET_MAX the 108 bytes of a socket path Linux binds, less the longer bridge socket's 35), and tmp_emptied's docstring saying it empties an owner room's tmp too and what its no live process rests on, not folded to fit: walls.py 7 (the comment above SOCKET_MAX 3, tmp_emptied's docstring 4). 51,000: 50,993 plus 7.
+
+- `lines = 51000`
 
 ## Uncapped
 
