@@ -7,6 +7,25 @@ what ran, migrates itself at the next start (its schema is versioned, and a ledg
 with one line, never changed); the memory search index (`yerk-index`) reads every file again when the way it cuts
 files into pieces changes.
 
+## 2026-12-15
+
+### need-met-2026-12-14 (a room is told what is already there before it files a need, and nothing is filed for it)
+
+- A room could file a need to build an ability Yerk already had, or one the box it runs on already lends, and the
+  pipeline started a builder for it. Now the `need` tool reads the ask's own words first (what was asked and what was
+  needed): where they name a built ability of abilities.toml by one of its `asked_as` phrases, or an entry of the
+  private folder's new lend list, `lends.toml` (what the box lends the rooms), nothing is filed and nothing is built.
+  The room is told in one line what is there and how to use it (a built ability's own description with its `yerk`
+  command, a lend's `use` with its tool), and the ledger keeps one line of it (gate `need`, decision `met, not filed`,
+  the room, and the ability's or the lend's name).
+- A described ability, known and not built, is still filed, since it is what the pipeline builds; an ask that names
+  nothing is filed, folded and counted as before, a turned-down need's answer and count included; a room with
+  `needs = false` is still refused first.
+- `lends.toml` is read at each call: missing or unreadable, it is an empty list, said once in the log. The example layer
+  ships one invented entry, `examples/private/lends.toml`, which shows its shape.
+- **Upgrading**: nothing to do. To lend the rooms what the box has outside Yerk, write `lends.toml` in the private
+  folder, a `[[lend]]` table an entry (`name`, `what`, `asked_as`, `use`, `tool`), as the example's shows.
+
 ## 2026-12-14
 
 ### pictures-lend-2026-12-14 (a room makes and edits pictures with the box's own image tool)

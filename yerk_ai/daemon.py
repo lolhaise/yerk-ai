@@ -1672,7 +1672,9 @@ class Yerkd:
 
     async def tool_need(self, room: str, asked: str, tried: str, needed: str, shadow: str = "") -> dict[str, Any]:
         """The `need` tool: what a room could not do, filed as one line (needs.file), folded into an open need of the same
-        ability, and one line in the machine room; a person's room names only its own files (needs.foreign)."""
+        ability, and one line in the machine room; a person's room names only its own files (needs.foreign). An ask a built
+        ability or the box's lend list already meets (abilities.met, need 202's lesson) is filed nowhere: the room is told
+        what is there and how to use it, and one ledger line counts it."""
         if not self.files_needs(room):                   # rooms.toml needs = false: nothing filed, nothing built
             return {"ok": False, "error": words.NEED_OFF}
         if room not in self.rooms:
@@ -1680,6 +1682,12 @@ class Yerkd:
         others = [r for r in self.room_confs if r != room]
         if not self.owner(room) and (bad := needs.foreign([asked, tried, needed, shadow], self.state / "rooms" / room, others)):
             return {"ok": False, "line": words.NEED_NOT_YOURS.format(path=words.no_paths(bad))}
+        if (met := await asyncio.to_thread(abilities.met, [asked, needed], self.memory)) is not None:   # built or lent: no build
+            rp = self.rooms[room].rp
+            self.ledger.gate(room=room, session_id=rp.session_id if rp else "", turn=self.rooms[room].turn_key, gate="need",
+                             decision="met, not filed", tool=NEED_TOOL, rule=met["name"], detail=f"{met['kind']}: {words.line(needed, 200)}")
+            log.info("need: %s, met by the %s %s, not filed", room, met["kind"], met["name"])
+            return {"ok": True, "filed": False, "line": words.NEED_MET.format(name=met["name"], use=met["use"])}
         with self.rooms[room].lock:
             mid = ",".join(m.id for m in self.rooms[room].inflight) or f"x{self.rooms[room].turn_key}"
         r = await asyncio.to_thread(needs.file, self.memory, self.state, room, mid, asked, tried, needed, shadow)

@@ -3947,4 +3947,9 @@ secs = 60
 # 2026-12-15, pictures-lend-2026-12-14 (fix 1): no value of a room reaches the box's image tool as one of its own flags, a
 # model not written as provider/model or a prompt starting with a dash refused before the spend row, not folded to fit:
 # daemon.py 2 (tool_picture's check), pictures.py 1 (MODEL_NAME), words.py 1 (PICTURE_BAD_VALUE). 51,620: 51,616 plus 4.
-lines = 51620
+# 2026-12-15, need-met-2026-12-14: before a room files a need, the need tool reads what the ask's own words name, a built
+# ability of the manifest or an entry of the private folder's lend list (lends.toml), and files nothing for either, not
+# folded to fit: abilities.py 62 (lends, the list read at each call, missing or unreadable an empty one said once; met, the
+# built ability or the lend an ask names, never a described one; the module's sentence), daemon.py 8 (the look before
+# needs.file, its answer and its ledger line), words.py 3. 51,693: main 949271d0's 51,620 plus 73.
+lines = 51693
