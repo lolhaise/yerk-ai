@@ -3955,4 +3955,10 @@ secs = 60
 # 2026-12-15, account-switch-2026-12-14: a room's hop to another account keeps its own session on Claude Code 2.1.341 and
 # later, not folded to fit: accounts.py 3 (account_env's CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG, and two docstring lines on
 # why, and why never the --allow-account-switch flag). 51,696: main 6109c141's 51,693 plus 3.
-lines = 51696
+# 2026-12-15, needs-across-rooms-2026-12-13: a need's words stay on their own side of the wall (a filing folds only into its
+# own side's need and rides one across the wall as a need of its own, live with it; every room hears its own words; a
+# need's lines and workers go to an owner's room alone), not folded to fit: needs.py 36 (side, own, told, ANSWER, the
+# stamp, the lookup, the answer, said's riding), pipeline.py 28 (hear, riders, room's owner read, say's owners), words.py 8
+# (seven lines), daemon.py 6 (tool_need's ride line, its keys and a refusal with no path, need_built's owner read),
+# doctor.py 1 (mine). 51,775: main e775ca67's 51,696 plus 79.
+lines = 51775
