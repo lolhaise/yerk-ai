@@ -36,7 +36,8 @@ itself this way: one need at a time (two open PRs that both move the code ceilin
 - The deploy: merged, with no deploy running, `yerk deploy origin/main` in a transient unit yerk-deploy-<id> (the restart
   cannot run inside the daemon), after a `git fetch origin` that authenticates through git_askpass; deploying.
 - Live: a proven deploys row after the merge whose commit holds it: live, its branches dropped (`drop`), one line in the
-  machine room and one in each room that filed it, each once; a deploy row that failed: held.
+  machine room and one in each room that filed it, each once, in its own words; a deploy row that failed: held. A need
+  riding it (filed across the wall, never built) goes live with it (`riders`), at its live or the next tick.
 - Side by side ([needs] at_once above 1; 1, the default, is every road above exactly): up to that many needs on the road at
   once (needs.ROAD, `road`), each built, checked, fixed and read cold as soon as it can be, a need stuck or held shutting
   nothing (`fill`, `late` without the others' flight, `release` letting nothing go); a cold read's merge makes it `ready` at
@@ -261,8 +262,8 @@ class Pipeline:
         return bool((self.kept() or {}).get("pause"))
 
     def room(self) -> str:
-        """Where a need's worker cards and lines go: the machine room, else the owner's first room."""
-        return next((r for r, c in self.y.room_confs.items() if c.get("role") == "machine" and r in self.y.channels),
+        """Where a need's worker cards and lines go: the machine room while it is an owner's room, else the owner's first room."""
+        return next((r for r, c in self.y.room_confs.items() if c.get("role") == "machine" and r in self.y.channels and self.y.owner(r)),
                     next((r for r in self.y.rooms if self.y.owner(r)), ""))
 
     def held(self) -> bool:
@@ -464,7 +465,7 @@ class Pipeline:
         return None if needs.refused(got) else got
 
     async def say(self, line: str) -> None:
-        await self.y.jobs.alert(None, line, 0)
+        await self.y.jobs.alert(None, line, 0, owners=True)   # the owner's alone: a machine room with people has it in the log
         log.info("%s", line)
 
     # the start, and the queue
@@ -604,6 +605,7 @@ class Pipeline:
                 await self.waited(r, tok, repo)
             elif r.get("state") in ("merged", "deploying") and r.get("merged_at"):
                 await self.ship(r, tok)
+        await self.riders()                              # a stop between a need's live and its riders' loses neither
         await self.release(tok, repo)
         await self.land()
         await self.pickup()
@@ -1074,22 +1076,48 @@ class Pipeline:
                 "deploy", "--private", str(self.y.private), "--state", str(self.y.state), "origin/main"]
 
     async def live(self, r: dict[str, Any]) -> None:
-        """Live: one line in the machine room, one in each room that filed it (each once), never a relay turn; a room in a
-        turn has its line after that turn (`tell`, in the background, so neither the machine room's line nor next() waits)."""
+        """Live: one line in the machine room, one in each room that filed it (`hear`), never a relay turn; then the needs
+        that ride it go live with it (`riders`)."""
         await self.set(r, {"state": "live", "live_at": self.now(), "worker": ""})
         await self.drop(r)
-        ab = words.line(str(r["ability"]), 80)
-        await self.say(words.NEED_LIVE.format(n=needs.called(self.y.state, r), ability=ab))
+        await self.say(words.NEED_LIVE.format(n=needs.called(self.y.state, r), ability=words.line(str(r["ability"]), 80)))
+        await self.hear(r)
+        await self.riders()
+        await self.next()
+        await self.land()
+
+    async def hear(self, r: dict[str, Any]) -> None:
+        """Each room that filed `r` told it is live, once, in its own words (needs.own), or by its number alone when it has
+        none it may hear; a room in a turn has its line after that turn (`tell`, in the background, so neither the machine
+        room's line nor next() waits)."""
         for room in dict.fromkeys(str(a["room"]) for a in r["asks"]):
             if (ch := self.y.channels.get(room)) is not None and room != self.room():
-                said = self.tell(ch, room, words.NEED_LIVE_ROOM.format(n=needs.called(self.y.state, r), ability=ab))
+                n, ab = needs.called(self.y.state, r), needs.own(r, room, self.y.owner)
+                said = self.tell(ch, room, words.NEED_LIVE_ROOM.format(n=n, ability=words.line(ab, 80)) if ab else
+                                 words.NEED_LIVE_ROOM_BARE.format(n=n))
                 if not self.busy(room):
                     await said
                     continue
                 self.y.later.add(t := asyncio.get_running_loop().create_task(said))
                 t.add_done_callback(self.y.later.discard)
-        await self.next()
-        await self.land()
+
+    async def riders(self) -> None:
+        """Each need riding another (needs.file, across the wall): live with it once it is live, with its PR, and its rooms
+        told (`hear`); held for a person when the one it rides is not on file; waited on in any other state. The guard on
+        `riding` makes one settle win, so a room is told once, from `live` or from the tick after a stop between the two."""
+        try:
+            rows = needs.load(self.y.state)
+        except needs.Unreadable:
+            return
+        for r in (x for x in rows if x.get("state") == "riding"):
+            if (m := needs.find(rows, str(r["rides"]["day"]), int(r["rides"]["n"]))) is None:
+                if await self.set(r, {"state": "held", "why": words.NEED_RIDE_GONE_WHY}, "riding"):
+                    await self.say(words.NEED_RIDE_GONE.format(n=r["n"], m=needs.called(self.y.state, r["rides"]), day=r["day"]))
+            elif m.get("state") == "live" and (got := await self.set(r, {"state": "live", "live_at": self.now(), "pr": m.get("pr")},
+                                                                     "riding")):
+                await self.say(words.NEED_LIVE_RIDER.format(n=needs.called(self.y.state, r), m=needs.called(self.y.state, m),
+                                                            ability=words.line(str(r["ability"]), 80)))
+                await self.hear(got)
 
     def busy(self, room: str) -> bool:
         return bool(getattr(self.y.rooms.get(room), "busy", False))

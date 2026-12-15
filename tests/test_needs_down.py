@@ -106,13 +106,13 @@ def test_the_same_ability_filed_again_is_counted_on_the_turned_down_need_and_nev
     day = need(y, "example-room", *ASK)["day"]
     owner_says(y)
     assert down(y, "1")["ok"]
-    again = need(y, "her-room", *FLYER)                               # the same ability, from another room
-    assert (again["n"], again["count"], again["folded"], again["down"]) == (1, 2, True, True)
-    assert again["state"] == "turned down by the owner" and len(y.workers.launcher.calls) == 1
+    again = need(y, "her-room", *FLYER)                               # the same ability, from a room across the wall: it rides
+    assert (again["n"], again["count"], again["folded"], again["again"], again["down"]) == (2, 1, False, False, True)
+    assert again["state"] == "turned down by the owner" and again["ability"] == FLYER[2] and len(y.workers.launcher.calls) == 1
     assert again["next"] == words.FILED_NEXT.format(clause=words.NEED_DOWN_CLAUSE)
-    assert row(y, day)["state"] == needs.DOWN
+    assert row(y, day)["state"] == needs.DOWN and (len(row(y, day)["asks"]), row(y, day)["ability"]) == (1, ASK[2])
     fresh = need(y, "example-room", "post a reel", "no upload tool", "upload a video")    # another ability still builds
-    assert (fresh["n"], fresh["down"], row(y, day, 2)["state"]) == (2, False, "building")
+    assert (fresh["n"], fresh["down"], row(y, day, 3)["state"]) == (3, False, "building")
 
 
 def test_a_cold_read_in_flight_is_stopped_and_its_merge_verdict_merges_nothing(pipe):  # noqa: F811

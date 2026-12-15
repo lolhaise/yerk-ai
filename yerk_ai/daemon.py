@@ -1671,8 +1671,9 @@ class Yerkd:
         return {"ok": True, "path": there, "line": words.FORM_FILE_PUT.format(name=p.name, path=there)}
 
     async def tool_need(self, room: str, asked: str, tried: str, needed: str, shadow: str = "") -> dict[str, Any]:
-        """The `need` tool: what a room could not do, filed as one line (needs.file), folded into an open need of the same
-        ability, and one line in the machine room; a person's room names only its own files (needs.foreign). An ask a built
+        """The `need` tool: what a room could not do, filed as one line (needs.file), folded into its own side's open need of
+        the same ability or riding one across the wall, and one line in the machine room while it is the owner's; a person's
+        room names only its own files (needs.foreign) and reads no path in a refusal (words.no_paths). An ask a built
         ability or the box's lend list already meets (abilities.met, need 202's lesson) is filed nowhere: the room is told
         what is there and how to use it, and one ledger line counts it."""
         if not self.files_needs(room):                   # rooms.toml needs = false: nothing filed, nothing built
@@ -1690,17 +1691,20 @@ class Yerkd:
             return {"ok": True, "filed": False, "line": words.NEED_MET.format(name=met["name"], use=met["use"])}
         with self.rooms[room].lock:
             mid = ",".join(m.id for m in self.rooms[room].inflight) or f"x{self.rooms[room].turn_key}"
-        r = await asyncio.to_thread(needs.file, self.memory, self.state, room, mid, asked, tried, needed, shadow)
-        if not r["ok"]:
-            return r
-        if not r["again"] and not r["folded"] and self.pipeline.auto():   # [needs] auto: built now, or queued
+        r = await asyncio.to_thread(needs.file, self.memory, self.state, room, mid, asked, tried, needed, shadow, mine=self.owner)
+        if not r["ok"]:                                  # a room with people reads no path of the box
+            return r if self.owner(room) else {**r, "error": words.no_paths(str(r["error"]))}
+        if r["rides"] and not r["again"] and not r["folded"]:   # across the wall: never built by itself, live with the one it rides
+            await self.jobs.alert(None, words.NEED_RIDES.format(n=r["n"], room=room, ability=words.line(r["ability"], 80),
+                                                                m=needs.called(self.state, r["rides"])), 0, owners=True)
+        elif not r["again"] and not r["folded"] and self.pipeline.auto():   # [needs] auto: built now, or queued
             await self.pipeline.filed(r, room)
         elif not r["again"]:                              # a retried call is said once; NEED_FILED's {n} is in its command too
             await self.jobs.alert(None, (words.NEED_AGAIN if r["folded"] else words.NEED_FILED).format(
                 n=needs.called(self.state, r) if r["folded"] else r["n"], room=room, ability=words.line(r["ability"], 80),
-                day=r["day"], count=r["count"]), 0)
-        log.info("need: %s, %s %s, %s", room, r["day"], r["n"], "folded" if r["folded"] else "filed")
-        return {**r, "next": words.FILED_NEXT.format(clause=words.NEED_DOWN_CLAUSE if r["down"] else words.NEED_CLAUSE)}
+                day=r["day"], count=r["count"]), 0, owners=True)
+        log.info("need: %s, %s %s, %s", room, r["day"], r["n"], "folded" if r["folded"] else "rides" if r["rides"] else "filed")
+        return {**{k: r[k] for k in needs.ANSWER}, "next": words.FILED_NEXT.format(clause=words.NEED_DOWN_CLAUSE if r["down"] else words.NEED_CLAUSE)}
 
     async def tool_turn_down(self, room: str, need: str, said: str, why: str = "", back: bool = False) -> dict[str, Any]:
         """The `turn_down` tool (need 201): a need the rooms filed declined on the owner's own words of this turn (`said`,
@@ -2931,18 +2935,22 @@ class Yerkd:
         account, else the workers' own pick, its card in the machine room. One builder a need: the need is claimed under the
         lock, so only one filed, queued, held or stuck starts one (the pipeline's road from there, pipeline.py). A builder that
         cannot start holds the need with why under [needs] auto, as a fix's or a read's does; on the hand road it is filed. The
-        hand road (`hand`) is never held, so its builder starts past the machine's hold as a start given `now` does."""
+        hand road (`hand`) is never held, so its builder starts past the machine's hold as a start given `now` does. Its claim of
+        a turned-down rider whose need is on file takes it back to riding it instead (needs.back, need_back's rule): no builder."""
         day, n = str(req.get("day") or ""), int(req.get("n") or 0)
         if (acct := self.pipeline.account() if hand else await self.pipeline.spare("build")) is None:
             return {"ok": False, "waits": True, "error": words.NEED_NO_ACCOUNT, "day": day, "n": n}   # nothing claimed: it waits
-        if needs.refused(got := await asyncio.to_thread(needs.update, self.memory, self.state, day, n, {"state": "building",
-                         "worker": "", "fixes": 0}, lambda r: r.get("state", "filed") in ("filed", "queued", "held", "stuck",
-                                                                                         *(needs.DOWN,) * hand))):
+        if needs.refused(got := await asyncio.to_thread(needs.update, self.memory, self.state, day, n, lambda r, rows: (
+                         r.get("state") == needs.DOWN and needs.back(r, rows)) or {"state": "building", "worker": "", "fixes": 0},
+                         lambda r: r.get("state", "filed") in ("filed", "queued", "held", "stuck", *(needs.DOWN,) * hand))):
             return got                                   # the store cannot be read: nothing claimed, nothing started
         if got is None:
             row = needs.find(needs.load(self.state), day, n)
             return {"ok": False, "error": words.NEED_NONE.format(day=day, n=n) if row is None else
                     words.NEED_BUSY.format(n=needs.called(self.state, row), state=needs.said(row))}
+        if got["state"] == "riding":                     # taken back by hand (needs.back): it rides its need, so nothing started
+            return {"ok": False, "error": words.NEED_BUSY.format(n=needs.called(self.state, got), state=needs.said(got)),
+                    "line": await self.took_back(got), "day": day, "n": n}
         row, conf = needs.find(needs.load(self.state), day, n) or {}, self.pipeline.conf()
         found = await asyncio.to_thread(needs.plugins, self.room_confs, REPO)      # the plug-in repositories a fix may live in
         there = await asyncio.to_thread(needs.ahead, found, f"need-{day}-{n}")
@@ -2986,22 +2994,32 @@ class Yerkd:
 
     async def need_back(self, day: str, n: int, by: str = "") -> dict[str, Any]:
         """A turn-down taken back on the owner's word: queued under [needs] auto, so the queue starts its builder in its turn,
-        else filed for `yerk needs build`, its failed builds counted from none again; one line in the machine room."""
+        else filed for `yerk needs build`, its failed builds counted from none again; one line in the machine room. A rider
+        (`rides`) whose need is on file, which can still go live in any state, rides it again in the same step: never built
+        by itself, live with it (Pipeline.riders); one whose need left the store, which never goes live, is a need of its own."""
         auto = self.pipeline.auto()
-        got = await asyncio.to_thread(needs.update, self.memory, self.state, day, n, {"state": "queued" if auto else "filed",
-                                      "why": "", "back": by, "fails": 0}, lambda r: r.get("state") == needs.DOWN)
+
+        def back(r: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:   # a rider whose need is on file: needs.back
+            return needs.back(r, rows, by) or {"state": "queued" if auto else "filed", "why": "", "back": by, "fails": 0}
+        got = await asyncio.to_thread(needs.update, self.memory, self.state, day, n, back, lambda r: r.get("state") == needs.DOWN)
         if needs.refused(got):
             return got
         if got is None:
             r = needs.find(await asyncio.to_thread(needs.load, self.state), day, n)
             return {"ok": False, "line": words.NEED_NONE.format(day=day, n=n) if r is None else
                     words.NEED_DOWN_NOT.format(n=needs.called(self.state, r), state=needs.said(r))}
-        line = words.NEED_BACK.format(n=needs.called(self.state, got), ability=words.line(str(got["ability"]), 80),
-                                      then=words.NEED_BACK_THEN[not auto].format(day=day, n=n))
-        await self.jobs.alert(None, line, 0)
+        line = await self.took_back(got, auto)
         if auto:
             await self.pipeline.next()
         return {"ok": True, "line": line}
+
+    async def took_back(self, got: dict[str, Any], auto: bool = False) -> str:
+        """A turn-down taken back (need_back, and need_build's hand claim of a rider): its one line in the machine room."""
+        line = words.NEED_BACK.format(n=needs.called(self.state, got), ability=words.line(str(got["ability"]), 80),
+                                      then=words.NEED_BACK_RIDES.format(m=needs.called(self.state, got["rides"])) if got["state"] == "riding"
+                                      else words.NEED_BACK_THEN[not auto].format(day=got["day"], n=got["n"]))
+        await self.jobs.alert(None, line, 0)
+        return line
 
     async def need_built(self, row: dict[str, Any], end: dict[str, Any]) -> bool:
         """A need's builder ended (workers.hooks): the need's state from its report's first line (needs.ended) and one line to
@@ -3041,7 +3059,9 @@ class Yerkd:
                 n=num, branch=r.get("branch"), ability=ab) if st == "built" else words.NEED_CUT_BUILD.format(n=num, ability=ab)
                 if st == "queued" else words.NEED_FAILED.format(n=num, how=how, ability=ab))
             line += words.NEED_PLUGIN.format(names=", ".join(r.get("plugins") or ())) * bool(st in ("pr", "built") and r.get("plugins"))
-            note = await self.posted(str(row["room"]), line, "need build")
+            to = str(row["room"])                        # read right before the post: a build runs up to an hour
+            note = (await self.posted(to, line, "need build") if self.owner(to) else
+                    words.LINE_NOT_POSTED.format(what="need build", why=words.NEED_LINE_OWNERS))
             log.info("%s", line)
         self.ledger.worker_set(str(row["id"]), relay="skipped", relay_note="; ".join([note, *kept]))
         if r is not None and r.get("state") == "filed" and self.pipeline.auto():     # failed: once more, then stuck

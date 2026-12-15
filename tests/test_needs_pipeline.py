@@ -116,13 +116,14 @@ def test_auto_starts_a_builder_queues_the_next_and_starts_it_once_the_first_is_l
     assert need(y, "her-room", "post a reel", "no upload tool", "upload a video")["n"] == 2
     assert row(y, day, 2)["state"] == "queued" and len(y.workers.launcher.calls) == 1
     assert rec.lines[-1] == words.NEED_QUEUED.format(n=2, room="her-room", ability="upload a video", behind=1)
-    assert need(y, "her-room", *FLYER)["folded"] and len(y.workers.launcher.calls) == 1        # folded: no builder, no queue
+    f = need(y, "her-room", *FLYER)                                   # across the wall: it rides need 1, no builder, no queue
+    assert (f["n"], f["folded"], row(y, day, 3)["state"]) == (3, False, "riding") and len(y.workers.launcher.calls) == 1
     sha = head(REPO)
     y.ledger.deploy(kind="deploy", unit="yerkd", before="0" * 7, after=sha, outcome="proven")
     asyncio.run(y.pipeline.set(row(y, day), {"state": "merged", "pr": 7, "merged_at": time.time() - 60, "merge": sha}))
     asyncio.run(y.pipeline.tick())
     assert row(y, day)["state"] == "live" and row(y, day, 2)["state"] == "building" and row(y, day, 2)["worker"]
-    assert units.argv == []                              # a proven deploy already holds the merge: no second deploy
+    assert units.argv == [] and row(y, day, 3)["state"] == "live"    # a proven deploy already holds the merge: no second deploy
 
 
 @pytest.mark.parametrize(("tok", "auto", "starts"), [("", None, False), (TOK, None, True), ("", True, True), (TOK, False, False)])
@@ -560,9 +561,10 @@ def test_a_proven_deploy_holding_the_merge_is_live_one_line_a_room_and_a_failed_
     asyncio.run(y.pipeline.tick())
     asyncio.run(y.pipeline.tick())
     assert row(y, day)["state"] == "live" and rec.lines.count(words.NEED_LIVE.format(n=1, ability=ASK[2])) == 1
-    for room in ("example-room", "her-room"):
-        assert rooms[room].lines == [words.NEED_LIVE_ROOM.format(n=1, ability=ASK[2])]
+    assert rooms["example-room"].lines == [words.NEED_LIVE_ROOM.format(n=1, ability=ASK[2])]
+    assert rooms["her-room"].lines == [words.NEED_LIVE_ROOM.format(n=2, ability=FLYER[2])]   # its rider's, in its own words
     n2 = need(y, "her-room", "post a reel", "no upload tool", "upload a video")["n"]
+    assert n2 == 3
     asyncio.run(y.pipeline.set(row(y, day, n2), {"state": "deploying", "pr": 8, "merged_at": time.time() - 60, "merge": "e" * 40,
                                                  "deploy_at": time.time() - 30, "unit": "yerk-deploy-0c0c0c"}))
     y.ledger.deploy(kind="deploy", unit="yerkd", before=sha, after=sha, outcome="tests failed", note="the fast tests failed")

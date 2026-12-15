@@ -652,7 +652,8 @@ def lessons(private: Path, state: Path, m: memory.Settings, now: float, dry: boo
     yours = [x for x in out if x.endswith(words.LESSON_YOURS)]          # a keep settles it: the owner's word, which no build supplies
     kinds[LESSON_NEED] = [x for x in out if x not in kinds[PIN_NEED] + kinds[MODEL_NEED] + sized + yours]
     filed = [needs.file(m, state, machine or "doctor", f"doctor-lessons-{day}", now=now, tried=said[0], needed=need,
-                        asked="the owner's order of 2026-11-09: every rule written the way the Claude docs say, never out of date")
+                        asked="the owner's order of 2026-11-09: every rule written the way the Claude docs say, never out of date",
+                        mine=lambda _room: True)        # the owner's machine's filing, whatever name it carries
              for need, said in kinds.items() if said][:1]
     if machine:
         s = "s" * (len(out) != 1)

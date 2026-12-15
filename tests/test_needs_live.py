@@ -46,7 +46,7 @@ def commit(repo: Path, message: str, at: float, *parents: str) -> str:
 def filed(y) -> tuple[str, float]:
     """Need 1, filed ten days ago on a minute: its day and that time."""
     base = (time.time() // 60) * 60 - 10 * DAY
-    return needs.file(y.memory, y.state, "example-room", "m-1", *ASK, now=base)["day"], base
+    return needs.file(y.memory, y.state, "example-room", "m-1", *ASK, now=base, mine=y.owner)["day"], base
 
 
 def done(y, day: str) -> int:

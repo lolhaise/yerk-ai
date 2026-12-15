@@ -9,6 +9,35 @@ files into pieces changes.
 
 ## 2026-12-15
 
+### needs-across-rooms-2026-12-13 (a need's words stay on their own side of the wall)
+
+- A room's filing of a need folded into any open need of the same ability, whatever room filed first, and the room was
+  handed that need's words, number, count and state at the filing and its words again when it went live: a room with
+  people could read what one of the owner's rooms asked, two rooms with people each other's, and an owner's ask went
+  into the brief of a need a person's room filed. Now each need is on one side of a wall: the owner's rooms are one
+  side, each room with people a side of its own. A filing folds only into its own side's open need. Across the wall it
+  rides the open one as a need of its own (state `riding`, its own number and words): it is never built by itself,
+  it goes live with the need it rides, and its rooms are told then. One ability is still built once.
+- Every room hears its own words: its answer names its own need, its own words and its own count, and a need's live
+  line names what that room asked, or the need's number alone where its words are not its own. A room riding a need
+  hears "filed", "live" or, when the owner turned that need down, "turned down by the owner", never the other need's
+  number, words, pull request or why; a room with people never hears the owner's why for a need the owner turned down.
+- A need whose rider's matched need is no longer on file is held for a person: `yerk needs build DAY N` builds it by
+  itself. `yerk needs list` and the day's page show a rider as `riding need N of DAY`.
+- A riding need the owner turns down and then takes back rides the need it rode again, never built by itself: it goes
+  live with that need (on the pipeline's next tick, within two minutes, when that need is live already), and its room
+  is told once. One whose need is no longer on file is queued, or filed for `yerk needs build`, as any need taken back.
+- `yerk needs build DAY N` on a riding need the owner turned down takes it back the same way while the need it rode is
+  on file: it rides that need again, no builder starts, and the command says so and why (one ability is built once).
+  One whose need is no longer on file is built by itself, as before.
+- A need's lines go to the machine room only while it is an owner's room, need workers start there only then (else in
+  the owner's first room), and a builder's end posts its line in its room only while that room is the owner's. A refused
+  filing names no path of the box to a room with people.
+- **Upgrading:** needs on file from before carry no side on their filings; each such filing reads as an owner's room's.
+  An owner's room still folds into an old need; a room with people that files the same ability rides it instead; when
+  an old need goes live, a room with people whose filing is in it is told it is live in Yerk's words alone. needs.json
+  is not rewritten; nothing to set. A need's state `riding` is new.
+
 ### live-rule-2026-12-14 (a need released by hand is live only on a deploy that holds its own merge)
 
 - `yerk needs done DAY N PR` records the pull request's merge on the need: its merge commit as GitHub has it (with a
