@@ -11,14 +11,15 @@ files into pieces changes.
 
 ### hidden-text-2026-12-09 (text from outside reaches the model without the characters a screen does not show)
 
-- A page, a search result or a kept research answer the web add-on hands a room reaches it without Unicode TAG
-  characters, which spell out words a person cannot see, and without the controls that make a line read one way on
-  screen and another way to the model. A flag emoji like Scotland's and a joined emoji like a family stay whole.
-- The room's own browser behind the web add-on's proxy (`hand-proxy.mjs`) answers the same way, every answer of its
-  server cleaned before it reaches the room; an answer with nothing to take out goes on exactly as it came.
-- Every answer of Yerk AI's own tools (texts, recall, read_memory and the rest) is cleaned the same way before it is
-  sent, through one helper; a test reads the server's code and fails when a tool answers without it.
-- `yerk import` writes a text's line, and a mail's sender, subject and body, without those characters.
+- Whatever any tool hands a room (a page, a file it reads, a search, an add-on's answer) reaches the model without Unicode
+  TAG characters or the controls that make a line read one way on screen and another way to it. A worker's and a job's too.
+- A message, typed, edited or relayed, reaches the room without them, and its line in the day log has none.
+- A live text, who sent it and the thread the texting writer reads arrive without them.
+- `yerk import` writes a text's line, and a mail's sender, subject and body, without them.
+- A tool's error, which reaches the model past every other cleaning, is cleaned where it is made: the web add-on's, its
+  browser's and Yerk AI's own tools'.
+- A flag emoji like Scotland's and a joined emoji like a family stay whole; an answer with nothing to take out goes on
+  exactly as it came.
 - **Upgrading:** nothing to do.
 
 ### people-cost-2-2026-12-15 (no text a room with people is handed names a price)
