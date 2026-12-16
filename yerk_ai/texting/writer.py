@@ -19,7 +19,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from .. import words
+from .. import hidden, words
 from ..accounts import Account, Cooldowns, account_env, pick, read_token
 from ..ledger import Ledger
 from ..lifted.classify import FailureTable
@@ -321,6 +321,7 @@ class Writer:
     def call(self, pack: str, guids: set[str], open_: tuple[str, ...], pics: list[bytes] | None = None) -> dict[str, Any]:
         """Today's one JSON answer, or with photos the stream form: one line on stdin, the pack and then each photo in its
         number's order, and the stream's last `result` line read as that answer, through the same hop."""
+        pack = hidden.out(pack)                  # the thread came without them (bridge.py); a recalled line or a sheet may hold some
         if not pics:
             return self.hop(self.argv, pack, self.cwd, self.cap, self.model, lambda out: parse(out, guids, open_), held)
         i = self.argv.index("--output-format")

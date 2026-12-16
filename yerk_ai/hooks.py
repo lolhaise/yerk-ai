@@ -14,7 +14,7 @@ from itertools import accumulate
 from pathlib import Path
 from typing import Any, Callable
 
-from . import context, memory, words
+from . import context, hidden, memory, words
 from .engine import SessionTable
 
 Meta = Callable[[str, str], tuple[str, float | None]]     # (room, prompt) -> (sender, previous human time)
@@ -145,7 +145,7 @@ def user_prompt_submit(payload: dict[str, Any], state: Path, rooms: dict[str, di
         took = round((time.monotonic() - t0) * 1000)
     if taste and (rated := taste(room)):                       # room -> its taste part, or ""
         parts.append(context.Part("taste", rated, int(budgets["per_message"]["on_hit"]["taste"]), context.chars(rated)))
-    text, top = "\n".join(p.text for p in parts if p.text), int(budgets["hook"]["output_cap"])
+    text, top = hidden.out("\n".join(p.text for p in parts if p.text)), int(budgets["hook"]["output_cap"])     # a file kept by hand too
     text = context.ceiling(text, top, state / "rooms" / room / "work" / WHOLE, context.APPROVAL) if whole else text[: top - 1]
     record(state, room, "message", sid, {p.name: p.size for p in parts}, text, prompt_chars=context.chars(said_text),
            names=[e["key"] for e in names if e["key"]], deep=[e["cite"] for e in names if not e["key"]], topics=[h["cite"] for h in topics],
@@ -161,7 +161,7 @@ def session_start(payload: dict[str, Any], state: Path, pack: Callable[[str], st
     if (room := room or SessionTable(state / "sessions.json").by_session(sid)) is None:
         log.warning("hook: SessionStart (compact) for session %s matches no room binding; answered unbound", sid[:8] or "?")
         return dict(UNBOUND)
-    text = pack(room)
+    text = hidden.out(pack(room))
     record(state, room, "compact", sid, {"recall_pack": context.chars(text)}, text)
     return {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}} if text else {}
 

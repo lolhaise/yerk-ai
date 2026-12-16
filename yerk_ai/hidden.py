@@ -12,6 +12,8 @@ The doors it stands at, every one a text from outside passes on its way to a mod
 - a message: room.Inbound cleans its text as it is made, Room.revise an edit's, Room._write all it writes to the process,
   engine.RoomProcess.send once more as the last door; memory.DailyLog.capture a day-log line's text, who and file names;
 - a live text: the bridge's every line (texting/bridge.py), so its texts, names and threads;
+- what Yerk adds to a message by itself and hands back after a compaction (hooks.py), the nightly curator's prompt (curate.ask)
+  and the texting writer's pack (texting/writer.py): a file kept by hand in the memory folder passed none of these;
 - the import (sources.py) and Yerk's own tools (mcp_server.json_out), whose errors too (mcp_server.Tools);
 - an error, which no hook can rewrite: the web add-on's (plugins/web/server.mjs, lib/pwhand.mjs) and Yerk's own tools'.
 A text with nothing to take out is handed on as the very same object.
