@@ -1,5 +1,5 @@
-"""Checks `yerk deploy`, which moves the running yerkd onto new code, restarts it at a quiet moment and rolls back if
-the proof after fails. The cases: the deploy itself (the quiet wait, the proof, the rollback, the ledger rows, the
+"""Checks `yerk deploy`, which moves the running yerkd onto new code, restarts it at once and rolls back if
+the proof after fails. The cases: the deploy itself (what holds the restart, the proof, the rollback, the ledger rows, the
 card), the move onto units/yerkd.service, READY=1 only once the port listens, the stall row's hold, dead turns found
 from the message, the card that cuts the name and never the fact, job alerts to the machine room, and the upgrade drill.
 systemd, the channel and the daemon's /status are fakes; git is a real repository in tmp_path. Layer 7, run 2."""
@@ -124,6 +124,7 @@ class Fake:
     def __init__(self, tree, connected=lambda commit: True):
         self.tree, self.connected, self.unit = tree, connected, "yerkd-fake"
         self.commit, self.restarts, self.busy, self.checks = deploy.head(tree), [], False, []
+        self.rebuilding = False            # a full memory index rebuild runs: the one thing that holds a restart
 
     def wall(self, argv, **k):
         """The wall's stand-in: each check's command and folder kept, the check run as a plain child (deploy.plain)."""
@@ -143,7 +144,7 @@ class Fake:
 
     def ask(self, state):
         return {"rooms": [{"room": "example-room", "busy": self.busy, "waiting": 0, "since": None}],
-                "commit": self.commit, "connected": self.connected(self.commit)}
+                "commit": self.commit, "connected": self.connected(self.commit), "rebuilding": self.rebuilding}
 
 
 def rows(state):
@@ -151,7 +152,7 @@ def rows(state):
             for r in sorted(Ledger(state / "ledger.sqlite").rows(10, "deploys"), key=lambda r: r["id"])]
 
 
-def test_a_deploy_that_fast_forwards_waits_for_quiet_restarts_proves_and_ledgers_it(tmp_path, capsys):
+def test_a_deploy_that_fast_forwards_restarts_proves_and_ledgers_it(tmp_path, capsys):
     tree, ids = repo(tmp_path)
     priv, state = layer(tmp_path, tree)
     f, posts = Fake(tree), []
@@ -181,43 +182,42 @@ def test_a_planted_failing_proof_rolls_back_the_same_way_and_the_card_says_both(
     assert all(words.width(x) <= words.PHONE for x in out)
 
 
-def test_no_restart_while_a_turn_runs_or_a_person_wrote_lately_and_it_gives_up_at_the_cap(tmp_path, capsys):
+def test_a_deploy_restarts_at_once_while_a_turn_runs_and_a_person_wrote_this_second_and_counts_the_turn_it_cut(tmp_path, capsys):
+    """Nobody waits for a restart and it waits for nobody: a turn running (two messages in it) and a message a second old, and the
+    deploy goes straight from its checks to the restart, with no sleep; the card says one turn was cut, the one that was running.
+    The room whose message was only left open long before is none of it."""
     tree, ids = repo(tmp_path)
     priv, state = layer(tmp_path, tree)
-    f = Fake(tree)
+    f, led, slept = Fake(tree), Ledger(state / "ledger.sqlite"), []
     f.busy = True
-    assert deploy.run(priv, state, ids[1], tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 1
+    for mid in ("m1", "m2"):                                                 # a person, just now, and a fold
+        led.inbound_add(mid, "example-room", "discord", "owner", 2)
+        led.inbound_set(mid, state="running", received=time.time() - 1)
+    led.inbound_add("left", "example-quiet", "discord", "owner", 2)
+    led.inbound_set("left", state="running", received=time.time() - 1800)
+    assert deploy.run(priv, state, ids[1], tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=slept.append) == 0
     out = capsys.readouterr().out.splitlines()
-    assert out[:3] == [f"{words.NOT_DONE} not deployed", f"{words.PLAIN} never quiet in {words.span(0.3)}",
-                       f"{words.PLAIN} example-room has a turn"]
-    assert f.restarts == [] and deploy.head(tree) == ids[0]                  # the tree back where it was
-    f.busy = False
-    led = Ledger(state / "ledger.sqlite")
-    led.inbound_add("m1", "example-room", "discord", "owner", 2)            # a person, just now
-    assert deploy.run(priv, state, ids[1], tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 1
-    assert any(x.startswith(f"{words.PLAIN} example-room had a message ") for x in capsys.readouterr().out.splitlines())
-    assert f.restarts == [] and [r[3] for r in rows(state)] == ["gave up", "gave up"]
+    assert f.restarts == [ids[1]] and deploy.head(tree) == ids[1] and slept == []
+    assert out[0] == f"{words.DONE} deployed {ids[1][:7]}" and f"{words.NOT_DONE} turns cut: 1" in out
+    assert rows(state) == [("deploy", ids[0], ids[1], "proven", 1)]
 
 
-def test_the_quiet_window_counts_the_rooms_own_post_as_it_counts_a_persons_message(tmp_path):
-    """Seen live: the owner wrote, the room's reply landed 8.6 minutes later and the restart went two seconds after it, the
-    window counted from the person's message alone; the owner's next message came six seconds later, into the restart."""
+def test_no_message_either_way_holds_a_restart_however_new(tmp_path):
+    """A person's message this second and the room's own post this second: the restart may go now, as it may with a turn running and
+    messages waiting, and the rooms in a turn are handed back, so what it cuts is counted."""
     state = tmp_path / "state"
     state.mkdir()
     (state / "yerkd.json").write_text(json.dumps({"pid": os.getpid(), "port": 1}))
     led = Ledger(state / "ledger.sqlite")
     led.inbound_add("m1", "example-room", "discord", "owner", 2)
-    led.inbound_set("m1", received=NOW - 600)                                # the person, 10 minutes ago
-    led.outbound(room="example-room", channel="1", kind="reply", message_id="r1", chars=9, sent=NOW - 5)   # its reply, 5 s ago
-    led.outbound(room="example-room", channel="1", kind="progress-edit", message_id="c1", chars=9, sent=NOW)   # a card's: not
-    led.outbound(room="example-room", channel="1", kind="notice", chars=9, error="503", sent=NOW)            # never posted: not
-    assert led.last_said("example-room") == NOW - 5 and led.last_said("example-quiet") is None
+    led.outbound(room="example-room", channel="1", kind="reply", message_id="r1", chars=9, sent=time.time())
 
-    def ask(_state):
-        return {"rooms": [{"room": "example-room", "busy": False, "waiting": 0, "since": None}]}
-    assert deploy.quiet(state, ask, 240, NOW) == (False, f"{words.PLAIN} example-room had a message 5 s ago")
-    assert deploy.quiet(state, ask, 240, NOW + 234) == (False, f"{words.PLAIN} example-room had a message 4 min ago")
-    assert deploy.quiet(state, ask, 240, NOW + 235) == (True, "")             # both older than the window: quiet
+    def ask(busy, waiting):
+        return lambda _s: {"rooms": [{"room": "example-room", "busy": busy, "waiting": waiting, "since": None},
+                                     {"room": "example-quiet", "busy": False, "waiting": 0, "since": None}]}
+    for busy, waiting, want in ((False, 0, set()), (True, 0, {"example-room"}), (False, 2, {"example-room"})):
+        turns: set[str] = set()
+        assert deploy.quiet(state, ask(busy, waiting), turns=turns) == (True, "") and turns == want
 
 
 def copying(f, *ages):
@@ -236,37 +236,34 @@ TODAY = [f"{words.PLAIN} fast tests skipped", f"{words.DONE} yerkd up", f"{words
          f"{words.DONE} status answers"]                 # a deploy's card under its first line, to the running line
 
 
-def test_a_rooms_copy_holds_the_restart_until_copy_seconds_and_a_copy_ended_past_it_or_unsaid_holds_nothing(tmp_path):
-    """Seen live: a deploy restarted the daemon 62 s into a busy room's copy (quiet_seconds 60, the
-    copies of the 8 days before 90 to 171 s) and the room ran past 820,000 through three turns until the next copy. A copy
-    holds the restart under `copy` seconds, its room and its time the reason; one taken or dropped (null), one past the
-    bound, the bound at 0 and a row with no `copy` (a yerkd older than the key) hold nothing, and quiet, a copy still in
-    flight is a card line. A yerkd that does not answer holds a rollback no more than before: it cannot say a copy."""
+def test_a_rooms_copy_holds_no_restart_however_young_and_the_one_dropped_is_named(tmp_path):
+    """A room's copy (its compaction off to the side) is dropped by a restart and made again once its room nears its line: it holds
+    none, at any age, and each one in flight is a card line with its room and its time. One taken or dropped (null) and a row with
+    no `copy` (a yerkd older than the key) are no line. What holds a restart is a full memory index rebuild, with any turn or copy
+    beside it, and a yerkd that runs and gives no status, which may be rebuilding: never a rollback's, which goes blind."""
     state = tmp_path / "state"
     state.mkdir()
     (state / "yerkd.json").write_text(json.dumps({"pid": os.getpid(), "port": 1}))
     f, over = Fake(tmp_path), []
     f.commit = ""
-    assert deploy.quiet(state, copying(f, 30.0), 60, NOW, copy=300, over=over) == (False, f"{words.PLAIN} example-room compacts a copy, 30 s in")
-    assert deploy.quiet(state, copying(f, 299.6), 60, NOW, copy=300, over=over) == (False, f"{words.PLAIN} example-room compacts a copy, 5 min in")
+    for age, said in ((30.0, "30 s"), (299.6, "5 min"), (400.0, "7 min")):
+        assert deploy.quiet(state, copying(f, age), over=over) == (True, "")
+        assert over == [f"{words.NOT_DONE} example-room's copy dropped, {said} in"]
+        over.clear()
     for ended in (None, "no key"):
-        assert deploy.quiet(state, copying(f, ended), 60, NOW, copy=300, over=over) == (True, "") and over == []
-    assert deploy.quiet(state, copying(f, 300.0), 60, NOW, copy=300, over=over) == (True, "")
-    assert over == [f"{words.NOT_DONE} example-room's copy dropped, 5 min in"]
-    over.clear()
-    assert deploy.quiet(state, copying(f, 30.0), 60, NOW, copy=0, over=over) == (True, "")    # 0: a copy never holds it
-    assert over == [f"{words.NOT_DONE} example-room's copy dropped, 30 s in"]
-    over.clear()
-    f.busy = True                                         # the turn check first, as before
-    assert deploy.quiet(state, copying(f, 30.0), 60, NOW, copy=300, over=over) == (False, f"{words.PLAIN} example-room has a turn")
-    dead = (True, f"{words.PLAIN} {words.NOT_ANSWERING_WHY}")
-    assert deploy.quiet(state, lambda _s: None, 60, NOW, blind_ok=True, copy=300, over=over) == dead and over == []
+        assert deploy.quiet(state, copying(f, ended), over=over) == (True, "") and over == []
+    f.busy = f.rebuilding = True
+    for blind in (False, True):                           # a daemon that answers: a rollback waits its rebuild out too
+        assert deploy.quiet(state, copying(f, 30.0), blind_ok=blind, over=over) == (False, f"{words.PLAIN} {words.REBUILDING}")
+        assert over == []
+    dead = f"{words.PLAIN} {words.NOT_ANSWERING_WHY}"
+    assert deploy.quiet(state, lambda _s: None, over=over) == (False, dead) and over == []
+    assert deploy.quiet(state, lambda _s: None, blind_ok=True, over=over) == (True, dead) and over == []
 
 
-def test_a_copy_in_any_room_holds_the_restart_and_each_copy_the_restart_goes_over_gets_its_own_line(tmp_path):
+def test_each_room_s_copy_the_restart_goes_over_gets_its_own_line(tmp_path):
     """Found by the judge's breaks: every copy test had one room, so a check that read the first row alone passed them all.
-    Here the copy is the second room's: it holds the restart under its own name, and past the bound each room whose copy
-    the restart goes over is a card line of its own."""
+    Here two rooms have one in flight, or only the second: each is a card line of its own under its own name."""
     state = tmp_path / "state"
     state.mkdir()
     (state / "yerkd.json").write_text(json.dumps({"pid": os.getpid(), "port": 1}))
@@ -278,40 +275,32 @@ def test_a_copy_in_any_room_holds_the_restart_and_each_copy_the_restart_goes_ove
             s = Fake.ask(f, state)
             return {**s, "rooms": [{**s["rooms"][0], "copy": first}, {**s["rooms"][0], "room": "quiet-room", "copy": second}]}
         return ask
-    assert deploy.quiet(state, two(None, 30.0), 60, NOW, copy=300, over=over) == (False, f"{words.PLAIN} quiet-room compacts a copy, 30 s in")
-    assert over == []
-    assert deploy.quiet(state, two(400.0, 420.0), 60, NOW, copy=300, over=over) == (True, "")
+    assert deploy.quiet(state, two(None, 30.0), over=over) == (True, "")
+    assert over == [f"{words.NOT_DONE} quiet-room's copy dropped, 30 s in"]
+    over.clear()
+    assert deploy.quiet(state, two(400.0, 420.0), over=over) == (True, "")
     assert over == [f"{words.NOT_DONE} example-room's copy dropped, {words.span(400.0)} in",
                     f"{words.NOT_DONE} quiet-room's copy dropped, {words.span(420.0)} in"]
 
 
-def test_a_deploy_waits_for_a_copy_then_restarts_as_today_and_one_past_copy_seconds_or_at_0_is_named_on_the_card(tmp_path, capsys):
-    """The default copy_seconds, 300: a copy 30 s in holds the restart to the cap, the card naming the room and its time;
-    taken (or dropped) the deploy goes and its card is today's to the line. A copy past the bound, or any copy with the
-    bound at 0, is restarted over and the card says so in one line, the room and how long the copy had been going."""
-    tree, ids = repo(tmp_path)
-    priv, state = layer(tmp_path, tree)
-    f = Fake(tree)
-    f.ask = copying(f, 30.0)
-    assert deploy.run(priv, state, ids[1], tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 1
-    assert capsys.readouterr().out.splitlines()[:3] == [f"{words.NOT_DONE} not deployed", f"{words.PLAIN} never quiet in {words.span(0.3)}",
-                                                        f"{words.PLAIN} example-room compacts a copy, 30 s in"]
-    assert f.restarts == [] and where(tree) == ("main", ids[0]) and [r[3] for r in rows(state)] == ["gave up"]
-    f.ask = copying(f, 30.0, 35.0, None)                  # the deploy's first ask, a wait, then taken
-    assert deploy.run(priv, state, ids[1], tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 0
-    out = capsys.readouterr().out.splitlines()
-    assert out == [f"{words.DONE} deployed {ids[1][:7]}", *TODAY, f"{words.DONE} running {ids[1][:7]}",
-                   f"{words.DONE} rooms served: 1 of 1", f"{words.PLAIN} no turn cut"] and f.restarts == [ids[1]]
-    for conf, age, said in (({}, 400.0, "7 min"), ({"copy_seconds": 0}, 30.0, "30 s")):
-        (sub := tmp_path / f"at-{age:.0f}").mkdir()
+def test_a_deploy_restarts_over_a_copy_at_once_and_names_it_on_the_card_and_a_left_over_copy_seconds_changes_nothing(tmp_path, capsys):
+    """A copy 30 s in, or 400: the deploy goes straight to the restart and its card names the room and how long the copy had been
+    going; with none in flight the card is as ever, to the line. `quiet_seconds` and `copy_seconds` left in yerkd.toml from before
+    are read by nothing."""
+    for n, (conf, age, said) in enumerate((({}, 30.0, "30 s"), ({}, 400.0, "7 min"), ({"copy_seconds": 300, "quiet_seconds": 240}, 30.0, "30 s"),
+                                           ({}, None, ""))):
+        (sub := tmp_path / f"at-{n}").mkdir()
         tree, ids = repo(sub)
         priv, state = layer(sub, tree, **conf)
-        f = Fake(tree)
+        Ledger(state / "ledger.sqlite").outbound(room="example-room", channel="1", kind="reply", message_id="r1", chars=9)   # a second ago
+        f, slept = Fake(tree), []
         f.ask = copying(f, age, age, None)                # gone after the restart, as the restart drops it
-        assert deploy.run(priv, state, ids[1], tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 0
+        assert deploy.run(priv, state, ids[1], tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=slept.append) == 0
         out = capsys.readouterr().out.splitlines()
-        assert out[-2:] == [f"{words.PLAIN} no turn cut", f"{words.NOT_DONE} example-room's copy dropped, {said} in"]
-        assert f.restarts == [ids[1]] and rows(state) == [("deploy", ids[0], ids[1], "proven", 0)]
+        assert out == [f"{words.DONE} deployed {ids[1][:7]}", *TODAY, f"{words.DONE} running {ids[1][:7]}",
+                       f"{words.DONE} rooms served: 1 of 1", f"{words.PLAIN} no turn cut",
+                       *([f"{words.NOT_DONE} example-room's copy dropped, {said} in"] if said else [])]
+        assert f.restarts == [ids[1]] and rows(state) == [("deploy", ids[0], ids[1], "proven", 0)] and slept == []
 
 
 def test_a_rollback_after_a_failed_proof_is_held_by_no_copy_a_dead_daemon_cannot_say(tmp_path, capsys):
@@ -348,11 +337,11 @@ def test_it_refuses_what_does_not_fast_forward_and_a_tree_with_changes(tmp_path,
 
 def test_a_person_s_turn_left_open_by_the_restart_is_counted_as_cut(tmp_path, capsys):
     tree, ids = repo(tmp_path)
-    priv, state = layer(tmp_path, tree, quiet_seconds=0)
+    priv, state = layer(tmp_path, tree)
     f, led = Fake(tree), Ledger(state / "ledger.sqlite")
     real = f.restart
 
-    def restart():                     # a message lands and is taken between the quiet check and the stop
+    def restart():                     # a message lands and is taken between the last look and the stop
         led.inbound_add("m2", "example-room", "discord", "owner", 2)
         led.inbound_set("m2", state="running", received=time.time() - 1)
         return real()
@@ -482,7 +471,7 @@ def test_every_way_out_that_deploys_nothing_leaves_the_branch_where_it_was(tmp_p
     f = Fake(tree)
     assert deploy.run(priv, state, ids[1], sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap, wall=f.wall) == 1   # tests fail
     assert where(tree) == ("main", ids[0])
-    f.busy = True
+    f.rebuilding = True
     assert deploy.run(priv, state, ids[1], tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 1
     assert where(tree) == ("main", ids[0]) and f.restarts == []                       # gave up at the cap
     assert "Your branch is behind 'origin/main' by 1 commit" in git(tree, "status").stdout
@@ -501,25 +490,33 @@ def test_after_the_move_the_proof_checks_the_unit_runs_from_its_file(tmp_path):
     assert ok and lines[-1] == f"{words.DONE} unit runs from its file"
 
 
-def test_a_rollback_that_never_gets_quiet_says_why_writes_gave_up_and_leaves_the_tree_on_what_runs(tmp_path, capsys):
-    tree, ids = repo(tmp_path)
-    priv, state = layer(tmp_path, tree)
-    f = Fake(tree, connected=lambda commit: commit != ids[1])          # the planted commit never connects
-    real = f.restart
+def test_a_rollback_goes_while_a_person_writes_and_one_a_rebuild_holds_to_the_cap_says_why_and_leaves_the_tree_on_what_runs(tmp_path, capsys):
+    for rebuild in (False, True):
+        (sub := tmp_path / str(rebuild)).mkdir()
+        tree, ids = repo(sub)
+        priv, state = layer(sub, tree)
+        f = Fake(tree, connected=lambda commit, bad=ids[1]: commit != bad)      # the planted commit never connects
+        real = f.restart
 
-    def restart():                     # a person writes while it runs: the rollback never gets a quiet moment
-        Ledger(state / "ledger.sqlite").inbound_add("m3", "example-room", "discord", "owner", 2)
-        return real()
-    f.restart = restart
-    assert deploy.run(priv, state, ids[1], tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 2
-    out = capsys.readouterr().out.splitlines()                       # 2: what runs is a commit no proof passed
-    assert f.restarts == [ids[1]] and where(tree) == ("main", ids[1])               # the tree on what runs
-    never = out.index(f"{words.NOT_DONE} rollback to {ids[0][:7]} never ran")
-    assert out[never + 1] == f"{words.PLAIN} never quiet in {words.span(0.3)}"
-    assert out[never + 2].startswith(f"{words.PLAIN} example-room had a message ") and len(out) == never + 3
-    assert not [x for x in out if "rollback" in x and "failed its proof" in x]
-    # m3 landed during the restart's own call and is still open after it: a turn the restart left open (fix 6)
-    assert rows(state) == [("deploy", ids[0], ids[1], "proof failed", 1), ("rollback", ids[1], ids[0], "gave up", 0)]
+        def restart(f=f, real=real, rebuild=rebuild, state=state):              # a person writes while it runs, and its turn with it;
+            led, f.busy = Ledger(state / "ledger.sqlite"), True                 # or a memory index rebuild begins
+            led.inbound_add(f"m{len(f.restarts)}", "example-room", "discord", "owner", 2)
+            f.rebuilding = rebuild
+            return real()
+        f.restart = restart
+        code = deploy.run(priv, state, ids[1], tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap)
+        out = capsys.readouterr().out.splitlines()
+        if not rebuild:                                                        # the rollback waits for no turn and no message
+            assert code == 1 and f.restarts == [ids[1], ids[0]] and where(tree) == ("main", ids[0])
+            assert f"{words.DONE} rolled back to {ids[0][:7]}" in out
+            assert rows(state) == [("deploy", ids[0], ids[1], "proof failed", 1), ("rollback", ids[1], ids[0], "proven", 1)]
+            continue
+        assert code == 2 and f.restarts == [ids[1]] and where(tree) == ("main", ids[1])   # 2: what runs is a commit no proof
+        never = out.index(f"{words.NOT_DONE} rollback to {ids[0][:7]} never ran")          # passed, the tree on it
+        assert out[never + 1:] == [f"{words.PLAIN} waited {words.span(0.3)} and gave up", f"{words.PLAIN} {words.REBUILDING}"]
+        assert not [x for x in out if "rollback" in x and "failed its proof" in x]
+        # m0 landed during the restart's own call and is still open after it: a turn the restart left open (fix 6)
+        assert rows(state) == [("deploy", ids[0], ids[1], "proof failed", 1), ("rollback", ids[1], ids[0], "gave up", 0)]
 
 
 def test_no_restart_while_the_memory_index_rebuilds_and_status_says_so(tmp_path, capsys):
@@ -539,7 +536,7 @@ def test_no_restart_while_the_memory_index_rebuilds_and_status_says_so(tmp_path,
     f.ask = lambda st: {**plain(st), "rebuilding": True}
     assert deploy.run(priv, state, ids[1], tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 1
     out = capsys.readouterr().out.splitlines()
-    assert out[:3] == [f"{words.NOT_DONE} not deployed", f"{words.PLAIN} never quiet in {words.span(0.3)}",
+    assert out[:3] == [f"{words.NOT_DONE} not deployed", f"{words.PLAIN} waited {words.span(0.3)} and gave up",
                        f"{words.PLAIN} {words.REBUILDING}"]
     assert f.restarts == [] and where(tree) == ("main", ids[0]) and [r[3] for r in rows(state)] == ["gave up"]
 
@@ -728,20 +725,20 @@ def test_a_unit_whose_main_process_is_not_yerkd_is_refused_and_a_named_unit_wins
     assert Ledger(state / "ledger.sqlite").rows(1, "deploys")[0]["unit"] == "yerkd-named"
 
 
-def test_a_fault_in_the_quiet_wait_or_the_open_rows_read_refuses_and_puts_the_tree_back(tmp_path, capsys, monkeypatch):
+def test_a_fault_in_the_wait_or_the_open_rows_read_refuses_and_puts_the_tree_back(tmp_path, capsys, monkeypatch):
     tree, ids = repo(tmp_path)
     priv, state = layer(tmp_path, tree)
     f = Fake(tree)
-    for name in ("last_received", "inbound_open"):                     # the quiet check's read, then settle's own
-        real, once = getattr(Ledger, name), []
+    for at, name in ((deploy, "quiet"), (Ledger, "inbound_open")):     # the wait's look, then settle's own read
+        real, once = getattr(at, name), []
 
-        def locked(self, *a, real=real, once=once, **k):
+        def locked(*a, real=real, once=once, **k):
             if not once:
                 once.append(1)
                 raise sqlite3.OperationalError("database is locked")
-            return real(self, *a, **k)
+            return real(*a, **k)
         with monkeypatch.context() as m:
-            m.setattr(Ledger, name, locked)
+            m.setattr(at, name, locked)
             assert deploy.run(priv, state, ids[1], tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 1
         assert capsys.readouterr().out.splitlines() == [f"{words.NOT_DONE} not deployed",
                                                         f"{words.PLAIN} OperationalError in locked",
@@ -750,11 +747,11 @@ def test_a_fault_in_the_quiet_wait_or_the_open_rows_read_refuses_and_puts_the_tr
     assert rows(state) == [("deploy", ids[0], ids[1], "fault", 0)] * 2
 
 
-def test_ctrl_c_in_the_quiet_wait_stops_nothing_and_in_the_proof_rolls_back_then_exits_130(tmp_path, capsys, monkeypatch):
+def test_ctrl_c_in_the_wait_stops_nothing_and_in_the_proof_rolls_back_then_exits_130(tmp_path, capsys, monkeypatch):
     tree, ids = repo(tmp_path)
     priv, state = layer(tmp_path, tree)
     f = Fake(tree)
-    f.busy = True                                                      # a turn runs: Ctrl-C lands in the wait
+    f.rebuilding = True                                                # the index rebuilds: Ctrl-C lands in the wait
 
     def ctrl_c(_s):
         raise KeyboardInterrupt
@@ -765,7 +762,7 @@ def test_ctrl_c_in_the_quiet_wait_stops_nothing_and_in_the_proof_rolls_back_then
     assert code == 130 and f.restarts == [] and where(tree) == ("main", ids[0])
     assert capsys.readouterr().out.splitlines() == [f"{words.NOT_DONE} not deployed", f"{words.PLAIN} KeyboardInterrupt in ctrl_c",
                                                     f"{words.PLAIN} nothing was stopped", f"{words.PLAIN} fast tests skipped"]
-    f.busy, real, calls = False, deploy.prove, []
+    f.rebuilding, real, calls = False, deploy.prove, []
 
     def prove(*a, **k):
         calls.append(1)
@@ -1648,7 +1645,7 @@ def test_a_copy_a_killed_deploy_left_is_swept_by_the_next_and_no_tests_or_no_cop
 
 
 def test_the_checkout_moves_onto_the_target_only_at_the_restart_after_the_wait_and_the_row(tmp_path, capsys):
-    """Build 10, D2: at every poll of the quiet wait the daemon's checkout is on the commit it was found on, and it is on the
+    """Build 10, D2: at every poll of the wait the daemon's checkout is on the commit it was found on, and it is on the
     target when the unit restarts, after the row says "begun"; the move onto the unit file reads the target's unit text."""
     tree, ids = repo(tmp_path)
     priv, state = layer(tmp_path, tree)
@@ -1656,7 +1653,7 @@ def test_the_checkout_moves_onto_the_target_only_at_the_restart_after_the_wait_a
 
     def asked(st):
         polls.append((where(tree), len(f.restarts)))
-        f.busy = len(polls) < 4                                       # the first polls see a turn: the wait goes round
+        f.rebuilding = len(polls) < 4                                 # the first polls see a rebuild: the wait goes round
         return Fake.ask(f, st)
     real = f.restart
 
@@ -1698,7 +1695,7 @@ def test_every_way_out_before_the_restart_leaves_the_checkout_s_own_log_as_it_wa
         return sleep
     fails = lambda argv, **k: subprocess.CompletedProcess(argv, 1, "", "")       # noqa: E731
     assert deploy.run(priv, state, ids[1], sd=f, ask=f.ask, post=ok, sleep=nap, wall=fails) == 1
-    f.busy = True
+    f.rebuilding = True
     assert deploy.run(priv, state, ids[1], tests=False, sd=f, ask=f.ask, post=ok, sleep=nap) == 1
     assert deploy.run(priv, state, ids[1], tests=False, sd=f, ask=f.ask, post=ok, sleep=raises(OSError("the bus"))) == 1
     assert deploy.run(priv, state, ids[1], tests=False, sd=f, ask=f.ask, post=ok, sleep=raises(KeyboardInterrupt())) == 130
@@ -1709,8 +1706,8 @@ def test_every_way_out_before_the_restart_leaves_the_checkout_s_own_log_as_it_wa
                          (lambda: git(tree, "merge", "-q", "--ff-only", ids[1]), words.TREE_MOVED)]:
         def sleep(_s, change=change):
             change()
-            f.busy = False
-        f.busy = True
+            f.rebuilding = False
+        f.rebuilding = True
         assert deploy.run(priv, state, ids[2], tests=False, sd=f, ask=f.ask, post=ok, sleep=sleep) == 1
         assert capsys.readouterr().out.splitlines() == [f"{words.NOT_DONE} not deployed", f"{words.PLAIN} {said}",
                                                         f"{words.PLAIN} fast tests skipped"]
@@ -1745,8 +1742,8 @@ def test_a_checkout_switched_in_the_wait_to_another_branch_on_the_same_commit_is
 
     def sleep(_s):
         git(tree, "checkout", "-q", "-b", "side")                      # another branch, on the commit it was found on
-        f.busy = False
-    f.busy = True
+        f.rebuilding = False
+    f.rebuilding = True
     assert deploy.run(priv, state, ids[1], tests=False, sd=f, ask=f.ask, post=ok, sleep=sleep) == 1
     assert capsys.readouterr().out.splitlines() == [f"{words.NOT_DONE} not deployed", f"{words.PLAIN} {words.TREE_MOVED}",
                                                     f"{words.PLAIN} fast tests skipped"]
@@ -1772,7 +1769,7 @@ def test_a_deploy_to_the_commit_the_checkout_is_already_on_still_runs_its_checks
     assert [r[1:4] for r in rows(state)] == [(ids[1], ids[1], "tests failed"), (ids[2], ids[2], "proven")]
 
 
-def test_the_copy_is_gone_before_the_wait_for_quiet_and_a_target_named_by_its_branch_is_the_one_copied(tmp_path, capsys):
+def test_the_copy_is_gone_before_the_wait_and_a_target_named_by_its_branch_is_the_one_copied(tmp_path, capsys):
     """The checks' copy does not outlive them: no poll of the wait and no restart sees it. Named by a branch, the target is
     still the commit copied, never the checkout's own; the folder that holds the copies is the owner's alone."""
     tree, ids = repo(tmp_path, {"tests/test_x.py": "def test_x():\n    pass\n"})
@@ -1785,7 +1782,7 @@ def test_the_copy_is_gone_before_the_wait_for_quiet_and_a_target_named_by_its_br
 
     def asked(st):
         seen.append(("poll", copy.exists(), where(tree), len(f.restarts)))
-        f.busy = sum(s[0] == "poll" for s in seen) < 4                 # the first polls see a turn: the wait goes round
+        f.rebuilding = sum(s[0] == "poll" for s in seen) < 4           # the first polls see a rebuild: the wait goes round
         return Fake.ask(f, st)
     real = f.restart
 

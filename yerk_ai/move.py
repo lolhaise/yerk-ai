@@ -316,7 +316,7 @@ async def add(a: argparse.Namespace, say: Callable[[str], None] = print) -> int:
     if saved in also and saved not in s.scope.roots:            # a room's also outside them stops yerkd's start (memory.Settings.only)
         say(f"yerkd.toml [memory] also, by hand before the deploy, or yerkd does not start: add \"{saved}\"")
     say(f"map: {'; '.join(bad) if bad else 'under budget'} (`yerk map {room}` after the deploy shows each part)")
-    say(f"deploy, detached at a quiet moment: setsid nohup yerk deploy > {state}/deploy-{a.room}.log 2>&1 < /dev/null &")
+    say(f"deploy, detached, at any moment: setsid nohup yerk deploy > {state}/deploy-{a.room}.log 2>&1 < /dev/null &")
     if hooking:
         say(f"warm-up, after it: curl -s -H 'Content-Type: application/json' -d '{{\"content\": \"...\"}}' \"$(cat {url})\"")
     if saved in also:

@@ -262,9 +262,7 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 - `tree`: the daemon's checkout (default: the unit's working folder)
 - `tests`: the fast tests run before a restart (default test_scrub, test_budget, test_card and test_style)
 - `wall`: the fast tests, each add-on's (at `yerk add` too) and the recall controls run behind a hidden worker's wall, the tree, the layer and the state read-only, the network open, the network slice's to close (not built; default true); a check whose folder or test path the wall would hide never starts, and one ended at its time limit says so; false runs them as plain children of the deploy (or of `yerk add`), with its rights and environment, and the card says so
-- `quiet_seconds`: how long every room must have had no message either way, a person's or its own, before the restart (default 240)
-- `copy_seconds`: how long the restart waits for a room's copy that is compacting, which a restart drops (default 300; 0 never waits)
-- `cap_minutes`: the longest a deploy waits for that quiet (default 60)
+- `cap_minutes`: the longest a deploy, or setup's restart, waits for a full memory index rebuild to end, the one thing it waits for (default 60)
 - `proof_seconds`: how long the proof may take (default 60)
 
 ### [retention]
@@ -331,5 +329,6 @@ One `[jobs.NAME]` table a scheduled job; `yerk jobs sync` makes its systemd time
 - `cap`: minutes the run may take before it is stopped (default 10 for a script, 15 for an agent); a stopped run alerts
 - `deliver`: "announce" (default): the output or the relay goes to the room; "silent": the run and its ledger row happen, nothing is posted, a failure still alerts the ops room; "tell", script jobs only (a watch): output is told to the room's own session, which says it in its own voice as a due note is said, output cut at 4,000 characters with the path of the whole of it; no output tells nothing and costs no turn
 - `wakes`: script jobs with deliver = "tell": the most turns the watch wakes its room in any hour, 1 to 60 (default 6); past it each finding waits in its run's folder, and once the hour allows the newest is told as one turn naming how many were held back, so none is lost and none is told twice
+- `card`: notes and script jobs with deliver = "tell": false, and a turn the room is told in that ends with nothing to say (exactly NO_REPLY) leaves no card in the room; true (default), its card stays, reading "read it, nothing to add". A turn that says something, fails, or took in a message of the owner's as it ran ends as any turn does, and so does one told only that its job's words are held from the room; the run reads delivered either way
 - `command`: script jobs: the shell line to run (/bin/sh -c), with an account-free environment, TZ set to the job's zone, YERK_JOB and YERK_JOB_DIR set (a watch's YERK_WATCH_STATE too: a folder of the job's own, 0700, the same every run, where its script keeps what it has seen; Yerk never reads it), YERK_PRIVATE and YERK_STATE as the unit has them and this install's `yerk` first on PATH, so a `yerk` line runs on this install's folders; exit 0 with output posts it (a watch: tells it), exit 0 with nothing posts nothing, anything else alerts
 - `message`: agent jobs: the brief the worker gets, written as the whole job; its last message is what the room hears, and exactly NO_REPLY means nothing is posted. Notes: the text the room is told when it is due

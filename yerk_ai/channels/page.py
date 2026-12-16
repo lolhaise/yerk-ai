@@ -1092,8 +1092,8 @@ class Mirror:
         self.page.said(room, text, inbound=inbound.split(","), final=False)
         return ids
 
-    def silent(self, room: str, inbound: list[str], card: str, key: str | None = None) -> list[str]:
-        ids: list[str] = self.inner.silent(room, inbound, card, key)
+    def silent(self, room: str, inbound: list[str], card: str | None, key: str | None = None, how: str = "") -> list[str]:
+        ids: list[str] = self.inner.silent(room, inbound, card, key, how)
         self.page.ended(room, inbound)
         return ids
 

@@ -180,6 +180,7 @@ add a one-shot or a recurring job, remove one, or list them (the room's `schedul
 - `--room ROOM`: add: the room it lands in (default: the only room)
 - `--deliver DELIVER`: add: "tell", a script job only (a watch): its output, when there is any, is told to the room's own session; one of announce, silent, tell; default announce
 - `--wakes WAKES`: add: a watch, the most turns it wakes its room in any hour, 1 to 60 (default 6)
+- `--no-card`: add: a note or a watch, the turn the room is told in leaves no card when it ends with nothing to say (by default its card stays, saying so)
 - `--cap CAP`: add: minutes before the run is stopped
 - `--account ACCOUNT`: add: agent jobs, the account to run on
 - `--week-under PERCENT`: add: agent jobs, a run starts only while the week of the account it would run on reads under this percent, 1 to 99; else it is held and the machine room told
@@ -298,7 +299,7 @@ an install checked (check: a line a part, ok or missing with the step that fixes
 - `[URL]`: probe: the page it opens, a public http or https address
 - `--dry-run`: on, off: say each step it would take, write and run nothing
 - `--room ROOM`: on: the room a job of the entry posts in (default: the first owner room)
-- `--no-restart`: on, off: no quiet restart of yerkd; the last line says to restart it by hand (a key is read at its next call either way)
+- `--no-restart`: on, off: no restart of yerkd; the last line says to restart it by hand (a key is read at its next call either way)
 - `--private PRIVATE`: private folder (default: $YERK_PRIVATE, else the fake example layer)
 - `--state STATE`: state folder (default: $YERK_STATE, else ~/.local/state/yerk)
 
@@ -422,7 +423,7 @@ the settings Yerk AI describes, with their values here and plain words
 
 ### yerk deploy [REF]
 
-a commit onto the running yerkd: fast-forward only, fast tests, a quiet room, the restart, the proof card to the machine room, else the rollback
+a commit onto the running yerkd: fast-forward only, fast tests, the restart at once, the proof card to the machine room, else the rollback
 
 - `[REF]`: the commit (default: the daemon's tree's HEAD)
 - `--no-tests`: skip the fast tests and the recall check (the card says so)

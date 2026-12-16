@@ -352,7 +352,7 @@ def cmd_mail_watch(a: argparse.Namespace) -> int:
 def cmd_schedule(a: argparse.Namespace) -> int:
     """add, remove, list: the same three actions as the room's `schedule` tool, on the jobs file and
     the timers, with or without a running daemon. The zone defaults to the room's."""
-    from . import jobs
+    from . import jobs, words
     from .config import load_toml, models
     priv, state = private_dir(a.private), state_dir(a.state)
     conf = load_toml(priv / "yerkd.toml") if (priv / "yerkd.toml").is_file() else {}
@@ -372,7 +372,8 @@ def cmd_schedule(a: argparse.Namespace) -> int:
         out = jobs.schedule_add(path, units, env, a.name, a.kind, a.when, a.what, room,
                                 a.tz or jobs.default_tz(rs, room, conf), a.deliver, a.cap, a.account or "",
                                 int(conf.get("jobs", {}).get("note_chars", jobs.NOTE_CHARS)), a.model or "", a.effort or "", models(conf),
-                                a.addon, rs[room], a.wakes, context.answering(priv, state, rs, room, conf), a.week_under)   # as the daemon answers it
+                                a.addon, rs[room], a.wakes, context.answering(priv, state, rs, room, conf), a.week_under,   # as the daemon answers it
+                                not a.no_card)
     if a.json:
         print(json.dumps(out, default=str))
     elif not out["ok"]:
@@ -383,7 +384,8 @@ def cmd_schedule(a: argparse.Namespace) -> int:
         print("\n".join([f"{a.name}: removed"] + out["diff"]))
     else:
         print(f"{out['name']}: {out['schedule']}, {out['kind']} job, room {out['room']}, deliver {out['deliver']}"
-              + "".join(f", {k} {out[k]}" for k in ("wakes", "model", "effort", "addons") if k in out) + f"; next {out['next_text']}; unit {out['unit']}")
+              + "".join(f", {k} {out[k]}" for k in ("wakes", "model", "effort", "addons") if k in out)
+              + f", {words.JOB_NO_CARD}" * ("card" in out) + f"; next {out['next_text']}; unit {out['unit']}")
     return 0 if out["ok"] else 1
 
 
@@ -646,7 +648,7 @@ def cmd_curate(a: argparse.Namespace) -> int:
 
 
 def cmd_deploy(a: argparse.Namespace) -> int:
-    """`yerk deploy [REF]` (deploy.py): fast-forward, fast tests, a quiet room, the restart, the proof,
+    """`yerk deploy [REF]` (deploy.py): fast-forward, fast tests, the restart at once, the proof,
     else the rollback; the card to the machine room. --unit: onto units/yerkd.service as well. --timers: only each timer
     in units/ the box has not installed, installed and on (the doctor's fix for one), nothing restarted. --check: only the
     fast tests, each add-on's and the recall controls on the checkout as it stands, as a deploy runs them (deploy.check_step).
@@ -936,7 +938,7 @@ class Hidden(list[str]):
 
 def cmd_setup(a: argparse.Namespace) -> int:
     """`yerk setup check`, `list`, `on NAME`, `off NAME` and `probe browser [URL]` (setup.py), each line a part, an entry or
-    a step; `restart` is the quiet restart's own waiting run."""
+    a step; `restart` is the restart's own run."""
     from . import setup, words
     if a.action in ("on", "off") and a.what and not a.url:
         priv, state = private_dir(a.private, quiet=True), state_dir(a.state)
@@ -1163,6 +1165,8 @@ def parser() -> argparse.ArgumentParser:
     sc.add_argument("--deliver", choices=["announce", "silent", "tell"], default="announce",
                     help='add: "tell", a script job only (a watch): its output, when there is any, is told to the room\'s own session')
     sc.add_argument("--wakes", type=int, default=0, help="add: a watch, the most turns it wakes its room in any hour, 1 to 60 (default 6)")
+    sc.add_argument("--no-card", action="store_true", help="add: a note or a watch, the turn the room is told in leaves no card when it "
+                    "ends with nothing to say (by default its card stays, saying so)")
     sc.add_argument("--cap", type=float, default=0.0, help="add: minutes before the run is stopped")
     sc.add_argument("--account", help="add: agent jobs, the account to run on")
     sc.add_argument("--week-under", type=int, metavar="PERCENT", help="add: agent jobs, a run starts only while the week of "
@@ -1253,7 +1257,7 @@ def parser() -> argparse.ArgumentParser:
     su.add_argument("url", nargs="?", default="", help="probe: the page it opens, a public http or https address")
     su.add_argument("--dry-run", action="store_true", help="on, off: say each step it would take, write and run nothing")
     su.add_argument("--room", help="on: the room a job of the entry posts in (default: the first owner room)")
-    su.add_argument("--no-restart", action="store_true", help="on, off: no quiet restart of yerkd; the last line says to "
+    su.add_argument("--no-restart", action="store_true", help="on, off: no restart of yerkd; the last line says to "
                     "restart it by hand (a key is read at its next call either way)")
     ad = sub.add_parser("add", help="an add-on into this install (a folder, a git URL, or an ability whose entry names its repo): "
                         "fetched, checked against its own size, its package, server, tables and units in, its tests run")
@@ -1328,8 +1332,8 @@ def parser() -> argparse.ArgumentParser:
     cf.add_argument("--json", action="store_true")
     cf.add_argument("--private", help="private folder (default: $YERK_PRIVATE, else the fake example layer)")
     cf.add_argument("--state", help="room: state folder (default: $YERK_STATE, else ~/.local/state/yerk)")
-    dp = sub.add_parser("deploy", help="a commit onto the running yerkd: fast-forward only, fast tests, a quiet "
-                        "room, the restart, the proof card to the machine room, else the rollback")
+    dp = sub.add_parser("deploy", help="a commit onto the running yerkd: fast-forward only, fast tests, the restart at "
+                        "once, the proof card to the machine room, else the rollback")
     dp.add_argument("ref", nargs="?", help="the commit (default: the daemon's tree's HEAD)")
     dp.add_argument("--no-tests", action="store_true", help="skip the fast tests and the recall check (the card says so)")
     dp.add_argument("--unit", action="store_true", help="also move a systemd-run daemon onto units/yerkd.service")

@@ -476,17 +476,19 @@ def plain(tool: str, ti: dict[str, Any]) -> str:
 SHOW = 1500        # the most of a held call's exact text one message shows; longer goes as a file (the daemon)
 
 
-def held(what: str, call: str, word: str, exact: str = "", go: bool = False) -> tuple[str, str]:
+def held(what: str, call: str, word: str, exact: str = "", go: bool = False, cut: float | None = None) -> tuple[str, str]:
     """(for the model, for the room). The room sees the exact text the word would release, the call as
     the approval matches it (call_key), so nobody is asked for a yes on words they have not read: inline
     when it fits one message, else a line saying the file below holds it. A room with people is shown the
-    call's content in plain words instead (plain); the exact call stays in the ledger. `go`: a go-ahead may release it."""
-    line = f"{words.WORKING} {words.HELD.format(what=what, word=word)}"
+    call's content in plain words instead (plain); the exact call stays in the ledger. `go`: a go-ahead may release it. `cut`: when
+    this same call was let through before a restart cut it, said first in both, since it may have gone through already."""
+    again = words.HELD_AGAIN.format(time=words.day_clock(cut)) if cut is not None else ""
+    line = f"{words.WORKING} {again + chr(10) if again else ''}{words.HELD.format(what=what, word=word)}"
     if exact:
         shown = exact.replace("```", "``​`")            # a fence inside the text cannot close the block
         line += f"\n```\n{shown}\n```" if len(exact) <= SHOW else f"\n{words.HELD_ATTACHED}"
     also = ' (or, as the next new message the owner sends, a plain go-ahead: "send it", "go")' if go else ""
-    return (f"Held: {what} (`{call}`) is an external action and runs only after the owner says `{word}`{also} in this "
+    return (f"{again + '. ' if again else ''}Held: {what} (`{call}`) is an external action and runs only after the owner says `{word}`{also} in this "
             "room. The room has been shown its exact text; do not repeat it. End the turn with one short line, and "
             "try the same action again once the word is said.", line)
 

@@ -154,12 +154,13 @@ WORKERS = ("room", "account", "unit", "model", "session_id", "brief", "staging",
            "started", "finished", "exit", "exit_detail", "result", "stop_requested", "relay", "relay_note",
            "relay_chars", "job", "queued", "waiting", "past", "tokens_in", "tokens_cached", "tokens_out", "usd")
 JOB_RUNS = ("job", "kind", "room", "unit", "planned", "fired", "ended", "exit", "result", "delivery", "message_ids",
-            "worker", "chars", "folder", "note", "told", "made", "deliver", "generation", "cap", "tz", "week_under")
+            "worker", "chars", "folder", "note", "told", "made", "deliver", "generation", "cap", "tz", "week_under", "card")
 ADDED["job_runs"] = {"told": "REAL"}     # when the run's room was asked its told turn (a note, a watch's finding: its wakes)
 ADDED["job_runs"] = {**ADDED["job_runs"], "made": "TEXT", "deliver": "TEXT"}   # who and how the run was made for (jobs.run)
 ADDED["job_runs"] = {**ADDED["job_runs"], "generation": "TEXT", "cap": "REAL", "tz": "TEXT"}   # the taking of its job's name, its minutes and clock
 ADDED["job_runs"] = {**ADDED["job_runs"], "week_under": "REAL"}   # the line on its account's week it fired under (0 or NULL: none)
-MADE_WITH = ("room", "made", "deliver", "generation", "cap", "tz", "week_under")  # a run's own record: written at its making, never again
+ADDED["job_runs"] = {**ADDED["job_runs"], "card": "INTEGER"}   # 0: its told turn, when it ends silent, leaves no card (jobs.card_of)
+MADE_WITH = ("room", "made", "deliver", "generation", "cap", "tz", "week_under", "card")  # a run's own record: written at its making, never again
 TEXTING = ("person", "handle", "inbound", "decision", "parts", "react", "reply_to", "statements", "verdict", "delay",
            "fire_at", "state", "reason", "approval_id", "card", "handed", "claimed", "account", "seconds", "tokens", "mode",
            "shown", "why", "shown_at")
@@ -175,9 +176,17 @@ ADDED["inbound"] = {**ADDED["inbound"], "digest": "TEXT"}   # a text's words, ha
 ADDED["inbound"] = {**ADDED["inbound"], "audience": "TEXT"}
 # the message whose word or go-ahead approved the hold (Yerkd's UserPromptSubmit): one message approves once, across a restart too
 ADDED["approvals"] = {**ADDED["approvals"], "word_id": "TEXT"}
+# a planned stop's mark on each message of the turn it cut (cut): that turn's key, until the message is written into a session
+# again, and how many stops its own room asked for cut it (discord.py CUT_MOST)
+ADDED["inbound"] = {**ADDED["inbound"], "cut_turn": "TEXT", "cuts": "INTEGER"}
+# the call an approval let through, by its tool_use id, and when that call came back (Yerkd._hook): with a `use` and no `ended`
+# it may have run, whatever stopped it
+ADDED["approvals"] = {**ADDED["approvals"], "use": "TEXT", "ended": "REAL"}
 INBOUND = ("room", "channel", "sender", "received", "chars", "state", "attempts", "folded", "accepted",
-           "answered", "turn_id", "reply_ids", "note", "created", "digest", "audience")
+           "answered", "turn_id", "reply_ids", "note", "created", "digest", "audience", "cut_turn", "cuts")
+LATE = 10.0   # a message read more than these seconds after it was written was read late (approve): its own time counts, not the read's
 OPEN = ("received", "running")
+TAKEN_BACK = "taken back"      # a delivery's note: posted, then deleted by `unsend` (Ledger.taken_back)
 
 
 def ids_of(text: Any) -> list[str]:
@@ -313,9 +322,16 @@ class Ledger:
         (a word folded into a running turn reaches the gate after the turn's next calls). A message a restart runs again keeps
         its row's time (discord.py _reopen), so its `before` is the first run's. `word`, the id of the message that said it, is
         kept on the approved row (word_id): the daemon reads it (word_used) so one message approves once, its run after a
-        restart included, whose record of used words (Yerkd.worded) is empty; the time alone would let it take an older hold."""
+        restart included, whose record of used words (Yerkd.worded) is empty; the time alone would let it take an older hold.
+        A word read more than LATE s after it was written (its row's `created`: typed while the daemon was down, read at the
+        catch-up) counts from when it was written: a hold made between is one nobody had seen. Read sooner, `before` alone
+        counts, since the box's clock and the channel's may stand seconds apart and a word is never lost to that."""
+        own = self._first("SELECT received, created FROM inbound WHERE message_id = ?", (word,)) if word else None
+        at = time.time() if before is None else before
+        if own and own["created"] is not None and float(own["received"] or at) - float(own["created"]) > LATE:
+            at = min(at, float(own["created"]))
         r = self._select("SELECT * FROM approvals WHERE room = ? AND approved IS NULL AND held > ? AND held <= ? AND rule != 'text-thread' "
-                         "ORDER BY id DESC LIMIT 1", (room, time.time() - window_s, time.time() if before is None else before))
+                         "ORDER BY id DESC LIMIT 1", (room, time.time() - window_s, at))
         if not r:
             return None
         self._update("approvals", "id", r[0]["id"], {"approved": time.time(), "approved_by": by, "word_id": word or None})
@@ -346,16 +362,74 @@ class Ledger:
         self._update("approvals", "id", r[0]["id"], {"approved": time.time(), "approved_by": by, "word_id": said or None})
         return r[0], 1
 
-    def release(self, room: str, rule: str, call: str, cwd: str | None, window_s: float) -> dict[str, Any] | None:
+    def release(self, room: str, rule: str, call: str, cwd: str | None, window_s: float, use: str = "") -> dict[str, Any] | None:
         """The approved hold of exactly this call (its normalised text, and its working folder unless `cwd` is None:
-        gates.bound_to), not yet used, takes it through once; another call under the same rule is not released by it."""
+        gates.bound_to), not yet used, takes it through once; another call under the same rule is not released by it. `use`,
+        the call's tool_use id, is kept on the row, so its end can be written (released_ended) and a missing end seen."""
         where, folder = ("AND cwd = ? ", (cwd,)) if cwd is not None else ("", ())
         r = self._select(f"SELECT * FROM approvals WHERE room = ? AND rule = ? AND call = ? {where}AND approved > ? "
                          "AND released IS NULL ORDER BY id DESC LIMIT 1", (room, rule, call, *folder, time.time() - window_s))
         if not r:
             return None
-        self._update("approvals", "id", r[0]["id"], {"released": time.time()})
+        self._update("approvals", "id", r[0]["id"], {"released": time.time(), "use": use or None})
         return r[0]
+
+    def released_ended(self, use: str) -> None:
+        """The released call with tool_use id `use` came back, done or failed (its PostToolUse or PostToolUseFailure)."""
+        self._update("approvals", "use", use, {"ended": time.time()})
+
+    def released_cut(self, room: str, rule: str, call: str, cwd: str | None, before: float) -> float | None:
+        """When exactly this call (matched as release matches it) was last let through, if that was before `before` (this
+        daemon's start) and it never came back: a restart cut it and it may have run. None when its last one did come back,
+        since the one cut earlier was answered by that, or is from before a row kept its `use`."""
+        where, folder = ("AND cwd = ? ", (cwd,)) if cwd is not None else ("", ())
+        r = self._first(f"SELECT released, use, ended FROM approvals WHERE room = ? AND rule = ? AND call = ? {where}AND released "
+                        "IS NOT NULL ORDER BY released DESC LIMIT 1", (room, rule, call, *folder))
+        return float(r["released"]) if r and r["use"] and r["ended"] is None and r["released"] < before else None
+
+    # a planned stop (Room.shutdown) and what the next start reads of it (discord.py _cut)
+    def cut(self, room: str, turn: str, session_id: str, began: float, rows: dict[str, int], asked: bool = False) -> int:
+        """A planned stop's record of the turn it cuts, written before that turn's process ends, all of it or none: on each
+        message of `rows` (its id, its attempts before this run) still open, the turn's key and those attempts, so a stop is
+        never a try of the message however many come, and one more in `cuts` when its own room asked for this stop; and under
+        that key one gate row, the stop's time its own, with the session it was cut in and when the turn began. A crash writes
+        nothing, and its attempt stands. How many messages it marked."""
+        with self.lock:
+            self.db.execute("BEGIN")
+            try:
+                n = sum(self.db.execute(f"UPDATE inbound SET cut_turn = ?, attempts = ?, cuts = COALESCE(cuts, 0) + ? WHERE message_id = ? "
+                                        f"AND state IN ({', '.join('?' * len(OPEN))})", (turn, tries, int(asked), mid, *OPEN)).rowcount
+                        for mid, tries in rows.items())
+                if n:
+                    self.db.execute("INSERT INTO gates (t, room, session_id, turn, gate, decision, tool, rule, detail) VALUES "
+                                    "(?, ?, ?, ?, 'stop', 'cut', '', ?, ?)", (time.time(), room, session_id, turn,
+                                                                              "asked" if asked else "", f"began {began:.3f}"))
+                self.db.execute("COMMIT")
+            except Exception:
+                self.db.execute("ROLLBACK")
+                raise
+        return n
+
+    def cut_of(self, turn: str) -> dict[str, Any]:
+        """What a planned stop wrote of the turn `turn` it cut: {at, session, began}; {} for a key no stop wrote."""
+        r = self._first("SELECT t, session_id, detail FROM gates WHERE turn = ? AND gate = 'stop' AND decision = 'cut' ORDER BY id DESC "
+                        "LIMIT 1", (turn,))
+        return {"at": float(r["t"]), "session": str(r["session_id"] or ""), "began": float(str(r["detail"]).split()[-1])} if r else {}
+
+    def did(self, room: str, turn: str, began: float, until: float) -> dict[str, list[dict[str, Any]]]:
+        """What is on record of one turn of `room`, for the line its session is told once a restart cut it: the `parts` it put in
+        the room, by its key (its replies and its sends, never a notice, which is Yerk's own line); the `gates` rows under its
+        key; the `holds` its calls were held under; the approved calls it let through (`released`) and the `workers` it started
+        (a scheduled job's are the job's), both by their times from `began` to `until`: a room runs one turn at a time."""
+        parts = self._select("SELECT * FROM deliveries WHERE (key >= ? AND key < ? OR key >= ? AND key < ?) AND state = 'sent' AND kind IN "
+                             "('reply', 'send', 'file') ORDER BY created, key", (f"{turn}:", f"{turn};", f"{turn}-s", f"{turn}-t"))
+        return {"parts": parts, "gates": self._select("SELECT * FROM gates WHERE turn = ? AND room = ? ORDER BY id", (turn, room)),
+                "holds": self._select("SELECT * FROM approvals WHERE room = ? AND gate_id IN (SELECT id FROM gates WHERE turn = ? AND "
+                                      "decision = 'hold')", (room, turn)),
+                "released": self._select("SELECT * FROM approvals WHERE room = ? AND use IS NOT NULL AND released BETWEEN ? AND ? ORDER BY released",
+                                         (room, began, until)),
+                "workers": self._select("SELECT * FROM workers WHERE room = ? AND job IS NULL AND COALESCE(queued, started) BETWEEN ? AND ? "
+                                        "ORDER BY COALESCE(queued, started)", (room, began, until))}
 
     def approval(self, hold_id: int) -> dict[str, Any] | None:
         return self._first("SELECT * FROM approvals WHERE id = ?", (hold_id,))
@@ -425,6 +499,23 @@ class Ledger:
             return []
         return [str(r["body"] or "") for r in self._select("SELECT body FROM deliveries WHERE key >= ? AND key < ? AND +state = 'sent' "
                                                            "AND sent >= ?", (f"{turn_key}-s", f"{turn_key}-t", since))]
+
+    def turn_posts(self, room: str, turn_key: str) -> list[dict[str, Any]]:
+        """What the `send`s keyed by a turn left standing in `room`, in the order they went (Room._no_card: an answer posted before
+        the turn ended): a text, a file, a voice note and its words (daemon.tool_send's keys, TURN-sN and TURN-sN-t), by the key
+        range landed reads. Filed under this room alone: the turn's send into another is that room's, and another room's send
+        into this one has its own turn's key. Never a part that failed, a notice, nor a post taken back since (taken_back)."""
+        if not turn_key:
+            return []
+        rows = self._select("SELECT key, message_id, audience FROM deliveries WHERE key >= ? AND key < ? AND +room = ? AND +state = 'sent' "
+                            "AND kind IN ('send', 'file') AND note IS NOT ? ORDER BY sent, rowid",
+                            (f"{turn_key}-s", f"{turn_key}-t", room, TAKEN_BACK))
+        return [r for r in rows if re.fullmatch(r"-s\d+(?:-t)?:\d+", r["key"][len(turn_key):])]
+
+    def taken_back(self, room: str, message_id: str) -> None:
+        """A post of the room's that `unsend` deleted (DiscordChannel.take_back), said on its delivery's row, whose state stays sent."""
+        with self.lock:
+            self.db.execute("UPDATE deliveries SET note = ? WHERE room = ? AND message_id = ? AND state = 'sent'", (TAKEN_BACK, room, message_id))
 
     def said(self, room: str, session_id: str, before: float) -> str:
         """The replies `room` posted in session `session_id` before `before`, its turn's start: what the Stop check read.
@@ -803,12 +894,14 @@ class Ledger:
         return self._insert("outbound", {"sent": time.time(), **row})
 
     # deliveries: one row per outbound part, keyed by its turn and part index, before the post
-    def delivery_plan(self, key: str, room: str, kind: str, body: str = "", inbound: str = "", **extra: Any) -> dict[str, Any]:
-        """The part's row, written once: a second plan for the same key returns the first row."""
+    def delivery_plan(self, key: str, room: str, kind: str, body: str = "", inbound: str = "", state: str = "pending",
+                      **extra: Any) -> dict[str, Any]:
+        """The part's row, written once: a second plan for the same key returns the first row. `state` "sent" for an end that has
+        nothing to post, so no crash leaves it pending."""
         with self.lock:
             cur = self.db.execute("INSERT OR IGNORE INTO deliveries (key, room, kind, body, inbound, state, created"
-                                  f"{''.join(', ' + k for k in extra)}) VALUES (?, ?, ?, ?, ?, 'pending', ?"
-                                  f"{', ?' * len(extra)})", (key, room, kind, body, inbound, time.time(), *extra.values()))
+                                  f"{''.join(', ' + k for k in extra)}) VALUES (?, ?, ?, ?, ?, ?, ?"
+                                  f"{', ?' * len(extra)})", (key, room, kind, body, inbound, state, time.time(), *extra.values()))
             if cur.rowcount:
                 self._link("deliveries", {"inbound": inbound}, key=key)
         return self._select("SELECT * FROM deliveries WHERE key = ?", (key,))[0]
@@ -900,6 +993,11 @@ class Ledger:
     def turn_for_key(self, turn_key: str) -> int | None:
         r = self._select("SELECT id FROM turns WHERE turn_key = ? ORDER BY id DESC LIMIT 1", (turn_key,))
         return int(r[0]["id"]) if r else None
+
+    def turn_ok(self, turn_key: str) -> int | None:
+        """The id of the newest turn of key `turn_key` when it ended ok (its turns row's outcome), else None."""
+        r = self._first("SELECT id, outcome FROM turns WHERE turn_key = ? ORDER BY id DESC LIMIT 1", (turn_key,))
+        return int(r["id"]) if r and r["outcome"] == "ok" else None
 
     # attachments and cards
     def attachment(self, **row: Any) -> int:

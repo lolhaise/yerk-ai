@@ -6,17 +6,18 @@ recall controls (each through the exact half, a miss once more with the meaning 
 behind a hidden worker's wall in a unit of its own (workers.checked: the home hidden, the tree, the interpreter, the layer
 and the state read-only, secrets/ gone but the denylist file, the doors shut; the network stays the deploy's own, the
 network slice's, not built), a wall that cannot be built deploying nothing ([deploy] wall = false runs them plain, the card
-says so; `--check` runs the step alone, touching nothing); the restart waits until no person's turn runs, no room's copy (its compaction off to the side) is younger than
-[deploy] copy_seconds, no room has had a message either way (a person's or its own post) for [deploy]
-quiet_seconds and the memory index is not rebuilding, and gives up after cap_minutes, the checkout as it was
-found. The proof: the unit active, the channel connected, /status answering under the install's secret with the
+says so; `--check` runs the step alone, touching nothing); then the restart comes at once, whatever any room is in the
+middle of: a reply it cuts is taken up again at the next start (Room.shutdown, discord.py _reopen) and no message is lost. It
+waits for one thing, a full memory index rebuild (and for a yerkd that runs and gives no status, which may be rebuilding), and
+gives up after cap_minutes, the checkout as it was found; a room's copy compacting off to the side is dropped and named on the
+card. The proof: the unit active, the channel connected, /status answering under the install's secret with the
 new commit and every room served before. A failed proof rolls back the same way. Each deploy and rollback is a
-ledger row with the commits and the turns cut (never any); the card goes to the machine room, else to the
+ledger row with the commits and the turns cut; the card goes to the machine room, else to the
 terminal. `--unit` moves a systemd-run daemon onto units/yerkd.service under its own name, and a failed proof
 puts the transient unit back. The unit is [deploy] unit, else the user service whose main process is the running
 yerkd's pid (the card names it), else nothing is touched; yerk-index's unit, found from its pid, restarts after
 it and the proof wants it on the commit too. Each row is written before its restart. A fault, Ctrl-C, SIGTERM or
-SIGHUP from the quiet wait to the proof is never a traceback: once the daemon was stopped or moved it is a
+SIGHUP from the wait to the proof is never a traceback: once the daemon was stopped or moved it is a
 failed proof and the rollback runs; before that, a refusal with the daemon as it was. With no --private and no
 $YERK_PRIVATE the private and state folders are the daemon's own, from its unit's command line (the card says
 so), else it refuses: the fast tests never read the example layer. Its design: DESIGN 11, L153, L203, L226."""
@@ -429,30 +430,22 @@ class Systemd:
         return subprocess.run(cmd, capture_output=True, text=True, timeout=180).returncode == 0
 
 
-def quiet(state: Path, ask: Ask, window: float, now: float, blind_ok: bool = False, copy: float = 0.0,
-          over: list[str] | None = None) -> tuple[bool, str]:
-    """No person's turn runs or waits, no room's copy (its compaction off to the side, which a restart drops) has run under
-    `copy` seconds, and no room had a message either way (a person's, or its own post) within `window`; quiet, `over` gets
-    a line for each copy older than that. A row with no `copy` (an older yerkd's) has none. A yerkd that runs and does not
-    answer is not quiet (unknown), unless `blind_ok`: a rollback of a daemon whose proof failed goes ahead."""
+def quiet(state: Path, ask: Ask, blind_ok: bool = False, over: list[str] | None = None, turns: set[str] | None = None) -> tuple[bool, str]:
+    """(a restart may go now, else why not). The one thing that holds it is a full memory index rebuild, which a restart would
+    break off: no turn, message or copy does, since a turn it cuts is taken up again at the next start. A yerkd that runs and
+    does not answer may be rebuilding (unknown) and holds it too, unless `blind_ok`: a rollback of a daemon whose proof failed
+    goes ahead. When it may go, `over` gets a line for each room's copy (its compaction off to the side) the restart drops, and
+    `turns` the rooms with a turn running or a message waiting. A row with no `copy` (an older yerkd's) has none."""
     s = ask(state) if status.alive(state) else {"rooms": []}
     if s is None:
         return blind_ok, words.line(f"{words.PLAIN} {words.NOT_ANSWERING_WHY}")
     if s.get("rebuilding"):                     # the daemon's own restart gate keeps this rule too
         return False, words.line(f"{words.PLAIN} {words.REBUILDING}")
-    for r in s["rooms"]:
-        if r["busy"] or r["waiting"]:
-            return False, words.named(f"{words.PLAIN} {words.TURN_RUNS}", r["room"])
-    for r in s["rooms"]:                        # seen live: a deploy dropped a busy room's copy at 62 s
-        if r.get("copy") is not None and r["copy"] < copy:
-            return False, words.named(f"{words.PLAIN} {words.COPYING}", r["room"], ago=words.span(r["copy"]))
-    ledger = Ledger(state / "ledger.sqlite")
-    for r in s["rooms"]:
-        if now - (last := max(ledger.last_received(r["room"]) or 0.0, ledger.last_said(r["room"]) or 0.0)) < window:
-            return False, words.named(f"{words.PLAIN} {words.RECENT}", r["room"], ago=words.span(now - last))
-    if over is not None:                        # quiet: a copy past `copy` holds nothing, the restart drops it
+    if over is not None:                        # its room makes another once it nears its line again
         over.extend(words.named(f"{words.NOT_DONE} {words.COPY_DROPPED}", r["room"], ago=words.span(r["copy"]))
                     for r in s["rooms"] if r.get("copy") is not None)
+    if turns is not None:
+        turns.update(r["room"] for r in s["rooms"] if r["busy"] or r["waiting"])
     return True, ""
 
 
@@ -695,10 +688,10 @@ def timers(tree: Path, home: Path, ctl: Callable[..., subprocess.CompletedProces
 
 
 def cut(ledger: Ledger, opened: set[str], until: float) -> int:
-    """A person's messages a restart left taken and not answered (the turns it cut): open once it
-    returned at `until` and received before then, and not already open at the last quiet check (a row a
-    crash or a dropped room left open long before is not this deploy's)."""
-    return len([r for r in ledger.inbound_open() if r["sender"] != "yerk" and str(r["message_id"]) not in opened and r["received"] < until])
+    """The turns a restart cut: the rooms (each runs one at a time) with a person's message taken and not answered, open once
+    it returned at `until` and received before then, and not one of `opened`, left open in a room with no turn running when
+    the restart came (a row a crash or a dropped room left open long before is not this deploy's)."""
+    return len({r["room"] for r in ledger.inbound_open() if r["sender"] != "yerk" and str(r["message_id"]) not in opened and r["received"] < until})
 
 
 def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file: bool = False, *,
@@ -711,7 +704,7 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
     not deployed (the card says which and why); 2 the rollback failed or never ran, so the daemon may run a commit no proof
     passed (the morning diff says it again); 130 stopped by Ctrl-C, SIGTERM or SIGHUP, and rolled back or nothing stopped. The
     checks run on a copy of the target (copied) and the checkout moves onto it at the restart (onto), so the old daemon runs
-    over new files only from that move to its exit, with no turn running, the restart having waited for quiet."""
+    over new files only from that move to its exit, which comes next: a turn running then is cut and taken up again."""
     taken = daemon_layer(state, sd, proc, systemd) if private.resolve() == EXAMPLE_PRIVATE.resolve() else None
     private, state = taken or (private, state)        # no --private, no $YERK_PRIVATE: the layer the daemon serves
     conf = dict(load_toml(private / "yerkd.toml").get("deploy", {})) if (private / "yerkd.toml").is_file() else {}
@@ -727,9 +720,7 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
     sd = sd or systemd(named or found)
     swept(state)                                        # a copy a deploy killed outright left
     tree = Path(conf.get("tree") or sd.show("WorkingDirectory") or REPO)
-    window, cap = float(conf.get("quiet_seconds", 240)), float(conf.get("cap_minutes", 60)) * 60
-    copying = float(conf.get("copy_seconds", 300))   # a room's copy compacting holds the restart this long at most
-    wait = float(conf.get("proof_seconds", 60))
+    cap, wait = float(conf.get("cap_minutes", 60)) * 60, float(conf.get("proof_seconds", 60))
     before = str((was or {}).get("commit") or head(tree))
     served = {r["room"] for r in was.get("rooms", [])} if was else configured(private)
     card: list[str] = []
@@ -758,10 +749,10 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
 
     def settle(kind: str, want: str, came_from: str, restart: Callable[[], Any],
                first: Callable[[], list[str]] | None = None) -> tuple[bool, list[str], str]:
-        """Wait for quiet (or the cap), then the restart and the proof: (proven, why it never restarted,
+        """Wait out a memory index rebuild (or the cap), then the restart and the proof: (proven, why it never restarted,
         the outcome). The row is written before the restart (outcome "begun", so even a SIGKILL leaves
         one the morning diff names; a deploy whose row cannot be written never restarts) and set again
-        after the proof. A fault, Ctrl-C, SIGTERM or SIGHUP from the quiet wait to the proof is never a
+        after the proof. A fault, Ctrl-C, SIGTERM or SIGHUP from the wait to the proof is never a
         traceback: once the daemon may be stopped or moved (a restart begun, the move past its stop) it
         is the outcome "fault", its line where the checks go, and the way back runs; before that, a
         reason and nothing stopped. `first`, a deploy's (onto: the checkout looked at again, then moved onto the target), runs
@@ -771,14 +762,15 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
         n, ok, outcome, begun, counted = 0, False, "", False, False
         lines: list[str] = []
         lost: list[str] = []
-        over: list[str] = []                            # a copy older than copy_seconds, the restart went over it
+        over: list[str] = []                            # a room's copy in flight, the restart went over it
+        turns: set[str] = set()                         # the rooms in a turn when it came: their open messages are its to cut
         try:
             with interruptible():
-                while not (q := quiet(state, ask, window, time.time(), blind_ok=kind == "rollback", copy=copying, over=over))[0]:
+                while not (q := quiet(state, ask, blind_ok=kind == "rollback", over=over, turns=turns))[0]:
                     if time.monotonic() >= end:
-                        return False, [W.line(f"{W.PLAIN} {W.NOT_QUIET.format(span=W.span(cap))}"), q[1]], "gave up"
+                        return False, [W.line(f"{W.PLAIN} {W.WAITED.format(span=W.span(cap))}"), q[1]], "gave up"
                     sleep(5.0)
-                opened = {str(r["message_id"]) for r in ledger.inbound_open()}   # left open before: not this restart's
+                opened = {str(r["message_id"]) for r in ledger.inbound_open() if r["room"] not in turns}   # not this restart's
                 if kind == "deploy":                    # no row, no restart
                     row[kind] = ledger.deploy(kind=kind, unit=sd.unit, before=came_from, after=want, outcome="begun")
                 else:                                   # a rollback runs with or without its row
@@ -895,7 +887,7 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
         move(tree, on, before)                        # the checkout moves back only when the restart comes
         return sd.back(moved) if moved.get("stopped") else sd.restart()
     back, why, how = settle("rollback", before, target, restart_before)
-    if why:                                           # never quiet, or a fault first: the daemon and the checkout stay on the target
+    if why:                                           # held to the cap, or a fault first: the daemon and the checkout stay on the target
         lost = ledgered("rollback", before=target, after=before, outcome=how, cut=0, note="; ".join(why))
         return tell([*first, W.line(f"{W.NOT_DONE} {W.ROLLBACK_NEVER.format(commit=before[:7])}"), *why, *lost, *where], 2)
     return tell([*first, W.line(f"{W.DONE if back else W.NOT_DONE} "
