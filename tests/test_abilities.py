@@ -259,7 +259,8 @@ def test_a_room_whose_intake_form_reads_as_a_payment_page_or_hides_its_answers_i
     """need-2026-12-16-203: a room asked to fill in and send a clinic's online intake form found the browser reading it as a
     payment page, since one field asked for a health card number, and its long answers were rich-text boxes type could not
     find by label. Asked either way, a room gets intake-forms whole: a health plan's or an insurer's card is no payment
-    card, a card's own field beside it still makes a payment page, and a rich-text box is typed into by its label."""
+    card, a card's own field beside it still makes a payment page, and a rich-text box is typed into by its label, an
+    answer of more than one line in one call, line for line."""
     y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
     for ask in ("the browser calls the clinic's intake form a payment page because it has a health card number field",
                 "type can't reach the rich text editor boxes on the form, they are quill editors",
@@ -272,7 +273,10 @@ def test_a_room_whose_intake_form_reads_as_a_payment_page_or_hides_its_answers_i
                            "online intake form")
     for want in ("a field that asks for a health card number is no payment card's, so the form is no payment page",
                  "A health card is no payment card", "Payment still read as before", "A rich-text box is a field",
-                 "in a one-line field it is still an Enter, which waits for the owner's word"):
+                 "A line break in a rich-text box is text, as in a textarea, so a room types an answer of more than one line into "
+                 "either in one call, short or long, and each line lands as a line of its own and reads back as typed; in a one-line "
+                 "field it is still an Enter, which waits for the owner's word, and Continue and Submit are clicked on the owner's "
+                 "word as on any form."):
         assert want in text, want
     assert text in hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
     told = "\n".join(abilities.explain("intake-forms", TAB["intake-forms"], TAB, y.memory))
