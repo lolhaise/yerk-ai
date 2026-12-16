@@ -316,7 +316,7 @@ class Yerkd:
         shell = conf.get("sandbox", dict(SANDBOX) if SHELLS & set(conf.get("tools") or []) else None)   # Claude Code's own
         dirs, writes = [layer, *self.read_dirs.get(name, [])], [work.resolve()]      # `read`, as F4 judged it; where Write, Edit and a redirect land
         if trusted(conf):                    # the daemon's wall; its own Write, Edit or shell on its layer too; its outbox read only
-            shell, writes = self.wall(name), [layer, *writes] if writes_own(conf) else writes
+            shell, writes = self.wall(name, Path(tmp) if tmp else None), [layer, *writes] if writes_own(conf) else writes
             (outbox := rdir / "outbox").mkdir(parents=True, exist_ok=True)
             dirs.append(outbox.resolve())
         shell = walls.bridge_seen(shell, tmp) if tmp and shell is not None else shell    # its bridge, beside the temp root the block binds back
@@ -394,9 +394,9 @@ class Yerkd:
         """What a trusted room's shell never reads or writes, at each process start (walls.walled)."""
         return walls.walled(name, self.room_confs, self.private, self.state, self.memory.scope.roots, self.read_dirs, self.accounts)
 
-    def wall(self, name: str) -> dict[str, Any]:
-        """A trusted room's sandbox (walls.wall), from what this daemon reads of the room."""
-        return walls.wall(name, self.room_confs, self.state, self.walled(name), self.people(name), walls.owned(name, self.room_confs, self.private, self.state))
+    def wall(self, name: str, tmp: Path | None = None) -> dict[str, Any]:
+        """A trusted room's sandbox (walls.wall), from what this daemon reads of the room; `tmp`, the temp folder spec_for made it."""
+        return walls.wall(name, self.room_confs, self.state, self.walled(name), self.people(name), walls.owned(name, self.room_confs, self.private, self.state), tmp)
 
     def window(self, name: str) -> int:
         """The tokens a room's session keeps before Claude Code compacts it: rooms.toml `compact_window`, else budgets.toml

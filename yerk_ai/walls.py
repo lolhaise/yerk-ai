@@ -27,6 +27,7 @@ WALL = {**SANDBOX, "allowUnsandboxedCommands": False, "failIfUnavailable": True}
 # a unit of its own (wall). Not /tmp: Claude Code 2.1.321 keeps there its per-user temp folder, every session's of the user, which
 # it binds back whole inside a denied /tmp as the room's own write path, and the sockets of its network bridge, which it would hide
 VAR_TMP = Path("/var/tmp")
+TMP = Path("/tmp")
 # A room with people's temp folder (room_tmp) holds its Claude Code's network bridge sockets, and Linux binds a socket path of
 # at most 108 bytes (sun_path, no NUL needed). Claude Code 2.1.321 makes one in every session, `claude-http-`, 16 hex and `.sock`
 # (34 bytes past the folder with its slash), and `claude-socks-` (35) only when the settings name a SOCKS proxy port other than the
@@ -96,7 +97,8 @@ def owned(name: str, room_confs: dict[str, dict[str, Any]], private: Path, state
     return [context.layer_dir(private, room_confs[name]), (state / "rooms" / name).resolve()]
 
 
-def wall(name: str, room_confs: dict[str, dict[str, Any]], state: Path, shut: list[Path], people: bool, kept: list[Path]) -> dict[str, Any]:
+def wall(name: str, room_confs: dict[str, dict[str, Any]], state: Path, shut: list[Path], people: bool, kept: list[Path],
+         tmp: Path | None = None) -> dict[str, Any]:
     """A trusted room's sandbox: the daemon's (WALL), its rooms.toml table adding denies and the network allowlist only
     (config.unwalled refused the rest). The walled folders are denied the shell for reads and writes, the room's outbox
     for writes (what went out stays as it went), and the owner's Python libraries re-opened to it read only. A room with
@@ -122,11 +124,15 @@ def wall(name: str, room_confs: dict[str, dict[str, Any]], state: Path, shut: li
     walled = [str(p) for p in shut]
     outbox = str((state / "rooms" / name / "outbox").resolve())
     browser = [str((state / "rooms" / name / "work").resolve() / "browser" / p) for p in ("profile", "KEEP")] if people else []
-    doors = [q for p in [*(d for d, _ in workers.DOORS), VAR_TMP] for q in around(p.resolve(), kept)] if people else []   # owner rooms: none
+    mine = people and tmp is not None and any(tmp.is_relative_to(o) for o in kept)    # its bridge's folder, its own: never under the deny
+    shared = around(TMP.resolve(), kept) if mine else []
+    doors = [*(q for p in [*(d for d, _ in workers.DOORS), VAR_TMP] for q in around(p.resolve(), kept)), *shared] if people else []   # owner rooms: none
     fs["denyRead"] = list(dict.fromkeys([*fs.get("denyRead", []), *walled, *map(str, doors)]))
     fs["denyWrite"] = list(dict.fromkeys([*fs.get("denyWrite", []), *walled, outbox, *browser]))
     fs["allowRead"] = [str(p) for p in [*site_packages(), *science.reads(state), *workers.resolver(doors=doors)]]   # the rooms' data-science Python too, DNS
-    return {**own, **WALL, "autoAllowBashIfSandboxed": own.get("autoAllowBashIfSandboxed", True), "filesystem": fs}
+    never = [q for q in dict.fromkeys([*shared, TMP.resolve() / "claude"]) if not any(q.is_relative_to(o) or o.is_relative_to(q) for o in kept)] if mine else []
+    hidden = {"credentials": {"files": [{"path": str(q), "mode": "deny"} for q in never]}} if never else {}   # never bound back, /tmp/claude by name
+    return {**own, **WALL, **hidden, "autoAllowBashIfSandboxed": own.get("autoAllowBashIfSandboxed", True), "filesystem": fs}
 
 
 def bridge_seen(sandbox: dict[str, Any], tmp: str) -> dict[str, Any]:

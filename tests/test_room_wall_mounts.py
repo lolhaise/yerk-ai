@@ -61,6 +61,7 @@ def test_a_people_rooms_wall_reopens_the_resolver_file_when_it_lives_under_mnt(t
     monkeypatch.setattr(workers, "MNT", mnt, raising=False)
     monkeypatch.setattr(workers, "DOORS", ((run, "empty"), (mnt, "empty")))
     monkeypatch.setattr(walls, "VAR_TMP", tmp_path / "var-tmp", raising=False)   # the test's folder may sit under the box's /var/tmp
+    monkeypatch.setattr(walls, "TMP", tmp_path / "absent-tmp", raising=False)     # or under its /tmp
     monkeypatch.setattr(workers, "resolver", functools.partial(workers.resolver, conf))     # the box's file, made up
     assert workers.resolver() == ([real] if case == "under" else []), "the road was not driven: the worker units bind the made-up file back or not"
     y = Yerkd(private, state)
