@@ -20,6 +20,7 @@ One `[rooms.NAME]` table a room; `yerk doctor` names any other key as a typo.
 - `compact_window`: tokens the session keeps before Claude Code compacts (unset: budgets.toml [session]; 0: the model's own)
 - `daily_notes`: the room's day-log folder (default memory/daily)
 - `effort`: passed as --effort: low, medium, high, xhigh or max (unset: the model's own default)
+- `gates_off`: the approval rules this owner room does without, by name (gates.py EXTERNAL); an owner room carries [defaults] gates_off unless it sets its own; a room with people refuses the key and keeps every rule
 - `id`: the room's id in the day logs and the ledgers (default: its channel, else its name)
 - `idle_compact_after`: minutes with no turn before a session at idle_compact_at or more is compacted (unset: budgets.toml [session])
 - `idle_compact_at`: the share of compact_window past which an idle session is compacted between turns (unset: budgets.toml [session]; 0: never)
@@ -58,7 +59,7 @@ One `[rooms.NAME]` table a room; `yerk doctor` names any other key as a typo.
 
 ### [defaults]
 
-Keys: allow, mcp, worker_addons. An owner room under [defaults] (`base`), in place: the default allow less the room's allow_remove, unless the room has its own allow, the default worker_addons unless the room has its own ([] for none), and each default mcp server, filled, unless the room has its own mcp.<name> table of that name; a key of the room's own replaces the default whole, its other servers kept after the defaults'.
+Keys: allow, mcp, worker_addons, gates_off. An owner room under [defaults] (`base`), in place: the default allow less the room's allow_remove, unless the room has its own allow, the default worker_addons and gates_off unless the room has its own ([] for none: a room's own gates_off replaces the default whole, never merged with it), and each default mcp server, filled, unless the room has its own mcp.<name> table of that name; a key of the room's own replaces the default whole, its other servers kept after the defaults'.
 
 ## yerkd.toml
 
