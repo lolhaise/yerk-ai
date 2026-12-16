@@ -117,6 +117,7 @@ ASK_MENTION = re.compile(r"^<@!?\d+>\s*")   # the mention an ask's post opens wi
 SAID = (discord.MessageType.default, discord.MessageType.reply)   # what a person types; the rest are Discord's lines
 LOST = (aiohttp.ClientError, OSError, asyncio.TimeoutError)        # a post that died on the connection, taken or not
 CUT = (aiohttp.ClientError, asyncio.TimeoutError)                  # a file's download cut off or timed out: once more (stage)
+CUT_MOST = 3          # restarts a room asked for itself that cut one message's reply, each taken up again; one more ends it (_reopen)
 OFFERS = "offers.json"     # in the state's secrets: each live offer of a saved secret, its token, room, post and due; no value
 OFFER_ID = "yerk-saved:"  # an offer's button: its custom_id is this and the offer's single-use token
 SETUP_ID = "yerk-setup:"  # the setup card's buttons and form: this, an entry's name and on, off or ask; no token, no state
@@ -287,6 +288,7 @@ class Hold:
     def __init__(self, room: Room) -> None:
         self.room, self.bar, self.at = room, 0, 0.0          # the newest message's id and its own time: the answer comes after
         self.msgs: dict[str, tuple[Any, str, str, int]] = {}  # message id -> (message, sender, what recover adds, attempts)
+        self.cut: dict[str, tuple[tuple[str, str, str], ...]] = {}   # message id -> its Inbound.cut, one a restart cut the reply to
         self.answer: Any = None                               # the first of the assistant's messages after `bar` to settle
         wait = getattr(room, "conf", {}).get("watch_wait", WATCH_WAIT)
         self.wait = float(wait) if isinstance(wait, (int, float)) else WATCH_WAIT
@@ -643,11 +645,12 @@ class DiscordChannel:
                 del self.order[room.name]
 
     # a watched message waits for the answer of the assistant there (Hold)
-    def _hold(self, room: Room, m: Any, sender: str, extra: str = "", attempt: int = 0, live: bool = True) -> None:
+    def _hold(self, room: Room, m: Any, sender: str, extra: str = "", attempt: int = 0, live: bool = True,
+              cut: tuple[tuple[str, str, str], ...] = ()) -> None:
         """A message taken in the watched channel joins the room's open group, else opens one. The newest moves the bar the
         answer must come after, and the wait starts again from it: now when live, once history is read when not."""
         h = self.held.setdefault(room.name, Hold(room))
-        h.msgs[str(m.id)] = (m, sender, extra, attempt)
+        h.msgs[str(m.id)], h.cut[str(m.id)] = (m, sender, extra, attempt), cut
         if sender == HARNESS:                     # the room's own ask (ask): a step the assistant does may take it a while
             h.wait = max(h.wait, ASK_WAIT)
         if int(m.id) > h.bar:
@@ -751,6 +754,7 @@ class DiscordChannel:
             by = {author_of(m) for m, s, *_ in group if s != HARNESS}   # and from several people, no one person's (SEVERAL)
             room.submit(Inbound(ids[0], next(s for s in ("person", "test-webhook", "owner", HARNESS) if s in senders), text,
                                 attempt=max(a for *_, a in group), files=[f for fs in staged for f in fs], then=then if note else None,
+                                cut=tuple(c for mid in ids for c in h.cut.get(mid, ())),
                                 alone=senders == {HARNESS}, by=by.pop() if len(by) == 1 else SEVERAL if by else ""))
         except Exception:
             log.exception("room %s: a held message from the watched channel did not reach it", room.name)
@@ -831,7 +835,7 @@ class DiscordChannel:
         if room.revise(mid, text):
             self.ledger.inbound_set(mid, note="edited before it ran")
             return
-        self.ledger.inbound_set(mid, state="received", attempts=0, note=f"edited after it ran ({row['state']})")
+        self.ledger.inbound_set(mid, state="received", attempts=0, cuts=0, note=f"edited after it ran ({row['state']})")
         await self._react(m.channel.id, m.id, ACK)
         room.submit(Inbound(mid, sender, f"[an earlier message was edited; it now reads:]\n{text}", files=files, by=author_of(m)))
 
@@ -1210,7 +1214,8 @@ class DiscordChannel:
         AI's own from before this process, a card's first line and nothing more, that the ledger does not know."""
         if not self.ledger.inbound_open(room):
             return
-        ours, now = {words.line(f"{words.WORKING} {x}") for x in (words.START, words.COMPACTING, words.AFTER_FAILED)}, time_snowflake(self.began)
+        ours = {words.line(f"{words.WORKING} {x}") for x in (words.START, words.COMPACTING, words.AFTER_FAILED)}
+        now = time_snowflake(self.began)
         async for m in ch.history(limit=20):
             if m.author.id == self._me() and m.id < now and m.content in ours and not self.ledger.is_posted(room, str(m.id)):
                 with contextlib.suppress(discord.HTTPException):
@@ -1219,16 +1224,19 @@ class DiscordChannel:
 
     async def _reopen(self, ch: Any, cid: int, room: Room, row: dict[str, Any]) -> None:
         """One open message of recover's: read back and handed to the room, or held when the channel is a watched one; ended
-        as abandoned when run twice already (its notice under it) or deleted. One written to others than the room answers now
-        (_written_to: its row's audience, else its record's at its time; none read is never the room's) is never run, held or
-        read back: NOT_RUN_OTHERS, Yerk's own line that names nothing of it, is posted, then its row ends abandoned, so a post
-        that fails leaves it open for _again and the next start, never ended unsaid. Both looks read the row and the record
-        alone, ahead of the fetch: a watched channel's row and _again's second try meet them too. What runs keeps its row's
-        time of receipt (Inbound.received), never the re-submit's: the approval word reads it (Ledger.approve's `before`).
-        Whatever else it hits is raised, for recover."""
-        if (attempts := int(row["attempts"] or 0)) >= 2:
-            self.ledger.inbound_set(row["message_id"], state="abandoned", note="redelivered once already")
+        as abandoned when run twice already or cut by more than CUT_MOST restarts its own room asked for (a turn that asks for
+        the restart that cuts it, taken up again, may ask again; one cut by others' restarts is taken up every time) or when
+        deleted. One written to others than the room answers now (_written_to: its row's audience, else its record's at its
+        time; none read is never the room's) is never run, held or read back: NOT_RUN_OTHERS, Yerk's own line that names nothing
+        of it. Either line is posted first and its row ended after, so a post that fails leaves it open for _again and the next
+        start, never ended unsaid. These looks read the row and the record alone, ahead of the fetch: a watched channel's row and
+        _again's second try meet them too. What runs keeps its row's time of
+        receipt (Inbound.received), never the re-submit's: the approval word reads it (Ledger.approve's `before`). Whatever else
+        it hits is raised, for recover."""
+        if (attempts := int(row["attempts"] or 0)) >= 2 or int(row.get("cuts") or 0) > CUT_MOST:
             await self._post(room.name, f"{words.NOT_DONE} {words.NOT_RUN_AGAIN}", "notice", [row["message_id"]])
+            self.ledger.inbound_set(row["message_id"], state="abandoned", note="redelivered once already" if attempts >= 2 else
+                                    f"cut by {int(row['cuts'])} restarts its own room asked for")
             return
         if self._written_to(room, row) != audience(room.name, room.conf):   # never a session made for others: nothing read
             await self._post(room.name, f"{words.NOT_DONE} {words.NOT_RUN_OTHERS}", "notice", [row["message_id"]])
@@ -1239,8 +1247,9 @@ class DiscordChannel:
         except discord.NotFound:
             self.ledger.inbound_set(row["message_id"], state="abandoned", note="message deleted")
             return
-        extra = "\n[redelivered after a restart]" if attempts else ""
-        if sent := self.ledger.files_sent_for([str(row["message_id"])]):   # the cut-short turn's files: in the room already
+        sent = self.ledger.files_sent_for([str(row["message_id"])])    # the cut-short turn's files: in the room already
+        extra = "\n[redelivered after a restart]" if attempts or row.get("cut_turn") else ""
+        if sent:
             extra += ("\n[already in the room from before the restart, not to be sent again: "
                       + "; ".join(f"file {r['file']} (message {r['message_id']})" for r in sent) + "]")
         if cid != self.names[room.name] and self.assistants:   # watched: held, its answer read from what came after it
@@ -1257,6 +1266,8 @@ class DiscordChannel:
         if getattr(m, "edited_at", None) is not None:     # edited while Yerk was away: never a go-ahead (Ledger.go_ahead)
             self.ledger.inbound_set(str(m.id), note="; ".join(x for x in (row.get("note"), "edited before it was read") if x))
         files = await self.stage(room, m)
+        if any(str(getattr(r, "emoji", "")) == WAIT and getattr(r, "me", False) for r in getattr(m, "reactions", None) or []):
+            await self._react(cid, m.id, "", remove=WAIT)   # it waited behind a turn when the restart came; marked again if it does again
         room.submit(Inbound(str(m.id), str(row["sender"]), self.inbound_text(room, m, files) + extra, attempt=attempts, files=files,
                             by=author_of(m), received=float(row["received"] or 0)))   # its first time: no later hold is its word's
 

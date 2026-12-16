@@ -252,6 +252,7 @@ class Yerkd:
         self.rewrites: dict[str, tuple[str, str, str]] = {}      # tool_use id -> (room, the trash command, its paths' names)
         self.worded: set[str] = set()                            # inbound ids whose approval word was used
         self.released: set[tuple[str, str]] = set()              # (room, call) a gate released for a tool the daemon runs (text, email, delete): once
+        self.uses: set[str] = set()                              # tool_use ids of released calls not back yet (_hook writes each one's end)
         self.later: set[asyncio.Task[Any]] = set()               # a gate's notice, posted beside the hook's answer
         self.configs: set[asyncio.Task[Any]] = set()             # config calls in flight, each on its own task (config_run)
         self.made: set[str] = set()                              # rooms new_room made since the start, served from the restart
@@ -3816,6 +3817,9 @@ class Yerkd:
                     self.notify_later(name, line, fits=room.fits_kept(made))    # it names the session's files
                 else:
                     self.rewrites.pop(str(payload.get("tool_use_id") or ""), None)
+                if (use := str(payload.get("tool_use_id") or "")) in self.uses and not (failed and room.closing):   # a call let
+                    self.uses.discard(use)        # through on a word is back; one the stop itself cut off is not, and may have run
+                    await asyncio.to_thread(self.ledger.released_ended, use)
             return hidden.answer(payload)     # a result with a character a screen does not show, in its own shape without it; a failure's: {}
         if event == "Stop":
             active, refused = bool(payload.get("stop_hook_active")), False
@@ -3977,8 +3981,11 @@ class Yerkd:
             shown = (texts.preview(ti) if tool == texts.TOOL               # no JSON: a text as it reads, to whom it goes
                      else emails.preview(mail[0], mail[1], dict(self.conf.get("gmail") or {})) if mail
                      else deletes.preview(ti) if tool == deletes.TOOL else buy or (gates.plain(tool, ti) if self.room_confs[name].get("people") else key))
-            rel = self.ledger.release(name, rule, key, gates.bound_to(tool, cwd), self.gates.window_s)
+            use, bound = str(payload.get("tool_use_id") or ""), gates.bound_to(tool, cwd)
+            rel = self.ledger.release(name, rule, key, bound, self.gates.window_s, use)
             if rel:
+                if use:
+                    self.uses.add(use)
                 v = gates.Verdict("approval", "release", detail=f"{what}: {call}; approved by {rel['approved_by']}", rule=rule)
                 if tool in (texts.TOOL, deletes.TOOL, emails.TOOL):
                     self.released.add((name, key))
@@ -4173,7 +4180,7 @@ class Yerkd:
     async def until_stopped(self, tasks: list[asyncio.Task[Any]], close: Callable[[], Awaitable[Any]]) -> None:
         """The daemon runs until one of its tasks ends (the channel's start raising at boot ends it as before: that error
         is the exit) or SIGTERM or SIGINT comes. On a signal: STOPPING=1 to systemd, every room's process ended (a turn
-        mid-run is cut and its messages stay open in the ledger, so the next start runs them once more, marked), each config
+        mid-run is cut and its messages stay open in the ledger, marked, so the next start takes it up again), each config
         call in flight let end in its row (configs_end, CONFIG_CAP at most), the channel closed clean, the HTTP server ended,
         exit 0; measured 1 to 2 s with a turn running (signal drill)."""
         asked = asyncio.Event()
@@ -4189,10 +4196,10 @@ class Yerkd:
             return
         notify("STOPPING=1")
         self.stopping.set()
-        cut = await asyncio.gather(*(asyncio.to_thread(r.shutdown) for r in self.rooms.values()))
+        asked_it = {c.get("room") for c in setup.waits(self.state).get("changes", [])}     # the rooms whose own ask this stop is
+        cut = await asyncio.gather(*(asyncio.to_thread(r.shutdown, n in asked_it) for n, r in self.rooms.items()))
         self.page.close()                         # every live page's feed ends, so an open tab never holds the stop
-        log.info("stopping: %d room(s) closed, %d turn(s) cut; a cut turn's messages run again once at the next start",
-                 len(cut), sum(cut))
+        log.info("stopping: %d room(s) closed, %d turn(s) cut; a cut turn is taken up again at the next start", len(cut), sum(cut))
         await self.configs_end()                  # a config call in flight ends in its row while the channel it may need is up
         with contextlib.suppress(Exception):
             await close()
