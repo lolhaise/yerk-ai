@@ -120,7 +120,7 @@ JOB_STEP = {"add": "scheduling job {name}", "remove": "removing job {name}", "li
 # a config call's row, by its kind alone: no argument's text is ever on it (a `file` or a `name` can hold an address or a key)
 CONFIG_STEP = {"test-sender-add": "adding a test sender", "test-sender-remove": "taking out a test sender",
                "test-sender-make": "making a test sender's webhook", "key-put": "putting a key in the secrets folder",
-               "restart": "restarting Yerk quietly"}
+               "restart": "restarting Yerk"}
 CONFIG_STEP_ANY = "changing Yerk's settings"      # any other kind, or none
 WATCH_FILE = "watching the video {what}"  # a watch call on a video file sent to the room, by its plain name
 TRANSCRIPTS_LINKS_STEP = "listing {n} video link(s)"     # a transcripts call with `links` in place of a profile's url
@@ -548,10 +548,32 @@ NOT_READ_BACK = "not answered: sent before a restart\ncould not be read back; se
 # recover: written to others than the room answers now (discord.py _reopen); Yerk's own words alone, none of the message's
 NOT_RUN_OTHERS = "not answered: sent before a restart\nwho the room answers changed since"
 NOT_TAKEN = "not answered: it failed on the way in\nsend it again"   # take raised past the message's files (discord.py)
+# a reply a restart cut, taken up again (discord.py _reopen): what the session that was cut is told after the message, and no other
+# (cuts.py builds it). Claude Code puts "No response requested." into a session it resumes after a cut, as the model's own words
+REPLY_CUT = ("[your reply to this was cut by a restart {n} s ago. What you were writing is lost and nobody saw it; a line \"No response "
+       "requested.\" above is put there by the program when a reply is cut, it is not your answer. What you did stands in your session "
+       "above. Already in the room, not to be posted again: {parts}. Done and recorded: {done}. {loose}A call above whose result says "
+       "it was cut, killed, interrupted or closed may have done its work: look before you do it again, and say in your reply what you "
+       "redid.]")
+CUT_LOOSE = ("Let through on the owner's word and not known to have finished: {what}. It may have gone through: check that first, and "
+             "never do it again without saying so. ")
+CUT_NONE, CUT_SAID, CUT_FILE, CUT_WORKER = "none", '"{said}"', "file {name}", "worker {id} started"
+CUT_THERE = " (sent to {room})"            # a part the turn sent into another room than its own
+CUT_HOLD = "a call held for the owner's word ({what})"
+CUT_UNSEEN = "a call held ({what}) whose text never reached the room, so no word runs it: make the same call again to show it"
+CUT_DID = {("email", "sent"): "an email sent to {to}", ("email", "failed"): "an email to {to} that did not go",
+           ("email", "maybe sent"): "an email to {to} that may have gone, check its sent box before sending again",
+           ("text", "sent"): "a text sent to {to}", ("text", "failed"): "a text to {to} that did not go",
+           ("text", "maybe sent"): "a text to {to} that may have gone, check that chat before sending again",
+           ("delete", "deleted"): "a delete done ({what})", ("delete", "partly"): "a delete done in part ({what})",
+           ("delete", "failed"): "a delete that removed nothing ({what})"}     # by a gate row's gate and decision (daemon.py)
+PICKED_UP = "picked up again after a restart"     # its turn's card, until the model's first words
 SENT_AGAIN = "sent again after a restart"
 # the gates (gates.py): the room hears one notice, state first, and only when it must act or know
 HELD = "held: {what}\nsay {word} here to let it run once"
 HELD_ATTACHED, HELD_FILE = "the exact text is in the file below", "the exact text held for approval"
+# ahead of the hold of a call that was let through before and cut by a restart (daemon.pre_tool): the owner's line and the session's
+HELD_AGAIN = "this same call was let through at {time} and a restart cut it: it may have gone through already"
 HELD_OTHERS = ("held: an action this room's session asked for, not shown here: who the room answers changed since that session "
                "made it. It is closed and no word runs it: ask for it again to see it")   # a hold's line in its place (daemon _notice)
 HELD_FILE_OTHERS = ("the exact text of the action held above is not shown here: who the room answers changed since its "
@@ -1122,6 +1144,8 @@ HAND_UNANSWERED = "[{who} had not answered within {wait} of your ask; an answer 
 HAND_FAILED, HAND_BROKE = "[your ask did not reach {who}: {why}]", "the box's hand command ended with an error"
 HAND_NO_PROGRAM = "the box has no {name} to run, the program yerkd.toml [watch] hand or the add-on's assistant.json names"
 HAND_WAITING = "your ask to {who} still waits for its answer, which comes back here: one ask at a time"
+HAND_CUT = ("[your ask to {who} at {at} was cut by a restart before its answer came back; nothing of it came here. Ask again if it "
+            "still matters]")
 HAND_HELD = ("[an ask's answer came back after who this room answers changed; it is kept for the owner and is not told here: "
              "say that in one line, nothing more]")
 NO_REPLY, QUIET = "NO_REPLY", "read it, nothing to add"   # a final of exactly NO_REPLY posts nothing; its card says QUIET
@@ -1337,7 +1361,7 @@ NEED_MERGED = DONE + " need {n}: PR {pr} merged; the deploy is next"
 NEED_PLUGIN = "\nwith its branch in the {names} plug-in too"              # need 36: a fix in a plug-in's own repository
 NEED_LANDED = "\nthe {names} plug-in has it too, from each room's next session"
 NEED_DEPLOYING = WORKING + " need {n}: deploying PR {pr} onto the daemon"
-NEED_DEPLOY_AGAIN = WORKING + " need {n}: the deploy of PR {pr} gave up waiting for quiet, so it runs again\n{why}"
+NEED_DEPLOY_AGAIN = WORKING + " need {n}: the deploy of PR {pr} waited and gave up, so it runs again\n{why}"
 NEED_LIVE = DONE + " need {n} is built and live: {ability}"
 NEED_LIVE_ROOM = DONE + " need {n} is built and live: {ability}\nthis room has it from its next message, when its session starts on the new code"
 NEED_LIVE_ROOM_BARE = DONE + " need {n} is built and live\nthis room has it from its next message, when its session starts on the new code"
@@ -1523,17 +1547,20 @@ SETUP_DO = {"ask": ("read", "read", "{what} ({how}), never an argument"),
             "unjob": ("took", "take", "[jobs.{job}] out of jobs.toml"),
             "trash": ("moved", "move", "{file} to the trash")}
 SETUP_NOW = "{name} is {to}"
-# the quiet restart (D5): only when rooms.toml or yerkd.toml changed; a key is read at its next call, a job needs its sync
-SETUP_QUIET = "a quiet restart waits until no room has had a message for {window} (at most {cap}); then the rooms have {name} {to}"
+# the restart (D5): only when rooms.toml or yerkd.toml changed; a key is read at its next call, a job needs its sync. At once, but
+# for a memory index rebuild and, where a room's turn asked for it (SETUP_WHEN's second), that turn
+SETUP_AT_ONCE = ("yerkd restarts {when}, after a memory index rebuild if one runs; a reply it cuts in any room is picked up again "
+                 "after it, and the rooms then have {name} {to}")
+SETUP_WHEN = ("now", "once this room's reply has ended, {most} at most")
 SETUP_WAITING = "a restart already waits: the rooms have {name} {to} with it"
 SETUP_NOT_RUNNING = "no yerkd running: nothing to restart; its next start reads {name}"
 SETUP_BY_HAND = "restart yerkd: the owner rooms have {name} {to} from their next session"
 SETUP_NO_RESTART = "{name}: nothing to restart; a key is read at its next call, a job runs as synced"
-SETUP_NOT_STARTED = "the quiet restart did not start ({why}): restart yerkd by hand"
+SETUP_NOT_STARTED = "the restart did not start ({why}): restart yerkd by hand"
 SETUP_RESTARTED = "restarted {unit}: yerkd answers its status"
 SETUP_PUT_BACK = ("restarted {unit} and yerkd gave no status in {s} s: put back what {names} wrote, and restarted {unit} "
                   "again")
-SETUP_GAVE_UP = "no quiet in {cap}: not restarted; the files stay as written and yerkd's next start reads them"
+SETUP_GAVE_UP = "waited {cap} and gave up, {why}: not restarted; the files stay as written and yerkd's next start reads them"
 SETUP_NONE_WAITS = "nothing waits for a restart"
 # the `config` tool (daemon.tool_config): an owner room changes Yerk's own settings on the owner's word; no line holds an
 # address, a token or a key's bytes
@@ -1570,7 +1597,7 @@ CONFIG_HOOK_HALF = "not made: Discord made webhook {name} but answered without i
 CONFIG_HOOK_UNSAID = ("not made: Discord made webhook {name} on {room}'s channel but answered without its address, and Yerk could not "
                       "take it back: remove it in that channel's settings")
 CONFIG_STOPPED = "not changed: Yerk stopped before this change was made"
-CONFIG_WAIT_LEFT = ("not started: the quiet restart could not start, and its waiting record could not be taken out again: remove "
+CONFIG_WAIT_LEFT = ("not started: the restart could not start, and its waiting record could not be taken out again: remove "
                     "setup-restart.json from Yerk's state folder by hand before the next restart")
 CONFIG_STAYS, CONFIG_COPY = "left: {what} could not be taken out again; remove it by hand", "this change's copy of yerkd.toml in the private folder's backups"
 CONFIG_STOPPED_MAKE = ("not made: Yerk stopped while Discord made webhook {name} on {room}'s channel: if it is there, remove it in that "
@@ -1582,7 +1609,7 @@ CONFIG_KEY_THERE = "not put: the secrets folder has a key {name} already; give a
 CONFIG_KEY_UNEQUAL = "not put: the key read back was not the file's bytes, so it is not kept"
 CONFIG_KEY_PUT = "put: key {name}, {n:,} bytes, in the secrets folder, read at its next call; its file in the work folder removed"
 CONFIG_KEY_LEFT = "put: key {name}, {n:,} bytes, in the secrets folder, read at its next call; its file in the work folder could not be removed: remove it"
-CONFIG_BY_HAND = "restart yerkd by hand: it runs as no unit a quiet restart can restart"
+CONFIG_BY_HAND = "restart yerkd by hand: it runs as no unit Yerk can restart"
 # /setup's card in Discord (channels/discord.py) and the `setup` tool (daemon.tool_setup): the owner's, in an owner room alone
 SETUP_TURN = {"on": "Turn on {name}", "off": "Turn off {name}"}      # a button's label, by the entry's state
 SETUP_POSTED, SETUP_AGAIN = "the setup card is posted in this room: a button each", "/setup brings this back"
@@ -1856,9 +1883,8 @@ TESTS_SIGNAL, OF_ADDON_SIGNAL = "a signal ended the fast tests", "a signal ended
 SIGNAL_NAMED = "signal {n}, {name}"
 RECALL, RECALL_BY, MISSED = "recall: {n} of {of} hit", " ({m} by meaning)", "missed: {name}"     # the live controls
 RECALL_NONE, RECALL_BROKE = "recall: not checked, {why}", "the recall check did not run"
-NOT_QUIET = "never quiet in {span}"
-TURN_RUNS, RECENT = "{name} has a turn", "{name} had a message {ago} ago"
-COPYING, COPY_DROPPED = "{name} compacts a copy, {ago} in", "{name}'s copy dropped, {ago} in"   # [deploy] copy_seconds
+WAITED = "waited {span} and gave up"      # for a memory index rebuild, or a yerkd that gives no status: the next line says which
+COPY_DROPPED = "{name}'s copy dropped, {ago} in"     # a room's copy compacting off to the side when the restart came
 PROOF_UP, PROOF_CONNECTED, PROOF_STATUS = "yerkd up", "channel connected", "status answers"
 PROOF_COMMIT, PROOF_ROOMS = "running {commit}", "rooms served: {n} of {of}"
 PROOF_FILE = "unit runs from its file"
@@ -1962,7 +1988,7 @@ MAKES_ON_OFF = "not changed: `standing` is on or off, with `like` the person roo
 MAKES_OWNER = "not made: on the standing word a room is for the owner alone; person is the owner's own Discord user id"
 MAKES_MOST = "not made: {most} rooms made on the standing word today already; one more takes the owner's words"
 MAKES_JOBS = "; a job booked from here in it needs no {word} once the restart serves it, as in {like}"
-JOB_NOT_SERVED = ("not booked: #{room} is served from Yerk's quiet restart, not yet; book it again once that restart is done "
+JOB_NOT_SERVED = ("not booked: #{room} is served from Yerk's restart, not yet; book it again once that restart is done "
                   "(nothing was held for the owner)")
 NEW_ROOM_CHANNEL_THERE = "a channel #{room} is there already, with whoever it lets in; the new room takes a name no channel has"
 NEW_ROOM_DISCORD_NO = "not made: Discord would not let Yerk's bot make the channel; it needs Manage Channels on the server"

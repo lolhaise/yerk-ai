@@ -5,15 +5,18 @@ own). Every test's box is no Windows PC: no page is placed on the owner's real s
 gives its own stand-in). Every test's meter reading finds no bwrap: the example layer's first account is Claude Code's default folder,
 which on a box in use holds transcripts, and the box's own bwrap never runs over them (a test of the hiding gives its own stand-in).
 Every test's ability finds each program its `programs` names, a stand-in in a folder made once: no state line reads which programs the
-box has (a test of the lookup gives its own folder)."""
+box has (a test of the lookup gives its own folder). Every test's hand runs as the test's own child, never a unit of the box's systemd
+(Hands below): it outlives the daemon object as a unit outlives yerkd, and any still running ends with the test."""
+import contextlib
 import gc
 import os
+import signal
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from yerk_ai import abilities, doctor, science, usage
+from yerk_ai import abilities, doctor, handoff, science, usage
 from yerk_ai.channels import page
 
 
@@ -84,3 +87,42 @@ def programs_here(tmp_path_factory):
 @pytest.fixture(autouse=True)
 def every_program(monkeypatch, programs_here):
     monkeypatch.setattr(abilities, "daemon_path", lambda state: str(programs_here))
+
+
+class Hands:
+    """handoff.Units in a test: a hand's unit is the test's own child in a session of its own, kept by its unit's name (`procs`) on
+    the class, so a second daemon object on the same state finds it running as the next start finds a unit."""
+    procs: dict[str, subprocess.Popen] = {}
+
+    async def start(self, unit, argv, cap):
+        Hands.procs[unit] = subprocess.Popen(argv, stdin=subprocess.DEVNULL, start_new_session=True)
+        return ""
+
+    async def running(self):
+        return {u for u, p in Hands.procs.items() if p.poll() is None}
+
+    @staticmethod
+    def kill(p):
+        """A unit's end as systemd's: its process and the command it started (a session of its own), each group killed."""
+        kids = []
+        for d in Path("/proc").iterdir():
+            with contextlib.suppress(OSError, ValueError, IndexError):
+                if d.name.isdigit() and int((d / "stat").read_text().rsplit(")", 1)[1].split()[1]) == p.pid:
+                    kids.append(int(d.name))
+        for pid in [*kids, p.pid]:
+            with contextlib.suppress(OSError):
+                os.killpg(pid, signal.SIGKILL)
+        with contextlib.suppress(Exception):
+            p.wait(5)
+
+
+@pytest.fixture(autouse=True)
+def no_units(monkeypatch):
+    monkeypatch.setattr(handoff.Units, "start", Hands.start)
+    monkeypatch.setattr(handoff.Units, "running", Hands.running)
+    monkeypatch.setattr(handoff.Units, "procs", Hands.procs, raising=False)
+    monkeypatch.setattr(handoff.Units, "kill", Hands.kill, raising=False)
+    yield
+    for p in Hands.procs.values():
+        Hands.kill(p)
+    Hands.procs.clear()

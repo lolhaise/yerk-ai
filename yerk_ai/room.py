@@ -112,9 +112,13 @@ class Inbound:
                                           # silent, leaves none; True again where `held`'s line is written: that line is owed
     by: str = ""                          # who sent it on the channel: its Discord author's id (a site's webhook id), "several"
                                           # for a watched channel's hold merged from more than one; "" from elsewhere
+    cut: tuple[tuple[str, str, str], ...] = ()   # the reply to it a restart cut (discord.py _cut): the session that was cut, the
+                                          # line in `text` that tells it so, and the line any other session is given there (_write)
+    into: str = ""                        # the session it was last written into: the one a stop cuts it in (shutdown)
 
     def __post_init__(self) -> None:
         self.text = hidden.out(self.text)  # whoever made it: never a character a screen does not show (hidden.py)
+        self.cut = tuple((sid, hidden.out(told), hidden.out(plain)) for sid, told, plain in self.cut)   # still found in it
 
 
 HARNESS = "yerk"                          # the sender of Yerk AI's own messages (a worker's relay)
@@ -313,6 +317,7 @@ class Room:
         self.card = Card()
         self.card_made: set[str] = set()          # who each session whose words are on the card was made for (_card_fits)
         self.turn_key = ""                        # the idempotency key of the result being produced
+        self.turn_began = time.time()             # ... and when that key was made: what the turn did is read from then (shutdown)
         self.fast_state, self.fast_told = "", False   # fast_mode_state Claude Code last reported; a refusal said already
         self.to_open: dict[str, str] = {}         # path -> name: images, voice notes and videos sent in since the last result
         self.bounced = False                      # the unopened-file check bounced this result already
@@ -1002,7 +1007,7 @@ class Room:
                     and folds_into(msg, self.inflight) and answers(self.rp.spec.audience, audience(self.name, self.conf)):   # never
                 # past a waiting message of its own sender, never into a session made for others
                 self._write(msg, folded=True)
-                self.ledger.inbound_set(msg.id, state="running", folded=1, attempts=msg.attempt + 1)
+                self.ledger.inbound_set(msg.id, state="running", folded=1, attempts=msg.attempt + 1, cut_turn=None)
                 return "folded"
             self.queue.append(msg)
             if self.shortening and not self.early:   # waiting on a compaction: its card says so from now, its turn takes it over
@@ -1047,11 +1052,11 @@ class Room:
                 log.warning("room %s: the %s mark on message %s was not asked: %s", self.name, how, mid, e)
 
     def revise(self, message_id: str, text: str) -> bool:
-        """An edit of a message still waiting for its turn: it runs as edited. False once written."""
+        """An edit of a message still waiting for its turn: it runs as edited, the line on its cut reply kept. False once written."""
         with self.lock:
             for m in self.queue:
                 if m.id == message_id:
-                    m.text = text = hidden.out(text)
+                    m.text = text = "".join([hidden.out(text), *(told for _, told, _ in m.cut)])
                     self.seen[text.strip()] = m
                     return True
         return False
@@ -1286,6 +1291,7 @@ class Room:
                          people=self.name if self.conf.get("people") and self.conf.get("card") == "count" else "")   # only "count": the short card
         self.card.narration, self.card_made = note, set()   # a harness line from the first post, until the model's first words
         self.turn_key, self.bounced, self.silent_bounced, self.stub_bounced = uuid.uuid4().hex[:12], False, False, False
+        self.turn_began = time.time()
         self.note_bounced = self.board_bounced = self.retired_bounced = self.paste_bounced = self.sheet_bounced = self.said_bounced = False
         self.filing_bounced = False
         self.fold_bounced = False
@@ -1591,14 +1597,23 @@ class Room:
             rp.end_now()
         return True
 
-    def shutdown(self) -> bool:
-        """A daemon stop (SIGTERM): the room's process ends now, a turn mid-run cut with it. Its messages stay `running`
-        in the ledger, never a `failed` row and never a notice, so the next start runs them once more, marked (the
-        redeliver-once rule); nothing starts or is written after this. True when a turn was cut."""
+    def shutdown(self, asked: bool = False) -> bool:
+        """A daemon stop (SIGTERM): the room's process ends now, a turn mid-run cut with it. Its messages stay `running` in the
+        ledger, never a `failed` row and never a notice, and each is marked with the turn's key, its attempts back to what they
+        were before this run (Ledger.cut), so the next start takes the turn up again and tells its session what was cut
+        (discord.py _reopen), however many stops come; `asked`, this room asked for this stop itself: that is counted. A crash
+        marks nothing: its messages run once more, marked as a redelivery, and are ended at two tries. Nothing starts or is
+        written after this. True when a turn was cut."""
         with self.lock:
             self.closing, rp, busy = True, self.rp, self.busy
             self.halt.set()
             self._drop_fork("the daemon is stopping")
+            if busy and (cut := [*self.inflight, *self.pending]):
+                try:
+                    self.ledger.cut(self.name, self.turn_key, next((m.into for m in reversed(cut) if m.into), ""), self.turn_began,
+                                    {m.id: m.attempt for m in cut}, asked)
+                except Exception as e:            # the disk full: its messages run again as a crash's do, never a stop held up
+                    log.warning("room %s: the turn this stop cuts was not marked, its messages count as tried: %s", self.name, e)
         if rp:
             if busy:
                 rp.end_now()
@@ -1626,8 +1641,13 @@ class Room:
             kind, name = str(f.get("type", "")), str(f.get("name", ""))
             if f.get("ok") and (kind.startswith("image/") or transcribe.is_audio(name, kind) or watch.is_video(name, kind)):
                 self.to_open[str(f["path"])] = name
+        msg.into = into = str(getattr(self.rp, "session_id", ""))
+        if others := [c for c in msg.cut if c[0] != into]:    # not the session a restart cut (a fresh one, for a new audience or
+            for c in others:                                  # since the old one could not be resumed): what that one did is never
+                msg.text = msg.text.replace(c[1], c[2], 1)    # told to it
+            msg.cut = tuple(c for c in msg.cut if c[0] == into)
         text = hidden.out(f"{recap}\n\n{msg.text}" if recap else msg.text)   # stored for the hook's match as written
-        if recap:
+        if recap or others:
             self.seen[text.strip()] = msg
         msg.sent = text
         self.rp.send(text)
@@ -1709,7 +1729,7 @@ class Room:
                     elif due:
                         threading.Thread(target=self._dropped, args=(*due, stale), name=f"precompact-end-{self.name}", daemon=True).start()
                     batch = []
-                    if not self.queue:
+                    if not self.queue or self.closing:   # a stop: what waits stays open for the next start, no card is opened for it
                         self.busy = self._ended()        # near Claude Code's line: compacted now, in the background
                         self.last_active = time.time()
                     else:
@@ -1842,7 +1862,7 @@ class Room:
         ctx = self.state / "rooms" / self.name / "context.md"
         if ctx.is_file():
             self.evidence.give(ctx.read_text(errors="replace"))     # the session-start file was read too
-        self._new_card(words.AFTER_FAILED if any(m.after for m in batch) else "", early)
+        self._new_card(words.AFTER_FAILED if any(m.after for m in batch) else words.PICKED_UP if any(m.cut for m in batch) else "", early)
         self.out_of, model = "", str(override(self.state, self.name).get("model") or self.conf.get("model") or "")   # the pinned model
         on, account = self._fall_back(model, a := self._account(model)) or (model, a)   # `on`: the model the turn runs on
         began = audience(self.name, self.conf)                  # who the run began on answering, read first (_retry_recap)
@@ -1908,7 +1928,7 @@ class Room:
                         self._pack_given(resend[0], pack)     # owed until Claude Code takes the message (_results)
                     for i, m in enumerate(resend):
                         self._write(m, first if i == 0 else None)
-                        self.ledger.inbound_set(m.id, state="running", attempts=m.attempt + 1)
+                        self.ledger.inbound_set(m.id, state="running", attempts=m.attempt + 1, cut_turn=None)
                     if tail:
                         tail[1].unlink(missing_ok=True)   # given once: a rerun of this message goes without it
                     self.reading = True
@@ -1990,7 +2010,7 @@ class Room:
                 ahead.add(key(m))
                 continue
             self._write(m, folded=True)
-            self.ledger.inbound_set(m.id, state="running", folded=1, attempts=m.attempt + 1)
+            self.ledger.inbound_set(m.id, state="running", folded=1, attempts=m.attempt + 1, cut_turn=None)
             drained.append(m)
         return drained
 
