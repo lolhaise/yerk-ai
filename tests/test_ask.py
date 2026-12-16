@@ -14,8 +14,8 @@ from pathlib import Path
 import pytest
 
 import yerk_ai.channels.discord as dmod
-from yerk_ai import card, daemon, gates, handoff, watch, words
-from yerk_ai.config import EXAMPLE_PRIVATE
+from yerk_ai import card, daemon, gates, handoff, memory, watch, words
+from yerk_ai.config import EXAMPLE_PRIVATE, audience, room_id
 from yerk_ai.daemon import Yerkd
 
 import test_paste
@@ -146,6 +146,9 @@ def test_after_a_restart_an_open_ask_with_its_answer_in_history_comes_back_at_on
     answer already in the channel's history after it comes back at once, the ask's words off its post."""
     dc, room, own, watched = asking(tmp_path)
     now = datetime.now(timezone.utc)
+    # who the room answers, on record from the start that put it there: the ask's row is the harness's, with no audience of
+    # its own, so the restart reads whom the room answered at its time there (memory.heard_then)
+    memory.heard_now(tmp_path, room_id(ROOM, room.conf), audience(ROOM, room.conf), at=now - timedelta(hours=1))
     dc.ledger.inbound_add("1301", ROOM, str(WATCHED), "yerk", len(ASKED), created=(now - timedelta(seconds=90)).timestamp())
     watched.old[1301] = Msg(watched, 1301, POST, author=BOT)
     watched.old[1301].created_at = now - timedelta(seconds=90)

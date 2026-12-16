@@ -75,11 +75,11 @@ from discord.http import handle_message_parameters
 from discord.utils import time_snowflake
 
 from .. import addons, files as extracted, nolink, pictures, status, transcribe, watch, words
-from ..config import EFFORTS, uncapped, write_private
+from ..config import EFFORTS, audience, room_id, uncapped, write_private
 from ..ledger import OPEN, Ledger
 from ..lifted.loopguard import LoopGuard
 from ..lifted.split import split_message
-from ..memory import ASSISTANT
+from ..memory import ASSISTANT, heard_then
 from ..room import HARNESS, OWN, SEVERAL, Inbound, OtherAudience, Room
 
 log = logging.getLogger("yerk.discord")
@@ -587,7 +587,8 @@ class DiscordChannel:
         made = getattr(m, "created_at", None)
         try:
             if not self.ledger.inbound_add(str(m.id), room.name, str(m.channel.id), sender, len(m.content or ""),
-                                           created=made.timestamp() if made is not None and hasattr(made, "timestamp") else None):
+                                           created=made.timestamp() if made is not None and hasattr(made, "timestamp") else None,
+                                           audience=audience(room.name, room.conf)):   # whom it was written to: _reopen's
                 return
         except sqlite3.OperationalError as e:     # the ledger cannot be written (the disk full): not lost, the channel is
             log.error("room %s: message %s not taken, the ledger cannot be written (%s); read again in %.0f s", room.name, m.id, e, RETRY)
@@ -1218,10 +1219,20 @@ class DiscordChannel:
 
     async def _reopen(self, ch: Any, cid: int, room: Room, row: dict[str, Any]) -> None:
         """One open message of recover's: read back and handed to the room, or held when the channel is a watched one; ended
-        as abandoned when run twice already (its notice under it) or deleted. Whatever else it hits is raised, for recover."""
+        as abandoned when run twice already (its notice under it) or deleted. One written to others than the room answers now
+        (_written_to: its row's audience, else its record's at its time; none read is never the room's) is never run, held or
+        read back: NOT_RUN_OTHERS, Yerk's own line that names nothing of it, is posted, then its row ends abandoned, so a post
+        that fails leaves it open for _again and the next start, never ended unsaid. Both looks read the row and the record
+        alone, ahead of the fetch: a watched channel's row and _again's second try meet them too. What runs keeps its row's
+        time of receipt (Inbound.received), never the re-submit's: the approval word reads it (Ledger.approve's `before`).
+        Whatever else it hits is raised, for recover."""
         if (attempts := int(row["attempts"] or 0)) >= 2:
             self.ledger.inbound_set(row["message_id"], state="abandoned", note="redelivered once already")
             await self._post(room.name, f"{words.NOT_DONE} {words.NOT_RUN_AGAIN}", "notice", [row["message_id"]])
+            return
+        if self._written_to(room, row) != audience(room.name, room.conf):   # never a session made for others: nothing read
+            await self._post(room.name, f"{words.NOT_DONE} {words.NOT_RUN_OTHERS}", "notice", [row["message_id"]])
+            self.ledger.inbound_set(row["message_id"], state="abandoned", note="who the room answers changed")
             return
         try:
             m = await ch.fetch_message(int(row["message_id"]))
@@ -1247,7 +1258,17 @@ class DiscordChannel:
             self.ledger.inbound_set(str(m.id), note="; ".join(x for x in (row.get("note"), "edited before it was read") if x))
         files = await self.stage(room, m)
         room.submit(Inbound(str(m.id), str(row["sender"]), self.inbound_text(room, m, files) + extra, attempt=attempts, files=files,
-                            by=author_of(m)))
+                            by=author_of(m), received=float(row["received"] or 0)))   # its first time: no later hold is its word's
+
+    def _written_to(self, room: Room, row: dict[str, Any]) -> str:
+        """Who the message of open row `row` was written to: its `audience` (take's: who the room answered as it came in), else
+        (a row from before that column, or the harness's own: the room's ask) who the room answered at its `received` time
+        by its record (memory.heard_then); "" when that cannot be read, which is no room's audience."""
+        if had := str(row.get("audience") or ""):
+            return had
+        if self.state is None:
+            return ""
+        return heard_then(self.state, room_id(room.name, room.conf), float(row.get("received") or 0))
 
     async def _again(self, ch: Any, cid: int, room: Room, mid: str) -> None:
         """recover's second try at a message whose first raised, unless it was ended meanwhile. One that raises again is said
@@ -1418,8 +1439,10 @@ class DiscordChannel:
 
     def _mark(self, room: str, mid: str, emoji: str, remove: str | None = None) -> None:
         """A mark on a Discord message alone (a relay's or a page's id has none, as at the reply), never waited for: each
-        room's marks run in the order asked, so a WAIT is never taken off before it is put on."""
-        if mid.isdigit() and room in self.names:
+        room's marks run in the order asked, so a WAIT is never taken off before it is put on. Only a message of the room's own
+        channel, by its row: the mark is asked there, and a watched channel's message has none (that channel is only read)."""
+        if mid.isdigit() and room in self.names and (row := self.ledger.inbound_get(mid)) is not None and row["channel"] == str(
+                self.names[room]):
             self._call(self._marked(room, int(mid), emoji, remove), wait=False)
 
     async def _marked(self, room: str, mid: int, emoji: str, remove: str | None) -> None:

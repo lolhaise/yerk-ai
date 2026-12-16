@@ -170,8 +170,13 @@ ADDED["workers"] = {**ADDED["workers"], "past": "TEXT"}   # past the machine's h
 ADDED["texting"] = {"shown": "TEXT", "why": "TEXT"}   # a held card as last shown (texting/holds.py); the writer's whole reason, never on a card
 ADDED["texting"] = {**ADDED["texting"], "shown_at": "REAL"}   # when its card first showed this draft: his said send counts only after it
 ADDED["inbound"] = {**ADDED["inbound"], "digest": "TEXT"}   # a text's words, hashed: the sender's recheck (texting/)
+# who the room answered when the message was ledgered (config.audience, the adapter's take), compared with who it answers at a
+# restart before the message runs again (discord.py _reopen); NULL a harness row's, or a row from before the column
+ADDED["inbound"] = {**ADDED["inbound"], "audience": "TEXT"}
+# the message whose word or go-ahead approved the hold (Yerkd's UserPromptSubmit): one message approves once, across a restart too
+ADDED["approvals"] = {**ADDED["approvals"], "word_id": "TEXT"}
 INBOUND = ("room", "channel", "sender", "received", "chars", "state", "attempts", "folded", "accepted",
-           "answered", "turn_id", "reply_ids", "note", "created", "digest")
+           "answered", "turn_id", "reply_ids", "note", "created", "digest", "audience")
 OPEN = ("received", "running")
 
 
@@ -302,16 +307,24 @@ class Ledger:
             self.db.execute("UPDATE approvals SET approved = NULL, approved_by = NULL, held = ? WHERE id = ? AND approved = -1.0",
                             (time.time(), hold_id))
 
-    def approve(self, room: str, by: str, window_s: float, before: float | None = None) -> dict[str, Any] | None:
+    def approve(self, room: str, by: str, window_s: float, before: float | None = None, word: str = "") -> dict[str, Any] | None:
         """The owner's word: the room's newest hold not yet approved (inside the window) is approved. `before`, when the word
         reached Yerk: a hold made after it is never approved by it, since nobody had read that hold when the word was written
-        (a word folded into a running turn reaches the gate after the turn's next calls)."""
+        (a word folded into a running turn reaches the gate after the turn's next calls). A message a restart runs again keeps
+        its row's time (discord.py _reopen), so its `before` is the first run's. `word`, the id of the message that said it, is
+        kept on the approved row (word_id): the daemon reads it (word_used) so one message approves once, its run after a
+        restart included, whose record of used words (Yerkd.worded) is empty; the time alone would let it take an older hold."""
         r = self._select("SELECT * FROM approvals WHERE room = ? AND approved IS NULL AND held > ? AND held <= ? AND rule != 'text-thread' "
                          "ORDER BY id DESC LIMIT 1", (room, time.time() - window_s, time.time() if before is None else before))
         if not r:
             return None
-        self._update("approvals", "id", r[0]["id"], {"approved": time.time(), "approved_by": by})
+        self._update("approvals", "id", r[0]["id"], {"approved": time.time(), "approved_by": by, "word_id": word or None})
         return r[0]
+
+    def word_used(self, message_id: str) -> bool:
+        """Message `message_id` approved a hold already, by its word or its go-ahead (an approval row's word_id): it approves
+        nothing more, whichever branch reads it and however many times a restart runs it again."""
+        return bool(message_id) and self._first("SELECT 1 AS used FROM approvals WHERE word_id = ? LIMIT 1", (message_id,)) is not None
 
     def go_ahead(self, room: str, by: str, window_s: float, rules: tuple[str, ...], said: str, at: float,
                  prev: float | None) -> tuple[dict[str, Any] | None, int]:
@@ -319,7 +332,9 @@ class Ledger:
         hold waiting for a word, under one of `rules`, is approved as the word approves it when it was shown before the go-ahead
         was typed (its row's earlier times too: Discord ledgers a message before it builds it, one read late keeps its own
         time), nothing reached the room since (a relay, a message, an edit coming in again: `prev`) and `said` was never
-        edited (its row's note). Two holds waiting, the same email held twice too, are two. (it, holds waiting)."""
+        edited (its row's note). Two holds waiting, the same email held twice too, are two. The approved row keeps `said` as its
+        word_id, read as approve's is (word_used): one message approves once, whichever branch took it and across a restart.
+        (it, holds waiting)."""
         r = self._select("SELECT * FROM approvals WHERE room = ? AND approved IS NULL AND held > ? ORDER BY id DESC",
                          (room, time.time() - window_s))
         own = self._first("SELECT received, created, note FROM inbound WHERE message_id = ?", (said,)) or {}
@@ -328,7 +343,7 @@ class Ledger:
                 own.get("note") or "") or self._first("SELECT 1 FROM inbound WHERE room = ? AND received > ? AND message_id != ?",
                                                        (room, r[0]["held"], said)):
             return None, len(r)
-        self._update("approvals", "id", r[0]["id"], {"approved": time.time(), "approved_by": by})
+        self._update("approvals", "id", r[0]["id"], {"approved": time.time(), "approved_by": by, "word_id": said or None})
         return r[0], 1
 
     def release(self, room: str, rule: str, call: str, cwd: str | None, window_s: float) -> dict[str, Any] | None:
@@ -587,13 +602,15 @@ class Ledger:
             self._link(table, fields, key=key)
 
     # inbound
-    def inbound_add(self, message_id: str, room: str, channel: str, sender: str, chars: int, created: float | None = None) -> bool:
+    def inbound_add(self, message_id: str, room: str, channel: str, sender: str, chars: int, created: float | None = None,
+                    audience: str = "") -> bool:
         """Ledger a channel message before anything runs (`created`: its own time on the channel, the
-        order messages are read back in). False when it is already ledgered."""
+        order messages are read back in; `audience`: who the room answered as it came in, config.audience, which a restart
+        compares before the message runs again; "" for none, a harness row's). False when it is already ledgered."""
         try:
             self._insert("inbound", {"message_id": message_id, "room": room, "channel": channel, "sender": sender,
                                      "received": time.time(), "chars": chars, "state": "received",
-                                     "created": created})
+                                     "created": created, "audience": audience or None})
         except sqlite3.IntegrityError:
             return False
         return True

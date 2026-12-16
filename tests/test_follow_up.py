@@ -94,6 +94,8 @@ def test_the_discord_marks_go_on_its_own_messages_alone(tmp_path):
     client = Client()
     d = DiscordChannel("token", OWNER, [HOOK], Ledger(tmp_path / "l.sqlite"), client=client, state=tmp_path)
     d.add_room(ROOM_CH, DiscordRoom(tmp_path), people=frozenset())
+    for mid in ("5", "6"):                             # ledgered as take ledgers each: a mark goes on its own channel alone
+        d.ledger.inbound_add(mid, "test-room", str(ROOM_CH), "owner", 5)
 
     async def go():
         d.loop = asyncio.get_running_loop()
@@ -427,3 +429,173 @@ def test_what_lands_while_the_process_starts_is_written_in_as_the_turn_begins_re
     assert ledger.inbound_get("4")["folded"] == 1 and chan.replies[0] == (f"echo: HOLD_OPEN first + {room.seen['second'].sent}", ["1", "2"])
     assert chan.marks == [("waiting", "2"), ("unwait", "2"), ("taken", "2")] and not room.waited and not room.queue   # then taken in
     room.rp.close()
+
+
+class RaisingMarks(Chan):
+    """The room tests' channel whose every mark raises, each ask kept with whether the room's lock was free when it came."""
+    def __init__(self):
+        super().__init__()
+        self.marks: list[tuple[str, str, str]] = []
+        self.room = None
+
+    def _ask(self, how, mid):
+        free = self.room.lock.acquire(timeout=0.5)
+        if free:
+            self.room.lock.release()
+        self.marks.append((how, mid, "lock free" if free else "lock held"))
+        raise RuntimeError("a channel that raises on a mark")
+
+    def taken(self, room, mid):
+        self._ask("taken", mid)
+
+    def waiting(self, room, mid):
+        self._ask("waiting", mid)
+
+    def unwait(self, room, mid):
+        self._ask("unwait", mid)
+
+
+def test_a_message_withdrawn_while_it_waits_and_a_channel_that_raises_on_every_mark_never_hold_a_turn(env):  # noqa: F811
+    """A person's turn running, a second person's two messages queued (marked waiting), the first person's next and the
+    owner's line folded in; the second's next deleted while it waits. A channel that raises on every mark holds no turn and
+    is never asked under the room's lock: every message but the withdrawn one is answered, and that one never runs."""
+    make, ledger, _ = env
+    chan = RaisingMarks()
+    room = make(chan)
+    chan.room = room
+
+    def said(mid, who, by, text):
+        ledger.inbound_add(mid, "r", "c", who, len(text))
+        return room.submit(one(who, by, mid, text))
+    out = [said("1", "person", "31", "SLOW first")]
+    time.sleep(0.4)
+    out += [said("2", "person", "41", "from the second person"), said("3", "person", "41", "and the second's next"),
+            said("4", "person", "31", "the first's own next"), said("5", "owner", "", "the owner's line")]
+    withdrew = room.withdraw("3")                      # deleted on Discord while it waits
+    waited_after = sorted(room.waited)
+    wait_idle(room)
+    states = {i: ledger.inbound_get(i)["state"] for i in "12345"}
+    room.rp.close()
+    assert out == ["started", "queued", "queued", "folded", "folded"] and withdrew and "3" not in waited_after
+    assert states == {"1": "answered", "2": "answered", "3": "received", "4": "answered", "5": "answered"}
+    assert chan.marks and all(x[2] == "lock free" for x in chan.marks)
+
+
+def test_the_owner_is_one_sender_from_the_page_and_from_discord_and_a_test_webhook_never_folds_into_a_persons_turn():
+    """The owner's message from the page (no author id) and from Discord (one) join each other's turn; a test webhook's
+    message never folds into a person's turn, nor a person's into a test webhook's."""
+    from yerk_ai.room import folds_into, joins
+    page, on_discord = one("owner", "", "page-x-1"), one("owner", "9", "1201")
+    hook, person = one("test-webhook", "55", "1202"), one("person", "1001", "1203")
+    rows = {"owner page then discord": joins(on_discord, [page]), "owner discord then page": joins(page, [on_discord]),
+            "test hook into a person's turn": folds_into(hook, [person]), "person into a test hook's turn": folds_into(person, [hook])}
+    assert rows == {"owner page then discord": True, "owner discord then page": True, "test hook into a person's turn": False,
+                    "person into a test hook's turn": False}
+
+
+def test_a_watched_channels_hold_from_two_people_is_several_and_from_one_is_that_persons(tmp_path):
+    """A watched channel's held group with messages from two people is handed over as no one person's (SEVERAL); one from a
+    single person carries that person's id."""
+    from datetime import datetime, timezone
+    from test_watch import watching
+    from yerk_ai.room import SEVERAL
+    dc, room, own, watched = watching(tmp_path, {"watch_wait": 0.3})
+    dc.answer(room.name, frozenset({501, 502}))
+
+    async def run():
+        for mid, who, text in ((1301, 501, "from the first person"), (1302, 502, "from the second person")):
+            m = Msg(watched, mid, text, author=who)
+            m.created_at = datetime.now(timezone.utc)
+            await dc.on_message(m)
+        async with asyncio.timeout(20):
+            while not room.got:
+                await asyncio.sleep(0.01)
+        m = Msg(watched, 1303, "only the first person", author=501)
+        m.created_at = datetime.now(timezone.utc)
+        await dc.on_message(m)
+        async with asyncio.timeout(20):
+            while len(room.got) < 2:
+                await asyncio.sleep(0.01)
+    asyncio.run(run())
+    assert [(g.id, g.sender, g.by) for g in room.got] == [("1301", "person", SEVERAL), ("1303", "person", "501")]
+
+
+def test_a_mark_goes_on_a_messages_own_channel_or_nowhere(tmp_path):
+    """taken, waiting and unwait each ask a mark only for a message of the room's own channel: one from the channel it watches
+    (only read there) and one with no row ask none."""
+    from test_watch import OWN, ROOM, WATCHED, watching
+    dc, room, own, watched = watching(tmp_path)
+    dc.ledger.inbound_add("1301", ROOM, str(WATCHED), "owner", 5)
+    dc.ledger.inbound_add("1401", ROOM, str(OWN), "owner", 5)
+    asked = []
+
+    def call(coro, wait=True):
+        asked.append(coro.cr_frame.f_locals["mid"])
+        coro.close()
+    dc._call = call
+    for how in (dc.taken, dc.waiting, dc.unwait):
+        for mid in ("1301", "1401", "1501"):
+            how(ROOM, mid)
+    assert asked == [1401, 1401, 1401]
+
+
+def test_a_fold_claude_code_runs_as_its_next_result_is_marked_taken_at_its_replay(env):  # noqa: F811
+    """A message written into the running turn that Claude Code takes as its next result (it came after the session's last
+    tool call, while it wrote its final text) is marked taken when that result's replay comes, as one taken mid-result is:
+    its line told the session the sender can see it reached the room."""
+    make, ledger, _ = env
+    chan = Marked()
+    room = make(chan)
+    out = [sent_by(room, ledger, "1", "owner", "SLOW first")]
+    time.sleep(0.4)
+    out.append(sent_by(room, ledger, "2", "owner", "taken in by the slow line"))
+    out.append(sent_by(room, ledger, "3", "owner", "written right behind it"))
+    wait_idle(room)
+    replies = [ids for _, ids in chan.replies]
+    room.rp.close()
+    assert out == ["started", "folded", "folded"], out
+    assert replies == [["1", "2"], ["3"]] and ("taken", "2") in chan.marks and ("taken", "3") in chan.marks, (replies, chan.marks)
+
+
+class OwnTurnAtMark(Marked):
+    """The marks kept, and at each taken mark whose own turn the room's running turn is (Room.owner_turn), by message id."""
+    def __init__(self):
+        super().__init__()
+        self.room = None
+        self.own: dict[str, list[str]] = {}
+
+    def taken(self, room, message_id):
+        super().taken(room, message_id)
+        self.own[message_id] = [m.id for m in self.room.owner_turn()]
+
+
+def mixed_then_next(made):
+    """A person's slow turn; the owner's 2 taken into that reply, the owner's 3 run by Claude Code as the next result."""
+    make, ledger, _ = made
+    chan = OwnTurnAtMark()
+    room = make(chan)
+    chan.room = room
+    out = [sent_by(room, ledger, "1", "person", "SLOW first")]
+    time.sleep(0.4)
+    out += [sent_by(room, ledger, "2", "owner", "taken in by the slow line"), sent_by(room, ledger, "3", "owner", "written right behind it")]
+    wait_idle(room)
+    sent = {m.id: m.sent for m in room.seen.values()}
+    room.rp.close()
+    assert out == ["started", "folded", "folded"] and [ids for _, ids in chan.replies] == [["1", "2"], ["3"]], (out, chan.replies)
+    return chan, sent
+
+
+def test_the_mixed_turn_sentence_is_true_for_the_owners_fold_the_persons_reply_takes_in(env):  # noqa: F811
+    """The owner's fold taken into a person's reply carries the mixed-turn sentence, and what it says holds there: the running
+    turn is no one's own while that reply is written, so the owner's own-turn tools are refused."""
+    chan, sent = mixed_then_next(env)
+    assert words.FOLDED_OWNER_IN in sent["2"] and chan.own["2"] == []
+
+
+def test_the_mixed_turn_sentence_is_true_for_the_owners_fold_claude_code_runs_as_its_next_result(env):  # noqa: F811
+    """The owner's fold Claude Code runs as its next result carries the same sentence, written before that was known; there
+    the turn is the owner's own (Room.owner_turn gives it) and those tools run, so the sentence ties the refusal to a reply that
+    still answers the person and never says the turn refuses them."""
+    chan, sent = mixed_then_next(env)
+    assert words.FOLDED_OWNER_IN in sent["3"] and chan.own["3"] == ["3"]
+    assert "still answers that person" in words.FOLDED_OWNER_IN and "refused while this turn runs" not in words.FOLDED_OWNER_IN
