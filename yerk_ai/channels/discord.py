@@ -1460,9 +1460,10 @@ class DiscordChannel:
         """A visible failure: the turn's card kept and edited to `card` (what was owed), else `text` posted."""
         return self._call(self._finish(room, text, inbound, FAILED, kind="notice", card=card, key=key, instead=card is not None)) or []
 
-    def silent(self, room: str, inbound: list[str], card: str, key: str | None = None) -> list[str]:
-        """A final of exactly NO_REPLY: nothing posted; the turn's card kept and edited to `card`, its row kind `silent`."""
-        return self._call(self._finish(room, "", inbound, DONE, kind="silent", card=card, key=key, instead=True)) or []
+    def silent(self, room: str, inbound: list[str], card: str | None, key: str | None = None, how: str = "") -> list[str]:
+        """A final of exactly NO_REPLY: nothing posted; the turn's card kept and edited to `card`, its row kind `silent`. `card`
+        None: the card goes, its own row closed `how` (Room._no_card), and nothing of this end is in the room."""
+        return self._call(self._finish(room, "", inbound, DONE, kind="silent", card=card, key=key, instead=True, how=how)) or []
 
     def taken(self, room: str, message_id: str) -> None:
         """A message folded into the running reply, taken in by Claude Code (Room._taken): TAKEN beside ACK, which the
@@ -1597,6 +1598,8 @@ class DiscordChannel:
             raise watch.Failed(words.WATCH_DISCORD_DOWN) from None
         self.ledger.outbound(room=room, channel=str(own), kind="unsend-edit" if text else "unsend", message_id=str(mid),
                              chars=len(text), body=text or None)
+        if not text:                              # deleted: no answer of its turn's any more (Ledger.turn_posts)
+            self.ledger.taken_back(room, str(mid))
         self._file(room, str(mid), "yerk", text or words.UNSENT, edited=True)
         return str(mid)
 
@@ -2006,7 +2009,7 @@ class DiscordChannel:
         return mid
 
     async def _finish(self, room: str, text: str, inbound: list[str], mark: str, kind: str = "reply",
-                      card: str | None = None, key: str | None = None, instead: bool = False) -> list[str]:
+                      card: str | None = None, key: str | None = None, instead: bool = False, how: str = "") -> list[str]:
         fits = self.checks.pop((room, key), None) if key else None    # the room's comparison, run here right before each send
         key = key or f"x{uuid.uuid4().hex[:12]}"
         self._typing_end(room)                    # the reply (or the notice) is what becomes visible now
@@ -2031,8 +2034,8 @@ class DiscordChannel:
                             await msg.delete()
                             self.ledger.card_close(str(msg.id), "delivery failed")
                     raise
-            if (instead or kind == "notice") and card is not None and fits is not None and not fits():   # the card is the post:
-                if msg is not None:               # right before it; its card goes, as when a delivery fails, nothing of the
+            if (instead or kind == "notice" and card is not None) and fits is not None and not fits():   # the card is the post
+                if msg is not None:               # (or goes): right before it; its card goes, as when a delivery fails, nothing of the
                     with contextlib.suppress(discord.HTTPException, *LOST):   # session's shown
                         await msg.delete()
                         self.ledger.card_close(str(msg.id), words.POST_OTHERS)
@@ -2058,9 +2061,13 @@ class DiscordChannel:
                         ids = [str(msg.id)]
                     if kind == "silent" and card.split("\n")[0] == f"{words.DONE} {words.QUIET}":   # kept first, then the quiet
                         await self._supersede(room, str(msg.id))   # line before it goes: one stands; a NO_VERDICT card never
-                elif msg is not None:
-                    await msg.delete()
-                    self.ledger.card_close(str(msg.id), "replaced by the reply")
+                else:
+                    if instead:                   # a silent end that leaves no card: its row all the same, sent as it is written, so
+                        self.ledger.delivery_plan(f"{key}:0", room, kind, "", ",".join(inbound), "sent", message_id="", sent=time.time(),
+                                                  note=how, audience=OWN)   # a start after a crash right here reads its turn as over
+                    if msg is not None:           # (Ledger.delivered_for): its message is told no second time, nothing is redelivered
+                        await msg.delete()
+                        self.ledger.card_close(str(msg.id), how or "replaced by the reply")
             except discord.HTTPException as e:
                 log.warning("card in %s failed: %s", room, e)
         cid = self.names[room]

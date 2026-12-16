@@ -154,12 +154,13 @@ WORKERS = ("room", "account", "unit", "model", "session_id", "brief", "staging",
            "started", "finished", "exit", "exit_detail", "result", "stop_requested", "relay", "relay_note",
            "relay_chars", "job", "queued", "waiting", "past", "tokens_in", "tokens_cached", "tokens_out", "usd")
 JOB_RUNS = ("job", "kind", "room", "unit", "planned", "fired", "ended", "exit", "result", "delivery", "message_ids",
-            "worker", "chars", "folder", "note", "told", "made", "deliver", "generation", "cap", "tz", "week_under")
+            "worker", "chars", "folder", "note", "told", "made", "deliver", "generation", "cap", "tz", "week_under", "card")
 ADDED["job_runs"] = {"told": "REAL"}     # when the run's room was asked its told turn (a note, a watch's finding: its wakes)
 ADDED["job_runs"] = {**ADDED["job_runs"], "made": "TEXT", "deliver": "TEXT"}   # who and how the run was made for (jobs.run)
 ADDED["job_runs"] = {**ADDED["job_runs"], "generation": "TEXT", "cap": "REAL", "tz": "TEXT"}   # the taking of its job's name, its minutes and clock
 ADDED["job_runs"] = {**ADDED["job_runs"], "week_under": "REAL"}   # the line on its account's week it fired under (0 or NULL: none)
-MADE_WITH = ("room", "made", "deliver", "generation", "cap", "tz", "week_under")  # a run's own record: written at its making, never again
+ADDED["job_runs"] = {**ADDED["job_runs"], "card": "INTEGER"}   # 0: its told turn, when it ends silent, leaves no card (jobs.card_of)
+MADE_WITH = ("room", "made", "deliver", "generation", "cap", "tz", "week_under", "card")  # a run's own record: written at its making, never again
 TEXTING = ("person", "handle", "inbound", "decision", "parts", "react", "reply_to", "statements", "verdict", "delay",
            "fire_at", "state", "reason", "approval_id", "card", "handed", "claimed", "account", "seconds", "tokens", "mode",
            "shown", "why", "shown_at")
@@ -185,6 +186,7 @@ INBOUND = ("room", "channel", "sender", "received", "chars", "state", "attempts"
            "answered", "turn_id", "reply_ids", "note", "created", "digest", "audience", "cut_turn", "cuts")
 LATE = 10.0   # a message read more than these seconds after it was written was read late (approve): its own time counts, not the read's
 OPEN = ("received", "running")
+TAKEN_BACK = "taken back"      # a delivery's note: posted, then deleted by `unsend` (Ledger.taken_back)
 
 
 def ids_of(text: Any) -> list[str]:
@@ -497,6 +499,23 @@ class Ledger:
             return []
         return [str(r["body"] or "") for r in self._select("SELECT body FROM deliveries WHERE key >= ? AND key < ? AND +state = 'sent' "
                                                            "AND sent >= ?", (f"{turn_key}-s", f"{turn_key}-t", since))]
+
+    def turn_posts(self, room: str, turn_key: str) -> list[dict[str, Any]]:
+        """What the `send`s keyed by a turn left standing in `room`, in the order they went (Room._no_card: an answer posted before
+        the turn ended): a text, a file, a voice note and its words (daemon.tool_send's keys, TURN-sN and TURN-sN-t), by the key
+        range landed reads. Filed under this room alone: the turn's send into another is that room's, and another room's send
+        into this one has its own turn's key. Never a part that failed, a notice, nor a post taken back since (taken_back)."""
+        if not turn_key:
+            return []
+        rows = self._select("SELECT key, message_id, audience FROM deliveries WHERE key >= ? AND key < ? AND +room = ? AND +state = 'sent' "
+                            "AND kind IN ('send', 'file') AND note IS NOT ? ORDER BY sent, rowid",
+                            (f"{turn_key}-s", f"{turn_key}-t", room, TAKEN_BACK))
+        return [r for r in rows if re.fullmatch(r"-s\d+(?:-t)?:\d+", r["key"][len(turn_key):])]
+
+    def taken_back(self, room: str, message_id: str) -> None:
+        """A post of the room's that `unsend` deleted (DiscordChannel.take_back), said on its delivery's row, whose state stays sent."""
+        with self.lock:
+            self.db.execute("UPDATE deliveries SET note = ? WHERE room = ? AND message_id = ? AND state = 'sent'", (TAKEN_BACK, room, message_id))
 
     def said(self, room: str, session_id: str, before: float) -> str:
         """The replies `room` posted in session `session_id` before `before`, its turn's start: what the Stop check read.
@@ -875,12 +894,14 @@ class Ledger:
         return self._insert("outbound", {"sent": time.time(), **row})
 
     # deliveries: one row per outbound part, keyed by its turn and part index, before the post
-    def delivery_plan(self, key: str, room: str, kind: str, body: str = "", inbound: str = "", **extra: Any) -> dict[str, Any]:
-        """The part's row, written once: a second plan for the same key returns the first row."""
+    def delivery_plan(self, key: str, room: str, kind: str, body: str = "", inbound: str = "", state: str = "pending",
+                      **extra: Any) -> dict[str, Any]:
+        """The part's row, written once: a second plan for the same key returns the first row. `state` "sent" for an end that has
+        nothing to post, so no crash leaves it pending."""
         with self.lock:
             cur = self.db.execute("INSERT OR IGNORE INTO deliveries (key, room, kind, body, inbound, state, created"
-                                  f"{''.join(', ' + k for k in extra)}) VALUES (?, ?, ?, ?, ?, 'pending', ?"
-                                  f"{', ?' * len(extra)})", (key, room, kind, body, inbound, time.time(), *extra.values()))
+                                  f"{''.join(', ' + k for k in extra)}) VALUES (?, ?, ?, ?, ?, ?, ?"
+                                  f"{', ?' * len(extra)})", (key, room, kind, body, inbound, state, time.time(), *extra.values()))
             if cur.rowcount:
                 self._link("deliveries", {"inbound": inbound}, key=key)
         return self._select("SELECT * FROM deliveries WHERE key = ?", (key,))[0]
