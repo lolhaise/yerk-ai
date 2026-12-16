@@ -255,6 +255,39 @@ def test_a_room_whose_reserve_button_sits_in_the_booking_sites_own_frame_hears_t
     assert not abilities.asked("the frame on the wall in the hall is crooked", y.memory, TAB)
 
 
+def test_a_room_whose_intake_form_reads_as_a_payment_page_or_hides_its_answers_in_rich_text_boxes_hears_the_intake_forms_way(tmp_path):
+    """need-2026-12-16-203: a room asked to fill in and send a clinic's online intake form found the browser reading it as a
+    payment page, since one field asked for a health card number, and its long answers were rich-text boxes type could not
+    find by label. Asked either way, a room gets intake-forms whole: a health plan's or an insurer's card is no payment
+    card, a card's own field beside it still makes a payment page, and a rich-text box is typed into by its label, an
+    answer of more than one line in one call, line for line."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    for ask in ("the browser calls the clinic's intake form a payment page because it has a health card number field",
+                "type can't reach the rich text editor boxes on the form, they are quill editors",
+                "the answers are role=textbox divs and type says NOT FOUND",
+                "it thinks the health card field is a credit card"):
+        found = abilities.asked(ask, y.memory, TAB)
+        assert [e["key"] for e in found] == ["intake-forms"], (ask, [e["key"] for e in found])
+    text = found[0]["text"]
+    assert text.startswith(f"intake-forms, a Yerk AI ability ({words.ability('on')[1]}): Fills in and sends a clinic's "
+                           "online intake form")
+    for want in ("a field that asks for a health card number is no payment card's, so the form is no payment page",
+                 "A health card is no payment card", "Payment still read as before", "A rich-text box is a field",
+                 "A line break in a rich-text box is text, as in a textarea, so a room types an answer of more than one line into "
+                 "either in one call, short or long, and each line lands as a line of its own and reads back as typed; in a one-line "
+                 "field it is still an Enter, which waits for the owner's word, and Continue and Submit are clicked on the owner's "
+                 "word as on any form."):
+        assert want in text, want
+    assert text in hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+    told = "\n".join(abilities.explain("intake-forms", TAB["intake-forms"], TAB, y.memory))
+    for want in ("(health, health care, health insurance, medical, Medicare, Medicaid, OHIP or insurance before card)",
+                 "a field that says card number, credit card, cvc or security code beside it",
+                 "its aria-labelledby, its aria-label, a label for its id", "fields lists each by its label"):
+        assert want in told, want
+    assert "intake-forms" in tomllib.loads((REPO / "abilities.toml").read_text())["menu"]["desktop-browser"]["abilities"]
+    assert not abilities.asked("my card for the gym expires next month", y.memory, TAB)
+
+
 def test_a_room_asked_to_put_a_photo_on_a_web_form_hears_the_upload_way(tmp_path):
     """need-2026-11-01-31: a room filled a listing form whose site wants a photo, and the browser's `set` on the file input
     met an InvalidStateError (a file input takes no typed value), so the form never sent. Asked that way, a room gets
