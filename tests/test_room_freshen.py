@@ -991,7 +991,12 @@ def write_fails(monkeypatch, name, err=OSError):
 
 
 def settled(room):
-    until(lambda: room.fork is None and room.ready is None and not room.busy)
+    """Nothing runs, waits or is half taken: read under the room's lock, since a copy's last step clears `fork` and writes the move's
+    seed.json in one hold of it, and a look between the two (red on the box Dec 2, 7 and 15) had the test's own file written over."""
+    def quiet():
+        with room.lock:
+            return room.fork is None and room.ready is None and not room.busy
+    until(quiet)
 
 
 def no_summary(monkeypatch):
