@@ -1378,14 +1378,16 @@ class Room:
             return True, words.FRESHEN_COPYING
         return True, words.FRESHEN_NOW if self.idle_compact(asked=True) else words.FRESHEN_LATER
 
-    def back(self, now: float | None = None) -> tuple[bool, str]:
+    def back(self, now: float | None = None, if_unanswered: bool = False) -> tuple[bool, str]:
         """`yerk room freshen ROOM --back`: a moved room goes back to the session it was moved from (moved.json), never
         mid-turn, and only while the move stands (no `back` in it, younger than MOVE_KEPT_DAYS). The room is held meanwhile:
         a copy in flight ends, the live process closes as respec closes it, the session table binds `from` with its
         transcript, then seed.json, a fresh start asked before it and the fresh session's pack-owed and copy-tail go, a tail set aside for `from` is owed to it
         again (back-tail), a standing ask goes, and last `back` is written. The answer says how many turns the room answered
         since the move (the ledger's, by room and time), since the old session does not hold them. The next message resumes
-        the old session on its own kept start, as any resume does. A room asked to move and not moved: the ask is withdrawn."""
+        the old session on its own kept start, as any resume does. A room asked to move and not moved: the ask is withdrawn.
+        `if_unanswered` (--if-unanswered): refused with nothing changed once the room has answered a turn since the move, counted
+        in the one hold of the lock that then holds the room: an ended turn has its row by then, and none starts in between."""
         folder = self.state / "rooms" / self.name
         with self.lock:
             rec = {} if self._unfinished(rec := moved(self.state, self.name, now)) else rec
@@ -1400,6 +1402,8 @@ class Room:
                         if hit), "")
             if why:
                 return False, why
+            if if_unanswered and (n := self.ledger.answered_since(self.name, float(rec.get("at") or 0))):
+                return False, words.BACK_ANSWERED.format(n=n)
             self.busy = True                      # a message meanwhile waits, and runs right after (as _compact_held's)
             self._drop_fork("the room goes back to the session it was moved from")
             rp, self.rp = self.rp, None

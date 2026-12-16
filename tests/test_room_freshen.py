@@ -9,13 +9,14 @@ import asyncio
 import fcntl
 import json
 import logging
+import shutil
 import threading
 import time
 from pathlib import Path
 
 import pytest
 
-from yerk_ai import context, hooks, retention, words
+from yerk_ai import cli, context, hooks, retention, words
 from yerk_ai.accounts import Account
 from yerk_ai.config import EXAMPLE_PRIVATE, budgets, rooms
 from yerk_ai.daemon import Yerkd
@@ -991,7 +992,12 @@ def write_fails(monkeypatch, name, err=OSError):
 
 
 def settled(room):
-    until(lambda: room.fork is None and room.ready is None and not room.busy)
+    """Nothing runs, waits or is half taken: read under the room's lock, since a copy's last step clears `fork` and writes the move's
+    seed.json in one hold of it, and a look between the two (red on the box Dec 2, 7 and 15) had the test's own file written over."""
+    def quiet():
+        with room.lock:
+            return room.fork is None and room.ready is None and not room.busy
+    until(quiet)
 
 
 def no_summary(monkeypatch):
@@ -1538,3 +1544,147 @@ def test_pair_backs_bind_and_the_tails_return(y, tmp_path, monkeypatch):
     wait_idle(r)
     assert r.rp.session_id == old and chan.replies[-1] == f"echo: {owed}\n\nback"
     r.rp.close()
+
+
+# `--back --if-unanswered`: refused once the room has answered since the move, the count and the going back in one hold of the lock
+
+ANSWERED_N = "not taken back: the room answered {n} turn(s) since the move, which the session it was moved from does not hold"
+
+
+def on_file(state: Path) -> dict[str, bytes]:
+    """The room's folder, each file by its name and bytes, and the session table."""
+    return {str(p.relative_to(state)): p.read_bytes() for p in [*folder(state).rglob("*"), state / "sessions.json"] if p.is_file()}
+
+
+@pytest.fixture
+def yerk_room(y, tmp_path, monkeypatch, capsys):
+    """`yerk room ...` as typed, its one POST answered by the daemon's own /control (`to`, the test's unless it names another): the exit
+    code, what it printed and what it printed as an error. Each payload and its limit are kept in `sent`."""
+    def run(*args):
+        code = cli.main(["room", *args, "--state", str(run.to.state)])
+        return (code, *capsys.readouterr())
+    run.to, run.sent = y, []
+    monkeypatch.setattr(cli, "_control", lambda state, payload, timeout=60: run.sent.append((payload, timeout)) or asyncio.run(run.to.control(payload)))
+    return run
+
+
+def test_back_if_unanswered_is_refused_after_an_answer_and_changes_nothing(y, tmp_path, yerk_room):
+    assert words.BACK_ANSWERED == ANSWERED_N                        # a watch outside reads its start and the number
+    room, f = old_room(y, tmp_path), folder(tmp_path)
+    old, seed = bound(tmp_path), moved_now(y, tmp_path, room)
+    say(y, room, "2", "on the new one")
+    wait_idle(room)
+    rp, new, runs = room.rp, room.rp.session_id, room.runs
+    for name, held in (("seed.json", {**seed, "to": new}), ("freshen", {"asked": 1.0, "tries": MOVE_TRIES, "last": 1.0}),
+                       *((n, {"session_id": new, "text": n}) for n in ("pack-owed", "copy-tail", "back-tail"))):
+        (f / name).write_text(json.dumps(held))                     # each file a going back removes, or puts in another's place
+    before = on_file(tmp_path)
+    assert yerk_room("freshen", ROOM, "--back", "--if-unanswered") == (1, ANSWERED_N.format(n=1) + "\n", "")
+    assert on_file(tmp_path) == before and len(before) > 6
+    assert not room.busy and room.rp is rp and rp.alive() and room.runs == runs       # nothing closed, no copy dropped
+    assert yerk_room("freshen", ROOM, "--back") == (0, BACK_N.format(n=1) + "\n", "") and bound(tmp_path) == old     # asked plainly: back
+
+
+@pytest.mark.parametrize("first", ["nothing said since", "its first turn stopped"])
+def test_back_if_unanswered_goes_back_as_back_does_when_none_answered(y, tmp_path, yerk_room, first):
+    one, two = tmp_path / "one", tmp_path / "two"                   # one room, moved; then the same state twice
+    one.mkdir()
+    d = daemon(one)
+    room, f = old_room(d, one), folder(one)
+    moved_now(d, one, room)
+    if first != "nothing said since":                               # the walk: the fresh session's first turn, stopped from the box
+        say(d, room, "2", "HANG the first message after the move")
+        until(lambda: room.reading)
+        until(lambda: len((tmp_path / "argv.jsonl").read_text().splitlines()) == 3)      # the old session, the copy, the fresh one
+        assert asyncio.run(d.control({"stop": ROOM}))["ok"]
+        wait_idle(room)
+        assert [r["outcome"] for r in d.ledger.rows()] == ["stopped", "compacted", "ok"] and (f / "seed.json").is_file()
+    to = json.loads((f / "moved.json").read_text())["to"] or "s"
+    for name in ("pack-owed", "copy-tail", "back-tail"):
+        (f / name).write_text(json.dumps({"session_id": to, "text": name}))
+    room.shutdown()
+    d.ledger.close()
+    shutil.copytree(one, two)
+    said, left = [], []
+    for state, flags in ((one, ["--if-unanswered"]), (two, [])):
+        d = yerk_room.to = daemon(state)
+        r = d.add_room(ROOM, Chan())
+        said.append(yerk_room("freshen", ROOM, "--back", *flags))
+        files = on_file(state)
+        rec, row = json.loads(files.pop(f"rooms/{ROOM}/moved.json")), json.loads(files.pop("sessions.json"))[ROOM]
+        assert rec.pop("back") and row.pop("bound") and row.pop("token_sha256") and not r.busy       # two goings back share none of these
+        left.append((files, rec, row))
+        d.ledger.close()
+    assert said[0] == said[1] == (0, BACK_N.format(n=0) + "\n", "")
+    assert left[0] == left[1] and left[0][2]["session_id"] == left[0][1]["from"] and f"rooms/{ROOM}/seed.json" not in left[0][0]
+
+
+class InTurn:
+    """A lock handed to whoever has waited longest. A threading.Lock let go and taken again at once may go to the same thread twice,
+    so a gap between two holds is met only some of the time; here a thread that waits gets it in that gap every time."""
+    def __init__(self):
+        self.cond, self.given, self.now = threading.Condition(), 0, 0
+
+    def __enter__(self):
+        with self.cond:
+            mine, self.given = self.given, self.given + 1
+            self.cond.wait_for(lambda: self.now == mine)
+
+    def __exit__(self, *exc):
+        with self.cond:
+            self.now += 1
+            self.cond.notify_all()
+
+    def wanted(self):
+        """Held, with another thread waiting for it."""
+        with self.cond:
+            return self.given - self.now > 1
+
+
+def test_back_if_unanswered_counts_and_goes_back_in_one_hold_of_the_lock(y, tmp_path, monkeypatch):
+    room = old_room(y, tmp_path, chan := Chan())
+    old = bound(tmp_path)
+    moved_now(y, tmp_path, room)
+    settled(room)
+    room.lock, counts, found = InTurn(), [], []
+
+    def answered_since(name, since):                                # while it counts, a message comes in
+        counts.append(since)
+        if len(counts) == 1:
+            threading.Thread(target=lambda: found.append(say(y, room, "2", "sent while it counted"))).start()
+            until(lambda: found or room.lock.wanted())
+        return 0
+    monkeypatch.setattr(y.ledger, "answered_since", answered_since)
+    said = room.back(if_unanswered=True)
+    until(lambda: found)
+    assert found == ["queued"]                                      # it found the room held by the going back; "started": idle
+    assert said == (True, BACK_N.format(n=0)) and len(counts) == 2
+    wait_idle(room)
+    assert chan.replies[-1] == "echo: sent while it counted" and room.rp.session_id == old == bound(tmp_path)     # no seed, the old session
+    room.rp.close()
+
+
+def test_if_unanswered_without_back_is_refused_unsent_and_with_it_rides_beside_back(y, tmp_path, yerk_room):
+    y.add_room(ROOM, Chan())
+    for action in ("freshen", "new"):                               # never dropped unsaid: `new` would go through without it
+        code, out, err = yerk_room(action, ROOM, "--if-unanswered")
+        assert (code, out, err.count("\n")) == (2, "", 1) and "--back" in err, action
+    assert yerk_room.sent == []
+    for flags in ([], ["--if-unanswered"]):
+        assert yerk_room("freshen", ROOM, "--back", *flags) == (1, words.BACK_NONE + "\n", "")
+    assert yerk_room.sent == [({"freshen": ROOM, "back": True}, 120), ({"freshen": ROOM, "back": True, "if_unanswered": True}, 120)]
+
+
+def test_backs_other_answers_come_before_the_count(y, tmp_path):
+    room = old_room(y, tmp_path)                                    # it answered, and never moved
+    (folder(tmp_path) / "freshen").write_text(json.dumps({"asked": time.time(), "tries": MOVE_TRIES, "last": time.time()}))
+    assert room.back(if_unanswered=True) == (True, words.BACK_WITHDRAWN) and not (folder(tmp_path) / "freshen").exists()
+    assert room.back(if_unanswered=True) == (False, words.BACK_NONE)
+    moved_now(y, tmp_path, room)
+    say(y, room, "2", "on the new one")
+    wait_idle(room)
+    room.busy = True
+    assert room.back(if_unanswered=True) == (False, words.BACK_BUSY)
+    room.busy = False
+    assert room.back(if_unanswered=True) == (False, ANSWERED_N.format(n=1)) and room.back()[0]
+    assert room.back(if_unanswered=True) == (False, words.BACK_ALREADY)

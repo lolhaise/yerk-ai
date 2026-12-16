@@ -3464,12 +3464,14 @@ class Yerkd:
         (self.state / "rooms" / room / "last-session").unlink(missing_ok=True)
         return {"ok": True, "line": words.NEW_NEXT}
 
-    async def room_freshen(self, room: str, back: bool = False) -> dict[str, Any]:
+    async def room_freshen(self, room: str, back: bool = False, if_unanswered: bool = False) -> dict[str, Any]:
         """`yerk room freshen ROOM`: the room's next compacted copy moves to a fresh session seeded with its summary
-        (Room.freshen); `back`: a moved room goes back to the session it was moved from (Room.back). One plain line."""
+        (Room.freshen); `back`: a moved room goes back to the session it was moved from (Room.back), with `if_unanswered`
+        only while it has answered no turn since the move. One plain line."""
         if room not in self.rooms:
             return {"ok": False, "line": words.FRESHEN_NO_ROOM.format(room=room)}
-        ok, line = await asyncio.to_thread(self.rooms[room].back if back else self.rooms[room].freshen)
+        r = self.rooms[room]
+        ok, line = await (asyncio.to_thread(r.back, if_unanswered=if_unanswered) if back else asyncio.to_thread(r.freshen))
         return {"ok": ok, "room": room, "line": line}
 
     async def room_stop(self, room: str) -> dict[str, Any]:
@@ -4058,6 +4060,7 @@ class Yerkd:
     async def control(self, payload: dict[str, Any], auth: dict[str, str] | None = None) -> dict[str, Any]:
         """`yerk room close ROOM`: close the room's process now unless a turn runs; the session stays.
         `yerk room compact ROOM`: the overflow path's /compact, asked for, when no turn runs.
+        `yerk room stop ROOM`: the running turn ends as /stop ends one (room_stop); `ok` and `running` say whether one ran.
         `yerk worker ...`: start, list, stop, report. `{"job": ...}`: the job runner's fire and result.
         Under the worker secret only `recall` and `read_memory` answer, each alone in its call: a worker starts nothing, and
         another key beside one of the two would be served before it (2026-11-24: `worker` beside an empty `recall` was). Under
@@ -4103,8 +4106,13 @@ class Yerkd:
             return {"ok": bool(ids), "message_ids": ids}
         if "new" in payload:                            # `yerk room new ROOM`: /new's own (room_new)
             return await self.room_new(str(payload["new"]))
-        if "freshen" in payload:                        # `yerk room freshen ROOM [--back]`: a move to a fresh session, or back
-            return await self.room_freshen(str(payload["freshen"]), bool(payload.get("back")))
+        if "stop" in payload:                           # `yerk room stop ROOM`: /stop's own (room_stop), from the box
+            if (name := str(payload["stop"])) not in self.rooms:
+                return {"ok": False, "line": words.FRESHEN_NO_ROOM.format(room=name)}
+            out = await self.room_stop(name)            # its ok, read in Room.stop's one hold of the lock: a turn ran, and is stopped
+            return {"ok": out["ok"], "room": name, "running": out["ok"], "line": out["line"]}
+        if "freshen" in payload:                        # `yerk room freshen ROOM [--back [--if-unanswered]]`: a move to a fresh session, or back
+            return await self.room_freshen(str(payload["freshen"]), bool(payload.get("back")), bool(payload.get("if_unanswered")))
         if payload.get("compact"):
             target = self.rooms.get(str(payload["compact"]))
             if target is None:
