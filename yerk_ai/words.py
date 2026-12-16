@@ -339,9 +339,12 @@ FOLDED = ("[{who} sent this {n} s after the message above, while you were workin
 TAKEN_MARK, WAIT_MARK = "\N{INBOX TRAY}", "\N{HOURGLASS WITH FLOWING SAND}"   # on a message: taken into the reply; queued behind it
 # inside that line's brackets when the owner's message folds into a turn answering a person (Room._write): the owner's words
 # are not the person's, and what needs the owner's own turn (Room.owner_turn) is refused while that turn runs
+# true both where the person's reply takes it in (refused there) and where Claude Code runs it as its next result, the owner's
+# message alone (Room.owner_turn: it runs there): decided at the write, before either is known
 FOLDED_OWNER_IN = (" The owner wrote this while you were answering a person. The owner's words are not the person's, and what "
                    "needs the owner's own turn (who this room answers, Yerk's settings, a saved card or login, a step past "
-                   "its cap) is refused while this turn runs: say so in a line; the owner asks again once this reply is posted.")
+                   "its cap) is refused while the reply you are writing still answers that person: if a tool refuses it, say so "
+                   "in a line; the owner asks again once that reply is posted.")
 FOLD = ("\"{text}\" came in while you were answering, and your reply does not say which message it answers. Write your whole "
         "reply again as your final message, naming in its first words what that message asked or changed (the number, the "
         "name, the thing), so the person can see it was read; a correction replaces the question it corrects.")
@@ -541,6 +544,8 @@ def rest(until: float | None) -> str:
 NOT_SENT, NOT_SENT_AGAIN = "not sent: {name}\n{why}", "not resent: {name}\n{why}; ask again"
 NOT_FETCHED, NOT_RUN_AGAIN = "could not fetch {name}\nsend it again", "not answered: sent before a restart\nask again"
 NOT_READ_BACK = "not answered: sent before a restart\ncould not be read back; send it again"   # recover tried it twice
+# recover: written to others than the room answers now (discord.py _reopen); Yerk's own words alone, none of the message's
+NOT_RUN_OTHERS = "not answered: sent before a restart\nwho the room answers changed since"
 NOT_TAKEN = "not answered: it failed on the way in\nsend it again"   # take raised past the message's files (discord.py)
 SENT_AGAIN = "sent again after a restart"
 # the gates (gates.py): the room hears one notice, state first, and only when it must act or know

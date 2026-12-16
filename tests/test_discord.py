@@ -15,6 +15,7 @@ from discord.utils import time_snowflake
 
 import yerk_ai.channels.discord as dmod
 from yerk_ai import words
+from yerk_ai.config import OWNER_AUDIENCE   # the test room's: an owner's room, as take stamps its rows
 from yerk_ai.channels.discord import ACK, DONE, LIMIT, REDELIVERED, DiscordChannel
 from yerk_ai.ledger import Ledger
 from yerk_ai.room import Room as RealRoom
@@ -270,7 +271,7 @@ def test_a_key_is_posted_once_however_often_it_is_delivered(dc):
 def test_a_crash_before_the_post_redelivers_once_labelled(dc):
     d, client, room = dc
     ch = client.chans[ROOM_CH]
-    d.ledger.inbound_add("5", "test-room", str(ROOM_CH), "owner", 5)
+    d.ledger.inbound_add("5", "test-room", str(ROOM_CH), "owner", 5, audience=OWNER_AUDIENCE)
     d.ledger.inbound_set("5", state="running", attempts=1)
     d.ledger.card_open("900", "test-room", "turn")                     # the card the old process left
     for i, part in enumerate(["part one", "part two"]):                 # planned, never posted
@@ -288,7 +289,7 @@ def test_a_crash_before_the_post_redelivers_once_labelled(dc):
 def test_a_crash_after_the_post_finds_the_reply_and_posts_nothing(dc):
     d, client, room = dc
     ch = client.chans[ROOM_CH]
-    d.ledger.inbound_add("5", "test-room", str(ROOM_CH), "owner", 5)
+    d.ledger.inbound_add("5", "test-room", str(ROOM_CH), "owner", 5, audience=OWNER_AUDIENCE)
     d.ledger.inbound_set("5", state="running", attempts=1)
     d.ledger.delivery_plan("t4:0", "test-room", "reply", "the answer", "5")
     ch.past = [Msg(ch, 777, "the answer", author=BOT)]                  # Discord took it; the ledger never heard
@@ -311,7 +312,7 @@ def test_recover_removes_a_card_the_old_process_posted_and_never_wrote_down_and_
                Msg(ch, 702, card, author=BOT)]                         # the one no row names
     run(d.recover(ROOM_CH, room))
     assert [m.id for m in ch.past if m.deleted] == []                  # no message was left open: nothing is looked for
-    d.ledger.inbound_add("701", "test-room", str(ROOM_CH), "owner", 5)
+    d.ledger.inbound_add("701", "test-room", str(ROOM_CH), "owner", 5, audience=OWNER_AUDIENCE)
     ch.old[701] = Msg(ch, 701, "hello", author=OWNER)
     run(d.recover(ROOM_CH, room))
     assert [m.id for m in ch.past if m.deleted] == [702] and [m.id for m in room.got] == ["701"]
@@ -444,7 +445,7 @@ def test_open_messages_run_again_once_then_give_up_visibly(dc):
     d, client, room = dc
     ch = client.chans[ROOM_CH]
     for mid, state, attempts in (("1", "received", 0), ("2", "running", 1), ("3", "running", 2)):
-        d.ledger.inbound_add(mid, "test-room", str(ROOM_CH), "owner", 5)
+        d.ledger.inbound_add(mid, "test-room", str(ROOM_CH), "owner", 5, audience=OWNER_AUDIENCE)
         d.ledger.inbound_set(mid, state=state, attempts=attempts)
         ch.old[int(mid)] = Msg(ch, int(mid), f"message {mid}")
     run(d.recover(ROOM_CH, room))
@@ -455,7 +456,7 @@ def test_open_messages_run_again_once_then_give_up_visibly(dc):
 def test_a_message_sent_during_the_outage_is_run(dc):
     d, client, room = dc
     ch = client.chans[ROOM_CH]
-    d.ledger.inbound_add("1", "test-room", str(ROOM_CH), "owner", 5)
+    d.ledger.inbound_add("1", "test-room", str(ROOM_CH), "owner", 5, audience=OWNER_AUDIENCE)
     d.ledger.inbound_set("1", state="answered")
     ch.past = [Msg(ch, 2, "sent while down")]
     run(d.recover(ROOM_CH, room))
@@ -476,7 +477,7 @@ def test_a_message_sent_during_the_outage_is_filed_once_before_it_runs(tmp_path)
     d.add_room(ROOM_CH, room, watch=OTHER_CH)
     own, watched = client.chans[ROOM_CH], client.chans[OTHER_CH]
     for ch, mid in ((own, "1"), (watched, "2")):                       # the last message each channel ledgered
-        d.ledger.inbound_add(mid, "test-room", str(ch.id), "owner", 5)
+        d.ledger.inbound_add(mid, "test-room", str(ch.id), "owner", 5, audience=OWNER_AUDIENCE)
         d.ledger.inbound_set(mid, state="answered")
     own.past = [Msg(own, 10, "the owner, while it was down"), Msg(own, 11, "someone else", author=12345)]
     watched.past = [Msg(watched, 20, "the owner, in the watched channel"),
@@ -585,7 +586,7 @@ def test_a_network_error_in_one_channels_recovery_never_stops_the_other_rooms(tm
 def opened(d, ch, *mids, attempts=0):
     """Messages a restart left open in `ch`, each readable there; sent by a made-up person, in made-up words."""
     for mid in mids:
-        d.ledger.inbound_add(str(mid), "test-room", str(ch.id), "Pat Placeholder", 5)
+        d.ledger.inbound_add(str(mid), "test-room", str(ch.id), "Pat Placeholder", 5, audience=OWNER_AUDIENCE)
         d.ledger.inbound_set(str(mid), state="received", attempts=attempts)
         ch.old[mid] = Msg(ch, mid, f"the words of message {mid}")
 
@@ -1220,7 +1221,7 @@ def test_a_file_whose_snapshot_is_gone_is_said_out_loud(dc, tmp_path):
 def test_a_message_run_again_is_told_its_file_is_in_the_room_and_the_file_is_not_sent_twice(dc, tmp_path):
     d, client, room = dc
     ch = client.chans[ROOM_CH]
-    d.ledger.inbound_add("5", "test-room", str(ROOM_CH), "owner", 5)
+    d.ledger.inbound_add("5", "test-room", str(ROOM_CH), "owner", 5, audience=OWNER_AUDIENCE)
     d.ledger.inbound_set("5", state="running", attempts=1)
     ch.old[5] = Msg(ch, 5, "send me the report")
     plan_file(d, tmp_path, "t10-s1")

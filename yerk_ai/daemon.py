@@ -3906,19 +3906,21 @@ class Yerkd:
         if out and "hookSpecificOutput" in out and name in self.rooms:
             prompt = str(payload.get("prompt", ""))
             said = self.said_in_turn(name, sid, prompt)
-            if said and said.id not in self.worded and gates.is_word(said.text, said.sender, self.gates):   # its words, no line ahead
+            if said and said.id not in self.worded and not self.ledger.word_used(said.id) and gates.is_word(
+                    said.text, said.sender, self.gates):  # its words, no line ahead; never a word used before a restart (word_id)
                 self.worded.add(said.id)                  # one message, one approval
                 sender = said.sender
-                row = self.ledger.approve(name, sender, self.gates.window_s, before=said.received)   # never a hold made after the word
+                row = self.ledger.approve(name, sender, self.gates.window_s, before=said.received,   # never a hold made after
+                                          word=said.id)   # the word, nor a second hold by one word run again
                 if row:
                     self.ledger.gate(room=name, session_id=sid, turn=self.rooms[name].turn_key, gate="approval",
                                      decision="approved", tool="", rule=row["rule"], detail=f"{row['what']}; by {sender}")
                     out["hookSpecificOutput"]["additionalContext"] += (
                         f"\n[approval] {sender} said {self.gates.word}: the held {row['what']} may run once now; "
                         "run the same action again.")
-            elif said and said.id not in self.worded and not said.files and self.owner(name) and not self.room_confs[name].get(
-                    "people") and gates.is_go(said.text, said.sender, self.gates):     # need 60: an owner room's, never a person's
-                self.worded.add(said.id)                  # the same: one message, one approval
+            elif said and said.id not in self.worded and not self.ledger.word_used(said.id) and not said.files and self.owner(
+                    name) and not self.room_confs[name].get("people") and gates.is_go(said.text, said.sender, self.gates):   # need 60:
+                self.worded.add(said.id)                  # an owner room's, never a person's; the same: one message, one approval
                 go, word = self.gates.go_ahead, self.gates.word
                 row, waiting = self.ledger.go_ahead(name, said.sender, self.gates.window_s, go, said.id, said.received, said.prev_human)
                 if row:

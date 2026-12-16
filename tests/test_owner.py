@@ -69,6 +69,7 @@ class Parsed:
 
 class FakeRoom:
     name = "test-room"
+    conf: dict = {}                              # an owner's room: who it answers, as the adapter stamps a row with it
 
     def __init__(self, tmp):
         self.got, self.waiting, self.tmp = [], [], tmp
