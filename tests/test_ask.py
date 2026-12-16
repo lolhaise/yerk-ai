@@ -358,9 +358,9 @@ async def ask_and_wait(y, *texts):
 def test_a_room_that_watches_no_channel_hands_its_ask_to_the_box_s_command_and_the_answer_comes_back_as_a_turn(tmp_path):
     """The wall (need 194): an owner room that watches no channel was refused, "it has no other assistant to ask", and had
     no other way to the assistant on its box. Now the box's hand command ([watch] hand) gets the ask in a 0600 file of its
-    own, its path the command's last word and the ask never on its command line, with the room it came from; the file is
-    gone after. The answer it prints comes back as one harness turn of its own, the ask's line above it, both in the day
-    log; a second ask while the first runs is refused in words and never handed over."""
+    own, its path the command's last word and the ask never on its command line, with the room it came from; every file of
+    it is gone once its turn has ended. The answer it prints comes back as one harness turn of its own, the ask's line above
+    it, both in the day log; a second ask while the first runs is refused in words and never handed over."""
     y, got = handing(tmp_path)
     first, second = asyncio.run(ask_and_wait(y, f"  {ASKED}  ", "And the one before it?"))
     assert first == {"ok": True, "asked": "the other assistant", "message": first["message"], "waits": "15 min",
@@ -369,8 +369,10 @@ def test_a_room_that_watches_no_channel_hands_its_ask_to_the_box_s_command_and_t
     argv, text, mode = json.loads((tmp_path / "seen.txt").read_text())
     assert text == words.HAND_NOTE.format(text=ASKED, room="example-room") and mode == "0o600"
     assert text.startswith("[A note from Yerk's room example-room, ") and text.endswith(ASKED)      # whose it is, said before a word of the ask
-    assert len(argv) == 1 and ASKED not in argv[0] and list((tmp_path / "state" / "asks").iterdir()) == []
+    assert len(argv) == 1 and ASKED not in argv[0]
     [(room, msg)] = got
+    msg.then("answered", [], 0)                                       # its turn ended: the room's own call
+    assert list((tmp_path / "state" / "asks").iterdir()) == []
     asked = msg.text.split("\n")[0]
     assert room == "example-room" and (msg.sender, msg.alone, msg.made) == ("yerk", True, y.workers.answering("example-room"))
     assert asked == words.HANDED.format(who="the other assistant", at=asked.split(" at ")[1][:5], text=ASKED)
@@ -438,6 +440,7 @@ def test_a_hand_command_that_fails_runs_past_its_wait_or_is_not_there_says_so_in
     y, got = handing(tmp_path)
     asyncio.run(ask_and_wait(y, ASKED))
     assert got[0][1].text.split("\n")[1] == words.HAND_UNANSWERED.format(who="the other assistant", wait=words.span(0.5))
+    got[0][1].then("answered", [], 0)
     assert list(folder.iterdir()) == [] and list((tmp_path / "state" / "asks").iterdir()) == []
     monkeypatch.setenv("HELPER_SLEEP", "0")
     monkeypatch.setenv("HELPER_SAYS", "x" * (handoff.MOST + 50))

@@ -344,6 +344,7 @@ class DiscordChannel:
         self.sites: dict[int, frozenset[int]] = {}    # a room's own channel id -> the webhooks answered there as its person
         self.known: dict[int, str] = {}           # user id -> the name the server shows them by (_meet), once fetched
         self.after_recover: list[Callable[[], Awaitable[None]]] = [self.resume_offers]   # once, after the rooms recovered
+        self.room_back: list[Callable[[str], Awaitable[None]]] = []   # each room's own, once its channel is recovered (daemon.rehand)
         self.typing: dict[str, asyncio.Task[None]] = {}   # room name -> its typing refresh, while nothing is visible
         self.retry: set[int] = set()              # channels read again in RETRY s: a message the ledger could not take
         if client is None:
@@ -1204,6 +1205,11 @@ class DiscordChannel:
                 await self._again(ch, cid, room, mid)
             except Exception as e:
                 log.warning("room %s: message %s in channel %s left as it was: %s", room.name, mid, cid, fault(e))
+        for step in self.room_back if cid == self.names[room.name] else ():
+            try:
+                await step(room.name)
+            except Exception:
+                log.exception("room %s: a step after its recovery failed", room.name)
         if caught is not None:
             raise caught
 

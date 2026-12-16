@@ -1143,6 +1143,8 @@ HAND_UNANSWERED = "[{who} had not answered within {wait} of your ask; an answer 
 HAND_FAILED, HAND_BROKE = "[your ask did not reach {who}: {why}]", "the box's hand command ended with an error"
 HAND_NO_PROGRAM = "the box has no {name} to run, the program yerkd.toml [watch] hand or the add-on's assistant.json names"
 HAND_WAITING = "your ask to {who} still waits for its answer, which comes back here: one ask at a time"
+HAND_CUT = ("[your ask to {who} at {at} was cut by a restart before its answer came back; nothing of it came here. Ask again if it "
+            "still matters]")
 HAND_HELD = ("[an ask's answer came back after who this room answers changed; it is kept for the owner and is not told here: "
              "say that in one line, nothing more]")
 NO_REPLY, QUIET = "NO_REPLY", "read it, nothing to add"   # a final of exactly NO_REPLY posts nothing; its card says QUIET
