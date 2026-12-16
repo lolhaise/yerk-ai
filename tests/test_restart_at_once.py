@@ -759,6 +759,127 @@ def test_a_stop_before_the_message_is_written_again_keeps_the_session_that_was_c
     assert room.rp.session_id != first and chan.replies == [(f"echo: the plan\n{AGAIN}", ["1"])]
 
 
+# T9
+class Clock:
+    """setup's clock and its sleep as one: each sleep moves it on, and `at` (seconds in: what then happens) runs as it passes."""
+    def __init__(self, monkeypatch, at=()):
+        self.start, self.now, self.slept, self.at = 1792303200.0, 1792303200.0, [], sorted(at, key=lambda x: x[0])
+        monkeypatch.setattr(setup, "time", SimpleNamespace(time=lambda: self.now, monotonic=lambda: self.now, sleep=self.sleep))
+
+    def sleep(self, s):
+        self.slept.append(s)
+        assert len(self.slept) < 200, "still waiting"                  # never a loop without an end
+        self.now += s
+        while self.at and self.now - self.start >= self.at[0][0]:
+            self.at.pop(0)[1]()
+
+
+class Restarts:
+    """`yerk setup restart` over made-up rooms: {room: its status row's turn}, whether the index rebuilds, when each restart came."""
+    def __init__(self, monkeypatch, tmp_path, busy, at=()):
+        self.busy, self.rebuilding, self.went = dict(busy), False, []
+        self.priv, self.state = tmp_path / "private", tmp_path / "state"
+        for d in (self.priv, self.state):
+            d.mkdir()
+        self.clock = Clock(monkeypatch, at)
+        monkeypatch.setattr(setup.status, "alive", lambda state: True)
+        monkeypatch.setattr(setup.status, "ask", lambda state: {"rebuilding": self.rebuilding, "rooms": [
+            {"room": r, "busy": b, "waiting": 2 * b, "copy": 1.0} for r, b in self.busy.items()]})
+        monkeypatch.setattr(setup.deploy, "Systemd", lambda unit: SimpleNamespace(unit=unit, restart=lambda: self.went.append(
+            self.clock.now - self.clock.start)))
+
+    def run(self, *rooms, asked=None, **kw):
+        """The waiting run over one change of each of `rooms` ("" for one of no room), asked `asked` s before it starts."""
+        setup.keep_waits(self.state, {"unit": "yerkd-standin", "changes": [{"name": f"c{i}", "op": "on", "texts": {}, "written": [], "moved": [],
+                                                                           **({"room": r} if r else {})} for i, r in enumerate(rooms)],
+                                      "asked": {r: self.clock.start - (asked or 0) for r in rooms if r}})
+        said = []
+        return setup.restart(self.priv, self.state, say=said.append, sleep=self.clock.sleep, **kw), said
+
+
+def test_the_restart_waits_for_no_other_room_s_turn_queue_message_or_copy(tmp_path, monkeypatch):
+    """T9: a turn running in another room with two messages waiting, a copy a second old and a message a second old (on main each
+    holds it for minutes): it restarts at once, for a change of no room and for one whose own room is in no turn."""
+    for n, rooms in enumerate((("",), (ROOM,))):
+        (tmp_path / str(n)).mkdir()
+        r = Restarts(monkeypatch, tmp_path / str(n), {ROOM: False, OTHER: True})
+        led = Ledger(r.state / "ledger.sqlite")
+        led.inbound_add("m1", OTHER, "c", "owner", 2)
+        led.inbound_set("m1", received=r.clock.now - 1)
+        led.outbound(room=ROOM, channel="1", kind="reply", message_id="r1", chars=9, sent=r.clock.now - 1)
+        assert r.run(*rooms) == (0, [f"{words.DONE} restarted yerkd-standin: yerkd answers its status"])
+        assert r.went == [0.0] and r.clock.slept == [] and setup.waits(r.state) == {}
+
+
+def test_the_restart_waits_for_the_asking_room_s_own_turn_a_minute_from_its_ask_at_most(tmp_path, monkeypatch):
+    """T9: the room that asked is mid-turn: the restart comes a second after that turn ends; when it does not end, at 60 s from
+    the ask, not from the waiting run's start; a record from before the ask's time was kept counts from that start. A clock set
+    back meanwhile holds nothing."""
+    cases = [("ends at 7 s", 3.0, 7.0, 7.0), ("ends after the minute", 20.0, 55.0, 40.0), ("asked a minute ago", 61.0, None, 0.0),
+             ("never ends", 0.0, None, 60.0), ("a clock set back an hour", -3600.0, None, 0.0)]
+    for n, (what, asked, ends, came) in enumerate(cases):
+        (tmp_path / str(n)).mkdir()
+        r = Restarts(monkeypatch, tmp_path / str(n), {ROOM: True, OTHER: True})
+        r.clock.at = [(ends, lambda r=r: r.busy.update({ROOM: False}))] if ends else []
+        assert r.run(ROOM, asked=asked)[0] == 0 and r.went == [came], what
+        assert set(r.clock.slept) <= {1.0}, what
+    (tmp_path / "old").mkdir()
+    r = Restarts(monkeypatch, tmp_path / "old", {ROOM: True})
+    setup.keep_waits(r.state, {"unit": "yerkd-standin", "changes": [{"name": "c", "op": "on", "room": ROOM}]})
+    assert setup.restart(r.priv, r.state, say=lambda x: None, sleep=r.clock.sleep) == 0 and r.went == [60.0]
+
+
+def test_a_rebuild_holds_the_restart_to_the_cap_and_then_the_room_that_asked_is_told_why(tmp_path, monkeypatch):
+    """T9: a full memory index rebuild running: it waits, looking every 5 s, and goes as it ends, the asking turn's minute long
+    past; still going at [deploy] cap_minutes, it gives up, its line saying what it waited for and kept for the room."""
+    for n, (ends, went) in enumerate(((90.0, [90.0]), (None, []))):
+        (tmp_path / str(n)).mkdir()
+        r = Restarts(monkeypatch, tmp_path / str(n), {ROOM: True})
+        (r.priv / "yerkd.toml").write_text("[deploy]\ncap_minutes = 2\n")
+        r.rebuilding = True
+        r.clock.at = [(ends, lambda r=r: setattr(r, "rebuilding", False))] if ends else []
+        code, said = r.run(ROOM)
+        assert r.went == went and set(r.clock.slept) == {5.0} and code == (0 if went else 1)
+    line = (f"{words.PLAIN} waited 2 min and gave up, the memory index is rebuilding: not restarted; the files stay as written and yerkd's "
+            "next start reads them")
+    assert said == [line] and setup.told_lines(r.state) == [{"room": ROOM, "line": line}] and setup.waits(r.state) == {}
+
+
+def test_the_waiting_record_keeps_when_each_room_first_asked_and_drops_it_with_the_restart_it_was_for(tmp_path, monkeypatch):
+    """T9: the config tool's change names its room: the record keeps the time of that ask, a second ask of the room never moves it,
+    another room's joins with its own, and the terminal's has none. Once the restart proved itself those asks are spent: one
+    for a change that joined while it restarted stays, so the next stop counts only its own rooms (Yerkd.until_stopped)."""
+    r = Restarts(monkeypatch, tmp_path, {ROOM: False, OTHER: False})
+    monkeypatch.setattr(setup.deploy, "unit_of", lambda *a, **k: "yerkd-standin")
+    monkeypatch.setattr(setup, "begin", lambda argv: SimpleNamespace(returncode=0, stdout="", stderr=""))
+    up = []
+    monkeypatch.setattr(setup.deploy, "Systemd", lambda unit: SimpleNamespace(unit=unit, active=lambda: bool(up)))
+
+    def ask(room, at):
+        r.clock.now = r.clock.start + at
+        said = setup.restarting(r.priv, r.state, {"name": "c", "op": "on", "texts": {}, "written": [], "moved": [], **({"room": room} if room else {})}, "")
+        up.append(1)
+        return said
+    first = ask(ROOM, 0)
+    assert first == (f"{words.DONE} yerkd restarts once this room's reply has ended, 1 min at most, after a memory index rebuild if one runs; "
+                     "a reply it cuts in any room is picked up again after it, and the rooms then have c on")
+    for room, when in (("", 5), (ROOM, 20), (OTHER, 30)):
+        assert ask(room, when) == f"{words.DONE} a restart already waits: the rooms have c on with it"
+    assert setup.asked_by(setup.waits(r.state)) == {ROOM: r.clock.start, OTHER: r.clock.start + 30}
+
+    def restart():                                                     # a third room's ask joins while the unit restarts
+        rec = setup.waits(r.state)
+        counted.append(sorted(setup.asked_by(rec)))
+        if len(counted) == 1:
+            setup.keep_waits(r.state, {**rec, "changes": [*rec["changes"], {"name": "d", "op": "on", "room": "third-room"}],
+                                       "asked": {**rec["asked"], "third-room": r.clock.now}})
+    counted = []
+    monkeypatch.setattr(setup.deploy, "Systemd", lambda unit: SimpleNamespace(unit=unit, restart=restart))
+    assert setup.restart(r.priv, r.state, say=lambda x: None, sleep=r.clock.sleep) == 0
+    assert counted == [[OTHER, ROOM], ["third-room"]] and setup.waits(r.state) == {}
+    assert setup.asked_by({"changes": [{"room": ROOM}, {}, "no change"], "asked": "no table"}) == {ROOM: 0.0} and setup.asked_by({}) == {}
+
+
 # T8
 def test_the_card_says_the_turn_is_picked_up_again_until_the_model_s_first_words(env):  # noqa: F811
     """T8: the card of a turn taken up again opens with that line and keeps it until the model says something; the next turn's, and
