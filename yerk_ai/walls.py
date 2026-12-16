@@ -129,6 +129,16 @@ def wall(name: str, room_confs: dict[str, dict[str, Any]], state: Path, shut: li
     return {**own, **WALL, "autoAllowBashIfSandboxed": own.get("autoAllowBashIfSandboxed", True), "filesystem": fs}
 
 
+def bridge_seen(sandbox: dict[str, Any], tmp: str) -> dict[str, Any]:
+    """A room's shell sandbox with its temp folder `tmp` (room_tmp) re-opened read only: filesystem.allowRead, after what
+    stands there, once. A room whose privacy is not owner runs under blockReadsOutsideWorkingDirectories, and under it Claude
+    Code hides the home from the shell and binds back its own temp root, <tmp>/claude-<uid>, but not the network bridge's
+    socket beside it, so a shell handed TMPDIR there reaches no host its allowlist allows ("Proxy CONNECT aborted"). Read only:
+    the shell writes nothing beside its bridge. A new table: the room's conf, whose rooms.toml sandbox it may be, never changes."""
+    fs = dict(sandbox.get("filesystem") or {})
+    return {**sandbox, "filesystem": {**fs, "allowRead": [*(p for p in fs.get("allowRead", []) if p != tmp), tmp]}}
+
+
 def room_browser(work: Path) -> str:
     """A room with people's work folder `work`, its form browser's folder `browser` in it, that folder's `profile` and the
     nightly sweep's KEEP (retention.KEEP), made before any process of the room's or of a worker of its starts (Yerkd.spec_for,

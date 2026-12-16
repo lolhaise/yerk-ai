@@ -284,8 +284,9 @@ class Yerkd:
         """A room's Claude Code process. A room whose privacy is not owner (a room with people, its shell trusted or no shell at
         all) is handed a temp folder of its own, <state>/rooms/<name>/tmp, made before its wall and its settings (walls.room_tmp;
         beside work/, which its shell writes), as TMPDIR and CLAUDE_CODE_TMPDIR both, never one alone: its Claude Code keeps its
-        temp root and its shell's network bridge sockets there, never in the /tmp every session of the user shares. A folder
-        past walls.TMP_MAX bytes is said at each start, its shell then failing to start; an owner room is handed none."""
+        temp root and its shell's network bridge sockets there, never in the /tmp every session of the user shares, and its shell's
+        sandbox, where it has one, re-opens the folder read only (walls.bridge_seen). A folder past walls.TMP_MAX bytes is said at
+        each start, its shell then failing to start; an owner room is handed none."""
         conf = self.room_confs[name]
         rdir = self.state / "rooms" / name
         (work := rdir / "work").mkdir(parents=True, exist_ok=True)
@@ -318,6 +319,7 @@ class Yerkd:
             shell, writes = self.wall(name), [layer, *writes] if writes_own(conf) else writes
             (outbox := rdir / "outbox").mkdir(parents=True, exist_ok=True)
             dirs.append(outbox.resolve())
+        shell = walls.bridge_seen(shell, tmp) if tmp and shell is not None else shell    # its bridge, beside the temp root the block binds back
         settings["permissions"]["allow"] += [f"Edit(/{p}/**)" for p in writes]   # every room's, else Claude Code asks with nobody at the keyboard (need 38)
         settings.update({"sandbox": shell} if shell is not None else {})    # shell sandbox: a shell room's is on unless its table says
         settings.update({"autoCompactWindow": w} if (w := self.window(name)) else {})
