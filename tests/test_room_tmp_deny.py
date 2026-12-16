@@ -159,6 +159,20 @@ def test_a_people_wall_whose_state_folder_sits_in_tmp_names_each_entry_it_denies
     assert [p for p in named for o in own if p.is_relative_to(o) or o.is_relative_to(p)] == [], "a credential deny takes the room's own"
 
 
+def test_a_people_wall_whose_state_folder_sits_under_tmp_claude_names_no_folder_that_holds_the_rooms_own(tmp_path, monkeypatch):
+    """[T4]: a state folder under /tmp/claude itself: that folder holds the room's own, so it is no credential deny (the room's
+    shell would lose its own files); every other entry beside it, and in /tmp, is one."""
+    home, private, _ = layout(tmp_path, monkeypatch)
+    t = made_tmp(tmp_path, monkeypatch, "an-owner-rooms-output.txt")
+    (state := t / "claude" / "yerk-state").mkdir(parents=True)
+    (t / "claude" / "another-rooms-output.txt").write_text("made up\n")
+    y = Yerkd(private, state)
+    named = [Path(f["path"]) for f in y.spec_for("family-room").settings["sandbox"]["credentials"]["files"]]
+    own = walls.owned("family-room", y.room_confs, private, state)
+    assert [p for p in named for o in own if p.is_relative_to(o) or o.is_relative_to(p)] == [], "a credential deny takes the room's own"
+    assert t / "claude" not in named and {t / "an-owner-rooms-output.txt", t / "claude" / "another-rooms-output.txt"} <= set(named), named
+
+
 def test_an_owner_rooms_wall_and_settings_are_as_they_were(tmp_path, monkeypatch):
     """[T5, the control]: an owner room whose shell runs inside the daemon's wall: its sandbox is main's, its table's and the
     walled folders, its outbox, the Python libraries; no temp folder, no /tmp, no credential."""
