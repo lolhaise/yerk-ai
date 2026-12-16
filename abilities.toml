@@ -805,6 +805,25 @@ free_path = "this is the free path"
 asked_as = ["reservation box is a frame", "booking box frame", "log in button sits inside a frame", "reserve button sits inside a frame",
             "sign in by phone code", "the booking site texts a code", "frame of the site's own subdomain"]
 
+# need-2026-12-16-203: a room asked to fill in and send a clinic's online intake form found the browser reading it as a payment
+# page, since one field asked for the patient's health card number, so its set and click were refused on the owner's word too,
+# Continue and Submit among them; and every long answer was a rich-text box, which type could not find by its label.
+[abilities.intake-forms]
+state = "built"
+what = "Fills in and sends a clinic's online intake form in the browser ability's browser on the owner's order: a field that asks for a health card number is no payment card's, so the form is no payment page, and its long answers, rich-text boxes the page draws, are typed into by their labels."
+how = [
+  "A health card is no payment card: a card a health plan or an insurer issues (health, health insurance, Medicare, Medicaid or OHIP before card) is taken out of a field's words, its name and its id before every card rule reads them, the page's, a frame's, the focused field's, a label typed into on a payment page and a card shown masked in the page's words.",
+  "Payment still read as before: a field that says card number, credit card, cvc or security code beside it, an autocomplete that marks a card, and every other mark of a payment page still make one, the health card or not.",
+  "A rich-text box is a field: an editor a page draws (a div it makes editable, role=textbox, never an input) is found by type by its label, its aria-labelledby, its aria-label, a label for its id, the question just before it (never past another field) or its placeholder, focused, cleared with a real Backspace, typed into by the browser's own text input and read back; fields lists each by its label.",
+  "A line break in a rich-text box is text, as in a textarea; in a one-line field it is still an Enter, which waits for the owner's word, and Continue and Submit are clicked on the owner's word as on any form.",
+]
+tier = "free"
+needs = "the browser ability, with a plug-in whose card check tells a health card from a payment card and whose type finds a rich-text box by its label"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["health card number", "health card field", "intake form", "patient intake form", "rich-text box", "rich text editor",
+            "quill editor", "type into the editor", "role=textbox"]
+
 # need-2026-11-01-33: a room asked to cancel a booking by the Cancel link in its confirmation mail had the mail's words and
 # no link's address, since the mail tool's text strips the tags, and the mail would not open by its row in the browser.
 # need-2026-11-07-74: a room asked whether a guest booking was still live read its mails with every link stripped again,
@@ -3085,6 +3104,7 @@ abilities = [
   "another-card",
   "site-data",
   "booking-box",
+  "intake-forms",
 ]
 needs = ["private"]
 
