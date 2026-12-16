@@ -180,6 +180,7 @@ add a one-shot or a recurring job, remove one, or list them (the room's `schedul
 - `--room ROOM`: add: the room it lands in (default: the only room)
 - `--deliver DELIVER`: add: "tell", a script job only (a watch): its output, when there is any, is told to the room's own session; one of announce, silent, tell; default announce
 - `--wakes WAKES`: add: a watch, the most turns it wakes its room in any hour, 1 to 60 (default 6)
+- `--no-card`: add: a note or a watch, the turn the room is told in leaves no card when it ends with nothing to say (by default its card stays, saying so)
 - `--cap CAP`: add: minutes before the run is stopped
 - `--account ACCOUNT`: add: agent jobs, the account to run on
 - `--week-under PERCENT`: add: agent jobs, a run starts only while the week of the account it would run on reads under this percent, 1 to 99; else it is held and the machine room told
