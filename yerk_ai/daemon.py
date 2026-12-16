@@ -284,8 +284,9 @@ class Yerkd:
         """A room's Claude Code process. A room whose privacy is not owner (a room with people, its shell trusted or no shell at
         all) is handed a temp folder of its own, <state>/rooms/<name>/tmp, made before its wall and its settings (walls.room_tmp;
         beside work/, which its shell writes), as TMPDIR and CLAUDE_CODE_TMPDIR both, never one alone: its Claude Code keeps its
-        temp root and its shell's network bridge sockets there, never in the /tmp every session of the user shares. A folder
-        past walls.TMP_MAX bytes is said at each start, its shell then failing to start; an owner room is handed none."""
+        temp root and its shell's network bridge sockets there, never in the /tmp every session of the user shares, and its shell's
+        sandbox, where it has one, re-opens the folder read only (walls.bridge_seen). A folder past walls.TMP_MAX bytes is said at
+        each start, its shell then failing to start; an owner room is handed none."""
         conf = self.room_confs[name]
         rdir = self.state / "rooms" / name
         (work := rdir / "work").mkdir(parents=True, exist_ok=True)
@@ -315,9 +316,10 @@ class Yerkd:
         shell = conf.get("sandbox", dict(SANDBOX) if SHELLS & set(conf.get("tools") or []) else None)   # Claude Code's own
         dirs, writes = [layer, *self.read_dirs.get(name, [])], [work.resolve()]      # `read`, as F4 judged it; where Write, Edit and a redirect land
         if trusted(conf):                    # the daemon's wall; its own Write, Edit or shell on its layer too; its outbox read only
-            shell, writes = self.wall(name), [layer, *writes] if writes_own(conf) else writes
+            shell, writes = self.wall(name, Path(tmp) if tmp else None), [layer, *writes] if writes_own(conf) else writes
             (outbox := rdir / "outbox").mkdir(parents=True, exist_ok=True)
             dirs.append(outbox.resolve())
+        shell = walls.bridge_seen(shell, tmp) if tmp and shell is not None else shell    # its bridge, beside the temp root the block binds back
         settings["permissions"]["allow"] += [f"Edit(/{p}/**)" for p in writes]   # every room's, else Claude Code asks with nobody at the keyboard (need 38)
         settings.update({"sandbox": shell} if shell is not None else {})    # shell sandbox: a shell room's is on unless its table says
         settings.update({"autoCompactWindow": w} if (w := self.window(name)) else {})
@@ -392,9 +394,9 @@ class Yerkd:
         """What a trusted room's shell never reads or writes, at each process start (walls.walled)."""
         return walls.walled(name, self.room_confs, self.private, self.state, self.memory.scope.roots, self.read_dirs, self.accounts)
 
-    def wall(self, name: str) -> dict[str, Any]:
-        """A trusted room's sandbox (walls.wall), from what this daemon reads of the room."""
-        return walls.wall(name, self.room_confs, self.state, self.walled(name), self.people(name), walls.owned(name, self.room_confs, self.private, self.state))
+    def wall(self, name: str, tmp: Path | None = None) -> dict[str, Any]:
+        """A trusted room's sandbox (walls.wall), from what this daemon reads of the room; `tmp`, the temp folder spec_for made it."""
+        return walls.wall(name, self.room_confs, self.state, self.walled(name), self.people(name), walls.owned(name, self.room_confs, self.private, self.state), tmp)
 
     def window(self, name: str) -> int:
         """The tokens a room's session keeps before Claude Code compacts it: rooms.toml `compact_window`, else budgets.toml
