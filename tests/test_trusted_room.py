@@ -136,7 +136,7 @@ def test_a_trusted_people_room_starts_with_the_owner_tools_and_its_shell_inside_
     for p in (private / "mom", mine / "work"):
         assert not covered(p.resolve(), fs["denyWrite"]), p
     assert covered((mine / "outbox").resolve(), fs["denyWrite"])                                   # what went out stays as it went
-    assert fs["allowRead"] == [str((home / ".local" / "lib" / "python3.14" / "site-packages").resolve())]
+    assert fs["allowRead"] == [str((home / ".local" / "lib" / "python3.14" / "site-packages").resolve()), str((mine / "tmp").resolve())]   # its bridge's folder last
     allow = spec.settings["permissions"]["allow"]
     assert [r for r in allow if r.startswith(("Edit", "Write"))] == [f"Edit(/{(private / 'mom').resolve()}/**)", f"Edit(/{(mine / 'work').resolve()}/**)"]
     assert spec.add_dirs == [(private / "mom").resolve(), (mine / "outbox").resolve()]
@@ -159,7 +159,7 @@ def test_a_trusted_rooms_wall_takes_the_whole_home_but_its_own_folders(tmp_path,
         assert not covered(p.resolve(), fs["denyRead"]), p
     assert covered((private / "main").resolve(), fs["denyRead"])                                    # a sibling room's layer
     site = (home / ".local" / "lib" / "python3.14" / "site-packages").resolve()
-    assert covered(site, fs["denyRead"]) and fs["allowRead"] == [str(site)]                        # walled, re-opened read only
+    assert covered(site, fs["denyRead"]) and fs["allowRead"] == [str(site), str((state / "rooms" / "family-room" / "tmp").resolve())]   # walled, re-opened read only; its temp folder too
 
 
 def test_a_trusted_room_whose_layer_sits_in_the_home_itself_keeps_it(tmp_path, monkeypatch):

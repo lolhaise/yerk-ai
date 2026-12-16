@@ -38,6 +38,7 @@ def test_a_people_rooms_shell_is_denied_each_door_its_workers_units_shut_whether
     assert getattr(walls, "VAR_TMP", None) == Path("/var/tmp"), "a room with people's wall names no /var/tmp, the unit's own by PrivateTmp"
     monkeypatch.setattr(workers, "DOORS", ((run, "empty"), (log, "gone"), (absent, "gone"), (shm, "own")))
     monkeypatch.setattr(walls, "VAR_TMP", var_tmp, raising=False)
+    monkeypatch.setattr(walls, "TMP", tmp_path / "absent-tmp", raising=False)     # the test's folder may sit under the box's /tmp
     y = Yerkd(private, state)
     assert y.people("family-room"), "the road was not driven: the family room is not a room with people"
     deny = y.spec_for("family-room").settings["sandbox"]["filesystem"]["denyRead"]
