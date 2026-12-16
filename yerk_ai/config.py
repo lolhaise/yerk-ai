@@ -20,6 +20,7 @@ REPO = PACKAGE.parent
 EXAMPLE_PRIVATE = REPO / "examples" / "private"
 EFFORTS = ("low", "medium", "high", "xhigh", "max")      # Claude Code 2.1.301's --effort levels (its --help)
 INDEX_HEADER = "x-yerk-index"       # the header a meaning search carries yerk-index's token in (embeddings.Server, memory.meaning)
+SECRET_HEADER = "x-yerk-secret"     # the header a call to the daemon carries its token in (mcp_server's guard, jobs.post_control): here, so a job loads no tool server for it
 _IGNORED: set[tuple[str, str, str]] = set()             # (room, key, value) of an override already logged
 _EXAMPLE_SAID = False                                    # private_dir has said the example layer on stderr
 # <state>/rooms/<room>/starts/, beside assembled.jsonl: each session's start file as it began (<id>.md) and the texts news tells

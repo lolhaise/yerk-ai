@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 import os
+import socket
 import stat
 import subprocess
 import sys
@@ -1868,3 +1869,21 @@ def test_the_schedule_and_worker_tools_hand_addons_on_and_say_what_a_worker_has(
     (brief := tmp_path / "brief.md").write_text("look")
     assert cli.main(["worker", "start", "--brief", str(brief), "--room", "r", "--addon", "mailbox", "--addon", "mcp__abacus__sum"]) == 0
     assert asked[2]["addons"] == ["mailbox", "mcp__abacus__sum"]
+
+
+def test_a_timed_jobs_call_to_the_daemon_loads_no_tool_server(tmp_path):
+    """A job on a timer tells the daemon it fired, then ends. The call takes its header's name from config, so the MCP server and
+    what it brings (pydantic, starlette) are never loaded for it: that was over half the CPU time of a watch that runs each minute."""
+    secret = tmp_path / "secret"
+    secret.write_text("x\n")
+    secret.chmod(0o600)
+    with socket.socket() as s:                       # a port nobody listens on
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    (tmp_path / "yerkd.json").write_text(json.dumps({"pid": os.getpid(), "port": port, "secret_file": str(secret)}))
+    code = ("import sys\nfrom pathlib import Path\nfrom yerk_ai import jobs\ntry:\n    jobs.post_control(Path(sys.argv[1]), {})\n"
+            "except OSError:\n    print('nobody answered')\n"
+            "print(sorted({m.partition('.')[0] for m in sys.modules} & {'mcp', 'pydantic', 'starlette'}))")
+    got = subprocess.run([sys.executable, "-c", code, str(tmp_path)], capture_output=True, text=True, timeout=60,
+                         cwd=Path(jobs.__file__).resolve().parents[1])
+    assert (got.stdout, got.stderr) == ("nobody answered\n[]\n", "")

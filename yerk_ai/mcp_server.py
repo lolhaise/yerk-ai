@@ -46,13 +46,12 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 
 from . import hidden, words
-from .config import TOLD_COST
+from .config import SECRET_HEADER as HEADER, TOLD_COST
 from .mailcodes import MINUTES as CODE_MINUTES
 from .memory import HEARD_BY, NOBODY, READ_LINES, RECALL_K
 from .shape import PINS
 
 log = logging.getLogger("yerk.http")
-HEADER = "x-yerk-secret"
 PAGE = "/page"                             # a room's live page (channels/page.py); its calls under PAGE + "/"
 Auth = dict[str, str]                      # {"kind": install | room | worker, "room": the bound room or ""; a room's: session_id, audience}
 RECALL = ("Search the owner's memory (daily logs, fact files, the curated file, open loops) by keywords\n"
