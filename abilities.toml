@@ -283,6 +283,7 @@ state = "built"
 what = "Answers some of the owner's iMessage threads in their name, for the people on the reply list only, sending a checked reply on its own where the owner turned standing release on for that person and putting anything else on a card for their word."
 how = [
   "One call decides a reply, a tapback, nothing or a hold; a second call that reaches only the thread, the person's sheet and the draft checks it, and the code holds anything it cannot confirm.",
+  "Where the owner answered a person himself, what texting had chosen and what he sent are kept in the private folder, and that call reads the last eight before its next decision for them.",
   "A card in the owner's main room for what must wait, answered send, skip or edit <text>; standing release is off for everyone until the owner turns it on for a person.",
   "His plain send said in that room with no reply (\"send it\", \"ok send it\", \"yes send\", or send and a first name) releases one card, the one it names or, naming none, the one card waiting, and only a message written after that card showed; a question, a no, a later, a quote or a mark around the word, two cards and no name, an edit of an older message or a room with people sends nothing; a reply to a card is read the same way.",
   "Health, money, location and the other always-held classes wait for the owner's word unless a person's sheet opens one; the reply list and the sheets are files in the private folder.",
