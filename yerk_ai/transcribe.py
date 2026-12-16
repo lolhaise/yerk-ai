@@ -40,7 +40,7 @@ import urllib.error
 import urllib.request
 import uuid
 import wave
-from collections import Counter
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable, TypeGuard
@@ -280,7 +280,7 @@ def reconcile(per: list[list[dict[str, Any]]], at: list[float]) -> tuple[list[di
     used, new, each = {t["speaker"] for t in out}, 0, per[:1]
     for i in range(1, len(per)):
         lo, hi = at[i], at[i - 1] + WINDOW
-        shared = Counter[tuple[str, str]]()
+        shared = defaultdict[tuple[str, str], float](float)   # seconds shared, a float: a Counter types its counts as int
         for a in prev:
             for b in per[i]:
                 if (both := min(a["end"], b["end"], hi) - max(a["start"], b["start"], lo)) > 0:
