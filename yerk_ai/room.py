@@ -2121,6 +2121,7 @@ class Room:
                 log.info("room %s: turn %s not posted, who the room answers changed since its session was made", self.name, self.turn_key)
                 self._blank_card()                # the same turn on a card of theirs alone: with this session's audience left on it no
                                                   # later quiet end matches (_card_fits), and its message ran again without end
+                self.ledger.refused(self.name, self.turn_key, self.rp.session_id)   # the key is kept: its reply's parts give it up
                 with self.lock:
                     self.pending.extendleft(reversed(covered))
                     self.inflight, self.to_open, self.reading = list(self.pending), {}, False

@@ -1,0 +1,2 @@
+{"type": "assistant", "session_id": "{sid}", "message": {"content": [{"type": "text", "text": "Quillfeather opens at nine, as \"the sign on the door\" says."}]}}
+{"type": "result", "subtype": "success", "is_error": false, "result": "Quillfeather opens at nine, as \"the sign on the door\" says.", "session_id": "{sid}", "modelUsage": {}}

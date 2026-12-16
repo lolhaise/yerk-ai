@@ -19,7 +19,7 @@ from test_card_quiet import ANSWER, HELD, QUIET, SPOKE, house, noted  # noqa: F4
 from test_discord import ROOM_CH, card_hows
 
 HERS, CANARY = "her-room", "quillfeather"        # a room with people; the word only a first run's session ever says
-QUIET_FIRST = "FIXTURE:quiet-first"              # the first run as that fixture says, each later one as the text does
+QUIET_FIRST, WORDS_FIRST = "FIXTURE:quiet-first", "FIXTURE:words-first"     # the first run as that fixture says, each later one as the text does
 ENOUGH = 50                                      # more calls let through than any of these messages may make
 SAYS, SAYS_NOTHING = "GROW:1000\na made-up question", HELD
 
@@ -167,3 +167,50 @@ def test_t6_a_turn_that_posted_its_answer_before_the_people_changed_is_not_run_a
     card, answer = h.sent(HERS)
     assert card.deleted and standing(h) == [answer] and len(h.runs()) == 1
     assert card_hows(h.d) == {str(card.id): SPOKE} and h.answered("701") == ("answered", mid)
+
+
+# the first run's end was words: refused as the room answers others now, and its parts' rows no part of the next run's end
+def test_words_refused_leave_the_second_runs_words_theirs_to_post(her):
+    """Both runs keep the turn's key, and a part is planned once under it: the second answer found the refused one's row there,
+    failed, and was never posted, its message read answered by nothing."""
+    h = her
+    h.begin(f"{SAYS} {WORDS_FIRST}")
+    key = h.r.turn_key
+    joined(h.y, 41)
+    over(h)
+    old, reply = h.sent(HERS)
+    assert old.deleted and reply.content.startswith("echo: ") and CANARY not in reply.content.lower() and len(h.runs()) == 2
+    assert h.answered("701") == ("answered", str(reply.id)) and [r["turn_key"] for r in turns(h)] == [key, key]
+    assert [(r["state"], r["message_id"]) for r in h.ledger.deliveries_of(HERS, key)] == [("sent", str(reply.id))]
+    [refused] = [r for r in h.ledger.deliveries(HERS) if r["state"] == "failed"]       # still on record, as what it was
+    assert refused["error"] == words.POST_OTHERS and CANARY in refused["body"].lower() and refused["message_id"] is None
+    assert h.ledger.said(HERS, h.r.rp.session_id, time.time()) == h.ledger.last_reply(HERS)["text"] == reply.content
+
+
+def test_words_refused_then_a_quiet_second_run_leaves_its_note_and_the_refused_words_on_no_row_that_went_out(her):
+    """The note's row is the turn's, as any quiet end's is: were it the refused words' own, they would read as said in the new
+    people's session, where the next turn's checks read back what it has said."""
+    h = her
+    h.begin(f"{SAYS_NOTHING} {WORDS_FIRST}")
+    key = h.r.turn_key
+    joined(h.y, 41)
+    over(h)
+    [card] = standing(h)
+    assert card.edits[-1].split("\n")[0] == QUIET and h.answered("701") == ("answered", str(card.id)) and len(h.runs()) == 2
+    [row] = h.ledger.deliveries_of(HERS, key)
+    assert (row["kind"], row["state"], row["message_id"]) == ("silent", "sent", str(card.id))
+    assert h.ledger.said(HERS, h.r.rp.session_id, time.time()) == "" and h.ledger.last_reply(HERS) is None
+    assert not [r for r in h.ledger.deliveries(HERS, "sent") if CANARY in str(r["body"]).lower()]
+
+
+def test_words_refused_then_a_second_run_that_is_stopped_says_so_in_the_room(her):
+    h = her
+    h.begin(f"{SAYS} {WORDS_FIRST}")
+    joined(h.y, 41)
+    next_run(h, 2)
+    assert h.r.stop()
+    over(h)
+    state, ids = h.answered("701")
+    assert state == "stopped" and len(h.runs()) == 2
+    said = [m.edits[-1] if m.edits else m.content for m in standing(h)]
+    assert [x for x in said if words.NOT_ANSWERED in x and words.STOPPED in x] and CANARY not in "".join(said).lower(), (ids, said)

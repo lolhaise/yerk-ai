@@ -540,6 +540,17 @@ class Ledger:
         rows.sort(key=lambda r: (r["created"] or 0, r["key"]))
         return [r for r in rows if r["key"].rsplit(":", 1)[0] == key]
 
+    def refused(self, room: str, turn_key: str, session_id: str) -> None:
+        """A reply refused as who `room` answers changed (Room._results) gives up its turn's key: the next run has the same key
+        and plans its own parts, each written once (delivery_plan), so it would find these in their place, failed, and post
+        nothing, or its quiet note would mark them sent. They stay on record as they ended, under TURN-SESSION, whose words they
+        are, which no read by the turn's key takes in (landed, said, did; a send's is TURN-sN, and a session's id is hex)."""
+        for r in self.deliveries_of(room, turn_key):
+            key = f"{turn_key}-{session_id[:8]}:{r['key'].rsplit(':', 1)[1]}"
+            with self.lock:
+                self.db.execute("UPDATE deliveries SET key = ? WHERE key = ?", (key, r["key"]))
+                self.db.execute("UPDATE message_links SET row_key = ? WHERE tbl = 'deliveries' AND row_key = ?", (key, r["key"]))
+
     # observability (beat.py, status.py, morning.py)
     def spend(self, row_id: int = 0, **row: Any) -> int:
         """One paid call (room, tool, engine, usd, note), so the morning diff carries the day's spend (decision 32); given one's
