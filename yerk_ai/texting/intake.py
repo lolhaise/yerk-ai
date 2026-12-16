@@ -17,6 +17,7 @@ from typing import Any, Awaitable, Callable
 from .. import words
 from ..ledger import Ledger
 from .bridge import attached, is_tapback, when_of
+from .pairs import Pairs
 from .people import People, Person
 
 ROOM = "texting"             # the inbound rows' room and the day log's room id: unlisted there, so class private
@@ -37,8 +38,9 @@ class Burst:
 
 class Intake:
     def __init__(self, conf: dict[str, Any], people: People, ledger: Ledger, capture: Callable[..., bool],
-                 post: Callable[[str, str], Awaitable[Any]] | None = None, clock: Callable[[], float] = time.time):
+                 post: Callable[[str, str], Awaitable[Any]] | None = None, clock: Callable[[], float] = time.time, file: Path | None = None):
         self.people, self.ledger, self.capture, self.post, self.clock = people, ledger, capture, post, clock
+        self.pairs = Pairs(file, ledger) if file is not None else None     # `file` the reply list's path: with none, no reply pair
         self.mode = str(conf.get("mode") or "off")
         self.quiet, self.cap = float(conf.get("burst_quiet", 20)), float(conf.get("burst_cap", 120))
         self.hours = float(conf.get("catch_up_hours", 6))
@@ -76,8 +78,12 @@ class Intake:
             return "owner"
         if mine:
             self.ledger.inbound_set(guid, state="filed", note="the owner's own text")
+            if self.pairs is not None:                # what his text answers, read before answered closes it (pairs.py)
+                self.pairs.answer(p.key, text, at)
             self.answered(p, at)
             return "owner"
+        if self.pairs is not None:
+            self.pairs.said(p.key, guid, text)
         now = self.clock()
         b = self.bursts.setdefault(p.key, Burst(now, now, str(msg.get("chat_identifier") or p.handles[0])))
         b.last, b.handle = now, str(msg.get("chat_identifier") or b.handle)

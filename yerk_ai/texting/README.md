@@ -13,6 +13,7 @@ Texting as you: Yerk AI answers the one-to-one iMessage and SMS threads of the p
 ## Deciding what to answer
 - `check.md`: the check's prompt, the rules a model follows to judge a draft.
 - `check.py`: a second model call, which sees only the thread, the person's sheet, their new texts and the draft, checks every reply and tapback; what it cannot confirm is held.
+- `pairs.py`: where you answer a person yourself, keeps what texting chose for them beside what you sent, in your private folder; the writer reads the last few before its next decision for them.
 - `writer.md`: the writer's prompt, the rules a model follows to write a text as you.
 - `writer.py`: for each burst, one model call decides: a reply of one to three texts, a tapback, nothing, or a hold for you.
 

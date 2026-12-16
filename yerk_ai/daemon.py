@@ -1833,7 +1833,7 @@ class Yerkd:
         self.texting_to = self.texting_room(conf)
         try:
             who = tpeople.load(tpeople.path(self.private, conf))
-            took = tintake.Intake(conf, who, self.ledger, self.daily.capture, self.texting_post)
+            took = tintake.Intake(conf, who, self.ledger, self.daily.capture, self.texting_post, file=tpeople.path(self.private, conf))
         except (OSError, ValueError, TypeError) as e:          # `yerk doctor` names it
             log.error("texting is off: %s", e)
             return []
@@ -3464,12 +3464,14 @@ class Yerkd:
         (self.state / "rooms" / room / "last-session").unlink(missing_ok=True)
         return {"ok": True, "line": words.NEW_NEXT}
 
-    async def room_freshen(self, room: str, back: bool = False) -> dict[str, Any]:
+    async def room_freshen(self, room: str, back: bool = False, if_unanswered: bool = False) -> dict[str, Any]:
         """`yerk room freshen ROOM`: the room's next compacted copy moves to a fresh session seeded with its summary
-        (Room.freshen); `back`: a moved room goes back to the session it was moved from (Room.back). One plain line."""
+        (Room.freshen); `back`: a moved room goes back to the session it was moved from (Room.back), with `if_unanswered`
+        only while it has answered no turn since the move. One plain line."""
         if room not in self.rooms:
             return {"ok": False, "line": words.FRESHEN_NO_ROOM.format(room=room)}
-        ok, line = await asyncio.to_thread(self.rooms[room].back if back else self.rooms[room].freshen)
+        r = self.rooms[room]
+        ok, line = await (asyncio.to_thread(r.back, if_unanswered=if_unanswered) if back else asyncio.to_thread(r.freshen))
         return {"ok": ok, "room": room, "line": line}
 
     async def room_stop(self, room: str) -> dict[str, Any]:
@@ -3904,19 +3906,21 @@ class Yerkd:
         if out and "hookSpecificOutput" in out and name in self.rooms:
             prompt = str(payload.get("prompt", ""))
             said = self.said_in_turn(name, sid, prompt)
-            if said and said.id not in self.worded and gates.is_word(said.text, said.sender, self.gates):   # its words, no line ahead
+            if said and said.id not in self.worded and not self.ledger.word_used(said.id) and gates.is_word(
+                    said.text, said.sender, self.gates):  # its words, no line ahead; never a word used before a restart (word_id)
                 self.worded.add(said.id)                  # one message, one approval
                 sender = said.sender
-                row = self.ledger.approve(name, sender, self.gates.window_s, before=said.received)   # never a hold made after the word
+                row = self.ledger.approve(name, sender, self.gates.window_s, before=said.received,   # never a hold made after
+                                          word=said.id)   # the word, nor a second hold by one word run again
                 if row:
                     self.ledger.gate(room=name, session_id=sid, turn=self.rooms[name].turn_key, gate="approval",
                                      decision="approved", tool="", rule=row["rule"], detail=f"{row['what']}; by {sender}")
                     out["hookSpecificOutput"]["additionalContext"] += (
                         f"\n[approval] {sender} said {self.gates.word}: the held {row['what']} may run once now; "
                         "run the same action again.")
-            elif said and said.id not in self.worded and not said.files and self.owner(name) and not self.room_confs[name].get(
-                    "people") and gates.is_go(said.text, said.sender, self.gates):     # need 60: an owner room's, never a person's
-                self.worded.add(said.id)                  # the same: one message, one approval
+            elif said and said.id not in self.worded and not self.ledger.word_used(said.id) and not said.files and self.owner(
+                    name) and not self.room_confs[name].get("people") and gates.is_go(said.text, said.sender, self.gates):   # need 60:
+                self.worded.add(said.id)                  # an owner room's, never a person's; the same: one message, one approval
                 go, word = self.gates.go_ahead, self.gates.word
                 row, waiting = self.ledger.go_ahead(name, said.sender, self.gates.window_s, go, said.id, said.received, said.prev_human)
                 if row:
@@ -4058,6 +4062,7 @@ class Yerkd:
     async def control(self, payload: dict[str, Any], auth: dict[str, str] | None = None) -> dict[str, Any]:
         """`yerk room close ROOM`: close the room's process now unless a turn runs; the session stays.
         `yerk room compact ROOM`: the overflow path's /compact, asked for, when no turn runs.
+        `yerk room stop ROOM`: the running turn ends as /stop ends one (room_stop); `ok` and `running` say whether one ran.
         `yerk worker ...`: start, list, stop, report. `{"job": ...}`: the job runner's fire and result.
         Under the worker secret only `recall` and `read_memory` answer, each alone in its call: a worker starts nothing, and
         another key beside one of the two would be served before it (2026-11-24: `worker` beside an empty `recall` was). Under
@@ -4103,8 +4108,13 @@ class Yerkd:
             return {"ok": bool(ids), "message_ids": ids}
         if "new" in payload:                            # `yerk room new ROOM`: /new's own (room_new)
             return await self.room_new(str(payload["new"]))
-        if "freshen" in payload:                        # `yerk room freshen ROOM [--back]`: a move to a fresh session, or back
-            return await self.room_freshen(str(payload["freshen"]), bool(payload.get("back")))
+        if "stop" in payload:                           # `yerk room stop ROOM`: /stop's own (room_stop), from the box
+            if (name := str(payload["stop"])) not in self.rooms:
+                return {"ok": False, "line": words.FRESHEN_NO_ROOM.format(room=name)}
+            out = await self.room_stop(name)            # its ok, read in Room.stop's one hold of the lock: a turn ran, and is stopped
+            return {"ok": out["ok"], "room": name, "running": out["ok"], "line": out["line"]}
+        if "freshen" in payload:                        # `yerk room freshen ROOM [--back [--if-unanswered]]`: a move to a fresh session, or back
+            return await self.room_freshen(str(payload["freshen"]), bool(payload.get("back")), bool(payload.get("if_unanswered")))
         if payload.get("compact"):
             target = self.rooms.get(str(payload["compact"]))
             if target is None:

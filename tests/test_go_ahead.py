@@ -19,6 +19,7 @@ from test_gates import call
 from test_gates import setup as gates_setup
 from test_owner import env, payload, run  # noqa: F401  (env: the Discord adapter fed raw events, a fixture)
 from yerk_ai import gates
+from yerk_ai.config import OWNER_AUDIENCE
 from yerk_ai.room import Inbound
 
 YES = ("send it", "Send it.", "yes send", "Yes, send!", "go", "Go ahead", "ok, go ahead and send it", "looks good, send it",
@@ -183,7 +184,7 @@ def test_a_message_read_back_after_a_restart_already_edited_is_marked_so_too(dc)
     d, client, room = dc
     ch = client.chans[ROOM_CH]
     for mid, note in ((5, "one turn with 5"), (6, None)):
-        d.ledger.inbound_add(str(mid), "test-room", str(ROOM_CH), "owner", 7)    # taken, never run
+        d.ledger.inbound_add(str(mid), "test-room", str(ROOM_CH), "owner", 7, audience=OWNER_AUDIENCE)    # taken, never run
         d.ledger.inbound_set(str(mid), note=note)
         ch.old[mid] = Msg(ch, mid, "send it")
     ch.old[5].edited_at, ch.old[6].edited_at = datetime.now(timezone.utc), None   # 5 edited while Yerk was away

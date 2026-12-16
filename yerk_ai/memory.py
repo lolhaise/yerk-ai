@@ -299,11 +299,43 @@ def hearing(state: Path, room: str, conf: dict[str, Any] | None, audience: str =
     now, rec = answering(room, conf), heard_record(state, room_id(room, conf))
     if not rec:
         return Heard(audience or now, ((now, ""),))
+    return Heard(audience or now, held_of(rec))
+
+
+def held_of(rec: dict[str, Any]) -> tuple[tuple[str, str], ...]:
+    """Who held a room's record (heard_record) from when, as Heard.held: the first change's `left` from the start, each change's
+    `now` from its time, NOBODY where a change's `now` is not the next one's `left`."""
     changes = rec["changes"]
     held = [(str(changes[0].get("left") if changes else rec["first"].get("audience")), "")]
     for c, then in zip(changes, [*(x.get("left") for x in changes[1:]), None]):
         held.append((str(c.get("now")) if then in (None, c.get("now")) else NOBODY, str(c.get("at") or "")))
-    return Heard(audience or now, tuple(held))
+    return tuple(held)
+
+
+def heard_then(state: Path, rid: str, at: float) -> str:
+    """Who room `rid` answered at `at` (a time.time(): an inbound row's `received`), from its record as heard reads a line filed
+    with no mark (held_of): each period from the second after its change. "" (none) with no record, before its first sighting,
+    at a change's own second, in a span NOBODY holds, or for a time or record that does not read: no audience's, so the one
+    asking (discord.py _reopen, for a row from before its `audience` column) runs nothing for it."""
+    if not (rec := heard_record(state, rid)):
+        return ""
+
+    def read(t: Any) -> datetime:
+        d = datetime.fromisoformat(str(t))
+        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+    try:
+        when, held = datetime.fromtimestamp(int(at), timezone.utc), held_of(rec)
+        if when < read(rec["first"].get("at")):    # before its first sighting: nobody can say whom it answered
+            return ""
+        who = held[0][0]
+        for a, t in held[1:]:
+            if when <= (since := read(t)):
+                who = NOBODY if when == since else who     # a change's own second: neither side's
+                break
+            who = a
+    except (ValueError, TypeError, OverflowError, OSError):
+        return ""
+    return "" if who == NOBODY else who
 
 
 def heard_file(state: Path, rid: str) -> Path:

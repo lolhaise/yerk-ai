@@ -18,7 +18,7 @@ import yerk_ai.channels.discord as dmod
 from yerk_ai import cli, config, files, memory, status, words
 from yerk_ai.accounts import Account, Cooldowns
 from yerk_ai.channels.discord import DiscordChannel
-from yerk_ai.config import EXAMPLE_PRIVATE, rooms
+from yerk_ai.config import EXAMPLE_PRIVATE, OWNER_AUDIENCE, rooms
 from yerk_ai.daemon import Yerkd
 from yerk_ai.ledger import Ledger
 from yerk_ai.memory import DailyLog
@@ -226,7 +226,7 @@ def test_a_watched_message_run_again_after_a_restart_still_says_who_it_was_sent_
     dc = DiscordChannel("token", OWNER, [HOOK], Ledger(tmp_path / "l.sqlite"), client=Bot(own, watched), state=tmp_path)
     dc.add_room(OWN, room, watch=WATCHED)
     for ch, mid in ((watched, 801), (own, 802)):
-        dc.ledger.inbound_add(str(mid), ROOM, str(ch.id), "owner", 5)
+        dc.ledger.inbound_add(str(mid), ROOM, str(ch.id), "owner", 5, audience=OWNER_AUDIENCE)
         dc.ledger.inbound_set(str(mid), state="running", attempts=1)
         ch.old[mid] = Msg(ch, mid, f"message {mid}")
     for cid in (WATCHED, OWN):
@@ -428,7 +428,7 @@ def test_a_watched_message_whose_later_history_cannot_be_read_is_held_by_nothing
     tries holds nothing, so the room is never handed a message it was just told was not answered, and the notice goes in the
     room's own channel, since a watched one is only read."""
     dc, room, own, watched = watching(tmp_path)
-    dc.ledger.inbound_add("801", ROOM, str(WATCHED), "owner", 5)
+    dc.ledger.inbound_add("801", ROOM, str(WATCHED), "owner", 5, audience=OWNER_AUDIENCE)
     dc.ledger.inbound_set("801", state="received")
     watched.old[801] = Msg(watched, 801, "message 801")
     read = watched.history
@@ -566,7 +566,7 @@ def test_after_a_restart_a_watched_message_with_its_answer_in_history_comes_in_a
     whitespace folded and cut at ANSWER_MAX, its time in the room's zone, each answer filed once under its own role."""
     dc, room, own, watched = watching(tmp_path, {"timezone": "Asia/Tokyo"})
     now, long = datetime.now(timezone.utc), "Two parts.\n\n" + "word " * 600
-    dc.ledger.inbound_add("1301", ROOM, str(WATCHED), "owner", 5, created=(now - timedelta(seconds=180)).timestamp())
+    dc.ledger.inbound_add("1301", ROOM, str(WATCHED), "owner", 5, created=(now - timedelta(seconds=180)).timestamp(), audience=OWNER_AUDIENCE)
     watched.old[1301] = Msg(watched, 1301, "held when it stopped")
     watched.old[1301].created_at = now - timedelta(seconds=180)
     for mid, who, text, ago in ((1302, HELPER, "The first answer.", 120), (1303, OWNER, "sent while it was down", 60),
@@ -777,7 +777,7 @@ def test_after_a_restart_a_card_in_history_is_never_the_answer_and_holds_the_wai
     now = datetime.now(timezone.utc)
 
     def held(mid, ago):
-        dc.ledger.inbound_add(str(mid), ROOM, str(WATCHED), "owner", 5, created=(now - timedelta(seconds=ago)).timestamp())
+        dc.ledger.inbound_add(str(mid), ROOM, str(WATCHED), "owner", 5, created=(now - timedelta(seconds=ago)).timestamp(), audience=OWNER_AUDIENCE)
         watched.old[mid] = Msg(watched, mid, ASKED)
         watched.old[mid].created_at = now - timedelta(seconds=ago)
     held(1901, 300)

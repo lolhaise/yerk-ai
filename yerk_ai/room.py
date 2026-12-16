@@ -76,7 +76,7 @@ from typing import Any, Callable, Protocol
 from . import hidden, memory, nolink, pictures, transcribe, watch, words
 from .accounts import Account, Cooldowns, pick
 from .card import Card
-from .config import STARTS, audience, fast_on, flag, override, pinned, room_id, write_private
+from .config import STARTS, audience, fast_on, flag, override, owner_alone, pinned, room_id, write_private
 from .context import MOVE_KEPT_DAYS, PACK, PACK_KEPT, SEED_KEPT, carried, kept_pack, kept_seed, moved, packless, summary_of
 from .hooks import record
 from .engine import FAST_MODELS, RoomProcess, RoomSpec, SessionTable, Turn, answers, fast_reaches, made_for
@@ -295,6 +295,8 @@ class Room:
         self.inflight: list[Inbound] = []         # written since the last delivered result
         self.folds: list[Inbound] = []            # of those, folded into the result being read, marked (the fold rule's)
         self.took: dict[str, float] = {}          # of those, each one a replay carried, by id: its take-in time, its mark asked once
+        self.carried: list[Inbound] = []          # folds a result ended without taking: Claude Code runs each as its next result,
+                                                  # its own message there (never fold_check's), marked taken at its replay (_taken)
         self.waited: set[str] = set()             # ids queued behind a running turn, marked waiting: unmarked where each is written
         self.replays: list[str] = []              # the replays of the result being read, as the stream gives them
         self.last_active = time.time()
@@ -370,10 +372,15 @@ class Room:
         """The running turn's messages when it is the owner's own: it holds a message, and every one of them not the harness's
         is the owner's, read under the lock in one go; else none. What needs the owner's own turn (Yerkd.owner_said, an
         `owner_yes`) reads it, so a turn that holds a person's or a test webhook's message runs none of it, by construction:
-        a person's message never folds into the owner's turn (joins), only the owner's into a person's (folds_into)."""
+        a person's message never folds into the owner's turn (joins), only the owner's into a person's (folds_into). In a room
+        that answers anyone but the owner alone (config.owner_alone of its conf, read as who it answers is read) the turn must
+        hold a message of the owner's too: one of the harness's messages alone there (a relay, a job's result, a person's ask
+        run later by a harness turn) carries no yes the owner never gave. In the owner's own rooms it reads as it always has."""
         with self.lock:
             turn = list(self.inflight)
-            return turn if turn and all(m.sender == "owner" for m in turn if m.sender != HARNESS) else []
+            if not turn or not all(m.sender == "owner" for m in turn if m.sender != HARNESS):
+                return []
+            return turn if owner_alone(self.name, self.conf) or any(m.sender == "owner" for m in turn) else []
 
     def current_ids(self) -> set[str]:
         """The ids of the messages this turn is answering (the topic hit leaves them out)."""
@@ -1378,14 +1385,16 @@ class Room:
             return True, words.FRESHEN_COPYING
         return True, words.FRESHEN_NOW if self.idle_compact(asked=True) else words.FRESHEN_LATER
 
-    def back(self, now: float | None = None) -> tuple[bool, str]:
+    def back(self, now: float | None = None, if_unanswered: bool = False) -> tuple[bool, str]:
         """`yerk room freshen ROOM --back`: a moved room goes back to the session it was moved from (moved.json), never
         mid-turn, and only while the move stands (no `back` in it, younger than MOVE_KEPT_DAYS). The room is held meanwhile:
         a copy in flight ends, the live process closes as respec closes it, the session table binds `from` with its
         transcript, then seed.json, a fresh start asked before it and the fresh session's pack-owed and copy-tail go, a tail set aside for `from` is owed to it
         again (back-tail), a standing ask goes, and last `back` is written. The answer says how many turns the room answered
         since the move (the ledger's, by room and time), since the old session does not hold them. The next message resumes
-        the old session on its own kept start, as any resume does. A room asked to move and not moved: the ask is withdrawn."""
+        the old session on its own kept start, as any resume does. A room asked to move and not moved: the ask is withdrawn.
+        `if_unanswered` (--if-unanswered): refused with nothing changed once the room has answered a turn since the move, counted
+        in the one hold of the lock that then holds the room: an ended turn has its row by then, and none starts in between."""
         folder = self.state / "rooms" / self.name
         with self.lock:
             rec = {} if self._unfinished(rec := moved(self.state, self.name, now)) else rec
@@ -1400,6 +1409,8 @@ class Room:
                         if hit), "")
             if why:
                 return False, why
+            if if_unanswered and (n := self.ledger.answered_since(self.name, float(rec.get("at") or 0))):
+                return False, words.BACK_ANSWERED.format(n=n)
             self.busy = True                      # a message meanwhile waits, and runs right after (as _compact_held's)
             self._drop_fork("the room goes back to the session it was moved from")
             rp, self.rp = self.rp, None
@@ -1742,13 +1753,16 @@ class Room:
 
     def _taken(self, turn: Turn) -> None:
         """A replay came: each fold the result's replays carry, matched as covered_by walks them (one replay may carry several
-        joined with newlines), not marked yet, gets its take-in time (`took`, the fold rule's) and the taken mark, once."""
+        joined with newlines), not marked yet, gets its take-in time (`took`, the fold rule's) and the taken mark, once. So does
+        a fold an earlier result ended without taking (`carried`), at the replay of the next result Claude Code runs it as."""
         with self.lock:
             found: set[int] = set()
             covered_by(turn.replayed, [m.sent for m in self.pending], found)
-            new = [m for j, m in enumerate(self.pending) if j in found and m.id not in self.took and any(m is f for f in self.folds)]
+            new = [m for j, m in enumerate(self.pending) if j in found and m.id not in self.took and any(
+                m is f for f in (*self.folds, *self.carried))]
             for m in new:
                 self.took[m.id] = turn.accepted[-1] if turn.accepted else time.time()
+            self.carried = [c for c in self.carried if not any(c is m for m in new)]
         self._sign("taken", [m.id for m in new if m.sender != HARNESS])
 
     def _midturn(self, turn: Turn) -> None:
@@ -1884,7 +1898,7 @@ class Room:
                 halted = self.stopped             # and TERMs the process, or nothing is written here
                 if not halted:
                     self.pending.clear()
-                    self.inflight, self.folds, self.took = [], [], {}    # written now, with no turn read: none of these is a fold
+                    self.inflight, self.folds, self.took, self.carried = [], [], {}, []   # written now, with no turn read: no fold
                     if seed is not None and resend:       # kept before the write too, and owed as the pack is
                         self._seed_given(seed[0], seed[2])
                     if pack is not None and resend:       # kept before the write: the prompt hook takes it off by that file
@@ -1992,7 +2006,7 @@ class Room:
             self.ledger.inbound_set(m.id, state=state, note=why, reply_ids=",".join(notice_ids))
             self._then(m, "failed", notice_ids, 0)
         with self.lock:
-            old, self.rp, self.inflight, self.folds, self.took = self.rp, None, [], [], {}
+            old, self.rp, self.inflight, self.folds, self.took, self.carried = self.rp, None, [], [], {}, []
             self.pending.clear()
             self.queue.extendleft(reversed([replace(m, after=True) for m in resend if m not in own]))
             if self.midturn_of and self.midturn_of == self.turn_key:
@@ -2033,6 +2047,7 @@ class Room:
             with self.lock:
                 n = max(covered_by(turn.replayed, [m.sent for m in self.pending]), len(turn.accepted)) or (1 if turn.outcome == "ok" else 0)
                 covered = [self.pending.popleft() for _ in range(min(n, len(self.pending)))]
+                self.carried = [m for m in (*self.carried, *self.folds) if any(m is p for p in self.pending)]   # its mark, there
                 self.folds, self.took = [], {}    # its Stop has run: a fold it did not take opens the next result
                 if self.pack_msg is not None and any(m is self.pack_msg for m in covered):   # Claude Code took the pack:
                     self.pack_msg = None          # the session holds it, the mark goes

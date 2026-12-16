@@ -23,6 +23,7 @@ from ..ledger import Ledger
 from .bridge import BridgeDown, BridgeError
 from .check import never, precheck
 from .hands import parts as sendable
+from .pairs import Pairs
 from .people import People, Person, load
 from .writer import dry
 
@@ -138,6 +139,7 @@ class Holds:
         self.file, self.state, self.ledger, self.thread, self.show, self.out = file, state, ledger, thread, show, out
         self.window, self.approve, self.clock = window_s, word, clock
         self.edits: list[tuple[int, str]] = []      # (texting row id, what its card says now): edited at the next pass
+        self.pairs = Pairs(file, ledger)            # his `edit`: what the card chose beside his words (pairs.py)
 
     async def run(self) -> None:
         while True:
@@ -369,6 +371,7 @@ class Holds:
                                       react="", reply_to="", statements="[]", verdict=json.dumps({"by": "owner", "precheck": found}),
                                       state="decided", reason="", mode=self.mode)
         self.close(r, "superseded")
+        self.pairs.edited(p.key, r, text, self.clock())
         quotes = [x for x in str(r["shown"] or "").split("\n") if x.startswith("> ")]
         await self.hold(p, self.ledger.texting_get(rid) or {}, None, quotes)
         return ""
