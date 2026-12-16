@@ -3991,7 +3991,8 @@ class Yerkd:
                     self.released.add((name, key))
             else:
                 go = rule in self.gates.go_ahead and self.owner(name) and not self.room_confs[name].get("people")
-                model, line = gates.held(what, call, self.gates.word, exact=shown, go=go)
+                model, line = gates.held(what, call, self.gates.word, exact=shown, go=go,
+                                         cut=self.ledger.released_cut(name, rule, key, bound, self.started))
                 model += words.STANDING_HINT.format(word=self.gates.word) if rule == gates.STANDING and to and self.admin(name) else ""
                 v = gates.Verdict("approval", "hold", model, line, f"{what}: {call}", rule=rule)
         if v is None:                 # no gate has a word on it: a command with no description, all its card row can say, is asked for one

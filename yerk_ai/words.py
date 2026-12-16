@@ -547,10 +547,32 @@ NOT_READ_BACK = "not answered: sent before a restart\ncould not be read back; se
 # recover: written to others than the room answers now (discord.py _reopen); Yerk's own words alone, none of the message's
 NOT_RUN_OTHERS = "not answered: sent before a restart\nwho the room answers changed since"
 NOT_TAKEN = "not answered: it failed on the way in\nsend it again"   # take raised past the message's files (discord.py)
+# a reply a restart cut, taken up again (discord.py _reopen): what the session that was cut is told after the message, and no other
+# (cuts.py builds it). Claude Code puts "No response requested." into a session it resumes after a cut, as the model's own words
+REPLY_CUT = ("[your reply to this was cut by a restart {n} s ago. What you were writing is lost and nobody saw it; a line \"No response "
+       "requested.\" above is put there by the program when a reply is cut, it is not your answer. What you did stands in your session "
+       "above. Already in the room, not to be posted again: {parts}. Done and recorded: {done}. {loose}A call above whose result says "
+       "it was cut, killed, interrupted or closed may have done its work: look before you do it again, and say in your reply what you "
+       "redid.]")
+CUT_LOOSE = ("Let through on the owner's word and not known to have finished: {what}. It may have gone through: check that first, and "
+             "never do it again without saying so. ")
+CUT_NONE, CUT_SAID, CUT_FILE, CUT_WORKER = "none", '"{said}"', "file {name}", "worker {id} started"
+CUT_THERE = " (sent to {room})"            # a part the turn sent into another room than its own
+CUT_HOLD = "a call held for the owner's word ({what})"
+CUT_UNSEEN = "a call held ({what}) whose text never reached the room, so no word runs it: make the same call again to show it"
+CUT_DID = {("email", "sent"): "an email sent to {to}", ("email", "failed"): "an email to {to} that did not go",
+           ("email", "maybe sent"): "an email to {to} that may have gone, check its sent box before sending again",
+           ("text", "sent"): "a text sent to {to}", ("text", "failed"): "a text to {to} that did not go",
+           ("text", "maybe sent"): "a text to {to} that may have gone, check that chat before sending again",
+           ("delete", "deleted"): "a delete done ({what})", ("delete", "partly"): "a delete done in part ({what})",
+           ("delete", "failed"): "a delete that removed nothing ({what})"}     # by a gate row's gate and decision (daemon.py)
+PICKED_UP = "picked up again after a restart"     # its turn's card, until the model's first words
 SENT_AGAIN = "sent again after a restart"
 # the gates (gates.py): the room hears one notice, state first, and only when it must act or know
 HELD = "held: {what}\nsay {word} here to let it run once"
 HELD_ATTACHED, HELD_FILE = "the exact text is in the file below", "the exact text held for approval"
+# ahead of the hold of a call that was let through before and cut by a restart (daemon.pre_tool): the owner's line and the session's
+HELD_AGAIN = "this same call was let through at {time} and a restart cut it: it may have gone through already"
 HELD_OTHERS = ("held: an action this room's session asked for, not shown here: who the room answers changed since that session "
                "made it. It is closed and no word runs it: ask for it again to see it")   # a hold's line in its place (daemon _notice)
 HELD_FILE_OTHERS = ("the exact text of the action held above is not shown here: who the room answers changed since its "

@@ -74,7 +74,7 @@ import discord
 from discord.http import handle_message_parameters
 from discord.utils import time_snowflake
 
-from .. import addons, files as extracted, nolink, pictures, status, transcribe, watch, words
+from .. import addons, cuts, files as extracted, hidden, nolink, pictures, status, transcribe, watch, words
 from ..config import EFFORTS, audience, room_id, uncapped, write_private
 from ..ledger import OPEN, Ledger
 from ..lifted.loopguard import LoopGuard
@@ -1214,7 +1214,7 @@ class DiscordChannel:
         AI's own from before this process, a card's first line and nothing more, that the ledger does not know."""
         if not self.ledger.inbound_open(room):
             return
-        ours = {words.line(f"{words.WORKING} {x}") for x in (words.START, words.COMPACTING, words.AFTER_FAILED)}
+        ours = {words.line(f"{words.WORKING} {x}") for x in (words.START, words.COMPACTING, words.AFTER_FAILED, words.PICKED_UP)}
         now = time_snowflake(self.began)
         async for m in ch.history(limit=20):
             if m.author.id == self._me() and m.id < now and m.content in ours and not self.ledger.is_posted(room, str(m.id)):
@@ -1230,7 +1230,8 @@ class DiscordChannel:
         time; none read is never the room's) is never run, held or read back: NOT_RUN_OTHERS, Yerk's own line that names nothing
         of it. Either line is posted first and its row ended after, so a post that fails leaves it open for _again and the next
         start, never ended unsaid. These looks read the row and the record alone, ahead of the fetch: a watched channel's row and
-        _again's second try meet them too. What runs keeps its row's time of
+        _again's second try meet them too. One whose reply a planned stop cut (its row's `cut_turn`) carries what was cut and
+        what of it is done (_cut), told to the session that was cut alone (Room._write). What runs keeps its row's time of
         receipt (Inbound.received), never the re-submit's: the approval word reads it (Ledger.approve's `before`). Whatever else
         it hits is raised, for recover."""
         if (attempts := int(row["attempts"] or 0)) >= 2 or int(row.get("cuts") or 0) > CUT_MOST:
@@ -1252,6 +1253,8 @@ class DiscordChannel:
         if sent:
             extra += ("\n[already in the room from before the restart, not to be sent again: "
                       + "; ".join(f"file {r['file']} (message {r['message_id']})" for r in sent) + "]")
+        cut = self._cut(room.name, str(row["cut_turn"]), extra, sent) if row.get("cut_turn") else ()
+        extra = cut[0][1] if cut else extra       # what Room._write puts back for any session but the one that was cut
         if cid != self.names[room.name] and self.assistants:   # watched: held, its answer read from what came after it
             answers = []                                   # read whole first: a read cut off holds nothing
             async for x in ch.history(after=m, limit=50, oldest_first=True):
@@ -1259,7 +1262,7 @@ class DiscordChannel:
                     break
                 if x.author.id in self.assistants:
                     answers.append(x)
-            self._hold(room, m, str(row["sender"]), extra, attempts, live=False)
+            self._hold(room, m, str(row["sender"]), extra, attempts, live=False, cut=cut)
             for x in answers:
                 self._offer(room.name, x)
             return
@@ -1268,8 +1271,21 @@ class DiscordChannel:
         files = await self.stage(room, m)
         if any(str(getattr(r, "emoji", "")) == WAIT and getattr(r, "me", False) for r in getattr(m, "reactions", None) or []):
             await self._react(cid, m.id, "", remove=WAIT)   # it waited behind a turn when the restart came; marked again if it does again
-        room.submit(Inbound(str(m.id), str(row["sender"]), self.inbound_text(room, m, files) + extra, attempt=attempts, files=files,
+        room.submit(Inbound(str(m.id), str(row["sender"]), self.inbound_text(room, m, files) + extra, attempt=attempts, files=files, cut=cut,
                             by=author_of(m), received=float(row["received"] or 0)))   # its first time: no later hold is its word's
+
+    def _cut(self, room: str, turn: str, plain: str, sent: list[dict[str, Any]]) -> tuple[tuple[str, str, str], ...]:
+        """The line a message goes with when a planned stop cut the reply to it in turn `turn` (Inbound.cut): words.REPLY_CUT, from what
+        the ledger has of that turn alone (cuts.line), `plain` (the line every other session gets) and the session it is for; ()
+        when no stop's row says which session that was, or the line cannot be built: the message goes with `plain`, never lost."""
+        try:
+            if not (was := self.ledger.cut_of(turn)):
+                return ()
+            told = cuts.line(room, self.ledger.did(room, turn, was["began"], was["at"]), sent, time.time() - was["at"])
+        except Exception:
+            log.exception("room %s: what the cut turn %s did could not be read", room, turn)
+            return ()
+        return ((was["session"], "\n" + hidden.out(told), plain),)
 
     def _written_to(self, room: Room, row: dict[str, Any]) -> str:
         """Who the message of open row `row` was written to: its `audience` (take's: who the room answered as it came in), else
