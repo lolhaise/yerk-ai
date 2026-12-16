@@ -14,6 +14,7 @@ from types import SimpleNamespace as NS
 import pytest
 import test_people_workers as pw
 from test_doctor import tree  # noqa: F401  (the doctor's healthy install, a fixture)
+from test_gates import Rec
 from test_texting_sender import listed, waiting
 
 from yerk_ai import config, doctor, gates, words
@@ -43,20 +44,22 @@ SAMPLE = {
 FIRST = {"text-out": "text", "email-out": "email", "delete-outside": "delete"}   # the tool's own refusal of a room not the owner's
 
 
-def rooms_text(defaults=None, extra=None, raw="") -> str:
-    """rooms.toml: [defaults] gates_off `defaults` (None: no key; `raw` its TOML as written), then the five rooms, `extra` a
-    room's own lines."""
+def rooms_text(defaults=None, extra=None, raw="", added=()) -> str:
+    """rooms.toml: [defaults] gates_off `defaults` (None: no key; `raw` its TOML as written), then the five rooms and the
+    `added` ones ((name, lines) each), `extra` a room's own lines."""
     head = f"[defaults]\ngates_off = {raw or json.dumps(defaults)}\n\n" if defaults is not None or raw else ""
     return head + "".join(f'[rooms.{n}]\nchannel = "discord:{4100 + i}"\ntools = ["Read"]\ntimezone = "UTC"\n{more}{(extra or {}).get(n, "")}\n'
-                          for i, (n, more) in enumerate(ROOMS))
+                          for i, (n, more) in enumerate((*ROOMS, *added)))
 
 
-def daemon(tmp_path: Path, defaults=None, off=None, extra=None) -> Yerkd:
-    """The daemon over the example's private folder with the rooms here and yerkd.toml [gates] off `off` (None: no [gates])."""
+def daemon(tmp_path: Path, defaults=None, off=None, extra=None, added=(), gate="") -> Yerkd:
+    """The daemon over the example's private folder with the rooms here (`added` after them, each with a layer folder of its
+    own) and yerkd.toml [gates] off `off` (None: no [gates]), `gate` more of its lines."""
     shutil.copytree(EXAMPLE_PRIVATE, private := tmp_path / "private")
-    (private / "rooms.toml").write_text(rooms_text(defaults, extra))
-    (private / "fam").mkdir()                                       # the family room's own layer
-    (private / "yerkd.toml").write_text(f"[gates]\noff = {json.dumps(off)}\n" if off is not None else "")
+    (private / "rooms.toml").write_text(rooms_text(defaults, extra, added=added))
+    for n in ("fam", *(n for n, _ in added)):                      # the family room's own layer, and each added room's
+        (private / n).mkdir()
+    (private / "yerkd.toml").write_text((f"[gates]\noff = {json.dumps(off)}\n" if off is not None else "") + gate)
     (state := tmp_path / "state").mkdir()
     return Yerkd(private, state)
 
@@ -277,3 +280,98 @@ def test_t10_a_send_naming_no_room_holds_and_one_to_the_machine_room_passes(tmp_
     worker = (Path(tmp_path), {"room": "own", "gate": {"external": gates.room_external(gates.EXTERNAL, {"gates_off": list(OTHERS)})}})
     assert refused(worker, "mcp__yerk__send", {"room": "own2", "text": "Hello."})          # a worker reads no room: held, so refused
     assert not refused(worker, "mcp__yerk__send", {"room": "own", "text": "Hello."})       # its own room
+
+
+FALSY = ('""', "false", "0", "[]")      # a privacy written empty or false: every reader takes a room with people all the same
+FLY = ("Bash", {"command": "fly deploy --now", **BASH})
+OWN_RULE = "\n[gates.external.{}]\ntool = \"^Bash$\"\ncommand = '^fly\\s+deploy\\b'\nwhat = \"an example deploy\"\n"   # an install's own rule
+LIVE = ('[texting]\nmode = "live"\nreport = "example-room"\noutbox = "/Users/someone/outbox"\n'
+        '\n[imessage]\nhost = "mac"\nsocket = "/Users/someone/bridge.sock"\n')
+
+
+class Heard(Rec):
+    """A room's channel that keeps what was posted to it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.posted: list[tuple[str, str]] = []
+
+    async def send_text(self, room: str, text: str, key: str | None = None, inbound: str = "") -> list[str]:
+        self.posted.append((room, text))
+        return ["m-1"]
+
+
+def odd(tmp_path: Path, written: str) -> Yerkd:
+    """The daemon with one more room, "odd", with people and its privacy written `written` (TOML as written), the owner's
+    rooms doing without the three rules for another room."""
+    return daemon(tmp_path, defaults=list(OTHERS), added=(("odd", f'privacy = {written}\npeople = [32]\nlayer = "odd"\n'),))
+
+
+@pytest.mark.parametrize("rule", OTHERS)
+@pytest.mark.parametrize("written", FALSY)
+def test_t11_his_send_job_and_worker_toward_a_room_with_people_whose_privacy_is_written_empty_or_false_hold(tmp_path, written, rule):
+    y = odd(tmp_path, written)
+    assert not y.owner("odd") and "gates_off" not in y.room_confs["odd"] and y.room_gates["odd"].external == gates.EXTERNAL  # the load
+    tool, ti = SAMPLE[rule]
+    assert ask(y, "own", tool, {**ti, "room": "odd"}) == ("deny", ("approval", "hold", rule)), (written, rule)
+    assert ask(y, "own", tool, {**ti, "room": "discord:4105"}) == ("deny", ("approval", "hold", rule)), (written, rule)   # by its channel
+
+
+@pytest.mark.parametrize("written", FALSY)
+def test_t12_his_words_never_reach_that_rooms_channel_with_no_word(tmp_path, written):
+    y = odd(tmp_path, written)
+    y.add_room("own", Heard())
+    y.add_room("odd", there := Heard())
+    text = "The example owner's own words."
+    if goes(y, "own", "mcp__yerk__send", {"room": "odd", "text": text}):           # the hook passed it: the tool runs
+        out = asyncio.run(y.tool_send("odd", text, "", "own", made=config.audience("own", y.room_confs["own"])))
+        assert out.get("ok"), out
+    assert there.posted == [], (written, "the owner's words were posted in a room with people, and nobody said the word")
+
+
+@pytest.mark.parametrize("key", ["gates_off", "yerkd.toml [gates] off"])
+def test_t13_an_installs_own_rule_under_a_built_ins_name_is_kept_in_his_rooms(tmp_path, key):
+    conf = {"defaults": ["public-post"]} if key == "gates_off" else {"off": ["public-post"]}
+    y = daemon(tmp_path, gate=OWN_RULE.format("public-post"), **conf)
+    assert y.gates.external["public-post"]["command"] == r"^fly\s+deploy\b"        # the install's own, in the built-in's place
+    for room in ("own", "fam"):
+        assert ask(y, room, *FLY) == ("deny", ("approval", "hold", "public-post")), (key, room)
+
+
+@pytest.mark.parametrize("key", ["gates_off", "yerkd.toml [gates] off"])
+def test_t14_an_installs_own_rule_under_its_own_name_is_never_dropped_in_his_rooms(tmp_path, key):
+    conf = {"defaults": ["deploy", "public-post"]} if key == "gates_off" else {"off": ["deploy", "public-post"]}
+    y = daemon(tmp_path, gate=OWN_RULE.format("deploy"), **conf)
+    assert ask(y, "own", *FLY) == ("deny", ("approval", "hold", "deploy")), key
+    assert goes(y, "own", *SAMPLE["public-post"]), key                               # the built-in named beside it is dropped
+
+
+@pytest.mark.parametrize(("rooms", "gate", "red", "orange"), [
+    ("", "", False, False),                                                                    # neither key
+    ('[defaults]\ngates_off = ["text-out"]\n\n', "", True, False),                             # its report room's gates_off
+    ("", '\n[gates]\noff = ["text-out"]\n', True, True),                                       # the old key, no gates_off
+    ('[defaults]\ngates_off = []\n\n', '\n[gates]\noff = ["text-out"]\n', False, True),        # its gates_off, [] too, over the old key
+    ('[defaults]\ngates_off = ["login"]\n\n', '\n[gates]\noff = ["text-out"]\n', False, True)])  # one without text-out, the same
+def test_t15_the_doctors_texting_line_reads_its_report_rooms_gates_off_else_the_old_key(tmp_path, rooms, gate, red, orange):
+    shutil.copytree(EXAMPLE_PRIVATE, private := tmp_path / "private")
+    (state := tmp_path / "state").mkdir()
+    (private / "rooms.toml").write_text(rooms + (private / "rooms.toml").read_text())
+    (private / "yerkd.toml").write_text(LIVE + gate)
+    said = doctor.run(private, state, dry=True)
+    assert any("[texting] live with text-out off for its report room" in x for x in said) is red, said
+    assert any("[gates] off reaches only an owner room with no gates_off" in x for x in said) is orange, said
+
+
+@pytest.mark.parametrize("dropped", [None, list(OTHERS)], ids=["no-gates-off", "three-dropped"])
+@pytest.mark.parametrize("rule", OTHERS)
+@pytest.mark.parametrize("written", FALSY)
+def test_t16_a_send_job_or_worker_toward_the_machine_room_from_a_room_with_people_whose_privacy_is_written_empty_or_false_holds(
+        tmp_path, written, rule, dropped):
+    y = daemon(tmp_path, defaults=dropped, added=(("odd", f'privacy = {written}\npeople = [32]\nlayer = "odd"\n'),))
+    assert not y.owner("odd") and y.room_gates["odd"].external == gates.EXTERNAL     # the load: a room with people, every rule
+    tool, ti = SAMPLE[rule]
+    for to in ("mach", "discord:4104"):                                             # the machine room, by name and by its channel
+        call = {**ti, "room": to}
+        assert ask(y, "odd", tool, call) == ("deny", ("approval", "hold", rule)), (written, rule, to)
+        assert ask(y, "fam", tool, call) == ("deny", ("approval", "hold", rule)), (rule, to)    # a family room's, written out: held
+        assert goes(y, "own", tool, call), (rule, to)                               # the owner's own line there: no word

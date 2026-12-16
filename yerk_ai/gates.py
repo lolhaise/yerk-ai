@@ -145,7 +145,7 @@ def room_external(external: dict[str, dict[str, str]], conf: dict[str, Any], old
     off = set(conf["gates_off"] if "gates_off" in conf else old_off)
     out: dict[str, dict[str, str]] = {}
     for name, rule in external.items():
-        if name not in off or name not in EXTERNAL:
+        if name not in off or rule != EXTERNAL.get(name):
             out[name] = rule                                # not named, or the install's own: kept as it is
         elif rule.get("room") == "other":
             out[name] = {**rule, "room": "people"}          # dropped toward the owner's own rooms alone
@@ -440,7 +440,7 @@ def machine_room(frm: str, to: str, rooms: dict[str, dict[str, Any]]) -> bool:
     agents and the daemon's own cards read it, and the `need` tool already reaches it with no word; so does its job booked
     or worker started there. A family room's send there, and any send, job or worker for any other room, still hold for the word."""
     return (str(rooms.get(to, {}).get("role") or "") == "machine"
-            and str(rooms.get(frm, {}).get("privacy") or "owner") == "owner")
+            and str(rooms.get(frm, {}).get("privacy", "owner")) == "owner")
 
 
 def external_hit(tool: str, ti: dict[str, Any], room: str, s: Settings,
@@ -460,7 +460,7 @@ def external_hit(tool: str, ti: dict[str, Any], room: str, s: Settings,
             continue
         if other and to and machine_room(room, to, rooms or {}):   # the owner's own line to the machine room
             continue
-        if rule.get("room") == "people" and to and str((rooms or {}).get(to, {}).get("privacy") or "owner") == "owner":
+        if rule.get("room") == "people" and to and str((rooms or {}).get(to, {}).get("privacy", "owner")) == "owner":
             continue                                       # another owner room: a room with people, or none named, still holds
         if rule.get("action") and not re.search(rule["action"], str(ti.get("action") or "")):
             continue                                       # an action rule holds only the action it names
