@@ -21,3 +21,13 @@
   room's compacting copy it dropped.
 - **Upgrading:** the ledger gains four columns by itself at the next start (its version is unchanged, so the build before still
   opens it); `[deploy] quiet_seconds` and `copy_seconds` are read by nothing now, and a value left in yerkd.toml is harmless.
+- An owner room's ask handed to the box's hand command (a room that watches no channel) outlives a restart. The command runs in a
+  unit of its own, `yerk-hand-<id>`, as a worker does, writing what it printed to a 0600 file beside the ask in the state folder,
+  and the ask's row is written when it is handed. The next start tells an answer that came while yerkd was down as it would have
+  been told, watches again one still running and tells it when it ends, and says once, in a fixed line of Yerk's own, that an ask
+  whose command is gone with no answer was cut by the restart, to ask again if it still matters. One ask a room at a time holds
+  across the restart. A stop no longer waits on a hand in flight: before, it held yerkd's exit until systemd killed it.
+- A reply a restart caught after its last part was posted and recorded, before its message was marked answered, is ended answered
+  at the next start: nothing runs, nothing is posted, the session is told nothing. Before, it was taken up again with a line
+  saying nothing had been seen, so the room could post the same answer twice. One with a part that never went out is taken up
+  again as before, its line naming what is in the room.
