@@ -2263,7 +2263,7 @@ class Yerkd:
         """The `new_room` tool (need 170): a person's room made from an owner room, on the owner's own words of this turn
         (owner_said), by `yerk room add`'s own road with no chat moved in (move.add: a channel of its own with the person let
         in, the layer written from the person template with the voice, never copied from the room it is made like, the block
-        loaded and through the people guard before anything is written; no test webhook), then setup's quiet restart, which
+        loaded and through the people guard before anything is written; no test webhook), then setup's restart, which
         puts rooms.toml and the new layer back when yerkd gives no status on them. A name already a room or a layer, a person
         not a Discord user id, a voice voice_of refuses, a `who` not one sentence of three words or more, or a `like` that is
         no person room on Discord: refused, and nothing made. One call at a time, setup's switch waiting too (rooms_lock), so
@@ -2396,7 +2396,7 @@ class Yerkd:
         named change at a time under rooms_lock: a test sender added to yerkd.toml's [discord] test_senders and to the running
         channel's set at once, from a file of the room's work folder or a key the secrets folder keeps (test-sender-add),
         taken out (test-sender-remove), or made on a room's channel first (test-sender-make); a key moved from the work
-        folder into the secrets folder (key-put); setup's quiet restart, its outcome said in this room after it (restart). A
+        folder into the secrets folder (key-put); setup's restart, its outcome said in this room after it (restart). A
         refusal writes nothing anywhere, a write that fails among them. The answer, the log line and the ledger row (gate config)
         hold no address, token or key; the row's decision is done, refused, made (a webhook made and kept whose add was refused)
         or left (what the call could not take back, said in its line with the one way to take it back), and the answer's ok is
@@ -2472,7 +2472,7 @@ class Yerkd:
     async def configure(self, room: str, kind: str, to: str, name: str, file: str, hook: str) -> tuple[bool | str, str, str]:
         """tool_config's own steps, under rooms_lock: (done, or "made", its line, what the log and the ledger say of it: an id,
         the room whose channel it is, a key's name and length). A test sender's change never restarts."""
-        if kind == "restart":                # no file changed: setup's quiet restart, its lines kept for this room (setup.told)
+        if kind == "restart":                # no file changed: setup's restart, its lines kept for this room (setup.told)
             change: dict[str, Any] = {"name": "config restart", "op": "restart", "texts": setup.texts(self.private), "journal": None,
                                       "written": [], "moved": [], "room": room}
             try:
