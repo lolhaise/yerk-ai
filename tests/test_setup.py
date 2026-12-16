@@ -358,7 +358,7 @@ def test_the_probe_opens_reads_and_closes_a_page_through_the_server_and_removes_
     assert (state / "rooms").is_dir() and not (state / "rooms" / setup.PROBE_ROOM).exists()
 
 
-# `yerk setup list`, `on NAME`, `off NAME` and the quiet restart (abilities.toml's [menu.*]): every key, password and address
+# `yerk setup list`, `on NAME`, `off NAME` and the restart (abilities.toml's [menu.*]): every key, password and address
 # below is a made-up canary; every subprocess a stand-in
 KEY, PASSWORD = "not-a-real-key", "canary-" + "pw-q7z"
 ADDRESS = "@".join(["someone", "example.org"])
@@ -588,14 +588,14 @@ def test_off_is_refused_while_an_entry_that_is_on_requires_it_and_a_file_another
     assert (priv / "secrets" / "openai.key").read_text() == "openai-canary\n"
 
 
-def test_the_quiet_restart_starts_one_waiting_run_for_rooms_toml_none_for_a_key_and_the_by_hand_line_with_no_unit(layer, monkeypatch, capsys):
+def test_the_restart_starts_one_run_for_rooms_toml_none_for_a_key_and_the_by_hand_line_with_no_unit(layer, monkeypatch, capsys):
     priv, state = layer
     ladder(priv, state)
     quiet = Quiet(monkeypatch)
     typed(monkeypatch, KEY)
     assert setup.switch("research", True, priv, state) == 0
-    assert lines(capsys)[-1] == (f"{words.DONE} a quiet restart waits until no room has had a message for 4 min (at most 60 min); "
-                                 "then the rooms have research on")
+    assert lines(capsys)[-1] == (f"{words.DONE} yerkd restarts now, after a memory index rebuild if one runs; a reply it cuts in any room "
+                                 "is picked up again after it, and the rooms then have research on")
     assert len(quiet.started) == 1
     argv = quiet.started[0]
     assert argv[:6] == ["systemd-run", "--user", "--collect", "--unit", "yerk-setup-restart", "--"]
@@ -621,19 +621,24 @@ def test_the_quiet_restart_starts_one_waiting_run_for_rooms_toml_none_for_a_key_
     assert len(quiet.started) == 1
 
 
-def test_yerk_setup_restart_waits_for_quiet_then_restarts_the_unit_it_was_given_once(layer, monkeypatch, capsys):
+def test_yerk_setup_restart_waits_out_a_rebuild_alone_then_restarts_the_unit_it_was_given_once(layer, monkeypatch, capsys):
+    """Every room mid-turn with messages waiting and a copy a second old: what holds it is the memory index's rebuild, looked at
+    every 5 s, and nothing else."""
     priv, state = layer
     quiet = Quiet(monkeypatch)
-    said = iter([(False, "a room had a message"), (False, "a room had a message"), (True, "")])
-    asked: list[float] = []
-    monkeypatch.setattr(setup.deploy, "quiet", lambda st, ask, window, now, *a, **k: asked.append(window) or next(said))
-    monkeypatch.setattr(setup.status, "ask", lambda st, *a, **k: {"rooms": []})
+    said, asked = iter([True, True]), []
+    rows = [{"room": r, "busy": True, "waiting": 3, "copy": 1.0} for r in ("example-room", "example-quiet")]
+    monkeypatch.setattr(setup.status, "ask", lambda st, *a, **k: asked.append(1) or {"rooms": rows, "rebuilding": next(said, False)})
     setup.keep_waits(state.mkdir() or state, {"unit": "yerkd-standin", "changes": [{"name": "research", "op": "on", "texts": {}, "written": [], "moved": []}]})
     slept: list[float] = []
+
+    def nap(s):
+        slept.append(s)
+        assert len(slept) < 9, "still waiting"                                       # never a loop without an end
     su = next(a for a in cli.parser()._actions if a.dest == "cmd").choices["setup"]
     assert "{check,list,on,off,probe}" in su.format_usage() and "restart" in next(a for a in su._actions if a.dest == "action").choices
-    assert setup.restart(priv, state, sleep=slept.append) == 0
-    assert quiet.restarts == ["yerkd-standin"] and asked == [240.0] * 3 and slept == [5.0, 5.0]
+    assert setup.restart(priv, state, sleep=nap) == 0
+    assert quiet.restarts == ["yerkd-standin"] and len(asked) == 4 and slept == [5.0, 5.0]      # three looks, then its proof's
     assert lines(capsys) == [f"{words.DONE} restarted yerkd-standin: yerkd answers its status"]
     assert not (state / setup.WAITS).exists()
     assert setup.restart(priv, state) == 0 and lines(capsys) == [f"{words.PLAIN} nothing waits for a restart"]

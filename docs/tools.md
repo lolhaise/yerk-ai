@@ -315,7 +315,7 @@ A new room for a person, when the owner asks (a test room, one for someone new):
 NAME-on-yerk (`name`: lowercase letters, digits, hyphens) with `person` let in (a Discord user id; the owner's own for
 a test the owner plays), sealed, with a new persona and rulebook and the wall of `like`, a person room (default the
 last one); `voice`, a file of its instructions in your work folder or one your sandbox writes; `who`, one sentence on
-who the person is to the owner. It answers after Yerk's quiet restart. `said`: the owner's own words in this turn
+who the person is to the owner. It answers after Yerk's restart. `said`: the owner's own words in this turn
 asking it, three or more; none on their standing word for `like`, a room for the owner alone, a few a day, which
 `standing` on or off with `like` and `said` keeps or takes back (no `like`: the list). Say its `line`.
 ```
@@ -335,7 +335,7 @@ Changes Yerk's own settings when the owner asks, in the owner's own rooms only. 
 webhook whose posts Yerk takes as the owner's tests, from `file` (one line of its address, in your work folder) or
 `name` (its key test-sender-make keeps); test-sender-remove, by its webhook `id`; test-sender-make, a webhook made on
 `room`'s channel, kept as key `name`, then added; key-put, the key in `file` (in your work folder) moved into the
-secrets folder as `name`; restart, Yerk's quiet restart, whose outcome is said here after it. A test sender is live at
+secrets folder as `name`; restart, Yerk's own, as your reply ends, its outcome said here after it. A test sender is live at
 once. `said`: the owner's own words in this turn asking it, three or more. Never write an address, a token or a key
 in a message. Say its `line`.
 ```

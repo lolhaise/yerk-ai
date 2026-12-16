@@ -646,7 +646,7 @@ def cmd_curate(a: argparse.Namespace) -> int:
 
 
 def cmd_deploy(a: argparse.Namespace) -> int:
-    """`yerk deploy [REF]` (deploy.py): fast-forward, fast tests, a quiet room, the restart, the proof,
+    """`yerk deploy [REF]` (deploy.py): fast-forward, fast tests, the restart at once, the proof,
     else the rollback; the card to the machine room. --unit: onto units/yerkd.service as well. --timers: only each timer
     in units/ the box has not installed, installed and on (the doctor's fix for one), nothing restarted. --check: only the
     fast tests, each add-on's and the recall controls on the checkout as it stands, as a deploy runs them (deploy.check_step).
@@ -936,7 +936,7 @@ class Hidden(list[str]):
 
 def cmd_setup(a: argparse.Namespace) -> int:
     """`yerk setup check`, `list`, `on NAME`, `off NAME` and `probe browser [URL]` (setup.py), each line a part, an entry or
-    a step; `restart` is the quiet restart's own waiting run."""
+    a step; `restart` is the restart's own run."""
     from . import setup, words
     if a.action in ("on", "off") and a.what and not a.url:
         priv, state = private_dir(a.private, quiet=True), state_dir(a.state)
@@ -1253,7 +1253,7 @@ def parser() -> argparse.ArgumentParser:
     su.add_argument("url", nargs="?", default="", help="probe: the page it opens, a public http or https address")
     su.add_argument("--dry-run", action="store_true", help="on, off: say each step it would take, write and run nothing")
     su.add_argument("--room", help="on: the room a job of the entry posts in (default: the first owner room)")
-    su.add_argument("--no-restart", action="store_true", help="on, off: no quiet restart of yerkd; the last line says to "
+    su.add_argument("--no-restart", action="store_true", help="on, off: no restart of yerkd; the last line says to "
                     "restart it by hand (a key is read at its next call either way)")
     ad = sub.add_parser("add", help="an add-on into this install (a folder, a git URL, or an ability whose entry names its repo): "
                         "fetched, checked against its own size, its package, server, tables and units in, its tests run")
@@ -1328,8 +1328,8 @@ def parser() -> argparse.ArgumentParser:
     cf.add_argument("--json", action="store_true")
     cf.add_argument("--private", help="private folder (default: $YERK_PRIVATE, else the fake example layer)")
     cf.add_argument("--state", help="room: state folder (default: $YERK_STATE, else ~/.local/state/yerk)")
-    dp = sub.add_parser("deploy", help="a commit onto the running yerkd: fast-forward only, fast tests, a quiet "
-                        "room, the restart, the proof card to the machine room, else the rollback")
+    dp = sub.add_parser("deploy", help="a commit onto the running yerkd: fast-forward only, fast tests, the restart at "
+                        "once, the proof card to the machine room, else the rollback")
     dp.add_argument("ref", nargs="?", help="the commit (default: the daemon's tree's HEAD)")
     dp.add_argument("--no-tests", action="store_true", help="skip the fast tests and the recall check (the card says so)")
     dp.add_argument("--unit", action="store_true", help="also move a systemd-run daemon onto units/yerkd.service")

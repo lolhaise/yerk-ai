@@ -1,7 +1,7 @@
 """Checks that the owner's own rooms change Yerk's own settings and restart it on the owner's word (the `config` tool): a test
 sender (a webhook whose posts this install takes as the owner's tests) added to yerkd.toml's [discord] test_senders and to
 the running channel at once, or taken out, or made on a room's channel first; a key a script caught put in the secrets
-folder; a quiet restart whose outcome is said in the room that asked once yerkd is back. The case behind it: those three
+folder; a restart whose outcome is said in the room that asked once yerkd is back. The case behind it: those three
 jobs went back to a person at a terminal, since the restart gate refuses each inside the owner's turn and a restart by
 hand ends the turn that asked. Every room, person, id, token and key here is made up (decision 22)."""
 from __future__ import annotations
@@ -237,11 +237,12 @@ def test_t8_a_key_is_moved_into_the_secrets_folder_0600_and_only_its_name_and_le
     assert sorted(p.name for p in (box.priv / "secrets").iterdir()) == ["caught", "discord.token"]
 
 
-def test_t9_a_restart_is_setup_s_quiet_restart_with_the_asking_room_on_its_change(box, monkeypatch):
+def test_t9_a_restart_is_setup_s_restart_with_the_asking_room_on_its_change(box, monkeypatch):
     quiet = Quiet(monkeypatch)
     got = config(box, "restart")
-    assert got == {"ok": True, "line": f"{words.DONE} a quiet restart waits until no room has had a message for 4 min (at most 60 min); "
-                                       "then the rooms have config restart restart"}
+    assert got == {"ok": True, "line": f"{words.DONE} yerkd restarts once this room's reply has ended, 1 min at most, after a memory index "
+                                       "rebuild if one runs; a reply it cuts in any room is picked up again after it, and the rooms then have "
+                                       "config restart restart"}
     assert len(quiet.started) == 1 and quiet.started[0][:6] == ["systemd-run", "--user", "--collect", "--unit", "yerk-setup-restart", "--"]
     assert setup.waits(box.state)["changes"] == [{"name": "config restart", "op": "restart", "texts": setup.texts(box.priv), "journal": None,
                                                   "written": [], "moved": [], "room": "example-room"}]
@@ -511,7 +512,7 @@ def test_t16_a_told_line_is_said_only_in_a_room_of_the_owner_s_else_his_machine_
 def test_t17_a_config_call_s_card_row_comes_from_its_kind_alone_and_holds_no_argument_s_text():
     assert words.CONFIG_STEP == {"test-sender-add": "adding a test sender", "test-sender-remove": "taking out a test sender",
                                  "test-sender-make": "making a test sender's webhook", "key-put": "putting a key in the secrets folder",
-                                 "restart": "restarting Yerk quietly"} and words.CONFIG_STEP_ANY == "changing Yerk's settings"
+                                 "restart": "restarting Yerk"} and words.CONFIG_STEP_ANY == "changing Yerk's settings"
     for kind, row in words.CONFIG_STEP.items():
         assert card.step(TOOL, {"kind": kind, "file": "hook.url", "said": ASK}) == row == card.step(TOOL, {"said": ASK, "kind": f" {kind.upper()} "})
     key = KEY.decode().strip()
@@ -953,7 +954,7 @@ def test_t22_a_restart_whose_start_fails_and_whose_waiting_record_cannot_be_take
     monkeypatch.setattr(setup, "keep_waits", stuck)
     got = config(box, "restart")
     line = words.CONFIG_WAIT_LEFT
-    assert line == ("not started: the quiet restart could not start, and its waiting record could not be taken out again: remove "
+    assert line == ("not started: the restart could not start, and its waiting record could not be taken out again: remove "
                     "setup-restart.json from Yerk's state folder by hand before the next restart")
     assert got == {"ok": False, "line": line} and len(quiet.started) == 1 and setup.WAITS == "setup-restart.json"
     assert [c["room"] for c in setup.waits(box.state)["changes"]] == ["example-room"]        # what is left, and said

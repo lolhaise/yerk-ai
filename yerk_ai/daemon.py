@@ -260,11 +260,13 @@ class Yerkd:
         self.rewrites: dict[str, tuple[str, str, str]] = {}      # tool_use id -> (room, the trash command, its paths' names)
         self.worded: set[str] = set()                            # inbound ids whose approval word was used
         self.released: set[tuple[str, str]] = set()              # (room, call) a gate released for a tool the daemon runs (text, email, delete): once
+        self.uses: set[str] = set()                              # tool_use ids of released calls not back yet (_hook writes each one's end)
         self.later: set[asyncio.Task[Any]] = set()               # a gate's notice, posted beside the hook's answer
         self.configs: set[asyncio.Task[Any]] = set()             # config calls in flight, each on its own task (config_run)
         self.made: set[str] = set()                              # rooms new_room made since the start, served from the restart
         self.transcribing: dict[str, tuple[str, int, str]] = {}  # a room's transcripts run now: its profile's name, its videos, who started it
         self.handing: set[str] = set()                            # a room whose ask the box's hand command has now (handoff)
+        self.hands, self.since = handoff.Units(), time.time()     # the hands' units; this start (an ask row older is rehand's)
         self.stopping = threading.Event()        # set at a stop: a transcripts run pulls and hears no more (transcripts.run)
         self.timing: list[tuple[str, dict[str, Any]]] = []       # hook and tool timings, written in batches
         self.timing_lock = threading.Lock()
@@ -888,6 +890,8 @@ class Yerkd:
 
     def add_room(self, name: str, channel: Channel) -> Room:
         conf = self.room_confs[name]
+        if isinstance(back := getattr(channel, "room_back", None), list) and self.rehand not in back:
+            back.append(self.rehand)                             # its asks a restart left, once its channel is recovered
         # the room's list orders the accounts it names; every other account follows in
         # accounts.toml order, so adding or removing an account is one line in accounts.toml
         named = [a for n in conf.get("accounts") or [] for a in self.accounts if a.name == n]
@@ -1521,56 +1525,145 @@ class Yerkd:
 
     async def hand(self, room: str, text: str) -> dict[str, Any]:
         """`ask` from an owner room that watches no channel: the box's hand command (handoff.command, [watch] hand else an
-        owner room's add-on's assistant.json) is given the ask, with the room it came from, and runs off the loop as a task
-        (handed); one ask a room at a time, its slot read before the words' check and again after it, then taken. Refused in
-        words with no command named."""
+        owner room's add-on's assistant.json) is given the ask, with the room it came from, in a unit of its own (handed); one
+        ask a room at a time, across a restart too (hand_busy), its slot read before the words' check and again after it, then
+        taken. Its row (<mid>.t, channel ask) is written as it is handed, open, made for who the calling session was made for,
+        its note naming who has it, and what is kept of it goes in state/asks (handoff.begin): a restart in its wait loses
+        nothing (rehand). Refused in words with no command named."""
         cmd = handoff.command(dict(self.conf.get("watch") or {}).get("hand"), self.owner_servers(), self.state)
         who = str(self.room_confs[room].get("watch_assistant") or words.OTHER_ASSISTANT)
         if not cmd:
             return {"ok": False, "error": words.ASK_NO_WATCH}
         if not text:
             return {"ok": False, "error": words.ASK_NOTHING}
-        if room in self.handing:
+        if self.hand_busy(room):
             return {"ok": False, "error": words.HAND_WAITING.format(who=who)}
         if bounce := await self.turned_back(room, room, text, tool="ask"):
             return {"ok": False, "error": bounce}
-        if room in self.handing:                         # a call made at once, which took the slot while this one's check ran
+        if self.hand_busy(room):                         # a call made at once, which took the slot while this one's check ran
             return {"ok": False, "error": words.HAND_WAITING.format(who=who)}
         self.handing.add(room)
         at = datetime.now(ZoneInfo(str(self.room_confs[room].get("timezone") or "UTC")))
-        mid = f"ask-{int(time.time() * 1000)}"
+        mid, made = f"ask-{int(time.time() * 1000)}", self.workers.calling(room)
         self.daily.capture(room, mid, HARNESS, text)
-        task = asyncio.get_running_loop().create_task(self.handed(room, text, cmd, who, at, mid, self.workers.calling(room)))
+        try:
+            argv = handoff.begin(cmd, self.state / "asks", mid, words.HAND_NOTE.format(text=text, room=room),
+                                 {"who": who, "at": at.isoformat(), "text": text, "made": made, "started": time.time()}, handoff.WAIT)
+            self.ledger.inbound_add(f"{mid}.t", room, "ask", HARNESS, len(text), audience=made)
+            self.ledger.inbound_set(f"{mid}.t", note=f"{handoff.OUT}{who}")
+        except Exception:
+            self.handing.discard(room)
+            raise
+        task = asyncio.get_running_loop().create_task(self.handed(room, mid, argv))
         self.later.add(task)
         task.add_done_callback(self.later.discard)
         log.info("ask: %s handed its ask to %s by the box's command (%s)", room, who, Path(cmd[0]).name)
         return {"ok": True, "asked": who, "message": mid, "waits": words.span(handoff.WAIT), "next": words.ASK_NEXT.format(who=who)}
 
-    async def handed(self, room: str, text: str, cmd: list[str], who: str, at: datetime, mid: str, made: str) -> None:
-        """The hand command's run off the loop, then its one turn in the room, alone: the ask's own line (HANDED) and the
-        answer, or that none came within handoff.WAIT, or why it did not reach that assistant; the answer filed in the day
-        log as another assistant's is. Only to a session made for who the calling session was made for (HAND_HELD else)."""
+    def hand_busy(self, room: str) -> bool:
+        """Whether `room` has an ask whose answer is still out: its slot here, or an open ask row whose note still names who has
+        it (one a restart left, watched again or not yet read back, counts as well: one ask a room at a time holds across it)."""
+        return room in self.handing or any(r["channel"] == "ask" and str(r.get("note") or "").startswith(handoff.OUT)
+                                           for r in self.ledger.inbound_open(room))
+
+    async def handed(self, room: str, mid: str, argv: list[str] | None = None) -> None:
+        """A hand in flight, watched on the loop with no thread, so a stop never waits on it: its unit started when `argv` is
+        given (yerk-hand-<mid>, which a restart of yerkd never ends), then its answer file looked for every handoff.EVERY s
+        until it is there or handoff.WAIT from the ask has passed (a unit that ended unread: as one past its wait); then its one
+        turn in the room (hand_tell). A stop leaves it as it stands, for the next start (rehand)."""
+        folder, r = self.state / "asks", None
         try:
-            r = await asyncio.to_thread(handoff.run, cmd, words.HAND_NOTE.format(text=text, room=room), self.state / "asks", handoff.WAIT)
+            if argv is not None and (err := await self.hands.start(f"{handoff.UNIT}{mid}", argv, handoff.WAIT + 60)):
+                r = {"ok": False, "error": words.line(words.no_paths(err), 160)}
+            since = float(handoff.kept(folder, mid).get("started") or time.time())
+            while r is None and (r := handoff.read(folder, mid)) is None:
+                if time.time() > since + handoff.WAIT + 30:
+                    r = {"ok": False, "late": True, "error": ""}
+                else:
+                    await asyncio.sleep(handoff.EVERY)
         except Exception as e:                           # the room hears of it, never an ask that ends unsaid
             log.exception("ask: %s, the hand command broke", room)
             r = {"ok": False, "error": words.line(str(e) or type(e).__name__, 160)}
         finally:
             self.handing.discard(room)
-        if r["ok"]:
-            said = words.HAND_ANSWERED.format(who=who, text=r["answer"]) if r["answer"] else words.HAND_SILENT.format(who=who)
-            if r["answer"]:
-                self.daily.capture(room, f"{mid}.a", memory.ASSISTANT, r["answer"])
-        elif r.get("late"):
-            said = words.HAND_UNANSWERED.format(who=who, wait=words.span(handoff.WAIT))
+        self.hand_tell(room, mid, r)
+
+    def hand_tell(self, room: str, mid: str, r: dict[str, Any] | None) -> None:
+        """The hand's one turn in its room, alone: the ask's own line (HANDED) and the answer, or that none came within
+        handoff.WAIT, or why it did not reach that assistant (`r`); with `r` None, that a restart cut it before its answer came
+        back (HAND_CUT), its row ended as it is asked, so it is told once. A line told already (kept, a restart before its turn
+        answered) is told as it was. The line is kept with the ask until that turn ends, its files removed then; the answer
+        filed in the day log as another assistant's is. Only to a session made for who the calling session was made for
+        (HAND_HELD else)."""
+        folder, row = self.state / "asks", self.ledger.inbound_get(f"{mid}.t") or {}
+        kept = handoff.kept(folder, mid)
+        who, made = str(kept.get("who") or words.OTHER_ASSISTANT), str(kept.get("made") or row.get("audience") or "")
+        tz = ZoneInfo(str(self.room_confs.get(room, {}).get("timezone") or "UTC"))
+        at = datetime.fromisoformat(kept["at"]) if kept.get("at") else datetime.fromtimestamp(float(row.get("received") or 0), tz)
+        if kept.get("told"):
+            line = str(kept["told"])
+        elif r is None:
+            line = words.HAND_CUT.format(who=who, at=at.strftime("%H:%M"))
         else:
-            said = words.HAND_FAILED.format(who=who, why=r["error"])
-        line = f"{words.HANDED.format(who=who, at=at.strftime('%H:%M'), text=text)}\n{said}"
-        log.info("ask: %s, %s", room, said[:200])
+            if r["ok"]:
+                said = words.HAND_ANSWERED.format(who=who, text=r["answer"]) if r["answer"] else words.HAND_SILENT.format(who=who)
+                if r["answer"]:
+                    self.daily.capture(room, f"{mid}.a", memory.ASSISTANT, r["answer"])
+            elif r.get("late"):
+                said = words.HAND_UNANSWERED.format(who=who, wait=words.span(handoff.WAIT))
+            else:
+                said = words.HAND_FAILED.format(who=who, why=r["error"])
+            line = f"{words.HANDED.format(who=who, at=at.strftime('%H:%M'), text=kept.get('text') or '')}\n{said}"
+        log.info("ask: %s, %s", room, line.split("\n")[-1][:200])
+        handoff.write(handoff.files(folder, mid)[2], json.dumps({**kept, "told": line}))
+        with contextlib.suppress(OSError):
+            handoff.files(folder, mid)[0].unlink()       # its note: the command has it no more
+        self.ledger.inbound_set(f"{mid}.t", **({"state": "abandoned", "note": "cut by a restart before its answer came back; told so"}
+                                               if r is None and not kept.get("told") else {"note": f"told in its room ({who})"}))
         held = made != self.workers.answering(room)
-        self.ledger.inbound_add(f"{mid}.t", room, "ask", HARNESS, len(line))
         self.workers.ask(room, Inbound(f"{mid}.t", HARNESS, words.HAND_HELD if held else line, cap=self.workers.conf.relay_reply,
-                                       alone=True, made="" if held else made, held=words.HAND_HELD))
+                                       alone=True, made="" if held else made, held=words.HAND_HELD,
+                                       then=lambda *_: handoff.end(folder, mid)))
+
+    async def rehand(self, room: str) -> None:
+        """Each ask of `room` a restart left open (an ask row from before this start), once, when the room's channel has been
+        recovered (the channel's room_back): one whose line its room was told and whose turn never answered: its reply in the
+        room, answered; asked twice already, abandoned; else told again. One whose answer its unit wrote meanwhile: told as it
+        would have been. One whose unit still runs (or with the list unreadable): watched again, its slot held, told when it
+        ends or once handoff.WAIT from the ask has passed. Else HAND_CUT, once. A file of state/asks no open row names goes."""
+        folder, looked = self.state / "asks", False
+        units: set[str] | None = set()
+        for r in self.ledger.inbound_open(room):
+            mid = str(r["message_id"]).removesuffix(".t")
+            if r["channel"] != "ask" or float(r["received"] or 0) >= self.since:
+                continue
+            if handoff.kept(folder, mid).get("told"):
+                if posted := self.ledger.delivered_for(str(r["message_id"])):
+                    self.ledger.inbound_set(str(r["message_id"]), state="answered", answered=time.time(), reply_ids=",".join(posted),
+                                            note="its reply was found delivered after a restart")
+                elif int(r["attempts"] or 0) >= 2:
+                    self.ledger.inbound_set(str(r["message_id"]), state="abandoned", note="redelivered once already")
+                else:
+                    self.hand_tell(room, mid, None)
+                continue
+            if (got := handoff.read(folder, mid)) is not None:
+                self.hand_tell(room, mid, got)
+                continue
+            if not looked:
+                units, looked = await self.hands.running(), True
+            if units is None or f"{handoff.UNIT}{mid}" in units:
+                self.handing.add(room)
+                task = asyncio.get_running_loop().create_task(self.handed(room, mid))
+                self.later.add(task)
+                task.add_done_callback(self.later.discard)
+                log.info("ask: %s, its ask %s watched again after a restart", room, mid)
+            else:
+                self.hand_tell(room, mid, None)
+        names = {str(r["message_id"]).removesuffix(".t") for r in self.ledger.inbound_open() if r["channel"] == "ask"}
+        for f in folder.glob("ask-*") if folder.is_dir() else ():
+            if f.name.split(".")[0] not in names:
+                with contextlib.suppress(OSError):
+                    f.unlink()
 
     async def tool_attachments(self, room: str, message: str, name: str) -> dict[str, Any]:
         """The `attachments` tool: the files an earlier Discord message carries saved again to the calling room's inbox by its
@@ -2272,7 +2365,7 @@ class Yerkd:
         """The `new_room` tool (need 170): a person's room made from an owner room, on the owner's own words of this turn
         (owner_said), by `yerk room add`'s own road with no chat moved in (move.add: a channel of its own with the person let
         in, the layer written from the person template with the voice, never copied from the room it is made like, the block
-        loaded and through the people guard before anything is written; no test webhook), then setup's quiet restart, which
+        loaded and through the people guard before anything is written; no test webhook), then setup's restart, which
         puts rooms.toml and the new layer back when yerkd gives no status on them. A name already a room or a layer, a person
         not a Discord user id, a voice voice_of refuses, a `who` not one sentence of three words or more, or a `like` that is
         no person room on Discord: refused, and nothing made. One call at a time, setup's switch waiting too (rooms_lock), so
@@ -2405,7 +2498,7 @@ class Yerkd:
         named change at a time under rooms_lock: a test sender added to yerkd.toml's [discord] test_senders and to the running
         channel's set at once, from a file of the room's work folder or a key the secrets folder keeps (test-sender-add),
         taken out (test-sender-remove), or made on a room's channel first (test-sender-make); a key moved from the work
-        folder into the secrets folder (key-put); setup's quiet restart, its outcome said in this room after it (restart). A
+        folder into the secrets folder (key-put); setup's restart, its outcome said in this room after it (restart). A
         refusal writes nothing anywhere, a write that fails among them. The answer, the log line and the ledger row (gate config)
         hold no address, token or key; the row's decision is done, refused, made (a webhook made and kept whose add was refused)
         or left (what the call could not take back, said in its line with the one way to take it back), and the answer's ok is
@@ -2481,7 +2574,7 @@ class Yerkd:
     async def configure(self, room: str, kind: str, to: str, name: str, file: str, hook: str) -> tuple[bool | str, str, str]:
         """tool_config's own steps, under rooms_lock: (done, or "made", its line, what the log and the ledger say of it: an id,
         the room whose channel it is, a key's name and length). A test sender's change never restarts."""
-        if kind == "restart":                # no file changed: setup's quiet restart, its lines kept for this room (setup.told)
+        if kind == "restart":                # no file changed: setup's restart, its lines kept for this room (setup.told)
             change: dict[str, Any] = {"name": "config restart", "op": "restart", "texts": setup.texts(self.private), "journal": None,
                                       "written": [], "moved": [], "room": room}
             try:
@@ -3826,6 +3919,9 @@ class Yerkd:
                     self.notify_later(name, line, fits=room.fits_kept(made))    # it names the session's files
                 else:
                     self.rewrites.pop(str(payload.get("tool_use_id") or ""), None)
+                if (use := str(payload.get("tool_use_id") or "")) in self.uses and not (failed and room.closing):   # a call let
+                    self.uses.discard(use)        # through on a word is back; one the stop itself cut off is not, and may have run
+                    await asyncio.to_thread(self.ledger.released_ended, use)
             return hidden.answer(payload)     # a result with a character a screen does not show, in its own shape without it; a failure's: {}
         if event == "Stop":
             active, refused = bool(payload.get("stop_hook_active")), False
@@ -3988,14 +4084,18 @@ class Yerkd:
             shown = (texts.preview(ti) if tool == texts.TOOL               # no JSON: a text as it reads, to whom it goes
                      else emails.preview(mail[0], mail[1], dict(self.conf.get("gmail") or {})) if mail
                      else deletes.preview(ti) if tool == deletes.TOOL else buy or (gates.plain(tool, ti) if self.room_confs[name].get("people") else key))
-            rel = self.ledger.release(name, rule, key, gates.bound_to(tool, cwd), self.gates.window_s)
+            use, bound = str(payload.get("tool_use_id") or ""), gates.bound_to(tool, cwd)
+            rel = self.ledger.release(name, rule, key, bound, self.gates.window_s, use)
             if rel:
+                if use:
+                    self.uses.add(use)
                 v = gates.Verdict("approval", "release", detail=f"{what}: {call}; approved by {rel['approved_by']}", rule=rule)
                 if tool in (texts.TOOL, deletes.TOOL, emails.TOOL):
                     self.released.add((name, key))
             else:
                 go = rule in self.gates.go_ahead and self.owner(name) and not self.room_confs[name].get("people")
-                model, line = gates.held(what, call, self.gates.word, exact=shown, go=go)
+                model, line = gates.held(what, call, self.gates.word, exact=shown, go=go,
+                                         cut=self.ledger.released_cut(name, rule, key, bound, self.started))
                 model += words.STANDING_HINT.format(word=self.gates.word) if rule == gates.STANDING and to and self.admin(name) else ""
                 v = gates.Verdict("approval", "hold", model, line, f"{what}: {call}", rule=rule)
         if v is None:                 # no gate has a word on it: a command with no description, all its card row can say, is asked for one
@@ -4184,7 +4284,7 @@ class Yerkd:
     async def until_stopped(self, tasks: list[asyncio.Task[Any]], close: Callable[[], Awaitable[Any]]) -> None:
         """The daemon runs until one of its tasks ends (the channel's start raising at boot ends it as before: that error
         is the exit) or SIGTERM or SIGINT comes. On a signal: STOPPING=1 to systemd, every room's process ended (a turn
-        mid-run is cut and its messages stay open in the ledger, so the next start runs them once more, marked), each config
+        mid-run is cut and its messages stay open in the ledger, marked, so the next start takes it up again), each config
         call in flight let end in its row (configs_end, CONFIG_CAP at most), the channel closed clean, the HTTP server ended,
         exit 0; measured 1 to 2 s with a turn running (signal drill)."""
         asked = asyncio.Event()
@@ -4200,10 +4300,10 @@ class Yerkd:
             return
         notify("STOPPING=1")
         self.stopping.set()
-        cut = await asyncio.gather(*(asyncio.to_thread(r.shutdown) for r in self.rooms.values()))
+        asked_it = setup.asked_by(setup.waits(self.state))       # the rooms whose own ask this stop is
+        cut = await asyncio.gather(*(asyncio.to_thread(r.shutdown, n in asked_it) for n, r in self.rooms.items()))
         self.page.close()                         # every live page's feed ends, so an open tab never holds the stop
-        log.info("stopping: %d room(s) closed, %d turn(s) cut; a cut turn's messages run again once at the next start",
-                 len(cut), sum(cut))
+        log.info("stopping: %d room(s) closed, %d turn(s) cut; a cut turn is taken up again at the next start", len(cut), sum(cut))
         await self.configs_end()                  # a config call in flight ends in its row while the channel it may need is up
         with contextlib.suppress(Exception):
             await close()

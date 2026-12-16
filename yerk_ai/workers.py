@@ -1416,8 +1416,9 @@ def ending(row: dict[str, Any], x: dict[str, Any], state: str, detail: str, fini
 
 
 def retold(end: dict[str, Any]) -> str:
-    """The line a relay told again after a restart ends with when its first telling had begun (RELAY_AGAIN); "" else."""
-    return "\n" + words.RELAY_AGAIN if end.get("again") else ""
+    """The line a relay told again after a restart ends with when its first telling had begun (RELAY_AGAIN): run and cut short by a
+    crash ("again", its tries), or by a planned stop, which counts no try ("cut"); "" else."""
+    return "\n" + words.RELAY_AGAIN if end.get("again") or end.get("cut") else ""
 
 
 class Workers:
@@ -2162,7 +2163,7 @@ class Workers:
             return
         x = exit_of(Path(row["staging"]))
         end = ending(row, x, str(row["exit"]), str(row["exit_detail"] or ""), float(row["finished"]), str(row["result"] or ""))
-        end["again"] = n
+        end["again"], end["cut"] = n, bool(r.get("cut_turn"))
         await self.tell(row, end)
         if not end.get("asked"):                         # the telling half told nothing this time: a job silent now, no room
             if (w := self.ledger.worker_get(wid) or {}).get("relay") == "skipped":       # its skip wrote why

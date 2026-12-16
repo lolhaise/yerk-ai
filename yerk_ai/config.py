@@ -429,9 +429,8 @@ YERKD_WORDS = {
                        "true); a check whose folder or test path the wall would hide never starts, and one ended at its time limit "
                        "says so; false runs them as plain children of the deploy (or of `yerk add`), with its rights and environment, "
                        "and the card says so",
-               "quiet_seconds": "how long every room must have had no message either way, a person's or its own, before the restart (default 240)",
-               "copy_seconds": "how long the restart waits for a room's copy that is compacting, which a restart drops (default 300; 0 never waits)",
-               "cap_minutes": "the longest a deploy waits for that quiet (default 60)", "proof_seconds": "how long the proof may take (default 60)"},
+               "cap_minutes": "the longest a deploy, or setup's restart, waits for a full memory index rebuild to end, the one thing it waits "
+                              "for (default 60)", "proof_seconds": "how long the proof may take (default 60)"},
     "retention": {"logs": "days the daemon's logs keep", "assembled": "days the rooms' assembled.jsonl keep",
                   "transcripts": "days Claude Code's transcripts keep", "ledger": "days of the ledger's timing rows",
                   "jobs": "days a job run's folder keeps after the run ended; a run still undelivered, or a watch's finding held, keeps it",

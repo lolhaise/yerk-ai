@@ -412,12 +412,13 @@ def probe(private: Path, state: Path, url: str, say: Say = print, argv: list[str
 # setup tool. An entry's switch is what its on writes: `server` and `allow` (rooms.toml), a secret `ask` (a file under the
 # private folder's secrets, 0600), `yerkd` tables (yerkd.toml) and a `job` (jobs.toml), each block between the entry's two
 # markers (words.SETUP_BEGIN, SETUP_END), so off takes out exactly those lines; every file on writes is recorded by its path
-# in the state folder's setup.json, never a value. A change to rooms.toml or yerkd.toml reaches the rooms through one quiet
-# restart run outside yerkd's own control group (restart); a key is read at its next call and a job needs only its sync.
+# in the state folder's setup.json, never a value. A change to rooms.toml or yerkd.toml reaches the rooms through one
+# restart, at once, run outside yerkd's own control group (restart); a key is read at its next call and a job needs only its sync.
 GROUPS = ("reach", "mail", "media", "self")            # the list's order and the card's posts; core has no switch
 SWITCH = ("server", "allow", "ask", "yerkd", "job")      # an entry with none of these is shown, with its reason
 FILES = ("rooms.toml", "yerkd.toml", "jobs.toml")
 JOURNAL, WAITS, UNIT = "setup.json", "setup-restart.json", "yerk-setup-restart"
+ASKED = 60.0                     # seconds from its ask that a restart waits for the turn that asked for it to end, at most (restart)
 TOLD = "config-told.json"        # restart's lines for a change the config tool asked, said in its room at yerkd's next start
 LOCALTIME = Path("/etc/localtime")
 Asker = Callable[[dict[str, Any]], str]
@@ -938,7 +939,7 @@ def switch(name: str, to: bool, private: Path, folder: Path, *, dry: bool = Fals
            ask: Asker | None = None, run: addons.Run = subprocess.run, say: Say = print, sync: Sync = sync_jobs, how: str = "") -> int:
     """`yerk setup on NAME` (`to` true) and `off NAME`, the card's tap and the setup tool, one road: refused on the fake example
     layer, for a name of no entry, an entry with no switch (its reason), an on while an entry it requires is off and an off
-    while an entry that is on requires it, each naming it; browser is on and off above, untouched. Then the quiet restart
+    while an entry that is on requires it, each naming it; browser is on and off above, untouched. Then the restart, at once,
     when rooms.toml or yerkd.toml changed (`restart` false: the line that says to restart yerkd by hand). 0 done, 1 a step
     failed (every file as it was), 2 refused."""
     W, tab = words, menu()
@@ -973,8 +974,8 @@ def switch(name: str, to: bool, private: Path, folder: Path, *, dry: bool = Fals
     done: dict[str, Any] = {"written": [], "moved": []}
     if name == "browser":                                      # 47.1's on and off; its restart line is the road's below
         hand = f"{W.DONE} {W.SETUP_RESTART}"
-        quiet_say: Say = (lambda x: None if x == hand else say(x)) if restart and not dry else say
-        code = on(private, folder, dry, run=run, say=quiet_say) if to else off(private, folder, dry, say=quiet_say)
+        but_hand: Say = (lambda x: None if x == hand else say(x)) if restart and not dry else say
+        code = on(private, folder, dry, run=run, say=but_hand) if to else off(private, folder, dry, say=but_hand)
         if not restart:                                        # its own last line said to restart yerkd by hand
             return code
     else:
@@ -996,7 +997,8 @@ def switch(name: str, to: bool, private: Path, folder: Path, *, dry: bool = Fals
 
 
 def waits(folder: Path) -> dict[str, Any]:
-    """setup-restart.json: the unit a waiting restart restarts and the changes it takes back if yerkd gives no status after."""
+    """setup-restart.json: the unit a waiting restart restarts, the changes it takes back if yerkd gives no status after, and
+    `asked`, each room that asked for one of them and when."""
     try:
         d = json.loads((folder / WAITS).read_text())
     except (OSError, ValueError):
@@ -1037,20 +1039,30 @@ def yerk_argv() -> list[str]:
     return [str(exe)] if exe.is_file() else [sys.executable, "-m", "yerk_ai.cli"]
 
 
+def asked_by(rec: dict[str, Any]) -> dict[str, float]:
+    """The rooms that asked for a change the waiting record `rec` restarts for, each with the time of its first ask (0.0 for one
+    the record gives none): the rooms whose running turn the restart waits for (restart), and whose own asks a stop counts
+    (Yerkd.until_stopped)."""
+    at = rec.get("asked") if isinstance(rec.get("asked"), dict) else {}      # a record of any shape: a stop reads this
+    return {**{str(c["room"]): 0.0 for c in rec.get("changes", []) if isinstance(c, dict) and c.get("room")},
+            **{str(r): float(t) for r, t in dict(at or {}).items() if isinstance(t, (int, float))}}
+
+
 def restarting(private: Path, folder: Path, change: dict[str, Any], by_hand: str) -> str:
     """D5's road, one for the terminal and the card: the unit running this install's yerkd found from its pid (never by a
-    name), then `yerk setup restart` started as a transient unit of the user's manager, which waits for quiet and restarts
-    it; one waits at a time, a second change joining the first's list. The one line said."""
-    W = words
+    name), then `yerk setup restart` started as a transient unit of the user's manager, which restarts it at once; one runs at
+    a time, a second change joining the first's list. A change's `room`, the room whose turn asked for it (the config tool's), is
+    kept with the time of its ask: the restart lets that turn end first (restart). The one line said."""
+    W, room = words, str(change.get("room") or "")
     if not status.alive(folder):
         return f"{W.PLAIN} " + W.SETUP_NOT_RUNNING.format(name=change["name"])
     if not (unit := deploy.unit_of(folder)):
         return f"{W.DONE} {by_hand}"
     rec = waits(folder)
     if rec and deploy.Systemd(UNIT).active():
-        keep_waits(folder, {**rec, "changes": [*rec["changes"], change]})
+        keep_waits(folder, {**rec, "changes": [*rec["changes"], change], "asked": {**({room: time.time()} if room else {}), **(rec.get("asked") or {})}})
         return f"{W.DONE} " + W.SETUP_WAITING.format(name=change["name"], to=change["op"])
-    keep_waits(folder, {"unit": unit, "changes": [change]})
+    keep_waits(folder, {"unit": unit, "changes": [change], "asked": {room: time.time()} if room else {}})
     argv = ["systemd-run", "--user", "--collect", "--unit", UNIT, "--", *yerk_argv(), "setup", "restart",
             "--private", str(private.resolve()), "--state", str(folder.resolve())]
     try:
@@ -1061,9 +1073,7 @@ def restarting(private: Path, folder: Path, change: dict[str, Any], by_hand: str
     if why:
         keep_waits(folder, {})
         return f"{W.NOT_DONE} " + W.SETUP_NOT_STARTED.format(why=W.no_paths(why))
-    conf = dict(read(private / "yerkd.toml").get("deploy", {}))
-    return f"{W.DONE} " + W.SETUP_QUIET.format(window=W.span(float(conf.get("quiet_seconds", 240))),
-                                               cap=W.span(float(conf.get("cap_minutes", 60)) * 60), name=change["name"], to=change["op"])
+    return f"{W.DONE} " + W.SETUP_AT_ONCE.format(when=W.SETUP_WHEN[bool(room)].format(most=W.span(ASKED)), name=change["name"], to=change["op"])
 
 
 def put_back(private: Path, folder: Path, changes: list[dict[str, Any]], sync: Sync = sync_jobs) -> None:
@@ -1105,8 +1115,10 @@ def answered(folder: Path, wait: float, sleep: Callable[[float], None]) -> bool:
 
 def restart(private: Path, folder: Path, say: Say = print, sleep: Callable[[float], None] = time.sleep, sync: Sync = sync_jobs,
             proof: float = 60.0) -> int:
-    """`yerk setup restart`, the waiting run's own action (hidden from --help): quiet by deploy.quiet's rule and the deploy's
-    window and cap ([deploy] quiet_seconds, cap_minutes), then the unit restarted through deploy.Systemd; then yerkd's
+    """`yerk setup restart`, the waiting run's own action (hidden from --help): the unit restarted through deploy.Systemd at once,
+    whatever any room is in the middle of (a turn it cuts is taken up again at the next start). It waits for two things: a full
+    memory index rebuild, by deploy.quiet's rule and up to the deploy's cap ([deploy] cap_minutes), and the running turn of a
+    room that asked for one of its changes, ASKED seconds from the ask at most, so that turn says what it did. Then yerkd's
     status asked for up to a minute. No answer: every change it waited for taken back (put_back), the unit restarted once
     more, the line saying both; a restart is never left standing on files yerkd will not start with. A change made while
     it restarted gets a restart of its own. Each line said for a change the config tool asked is kept for its room too
@@ -1115,24 +1127,30 @@ def restart(private: Path, folder: Path, say: Say = print, sleep: Callable[[floa
     if not waits(folder).get("changes"):
         say(f"{W.PLAIN} {W.SETUP_NONE_WAITS}")
         return 0
-    conf = dict(read(private / "yerkd.toml").get("deploy", {}))
-    window, cap = float(conf.get("quiet_seconds", 240)), float(conf.get("cap_minutes", 60)) * 60
+    cap, began = float(dict(read(private / "yerkd.toml").get("deploy", {})).get("cap_minutes", 60)) * 60, time.time()
     end = time.monotonic() + cap
+
+    def in_turn() -> bool:
+        """A room that asked is still in a turn, inside its minute (a record with no time of its ask: from this run's start)."""
+        near = {r for r, at in asked_by(waits(folder)).items() if abs(time.time() - (at or began)) < ASKED}
+        return bool(near) and any(r.get("busy") and r["room"] in near for r in (status.ask(folder) or {}).get("rooms", []))
     while (rec := waits(folder)).get("changes"):
         sd = deploy.Systemd(str(rec.get("unit", "")))
-        while not deploy.quiet(folder, status.ask, window, time.time())[0]:
-            if time.monotonic() >= end:
-                told(folder, waits(folder).get("changes", []), line := f"{W.PLAIN} " + W.SETUP_GAVE_UP.format(cap=W.span(cap)))
+        while not (q := deploy.quiet(folder, status.ask))[0] or in_turn():
+            if not q[0] and time.monotonic() >= end:
+                line = f"{W.PLAIN} " + W.SETUP_GAVE_UP.format(cap=W.span(cap), why=q[1].removeprefix(W.PLAIN).strip())
+                told(folder, waits(folder).get("changes", []), line)
                 keep_waits(folder, {})
                 say(line)
                 return 1
-            sleep(5.0)
-        n = len(done := waits(folder).get("changes", []))
+            sleep(1.0 if q[0] else 5.0)
+        n, asks = len(done := (rec := waits(folder)).get("changes", [])), asked_by(rec)
         sd.restart()
         if answered(folder, proof, sleep):
             told(folder, done, line := f"{W.DONE} " + W.SETUP_RESTARTED.format(unit=sd.unit))
             say(line)
-            keep_waits(folder, {**(rec := waits(folder)), "changes": rec.get("changes", [])[n:]})
+            keep_waits(folder, {**(rec := waits(folder)), "changes": rec.get("changes", [])[n:],      # and whose asks this one was
+                                "asked": {r: at for r, at in asked_by(rec).items() if r not in asks}})
             continue
         changes = waits(folder).get("changes", [])
         put_back(private, folder, changes, sync)
