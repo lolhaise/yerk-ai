@@ -1833,7 +1833,7 @@ class Yerkd:
         self.texting_to = self.texting_room(conf)
         try:
             who = tpeople.load(tpeople.path(self.private, conf))
-            took = tintake.Intake(conf, who, self.ledger, self.daily.capture, self.texting_post)
+            took = tintake.Intake(conf, who, self.ledger, self.daily.capture, self.texting_post, file=tpeople.path(self.private, conf))
         except (OSError, ValueError, TypeError) as e:          # `yerk doctor` names it
             log.error("texting is off: %s", e)
             return []
