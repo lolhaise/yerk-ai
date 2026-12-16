@@ -7,7 +7,8 @@ gets no such line. Then /tmp, where every session's shell output, the daemon's w
 stand, holds nothing of the room's, so a room with people's wall denies it, around the room's own folders as every door, only
 when it is given that folder and the folder lies inside them (no wall ever hides a bridge under /tmp), and names what it denies
 there and /tmp/claude, Claude Code's own default write path, in sandbox.credentials with mode deny, which Claude Code never binds
-back. An owner room's wall is as it was. Every room, person, folder and file here is made up; /tmp and /var/tmp are made-up
+back. Two more doors are shut to such a shell beside /var/tmp, the cgroup tree and /var/backups; /var/lib and /var/cache are left.
+An owner room's wall is as it was. Every room, person, folder and file here is made up; /tmp and /var/tmp are made-up
 folders too (walls.TMP, walls.VAR_TMP), since the test's own folders may sit under the box's."""
 import copy
 import re
@@ -190,3 +191,28 @@ def test_a_people_rooms_bridge_stays_in_its_shells_sight_under_the_deny_and_a_fo
     box = y.wall("family-room", t / "made-elsewhere")
     assert under(t, box["filesystem"]["denyRead"]) == [] and "credentials" not in box, "a folder not its own took the deny"
     assert not covered(t / "made-elsewhere" / SOCKET, box["filesystem"]["denyRead"]), "a bridge there is hidden"
+
+
+def test_a_people_rooms_wall_denies_the_cgroup_tree_and_an_owner_rooms_does_not(tmp_path, monkeypatch):
+    """[T7]: /sys/fs/cgroup, whose names are the services that run now, is denied to a room with people's shell; an owner
+    room's wall names it nowhere."""
+    home, private, state = layout(tmp_path, monkeypatch)
+    owner_room(private)
+    made_tmp(tmp_path, monkeypatch)
+    y = Yerkd(private, state)
+    assert "/sys/fs/cgroup" in y.wall("family-room")["filesystem"]["denyRead"], "a room with people's shell reads the cgroup tree"
+    assert "/sys/fs/cgroup" not in [e for v in y.wall("work-room")["filesystem"].values() for e in v], "an owner room's wall names the cgroup tree"
+
+
+def test_a_people_rooms_wall_denies_var_backups_and_neither_wall_names_var_lib_or_var_cache(tmp_path, monkeypatch):
+    """[T8]: /var/backups, the box's package state of the last days, is denied to a room with people's shell and not named in an
+    owner room's wall; neither names /var/lib (TeX's formats) or /var/cache (the fonts' cache), which their tools read."""
+    home, private, state = layout(tmp_path, monkeypatch)
+    owner_room(private)
+    made_tmp(tmp_path, monkeypatch)
+    y = Yerkd(private, state)
+    people, owner = y.wall("family-room")["filesystem"], y.wall("work-room")["filesystem"]
+    assert "/var/backups" in people["denyRead"], "a room with people's shell reads /var/backups"
+    assert "/var/backups" not in [e for v in owner.values() for e in v], "an owner room's wall names /var/backups"
+    named = {e for fs in (people, owner) for v in fs.values() for e in v}
+    assert not {"/var/lib", "/var/cache"} & named, "a wall names /var/lib or /var/cache"

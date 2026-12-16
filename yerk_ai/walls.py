@@ -28,6 +28,11 @@ WALL = {**SANDBOX, "allowUnsandboxedCommands": False, "failIfUnavailable": True}
 # it binds back whole inside a denied /tmp as the room's own write path, and the sockets of its network bridge, which it would hide
 VAR_TMP = Path("/var/tmp")
 TMP = Path("/tmp")
+# Two more doors of a room with people's shell, beside VAR_TMP and as it is (a worker's unit is not this list's): the cgroup tree,
+# whose names are the services that run now, and /var/backups, the box's package state of the last days; no tool of a shell reads
+# either. Left open: /var/lib (TeX keeps its formats there: pdflatex stops) and /var/cache (the fonts' cache: about half a second
+# more for each command that uses a font).
+HOST_DOORS = (Path("/sys/fs/cgroup"), Path("/var/backups"))
 # A room with people's temp folder (room_tmp) holds its Claude Code's network bridge sockets, and Linux binds a socket path of
 # at most 108 bytes (sun_path, no NUL needed). Claude Code 2.1.321 makes one in every session, `claude-http-`, 16 hex and `.sock`
 # (34 bytes past the folder with its slash), and `claude-socks-` (35) only when the settings name a SOCKS proxy port other than the
@@ -126,7 +131,7 @@ def wall(name: str, room_confs: dict[str, dict[str, Any]], state: Path, shut: li
     browser = [str((state / "rooms" / name / "work").resolve() / "browser" / p) for p in ("profile", "KEEP")] if people else []
     mine = people and tmp is not None and any(tmp.is_relative_to(o) for o in kept)    # its bridge's folder, its own: never under the deny
     shared = around(TMP.resolve(), kept) if mine else []
-    doors = [*(q for p in [*(d for d, _ in workers.DOORS), VAR_TMP] for q in around(p.resolve(), kept)), *shared] if people else []   # owner rooms: none
+    doors = [*(q for p in [*(d for d, _ in workers.DOORS), VAR_TMP, *HOST_DOORS] for q in around(p.resolve(), kept)), *shared] if people else []   # owner rooms: none
     fs["denyRead"] = list(dict.fromkeys([*fs.get("denyRead", []), *walled, *map(str, doors)]))
     fs["denyWrite"] = list(dict.fromkeys([*fs.get("denyWrite", []), *walled, outbox, *browser]))
     fs["allowRead"] = [str(p) for p in [*site_packages(), *science.reads(state), *workers.resolver(doors=doors)]]   # the rooms' data-science Python too, DNS
