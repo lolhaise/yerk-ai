@@ -24,8 +24,12 @@ SANDBOX = {"enabled": True, "autoAllowBashIfSandboxed": True}
 # A trusted room's (shell = "trusted"): no command retried outside it, no start without it (Claude Code would run unsandboxed)
 WALL = {**SANDBOX, "allowUnsandboxedCommands": False, "failIfUnavailable": True}
 # A room with people's shell is denied each of the worker units' DOORS, there or not, and this, the second folder PrivateTmp gives
-# a unit of its own (wall). Not /tmp: Claude Code 2.1.321 keeps there its per-user temp folder, every session's of the user, which
-# it binds back whole inside a denied /tmp as the room's own write path, and the sockets of its network bridge, which it would hide
+# a unit of its own (wall). And /tmp, where every session's shell output (the owner rooms' among it), the daemon's work folders and
+# other units' private folders stand, once the wall is given the room's own temp folder (room_tmp, its TMPDIR) inside its own
+# folders: Claude Code keeps the room's temp root and its network bridge's socket there, which the shell sees read only
+# (bridge_seen), so nothing of the room's is in /tmp. Claude Code binds its default write path /tmp/claude back, writable, inside
+# a denied /tmp whenever something stands there, and never a path named in sandbox.credentials with mode deny: so what the wall
+# denies of /tmp is named there too, and /tmp/claude by name (a folder made there later is in no list of entries).
 VAR_TMP = Path("/var/tmp")
 TMP = Path("/tmp")
 # Two more doors of a room with people's shell, beside VAR_TMP and as it is (a worker's unit is not this list's): the cgroup tree,
@@ -119,10 +123,14 @@ def wall(name: str, room_confs: dict[str, dict[str, Any]], state: Path, shut: li
     folder, /mnt, /dev/shm, the journals' /var/log, /dev/vsock, /dev/fuse, /dev/dxg), and /var/tmp (VAR_TMP): one list,
     so a door shut to a people room's workers is shut to its shell, and a door added to DOORS later to both. /mnt whole,
     whatever is mounted there: WSLg mounts the whole disk again under it and Windows' drives sit there, where the sandbox,
-    which hides each denied path where it is named, lays nothing; the journals hold every room's log lines. Not /tmp
-    (VAR_TMP says why). A door that holds the room's own folders (`kept`, owned) is denied around them, as the home is.
-    The resolver's file is re-opened read only when it lives under one of those doors (workers.resolver), as a hidden
-    worker's unit binds it back. Denied reads alone: the sandbox mounts / read only but for the room's own folders."""
+    which hides each denied path where it is named, lays nothing; the journals hold every room's log lines. The cgroup tree
+    and /var/backups too (HOST_DOORS). And /tmp, only when the wall is given the room's temp folder `tmp` lying inside its own
+    folders (TMP says why): built without it, or with one outside them, it takes no /tmp, so no wall hides a bridge there.
+    A door that holds the room's own folders (`kept`, owned) is denied around them, as the home is. The resolver's file is
+    re-opened read only when it lives under one of those doors (workers.resolver), as a hidden worker's unit binds it back,
+    but not under /tmp: what the wall denies there, and /tmp/claude, are credential denies, under which Claude Code re-opens
+    nothing (the shell's names are resolved by its proxy, outside the sandbox). Denied reads alone: the sandbox mounts /
+    read only but for the room's own folders."""
     from . import workers                              # late: workers imports this module
     own = dict(room_confs[name].get("sandbox") or {})
     fs = {k: [str(x) for x in v] for k, v in dict(own.get("filesystem") or {}).items()}
