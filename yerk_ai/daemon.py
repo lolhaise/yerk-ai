@@ -4058,6 +4058,7 @@ class Yerkd:
     async def control(self, payload: dict[str, Any], auth: dict[str, str] | None = None) -> dict[str, Any]:
         """`yerk room close ROOM`: close the room's process now unless a turn runs; the session stays.
         `yerk room compact ROOM`: the overflow path's /compact, asked for, when no turn runs.
+        `yerk room stop ROOM`: the running turn ends as /stop ends one (room_stop); `ok` and `running` say whether one ran.
         `yerk worker ...`: start, list, stop, report. `{"job": ...}`: the job runner's fire and result.
         Under the worker secret only `recall` and `read_memory` answer, each alone in its call: a worker starts nothing, and
         another key beside one of the two would be served before it (2026-11-24: `worker` beside an empty `recall` was). Under
@@ -4103,6 +4104,11 @@ class Yerkd:
             return {"ok": bool(ids), "message_ids": ids}
         if "new" in payload:                            # `yerk room new ROOM`: /new's own (room_new)
             return await self.room_new(str(payload["new"]))
+        if "stop" in payload:                           # `yerk room stop ROOM`: /stop's own (room_stop), from the box
+            if (name := str(payload["stop"])) not in self.rooms:
+                return {"ok": False, "line": words.FRESHEN_NO_ROOM.format(room=name)}
+            out = await self.room_stop(name)            # its ok, read in Room.stop's one hold of the lock: a turn ran, and is stopped
+            return {"ok": out["ok"], "room": name, "running": out["ok"], "line": out["line"]}
         if "freshen" in payload:                        # `yerk room freshen ROOM [--back]`: a move to a fresh session, or back
             return await self.room_freshen(str(payload["freshen"]), bool(payload.get("back")))
         if payload.get("compact"):
