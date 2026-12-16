@@ -619,6 +619,13 @@ def cmd_docs(a: argparse.Namespace) -> int:
     return 1 if found else 0
 
 
+def cmd_changelog(a: argparse.Namespace) -> int:
+    """What each change to Yerk AI changed (changelog.py): the files under changes/, then CHANGELOG.md, newest first; --gather moves
+    the files main holds into it, --dry-run says what that would move."""
+    from . import changelog
+    return changelog.main(a.gather, a.dry_run)
+
+
 def cmd_curate(a: argparse.Namespace) -> int:
     """The night's card curation (curate.py): the sweep, then yesterday's facts, or each day from --since, proposed,
     knocked down, checked and landed past the bench, then the rule files' proposals; --dry-run changes nothing. --rules:
@@ -892,14 +899,15 @@ def cmd_cards(a: argparse.Namespace) -> int:
 
 def cmd_abilities(a: argparse.Namespace) -> int:
     """Every ability in the manifest, one line each, state first: on, needs <provider>, runs on the
-    free path, known but not built."""
-    from . import abilities, memory
+    free path, known but not built; the last line counts them."""
+    from . import abilities, memory, words
     from .config import state_dir
     s = memory.settings(private_dir(a.private), state := state_dir(a.state))
     tab = abilities.manifest(state)
     for name, ab in sorted(tab.items(), key=lambda kv: kv[1].get("state", "built") == "described"):
         print(abilities.line(name, ab, tab, s))
-    print("yerk explain <ability>: what it does, needs and costs")
+    known = sum(ab.get("state", "built") == "described" for ab in tab.values())
+    print(f"yerk explain <ability>: what it does, needs and costs ({len(tab)} abilities: {len(tab) - known} built, {known} {words.ability('described')[1]})")
     return 0
 
 
@@ -1285,6 +1293,11 @@ def parser() -> argparse.ArgumentParser:
     dk.add_argument("name", nargs="?", default="", help="show: the page's slug; shape: one room (default: every room)")
     dk.add_argument("--rules", action="store_true", help="shape: print each count's exact rule")
     dk.add_argument("--dry-run", action="store_true", help="own: name each page that differs from the code, write nothing")
+    ch = sub.add_parser("changelog", help="what each change to Yerk AI changed, newest first, as one page: each file under changes/ "
+                        "under the day main took it, then CHANGELOG.md")
+    ch.add_argument("--gather", action="store_true", help="write that page into CHANGELOG.md and remove the files it holds then, to be "
+                    "committed as a change of its own; a file not on main yet stays")
+    ch.add_argument("--dry-run", action="store_true", help="say what --gather would move, write nothing")
     cu = sub.add_parser("curate", help="the night's card curation: the sweep (repeats, superseded and past-date lines, cite "
                         "drift), then the day's facts proposed, knocked down, checked and landed only if the bench holds")
     cu.add_argument("--since", default="", help="each day from this date (YYYY-MM-DD) to yesterday, for a backfill")
@@ -1336,7 +1349,7 @@ def main(argv: list[str] | None = None) -> int:
                 "add": cmd_add, "remove": cmd_add, "setup": cmd_setup,
                 "deploy": cmd_deploy, "retention": cmd_retention, "backup": cmd_backup, "restore": cmd_restore, "location": cmd_location,
                 "doctor": cmd_doctor,
-                "docs": cmd_docs,
+                "docs": cmd_docs, "changelog": cmd_changelog,
                 "curate": cmd_curate, "needs": cmd_needs, "calls": cmd_calls, "texting": cmd_texting}[a.cmd](a))
 
 

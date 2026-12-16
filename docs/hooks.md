@@ -18,7 +18,7 @@ Timeout 10 s. It runs the gates in order (gates.py): hardline, trash (a delete r
 
 ## PostToolUse
 
-Timeout 10 s. It times the call into the tool_times ledger.
+Timeout 10 s. It times the call into the tool_times ledger, and a result holding a character a screen does not show (a TAG character, a bidirectional control: hidden.answer) it answers with that result, in its own shape, without them, which the model reads in its place; a result with none goes on as it came.
 
 ## PostToolUseFailure
 

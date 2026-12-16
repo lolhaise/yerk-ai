@@ -1,0 +1,148 @@
+{
+ "browser": [
+  "web",
+  "web-documents",
+  "room-browser",
+  "room-chrome",
+  "form-hand",
+  "browser-hand",
+  "hand-anywhere",
+  "bookings-guest",
+  "commons-answers",
+  "oebb-trains",
+  "worker-web"
+ ],
+ "research": [
+  "research-ids",
+  "research-kept",
+  "web-watch"
+ ],
+ "live-page": [
+  "live-page",
+  "page-switch",
+  "page-look",
+  "page-cells",
+  "page-chat",
+  "page-mac",
+  "page-reach",
+  "page-talk",
+  "show"
+ ],
+ "desktop-browser": [
+  "logins",
+  "site-accounts",
+  "buy",
+  "another-card",
+  "site-data",
+  "booking-box"
+ ],
+ "email": [
+  "email",
+  "email-name",
+  "go-ahead"
+ ],
+ "mail-watch": [
+  "mail-watch"
+ ],
+ "mail-codes": [
+  "mail-codes"
+ ],
+ "texting": [
+  "text",
+  "text-as-you"
+ ],
+ "openai": [
+  "transcribe",
+  "tone",
+  "watch",
+  "transcripts",
+  "transcripts-paced",
+  "transcripts-signed-in",
+  "video-file",
+  "discord-video",
+  "embeddings"
+ ],
+ "voice-notes": [
+  "voice_note"
+ ],
+ "documents": [
+  "render",
+  "latex",
+  "page-picture"
+ ],
+ "self-upgrades": [
+  "needs",
+  "turn-down",
+  "plugin-builds",
+  "github-state",
+  "red-checks",
+  "held-branch"
+ ],
+ "core": [
+  "abilities",
+  "assistant-ask",
+  "assistant-files",
+  "assistant-hand",
+  "attachments",
+  "browser-folder",
+  "browser-uploads",
+  "capture",
+  "claude-docs",
+  "data-science",
+  "delete-outside",
+  "evidence-ledger",
+  "gates",
+  "harness-code",
+  "harness-docs",
+  "job-cards",
+  "job-fires",
+  "jobs",
+  "lesson-keeps",
+  "lesson-owner-word",
+  "lesson-pins",
+  "logins-now",
+  "memory-index",
+  "mention-recall",
+  "new-room",
+  "open-loops",
+  "owner-config",
+  "person-logins",
+  "person-writes",
+  "pictures",
+  "plugin-code",
+  "prompt-diff",
+  "read-memory",
+  "recall",
+  "recall-bench",
+  "recall-pack",
+  "remember",
+  "retention",
+  "room-admin",
+  "room-files",
+  "room-people",
+  "room-settings",
+  "room-sites",
+  "room-usage",
+  "rule-shape",
+  "rules-changed",
+  "schedule",
+  "sheet",
+  "stance",
+  "standing-rooms",
+  "standing-word",
+  "topic-recall",
+  "topic-triggers",
+  "trusted",
+  "unsend",
+  "usage-back",
+  "work-deletes",
+  "work-writes",
+  "worker-addons",
+  "worker-branch",
+  "worker-code",
+  "worker-files",
+  "worker-folder",
+  "workers",
+  "yerk-docs"
+ ]
+}

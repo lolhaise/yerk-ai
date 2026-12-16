@@ -63,7 +63,7 @@ DOWN = "declined"                                  # turned down on the owner's 
 ANSWER = ("ok", "day", "n", "ability", "count", "folded", "again", "state", "down")   # `file`'s keys a room reads, no other
 TOKEN = re.compile(r"[^\s'\"`;,()<>]+")
 NAMED = re.compile(r"(?:need )?#?(\d+)(?: of (\d{4}-\d\d-\d\d))?|(\d{4}-\d\d-\d\d) #?(\d+)", re.I)   # `named`: 12, 12 of DAY, DAY 12
-TASKS = ["worktree on its own branch", "the ability, with its tests", "the full suite green", "GUIDE, CHANGELOG, abilities",
+TASKS = ["worktree on its own branch", "the ability, with its tests", "the full suite green", "GUIDE, changes, abilities",
          "committed, REPORT.md"]
 
 
@@ -420,7 +420,7 @@ def plugged(offered: dict[str, dict[str, str]], there: dict[str, dict[str, str]]
             f"worktree add <your folder>/<plug-in>-wt -b {branch} <its base>` (no `-b` when the branch is there), run its tests as "
             f"its README says, and commit on `{branch}`, never on its base: the pipeline finds the branch when you end, the cold read "
             "reads it and the merge fast-forwards the plug-in's base, the checkout its rooms run. Yerk's branch still carries the "
-            "abilities entry, the CHANGELOG and a budgets.toml line when the plug-in's tool entries grow; name the plug-in's branch "
+            "abilities entry, its file under changes/ and a budgets.toml line when the plug-in's tool entries grow; name the plug-in's branch "
             "and its short sha in the report.\n\n")
 
 
@@ -457,11 +457,12 @@ def brief(r: dict[str, Any], repo: Path, check: str = "", offered: dict[str, dic
         "1. The ability built once, the one best way, in Yerk itself, so one deploy gives every room the same way: never a "
         "workaround for one room, a script in a room's folder, or a rule telling rooms to improvise.\n"
         "2. Tests in the existing style for what it does and for the wall the asks above hit; the full suite green (`uv run pytest -q`, its exit status "
-        "read, never through `| tail`); ruff and mypy clean. Every person, place, handle and id in a test, a fixture, a doc or the CHANGELOG is a "
+        "read, never through `| tail`); ruff and mypy clean. Every person, place, handle and id in a test, a fixture, a doc or the change's record is a "
         "placeholder, never one from the asks above. The repository is public: a fixture is an invented sentence in a neutral setting, never a room's ask, "
         "reply or message with its names changed, and no test, comment, doc, commit message or branch name carries the owner's quoted words, a date or clock "
-        "time of their messages, a room's own name, or a real figure, ticket number or address.\n3. A sentence on the ability in docs/GUIDE.md, under the "
-        f"section it belongs to (README.md is the front page and takes none), CHANGELOG.md and the abilities.toml entry.\n4. Committed on `{branch}`. Never "
+        "time of their messages, a room's own name, or a real figure, ticket number or address.\n3. A sentence on the ability in docs/GUIDE.md, no count, under the "
+        f"section it belongs to (README.md is the front page and takes none), a new file changes/{branch}.md holding this change's block (never an edit "
+        f"of CHANGELOG.md; changes/README.md has its shape) and the abilities.toml entry.\n4. Committed on `{branch}`. Never "
         "merge, push, open a PR or deploy: a worker's gate refuses a push and a PR, the branch reaches its pull request from outside this run, and the "
         f"owner's cold read decides the merge.\n5. REPORT.md's first line: `PR <number>: <what it adds>` when `gh pr list --head {branch}` shows one, else "
         f"`branch {branch} at <short sha>: <what it adds>`, or `no branch: <why>`; then the files changed, the test counts and every decision you made.\n\n"
@@ -545,13 +546,15 @@ def fold_brief(r: dict[str, Any], repo: Path, check: str, offered: dict[str, dic
     """A fold worker ([needs] at_once above 1, Pipeline.fold): at the need's turn to land its head does not hold origin/main,
     so main is folded in with a new commit and the shared papers settled on the merged tree. What a fix worker is handed
     (where, plug-ins), never the asks; no fix is counted for it."""
+    own = r.get("branch") or f"need-{r['day']}-{r['n']}"
     return (f"# Yerk: fold origin/main into PR {r.get('pr')}, need {r['n']} of {r['day']}: \"{r['ability']}\"\n\n" + where(r, repo) +
             plugged(offered or {}, dict(r.get("plugins") or {}), f"need-{r['day']}-{r['n']}") +
             f"Other needs are built at the same time as this one, and main moved since its branch was cut. {words.NEED_FOLD}. Then "
             "settle the shared papers on the merged tree: every dated note in budgets.toml kept, both sides; a figure both sides "
             "wrote there main's, a bound raised only where the merged tree's own test fails for it (one dated line of why), and a "
-            "line measured outside the package measured again only where both sides moved it; CHANGELOG.md keeps every block "
-            "under its date, main's first; then `uv run yerk docs own` writes the pages it owns again, never merged by hand. Change "
+            "line measured outside the package measured again only where both sides moved it; CHANGELOG.md and changes/ are "
+            f"main's, and the branch's own record is its one file, changes/{own}.md (a block it still has in CHANGELOG.md moves "
+            "there); then `uv run yerk docs own` writes the pages it owns again, never merged by hand. Change "
             "nothing in the need's own code but what a conflict asks. A new commit, never an amend, a squash or a rebase: every "
             "commit on the branch is pushed within seconds. Never push, open a PR, merge or deploy.\n"
             + RULES.format(check=checked(check), wait=waits(wait)) + "\nYour REPORT.md's first line is `fixed: <short sha>` or `cannot: <why>`.\n")

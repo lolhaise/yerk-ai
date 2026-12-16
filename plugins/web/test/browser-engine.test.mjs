@@ -102,6 +102,7 @@ before(async () => {
 after(async () => {
   await closeBrowser();
   for (const s of servers) s.close();
+  fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });     // its folder, up to 40 MB a run
 });
 
 // The seams: jobs.test is public at its port only, everything else is judged for real; the launch is the real one, kept.

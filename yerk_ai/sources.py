@@ -38,7 +38,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any, Iterator
 
-from . import emails, memindex, memory
+from . import emails, hidden, memindex, memory
 from .config import REPO, load_toml, private_dir, state_dir, toml_value, write_private
 
 # A security mail, by the words on its subject or anywhere in its fetched text: its body is written as its kind only.
@@ -195,7 +195,9 @@ def contacts_of(db: Path | None) -> tuple[dict[int, str], dict[str, int]]:
 
 
 def text_line(at: datetime, who: str, content: str, short: bool) -> str:
-    """A text's line; from a short code (a bank's, a sign-in's), a text with a security word or a code's shape is its kind only."""
+    """A text's line, without the characters a screen does not show (hidden.out); from a short code (a bank's, a sign-in's), a
+    text with a security word or a code's shape is its kind only."""
+    who, content = hidden.out(who), hidden.out(content)
     if short and any(r.search(content) for r in (SECURITY, EXTRA, SECRET, CODE)):
         content = HELD_TEXT
     return scrub(f"- {at:%Y-%m-%d %H:%M} {who}: {content}")
@@ -355,7 +357,7 @@ def dec(h: Any) -> str:
         s = str(make_header(decode_header(h))) if h is not None else ""
     except Exception:
         s = str(h)
-    return re.sub(r"\s+", " ", s).strip()
+    return re.sub(r"\s+", " ", hidden.out(s)).strip()
 
 
 def addr(name: str, a: str) -> str:
@@ -456,7 +458,7 @@ def text_of(ct: str, cte: str, partial: bytes) -> str:
         elif part.get_content_type() == "text/html" and htm is None:
             htm = part_text(part)
     txt = plain if plain and plain.strip() else strip_html(htm) if htm else ""
-    return re.sub(r"\s+", " ", ZW.sub("", txt).replace("\ufffd", "")).strip()
+    return re.sub(r"\s+", " ", ZW.sub("", hidden.out(txt)).replace("\ufffd", "")).strip()
 
 
 def body_line(h: dict[str, Any], partial: bytes) -> str | None:

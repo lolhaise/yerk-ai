@@ -29,8 +29,9 @@ from .config import DOCS_PAGES, REPO, flag, load_toml, write_private
 REFRESH_DAYS, MAX_BYTES, TIMEOUT, STAMP = 1, 4_000_000, 30, "refresh.json"     # daily since 2026-11-09: the shape's sentences are read from them
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 HEAD = re.compile(r"\A---\nclass: shared\nsource: (\S+)\nfetched: (\S+)\nsha256: ([0-9a-f]{64})\n---\n")
-# Yerk AI's own docs, the pages README.md's "The docs" names and each folder's README, all public: their folder under the root
-OWN, YERK = ("README.md", "SECURITY.md", "CONTRIBUTING.md", "STYLE.md", "CHANGELOG.md", "docs/*.md", "*/README.md", "*/*/README.md"), "yerk"
+# Yerk AI's own docs, the pages README.md's "The docs" names, the newest changes' files and each folder's README, all public:
+# their folder under the root
+OWN, YERK = ("README.md", "SECURITY.md", "CONTRIBUTING.md", "STYLE.md", "CHANGELOG.md", "changes/*.md", "docs/*.md", "*/README.md", "*/*/README.md"), "yerk"
 
 
 def root(state: Path) -> Path:

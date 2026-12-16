@@ -871,6 +871,10 @@ class Ledger:
         return self._first("SELECT kind, message_id, body FROM outbound WHERE room = ? AND kind NOT IN ('progress', "
                            "'progress-edit') AND message_id IS NOT ? ORDER BY id DESC LIMIT 1", (room, besides))
 
+    def is_posted(self, room: str, message_id: str) -> bool:
+        """Whether a row names this post of the room's: False for one a process made and ended before it wrote it down."""
+        return bool(self._select("SELECT 1 FROM outbound WHERE room = ? AND message_id = ? LIMIT 1", (room, message_id)))
+
     def posted(self, room: str, name: str) -> dict[str, Any] | None:
         """The newest message the room posted a file named `name` in (any case), its channel and message id, else None."""
         return self._first("SELECT channel, message_id FROM outbound WHERE room = ? AND kind = 'file' AND file = ? COLLATE NOCASE "

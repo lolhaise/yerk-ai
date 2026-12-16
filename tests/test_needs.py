@@ -133,6 +133,9 @@ def test_the_brief_from_a_need_carries_every_ask_the_repo_and_the_shape_of_done(
     assert "Repo /srv/yerk-ai " in b and "worktree add <your folder>/wt -b need-2026-10-23-4 main" in b and "abilities.toml" in b
     assert "Never merge, push, open a PR or deploy" in b and "`PR <number>: <what it adds>`" in b
     assert "the full suite green" in b and "no tool call after it" in b and "\N{EM DASH}" not in b
+    assert "docs/GUIDE.md, no count, under the section it belongs to" in b                # two builds never meet on a figure or a shared top
+    assert "a new file changes/need-2026-10-23-4.md holding this change's block (never an edit of CHANGELOG.md; " in b and b.count("CHANGELOG") == 1
+    assert needs.TASKS[3] == "GUIDE, changes, abilities"
     assert "is a placeholder, never one from the asks above" in b         # a room's asks carry real names; the repo never does
     assert "The repository is public: a fixture is an invented sentence" in b and "never who asked, when, where or in which words" in b
 

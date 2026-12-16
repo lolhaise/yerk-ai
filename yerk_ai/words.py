@@ -1291,9 +1291,9 @@ NO_CHANNEL_HERE = "this daemon has no channel for {room}"            # a worker'
 NEED_CHECKS_NEVER, NEED_CHECKS_PENDING = "checks never came: {final} of {of} in {span} on {head}", ", still pending: {names}"
 NEED_REACH_NEVER = "checks never reached its head: no status on {head} in {span}"      # [needs] reach_minutes, time held not counted
 NEED_FOLD = ("origin/main moved while this need waited on its checks, and its head does not hold it: merge origin/main into the "
-             "branch in a new commit, keeping both sides of every conflict in CHANGELOG.md and in budgets.toml's dated notes, a "
-             "figure both sides wrote in budgets.toml main's (a bound raised only where the merged tree's own test fails), and "
-             "change nothing else")                                              # a revived need's fold (Pipeline.late)
+             "branch in a new commit, keeping both sides of every conflict in abilities.toml's lines, in docs/GUIDE.md's sentences "
+             "and in budgets.toml's dated notes, a figure both sides wrote in budgets.toml main's (a bound raised only where the "
+             "merged tree's own test fails), and change nothing else")           # a revived need's fold (Pipeline.late)
 NEED_FOLD_HELD = "its head does not hold origin/main, and its fixes are spent"
 # [needs] at_once above 1 (pipeline.py): up to that many needs on the road at once, each landed one at a time in order
 NEED_QUEUED_FULL = WORKING + " need {n} from {room}: {ability}; queued, the road is full ({on} needs on it)"
@@ -1726,6 +1726,13 @@ SAVED_PASSWORDS = ("saved passwords: {n} in {files}, first {first}; `yerk doctor
 SAVED_CARDS = ("saved card numbers: {n} in {files}, first {first}; `yerk doctor --scrub`, and since the number is out, "
                "ask its issuer for a new card and save that one with /card")
 DOCS_CHANGED, SHAPE = "docs changed: {slug}", "rule shape: {counts}"         # docs, the weekly rule-shape line
+# `yerk changelog --gather` (changelog.py): what moved into CHANGELOG.md or would, each file's line, and why nothing did
+CHANGELOG_GATHERED, CHANGELOG_WOULD = "{n} gathered into CHANGELOG.md", "{n} would be gathered into CHANGELOG.md; nothing written"
+CHANGELOG_UNDER, CHANGELOG_STAYS = "{file}: under {day}", "{file}: stays, not on main yet"
+CHANGELOG_NONE = "nothing to gather: no change under changes/ is on main"
+CHANGELOG_NO_GIT = "nothing gathered: this is no git checkout, and only git says the day main took a change"
+CHANGELOG_NO_MAIN = "nothing gathered: git has no whole history of main in this checkout, and only that says the day main took a change"
+CHANGELOG_NO_FILE = "no CHANGELOG.md beside this code: it is a package, not a checkout; the project's page has it"
 CURATE_OK, CURATE = "curate: {n} landed, {m} swept", "curate: {n} to read, {first}"     # the night's curation (curate.py)
 CURATE_RUNNING, CURATE_CUT = "curate: running since {at}", "curate: cut off at {at}, {n} to undo"
 RULES_CARD, RULES_MORE, RULES_APPLY = "rules: {n} proposed, -{chars} chars", "and {n} more in the proposals file", "apply: yerk curate --apply {day} N"

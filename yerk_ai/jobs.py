@@ -967,14 +967,13 @@ def post_control(state: Path, payload: dict[str, Any], timeout: float = 120, wor
     server: the worker secret, reads only; a people room's worker's, the token in `token_file`, its room's
     reads only); OSError when no daemon runs on this state folder. yerkd.json names the secret files by
     path, never by value."""
-    from .config import read_secret
-    from .mcp_server import HEADER
+    from .config import SECRET_HEADER, read_secret
     st = json.loads((state / "yerkd.json").read_text())
     if not worker:                   # a hidden worker's own list of processes holds no other: the connection says whether one runs
         os.kill(int(st["pid"]), 0)
     secret = read_secret(Path(token_file or str(st.get("worker_secret_file" if worker else "secret_file") or "/nonexistent")))
     req = urllib.request.Request(f"http://127.0.0.1:{st['port']}/{path}", data=json.dumps(payload).encode(),
-                                 headers={"Content-Type": "application/json", HEADER: secret})
+                                 headers={"Content-Type": "application/json", SECRET_HEADER: secret})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return dict(json.loads(r.read()))
 

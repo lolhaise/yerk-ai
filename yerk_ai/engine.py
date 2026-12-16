@@ -32,7 +32,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import IO, Any, Callable
 
-from . import words
+from . import hidden, words
 from .accounts import Account, account_env
 from .config import BUILT, OWNER_AUDIENCE, SIZES, STARTS, write_private
 from .ledger import Ledger
@@ -631,6 +631,7 @@ class RoomProcess:
         (`--resume` of a session that is gone exits at once, before its first message under load) takes
         nothing: the turn reads its exit and stderr like any other, never a crashed turn."""
         assert self.proc and self.proc.stdin
+        text = hidden.out(text)                  # the last door: no character a screen does not show reaches the process
         line = json.dumps({"type": "user", "message": {"role": "user", "content": text}}) + "\n"
         with self._stdin_lock:
             t = time.time()

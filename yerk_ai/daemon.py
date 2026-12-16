@@ -35,7 +35,7 @@ from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from . import (beat, context, curate, deletes, deploy, docs, doctor, due, emails, evidence, gates, github, hooks, inbox, jobs, location, logins, mailcodes,
-               handoff, mcp_server, memory, mentions, move, needs, nolink, paycards, pictures, pipeline, render, science, shape, signin, status, taste, texts, transcribe, transcripts, usage, voice_note,
+               handoff, hidden, mcp_server, memory, mentions, move, needs, nolink, paycards, pictures, pipeline, render, science, shape, signin, status, taste, texts, transcribe, transcripts, usage, voice_note,
                walls, watch, workers)
 from .walls import SANDBOX, WALL, around, site_packages  # noqa: F401  (moved: walls.py)
 from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
@@ -3757,7 +3757,7 @@ class Yerkd:
                 room.hooked = True        # the process's hooks are alive (room._results says so when none came)
             hso = out.get("hookSpecificOutput") or {}
             outcome = (out.get("decision") or hso.get("permissionDecision")
-                       or ("rewrite" if "updatedInput" in hso else "context" if hso else "pass"))
+                       or ("rewrite" if "updatedInput" in hso or "updatedToolOutput" in hso else "context" if hso else "pass"))
             self.time_row("hook_calls", {"t": round(time.time(), 3), "room": name or "",
                                          "session_id": str(payload.get("session_id", "")),
                                          "turn": room.turn_key if room else "", "event": event,
@@ -3814,7 +3814,7 @@ class Yerkd:
                     self.notify_later(name, line, fits=room.fits_kept(made))    # it names the session's files
                 else:
                     self.rewrites.pop(str(payload.get("tool_use_id") or ""), None)
-            return {}
+            return hidden.answer(payload)     # a result with a character a screen does not show, in its own shape without it; a failure's: {}
         if event == "Stop":
             active, refused = bool(payload.get("stop_hook_active")), False
             reason = room.stop_check(active) if room else None

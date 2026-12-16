@@ -127,6 +127,7 @@ def test_yerk_abilities_is_one_phone_width_line_per_ability_built_first(tmp_path
     lines = capsys.readouterr().out.splitlines()
     shown, tail = lines[:-1], lines[-1]
     assert tail.startswith("yerk explain") and len(shown) == len(TAB)
+    assert tail.endswith(f" ({len(TAB)} abilities: {len(TAB) - len(DESCRIBED)} built, {len(DESCRIBED)} known, not built)")      # GUIDE sends a reader here
     assert all(x[:1] in "".join(DOTS) and words.width(x) <= words.PHONE for x in shown), shown
     names = [x.split(" ", 1)[1].split(":", 1)[0] for x in shown]
     assert sorted(names) == sorted(TAB)
@@ -1191,14 +1192,15 @@ def test_a_room_whose_sites_json_page_met_page_not_found_hears_the_site_data_way
 
 
 def test_the_guide_counts_the_manifest_as_it_stands():
-    """docs/GUIDE.md says how many abilities abilities.toml holds, how many are built and described, the described ones' tiers, and names
-    four described ones before "and N more". It said 139, 76 and 63 while the file held 144, 80 and 64, since nothing compared the two:
-    counted here from the file, so an ability added or built without the guide's sentence fails."""
+    """docs/GUIDE.md says abilities.toml holds every ability, with no figure there, since each change that added one wrote that figure
+    again and met the next change on it: `yerk abilities` counts them. Its words on the described ones keep theirs, their tiers and the
+    four it names before "and N more", counted here from the file, so one described or built without them fails."""
     core = tomllib.loads(table("abilities.toml").read_text())["abilities"]
     described = [v for v in core.values() if v["state"] == "described"]
     tier = {t: sum(v["tier"] == t for v in described) for t in ("free", "key", "paid")}
     guide = (REPO / "docs" / "GUIDE.md").read_text()
-    assert f"`abilities.toml` holds {len(core)} abilities: {len(core) - len(described)} built and {len(described)} described" in guide
+    said = "`abilities.toml` holds every ability, built and described, known and not built; `yerk abilities` lists and counts them. The described ones"
+    assert said in guide and not re.search(r"`abilities\.toml` holds[^.;]*\d|\d+ built and \d+ described", guide)
     named = ("bank-balances", "browser", "morning-brief", "page-watch")
     assert all(core[k]["state"] == "described" for k in named), "the guide names these four as described: name another when one is built"
     assert f"watching a page, and {len(described) - len(named)} more." in guide

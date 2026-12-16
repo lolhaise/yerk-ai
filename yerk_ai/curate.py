@@ -27,7 +27,7 @@ from itertools import combinations, groupby
 from pathlib import Path
 from typing import Any, Callable
 
-from . import context, docs, doctor, due, lessons, memindex, memory, mentions, needs, retention, shape, taste, words
+from . import context, docs, doctor, due, hidden, lessons, memindex, memory, mentions, needs, retention, shape, taste, words
 from .accounts import account_env, load_accounts
 from .config import budgets, flag, load_toml, rooms, write_private
 from .engine import claude_bin
@@ -278,7 +278,7 @@ def ask(private: Path, state: Path, conf: dict[str, Any], prompt: str, tools: st
         raise RuntimeError(f"account {pin} has a worker running" if pin else "every account has a worker running")
     argv = [claude_bin(), "-p", "--output-format", "text", "--model", str(conf.get("model") or "opus"), "--setting-sources", "",
             "--strict-mcp-config", "--tools", tools, "--disallowedTools", "Agent", "--permission-mode", "bypassPermissions"]
-    r = subprocess.run(argv, input=prompt, capture_output=True, text=True, env=account_env(a), cwd=state,
+    r = subprocess.run(argv, input=hidden.out(prompt), capture_output=True, text=True, env=account_env(a), cwd=state,
                        timeout=float(conf.get("cap_minutes", 45)) * 60)
     if r.returncode:
         raise RuntimeError(f"the worker on account {a.name} ended {r.returncode}: {words.no_paths(r.stderr)[-200:]}")

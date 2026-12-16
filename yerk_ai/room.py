@@ -73,7 +73,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
-from . import memory, nolink, pictures, transcribe, watch, words
+from . import hidden, memory, nolink, pictures, transcribe, watch, words
 from .accounts import Account, Cooldowns, pick
 from .card import Card
 from .config import STARTS, audience, fast_on, flag, override, pinned, room_id, write_private
@@ -109,6 +109,9 @@ class Inbound:
     held: str = ""                        # a note's, a watch's or a transcripts turn's own line in its place there (RELAY_HELD unset)
     by: str = ""                          # who sent it on the channel: its Discord author's id (a site's webhook id), "several"
                                           # for a watched channel's hold merged from more than one; "" from elsewhere
+
+    def __post_init__(self) -> None:
+        self.text = hidden.out(self.text)  # whoever made it: never a character a screen does not show (hidden.py)
 
 
 HARNESS = "yerk"                          # the sender of Yerk AI's own messages (a worker's relay)
@@ -977,6 +980,8 @@ class Room:
 
     def submit(self, msg: Inbound) -> str:
         with self.lock:
+            if self.closing:                      # the daemon is stopping (shutdown): no card, no turn. Its row stays open and the
+                return "closing"                  # next start runs it; a card posted now outlived the process (2026-12-15)
             msg.prev_human = self.last_human
             if msg.sender != HARNESS:
                 self.last_human = msg.received
@@ -1036,7 +1041,7 @@ class Room:
         with self.lock:
             for m in self.queue:
                 if m.id == message_id:
-                    m.text = text
+                    m.text = text = hidden.out(text)
                     self.seen[text.strip()] = m
                     return True
         return False
@@ -1607,7 +1612,7 @@ class Room:
             kind, name = str(f.get("type", "")), str(f.get("name", ""))
             if f.get("ok") and (kind.startswith("image/") or transcribe.is_audio(name, kind) or watch.is_video(name, kind)):
                 self.to_open[str(f["path"])] = name
-        text = f"{recap}\n\n{msg.text}" if recap else msg.text
+        text = hidden.out(f"{recap}\n\n{msg.text}" if recap else msg.text)   # stored for the hook's match as written
         if recap:
             self.seen[text.strip()] = msg
         msg.sent = text

@@ -3025,7 +3025,19 @@ asked_as = ["hand a note to the box", "pass the box a note", "tell the box's ass
 what = "pages, search and pictures from the web, and a browser that opens, reads and fills pages"
 group = "reach"
 default = "on"
-abilities = ["web", "web-documents", "room-browser", "room-chrome", "form-hand", "browser-hand", "hand-anywhere", "bookings-guest", "commons-answers", "oebb-trains", "worker-web"]
+abilities = [
+  "web",
+  "web-documents",
+  "room-browser",
+  "room-chrome",
+  "form-hand",
+  "browser-hand",
+  "hand-anywhere",
+  "bookings-guest",
+  "commons-answers",
+  "oebb-trains",
+  "worker-web",
+]
 needs = ["node", "chromium"]
 server = "web"
 allow = ["web_fetch", "web_search", "web_image", "web_browser"]
@@ -3034,7 +3046,11 @@ allow = ["web_fetch", "web_search", "web_image", "web_browser"]
 what = "research with its sources, and a page watched until it says yes"
 group = "reach"
 default = "off"
-abilities = ["research-ids", "research-kept", "web-watch"]
+abilities = [
+  "research-ids",
+  "research-kept",
+  "web-watch",
+]
 needs = ["key:exa", "program:node"]
 requires = ["browser"]
 allow = ["web_research", "web_research_result"]
@@ -3044,21 +3060,42 @@ ask = [{ field = "key", what = "an Exa key", secret = true, key = "exa" }]
 what = "a room's own page in your browser: tables, pictures and a chat beside the room"
 group = "reach"
 default = "on"
-abilities = ["live-page", "page-switch", "page-look", "page-cells", "page-chat", "page-mac", "page-reach", "page-talk", "show"]
+abilities = [
+  "live-page",
+  "page-switch",
+  "page-look",
+  "page-cells",
+  "page-chat",
+  "page-mac",
+  "page-reach",
+  "page-talk",
+  "show",
+]
 needs = ["program:bwrap"]
 
 [menu.desktop-browser]
 what = "your own Chrome, signed in, for logins, site accounts and buying"
 group = "reach"
 default = "off"
-abilities = ["logins", "site-accounts", "buy", "another-card", "site-data", "booking-box"]
+abilities = [
+  "logins",
+  "site-accounts",
+  "buy",
+  "another-card",
+  "site-data",
+  "booking-box",
+]
 needs = ["private"]
 
 [menu.email]
 what = "email sent as you from your Gmail, each one after your yes"
 group = "mail"
 default = "off"
-abilities = ["email", "email-name", "go-ahead"]
+abilities = [
+  "email",
+  "email-name",
+  "go-ahead",
+]
 needs = ["login:gmail"]
 ask = [{ field = "address", what = "your Gmail address", secret = false }, { field = "password", what = "an app password for it, made in your Google account", secret = true, file = "secrets/gmail.password" }]
 [menu.email.yerkd.gmail]
@@ -3069,7 +3106,9 @@ password_file = "secrets/gmail.password"
 what = "a line in the room when an answer to an email you sent lands"
 group = "mail"
 default = "off"
-abilities = ["mail-watch"]
+abilities = [
+  "mail-watch",
+]
 needs = ["login:gmail"]
 requires = ["email"]
 [menu.mail-watch.job]
@@ -3085,7 +3124,9 @@ command = "yerk mail-watch --room {room}"
 what = "the codes sites mail a room's person, read from a mailbox of their own, never their inbox"
 group = "mail"
 default = "off"
-abilities = ["mail-codes"]
+abilities = [
+  "mail-codes",
+]
 needs = ["login:codes"]
 ask = [{ field = "address", what = "a Gmail address made for the codes alone", secret = false }, { field = "password", what = "an app password for it, made in that Google account", secret = true, file = "secrets/codes.password" }]
 [menu.mail-codes.yerkd.codes]
@@ -3096,14 +3137,27 @@ password_file = "secrets/codes.password"
 what = "texts and iMessages sent and read through your Mac"
 group = "mail"
 default = "off"
-abilities = ["text", "text-as-you"]
+abilities = [
+  "text",
+  "text-as-you",
+]
 needs = ["mac"]
 
 [menu.openai]
 what = "transcripts of recordings and videos, and search by meaning (your memory is sent to OpenAI)"
 group = "media"
 default = "off"
-abilities = ["transcribe", "tone", "watch", "transcripts", "transcripts-paced", "transcripts-signed-in", "video-file", "discord-video", "embeddings"]
+abilities = [
+  "transcribe",
+  "tone",
+  "watch",
+  "transcripts",
+  "transcripts-paced",
+  "transcripts-signed-in",
+  "video-file",
+  "discord-video",
+  "embeddings",
+]
 needs = ["key:openai", "program:ffmpeg", "key:gemini", "program:yt-dlp", "program:ffprobe", "key:deepinfra|groq|openai"]
 ask = [{ field = "key", what = "an OpenAI key", secret = true, key = "openai" }]
 
@@ -3111,7 +3165,9 @@ ask = [{ field = "key", what = "an OpenAI key", secret = true, key = "openai" }]
 what = "voice notes in a voice you pick"
 group = "media"
 default = "off"
-abilities = ["voice_note"]
+abilities = [
+  "voice_note",
+]
 needs = ["key:openai", "key:fish", "program:ffmpeg", "program:ffprobe"]
 requires = ["openai"]
 ask = [{ field = "key", what = "a Fish Audio key", secret = true, key = "fish" }]
@@ -3120,19 +3176,96 @@ ask = [{ field = "key", what = "a Fish Audio key", secret = true, key = "fish" }
 what = "PDFs and pictures from Word, Excel, slides and TeX"
 group = "media"
 default = "on"
-abilities = ["render", "latex", "page-picture"]
+abilities = [
+  "render",
+  "latex",
+  "page-picture",
+]
 needs = ["program:soffice|libreoffice", "program:latexmk", "program:pdflatex", "program:bwrap"]
 
 [menu.self-upgrades]
 what = "builds its own upgrades from what you ask for, each merged after a check"
 group = "self"
 default = "off"
-abilities = ["needs", "turn-down", "plugin-builds", "github-state", "red-checks", "held-branch"]
+abilities = [
+  "needs",
+  "turn-down",
+  "plugin-builds",
+  "github-state",
+  "red-checks",
+  "held-branch",
+]
 needs = ["later", "key:github"]
 
 [menu.core]
 what = "always on: memory, rooms, jobs, workers, the gates and the docs"
 group = "core"
 default = "on"
-abilities = ["abilities", "assistant-ask", "assistant-files", "assistant-hand", "attachments", "browser-folder", "browser-uploads", "capture", "claude-docs", "data-science", "delete-outside", "evidence-ledger", "gates", "harness-code", "harness-docs", "job-cards", "job-fires", "jobs", "lesson-keeps", "lesson-owner-word", "lesson-pins", "logins-now", "memory-index", "mention-recall", "new-room", "open-loops", "owner-config", "person-logins", "person-writes", "pictures", "plugin-code", "prompt-diff", "read-memory", "recall", "recall-bench", "recall-pack", "remember", "retention", "room-admin", "room-files", "room-people", "room-settings", "room-sites", "room-usage", "rule-shape", "rules-changed", "schedule", "sheet", "stance", "standing-rooms", "standing-word", "topic-recall", "topic-triggers", "trusted", "unsend", "usage-back", "work-deletes", "work-writes", "worker-addons", "worker-branch", "worker-code", "worker-files", "worker-folder", "workers", "yerk-docs"]
+abilities = [
+  "abilities",
+  "assistant-ask",
+  "assistant-files",
+  "assistant-hand",
+  "attachments",
+  "browser-folder",
+  "browser-uploads",
+  "capture",
+  "claude-docs",
+  "data-science",
+  "delete-outside",
+  "evidence-ledger",
+  "gates",
+  "harness-code",
+  "harness-docs",
+  "job-cards",
+  "job-fires",
+  "jobs",
+  "lesson-keeps",
+  "lesson-owner-word",
+  "lesson-pins",
+  "logins-now",
+  "memory-index",
+  "mention-recall",
+  "new-room",
+  "open-loops",
+  "owner-config",
+  "person-logins",
+  "person-writes",
+  "pictures",
+  "plugin-code",
+  "prompt-diff",
+  "read-memory",
+  "recall",
+  "recall-bench",
+  "recall-pack",
+  "remember",
+  "retention",
+  "room-admin",
+  "room-files",
+  "room-people",
+  "room-settings",
+  "room-sites",
+  "room-usage",
+  "rule-shape",
+  "rules-changed",
+  "schedule",
+  "sheet",
+  "stance",
+  "standing-rooms",
+  "standing-word",
+  "topic-recall",
+  "topic-triggers",
+  "trusted",
+  "unsend",
+  "usage-back",
+  "work-deletes",
+  "work-writes",
+  "worker-addons",
+  "worker-branch",
+  "worker-code",
+  "worker-files",
+  "worker-folder",
+  "workers",
+  "yerk-docs",
+]
 needs = []
