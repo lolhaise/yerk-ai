@@ -45,8 +45,8 @@ class ConsoleChannel:
             self.progress(room, card)
         return self._out({"room": room, "notice": text, "inbound": inbound})
 
-    def silent(self, room: str, inbound: list[str], card: str, key: str | None = None) -> list[str]:
-        self.progress(room, card)                 # nothing on stdout: a final of exactly NO_REPLY posts nothing
+    def silent(self, room: str, inbound: list[str], card: str | None, key: str | None = None, how: str = "") -> list[str]:
+        self.progress(room, card or f"(gone: {how})")   # nothing on stdout: a final of exactly NO_REPLY posts nothing
         return []
 
     async def send_text(self, room: str, text: str, key: str | None = None, inbound: str = "") -> list[str]:

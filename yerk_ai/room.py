@@ -45,7 +45,8 @@ adapter's event loop.
   naming what is owed (nothing that already landed under the turn's key is sent again); a final of exactly NO_REPLY
   posts nothing, its card kept saying the room read the message and had nothing to add, ledgered `silent`, and the
   quiet line before it goes when the room said nothing since, so one stands (a watched message's verdict owed by a
-  `watch_audit` room: the card says none came, and stays); a final
+  `watch_audit` room: the card says none came, and stays); it leaves no card when the turn had posted its answer with
+  `send` before it ended, or was told for a job that asks for none (_no_card); a final
   text that only reports a filing (`remember`, `schedule`, `hold`, `settings`) bounces once (stub); a final opening with
   a note to itself before the answer (its plan for the reply, a rulebook tag) bounces once (note); in a room without
   people, a final holding a mark the install retired ([gates] retired_marks) outside a fenced block bounces once
@@ -107,6 +108,8 @@ class Inbound:
     sent: str = ""                        # the exact text written to stdin (a recap or the fold's line ahead of it too): what its replay carries
     made: str = ""                        # a worker's report: written only into a session made for this audience (RELAY_HELD else)
     held: str = ""                        # a note's, a watch's or a transcripts turn's own line in its place there (RELAY_HELD unset)
+    card: bool = True                     # False: told for a job that asks for no card (jobs.card_of), so its turn, when it ends
+                                          # silent, leaves none; True again where `held`'s line is written: that line is owed
     by: str = ""                          # who sent it on the channel: its Discord author's id (a site's webhook id), "several"
                                           # for a watched channel's hold merged from more than one; "" from elsewhere
     cut: tuple[tuple[str, str, str], ...] = ()   # the reply to it a restart cut (discord.py _cut): the session that was cut, the
@@ -273,8 +276,8 @@ class Channel(Protocol):
               card: str | None = None, key: str | None = None) -> list[str]: ...
     def notice(self, room: str, text: str, inbound: list[str],        # a visible failure: the card kept with
                card: str | None = None, key: str | None = None) -> list[str]: ...  # `card`, else `text` posted
-    def silent(self, room: str, inbound: list[str], card: str,         # a final of exactly NO_REPLY: nothing posted,
-               key: str | None = None) -> list[str]: ...              # the card kept with `card`
+    def silent(self, room: str, inbound: list[str], card: str | None,  # a final of exactly NO_REPLY: nothing posted,
+               key: str | None = None, how: str = "") -> list[str]: ...   # the card kept with `card`; None: it goes (`how`: why)
     def taken(self, room: str, message_id: str) -> None: ...         # a fold Claude Code took into the running reply: marked
     def waiting(self, room: str, message_id: str) -> None: ...       # a message queued behind a running turn: marked
     def unwait(self, room: str, message_id: str) -> None: ...        # ... and that mark off where it is written
@@ -1911,8 +1914,8 @@ class Room:
                 fresh, recap, under, answering = True, AUDIENCE_RECAP if note else None, now, now   # while the pack was
                 continue                          # built), it is never written to: the run starts fresh for who it answers
             for m in resend:                      # a report briefed for others than the session it is written into (`made`, read
-                if m.made and not answers(made, m.made):   # once; unstamped, the owner's), never the conf again: the line alone
-                    m.text, m.must, m.made = m.held or words.RELAY_HELD, "", ""
+                if m.made and not answers(made, m.made):   # once; unstamped, the owner's), never the conf again: the line alone,
+                    m.text, m.must, m.made, m.card = m.held or words.RELAY_HELD, "", "", True   # owed to the room, card and all
             drained: list[Inbound] = []           # what waited meanwhile and is written into the turn as it starts (_drain)
             with self.lock:                       # Room.stop sets `stopped` under this lock: it sees `reading`
                 halted = self.stopped             # and TERMs the process, or nothing is written here
@@ -2097,9 +2100,14 @@ class Room:
             if covered and all(m.cap for m in covered):         # harness messages only: held to their cap
                 text = fit(text, min(m.cap for m in covered), [m.must for m in covered])
             quiet = text.strip() == words.NO_REPLY            # read, nothing to add (a watched channel's message): no post
+            how, said = self._no_card(ids, covered) if quiet else ("", [])
             try:
-                self._guard(self.turn_key, self._card_fits() if quiet else None)   # a silent turn's post is its card
-                if quiet:
+                if not said:                      # else its answer met its own comparison as it went out, and this end says no more
+                    self._guard(self.turn_key, self._card_fits() if quiet and not how else None)   # a silent turn's post is its card
+                if how:
+                    self.channel.silent(self.name, ids, None, key=self.turn_key, how=how)
+                    reply_ids = said
+                elif quiet:
                     head = f"{words.NOT_DONE} {words.NO_VERDICT}" if self._owed_verdict(ids) else f"{words.DONE} {words.QUIET}"
                     reply_ids = self.channel.silent(self.name, ids, self.card.render(head=head), key=self.turn_key)
                 else:
@@ -2125,6 +2133,18 @@ class Room:
                     return ("fresh" if self.pending else "done"), turn
             started, hop, recapped = time.time(), None, False
             self._new_card()
+
+    def _no_card(self, ids: list[str], covered: list[Inbound]) -> tuple[str, list[str]]:
+        """Why a quiet end (a final of exactly NO_REPLY) leaves no card, and the posts that answered its messages: the turn had
+        posted its answer, its own sends still standing in this room (Ledger.turn_posts; one the owner's command line made
+        meanwhile has this turn's key and no session's words, OWN: not the turn's), or every message it covered was told for a
+        job that asks for no card (Inbound.card), so one without that keeps it. ("", []): the card is kept saying how it ended,
+        and always where a verdict was owed."""
+        if self._owed_verdict(ids):
+            return "", []
+        if said := [str(r["message_id"]) for r in self.ledger.turn_posts(self.name, self.turn_key) if r["audience"] != OWN]:
+            return words.CARD_SPOKE, said
+        return words.CARD_NONE if covered and not any(m.card for m in covered) else "", []
 
     def _owed_verdict(self, ids: list[str]) -> bool:
         """A `watch_audit` room's turn on a message its inbound row places in the channel the room watches: a verdict was owed,
