@@ -11,6 +11,7 @@ import argparse
 import asyncio
 import contextlib
 import contextvars
+import dataclasses
 import difflib
 import errno
 import fcntl
@@ -246,8 +247,15 @@ class Yerkd:
         self.pipeline = pipeline.Pipeline(self)                  # a need from filed to live with no person (pipeline.py)
         self.workers.most = self.pipeline.most                   # a need's workers' own line on an account ([needs] at_once)
         self.gates = gates.settings(self.conf.get("gates"))      # the rule-based gates (DESIGN 8)
-        self.workers.gate = {"trash": list(self.gates.trash), "private": str(self.private),   # workers pass them too
-                             "external": self.gates.external}
+        # each room's own: the approval rules it does without (rooms.toml gates_off, an owner room's alone), else the old
+        # yerkd.toml [gates] off for an owner room with no gates_off; a room with people keeps every rule (gates.room_external)
+        self.room_gates = {n: dataclasses.replace(self.gates, external=gates.room_external(self.gates.external, c, self.gates.old_off))
+                           for n, c in self.room_confs.items()}
+        if self.gates.old_off:
+            log.warning("yerkd.toml [gates] off now reaches the owner's rooms alone, and only a room with no gates_off; a room with "
+                        "people keeps every rule. Move its names to rooms.toml [defaults] gates_off")
+        self.workers.gate = {"trash": list(self.gates.trash), "private": str(self.private),   # workers pass them too: the whole
+                             "external": self.gates.external, "old_off": list(self.gates.old_off)}   # list, cut per room (Workers.room_gate)
         self.rebuild_running = gates.rebuild_running
         self.rewrites: dict[str, tuple[str, str, str]] = {}      # tool_use id -> (room, the trash command, its paths' names)
         self.worded: set[str] = set()                            # inbound ids whose approval word was used
@@ -1852,7 +1860,7 @@ class Yerkd:
                                named + [a for a in self.accounts if a not in named], self.cooldowns, self.failures,
                                room_settings(self.room_confs[report], self.state, report, self.models)["model"][0],
                                head=texts.head(self.imessage()))       # a photo in their texts is looked at over the hands' ssh
-        out = "text-out" in self.gates.external                # [gates] off = ["text-out"]: no text goes, one left waiting included
+        out = "text-out" in self.room_gates[report].external    # its report room's gates_off names text-out: no text goes, one left waiting included
         self.holds = tholds.Holds(conf, tpeople.path(self.private, conf), self.state, self.ledger, self.texting_to, wrote.last,
                                   self.texting_show, out=out, window_s=self.gates.window_s, word=self.gates.word)
         file = tpeople.path(self.private, conf)
@@ -3946,9 +3954,10 @@ class Yerkd:
         name)."""
         tool, ti = str(payload.get("tool_name") or ""), dict(payload.get("tool_input") or {})
         v = None
+        s = self.room_gates.get(name, self.gates)               # the room's own approval rules (gates.room_external)
         if tool == "Bash":
             work = self.state / "rooms" / name / "work"
-            v = gates.check_shell(str(ti.get("command") or ""), str(payload.get("cwd") or work), self.gates, root=str(work),
+            v = gates.check_shell(str(ti.get("command") or ""), str(payload.get("cwd") or work), s, root=str(work),
                                   way=words.DELETE_WAY if self.owner(name) else "", work_trash=True)   # its own trash (gates.moved)
             if v and v.new_input is not None:
                 v.new_input = {**ti, **v.new_input}
@@ -3968,7 +3977,7 @@ class Yerkd:
         if v is None and tool == "mcp__yerk__schedule" and ti.get("action") == "add" and (later := self.unserved(str(ti.get("room") or ""))):
             v = gates.Verdict("schedule", "deny", words.JOB_NOT_SERVED.format(room=later), detail=f"{later}: served from the restart")
         key, shown, cwd = "", "", str(payload.get("cwd") or self.state / "rooms" / name / "work")
-        hit = gates.external_hit(tool, ti, name, self.gates, self.room_confs) if v is None else None
+        hit = gates.external_hit(tool, ti, name, s, self.room_confs) if v is None else None
         to = gates.room_named(str(ti.get("room") or ""), self.room_confs) if hit and hit[0] == gates.STANDING else None
         if hit and to and (given := self.standing(name).get(to)):        # the owner's standing word for that room: no hold
             v = gates.Verdict("approval", "standing", detail=f"{hit[1]}: {hit[2]}; on the owner's standing word, {given.get('by')}", rule=hit[0])
