@@ -110,9 +110,12 @@ def cmd_room(a: argparse.Namespace) -> int:
         from .channels.page import address
         print(address(state_dir(a.state), a.room, a.here))
         return 0
+    if a.if_unanswered and not a.back:          # a condition on the way back, never dropped unsaid
+        print("--if-unanswered goes with --back: yerk room freshen ROOM --back --if-unanswered", file=sys.stderr)
+        return 2
     if a.action in ("stop", "freshen"):         # one plain line back (Room.stop; Room.freshen, Room.back)
-        out = _control(a.state, {"stop": a.room}, 60) if a.action == "stop" else \
-            _control(a.state, {"freshen": a.room, **({"back": True} if a.back else {})}, 120)
+        back = {"back": True, **({"if_unanswered": True} if a.if_unanswered else {})} if a.back else {}
+        out = _control(a.state, {"stop": a.room}, 60) if a.action == "stop" else _control(a.state, {"freshen": a.room, **back}, 120)
         print(out.get("line") or out.get("error") or json.dumps(out))
         return 0 if out.get("ok") else 1
     out = _control(a.state, {a.action: a.room}, 900 if a.action == "compact" else 60)
@@ -1061,6 +1064,7 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--here", action="store_true", help="page: the box's own 127.0.0.1 address, where [page] listen or address "
                    "names the host other screens reach")
     r.add_argument("--back", action="store_true", help="freshen: back to the session the room was moved from")
+    r.add_argument("--if-unanswered", action="store_true", help="freshen --back: refused when the room answered any turn since the move")
     r.add_argument("--private", help="add: private folder (default: $YERK_PRIVATE, else the fake example layer)")
     r.add_argument("--state", help="state folder (default: $YERK_STATE, else ~/.local/state/yerk)")
     im = sub.add_parser("import", help="a chat's whole history into the day logs, no room made: discord:<channel or thread id>, "

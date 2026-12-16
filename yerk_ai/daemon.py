@@ -3464,12 +3464,14 @@ class Yerkd:
         (self.state / "rooms" / room / "last-session").unlink(missing_ok=True)
         return {"ok": True, "line": words.NEW_NEXT}
 
-    async def room_freshen(self, room: str, back: bool = False) -> dict[str, Any]:
+    async def room_freshen(self, room: str, back: bool = False, if_unanswered: bool = False) -> dict[str, Any]:
         """`yerk room freshen ROOM`: the room's next compacted copy moves to a fresh session seeded with its summary
-        (Room.freshen); `back`: a moved room goes back to the session it was moved from (Room.back). One plain line."""
+        (Room.freshen); `back`: a moved room goes back to the session it was moved from (Room.back), with `if_unanswered`
+        only while it has answered no turn since the move. One plain line."""
         if room not in self.rooms:
             return {"ok": False, "line": words.FRESHEN_NO_ROOM.format(room=room)}
-        ok, line = await asyncio.to_thread(self.rooms[room].back if back else self.rooms[room].freshen)
+        r = self.rooms[room]
+        ok, line = await (asyncio.to_thread(r.back, if_unanswered=if_unanswered) if back else asyncio.to_thread(r.freshen))
         return {"ok": ok, "room": room, "line": line}
 
     async def room_stop(self, room: str) -> dict[str, Any]:
@@ -4109,8 +4111,8 @@ class Yerkd:
                 return {"ok": False, "line": words.FRESHEN_NO_ROOM.format(room=name)}
             out = await self.room_stop(name)            # its ok, read in Room.stop's one hold of the lock: a turn ran, and is stopped
             return {"ok": out["ok"], "room": name, "running": out["ok"], "line": out["line"]}
-        if "freshen" in payload:                        # `yerk room freshen ROOM [--back]`: a move to a fresh session, or back
-            return await self.room_freshen(str(payload["freshen"]), bool(payload.get("back")))
+        if "freshen" in payload:                        # `yerk room freshen ROOM [--back [--if-unanswered]]`: a move to a fresh session, or back
+            return await self.room_freshen(str(payload["freshen"]), bool(payload.get("back")), bool(payload.get("if_unanswered")))
         if payload.get("compact"):
             target = self.rooms.get(str(payload["compact"]))
             if target is None:
