@@ -1239,7 +1239,14 @@ class DiscordChannel:
         _again's second try meet them too. One whose reply a planned stop cut (its row's `cut_turn`) carries what was cut and
         what of it is done (_cut), told to the session that was cut alone (Room._write). What runs keeps its row's time of
         receipt (Inbound.received), never the re-submit's: the approval word reads it (Ledger.approve's `before`). Whatever else
-        it hits is raised, for recover."""
+        it hits is raised, for recover. One whose cut turn ended ok and put every part of its reply in the room (the stop came
+        between the last post and `answered`) is ended answered: nothing run, nothing posted, its session never written again."""
+        if (turn := str(row.get("cut_turn") or "")) and (turn_id := self.ledger.turn_ok(turn)) is not None and \
+                (parts := self.ledger.deliveries_of(room.name, turn)) and all(p["state"] == "sent" for p in parts):
+            self.ledger.inbound_set(row["message_id"], state="answered", answered=time.time(), turn_id=turn_id,
+                                    reply_ids=",".join(str(p["message_id"]) for p in parts), note="its reply was in the room before the restart")
+            await self._react(cid, row["message_id"], DONE, remove=ACK)
+            return
         if (attempts := int(row["attempts"] or 0)) >= 2 or int(row.get("cuts") or 0) > CUT_MOST:
             await self._post(room.name, f"{words.NOT_DONE} {words.NOT_RUN_AGAIN}", "notice", [row["message_id"]])
             self.ledger.inbound_set(row["message_id"], state="abandoned", note="redelivered once already" if attempts >= 2 else

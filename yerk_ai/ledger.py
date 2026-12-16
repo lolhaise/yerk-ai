@@ -973,6 +973,11 @@ class Ledger:
         r = self._select("SELECT id FROM turns WHERE turn_key = ? ORDER BY id DESC LIMIT 1", (turn_key,))
         return int(r[0]["id"]) if r else None
 
+    def turn_ok(self, turn_key: str) -> int | None:
+        """The id of the newest turn of key `turn_key` when it ended ok (its turns row's outcome), else None."""
+        r = self._first("SELECT id, outcome FROM turns WHERE turn_key = ? ORDER BY id DESC LIMIT 1", (turn_key,))
+        return int(r["id"]) if r and r["outcome"] == "ok" else None
+
     # attachments and cards
     def attachment(self, **row: Any) -> int:
         return self._insert("attachments", {"at": time.time(), **row})

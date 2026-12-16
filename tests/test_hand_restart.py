@@ -1,12 +1,14 @@
-"""Checks an owner room's ask handed to the box's hand command across a restart (daemon.hand, handed, rehand). The hand runs in a
-unit of its own (here the stand-in of conftest's Hands), its row written when it is handed: the next start tells an answer that came
-while yerkd was down, watches again a hand still running, says once that one was cut, and keeps one ask a room at a time; a stop
-never waits on a hand. Rooms, ids and texts are placeholders."""
+"""Checks an owner room's ask handed to the box's hand command across a restart (daemon.hand, handed, rehand), and a reply the stop
+caught after its last post (discord.py _reopen). The hand runs in a unit of its own (here the stand-in of conftest's Hands), its row
+written when it is handed: the next start tells an answer that came while yerkd was down, watches again a hand still running, says
+once that one was cut, and keeps one ask a room at a time; a stop never waits on a hand. A reply wholly in the room is never taken
+up again. Rooms, ids and texts are placeholders."""
 from __future__ import annotations
 
 import asyncio
 import json
 import os
+import re
 import signal
 import time
 from datetime import datetime
@@ -14,10 +16,12 @@ from datetime import datetime
 from fake_channel import ConsoleChannel
 from test_ask import ANSWER, ASKED, handing
 from test_discord import OWNER, ROOM_CH, Client
-from test_restart_at_once import until
+from test_restart_at_once import adapter, cut_line, until
+from test_room import Chan, env  # noqa: F401  (env: the room fixture)
 
-from yerk_ai import handoff, words
+from yerk_ai import handoff, hidden, words
 from yerk_ai.channels.discord import DiscordChannel
+from yerk_ai.config import audience
 from yerk_ai.daemon import Yerkd
 
 WHO, ROOM = "the other assistant", "example-room"
@@ -152,3 +156,53 @@ def test_t16_a_stop_with_a_hand_in_flight_ends_as_fast_as_one_without(tmp_path, 
     began = time.monotonic()
     asyncio.run(go())
     assert time.monotonic() - began < 5.0
+
+
+def stopped_after(ledger, room, outcome, parts):
+    """A message whose turn the stop cut after it was recorded with `outcome` and its reply's `parts` (body, state) planned."""
+    ledger.inbound_add("7", room.name, str(ROOM_CH), "owner", 20, audience=audience(room.name, room.conf))
+    ledger.inbound_set("7", state="running", attempts=1)
+    ledger.record(room=room.name, session_id="sid-x", started=time.time() - 30, outcome=outcome, turn_key="T7")
+    for i, (body, state) in enumerate(parts):
+        ledger.delivery_plan(f"T7:{i}", room.name, "reply", body, "7")
+        ledger.delivery_set(f"T7:{i}", state=state, **({"message_id": str(900 + i), "sent": time.time()} if state == "sent" else {}))
+    assert ledger.cut(room.name, "T7", "sid-x", time.time() - 30, {"7": 0}) == 1
+
+
+def next_start(make, ledger, tmp):
+    """The next start's recovery of the room's channel, every message it hands the room kept instead of run."""
+    room = make(Chan())
+    handed = []
+    room.submit = lambda msg: handed.append(msg)
+    d, ch = adapter(ledger, tmp, room, {"7": "when is the roof done"})
+    asyncio.run(d.recover(ROOM_CH, room))
+    return handed, ch
+
+
+def test_t17_a_reply_wholly_posted_and_recorded_that_the_stop_caught_before_answered_is_ended_answered_and_never_run(env):  # noqa: F811
+    """The stop came after the last part of the reply was posted and recorded, before `answered`: the next start ends the message
+    answered, its note saying why, and runs nothing, posts nothing, writes its session nothing. A turn not recorded ok is taken up
+    again as before, every part sent or not."""
+    make, ledger, tmp = env
+    stopped_after(ledger, make(Chan()), "ok", [("The roof is done on Tuesday.", "sent"), ("After the rain stops.", "sent")])
+    handed, ch = next_start(make, ledger, tmp)
+    row = ledger.inbound_get("7")
+    assert (handed, ch.sent) == ([], [])
+    assert (row["state"], row["reply_ids"], row["note"]) == ("answered", "900,901", "its reply was in the room before the restart")
+    ledger.inbound_set("7", state="running", answered=None, note=None)
+    ledger.db.execute("UPDATE turns SET outcome = 'failed' WHERE turn_key = 'T7'")
+    handed, ch = next_start(make, ledger, tmp)
+    assert [m.id for m in handed] == ["7"] and ch.sent == []
+
+
+def test_t17b_a_reply_one_part_of_which_never_went_out_is_taken_up_again_naming_the_part_in_the_room(env):  # noqa: F811
+    """One part of the recorded reply never went out: the message is taken up again as before, its line to the cut session naming
+    the part that is in the room."""
+    make, ledger, tmp = env
+    stopped_after(ledger, make(Chan()), "ok", [("The roof is done on Tuesday.", "sent"), ("After the rain stops.", "failed")])
+    handed, ch = next_start(make, ledger, tmp)
+    [msg] = handed
+    assert msg.id == "7" and ch.sent == [] and ledger.inbound_get("7")["state"] == "running"
+    [(session, line, _)] = msg.cut
+    said = words.CUT_SAID.format(said="The roof is done on Tuesday.")
+    assert session == "sid-x" and re.sub(r"a restart \d+ s ago", "a restart 0 s ago", line) == "\n" + hidden.out(cut_line(parts=said))
