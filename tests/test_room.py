@@ -225,6 +225,18 @@ def test_covered_by_counts_each_message_a_replay_carries():
     assert covered_by([], ["a"]) == 0
 
 
+def test_a_message_that_comes_while_the_daemon_stops_opens_no_card_and_waits_for_the_next_start(env):
+    """Seen live 2026-12-15: two pictures were still loading when the stop came, the room was closed, and the message then opened a
+    card that outlived the process. It opens nothing now: its row stays open, which is what the next start runs."""
+    make, ledger, _ = env
+    chan = Chan()
+    room = make(chan)
+    room.shutdown()
+    assert send(room, ledger, "1", "hello") == "closing"
+    assert chan.cards == [] and not room.busy and not room.queue
+    assert [r["message_id"] for r in ledger.inbound_open("r")] == ["1"]
+
+
 def test_idle_process_closes_and_the_next_message_resumes(env):
     make, ledger, tmp_path = env
     chan = Chan()

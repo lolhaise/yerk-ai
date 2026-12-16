@@ -62,7 +62,7 @@ import shutil
 import sqlite3
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from fnmatch import fnmatchcase
 from pathlib import Path
 from types import SimpleNamespace
@@ -72,6 +72,7 @@ from zoneinfo import ZoneInfo
 import aiohttp
 import discord
 from discord.http import handle_message_parameters
+from discord.utils import time_snowflake
 
 from .. import addons, files as extracted, nolink, pictures, status, transcribe, watch, words
 from ..config import EFFORTS, uncapped, write_private
@@ -335,6 +336,7 @@ class DiscordChannel:
         self.loop: asyncio.AbstractEventLoop | None = None
         self.connected = False                   # /status: the gateway said ready (yerk deploy's proof)
         self.recovered = False
+        self.began = datetime.now(timezone.utc)   # a post older than this is an earlier process's (_unrecorded)
         self.edits: dict[str, str] = {}           # message id -> the edit already taken (its edited_at)
         self.people: dict[int, frozenset[int]] = {}   # channel id -> the user ids answered there besides the owner
         self.sites: dict[int, frozenset[int]] = {}    # a room's own channel id -> the webhooks answered there as its person
@@ -1170,6 +1172,7 @@ class DiscordChannel:
                     with contextlib.suppress(discord.HTTPException):
                         await ch.get_partial_message(int(c["message_id"])).delete()
                     self.ledger.card_close(c["message_id"], "removed after a restart")
+                await self._unrecorded(ch, room.name)
             except Exception as e:                         # the messages are still walked
                 log.warning("room %s: channel %s: old cards not removed after the restart: %s", room.name, cid, fault(e))
             try:
@@ -1198,6 +1201,20 @@ class DiscordChannel:
                 log.warning("room %s: message %s in channel %s left as it was: %s", room.name, mid, cid, fault(e))
         if caught is not None:
             raise caught
+
+    async def _unrecorded(self, ch: Any, room: str) -> None:
+        """A card the old process posted and never wrote down, its end coming between the post and the row: no row names it, so
+        nothing would edit or remove it, and it would stand over the answer saying "working on it" for good (seen 2026-12-15).
+        Looked for only where a message was left open, since a card is posted for one: among the channel's newest posts, Yerk
+        AI's own from before this process, a card's first line and nothing more, that the ledger does not know."""
+        if not self.ledger.inbound_open(room):
+            return
+        ours, now = {words.line(f"{words.WORKING} {x}") for x in (words.START, words.COMPACTING, words.AFTER_FAILED)}, time_snowflake(self.began)
+        async for m in ch.history(limit=20):
+            if m.author.id == self._me() and m.id < now and m.content in ours and not self.ledger.is_posted(room, str(m.id)):
+                with contextlib.suppress(discord.HTTPException):
+                    await m.delete()
+                    log.info("room %s: a card no row named was removed after the restart", room)
 
     async def _reopen(self, ch: Any, cid: int, room: Room, row: dict[str, Any]) -> None:
         """One open message of recover's: read back and handed to the room, or held when the channel is a watched one; ended

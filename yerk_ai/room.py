@@ -980,6 +980,8 @@ class Room:
 
     def submit(self, msg: Inbound) -> str:
         with self.lock:
+            if self.closing:                      # the daemon is stopping (shutdown): no card, no turn. Its row stays open and the
+                return "closing"                  # next start runs it; a card posted now outlived the process (2026-12-15)
             msg.prev_human = self.last_human
             if msg.sender != HARNESS:
                 self.last_human = msg.received

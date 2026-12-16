@@ -5,11 +5,13 @@ import asyncio
 import os
 import sqlite3
 import threading
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace as NS
 
 import aiohttp
 import discord
 import pytest
+from discord.utils import time_snowflake
 
 import yerk_ai.channels.discord as dmod
 from yerk_ai import words
@@ -293,6 +295,26 @@ def test_a_crash_after_the_post_finds_the_reply_and_posts_nothing(dc):
     run(d.recover(ROOM_CH, room))
     assert ch.sent == [] and d.ledger.deliveries("test-room")[0]["message_id"] == "777"
     assert d.ledger.inbound_get("5")["reply_ids"] == "777"
+
+
+def test_recover_removes_a_card_the_old_process_posted_and_never_wrote_down_and_nothing_else(dc):
+    """Seen live 2026-12-15: a message came in the second the daemon was stopped, its card was posted, and the process ended
+    before the card's row was written. The next start answered the message under a card of its own, and "working on it" stood
+    over the answer for good."""
+    d, client, room = dc
+    ch, card = client.chans[ROOM_CH], f"{words.WORKING} {words.START}"
+    live = time_snowflake(datetime.now(timezone.utc) + timedelta(minutes=1))
+    d.ledger.outbound(room="test-room", channel=str(ROOM_CH), kind="progress", message_id="703", chars=len(card))
+    ch.past = [Msg(ch, live, card, author=BOT),                        # this process's own, its row not written yet
+               Msg(ch, 705, card, author=12), Msg(ch, 704, f"{card} tonight, then dinner", author=BOT),
+               Msg(ch, 703, card, author=BOT),                         # a card the ledger knows
+               Msg(ch, 702, card, author=BOT)]                         # the one no row names
+    run(d.recover(ROOM_CH, room))
+    assert [m.id for m in ch.past if m.deleted] == []                  # no message was left open: nothing is looked for
+    d.ledger.inbound_add("701", "test-room", str(ROOM_CH), "owner", 5)
+    ch.old[701] = Msg(ch, 701, "hello", author=OWNER)
+    run(d.recover(ROOM_CH, room))
+    assert [m.id for m in ch.past if m.deleted] == [702] and [m.id for m in room.got] == ["701"]
 
 
 def test_recover_leaves_the_card_a_turn_of_this_process_posted_and_still_removes_the_old_ones(dc):
