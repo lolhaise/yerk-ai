@@ -27,7 +27,7 @@ from yerk_ai.ledger import MIGRATIONS, Ledger
 from yerk_ai.room import Inbound
 
 
-def test_a_stop_mid_turn_leaves_the_messages_open_and_the_next_start_runs_them_once_marked(env):
+def test_a_stop_mid_turn_leaves_the_messages_open_marked_with_the_turn_and_untried_and_the_next_start_runs_them_once(env):
     make, ledger, tmp = env
     chan = Chan()
     room = make(chan)
@@ -36,16 +36,19 @@ def test_a_stop_mid_turn_leaves_the_messages_open_and_the_next_start_runs_them_o
         if room.reading and room.rp is not None and room.rp.alive():
             break
         time.sleep(0.02)
-    t0 = time.time()
+    t0, key = time.time(), room.turn_key
+    assert ledger.inbound_get("1")["attempts"] == 1 and ledger.inbound_get("1")["cut_turn"] is None
     assert room.shutdown() is True                    # a turn was cut
     wait_idle(room)
     assert time.time() - t0 < 10
-    assert ledger.inbound_get("1")["state"] == "running" and chan.notices == [] and chan.replies == []
+    row = ledger.inbound_get("1")                     # the turn's key on it, and the run it was cut in is no try of it
+    assert (row["state"], row["cut_turn"], row["attempts"]) == ("running", key, 0) and chan.notices == [] and chan.replies == []
     assert room.rp is None or not room.rp.alive()
-    again = make(chan)                                # the next start: the adapter's recovery pass runs it once, marked
-    again.submit(Inbound("1", "owner", "SLOW please\n[redelivered after a restart]", attempt=1))
+    again = make(chan)                                # the next start: the adapter's recovery pass runs it once (_reopen)
+    again.submit(Inbound("1", "owner", "SLOW please\n[redelivered after a restart]", attempt=0))
     wait_idle(again)
-    assert ledger.inbound_get("1")["state"] == "answered" and chan.replies[-1][1] == ["1"]
+    row = ledger.inbound_get("1")
+    assert (row["state"], row["cut_turn"], row["attempts"]) == ("answered", None, 1) and chan.replies[-1][1] == ["1"]
 
 
 def test_sigterm_ends_the_daemon_clean_telling_systemd_and_a_task_that_raises_still_ends_it(tmp_path, monkeypatch):

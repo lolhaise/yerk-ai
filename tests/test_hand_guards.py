@@ -70,8 +70,10 @@ def test_m14_handed_holds_an_answer_for_a_session_made_for_another_audience_at_t
     cmd, now, at = y.conf["watch"]["hand"], y.workers.answering("example-room"), datetime.now(timezone.utc)
     other = audience("example-room", {"privacy": "family"})
     assert other != now
-    asyncio.run(y.handed("example-room", ASKED, cmd, "the other assistant", at, "m-1", other))
-    asyncio.run(y.handed("example-room", ASKED, cmd, "the other assistant", at, "m-2", now))
+    for mid, made in (("ask-1", other), ("ask-2", now)):
+        argv = handoff.begin(cmd, y.state / "asks", mid, ASKED, {"who": "the other assistant", "at": at.isoformat(), "text": ASKED,
+                                                                 "made": made, "started": time.time()})
+        asyncio.run(y.handed("example-room", mid, argv))
     assert [room for room, _ in got] == ["example-room", "example-room"]
     held, said = got[0][1], got[1][1]
     assert (held.text, held.made, held.held, held.alone) == (words.HAND_HELD, "", words.HAND_HELD, True)
