@@ -70,6 +70,7 @@ The program itself: the Python package behind the `yerk`, `yerkd` and `yerk-inde
 
 ## Building its own upgrades
 
+- `changelog.py`: `yerk changelog`: prints what each change did, the newest from their files under changes/, and gathers those into CHANGELOG.md.
 - `deploy.py`: `yerk deploy`: moves the running daemon onto a new commit and proves it is up, else rolls back.
 - `git_askpass.py`: Answers git's login prompt for github.com with a token from a file, so the token stays off command lines.
 - `github.py`: Talks to GitHub: finds, reads and merges the self-upgrade loop's pull requests, and looks one up for you.

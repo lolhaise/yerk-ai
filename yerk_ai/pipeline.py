@@ -1,6 +1,6 @@
 """The needs pipeline: a missing ability a room filed (a need, see needs.py) goes built, checked, read cold by a fresh worker,
 merged, deployed and live with no person in the loop, except a change to a sensitive part, which waits for one. Yerk maintains
-itself this way: one need at a time (two open PRs that both move the code ceiling or the CHANGELOG conflict), the rest queued.
+itself this way: one need at a time (two open PRs that change the same lines conflict), the rest queued.
 
 - Start ([needs] auto, default true where the private folder holds a GitHub login and false where it holds none; false is the
   hand road of needs.py exactly): a new need starts its builder when no need
@@ -95,7 +95,7 @@ SENSITIVE = (
 BASE, SHA = "origin/main", re.compile(r"[0-9a-f]{7,64}")   # what a change is read against; a head git may be handed
 ON = ("checks", "reach")                                    # a need stuck so waits on its checks (`waiting`)
 LINE = "needs-line.json"                                    # the land line's heads for the box's CI (`line`)
-PAPERS = ("CHANGELOG.md", "abilities.toml", "docs/GUIDE.md", "budgets.toml", "tests/test_budget.py",   # what a fold settles, and
+PAPERS = ("CHANGELOG.md", "changes", "abilities.toml", "docs/GUIDE.md", "budgets.toml", "tests/test_budget.py",   # what a fold settles, and
           *(f"docs/{n}" for n in ("commands.md", "tools.md", "settings.md", "budgets.md", "hooks.md", "units.md")))   # owndocs.pages
 
 

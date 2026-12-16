@@ -701,6 +701,7 @@ def test_a_plugin_kept_in_its_own_git_repository_is_named_in_the_builders_brief_
     assert "\n## Plug-ins\n" in brief and f"`example-plugin` at {p.resolve()} (its rooms run its main)" in brief
     assert f"worktree add <your folder>/<plug-in>-wt -b need-{day}-1 <its base>`" in brief and "\N{EM DASH}" not in brief
     assert "never described in abilities.toml as out of reach" in brief and brief.index("## Plug-ins") < brief.index("## What done")
+    assert "Yerk's branch still carries the abilities entry, its file under changes/ and a budgets.toml line" in brief
     assert "## Plug-ins" not in needs.brief(row(y, day), REPO)                     # no plug-in repository: the brief as before
 
 

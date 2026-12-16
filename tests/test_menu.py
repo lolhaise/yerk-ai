@@ -3,6 +3,7 @@ built ability in exactly one entry (core included) and no described one in any; 
 needs typed, its allow tools ones the web plug-in serves, its requires naming entries with no cycle, its secret asks a key
 or a file under secrets/, its job's command a yerk subcommand); and the family read by setup alone, so the "what can you
 do" answer and `yerk abilities` are byte for byte what they were without it."""
+import json
 import re
 import shlex
 import tomllib
@@ -56,6 +57,37 @@ def test_every_built_ability_sits_in_exactly_one_menu_entry_and_no_described_one
     bad["menu"]["email"]["abilities"].append("mail-watch")
     said = misplaced(bad)
     assert sorted(said) == ["mail-watch: in 2 entries (email, mail-watch)", "web-watch: in 0 entries (none)"]
+
+
+def gone(was: dict[str, list[str]], now: dict[str, list[str]]) -> list[str]:
+    """What `now` lost of the lists in `was`: each name no longer in its list, and each list whose names stand in another order."""
+    out = []
+    for entry, names in was.items():
+        kept = [a for a in now.get(entry, []) if a in names]
+        out += [f"{entry}: {a}" for a in names if a not in kept] or [f"{entry}: in another order"] * (kept != names)
+    return out
+
+
+def test_the_menus_lists_hold_the_names_they_had_on_one_line_in_the_same_order_through_both_readers():
+    """Each [menu.*] list was one line until every list was written one name a line; what the two readers give did not change:
+    setup.menu's lists, and abilities.manifest's entries those lists name. fixtures/menu.json is the lists as tomllib read them on
+    one line, taken once from main at 0b0090c2: `git show 0b0090c2:abilities.toml | python -c 'import json, sys, tomllib;
+    print(json.dumps({n: e["abilities"] for n, e in tomllib.loads(sys.stdin.read())["menu"].items()}, indent=1))'`. A name added
+    since needs no line there; one dropped or moved fails here."""
+    was = json.loads((REPO / "tests" / "fixtures" / "menu.json").read_text())
+    now, tab = {n: e["abilities"] for n, e in setup.menu().items()}, abilities.manifest()
+    assert (len(was), sum(map(len, was.values()))) == (13, 120)
+    assert gone(was, now) == [] and gone(was, {n: [a for a in names if a in tab] for n, names in now.items()}) == []
+    bad = {**now, "core": [a for a in now["core"] if a != "jobs"], "email": now["email"][::-1]}      # the check itself: one dropped, one turned round
+    assert gone(was, bad) == ["email: in another order", "core: jobs"] and gone(was, {**now, "core": ["a-new-one", *now["core"]]}) == []
+
+
+def test_each_of_the_menus_lists_is_written_one_name_a_line():
+    """Two changes that each add an ability meet in this file only where their two names stand side by side, never on one long line."""
+    text = (REPO / "abilities.toml").read_text()
+    for name, e in doc()["menu"].items():
+        block = text.split(f"\n[menu.{name}]\n", 1)[1].split("\n[", 1)[0] + "\n"
+        assert "\nabilities = [\n" + "".join(f'  "{a}",\n' for a in e["abilities"]) + "]\n" in block, name
 
 
 def test_each_entry_s_keys_are_of_a_known_kind_its_requires_make_no_cycle_and_its_job_is_a_yerk_subcommand():

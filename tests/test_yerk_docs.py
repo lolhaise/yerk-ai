@@ -16,8 +16,9 @@ from yerk_ai import abilities, context, daemon, docs, hooks, memindex, memory, s
 from yerk_ai.config import REPO
 from yerk_ai.daemon import Yerkd
 
+CHANGE = "### example-kettle (the example kettle says when it boils)\n\n- A placeholder line on the kettle.\n"     # a change's own file
 PAGE = "The relay checklist names each step the example relay takes, in order.\n"     # a placeholder line on a placeholder page
-MINE = ["README.md", "CHANGELOG.md", "docs/GUIDE.md", "docs/tools.md", "pkg/README.md", "pkg/inner/README.md"]      # checkout's pages
+MINE = ["README.md", "CHANGELOG.md", "changes/README.md", "changes/example-kettle.md", "docs/GUIDE.md", "docs/tools.md", "pkg/README.md", "pkg/inner/README.md"]      # checkout's pages
 
 
 def git(repo: Path, *args: str) -> None:
@@ -28,7 +29,8 @@ def checkout(root: Path) -> Path:
     """A placeholder checkout git keeps: the pages OWN names, beside what is no doc of Yerk's (code, a page no pattern names, a
     tool's cache, a private layer's file, a page git does not keep) and a folder that is a link out of the tree."""
     files = {"pyproject.toml": "[project]\nname = \"example\"\n", "README.md": "# Example\n\nAn example front page.\n",
-             "CHANGELOG.md": "# Changelog\n\n- an example change\n", "docs/GUIDE.md": f"# Guide\n\n## Relays\n\n{PAGE}",
+             "CHANGELOG.md": "# Changelog\n\n- an example change\n", "changes/README.md": "# changes\n\nThe example folder.\n",
+             "changes/example-kettle.md": CHANGE, "docs/GUIDE.md": f"# Guide\n\n## Relays\n\n{PAGE}",
              "docs/tools.md": "# Tools\n\n## example_tool\n\nAn example tool's description.\n", "pkg/README.md": "# pkg\n\nThe example package.\n",
              "pkg/inner/README.md": "# inner\n", "pkg/code.py": "x = 1\n", "notes.md": "# a page no pattern names\n",
              ".cache/README.md": "# a tool's cache\n", "examples/private/persona.md": "# an example persona\n"}
@@ -86,7 +88,7 @@ def test_only_a_page_git_keeps_is_copied_and_never_one_in_the_private_or_the_sta
 def test_the_real_checkout_gives_the_front_page_the_guide_and_the_tools_page(tmp_path):
     """The pages a room asked how Yerk is built reads first are in the copy of this checkout, as the checkout has them."""
     got = docs.own(tmp_path)
-    for name in ("README.md", "docs/HOW-IT-WORKS.md", "docs/GUIDE.md", "docs/tools.md", "docs/STATUS.md", "CHANGELOG.md", "yerk_ai/README.md"):
+    for name in ("README.md", "docs/HOW-IT-WORKS.md", "docs/GUIDE.md", "docs/tools.md", "docs/STATUS.md", "CHANGELOG.md", "changes/README.md", "yerk_ai/README.md"):
         assert name in got["written"] and (docs.root(tmp_path) / docs.YERK / name).read_bytes() == (REPO / name).read_bytes(), name
     assert not [n for n in got["written"] if not n.endswith(".md") or n.startswith(("examples/private", "."))]
     folder = docs.root(tmp_path) / docs.YERK          # a page opening with front matter would be read by it, never by its sidecar
@@ -116,6 +118,30 @@ def test_a_person_rooms_read_memory_and_recall_reach_yerks_own_docs(tmp_path, mo
     assert ours.index("memory/garden.md") < ours.index("docs/yerk/docs/GUIDE.md")
     named, _, past, _ = y.recall_for("family-room", "what does the relay checklist say?")
     assert not [h for h in [*named, *past] if str(h.get("cite", "")).startswith("docs/")]           # never handed per message
+
+
+def test_a_rooms_read_memory_and_recall_reach_a_changes_own_file_as_they_reach_the_changelog(tmp_path, monkeypatch):
+    """A change's record is a file under changes/ until it is gathered into CHANGELOG.md, so a room asked what is new reads both the
+    same way, at once; after the gathering the file's copy goes and its block is in the changelog's copy, found there."""
+    home, private, state = layout(tmp_path, monkeypatch)
+    y, repo = Yerkd(private, state), checkout(tmp_path / "repo")
+    (repo / "CHANGELOG.md").write_text("# Changelog\n\n## 2026-01-03\n\n### example-lamp (the example lamp dims)\n\n- A placeholder line on the lamp.\n")
+    monkeypatch.setattr(memory, "meaning", lambda s, q, **wait: ("off", []))
+
+    def found(room: str, asked: str) -> list[str]:
+        memindex.Index(y.memory.index_db, y.memory.scope).sync()
+        return [h["cite"].rpartition(":")[0] for h in asyncio.run(y.tool_recall(room, asked, 6))["hits"]]
+    docs.own(state, repo)
+    for room in ("family-room", "example-room"):
+        assert "docs/yerk/changes/example-kettle.md" in found(room, "example kettle boils") and "docs/yerk/CHANGELOG.md" in found(room, "example lamp dims"), room
+        for page in ("changes/example-kettle.md", "CHANGELOG.md"):
+            got = asyncio.run(y.tool_read_memory(room, f"docs/yerk/{page}", 1, 20))
+            assert got["ok"] and got["text"].rstrip() == (repo / page).read_text().rstrip(), (room, page)
+    (repo / "CHANGELOG.md").write_text((repo / "CHANGELOG.md").read_text().replace("## 2026-01-03", f"## 2026-01-04\n\n{CHANGE}\n## 2026-01-03"))
+    (repo / "changes" / "example-kettle.md").unlink()
+    assert docs.own(state, repo)["removed"] == ["changes/example-kettle.md"]
+    for room in ("family-room", "example-room"):
+        assert (hits := found(room, "example kettle boils")) and "docs/yerk/CHANGELOG.md" in hits and not [c for c in hits if "/changes/example" in c], room
 
 
 def test_an_owner_rooms_and_a_sealed_rooms_read_rules_reach_the_copy(tmp_path, monkeypatch):

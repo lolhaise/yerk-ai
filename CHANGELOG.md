@@ -1,6 +1,7 @@
 # Changelog
 
 One entry per merge to main, newest first: the date, the pull request, and what a person running Yerk AI notices.
+The newest changes are one file each under `changes/` until they are gathered here; `yerk changelog` prints them with this page.
 If you run it, read down from the top to the last change you had. A change to a file your install keeps (rooms.toml,
 yerkd.toml, budgets.toml, a unit) says so under **Upgrading**, with what to do. The ledger, the small database of
 what ran, migrates itself at the next start (its schema is versioned, and a ledger newer than the code is refused
@@ -8,19 +9,6 @@ with one line, never changed); the memory search index (`yerk-index`) reads ever
 files into pieces changes.
 
 ## 2026-12-15
-
-### hidden-text-2026-12-09 (text from outside reaches the model without the characters a screen does not show)
-
-- Whatever any tool hands a room (a page, a file it reads, a search, an add-on's answer) reaches the model without Unicode
-  TAG characters or the controls that make a line read one way on screen and another way to it. A worker's and a job's too.
-- A message, typed, edited or relayed, reaches the room without them, and its line in the day log has none.
-- A live text, who sent it and the thread the texting writer reads arrive without them.
-- `yerk import` writes a text's line, and a mail's sender, subject and body, without them.
-- A tool's error, which reaches the model past every other cleaning, is cleaned where it is made: the web add-on's, its
-  browser's and Yerk AI's own tools'.
-- A flag emoji like Scotland's and a joined emoji like a family stay whole; an answer with nothing to take out goes on
-  exactly as it came.
-- **Upgrading:** nothing to do.
 
 ### people-cost-2-2026-12-15 (no text a room with people is handed names a price)
 
