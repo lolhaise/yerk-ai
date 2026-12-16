@@ -9,6 +9,12 @@
   it and every job's worker in it: a worker takes the list of the room it starts for.
 - In an owner room, a dropped rule for another room (a send, a job booked there, a worker started there) still holds the call
   toward a room with people, or toward a room it cannot name; to another owner room and to the machine room it goes.
+- That hold reads the target room's privacy as every other reader does: a room with people whose `privacy` is written
+  empty or false (`""`, `false`, `0` or `[]`) is a room with people, so an owner room's send, job or worker toward it waits
+  for the word whatever the owner's rooms drop.
+  The machine room's pass reads the sender's privacy the same way: such a room's own send, job or worker there waits too.
+- An install's own rule (yerkd.toml `[gates.external.NAME]`) is never dropped in the owner's rooms, under its own name or
+  under a built-in's: `gates_off` and the old key drop a built-in rule only as the release writes it.
 - The texting writer reads `text-out` in its report room's list, and the doctor's texting check with it.
 - **Upgrading:** from this release yerkd.toml `[gates] off` reaches the owner's rooms alone: a room with people, and every worker
   started from one, keeps every rule. Put its names in rooms.toml `[defaults] gates_off` (owner rooms carry it, as `allow`),
