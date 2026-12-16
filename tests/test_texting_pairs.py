@@ -20,11 +20,12 @@ from yerk_ai import config
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
 from yerk_ai.ledger import Ledger
-from yerk_ai.texting import holds, intake, pairs
+from yerk_ai.texting import holds, intake, pairs, writer
 from yerk_ai.texting.bridge import Bridge
 from yerk_ai.texting.people import load
 from test_texting_holds import Card
 from test_texting_link import listed
+from test_texting_writer import answer, deciding, setup as writer_setup
 
 G1, G2 = "+15550000171", "+15550000172"
 LIST = (f'[owner]\nname = "Sam"\n\n[people.gamma]\nfirst = "Gamma"\nhandles = ["{G1}"]\nsheet = "people/gamma.toml"\n\n'
@@ -374,3 +375,75 @@ def test_a_pairs_folder_that_cannot_be_made_costs_one_log_line_and_nothing_else(
     assert mine == ["texting: no reply pair kept for gamma: NotADirectoryError"]
     states = dict(w.led.db.execute("SELECT note, state FROM inbound WHERE sender = 'owner'").fetchall())
     assert states == {"the owner's own text": "filed"} and [r["state"] for r in w.led.texting_rows("gamma", "cancelled")] == ["cancelled"]
+
+
+def pack_of(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lines: str | None, folder: bool = False) -> tuple[str, Ledger, int]:
+    """One decision of the writer's (its clock and tag fixed) with `lines` as alex's pairs file (None: no file at all)."""
+    w, led = writer_setup(tmp_path, monkeypatch)
+    w.clock = lambda: 1_900_000_000.0
+    monkeypatch.setattr(writer.secrets, "token_hex", lambda n: "f00d")
+    f = tmp_path / "private" / "texting" / "replies" / "alex.jsonl"
+    if lines is not None or folder:
+        f.parent.mkdir(mode=0o700)
+        if folder:
+            f.mkdir()
+        else:
+            f.write_text(lines or "")
+    r = deciding(led, ago=900)
+    led.inbound_set("g-1", created=1_900_000_000.0 - 900)
+    monkeypatch.setenv("FAKE_CLAUDE_JSON", answer(decision="none"))
+    asyncio.run(w.decide(led.texting_get(int(r["id"])) or {}))
+    return (tmp_path / "stdin.txt").read_text(), led, int(r["id"])
+
+
+def pair(t: float, theirs: list[str], his: list[str], chose: str = "none", drafted: list[str] | None = None) -> str:
+    return json.dumps({"t": t, "chose": chose, "drafted": drafted or [], "theirs": theirs, "his": his}) + "\n"
+
+
+def fenced(pack: str) -> list[str]:
+    return [x.split(" ===")[0].removeprefix("=== ") for x in pack.split("\n") if x.startswith("=== ") and not x.startswith("=== end ")]
+
+
+def test_the_writer_reads_the_last_eight_pairs_oldest_first_between_the_sheet_and_the_thread(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """T9 (R6)."""
+    first = 1_900_000_000.0 - 900
+    rows = [pair(first - 9000 + 600 * i, [f"note {i}"], [f"reply {i}"]) for i in range(7)]
+    rows += [pair(first - 60, ["can you grab milk\nthe oat one"], ["on it\nanything else?"], "reply", ["sure"]),
+             pair(first - 30, ["x" * 900], ["y" * 900], "reply", ["z" * 300])]
+    pack, led, rid = pack_of(tmp_path, monkeypatch, "".join(rows))
+    assert fenced(pack) == ["baseline f00d", "sheet f00d", "how the owner answered f00d", "thread f00d", "their texts f00d", "memory f00d", "place f00d", "held f00d"]
+    body = pack.split("=== how the owner answered f00d ===\n")[1].split("\n=== end how the owner answered f00d ===")[0].split("\n")
+    assert len(body) == 8 and body[0].split(" | ")[1] == 'them: "note 1"' and body[5].split(" | ")[1] == 'them: "note 6"'
+    when = datetime.fromtimestamp(first - 60).astimezone().strftime("%m-%d %H:%M")
+    assert body[6] == f'{when} | them: "can you grab milk / the oat one" | chosen reply: "sure" | the owner sent: "on it / anything else?"'
+    assert len(body[7]) == 1000 and body[7].endswith("...") and "\n" not in body[7]
+    assert body[1] == f'{datetime.fromtimestamp(first - 9000 + 1200).astimezone():%m-%d %H:%M} | them: "note 2" | chosen none | the owner sent: "reply 2"'
+    assert (led.texting_get(rid) or {})["state"] == "decided"
+
+
+def test_no_pair_made_before_the_row_is_no_fence_and_the_pack_is_mains(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """T10 (R6): a person with no pairs (a guard) and one whose only pairs are from after the row's first text: the same pack,
+    byte for byte, and no fence."""
+    none, _, _ = pack_of(tmp_path / "none", monkeypatch, None)
+    after, _, _ = pack_of(tmp_path / "after", monkeypatch, pair(1_900_000_000.0 - 899, ["later"], ["much later"]) + pair(1_900_000_000.0 - 900, ["at"], ["once"]))
+    assert after == none and "how the owner answered" not in none
+    assert fenced(none) == ["baseline f00d", "sheet f00d", "thread f00d", "their texts f00d", "memory f00d", "place f00d", "held f00d"]
+
+
+def test_a_pairs_file_that_does_not_read_costs_the_fence_or_its_bad_lines_never_the_decision(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                                            caplog: pytest.LogCaptureFixture) -> None:
+    """T8 (R4), at the writer: lines that do not read are passed over; a file that cannot be read at all is no fence."""
+    caplog.set_level(logging.DEBUG)
+    first = 1_900_000_000.0 - 900
+    some, led, rid = pack_of(tmp_path / "some", monkeypatch, "{not json\n" + pair(first - 60, ["hi"], ["hey you"]) + '["a list"]\n'
+                             + json.dumps({"t": first - 50, "chose": "none", "theirs": ["ok"], "his": 7}) + "\n")
+    assert (led.texting_get(rid) or {})["state"] == "decided"
+    body = some.split("=== how the owner answered f00d ===\n")[1].split("\n=== end")[0]
+    assert body.endswith('| them: "hi" | chosen none | the owner sent: "hey you"') and "\n" not in body
+    bad, led, rid = pack_of(tmp_path / "bad", monkeypatch, "{not json\n\x00\x01\n")
+    assert (led.texting_get(rid) or {})["state"] == "decided" and "how the owner answered" not in bad
+    gone, led, rid = pack_of(tmp_path / "dir", monkeypatch, None, folder=True)
+    assert (led.texting_get(rid) or {})["state"] == "decided" and "how the owner answered" not in gone
+    said = [r.getMessage() for r in caplog.records if "pair" in r.getMessage()]
+    assert said == ["texting: a reply pair of alex did not read and is passed over: JSONDecodeError"] * 2 + \
+        ["texting: the reply pairs of alex were not read: IsADirectoryError"]

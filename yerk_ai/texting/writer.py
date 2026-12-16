@@ -25,6 +25,7 @@ from ..ledger import Ledger
 from ..lifted.classify import FailureTable
 from ..workers import mcp_config
 from .bridge import BridgeDown, BridgeError, attached, is_tapback, when_of
+from .pairs import shown as answers
 from .people import load, sheet_text
 
 log = logging.getLogger("yerk.texting")
@@ -249,7 +250,8 @@ class Writer:
         rid, key, now = int(row["id"]), str(row["person"]), self.clock()
         gs = [g for g in str(row["inbound"] or "").split(",") if g]
         got = {g: self.ledger.inbound_get(g) or {} for g in gs}
-        if now - min([float(r.get("created") or r.get("received") or now) for r in got.values()] or [now]) > self.hours * 3600:
+        since = min([float(r.get("created") or r.get("received") or now) for r in got.values()] or [now])     # its first text
+        if now - since > self.hours * 3600:
             self.ledger.texting_set(rid, state="missed", reason=words.TEXTING_TOO_OLD.format(hours=f"{self.hours:g}"))
             for g in gs:
                 self.ledger.inbound_set(g, state="missed")
@@ -274,9 +276,11 @@ class Writer:
             base = (self.file.parent / "baseline.md").read_text()
         except OSError:
             base = ""
+        said = await asyncio.to_thread(answers, self.file, key, since)     # how the owner answered them before it (pairs.py): none, no fence
         pack = "\n\n".join([words.TEXTING_PACK.format(now=f"{at:%A %Y-%m-%d %H:%M}", bucket=bucket(at, max(mine, default=None)),
                                                       owner=who.owner, first=p.first, tag=tag),
                             fence("baseline", base, tag), fence("sheet", sheet_text(who.sheets[key]), tag),
+                            *([fence("how the owner answered", said, tag)] if said else []),
                             fence("thread", "\n".join(line(r, auto=auto, shown=shown) for r in rows), tag),
                             fence("their texts", "\n".join(line(r, late, auto, shown) for r in theirs), tag), fence("memory", memory, tag),
                             fence("place", await asyncio.to_thread(self.place, at), tag), fence("held", "\n".join(holds), tag)])
