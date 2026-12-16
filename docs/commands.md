@@ -30,9 +30,9 @@ find or make a Discord room's test webhook (URL to a 0600 file)
 
 ### yerk room ACTION ROOM
 
-act on a running yerkd's room (close, compact, new: its next message starts a fresh session, as /new; freshen: its next copy moves to a fresh session seeded with its summary, --back undoes it), add one (a Discord chat moved in), or print the address of its live page (page)
+act on a running yerkd's room (close, compact; stop: its running turn ends now and for good, as /stop; new: its next message starts a fresh session, as /new; freshen: its next copy moves to a fresh session seeded with its summary, --back undoes it), add one (a Discord chat moved in), or print the address of its live page (page)
 
-- `ACTION`: one of close, compact, new, freshen, add, page
+- `ACTION`: one of close, compact, stop, new, freshen, add, page
 - `ROOM`: the room; add: NAME, for a room NAME-on-yerk
 - `--from SOURCE`: add: discord:<channel or thread id>, the chat that moves in (none: a new room, a channel of its own and no history)
 - `--person PERSON`: add: a person room, for this Discord user id, behind the wall
@@ -42,6 +42,7 @@ act on a running yerkd's room (close, compact, new: its next message starts a fr
 - `--dry-run`: add: read and print; write and send nothing
 - `--here`: page: the box's own 127.0.0.1 address, where [page] listen or address names the host other screens reach
 - `--back`: freshen: back to the session the room was moved from
+- `--if-unanswered`: freshen --back: refused when the room answered any turn since the move
 - `--private PRIVATE`: add: private folder (default: $YERK_PRIVATE, else the fake example layer)
 - `--state STATE`: state folder (default: $YERK_STATE, else ~/.local/state/yerk)
 
