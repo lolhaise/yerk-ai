@@ -251,7 +251,7 @@ def test_the_bench_shape_holds_the_three_kinds_and_the_example_set_has_the_room_
     kinds = [q["kind"] for q in json.loads(qfile.read_text())["questions"]]
     assert "room-recent" in kinds and "room-day" in kinds
     r = memory.bench(s, qfile)
-    assert sorted(r) == ["blind", "controls", "file", "k", "kept", "kinds", "lost", "ok", "questions", "rows", "top_1", "top_1_rate",
+    assert sorted(r) == ["away", "blind", "controls", "file", "k", "kept", "kinds", "lost", "ok", "questions", "rows", "top_1", "top_1_rate",
                          "top_k", "top_k_rate"]
     assert all(sorted(row) == ["control", "id", "kept", "kind", "rank", "top"] for row in r["rows"])
     assert r["kept"] == sum(1 for row in r["rows"] if row["kept"] and not row["control"]) and r["kept"] + len(r["lost"]) == r["top_k"]
@@ -477,9 +477,9 @@ def test_a_model_change_re_embeds_once_and_a_narrower_width_keeps_the_shape(tmp_
         {"id": "q1", "kind": "fact", "q": "what colour is the example kettle", "answer_tokens": ["teal"]},
         {"id": "c1", "kind": "fact", "control": True, "q": "example kettle", "answer_tokens": ["kettle"]}]}))
     b = memory.bench(s, qfile)
-    assert sorted(b) == ["blind", "controls", "file", "k", "kept", "kinds", "lost", "ok", "questions", "rows", "top_1", "top_1_rate",
+    assert sorted(b) == ["away", "blind", "controls", "file", "k", "kept", "kinds", "lost", "ok", "questions", "rows", "top_1", "top_1_rate",
                          "top_k", "top_k_rate"]
-    assert b["blind"] == [] and b["top_k"] == 1
+    assert b["blind"] == b["away"] == [] and b["top_k"] == 1
     server2.stop()
     server.stop()
     idx.close()

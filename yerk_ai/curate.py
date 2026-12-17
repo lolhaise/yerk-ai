@@ -318,11 +318,21 @@ def taken(s: memory.Settings, cards: list[Path]) -> bool:
 
 def bench(s: memory.Settings) -> dict[str, Any] | None:
     """The recall bench's two numbers, stamped with when it ran and how long it took; None with no bench to run, or a
-    blind one (a control missed, so its numbers hold nothing)."""
+    blind one (a control missed, so its numbers hold nothing). One blind because its meaning search stayed away gives no number
+    either, only `away`, how many questions ran on keywords alone: `unheld` says which of the two it was."""
     t = time.time()
     r = memory.bench(s) if s.bench.is_file() else {}
+    if r.get("ok") and r.get("away"):
+        return {"away": len(r["away"])}
     return {"top_k": r["top_k"], "top_1": r["top_1"], "at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t)),
             "seconds": round(time.time() - t, 1)} if r.get("ok") and not r.get("blind") else None
+
+
+def unheld(b: dict[str, Any] | None) -> str:
+    """Why a run of `bench` holds no line, "" for one with numbers to hold it to."""
+    if b and b.get("away"):
+        return f"the bench ran on keywords alone for {b['away']} question(s), the meaning search was away"
+    return "" if b else "no bench to hold the lines to"
 
 
 def undo(s: memory.Settings, state: Path, backup: Path) -> list[str]:
@@ -384,8 +394,8 @@ def promote(s: memory.Settings, private: Path, state: Path, conf: dict[str, Any]
     if dry or not land:
         return out
     out["bench"] = [bench(s)]
-    if out["bench"][0] is None:
-        out["checked"].append("nothing landed: no bench to hold the lines to")
+    if reason := unheld(out["bench"][0]):
+        out["checked"].append(f"nothing landed: {reason}")
         return out
     write_private(state / RUN, json.dumps({"pid": os.getpid(), "at": at, "lines": [[c.name, x] for c, x in land]}))   # on trial
     for c in dict.fromkeys(c for c, _ in land):
@@ -397,11 +407,12 @@ def promote(s: memory.Settings, private: Path, state: Path, conf: dict[str, Any]
             out["bench"].append(bench(s))
             break
         time.sleep(1)
-    before, after = out["bench"][0], out["bench"][-1] if len(out["bench"]) > 1 else None
-    if after is None or after["top_k"] < before["top_k"] or after["top_1"] < before["top_1"]:
+    before, after = out["bench"][0], out["bench"][-1]
+    if reason := "the index did not take the lines in" if len(out["bench"]) < 2 else unheld(after) or (
+            f"the bench fell from {before['top_k']}, {before['top_1']} to {after['top_k']}, {after['top_1']}"
+            if after["top_k"] < before["top_k"] or after["top_1"] < before["top_1"] else ""):
         undo(s, state, backup)                           # blanked, never cut: a line memory.remember added since keeps its number
-        out["checked"].append("nothing landed: " + ("the index did not take the lines in" if after is None else
-                              f"the bench fell from {before['top_k']}, {before['top_1']} to {after['top_k']}, {after['top_1']}"))
+        out["checked"].append(f"nothing landed: {reason}")
     else:
         (state / RUN).unlink()
         out["landed"] = [f"{c.name}: {x}" for c, x in land]
@@ -446,7 +457,7 @@ def main(private: Path, state: Path, since: str = "", dry: bool = False) -> int:
         return 2
     for k in ("changed", "found", "landed", "corrections", "checked", "dropped") + (("proposed",) if dry else ()):
         print("".join(f"{k}: {x}\n" for x in r[k]), end="")
-    print("".join(f"bench: top {b['top_k']}, first {b['top_1']}, at {b['at']} in {b['seconds']} s\n" for b in r["bench"] or [] if b), end="")
+    print("".join(f"bench: top {b['top_k']}, first {b['top_1']}, at {b['at']} in {b['seconds']} s\n" for b in r["bench"] or [] if not unheld(b)), end="")
     print("".join(f"rules: {x}\n" for x in r.get("rules", [])), end="")
     return 1 if r["found"] or r["corrections"] or r["checked"] else 0
 

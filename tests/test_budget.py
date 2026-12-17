@@ -193,6 +193,8 @@ def test_the_real_index_holds_the_recall_bench_ratchet():
     if not (memindex.live(s.index_db).is_file() and s.bench.is_file() and series.is_file()) or memory.meaning_state(s) != "ok":
         pytest.skip("no index, question set, series or meaning search here")
     r = memory.bench(s)
+    if r["ok"] and r["away"]:          # it went away under the bench and stayed so: half a search's number is held to nothing
+        pytest.skip(f"the meaning search was away for {len(r['away'])} question(s)")
     assert r["ok"] and not r["blind"], r.get("error") or r["blind"]
     rec = budgets()["recall"]
     rows = [json.loads(x) for x in series.read_text().splitlines() if x.strip()]
