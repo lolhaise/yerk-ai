@@ -80,7 +80,9 @@ WEBHOOK = re.compile(r"https://(?:(?:canary|ptb)\.)?discord(?:app)?\.com/api(?:/
 CONFIG_CAP = 5.0          # s: yerkd's stop waits so long for a config call in flight to end with its row (configs_end)
 CUT: contextvars.ContextVar[tuple[bool | str, str, str]] = contextvars.ContextVar("config_cut")   # a config call's row, were it cut here
 UNSEND_MOST = 20       # the messages one `unsend` call takes back, each read and then deleted or edited on its own
-ASK_LOOK_WAIT = 20.0   # s: the gate's look at the channel an ask names (ask_refusal); past it the note is refused, never held
+ASK_LOOK_WAIT = hooks.GATE_WAIT - 3.0   # s: the gate's look at the channel an ask names (ask_refusal); past it the note is refused, never held.
+# It ends inside the gate curl's own wait, 3 s left for pre_tool and the answer: past that wait Claude Code refuses the call itself (GATE_DOWN)
+# while the daemon goes on, and a look done then would still hold the call and post its card
 SAVED_PARTS = {"card": paycards.PARTS, "login": logins.PARTS}   # what the `saved` tool's tap and /saved show of each kind, in order
 PAST_HITS = 6          # a question about the past: the recall tool's own first six hits, cut to the prompt hook's part
 PACK_HITS = 6          # the text writer's pack: those six, whatever the recall tool's own default is
@@ -1614,7 +1616,9 @@ class Yerkd:
     async def ask_refusal(self, room: str, payload: dict[str, Any]) -> str:
         """Why an `ask` call that names a `channel` cannot go, "" when it can or is no such call: asked at the gate before any
         hold (the adapter's own look, DiscordChannel.elsewhere, on the loop: the hook's pre_tool runs in a thread), so the owner
-        is never asked to approve a note that would not go, and again by the tool when it runs."""
+        is never asked to approve a note that would not go, and again by the tool when it runs. The look waits ASK_LOOK_WAIT at
+        most, inside the wait of the gate's curl (hooks.GATE_WAIT): a slow one is refused here in words before Claude Code gives
+        up on the call, never held after it has."""
         ti = dict(payload.get("tool_input") or {})
         if str(payload.get("tool_name") or "") != "mcp__yerk__ask" or not (given := str(ti.get("channel") or "").strip()):
             return ""

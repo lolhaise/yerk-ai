@@ -6,6 +6,7 @@ held for the word as a send to another room is; and the gate refuses at once, ne
 note to a channel it could not post in. The adapter's half runs on test_watch's fakes; the daemon's on the example layer.
 Every id, name and sentence here is an example."""
 import asyncio
+import re
 import shutil
 from datetime import timezone
 from types import SimpleNamespace as NS
@@ -13,7 +14,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 import yerk_ai.channels.discord as dmod
-from yerk_ai import gates, watch, words
+from yerk_ai import daemon, gates, hooks, watch, words
 from yerk_ai.config import EXAMPLE_PRIVATE, audience
 from yerk_ai.daemon import Yerkd
 from yerk_ai.engine import SessionTable
@@ -225,3 +226,14 @@ def test_a_look_at_the_named_channel_that_hangs_is_refused_in_time_and_never_hel
     ch.elsewhere = hangs
     out = call(y, pre("mcp__yerk__ask", {"text": NOTE, "channel": "#Garden Club"}))["hookSpecificOutput"]
     assert out["permissionDecisionReason"] == words.ASK_NOT_THERE.format(why=words.ASK_DOWN) and ch.notes == []
+
+
+def test_the_gates_look_ends_inside_the_gate_hooks_own_wait():
+    """The look runs inside the PreToolUse hook, whose curl gives up at its --max-time, and Claude Code then refuses the
+    call itself (GATE_DOWN) while the daemon goes on: a look bound past that wait would end as GATE_DOWN, and one done
+    after it would still hold the call and post its card. So the bound sits inside the curl's wait with 3 s left for
+    pre_tool and the answer, read off the command settings_for writes, and the hook's own timeout outlasts the curl."""
+    gate = hooks.settings_for("URL", "HEADER")["PreToolUse"][0]["hooks"][0]
+    wait = float(re.search(r"--max-time (\d+(?:\.\d+)?) ", gate["command"]).group(1))
+    assert 0 < daemon.ASK_LOOK_WAIT <= wait - 3 and wait < gate["timeout"]
+    assert wait == hooks.GATE_WAIT
