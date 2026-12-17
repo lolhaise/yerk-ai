@@ -39,6 +39,7 @@ SAMPLE = {
     "mail-out": ("mcp__mailbox__send", {"to": "@".join(["someone", "example.org"]), "text": "Hello."}),
     "mail-action": ("mcp__example-hands__mail", {"action": "forward", "id": "an example letter"}),
     "mail-cli": ("Bash", {"command": "sendmail -t", **BASH}),
+    "text-tool": ("mcp__sms__send_sms", {"to": "an example person", "text": "Hello."}),
     "text-cli": ("Bash", {"command": "osascript -e 'tell application \"Messages\" to send \"x\" to buddy \"y\"'", **BASH}),
     "message-out": ("mcp__example__post_message", {"text": "Hello."}),
     "text-out": ("mcp__yerk__text", {"to": "an example person", "text": "Hello."}),

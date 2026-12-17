@@ -6,8 +6,8 @@ once, and the daemon deletes only a call that gate released. An owner room whose
 with no hold. For good, not to the trash: what the owner orders deleted out there is to free the disk, and a trash frees
 nothing. Never touched, held or not (`why`): a path that is not whole, not there or not its own real path (a link or a `..`
 on its way, so the path shown is the path deleted), the root, a top folder and the home folder, a mounted disk or a folder
-holding one, and Yerk AI's own (its code, its state and private folders, the memory, an account's folder, the files of a
-room with people) or a folder holding one.
+holding one, and Yerk AI's own (its code, its state and private folders, the memory, its backups, an account's folder, the
+files of a room with people) or a folder holding one.
 """
 from __future__ import annotations
 

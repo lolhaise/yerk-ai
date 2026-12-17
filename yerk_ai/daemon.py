@@ -2956,9 +2956,10 @@ class Yerkd:
         return {"ok": True, "awake": awake, "at": at, "as_of": note, "messages": copy["messages"][:n]}
 
     def own_paths(self) -> list[Path]:
-        """Yerk AI's own, which no delete touches: its code, its state and private folders, the memory, each account's folder, and
+        """Yerk AI's own, which no delete touches: its code, its state and private folders, the memory, its backups, each account's folder, and
         the files of each room with people (people_paths), a layer of its own outside the private folder too."""
-        return [REPO, self.private, self.state, self.memory.root, *(a.config_dir for a in self.accounts),
+        from . import backup                # not at the top: backup reads this module's neighbours
+        return [REPO, self.private, self.state, self.memory.root, backup.settings(self.private, self.state)[0], *(a.config_dir for a in self.accounts),
                 *(Path(p) for ps in self.people_paths.values() for p in ps)]
 
     def delete_refusal(self, room: str, paths: list[str]) -> str:
@@ -4077,6 +4078,7 @@ class Yerkd:
         held call's exact text as a file when too long to show, None for none: it rides with its own hold, never by the room's
         name)."""
         tool, ti = str(payload.get("tool_name") or ""), dict(payload.get("tool_input") or {})
+        tool = "Bash" if tool in ("Monitor", "PowerShell") else tool             # each runs its `command` in a shell
         v, work = None, str(self.state / "rooms" / name / "work")
         s, cwd = self.room_gates.get(name, self.gates), str(payload.get("cwd") or work)     # the room's own approval rules (gates.room_external)
         if tool == "Bash":
@@ -4093,7 +4095,7 @@ class Yerkd:
                 model, line = gates.refused(what, why)
                 v = gates.Verdict("restart", "deny", model, line, f"{what}; {why}")
         if v is None and (theirs := gates.people_hit(tool, ti, self.people_paths, cwd, self.people_paths.get(name, []))):    # its own excepted
-            v = gates.Verdict("people-files", "deny", words.PEOPLE_FILES.format(room=theirs),
+            v = gates.Verdict("people-files", "deny", words.PEOPLE_FILES.format(room=theirs) if self.owner(name) else words.PEOPLE_FILES_HERE,
                               detail=f"{theirs}: {str(ti.get('command') or ti.get('file_path') or ti.get('notebook_path') or '')[:200]}")
         if v is None and tool == texts.TOOL and (why := self.text_refusal(name, str(ti.get("to") or ""), str(ti.get("text") or ""))):
             v = gates.Verdict("text", "deny", words.TEXT_NOT_SENT.format(why=why), detail=why)    # it could not go: nothing to approve

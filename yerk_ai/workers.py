@@ -1616,7 +1616,7 @@ class Workers:
         list as that room's own are (gates.room_external), so a worker started from a room with people keeps every rule, a job's
         worker its job's room's. With it go the rooms with people's own files (people_paths), which an owner room's worker never
         writes (gates.people_hit); a people room's own worker is told of none, since the list names every other room with people
-        and its unit holds no file of theirs."""
+        and its unit holds no file of theirs; nor is one whose unit hides the home (start), a need's builder among them."""
         conf = self.room_confs.get(room, {})
         theirs = self.people_paths if str(conf.get("privacy", "owner")) == "owner" else {}
         return {**self.gate, "external": room_external(self.gate.get("external") or dict(EXTERNAL), conf), "people_paths": theirs}
@@ -1731,7 +1731,7 @@ class Workers:
                 "claude": shutil.which(claude_bin()) or claude_bin(),
                 "tools": [t for t in conf.get("tools") or [] if t in TOOLS] if people else self.conf.tools,
                 "permission_mode": self.conf.permission_mode, "prompt": str(prompt), "report": str(report),
-                "tasks": str(tasks_md), "cap": cap, "gate": walled_trash(gate, d) if hide else gate, "audience": self.briefed(room),
+                "tasks": str(tasks_md), "cap": cap, "gate": {**walled_trash(gate, d), "people_paths": {}} if hide else gate, "audience": self.briefed(room),
                 "settings": str(gate_settings(d, clamped_window(self.conf.compact_window) if self.conf.compact_window is not None
                                               else self.window(room) if self.window else 0, walled_shell(conf, own_token(acct), work) if people else None))}
         spec.update({k: v for k, v in (more or {}).items() if k not in spec})

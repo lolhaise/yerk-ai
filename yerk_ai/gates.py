@@ -72,7 +72,7 @@ WRITES_IN_CODE = re.compile(r"""['"][wax]b?\+?['"]|['"]r\+b?['"]|\.write|write_t
 # word in it, and it is taken for one that acts, as a browser's `browser_send` is, so a name nobody thought of holds
 _READ_OF = ("all|unread|new|recent|latest|my|by|for|from|in|id|ids|channel|thread|group|chat|direct|user|inbox|folder|labels?|messages?|mails?|emails?"
             "|posts|tweets|replies|comments|sent|forwarded|history|status|content|body|text|attachments?|details|info")
-READS = (r"(?:(?:list|read|get|search|fetch|find|query|show|view|count|watch|download)(?:[_.-](?:post|reply|tweet)|(?:[_.-](?:" + _READ_OF
+READS = (r"(?:(?:list|read|get|search|fetch|find|query|view|count|watch|download)(?:(?<!fetch)[_.-]post|[_.-](?:reply|tweet)|(?:[_.-](?:" + _READ_OF
          + r"))*)|browser[_.-]console[_.-]messages?)$")
 EXTERNAL: dict[str, dict[str, str]] = {
     "send-elsewhere": {"tool": r"^mcp__yerk__send$", "room": "other", "what": "a send to another room"},
@@ -87,7 +87,7 @@ EXTERNAL: dict[str, dict[str, str]] = {
     "login": {"tool": r"^Bash$", "what": "a login",
               "command": r"^(?:gh\s+auth\s+login|docker\s+login|npm\s+(?:login|adduser)|ssh-copy-id|gcloud\s+auth"
                          r"\s+login|az\s+login|aws\s+configure|claude\s+(?:login|setup-token))\b"},
-    "money": {"tool": r"(?i)(?:^|_)(?:pay|payment|purchase|checkout|buy|transfer|invoice)(?:_|$)", "what": "money"},
+    "money": {"tool": r"(?i)(?:^|_)(?:pay|payment|purchase|checkout|buy|e?transfer|invoice|send_money|interac)(?:_|$)", "what": "money"},
     "money-cli": {"tool": r"^Bash$", "command": r"^stripe\b", "what": "money"},
     # need 140: an add-on's purchase is one action of its tool (the browser plug-in's pay), so its `action` is read as a name is
     "money-action": {"tool": r"^mcp__(?!yerk__)", "action": r"(?i)^(?:pay|payment|purchase|checkout|buy|transfer)$", "what": "money"},
@@ -95,16 +95,19 @@ EXTERNAL: dict[str, dict[str, str]] = {
     # names the hold), and mail or a text by the shell's own roads (a mail program, SMTP code in a one-liner, Messages driven by a
     # script; on another machine by ssh too): these four hold in the owner's rooms too, never named in gates_off. No script file, heredoc
     # body or code built at run time is read
-    "mail-out": {"tool": r"(?i)^mcp__(?!yerk__)(?=.*(?:mail|smtp|outlook))(?!.*__" + READS + r").*(?:send|reply|forward)", "what": "an email in your name"},
-    "mail-action": {"tool": r"(?i)^mcp__(?!yerk__).*(?:mail|smtp|outlook)", "action": r"(?i)^(?:send|reply(?:[_-]?all)?|forward)$",
+    "mail-out": {"tool": r"(?i)^mcp__(?!yerk__)(?=.*(?:mail|smtp|outlook))(?!(?:(?!__).)+__" + READS + r").*(?:send|reply|forward)", "what": "an email in your name"},
+    "mail-action": {"tool": r"(?i)^mcp__(?!yerk__).*(?:mail|smtp|outlook)", "action": r"(?i)^(?:send|reply|forward)",
                     "what": "an email in your name"},
     "mail-cli": {"tool": r"^Bash$", "what": "an email in your name",
-                 "command": r"(?s)^(?:ssh\b.*[\s'\"])?(?:sendmail|msmtp|mutt|neomutt|swaks|mailx?|s-nail|ssmtp)(?:\s|$)"
-                            r"|^(?:python[\d.]*|node|perl|ruby)\b.*(?:\bsmtplib\b|\bnodemailer\b|Net::SMTP|\bnet/smtp\b)"},
-    "text-cli": {"tool": r"^Bash$", "what": "a text in your name", "command": r"(?s)^(?:ssh\b.*[\s'\"])?osascript\b.*\bMessages\b"},
+                 "command": r"(?s)^(?:ssh\b.*(?:[\s'\"|;&(]|/s?bin/))?(?:sendmail|msmtp|mutt|neomutt|swaks|mailx?|s-nail|ssmtp)(?:\s|$)"
+                            r"|^(?:ssh\b.*[\s'\"|;&(/])?curl\b.*(?:\bsmtps?://|--mail-(?:from|rcpt)\b)"
+                            r"|^(?:ssh\b.*[\s'\"|;&(/])?(?:python[\d.]*|node|perl|ruby)\b.*(?:\bsmtplib\b|\bnodemailer\b|Net::SMTP|\bnet/smtp\b)"},
+    "text-tool": {"tool": r"(?i)^mcp__(?!yerk__)(?=.*(?:imessage|sms|mms|whatsapp|twilio|signal|phone|_texts?(?:_|$)|^mcp__messages?__))(?!(?:(?!__).)+__" + READS
+                  + r").*(?:send|reply|forward|message|sms|text)", "what": "a text in your name"},
+    "text-cli": {"tool": r"^Bash$", "what": "a text in your name", "command": r"(?s)^(?:ssh\b.*[\s'\"|;&(/])?osascript\b.*\bMessages\b"},
     # any other message: a tool that only reads (READS) passes; the rest is read by its nouns, not as a verb, so a send whose name has
     # none (create_message) still holds
-    "message-out": {"tool": r"(?i)^mcp__(?!yerk__)(?!.*__" + READS + r").*(?:send|post|publish|tweet|email|message|reply)", "what": "a message to someone"},
+    "message-out": {"tool": r"(?i)^mcp__(?!yerk__)(?!(?:(?!__).)+__" + READS + r").*(?:send|post|publish|tweet|email|message|reply)", "what": "a message to someone"},
     "text-out": {"tool": r"^mcp__yerk__text$", "what": "a text in your name"},     # the preview: off, no text goes (texts.py)
     "email-out": {"tool": r"^mcp__yerk__email$", "what": "an email in your name"},  # the same: off, no email goes (emails.py)
     # its paths shown; off in an owner room's list: each goes unasked (Yerkd.tool_delete), its refusals kept (deletes.why)

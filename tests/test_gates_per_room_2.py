@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import json
 import os
 import shutil
 import subprocess
@@ -17,7 +18,7 @@ import pytest
 from test_gates import Rec
 from test_gates_per_room import BASH, EXAMPLE_PRIVATE, OWN_RULE, ask, daemon, rooms_text, started, trusted
 
-from yerk_ai import deletes, doctor, gates, unwrap, words
+from yerk_ai import backup, deletes, doctor, gates, unwrap, words
 from yerk_ai.daemon import Yerkd
 
 HIS = ["send-elsewhere", "schedule-elsewhere", "worker-elsewhere", "public-post", "login", "message-out", "delete-outside"]
@@ -119,6 +120,7 @@ def test_t2_no_other_rooms_call_writes_a_room_with_peoples_files_and_reading_the
     for tool, ti in [*writes_into(fam, theirs), bash("echo x > door/notes.md")]:
         got = gate(y, "own", tool, ti)
         assert (got.said, got.why, got.line) == ("deny", closed("fam"), "") and got.row == ("people-files", "deny"), ti
+    assert gate(y, "own", *bash("echo x > a.md"), fam).why == closed("fam")                 # standing in it: read from where the call runs
     note = fam / "notes.md"
     assert gate(y, "own", *bash("rm door/notes.md")).row == ("trash", "deny") and note.exists()             # a delete: the trash gate's to refuse
     for tool, ti in (("Read", {"file_path": str(note)}), ("Grep", {"pattern": "x", "path": str(fam)}),
@@ -135,7 +137,9 @@ def test_t2_a_room_writes_its_own_layer_and_one_with_none_is_kept_to_the_files_i
     p = y.private
     for f in ("persona.md", "rulebook.md", "rooms/example-room.md"):                     # shop has no layer of its own: what it names there
         for call in (bash(f"echo x >> {p / f}"), ("Write", {"file_path": str(p / f), "content": "x"}), bash(f"cp new/{Path(f).name} {(p / f).parent}/")):
-            assert gate(y, "own", *call).why == closed("shop") and gate(y, "fam", *call).why == closed("shop"), (f, call)
+            assert gate(y, "own", *call).why == closed("shop"), (f, call)
+            told = gate(y, "fam", *call)                                        # a room with people: refused, and never told whose
+            assert told.why == words.PEOPLE_FILES_HERE and told.row == ("people-files", "deny") and "shop" not in told.why + told.line, (f, call)
         assert gate(y, "shop", *bash(f"echo x >> {p / f}")).row is None, f
     for call in (bash(f"echo x > {p}/notes.md"), ("Write", {"file_path": str(p / "notes.md"), "content": "x"}), bash(f"cp persona.md {p}/mine.md")):
         assert gate(y, "own", *call).row is None, call                                   # any other file there is the owner's
@@ -165,6 +169,10 @@ def test_t2_an_owner_rooms_worker_is_refused_the_same_writes_and_a_people_rooms_
         assert (hso.get("permissionDecision"), hso.get("permissionDecisionReason")) == ("deny", closed("family-room")), ti
     for c in (f"cat {fam}/notes.md", f"cp {fam}/notes.md .", "echo x > notes.md"):
         assert gates.worker_check({"tool_name": "Bash", "tool_input": {"command": c}, "cwd": str(folder)}, folder, spec) == {}, c
+    p.y.workers.launcher.home = "hidden"                                                 # a unit that hides the home holds none of them: named none
+    folder, spec = started(p, "work-room")
+    assert spec["gate"]["people_paths"] == {} and "family-room" not in json.dumps(spec["gate"])
+    p.y.workers.launcher.home = "open"
     folder, spec = started(p, "family-room")
     assert spec["people"] is True and spec["gate"]["people_paths"] == {}                 # its unit holds no other room's file, and its spec names none
     assert gates.worker_check({"tool_name": "Write", "tool_input": {"file_path": str(theirs / "a.md"), "content": "x"}, "cwd": str(folder)}, folder, spec) == {}
@@ -239,17 +247,20 @@ def test_t4_mail_through_a_mail_tool_waits_in_every_room_and_a_tool_that_only_re
         for tool, ti, rule in (("mcp__mailbox__send", {"to": A}, "mail-out"), ("mcp__example__reply_to_mail", {"text": "x"}, "mail-out"),
                                ("mcp__Outlook__forward", {"id": "1"}, "mail-out"), ("mcp__example__send_smtp", {"to": A}, "mail-out"),
                                ("mcp__mailbox__browser_send", {}, "mail-out"), ("mcp__mailbox__get_and_forward", {}, "mail-out"),
-                               *(("mcp__example-hands__mail", {"action": a}, "mail-action") for a in ("send", "forward", "reply", "reply_all", "Send"))):
+                               *(("mcp__example-hands__mail", {"action": a}, "mail-action") for a in ("send", "forward", "reply", "reply_all", "Send", "send_email", "reply_to")),
+                               ("mcp__gmail__send_message__list", {}, "mail-out"), ("mcp__sms__send_sms", {"to": A}, "text-tool"),
+                               ("mcp__imessage__send_message", {"to": A}, "text-tool"), ("mcp__paypal__send_money", {"to": A}, "money")):
             assert held_by(y, room, tool, ti) == rule, (room, tool, ti)
         for tool, ti in (("mcp__example-hands__mail", {"action": "read"}), ("mcp__example-hands__mail", {"action": "search"}),
                          ("mcp__example-hands__mail", {}), ("mcp__mailbox__read_reply", {"id": "1"}), ("mcp__mailbox__list", {})):
             assert held_by(y, room, tool, ti) is None, (room, tool, ti)
     for tool in ("mcp__playwright__browser_console_messages", "mcp__example__list_messages", "mcp__example__read_message", "mcp__example__get-post",
-                 "mcp__example__search_unread_messages"):
+                 "mcp__example__search_unread_messages", "mcp__imessage__list_messages"):
         assert held_by(y, "fam", tool, {}) is None and held_by(y, "own", tool, {}) is None, tool
     for tool in ("mcp__example__create_message", "mcp__example__post_message", "mcp__browser__send_message", "mcp__example__reader_post",
-                 "mcp__browser__browser_send", "mcp__browser__browser_post_message", "mcp__example__read_and_reply",     # a reading word first, and it acts
-                 "mcp__example__get_message_and_send", "mcp__example__watch_channel_reply"):
+                 "mcp__browser__browser_send", "mcp__browser__browser_post", "mcp__browser__browser_post_message", "mcp__example__read_and_reply",     # a reading word first, and it acts
+                 "mcp__example__get_message_and_send", "mcp__example__watch_channel_reply", "mcp__example__watch_channel_post", "mcp__example__fetch_post",
+                 "mcp__example__show_message", "mcp__example__send_message__list"):     # its own part is all of it after the server's name
         assert held_by(y, "fam", tool, {"text": "x"}) == "message-out" and held_by(y, "own", tool, {"text": "x"}) is None, tool
 
 
@@ -289,6 +300,10 @@ def test_t5_a_plain_delete_outside_an_owner_rooms_folder_moves_into_its_own_tras
 
 def test_t5_yerks_own_paths_a_people_rooms_files_and_any_other_shape_of_a_delete_outside_are_refused(tmp_path, monkeypatch):
     y, junk = outside(tmp_path, monkeypatch)
+    (kept := backup.settings(y.private, y.state)[0]).mkdir(exist_ok=True)           # its backups, which lie beside the private folder
+    (kept / "a.tar.gz").write_text("x")
+    assert gate(y, "own", *bash(f"rm {kept}/a.tar.gz")).why == "Refused: " + words.DELETE_OWN.format(path=kept / "a.tar.gz")
+    assert words.DELETE_OWN.format(path=kept) in y.delete_refusal("own", [str(kept)])
     (y.private / "link").symlink_to(junk)                                        # in the private folder, whatever it names
     for path, at in ((y.state / "ledger.sqlite", None), (y.private / "link", None), (y.private, None), (y.state / "rooms" / "own2" / "work", None)):
         got = gate(y, "own", *bash(f"rm -rf {path}"))
@@ -315,11 +330,13 @@ def test_t5_yerks_own_paths_a_people_rooms_files_and_any_other_shape_of_a_delete
 MAILS = ("sendmail -t", f"msmtp -a x {A}", f"swaks --to {A}", f"mail -s hi {A}", f"echo hi | mailx -s hi {A}", "ssh host 'sendmail -t'",
          f"ssh host mail -s hi {A}", "/usr/sbin/sendmail -t < note.txt", f"timeout 9 mutt -s hi {A}", "python3 -c 'import smtplib'",
          "python3 -c '\nimport smtplib\nsmtplib.SMTP(\"mail.example.org\")\n'", "node -e 'require(\"nodemailer\")'", "perl -MNet::SMTP -e 1",
-         "ruby -e 'require \"net/smtp\"'")
+         "ruby -e 'require \"net/smtp\"'", "ssh host /usr/sbin/sendmail -t", "ssh host 'echo hi|sendmail -t'", "ssh host 'python3 -c \"import smtplib\"'",
+         f"curl --url smtps://mail.example.org --mail-from {A} --mail-rcpt {A} -T m.txt")
 SAYS = "tell application \"Messages\" to send \"x\" to buddy \"y\""
-TEXTS = (f"osascript -e '{SAYS}'", f"osascript -e '\n{SAYS}\n'", "ssh mac \"osascript -e '" + SAYS.replace('"', '\\"') + "'\"")
+TEXTS = (f"osascript -e '{SAYS}'", f"osascript -e '\n{SAYS}\n'", "ssh mac \"osascript -e '" + SAYS.replace('"', '\\"') + "'\"",
+         f"ssh mac /usr/bin/osascript -e '{SAYS}'")
 NEITHER = ("ssh host cat /var/mail/x", "ssh host ls /var/mail", "git log --grep mail", "python3 send.py", "osascript -e 'display dialog \"x\"'", "ls mail", "cat /var/mail/x",
-           "python3 -c 'print(1)'", "grep -rn smtplib src", "man sendmail", "which mutt")
+           "python3 -c 'print(1)'", "grep -rn smtplib src", "man sendmail", "which mutt", "curl -s https://example.org/mail")
 
 
 @pytest.mark.parametrize("room", ["own", "fam"])
@@ -328,6 +345,7 @@ def test_t6_mail_and_texts_by_the_shells_plain_roads_and_an_installs_own_wait_fo
     for commands, rule in ((MAILS, "mail-cli"), (TEXTS, "text-cli"), (("fly deploy --now",), "deploy"), (NEITHER, None)):
         for c in commands:
             assert held_by(y, room, *bash(c)) == rule, c
+            assert held_by(y, room, "Monitor", {"command": c}) == rule, c                # any tool that runs a shell, read as one
     said = doctor.run(y.private, y.state, dry=True)
     assert f"{words.WORKING} room own: gates_off names no rule deploy; it drops nothing" in said, said
 
