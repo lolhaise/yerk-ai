@@ -107,7 +107,9 @@ def test_the_write_path_is_a_real_folder_with_the_profile_and_keep_in_it_whateve
     else:
         browser.parent.mkdir(parents=True, exist_ok=True)
         browser.symlink_to(elsewhere)
-    assert y.wall(ROOM)["filesystem"].get("allowWrite") == [str(browser)], "the wall names another folder than the one at its name"
+    built = y.wall(ROOM)["filesystem"]
+    assert built.get("allowWrite") == [str(browser)], "the wall names another folder than the one at its name"
+    assert {str(browser / "profile"), str(browser / "KEEP")} <= set(built["denyWrite"]), "the denies in it follow the link"
     allow = table(y).get("allowWrite")
     assert allow == [str(browser)], f"its browser folder is not its wall's one write path: {allow}"
     assert browser.is_dir() and not browser.is_symlink(), "the write path is not a real folder: Claude Code passes it by"

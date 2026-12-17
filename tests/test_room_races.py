@@ -866,8 +866,9 @@ def test_a_pictures_folder_swapped_for_a_link_after_its_check_zooms_nothing_of_t
 
 # G5: a people worker's unit bound its room's work/browser read-only by its path, which systemd resolves at the unit's
 # setup (src/core/namespace.c, systemd 259 here: the source chased from the host's root, a link on it followed); the room's
-# trusted shell can move browser/ aside and put a link at its name (the wall pins the denied paths in it, never it). The
-# stand-in unit chases each bind's source as systemd does and reports what that browser bind would show.
+# trusted shell could move browser/ aside and put a link at its name until its wall pinned the folder (test_room_browser_pin.py),
+# and the unit is held to whatever stands there all the same. The stand-in unit chases each bind's source as systemd does and
+# reports what that browser bind would show.
 def browser_shown(p, cwd, env, between=lambda: None):
     """What the unit shows at its room's work/browser, each file under it, as systemd 259 sets the unit up (namespace.c): a
     bind's source chased to a path first (apply_one_mount, :1990) and that path's text handed to mount(2) later (:2057),
