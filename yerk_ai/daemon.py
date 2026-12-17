@@ -256,6 +256,7 @@ class Yerkd:
         # each room with people's own files, which an owner room writes on the owner's word and no other room at all (gates.people_hit)
         self.people_paths = {n: self.own_files(n) for n in self.room_confs if not self.owner(n)}
         self.workers.people_paths = self.people_paths
+        self.workers.key_file = self.key_file                    # a start by the tool or the command line alike (Workers.start)
         self.keep = deletes.kept(dict(self.conf.get("deletes") or {}))       # what no delete takes; a wrong list stops the start
         self.workers.gate = {"trash": list(self.gates.trash), "private": str(self.private),   # workers pass them too: the whole
                              "external": self.gates.external}                                 # list, cut per room (Workers.room_gate)
@@ -3441,8 +3442,6 @@ class Yerkd:
             return refused
         if named and named != room and named in self.room_confs and not self.owner(named):
             return await self.worker_there(named, req)
-        if action == "start" and req.get("brief_file") and not self.people(room) and self.key_file(Path(str(req["brief_file"]))):
-            return {"ok": False, "line": words.WORKER_BRIEF_KEY}        # the daemon reads it, and copies it where the room reads
         return await self.workers.handle(room, req, people=self.people(room))
 
     async def tool_schedule(self, room: str, req: dict[str, Any]) -> dict[str, Any]:

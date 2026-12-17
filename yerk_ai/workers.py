@@ -1680,6 +1680,7 @@ class Workers:
         # but what `reach` names (the daemon's: its repositories, the toolchains, the gate)
         self.launcher: Systemd = launcher or Systemd(self.state, hidden, conf.memory_max, conf.home, reach, hold)
         self.gate: dict[str, Any] = {}       # the daemon's [gates] for a worker's hook: trash, private, external (room_gate)
+        self.key_file: Callable[[Path], bool] = lambda p: False      # is a path a key file (the daemon's, Yerkd.key_file): never a brief
         self.people_paths: dict[str, list[str]] = {}     # each room with people's own files, by its name: the daemon's (room_gate)
         self.watch: Watch | None = None
         self.live: dict[str, dict[str, Any]] = {}      # id -> its ledger row, while its unit runs
@@ -1993,6 +1994,8 @@ class Workers:
         server under a token of its own (token_room) and its add-ons served from outside its unit (serve_addons)."""
         if room not in self.rooms:
             return {"ok": False, "error": f"no room {room!r}; rooms: {', '.join(self.rooms)}"}
+        if brief_file and self.key_file(Path(brief_file)):      # read here, by the daemon, and copied where the room reads
+            return {"ok": False, "error": words.WORKER_BRIEF_KEY}
         if brief_file and not brief:
             try:
                 brief = Path(brief_file).expanduser().read_text()
