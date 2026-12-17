@@ -2,6 +2,7 @@
 past its days to the trash. Covered (Layer 11): each kind on a fixture state folder, private layer and Claude Code home; the guards (a
 bound session, one written in the last 24 hours, a room with a turn in flight, a file a process holds open); what is never moved (the
 memory tree, the private layer, attachments); the trash's week; a dry run that moves nothing; the morning line; a failure that exits 1."""
+import contextlib
 import gzip
 import json
 import os
@@ -712,6 +713,150 @@ def test_a_worker_past_its_days_is_counted_under_workers_alone_and_its_trees_sta
     assert files(old) == before and r["kinds"] == {} and "error" not in r and trashed(state) == []
 
 
+MIB = 1 << 20
+RECORD = ("BRIEF.md", "REPORT.md", "TASKS.md", "stdout.jsonl")
+
+
+def box(tmp_path, conf=""):
+    """layer(), its rooms.toml naming one machine room, the-box, and room-a."""
+    priv, state, projects, led = layer(tmp_path, conf)
+    (priv / "rooms.toml").write_text('[rooms.the-box]\nchannel = "1"\nrole = "machine"\n\n[rooms.room-a]\nchannel = "2"\n')
+    return priv, state, led
+
+
+def left(state, led, wid, *folders, room="the-box", exit="done", days=4.0):
+    """A worker that ended `days` days ago: its four files, and each of `folders` in its own folder, 2 MiB of disk."""
+    w = state / "workers" / wid
+    for name in RECORD:
+        put(w / name, "r" * 3, days=days)
+    for name in folders:
+        put(w / name / "out" / "data.bin", "d" * 2 * MIB, days=days)
+    led.worker_add(id=wid, room=room, staging=str(w), started=NOW - (days + 1) * DAY, finished=NOW - days * DAY, exit=exit)
+    return w
+
+
+def test_a_machine_rooms_clean_ended_worker_loses_its_big_folders_after_3_days_and_nothing_somebody_still_needs(tmp_path):
+    """On Dec 17 the folders finished workers of the machine room had made beside their reports held 7.3 GB past three days, and
+    two of them in a month were read again, each a judge's tests under 1 MiB. Each folder at the top of the worker's own goes
+    where it stands, past 1 MiB; a script's and a test's, one with a KEEP, a worktree or a repository at any depth, one a process
+    holds and a link stay, and so do the worker's own files. One held goes on the next sweep."""
+    priv, state, led = box(tmp_path)
+    w = left(state, led, "aaaaaa", "copy", "unit", "wt", "deep", "kept", "held", "repo")
+    put(w / "unit" / ".git-unit", "gitdir: /repo/.git/worktrees/unit\n", days=4)         # its record was the unit's own: a plain folder
+    put(w / "wt" / ".git", "gitdir: /repo/.git/worktrees/wt\n", days=4)
+    put(w / "deep" / "runs" / "one" / ".git", "gitdir: /repo/.git/worktrees/one\n", days=4)
+    put(w / "repo" / ".git" / "HEAD", "ref: refs/heads/main\n", days=4)
+    put(w / "kept" / "KEEP", "the report names this one\n", days=4)
+    put(w / "judge" / "test_mine.py", "t" * 3 * 1024, days=4)
+    outside = put(tmp_path / "elsewhere" / "big.bin", "o" * 2 * MIB, days=4).parent
+    (w / "link").symlink_to(outside, target_is_directory=True)
+    was, nbytes = files(w, outside), freed(w / "copy", w / "unit")
+    with open(w / "held" / "out" / "data.bin"):                                          # a process holds it open
+        r = retention.run(priv, state, now=NOW)
+    stay = {p: v for p, v in was.items() if Path(p) not in (w / "copy", w / "unit") and not {w / "copy", w / "unit"} & set(Path(p).parents)}
+    assert files(w, outside) == stay and sorted(p.name for p in w.iterdir()) == sorted(
+        [*RECORD, "wt", "deep", "kept", "held", "repo", "judge", "link"])
+    assert r["kinds"] == {"scratch_workers": [2, nbytes]} and nbytes >= 4 * MIB and "error" not in r and trashed(state) == []
+    r = retention.run(priv, state, now=NOW + DAY)
+    assert not (w / "held").exists() and r["kinds"]["scratch_workers"][0] == 1 and "error" not in r and trashed(state) == []
+    assert (w / "link").is_symlink() and (outside / "big.bin").stat().st_size == 2 * MIB and (w / "judge" / "test_mine.py").exists()
+
+
+def test_a_worker_of_another_room_one_ended_two_days_ago_and_one_that_did_not_end_clean_keep_every_folder(tmp_path):
+    """A worker that was cut may hold the only copy of its work, so it keeps all for the folder's 30 days, like another room's."""
+    priv, state, led = box(tmp_path)
+    for wid, how in (("aaaaaa", {"room": "room-a"}), ("bbbbbb", {"days": 2.0}), ("cccccc", {"exit": "timed out"}),
+                     ("dddddd", {"exit": "died"}), ("eeeeee", {"exit": "stopped"}), ("ffffff", {"exit": "did not start"})):
+        left(state, led, wid, "copy", **how)
+    led.worker_add(id="999999", room="the-box", staging=str(left(state, led, "888888", "copy")), started=NOW - 5 * DAY)    # not ended
+    was = files(state / "workers")
+    r = retention.run(priv, state, now=NOW)
+    assert sorted(set(was) - set(files(state / "workers"))) == [str(state / "workers" / "888888" / x) for x in (
+        "copy", "copy/out", "copy/out/data.bin")]                                         # the one that ended clean, and no other
+    assert r["kinds"]["scratch_workers"][0] == 1 and "error" not in r
+
+
+def test_a_dry_run_names_scratch_workers_with_what_the_run_then_deletes_and_retention_json_and_the_morning_line_carry_it(tmp_path, capsys):
+    priv, state, led = box(tmp_path)
+    w = left(state, led, "aaaaaa", "copy")
+    nbytes, before = freed(w / "copy"), files(priv, state)
+    assert retention.main(priv, state, dry=True, now=NOW) == 0
+    out = capsys.readouterr().out
+    assert f"scratch_workers: 1 would be deleted, {words.size(nbytes)}\n" in out and files(priv, state) == before
+    assert retention.main(priv, state, now=NOW) == 0 and not (w / "copy").exists() and trashed(state) == []
+    assert f"scratch_workers: 1 deleted, {words.size(nbytes)}\n" in capsys.readouterr().out
+    assert json.loads((state / "retention.json").read_text())["kinds"] == {"scratch_workers": [1, nbytes]}
+    assert retention.line(state, NOW + 60) == ("", f"{words.PLAIN} swept: scratch_workers {words.size(nbytes)} deleted")
+
+
+@pytest.mark.parametrize("dry", [True, False])
+def test_a_folder_holding_a_due_cache_is_measured_without_it_and_one_that_goes_is_counted_once_with_the_trees_in_it(tmp_path, dry):
+    """A sweep that did not run for days finds a worker past both its days at once: a judge's few tests with 2 MiB of caches
+    beside them are still under the floor, and lose the caches alone; a big folder goes whole, its caches with it, counted once,
+    and the dry run says the same."""
+    priv, state, led = box(tmp_path)
+    w = left(state, led, "aaaaaa", "copy")
+    for name in ("copy", "judge"):
+        put(w / name / "__pycache__" / "m.pyc", "c" * 2 * MIB, days=4)
+        put(w / name / "pytest-of-owner" / "pytest-0" / "state.db", "p" * 2 * MIB, days=4)
+    put(w / "judge" / "test_mine.py", "t" * 3 * 1024, days=4)
+    put(w / ".venv" / "pyvenv.cfg", "home = /usr/bin\n", days=4)                          # its own kind's, at the folder's top
+    put(w / ".venv" / "lib" / "numpy.so", "e" * 2 * MIB, days=4)
+    whole, cache, tests, env = (freed(w / x) for x in ("copy", "judge/__pycache__", "judge/pytest-of-owner", ".venv"))
+    r = retention.run(priv, state, dry=dry, now=NOW)
+    assert r["kinds"] == {"scratch_workers": [1, whole], "built": [2, cache + env], "pytest": [1, tests]} and "error" not in r
+    assert (w / "judge" / "test_mine.py").exists() and (dry or sorted(p.name for p in w.iterdir()) == sorted([*RECORD, "judge"]))
+    assert dry or [p.name for p in (w / "judge").iterdir()] == ["test_mine.py"]
+
+
+def test_a_workers_folder_that_is_a_repository_itself_and_a_folder_that_cannot_be_read_whole_lose_nothing(tmp_path):
+    """The repository's own .git is a folder at the top with no .git in it, and the folders beside it are its files; and what a
+    closed folder holds is not known, so it is never taken for scratch, nor does a worker's own that will not be listed stop the
+    sweep. The same folders elsewhere go."""
+    priv, state, led = box(tmp_path)
+    plain = left(state, led, "cccccc", "src", "copy")
+    w, shut = left(state, led, "aaaaaa", "src", ".git"), left(state, led, "bbbbbb", "copy")
+    put(shut / "copy" / "closed" / ".git", "gitdir: /repo/.git/worktrees/closed\n", days=4).parent.chmod(0)
+    (mute := left(state, led, "dddddd", "copy")).chmod(0o300)
+    try:
+        r = retention.run(priv, state, now=NOW)
+    finally:                                                 # each opened again whatever came, so the next run can empty the folder
+        for d in (mute, shut / "copy" / "closed"):
+            with contextlib.suppress(OSError):
+                d.chmod(0o700)
+    assert r["kinds"]["scratch_workers"][0] == 2 and sorted(p.name for p in plain.iterdir()) == sorted(RECORD)
+    assert list(r["kinds"]) == ["scratch_workers"] and "error" not in r and (shut / "copy" / "closed" / ".git").exists()
+    assert all((w / x / "out" / "data.bin").exists() for x in ("src", ".git")) and (mute / "copy" / "out" / "data.bin").exists()
+
+
+def test_scratch_workers_days_come_from_yerkd_toml(tmp_path):
+    priv, state, led = box(tmp_path, "[retention]\nscratch_workers = 10\n")
+    w = left(state, led, "aaaaaa", "copy")
+    r = retention.run(priv, state, now=NOW)
+    assert (w / "copy").exists() and r["kinds"] == {}
+    r = retention.run(priv, state, now=NOW + 7 * DAY)                                    # past its ten
+    assert not (w / "copy").exists() and list(r["kinds"]) == ["scratch_workers"]
+
+
+@pytest.mark.parametrize("text", ['[rooms.the-box\nrole = "machine"\n', None, 'rooms = ["the-box"]\n', '[rooms]\nthe-box = "machine"\n',
+                                  '[rooms.the-box]\nchannel = "1"\n'],
+                         ids=["does-not-parse", "gone", "a-list", "no-table", "no-machine-room"])
+def test_a_rooms_toml_that_names_no_machine_room_keeps_every_scratch_folder_and_the_rest_of_the_sweep_runs(tmp_path, text):
+    """Which room is the machine's is read from rooms.toml alone, so one that is gone or does not parse names none: no worker's
+    scratch goes, and the sweep takes the rest and ends with no error. Once it names the room again, the next sweep takes it."""
+    priv, state, led = box(tmp_path)
+    right = (priv / "rooms.toml").read_text()
+    w = left(state, led, "aaaaaa", "copy")
+    put(w / "tmp" / "pytest-of-owner" / "pytest-0" / "state.db", "p" * 10, days=4)
+    (priv / "rooms.toml").unlink() if text is None else (priv / "rooms.toml").write_text(text)
+    r = retention.run(priv, state, now=NOW)
+    assert (w / "copy" / "out" / "data.bin").exists() and not (w / "tmp" / "pytest-of-owner").exists()
+    assert list(r["kinds"]) == ["pytest"] and "error" not in r
+    (priv / "rooms.toml").write_text(right)
+    r = retention.run(priv, state, now=NOW + 60)
+    assert list(r["kinds"]) == ["scratch_workers"] and not (w / "copy").exists()
+
+
 def swapped(folder, outside):
     """Another process's move, staged as tests/test_room_races.py stages one in a room: the folder renamed aside and a link to
     `outside` put at its name."""
@@ -835,8 +980,8 @@ def test_a_failure_exits_1_and_the_morning_diff_opens_with_it(tmp_path, capsys):
 def test_the_days_come_from_yerkd_toml_and_explain_says_them(tmp_path, capsys):
     priv, state, projects, led = layer(tmp_path, '[retention]\nlogs = 3\nledger = "x"\nworkers = -1\ntrash = true\n')
     assert retention.keep({"retention": {"logs": 3, "ledger": "x", "workers": -1, "trash": True, "scratch_mb": 0}}) == {
-        "logs": 3, "assembled": 14, "transcripts": 30, "ledger": 90, "jobs": 14, "workers": 30, "pytest": 1, "built": 1, "scratch": 2, "trash": 7,
-        "scratch_trash": 1, "scratch_mb": 500}
+        "logs": 3, "assembled": 14, "transcripts": 30, "ledger": 90, "jobs": 14, "workers": 30, "pytest": 1, "built": 1, "scratch_workers": 3,
+        "scratch": 2, "trash": 7, "scratch_trash": 1, "scratch_mb": 500}
     assert cli.main(["explain", "retention", "--private", str(priv), "--state", str(state)]) == 0
     out = capsys.readouterr().out
     assert out.startswith(f"{words.DONE} retention: ") and "Here: logs 3 days, assembled 14 days, transcripts 30 days" in out
