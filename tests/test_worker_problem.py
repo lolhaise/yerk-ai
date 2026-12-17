@@ -16,7 +16,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 from test_doctor import tree  # noqa: F401
-from test_jobs import Rec
+from test_jobs import Rec, manager, write_jobs
 from test_people_workers import people
 from test_workers import FAKE, TOKEN_ONE, Busy, Record, Units, ended, setup  # noqa: F401
 
@@ -629,3 +629,39 @@ def test_a_worker_that_ends_badly_with_no_problem_filed_is_one_log_line_and_one_
                     f"worker {ids['lost']} (room): ended lost, no problem filed", f"worker {ids['built']} (builder): ended died, no problem filed",
                     f"worker {ids['read']} (cold read): ended died, no problem filed"]
     assert "canary" not in caplog.text
+
+
+# T14: the whole way, through the stand-in's claude
+def test_a_worker_files_a_problem_through_its_own_server_and_the_daemon_posts_it_once_and_counts_the_next(tmp_path, monkeypatch):
+    d = daemon(tmp_path, monkeypatch, launcher=Units())
+
+    async def go():
+        d.w.begin(asyncio.get_running_loop())
+        out = []
+        for _ in range(2):
+            out.append(await d.w.start("den", 'FAKE problem="a test problem" report="Filed one"'))
+            await ended(d.ledger, out[-1]["id"], relay=False)
+        return out
+    a, b = asyncio.run(go())
+    for out in (a, b):
+        assert json.loads((Path(out["staging"]) / "fake-record.json").read_text())["problem"] == ACK
+    assert d.chan.notified == [("machine", f"{words.WORKING} A worker of den reported a problem (other): a test problem. Worker {a['id']}; its report "
+                                           "will say more.")]
+    (room, mid, text), = d.chan.edits
+    assert (room, mid) == ("machine", "n1") and "\n2 times since " in text
+    assert [r["what"] for r in d.ledger.problems()] == ["a test problem"] * 2
+
+
+# T15 (a guard): a script job runs no model
+def test_a_script_jobs_run_starts_no_worker_and_is_given_no_server_and_no_tool(setup, tmp_path):  # noqa: F811
+    s = setup
+    j, w, sd, priv, state = manager(setup, tmp_path, {"r": Busy()}, {"r": Rec()})
+    s.ledger.__init__(state / "ledger.sqlite")                                   # the runner opens the ledger there
+    j.ledger = w.ledger = s.ledger
+    write_jobs(priv / "jobs.toml", '[jobs.envy]\nkind = "script"\nschedule = "*:00"\ntz = "UTC"\nroom = "r"\ndeliver = "silent"\ncommand = "env | sort"\n')
+    assert jobs.run("envy", priv, state, units=sd, handoff=lambda payload: asyncio.run(j.handle("", payload["job"]))) == 0
+    run, = s.ledger.job_runs()
+    names = sorted(p.name for p in Path(run["folder"]).iterdir())
+    assert "stdout" in names and not {"mcp.json", "settings.json", "problems.jsonl", "worker.json"} & set(names)
+    assert "YERK_WORK_DIR" not in (Path(run["folder"]) / "stdout").read_text()
+    assert s.ledger.workers() == [] and s.units.calls == [] and s.ledger.problems() == []

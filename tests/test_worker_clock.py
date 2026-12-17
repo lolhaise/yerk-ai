@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 from test_hidden_roads import PAGE, SHOWN
-from test_worker_problem import launched
+from test_worker_problem import daemon, launched
 from test_workers import Busy, Record, Units, ended, setup  # noqa: F401
 
 from yerk_ai import clock, workers
@@ -184,3 +184,18 @@ def test_the_start_is_on_file_when_claude_starts(setup, monkeypatch):  # noqa: F
     monkeypatch.setattr(Launch, "execvpe", lambda self, file, argv, env: (self.ran.append(argv), seen.append((folder / ".started").exists())))
     launched(monkeypatch, folder, s.accounts[0])
     assert seen == [True]
+
+
+# T14: the whole way, through the stand-in's claude
+@pytest.mark.parametrize("kw", [{}, {"job": "tidy", "cap_minutes": 10}])
+def test_a_rooms_worker_and_an_agent_jobs_each_see_the_clock_beside_a_result(tmp_path, monkeypatch, kw):
+    d = daemon(tmp_path, monkeypatch, launcher=Units())
+
+    async def go():
+        d.w.begin(asyncio.get_running_loop())
+        out = await d.w.start("den", 'FAKE clock=1 report="Told the time"', **kw)
+        return out, await ended(d.ledger, out["id"], relay=False)
+    out, row = asyncio.run(go())
+    said = json.loads((Path(out["staging"]) / "fake-record.json").read_text())["clock"]
+    assert json.loads(said)["hookSpecificOutput"]["additionalContext"] == f"[clock] 0 min of {10 if kw else 65} (past the cap the run is stopped)"
+    assert row["exit"] == "done" and abs(int((Path(out["staging"]) / ".started").read_text()) - row["started"]) < 30
