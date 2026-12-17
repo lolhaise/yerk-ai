@@ -438,7 +438,7 @@ def test_a_tools_approval_holds_whatever_folder_the_shell_is_in_and_a_shell_comm
     command's words do another thing in another folder (gates.bound_to), so its word holds only where it was held."""
     y, room, ch = setup(tmp_path)
     work = tmp_path / "rooms" / "example-room" / "work"
-    send = {"tool_name": "mcp__yerk__send", "tool_input": {"room": "family", "text": "hi"}}
+    send = {"tool_name": "mcp__yerk__send", "tool_input": {"room": "example-quiet", "text": "hi"}}
     push = {"tool_name": "Bash", "tool_input": {"command": "git push origin main"}}
 
     def pre(c, cwd):

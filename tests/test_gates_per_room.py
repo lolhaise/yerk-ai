@@ -31,6 +31,7 @@ SAMPLE = {
     "send-elsewhere": ("mcp__yerk__send", {"room": "own", "text": "Hello from the example."}),
     "schedule-elsewhere": ("mcp__yerk__schedule", {"action": "add", "room": "own", **FERN}),
     "worker-elsewhere": ("mcp__yerk__worker", {"action": "start", "room": "own", "brief": "Tidy the example notes."}),
+    "ask-elsewhere": ("mcp__yerk__ask", {"text": "Please file the example notes.", "channel": "example-thread"}),
     "public-post": ("Bash", {"command": "git push origin main", **BASH}),
     "login": ("Bash", {"command": "gh auth login", **BASH}),
     "money": ("mcp__example__pay", {"amount": "5.00"}),
@@ -294,8 +295,9 @@ def test_t10_a_send_naming_no_room_holds_and_one_to_the_machine_room_passes(tmp_
     y = daemon(tmp_path, defaults=list(OTHERS))
     for rule in OTHERS:
         tool, ti = SAMPLE[rule]
-        for to in ("nowhere", "discord:9999"):
-            assert ask(y, "own", tool, {**ti, "room": to}) == ("deny", ("approval", "hold", rule)), (rule, to)
+        for to in ("nowhere", "discord:9999"):     # a send there refused before any hold (need 204): after the word it said no room
+            want = ("send", "deny", "") if rule == "send-elsewhere" else ("approval", "hold", rule)
+            assert ask(y, "own", tool, {**ti, "room": to}) == ("deny", want), (rule, to)
         assert goes(y, "own", tool, {**ti, "room": "mach"}) and goes(y, "own", tool, {k: v for k, v in ti.items() if k != "room"}), rule
     worker = (Path(tmp_path), {"room": "own", "gate": {"external": gates.room_external(gates.EXTERNAL, {"gates_off": list(OTHERS)})}})
     assert refused(worker, "mcp__yerk__send", {"room": "own2", "text": "Hello."})          # a worker reads no room: held, so refused

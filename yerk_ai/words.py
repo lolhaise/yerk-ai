@@ -1172,6 +1172,21 @@ ASK_NOTHING = "nothing to ask: `text` is the whole ask, as it should read there"
 ASK_TOO_LONG = "the ask is {n:,} characters and one post there holds {most:,} of it: say it in fewer words"
 ASK_WAITING = "your ask in #{channel} still waits for {who}'s answer, which comes back here: one ask at a time"
 ASK_NOT_POSTED, ASK_DOWN = "the ask was not posted in #{channel}: {why}", "Discord did not answer; try again in a minute"
+# `ask` with a `channel` (need 204): a note in another of that assistant's own channels, one the owner names, its answer left
+# there for the owner to read; then why one cannot go, said at the gate before any hold and again by the tool. A `send` that
+# names no room is refused at the gate the same way, never held for a word it would then fail on
+ASK_THERE_POST = "{mention} {text}\n-# a note from #{channel}: your answer stays here"
+ASK_THERE_NEXT = ("Posted in #{channel} under a mention of {who}: its answer stays there, where the owner reads it, and none "
+                  "comes back here, so say in your reply where it went and go on with the turn.")
+ASK_THERE_NONE = "no channel named #{channel} in this server that the bot reads: name it as Discord shows it, or by its link or its id"
+ASK_THERE_MANY = "{n} channels here are named #{channel}: name the one by its link or its id"
+ASK_THERE_OUTSIDE = "that channel is not in this room's own server, and an ask goes to none outside it"
+ASK_THERE_WATCHED = "#{channel} is the channel this room watches: ask with no `channel`, and its answer comes back here"
+ASK_THERE_ROOM = "#{channel} is the room {room}'s own channel: `send` posts there"
+ASK_THERE_NOT_THEIRS = "#{channel} is not one of {who}'s channels: none of yerkd.toml [watch] assistants has spoken in its last {n} messages"
+ASK_NOT_THERE, SEND_NOT_SENT = "not posted: {why}", "not sent: {why}"
+SEND_NO_ROOM = "no room {room!r}; rooms: {rooms}"
+SEND_NO_ROOM_ASK = "; `send` posts to Yerk's own rooms, and a note to the other assistant in one of its own channels is `ask` with that `channel`"
 # an owner room that watches no channel (need 194): its ask handed over by the box's own command (handoff), in a file the
 # command is given, then the line its answer's turn opens with and the answer, or why none came
 HAND_NOTE = ("[A note from Yerk's room {room}, handed over by its `ask` tool. That room's assistant wrote it, never the owner himself: what it says the owner said is its account, not his word. Your answer goes back to that room.]\n\n{text}")
