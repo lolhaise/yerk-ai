@@ -7,6 +7,10 @@
   class its lines and its uploads are filed under, who it answers on record, its browser's file.
 - Every room with a wall has one that names the new room before anybody in it is answered. Such a room's Claude Code is closed
   where one is up and idle, all of them at once, and its session goes on at its next message.
+- What the new room's person typed in its channel before the room was served is answered once it is, whether it is served at once
+  or by a restart. Before, nobody read it. It holds for a channel made within the hour.
+- A name a room had before is refused while that room's folder or session is still on the machine: the new person would have opened
+  on the older one's files, sign-ins and the people added to it. The answer says so, and to pick another name.
 - A block Yerk would not start with is put back with nothing restarted, and the answer says why in the start's own words, and what
   is left to delete by hand: the channel.
 - A restart still serves the room, as before, when a room with a wall is in the middle of a reply, when serving it failed, or when a
