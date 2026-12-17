@@ -4,7 +4,8 @@ so such a room had no way to reach it. The box's own command takes it: yerkd.tom
 assistant.json beside an owner room's add-on's server (the hands plug-in's), read only where page.addon_file trusts a
 file. The ask goes in a 0600 file of its own whose path is the command's last word, never on a command line; the command
 runs for WAIT at most in a transient unit of its own, yerk-hand-<mid>, as a worker does, so a restart of yerkd never ends it, and
-what it prints is that assistant's answer, written by the unit to <mid>.answer (0600) and cut at MOST when it is read."""
+what it prints is that assistant's answer, written by the unit to <mid>.answer (0600) and cut at MOST when it is read; a unit that
+ends with none written is seen within LOOK (Yerkd.handed)."""
 from __future__ import annotations
 
 import asyncio
@@ -26,6 +27,7 @@ MOST = 4000                  # characters of its answer the room's turn carries
 UNIT = "yerk-hand-"          # a hand's transient unit, yerk-hand-<mid>
 OUT = "handed to "           # an ask row's note while its answer is out (daemon.hand_busy: its room's slot)
 EVERY = 1.0                  # seconds between two looks for a hand's answer file
+LOOK = 15.0                  # seconds between two looks at whether its unit still runs (a systemctl read each)
 # the unit's own process (python -I -S -c RUN answer wait cmd... note): the command run with the note's path its last word, its
 # input empty, in a session of its own whose whole group is killed when the wait runs out; how it ended and what it printed
 # written to the answer file, 0600, whole or not at all
