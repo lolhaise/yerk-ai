@@ -1710,9 +1710,10 @@ class Workers:
     def room_gate(self, room: str) -> dict[str, Any]:
         """A worker's gate (its spec's): the daemon's, with the approval rules of the room it starts for, cut from the whole
         list as that room's own are (gates.room_external), so a worker started from a room with people keeps every rule, a job's
-        worker its job's room's. With it go the rooms with people's own files (people_paths), which an owner room's worker never
-        writes (gates.people_hit); a people room's own worker is told of none, since the list names every other room with people
-        and its unit holds no file of theirs; nor is one whose unit hides the home (start), a need's builder among them."""
+        worker its job's room's. With it go the rooms with people's own files (people_paths), which an owner room's worker
+        writes only where that room's list drops people-files (gates.worker_check); a people room's own worker is told of none, since
+        the list names every other room with people and its unit holds no file of theirs; nor is one whose unit hides the home
+        (start), a need's builder among them."""
         conf = self.room_confs.get(room, {})
         theirs = self.people_paths if str(conf.get("privacy", "owner")) == "owner" else {}
         return {**self.gate, "external": room_external(self.gate.get("external") or dict(EXTERNAL), conf), "people_paths": theirs}

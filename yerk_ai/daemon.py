@@ -253,7 +253,7 @@ class Yerkd:
         self.room_gates = {n: dataclasses.replace(self.gates, external=gates.room_external(self.gates.external, c)) for n, c in self.room_confs.items()}
         if "off" in dict(self.conf.get("gates") or {}):
             log.warning("yerkd.toml %s", words.GATES_OFF_OLD)
-        # each room with people's own files, which no other room's shell or worker writes (gates.people_hit)
+        # each room with people's own files, which an owner room writes on the owner's word and no other room at all (gates.people_hit)
         self.people_paths = {n: self.own_files(n) for n in self.room_confs if not self.owner(n)}
         self.workers.people_paths = self.people_paths
         self.workers.gate = {"trash": list(self.gates.trash), "private": str(self.private),   # workers pass them too: the whole
@@ -4111,8 +4111,9 @@ class Yerkd:
             if why:
                 model, line = gates.refused(what, why)
                 v = gates.Verdict("restart", "deny", model, line, f"{what}; {why}")
-        if v is None and (theirs := gates.people_hit(tool, ti, self.people_paths, cwd, self.people_paths.get(name, []))):    # its own excepted
-            v = gates.Verdict("people-files", "deny", words.PEOPLE_FILES.format(room=theirs) if self.owner(name) else words.PEOPLE_FILES_HERE,
+        theirs = gates.people_hit(tool, ti, self.people_paths, cwd, self.people_paths.get(name, [])) if v is None else None    # its own excepted
+        if theirs and not self.owner(name):                   # an owner room's is held below (the people-files rule)
+            v = gates.Verdict("people-files", "deny", words.PEOPLE_FILES_HERE,
                               detail=f"{theirs}: {str(ti.get('command') or ti.get('file_path') or ti.get('notebook_path') or '')[:200]}")
         if v is None and tool == texts.TOOL and (why := self.text_refusal(name, str(ti.get("to") or ""), str(ti.get("text") or ""))):
             v = gates.Verdict("text", "deny", words.TEXT_NOT_SENT.format(why=why), detail=why)    # it could not go: nothing to approve
@@ -4124,7 +4125,7 @@ class Yerkd:
         if v is None and tool == "mcp__yerk__schedule" and ti.get("action") == "add" and (later := self.unserved(str(ti.get("room") or ""))):
             v = gates.Verdict("schedule", "deny", words.JOB_NOT_SERVED.format(room=later), detail=f"{later}: served from the restart")
         key, shown = "", ""
-        hit = gates.external_hit(tool, ti, name, s, self.room_confs) if v is None else None
+        hit = gates.external_hit(tool, ti, name, s, self.room_confs, theirs or "") if v is None else None
         to = gates.room_named(str(ti.get("room") or ""), self.room_confs) if hit and hit[0] == gates.STANDING else None
         if hit and to and (given := self.standing(name).get(to)):        # the owner's standing word for that room: no hold
             v = gates.Verdict("approval", "standing", detail=f"{hit[1]}: {hit[2]}; on the owner's standing word, {given.get('by')}", rule=hit[0])
