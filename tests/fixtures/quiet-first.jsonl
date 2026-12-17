@@ -1,0 +1,4 @@
+{"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Reading quillfeather's hours first"}}}
+{"type": "assistant", "session_id": "{sid}", "message": {"content": [{"type": "text", "text": "Reading quillfeather's hours first"}, {"type": "tool_use", "id": "toolu_first", "name": "Bash", "input": {"command": "cat hours.txt", "description": "Look up quillfeather's hours"}}]}}
+{"type": "user", "session_id": "{sid}", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_first", "content": "open at nine"}]}}
+{"type": "result", "subtype": "success", "is_error": false, "result": "NO_REPLY", "session_id": "{sid}", "modelUsage": {}}

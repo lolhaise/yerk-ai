@@ -1285,11 +1285,15 @@ class Room:
                         f"message {m.id} folded in with {', '.join(sorted(tokens)[:5])}, and the final names none of it")
         return None
 
-    def _new_card(self, note: str = "", edit: bool = False) -> None:
+    def _blank_card(self, note: str = "") -> None:
+        """A card with nothing on it but the harness's line `note`: no session's words or steps, so none to compare (card_made)."""
         privacy = str(self.conf.get("privacy", "owner"))
         self.card = Card(thinking=flag(self.conf.get("thinking_panel")) and privacy == "owner",
                          people=self.name if self.conf.get("people") and self.conf.get("card") == "count" else "")   # only "count": the short card
-        self.card.narration, self.card_made = note, set()   # a harness line from the first post, until the model's first words
+        self.card.narration, self.card_made = note, set()
+
+    def _new_card(self, note: str = "", edit: bool = False) -> None:
+        self._blank_card(note)                    # a harness line from the first post, until the model's first words
         self.turn_key, self.bounced, self.silent_bounced, self.stub_bounced = uuid.uuid4().hex[:12], False, False, False
         self.turn_began = time.time()
         self.note_bounced = self.board_bounced = self.retired_bounced = self.paste_bounced = self.sheet_bounced = self.said_bounced = False
@@ -2115,6 +2119,9 @@ class Room:
                     self.last_reply, self.reply_for = text.strip().split("\n")[0][:160], self.rp.spec.audience
             except OtherAudience:                 # the room answers others now: nothing posted; its messages run fresh for them (D7)
                 log.info("room %s: turn %s not posted, who the room answers changed since its session was made", self.name, self.turn_key)
+                self._blank_card()                # the same turn on a card of theirs alone: with this session's audience left on it no
+                                                  # later quiet end matches (_card_fits), and its message ran again without end
+                self.ledger.refused(self.name, self.turn_key, self.rp.session_id)   # the key is kept: its reply's parts give it up
                 with self.lock:
                     self.pending.extendleft(reversed(covered))
                     self.inflight, self.to_open, self.reading = list(self.pending), {}, False
