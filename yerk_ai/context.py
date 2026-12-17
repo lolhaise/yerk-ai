@@ -86,10 +86,11 @@ def attachments_dir(private: Path, name: str, room: dict[str, Any]) -> Path:
     return layer_dir(private, room) / f"{name.removesuffix('-on-yerk')}-attachments"
 
 
-def walls(private: Path, state: Path, roots: tuple[Path, ...], rooms: dict[str, dict[str, Any]]) -> None:
-    """The people guard: a room with `people` has a layer of its own (a working folder, its files the prompt)."""
+def walls(private: Path, state: Path, roots: tuple[Path, ...], rooms: dict[str, dict[str, Any]], name: str = "") -> None:
+    """The people guard: a room with `people` has a layer of its own (a working folder, its files the prompt). `name`: that room
+    alone judged, against all of them."""
     held = (*roots, (private / "secrets").resolve(), state.resolve())
-    for n, c in ((n, c) for n, c in rooms.items() if c.get("people")):
+    for n, c in ((n, c) for n, c in rooms.items() if c.get("people") and name in ("", n)):
         lay, others = layer_dir(private, c), [layer_dir(private, d) for m, d in rooms.items() if m != n]
         files = [lay / str(c[k]) for k in ("persona", "rulebook", "voice", "pinned_memory", "open_loops") if c.get(k)]
         if lay in others or private.resolve().is_relative_to(lay) or any(p.is_relative_to(lay) or lay.is_relative_to(p) for p in held) \

@@ -72,14 +72,15 @@ def site_packages() -> list[Path]:
 
 
 def walled(name: str, room_confs: dict[str, dict[str, Any]], private: Path, state: Path, roots: Iterable[Path],
-           read_dirs: dict[str, list[Path]], accounts: Iterable[Any]) -> list[Path]:
+           read_dirs: dict[str, list[Path]], accounts: Iterable[Any], build: bool = True) -> list[Path]:
     """What a trusted room's shell never reads or writes, at each process start: the owner's home around the room's own
     folders (each entry of it that holds none of them whole, so a key, a token, a backup or a history file no list names
     is walled too), and wherever they are, every entry of the private and state folders but the room's own (the other
     layers, the memory folder, rooms.toml, imports and backups; every other room's folder, the ledger, the logs, the
     index), every memory root, every other room's layer and `read` folders, projects/ under every account's config
     folder (each room's transcripts), and each folder of the home that holds a memory root, a layer or a `read` folder
-    (a link, by its target). One of those inside the room's own folders stops the start with one line."""
+    (a link, by its target). One of those inside the room's own folders stops the start with one line; with `build` False that
+    alone is asked and nothing listed, a listing of a home with hundreds of folders taking seconds (Yerkd.room_checks)."""
     home, own = Path.home().resolve(), owned(name, room_confs, private, state)
     inbox = (state / "rooms" / name / "work" / "inbox").resolve()     # its own uploads, a memory root of its own
     mine = None if nolink.linked(state / "rooms" / name, "work", "inbox") else inbox     # through a link: none (nolink)
@@ -89,6 +90,8 @@ def walled(name: str, room_confs: dict[str, dict[str, Any]], private: Path, stat
              *(a.config_dir.expanduser().resolve() / "projects" for a in accounts)]
     if (inside := next((p for p in known if any(p.is_relative_to(o) for o in own)), None)) is not None:
         raise SystemExit(f'room {name}: shell = "trusted" cannot wall {inside}: it is inside the room\'s own folders')
+    if not build:
+        return []
     tops = sorted({(home / p.relative_to(home).parts[0]).resolve() for p in theirs if p.is_relative_to(home) and p != home})
     out: list[Path] = []
     for p in (q for root in (*known, *tops, home) for q in around(root, own)):
@@ -202,26 +205,27 @@ def tmp_name_max(state: Path) -> int:
     return TMP_MAX - len(os.fsencode(state.resolve())) - len("/rooms//tmp")
 
 
-def tmp_emptied(state: Path) -> None:
+def tmp_emptied(state: Path, name: str = "") -> None:
     """Every `tmp` under <state>/rooms emptied, an owner room's too if one stands there (Yerkd.spec_for makes and hands the folder
     to a room with people alone, room_tmp): its entries removed through the folder held open with no link followed (a link
     unlinked, a folder by shutil.rmtree, which never follows one), a link at `tmp` itself unlinked, a room's folder that is a link
-    passed by. Called by daemon.main alone, right after claim: one daemon holds the state folder, and no room's process is alive
+    passed by. `name`: that room's alone, one made while yerkd runs, before its first process (Yerkd.serve_new). All of them by
+    daemon.main alone, right after claim: one daemon holds the state folder, and no room's process is alive
     because every room's Claude Code is a child in yerkd's own unit, whose stop ends them all (KillMode=mixed), and the daemon is
     only ever started by that unit; a daemon started by hand on the same state folder leaves its rooms' processes alive when it
     dies. Never at a process start (a compaction copy runs beside the live process on the same spec) and never in the nightly
     sweep."""
     try:
-        names = sorted(e.name for e in os.scandir(state / "rooms") if e.is_dir(follow_symlinks=False))
+        names = sorted(e.name for e in os.scandir(state / "rooms") if e.is_dir(follow_symlinks=False) and name in ("", e.name))
     except OSError:
         return
-    for name in names:
+    for n in names:
         try:
-            with nolink.Folder(state / "rooms", name, make=False) as r:
+            with nolink.Folder(state / "rooms", n, make=False) as r:
                 if stat.S_ISLNK(os.stat("tmp", dir_fd=r.fd, follow_symlinks=False).st_mode):
                     os.unlink("tmp", dir_fd=r.fd)
                     continue
-            with nolink.Folder(state / "rooms", name, "tmp", make=False) as t:
+            with nolink.Folder(state / "rooms", n, "tmp", make=False) as t:
                 for e in os.listdir(t.fd):
                     if stat.S_ISDIR(os.stat(e, dir_fd=t.fd, follow_symlinks=False).st_mode):
                         shutil.rmtree(e, dir_fd=t.fd)
@@ -230,7 +234,7 @@ def tmp_emptied(state: Path) -> None:
         except FileNotFoundError:
             continue
         except OSError as e:
-            log.warning("rooms: %s's temp folder was not emptied: %s", name, e)
+            log.warning("rooms: %s's temp folder was not emptied: %s", n, e)
 
 
 def made(at: nolink.Folder, name: str) -> int:

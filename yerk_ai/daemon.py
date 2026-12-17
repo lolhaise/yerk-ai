@@ -42,7 +42,7 @@ from .walls import SANDBOX, WALL, around, site_packages  # noqa: F401  (moved: w
 from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
 from .channels import page
 from .channels.page import Page
-from .config import (EFFORTS, REPO, SHELLS, STARTS, account_and_model, account_named, added, assistants, audience, budgets, clamped_window, discord_id, fast_on,
+from .config import (EFFORTS, REPO, SHELLS, STARTS, RoomTable, account_and_model, account_named, added, assistants, audience, budgets, clamped_window, discord_id, fast_on,
                      flag, joined, load_toml, models, override, owner_alone, people, pinned, private_dir, read_secret, room_id, room_settings, room_tools,
                      rooms, state_dir, table, trusted, uncapped, write_private, writes_own)
 from .engine import FAST_MODELS, RoomSpec, SessionTable, answers, fast_probe, made_for
@@ -86,6 +86,7 @@ ASK_LOOK_WAIT = hooks.GATE_WAIT - 3.0   # s: the gate's look at the channel an a
 SAVED_PARTS = {"card": paycards.PARTS, "login": logins.PARTS}   # what the `saved` tool's tap and /saved show of each kind, in order
 PAST_HITS = 6          # a question about the past: the recall tool's own first six hits, cut to the prompt hook's part
 PACK_HITS = 6          # the text writer's pack: those six, whatever the recall tool's own default is
+CHECKS = ("lists", "read", "mcp", "also", "guard", "people", "wall")    # why a start refuses a room, in the order it asks (room_checks)
 NO_KEY_LINE = words.needs("meaning search", "an OpenAI key", "embeddings", "recall matches words only")
 
 
@@ -166,20 +167,19 @@ class Yerkd:
         words.configure(self.conf.get("presentation"))          # what every card and notice shows (STYLE.md)
         self.port = port or int(self.conf.get("http", {}).get("port", 0)) or free_port()
         self.url = f"http://127.0.0.1:{self.port}"
-        self.budgets, self.room_confs, self.models = addons.with_lines(budgets(self.conf), state), rooms(private), models(self.conf)
-        for n, c in self.room_confs.items():               # one string would be read as one folder per letter
-            for key in (k for k in ("read", "also") if not isinstance(c.get(k, []), list)):
-                raise SystemExit(f'room {n}: {key} must be a list of folders, like {key} = ["~/notes"], not {c[key]!r}')
-        self.read_dirs = {n: [(state / "rooms" / n / "work" / Path(x).expanduser()).resolve() for x in c.get("read", [])]
-                          for n, c in self.room_confs.items()}   # from the work folder, as Claude Code lands one
-        for n, p in ((n, p) for n, ps in self.read_dirs.items() for p in ps):
-            if any(q.is_relative_to(p) or p.is_relative_to(q) for q in (private.resolve(), state.resolve())):   # F4
-                raise SystemExit(f"room {n}: read {p} reaches Yerk's own folders; name one outside {private} and {state}")
-        for n, m in ((n, c.get("mcp", {})) for n, c in self.room_confs.items()):   # never the values: an env may hold a key
-            if not isinstance(m, dict) or not all(isinstance(v, dict) for v in m.values()):
-                raise SystemExit(f"room {n}: mcp must be a table of servers, like [rooms.{n}.mcp.web], each one a table")
-            for s in (s for s in m if s.lower().startswith("yerk") or "__" in s):
-                raise SystemExit(f"room {n}: mcp server {s} could pass for Yerk's own tools; name it without yerk at the start or __")
+        self.budgets, self.room_confs, self.models = addons.with_lines(budgets(self.conf), state), RoomTable(rooms(private)), models(self.conf)
+        # what a start keeps of each room, filled by room_take in place: the jobs, the workers and the day's log read these same
+        # tables, and a room made while yerkd runs joins them (serve_new). read_dirs: from the work folder, as Claude Code lands
+        # one; scoped: a room's own `also`; listed: rooms.toml's people, tool_people's join them; room_gates: the approval rules
+        # it does without (gates_off, an owner room's alone; a room with people keeps every rule, gates.room_external);
+        # people_paths: a room with people's own files, which an owner room writes on the owner's word and no other room at
+        # all (gates.people_hit)
+        self.read_dirs: dict[str, list[Path]] = RoomTable()
+        self.scoped: dict[str, memory.Settings] = RoomTable()
+        self.listed: dict[str, frozenset[int]] = RoomTable()
+        self.room_gates: dict[str, gates.Settings] = RoomTable()
+        self.people_paths: dict[str, list[str]] = RoomTable()
+        self.checked(self.room_confs, None, *CHECKS[:3])
         self.accounts =[only_account] if only_account else load_accounts(private / "accounts.toml")
         self.ledger, self.failures = Ledger(state / "ledger.sqlite"), FailureTable.load(table("failures.toml"))
         self.cooldowns = Cooldowns(state / "cooldowns.json")
@@ -188,25 +188,16 @@ class Yerkd:
         if not isinstance(style, dict) or not isinstance(style.get("dialect", []), list) or not all(isinstance(w, str) for w in style.get("dialect", [])):
             raise SystemExit('yerkd.toml: [style] dialect must be a list of words, like dialect = ["bruv", "innit"]')
         words.dialect(style.get("dialect", []))     # the owner's own filler words join the neutral lists; the package ships none
-        self.memory = memory.settings(private, state, dict(self.conf.get("memory", {})))
+        self.memory = self.memory_of(self.room_confs)
         self.location = location.settings(self.conf.get("location"), private)     # None: no room gets a place part
         me = str(self.conf.get("import", {}).get("me") or "")       # the name the owner's own words go by (decision 22: never in code)
         self.owner_names = (me,) if me and me != "me" else ()
-        self.scoped = {n: self.memory.only(private, n, c["also"]) for n, c in self.room_confs.items() if "also" in c}
-        context.walls(private, state, self.memory.scope.roots, self.room_confs)
-        self.listed = {n: people(n, c) for n, c in self.room_confs.items()}   # rooms.toml's; tool_people's join them
-        for n in (n for n in self.room_confs if added(state, n)):
-            self.join_added(n, start=True)
-        for n, c in self.room_confs.items():     # who each answers on record, its first sighting or a change made while down (D4)
-            try:
-                memory.heard_now(state, room_id(n, c), audience(n, c), alone=audience(n, {**c, "people": []}))
-            except OSError as e:                  # its record stays as it was; the start goes on
-                log.warning("room %s: who it answers could not be put on record: %s", n, e)
-        for n in (n for n, c in self.room_confs.items() if trusted(c)):
-            self.walled(n)                         # a trusted room's wall that cannot be built stops the start here
-        self.daily = memory.DailyLog(self.memory.daily, self.memory.tz,
-                                     {n: (room_id(n, c), memory.room_class(c)) for n, c in self.room_confs.items()},
-                                     lambda n: memory.filed_under(n, self.room_confs.get(n)))   # the conf in place: the people tool's
+        self.checked(self.room_confs, self.memory, *CHECKS[3:6])
+        for n, c in self.room_confs.items():
+            self.room_take(n, c, "who")            # before the jobs are built, whose stamps read who each room answers
+        self.checked(self.room_confs, self.memory, CHECKS[6])   # a trusted room's wall that cannot be built stops the start here
+        self.daily = memory.DailyLog(self.memory.daily, self.memory.tz,     # its map, each room's id and class: room_take's
+                                     heard=lambda n: memory.filed_under(n, self.room_confs.get(n)))   # the conf in place: the people tool's
         # crash repair before anything reads a day log, assembled log or bound transcript (doctor.py): a hard power-off
         # zeroes the line a file was writing; a room the crash left with a message waiting is left for the daily run
         log.info("%s", doctor.start(private, state, self.memory, {str(r["room"]) for r in self.ledger.inbound_open()}))
@@ -220,8 +211,8 @@ class Yerkd:
         self.names = mentions.Index(self.memory.mentions)      # yerk-index writes it; reloaded when it changes
         self.owed = due.Index(self.memory.due)                 # and the list of what is due, the same way
         self.idle_seconds, self.log_dir = idle_minutes * 60, log_dir
-        self.rooms: dict[str, Room] = {}
-        self.channels: dict[str, Any] = {}       # room -> its channel adapter
+        self.rooms: dict[str, Room] = RoomTable()
+        self.channels: dict[str, Any] = RoomTable()       # room -> its channel adapter
         self.page = Page(state, self.ledger, capture=self.daily.capture)   # rooms with page = true: a live page each (channels/page.py)
         self.http: Any = None
         self.sends = 0
@@ -251,13 +242,10 @@ class Yerkd:
         self.pipeline = pipeline.Pipeline(self)                  # a need from filed to live with no person (pipeline.py)
         self.workers.most = self.pipeline.most                   # a need's workers' own line on an account ([needs] at_once)
         self.gates = gates.settings(self.conf.get("gates"))      # the rule-based gates (DESIGN 8)
-        # each room's own: the approval rules it does without (rooms.toml gates_off, an owner room's alone); a room with people
-        # keeps every rule (gates.room_external)
-        self.room_gates = {n: dataclasses.replace(self.gates, external=gates.room_external(self.gates.external, c)) for n, c in self.room_confs.items()}
+        for n, c in self.room_confs.items():
+            self.room_take(n, c, "rules")
         if "off" in dict(self.conf.get("gates") or {}):
             log.warning("yerkd.toml %s", words.GATES_OFF_OLD)
-        # each room with people's own files, which an owner room writes on the owner's word and no other room at all (gates.people_hit)
-        self.people_paths = {n: self.own_files(n) for n in self.room_confs if not self.owner(n)}
         self.workers.people_paths = self.people_paths
         self.workers.key_file = self.key_file                    # a start by the tool or the command line alike (Workers.start)
         self.keep = deletes.kept(dict(self.conf.get("deletes") or {}))       # what no delete takes; a wrong list stops the start
@@ -289,6 +277,122 @@ class Yerkd:
         self.discord_list = Path()                                     # the Discord list's file (texting/discord.py), never the reply list
         self.discord_asked: dict[str, tuple[str, str, str, str]] = {}  # an open naming card's id: (key, first, id, name), its row in the ledger's naming_cards
         self.folders_said: set[str] = set()                            # a person's room whose browser.env is a folder, said once
+
+    # a room's start: the one road of every room at yerkd's start (__init__, run_discord) and of one made while it runs (serve_new)
+    def memory_of(self, confs: dict[str, dict[str, Any]], keep: bool = True) -> memory.Settings:
+        """The memory's settings with the rooms `confs` in them (memory.settings); `keep` False: a look that writes nothing."""
+        return memory.settings(self.private, self.state, dict(self.conf.get("memory", {})), confs, keep)
+
+    def reads(self, name: str, conf: dict[str, Any]) -> list[Path]:
+        """The folders a room's `read` opens to it, from its work folder, as Claude Code lands one."""
+        return [(self.state / "rooms" / name / "work" / Path(x).expanduser()).resolve() for x in conf.get("read", [])]
+
+    def bots(self, confs: dict[str, dict[str, Any]]) -> frozenset[int]:
+        """The other assistants' ids an adapter is given ([watch] assistants); one that is the owner or a person a room of `confs`
+        answers stops the start (config.assistants)."""
+        owner = discord_id(dict(self.conf.get("discord") or {}).get("owner"))
+        return assistants(self.conf, frozenset({owner, *(i for n, c in confs.items() for i in people(n, c))}))
+
+    def checked(self, confs: dict[str, dict[str, Any]], mem: memory.Settings | None, *parts: str) -> None:
+        """Each of `parts` (CHECKS) asked of every room of `confs` before the next one is, so a file with two faults in it is
+        refused with the same line by a start and by serve_new; `mem`, the memory's settings with those rooms in them."""
+        for part in parts:
+            for n, c in confs.items():
+                self.room_checks(n, c, confs, part, mem)
+
+    def room_checks(self, name: str, conf: dict[str, Any], confs: dict[str, dict[str, Any]], part: str = "",
+                    mem: memory.Settings | None = None) -> None:
+        """Why a start refuses room `name`, each a SystemExit of one line that names it: its block `conf` judged in the whole set
+        `confs`, its own there too, since the people guard and a trusted room's wall read every room of it, and the folders each
+        one reads are built from it, never off read_dirs. Nothing is written. `part`: that one of CHECKS alone, of this room alone,
+        as `checked` asks them of each. None: all of them in their order, and with them what the room does to every other one's people
+        and wall. `mem`: the memory's settings with `confs` in them, else looked up here."""
+        private, state = self.private, self.state
+        if part in ("", "lists"):                # one string would be read as one folder per letter
+            for key in (k for k in ("read", "also") if not isinstance(conf.get(k, []), list)):
+                raise SystemExit(f'room {name}: {key} must be a list of folders, like {key} = ["~/notes"], not {conf[key]!r}')
+        if part in ("", "read"):
+            for p in self.reads(name, conf):
+                if any(q.is_relative_to(p) or p.is_relative_to(q) for q in (private.resolve(), state.resolve())):   # F4
+                    raise SystemExit(f"room {name}: read {p} reaches Yerk's own folders; name one outside {private} and {state}")
+        if part in ("", "mcp"):                  # never the values: an env may hold a key
+            m = conf.get("mcp", {})
+            if not isinstance(m, dict) or not all(isinstance(v, dict) for v in m.values()):
+                raise SystemExit(f"room {name}: mcp must be a table of servers, like [rooms.{name}.mcp.web], each one a table")
+            for s in (s for s in m if s.lower().startswith("yerk") or "__" in s):
+                raise SystemExit(f"room {name}: mcp server {s} could pass for Yerk's own tools; name it without yerk at the start or __")
+        if part in CHECKS[:3]:
+            return
+        mem = mem or self.memory_of(confs, keep=False)
+        if part in ("", "also") and "also" in conf:
+            mem.only(private, name, conf["also"])
+        if part in ("", "guard"):
+            context.walls(private, state, mem.scope.roots, confs, name if part else "")
+        if part in ("", "people"):
+            people(name, conf)
+        for n in (n for n in ([name] if part else confs) if part in ("", "wall") and trusted(confs[n])):
+            walls.walled(n, confs, private, state, mem.scope.roots, {m: self.reads(m, c) for m, c in confs.items()}, self.accounts,
+                         build=confs is self.room_confs)     # whole at the start, as ever; a set looked at while yerkd runs, unlisted
+
+    def room_set(self) -> None:
+        """What a room's entries hold of the whole set of rooms, made again for each of them once the set gained or lost one: the
+        memory's settings, every inbox a root of them and whose its files are on record (memory.INBOXES), a room's own `also`
+        cut from those, and a room with people's own files, whose layer is no folder of its own once an owner room shares it."""
+        self.memory = self.memory_of(self.room_confs)
+        for n, c in self.room_confs.items():
+            if "also" in c:
+                self.scoped[n] = self.memory.only(self.private, n, c["also"])
+            if not self.owner(n):
+                self.people_paths[n] = self.own_files(n)
+
+    def room_take(self, name: str, conf: dict[str, Any], part: str = "") -> None:
+        """Every write a start makes for room `name`, in place, in the tables its jobs, its workers, its day's log, the gates and
+        every other room's wall read. A start asks it in two goes (`part`): "who" before the jobs are built, whose stamps read who
+        each room answers, and "rules" once the gates are read. None: a room made while yerkd runs, all of it at once, the set
+        it joins first (room_set). What it raises, room_checks raised before it."""
+        if not part:
+            self.room_confs[name] = conf
+            self.room_set()
+        if part != "rules":
+            self.read_dirs[name] = self.reads(name, conf)
+            if "also" in conf:
+                self.scoped[name] = self.memory.only(self.private, name, conf["also"])
+            self.listed[name] = people(name, conf)
+            if added(self.state, name):
+                self.join_added(name, start=True)
+            try:                                 # who it answers on record, its first sighting or a change made while down (D4)
+                memory.heard_now(self.state, room_id(name, conf), audience(name, conf), alone=audience(name, {**conf, "people": []}))
+            except OSError as e:                 # its record stays as it was; the start goes on
+                log.warning("room %s: who it answers could not be put on record: %s", name, e)
+        if part != "who":
+            self.daily.rooms[name] = (room_id(name, conf), memory.room_class(conf))
+            self.room_gates[name] = dataclasses.replace(self.gates, external=gates.room_external(self.gates.external, conf))
+            if not self.owner(name):
+                self.people_paths[name] = self.own_files(name)
+
+    def room_serve(self, name: str, conf: dict[str, Any], dc: Any) -> None:
+        """Room `name` on the Discord adapter `dc`: its own channel, the one it watches, the people and the sites it answers there.
+        One with no discord:<channel id> runs nowhere."""
+        kind, _, cid = str(conf.get("channel", "")).partition(":")
+        wk, _, wid = str(conf.get("watch", "")).partition(":")     # read as the room's own, written to by an owner room's `ask` alone
+        if kind == "discord" and cid.isdigit():
+            dc.add_room(int(cid), self.add_room(name, dc), int(wid) if wk == "discord" and wid.isdigit() else None, people(name, conf),
+                        self.sites_on(name))
+
+    def room_drop(self, name: str) -> None:
+        """room_take and room_serve of room `name` undone, whatever they reached (serve_new alone): no message reaches it, its process
+        ends and none starts after, and every table is as it was before it. Who it answers stays on record, where the start that
+        serves it finds the same."""
+        if (drop := getattr(self.channels.get(name), "drop_room", None)) is not None:
+            drop(name)
+        if (room := self.rooms.get(name)) is not None:
+            room.shutdown()
+        self.page.drop_room(name)
+        for kept in (self.rooms, self.channels, self.room_confs, self.read_dirs, self.scoped, self.listed, self.room_gates, self.people_paths,
+                     self.daily.rooms):
+            kept.pop(name, None)
+        memory.INBOXES.pop((self.state / "rooms" / name / "work" / "inbox").resolve(), None)
+        self.room_set()
 
     def worker_reach(self) -> list[tuple[Path, str]]:
         """What a worker's unit gets back of a hidden home ([workers] home), read at each start: Yerk's own checkout and each
@@ -4544,14 +4648,9 @@ class Yerkd:
         dc = DiscordChannel(token, owner, [int(x) for x in d.get("test_senders", [])], self.ledger,
                             guard=guard, state=self.state, capture=self.daily.capture,
                             daemon=self if flag(d.get("commands"), True) else None, taste=self.taste_heard, word=self.texting_word,
-                            assistants=assistants(self.conf, frozenset({owner, *(i for n, c in self.room_confs.items() for i in people(n, c))})),
-                            reveal=max(float(d.get("reveal_seconds", 300)), 0.0))
+                            assistants=self.bots(self.room_confs), reveal=max(float(d.get("reveal_seconds", 300)), 0.0))
         for name, conf in self.room_confs.items():
-            kind, _, cid = str(conf.get("channel", "")).partition(":")
-            wk, _, wid = str(conf.get("watch", "")).partition(":")     # read as the room's own, written to by an owner room's `ask` alone
-            if kind == "discord" and cid.isdigit():
-                dc.add_room(int(cid), self.add_room(name, dc), int(wid) if wk == "discord" and wid.isdigit() else None, people(name, conf),
-                            self.sites_on(name))
+            self.room_serve(name, conf, dc)
         if not dc.rooms:
             raise SystemExit("no room has a discord:<channel id> in rooms.toml")
         self.workers.begin(asyncio.get_running_loop())

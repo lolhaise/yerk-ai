@@ -26,7 +26,7 @@ from typing import Any, Callable, Iterator
 from zoneinfo import ZoneInfo
 
 from . import hidden, lessons, memindex, mentions, nolink, words
-from .config import INDEX_HEADER, REPO, audience as answering, flag, load_toml, people, room_id, write_private
+from .config import INDEX_HEADER, REPO, RoomTable, audience as answering, flag, load_toml, people, room_id, write_private
 
 MARK = re.compile(r"\[m:([^\]\s]+)\]$", re.M)        # the message id that ends each captured line
 READ_MAX = 400                                       # read_memory: lines per call
@@ -94,7 +94,10 @@ class Settings:
         return replace(self, scoped=True, scope=replace(self.scope, roots=tuple(r for r in self.scope.roots if r in (self.root, *want, self.docs, *own))))
 
 
-def settings(private: Path, state: Path, conf: dict[str, Any] | None = None) -> Settings:
+def settings(private: Path, state: Path, conf: dict[str, Any] | None = None, rooms: dict[str, dict[str, Any]] | None = None,
+             keep: bool = True) -> Settings:
+    """The memory's settings, each room's upload inbox a root of them and whose every file in one is on record (INBOXES). `rooms`:
+    the rooms a daemon holds (Yerkd.memory_of), else rooms.toml's as it stands now; `keep` False: a look, INBOXES as it was."""
     if conf is None:
         f = private / "yerkd.toml"
         conf = dict(load_toml(f).get("memory", {})) if f.is_file() else {}
@@ -113,16 +116,17 @@ def settings(private: Path, state: Path, conf: dict[str, Any] | None = None) -> 
     with suppress(OSError):
         docs.mkdir(mode=0o700, parents=True, exist_ok=True)
     also = [*also, docs] if docs not in also else also
-    rs: dict[str, Any] = {}
+    rs: dict[str, Any] = dict(rooms or {})
     with suppress(OSError, ValueError):             # a rooms.toml that does not parse stops the daemon, never this
-        rs = dict(load_toml(private / "rooms.toml").get("rooms", {}))
+        rs = rs if rooms is not None else dict(load_toml(private / "rooms.toml").get("rooms", {}))
     up = {n: c for n, c in rs.items() if not nolink.linked(state / "rooms" / n, "work", "inbox")}    # through a link: no root
     for n in (n for n in rs if n not in up):
         log.warning("room %s: a link on the way to its inbox, so it is no uploads root while one is there", n)
     uploads = [(state / "rooms" / n / "work" / "inbox").resolve() for n in up]
     also += [u for u in uploads if u not in also]      # what was sent to a room is recalled there (said-or-noted), a person's too
-    INBOXES.update({u: ("private", "") if str(c.get("privacy", "owner")) == "owner" else ("room", room_id(n, c))
-                    for u, (n, c) in zip(uploads, up.items())})
+    if keep:
+        INBOXES.update({u: ("private", "") if str(c.get("privacy", "owner")) == "owner" else ("room", room_id(n, c))
+                        for u, (n, c) in zip(uploads, up.items())})
     cites: dict[Path, str] = {}
     for r in (root, *also):          # its folder's name, else as much of its path as no earlier root's cite has (F3, 2026-10-21)
         names = ["/".join(r.parts[-n:]) for n in range(1, len(r.parts))]
@@ -217,7 +221,7 @@ def one_line(text: str) -> str:
 CLASSES = ("private", "room", "shared")           # who may read a memory file or a day-log line
 # each room's upload inbox -> the (class, room id) every file in it has, from rooms.toml (settings()): an owner room's private, a
 # person room's class room with its id, whatever `class` its lines carry, so it and the owner's rooms read it and no other room does
-INBOXES: dict[Path, tuple[str, str]] = {}
+INBOXES: dict[Path, tuple[str, str]] = RoomTable()      # read by recalls in threads while yerkd adds a room's (Yerkd.room_take)
 FRONT = re.compile(r"\A---\n(.*?)\n---\n", re.S)   # a memory file's front matter
 
 

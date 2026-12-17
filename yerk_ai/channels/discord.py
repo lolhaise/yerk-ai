@@ -389,6 +389,15 @@ class DiscordChannel:
             self.rooms[cid], self.people[cid] = room, people
         self.sites[channel_id] = sites
 
+    def drop_room(self, name: str) -> None:
+        """add_room undone (Yerkd.room_drop): no message of its channels is room `name`'s from now on. Each map is made new, never
+        cut in place, so a loop over one that waits half way (on_ready's) ends on the map it began with."""
+        mine = {c for c, r in self.rooms.items() if r.name == name}
+        self.rooms = {c: r for c, r in self.rooms.items() if c not in mine}
+        self.people = {c: ids for c, ids in self.people.items() if c not in mine}
+        self.sites = {c: ids for c, ids in self.sites.items() if c not in mine}
+        self.names = {n: c for n, c in self.names.items() if n != name}
+
     def answer(self, room: str, people: frozenset[int]) -> None:
         """The people `room` answers besides the owner from its next message on, in both channels add_room gave it (the
         people tool's change, Yerkd.tool_people)."""

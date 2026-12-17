@@ -549,6 +549,24 @@ def inherit(name: str, conf: dict[str, Any], base: dict[str, Any]) -> None:
     conf.update(items)
 
 
+class RoomTable(dict[Any, Any]):
+    """A table of the rooms that gains one while yerkd runs (Yerkd.serve_new): a loop over it reads what it held as the loop began,
+    so one that waits half way (the reaper's) or runs in another thread (a wall being built, a gate's look, a recall) is never
+    ended by the room added meanwhile."""
+
+    def __iter__(self) -> Any:
+        return iter(self.keys())
+
+    def keys(self) -> Any:
+        return list(super().keys())
+
+    def values(self) -> Any:
+        return list(super().values())
+
+    def items(self) -> Any:
+        return list(super().items())
+
+
 def rooms(private: Path, text: str | None = None, own: bool = False) -> dict[str, dict[str, Any]]:
     """rooms.toml's rooms, or those of `text` not yet written, each owner room with [defaults] under it (`own`: each as
     written, nothing inherited); a `watch` that a room owns or watches is refused, naming both."""

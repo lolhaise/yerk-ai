@@ -279,6 +279,25 @@ def lines_of(module: Path, cls: str) -> dict[str, ast.expr]:
     return sets
 
 
+def by_room(module: Path, cls: str) -> dict[str, tuple[ast.expr, list[ast.expr]]]:
+    """What `cls`'s start keeps of each room, one at a time (its room_take), by the table it keeps it in ("room_gates"): the
+    expression, and the tests it stands under. {} for a version whose constructor's own line makes each such table whole."""
+    kept: dict[str, tuple[ast.expr, list[ast.expr]]] = {}
+
+    def walk(body: list[ast.stmt], tests: list[ast.expr]) -> None:
+        for node in body:
+            if isinstance(node, ast.If):
+                walk(node.body, [*tests, node.test])
+            elif isinstance(node, ast.Assign) and isinstance(t := node.targets[0], ast.Subscript) and isinstance(t.value, ast.Attribute) \
+                    and getattr(t.value.value, "id", "") == "self" and getattr(t.slice, "id", "") == "name":
+                kept[t.value.attr] = (node.value, tests)
+    for c in ast.parse(module.read_text()).body:
+        for f in c.body if isinstance(c, ast.ClassDef) and c.name == cls else []:
+            if isinstance(f, ast.FunctionDef) and f.name == "room_take":
+                walk(f.body, [])
+    return kept
+
+
 def samples(text: str) -> dict[str, tuple[str, dict[str, Any]]]:
     """SAMPLE of the gates' own table test, one made-up call for each approval rule, its expression read out of the test's text."""
     sets = {t.id: n.value for n in ast.parse(text).body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)}
@@ -425,13 +444,21 @@ class Asker:
         raise Blind(name)
 
     def fill(self, obj: Any, field: str, name: str) -> Any:
-        """A field read for the first time: the constructor's own line for it, run now; one with no line, or whose line fails, is Blind."""
+        """A field read for the first time: the constructor's own line for it, run now, and for a table a start fills room by room
+        the line that keeps one room's in it, run for each (by_room); one with no line, or whose line fails, is Blind."""
         if field.startswith("__"):
             raise AttributeError(field)
         if name not in self.sets:
             self.lost(name)
         try:
             v = value(self.sets[name], self.names)
+            if name in self.kept:
+                object.__setattr__(obj, field, v)
+                expr, tests = self.kept[name]
+                for n, c in obj.room_confs.items():        # its `part` any of a start's: none is a room that joins the rest later
+                    names = Names({**self.names, "name": n, "conf": c, "part": "a start's"}, self.names.make)
+                    if all(value(t, names) for t in tests):
+                        v[n] = value(expr, names)
         except Blind:
             raise
         except (Exception, SystemExit) as e:
@@ -443,7 +470,7 @@ class Asker:
 
     def bare(self) -> tuple[Any, Any]:
         me, daemon, workers = self, self.daemon, self.workers
-        self.sets = lines_of(Path(str(daemon.__file__)), "Yerkd")
+        self.sets, self.kept = lines_of(at := Path(str(daemon.__file__)), "Yerkd"), by_room(at, "Yerkd")
 
         class Bare(daemon.Yerkd):  # type: ignore[name-defined]
             def __init__(self) -> None:
