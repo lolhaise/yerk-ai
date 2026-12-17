@@ -991,7 +991,7 @@ def report(r: dict[str, Any], old: str, new: str) -> list[str]:
 
 def card(r: dict[str, Any]) -> list[str]:
     """The same on a deploy's card: all the same, how many go now and how many stop now, nothing to compare, or not to be
-    believed with the first reason."""
+    believed with the first reason. A count that does not fit the first line has the next one: none is ever cut off."""
     from . import words as W
     if not r["record"]["calls"]:
         return [W.line(f"{W.NOTHING} {W.REPLAYED_NONE}")]
@@ -999,7 +999,12 @@ def card(r: dict[str, Any]) -> list[str]:
     for k in r["kinds"]:
         n["made" if k["who"] == MADE_UP else k["way"]] += sum(k["rooms"].values())
     said = [(W.REPLAYED_GO, n[NOW_GOES]), (W.REPLAYED_STOP, n[NOW_STOPS]), (W.REPLAYED_OTHER, n[OTHER_STOP] + n[OTHER_GO]), (W.REPLAYED_MADE, n["made"])]
-    out = [W.line(f"{W.WORKING} {W.REPLAYED_DIFFERS.format(said=', '.join(t.format(n=f'{m:,}') for t, m in said if m))}")] if r["kinds"] else []
+    out = list[str]()
+    for x in (t.format(n=f"{m:,}") for t, m in said if m):
+        if out and W.width(f"{out[-1]}, {x}") <= W.PHONE:
+            out[-1] += f", {x}"
+        else:
+            out.append(f"{W.PLAIN} {x}" if out else f"{W.WORKING} {W.REPLAYED_DIFFERS.format(said=x)}")
     if r["why"]:
         return [*out, W.line(f"{W.WORKING} {W.REPLAYED_DOUBT}"), W.line(f"{W.PLAIN} {W.no_paths(r['why'][0])}")]
     return out or [W.line(f"{W.DONE} {W.REPLAYED_SAME.format(n=f'{r['alike']:,}')}")]

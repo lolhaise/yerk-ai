@@ -575,6 +575,35 @@ def test_t9_no_line_and_no_card_holds_a_word_of_a_call_and_the_list_keeps_a_pers
     assert card.startswith(f"{words.WORKING} replay: 10 go now, 4 samples differ\n") and [x for x in every if x in card] == [] and all(words.width(x) <= words.PHONE for x in card.splitlines())
 
 
+def test_t9_a_room_closed_in_either_of_the_two_settings_has_its_input_left_out_of_the_list(tmp_path, base):
+    """A room that is the owner's in one rooms.toml and another person's in the other: the call was made in one of the two."""
+    i, new = Install(tmp_path), version(base, tmp_path / "new", NO_LOGIN)
+    for room in ("own", "shop"):
+        i.calls(room, ("Bash", {"command": f"gh auth login --note zq{room}", "description": "x"}))
+    (moved := tmp_path / "moved").mkdir()
+    assert (text := (i.private / "rooms.toml").read_text()).count('privacy = "shared"') == 1
+    (moved / "rooms.toml").write_text(text.replace('privacy = "shared"', 'privacy = "owner"'))
+    for settings in (moved, None):                                                         # closed as it stands alone; closed in both
+        listed = i.run(base, new, settings=settings)["list"].read_text()
+        assert "zqown" in listed and "zqshop" not in listed, settings
+
+
+def test_every_count_of_a_card_is_said_whole_on_as_many_lines_as_it_takes():
+    def card(*n: int) -> list[str]:
+        ways = ((replay.NOW_GOES, "room"), (replay.NOW_STOPS, "room"), (replay.OTHER_STOP, "room"), (replay.NOW_STOPS, replay.MADE_UP))
+        return replay.card({"record": {"calls": 9}, "alike": 1, "why": [], "kinds": [{"way": w, "who": who, "rooms": {"own": m}} for (w, who), m in zip(ways, n) if m]})
+    assert card(3, 4, 0, 11) == [f"{words.WORKING} replay: 3 go now, 4 stop now", f"{words.PLAIN} 11 samples differ"]
+    assert card(12345, 23456, 34567, 45678) == [f"{words.WORKING} replay: 12,345 go now", f"{words.PLAIN} 23,456 stop now, 34,567 another way", f"{words.PLAIN} 45,678 samples differ"]
+    assert card(0, 0, 2) == [f"{words.WORKING} replay: 2 another way"]
+
+
+def test_a_call_neither_version_could_answer_is_never_one_they_answered_alike(tmp_path):
+    record = recorded(tmp_path / "r.jsonl", *(call("own", "Bash", {"command": f"x{n}"}, "/x") for n in range(3)))
+    blind = {0: ("BLIND", "", "quarry"), 1: ("ERROR", "", "KeyError in pre_tool")}
+    r = replay.compare(record, asked(blind), asked(blind))
+    assert (r["alike"], r["unanswered"], r["kinds"]) == (1, 2, [])
+
+
 def test_i7_a_gate_row_names_the_call_it_is_of(tmp_path):
     i = Install(tmp_path)
     i.calls("own", GH)
@@ -663,6 +692,17 @@ def test_t10_a_deploy_goes_on_with_its_line_whatever_its_replay_ends_in(tmp_path
     s.asked.clear()
     assert s.go(capsys) == (0, [f"{words.NOTHING} {words.REPLAYED_NONE}"], proven) and s.asked == []
     assert s.go(capsys, s.ids[1]) == (0, [], proven) and s.asked == []                     # a diff with nothing under yerk_ai/
+
+
+def test_t10_a_target_whose_checks_failed_is_replayed_by_no_one(tmp_path, capsys):
+    s = Shipping(tmp_path)
+
+    def red(argv, **k):
+        s.asked += [argv] if "ask" in argv else []
+        return subprocess.CompletedProcess(argv, 1, "FAILED tests/test_x.py::test_x\n", "")
+    f = td.Fake(s.tree)
+    assert deploy.run(s.priv, s.state, s.target, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=td.nap, wall=red) != 0
+    assert s.asked == [] and "replay" not in capsys.readouterr().out
 
 
 def test_t10_replay_false_runs_none_and_the_limit_is_the_whole_replays(tmp_path, capsys):
