@@ -819,13 +819,12 @@ class Yerkd:
         return [str(self.state / "rooms" / room), *([str(layer)] if alone else [str(layer / str(conf[k])) for k in ("persona", "rulebook", "voice") if conf.get(k)])]
 
     def memory_reads(self, room: str) -> list[str]:
-        """The Read rule opening an admin room's own layer's memory folder, at the place its links lead to, to its Read, Grep and
-        Glob (2026-12-16: a room whose layer is the private folder had a read of its own memory/ refused, a red line on its card,
-        while its shell and read_memory read the same files): the layer's own rule names the folder as written, and Claude
-        Code lets a read through a link go only where a rule reaches the file behind it too. None where that folder is, or holds,
-        the private, home or state folder. A rule, never a `read` folder: that is an --add-dir, which Claude Code's sandbox opens
-        to the room's shell for writing (F4). never_read's denies still beat it."""
-        if not self.admin(room) or not (m := (context.layer_dir(self.private, self.room_confs[room]) / "memory").resolve()).is_dir():
+        """The Read rule opening the install's memory folder (its days, facts and rules), at the place its links lead to, to an admin
+        room's Read, Grep and Glob (2026-12-16: a room whose layer is another folder had each read of it refused, a red line on its
+        card, while its shell and read_memory read the same files: an owner room reads all of the memory, memory.reader_of). None
+        where that folder is, or holds, the private, home or state folder. A rule, never a `read` folder: that is an --add-dir,
+        which Claude Code's sandbox opens to the room's shell for writing (F4). never_read's denies still beat it."""
+        if not self.admin(room) or not (m := self.memory.root.resolve()).is_dir():
             return []
         return [] if any(h.is_relative_to(m) for h in (self.private.resolve(), Path.home().resolve(), self.state.resolve())) else [f"Read(/{m}/**)"]
 

@@ -447,7 +447,7 @@ def test_the_secrets_sit_outside_every_rooms_layer(tmp_path):
     code.append(y.workers.conf.root.resolve())                                               # each worker's folder in it, too
     code += [y.memory.docs, tmp_path / "state" / "doctor.json"]                              # the fetched docs, the doctor's findings
     code += [Path("/" + r[len("Read("):-len("/**)")].lstrip("/")) for r in y.room_reads("example-room")]    # each other room's work folder
-    code += [Path("/" + r[len("Read("):-len("/**)")].lstrip("/")) for r in y.memory_reads("example-room")]  # its layer's memory folder, by its own name
+    code += [Path("/" + r[len("Read("):-len("/**)")].lstrip("/")) for r in y.memory_reads("example-room")]  # the memory folder, by its own name
     for secret in (y.secret_file, y.worker_secret_file):
         assert secret.is_relative_to(tmp_path / "state") and oct(secret.stat().st_mode & 0o777) == "0o600"
         assert not any(secret.resolve().is_relative_to(f.resolve()) for f in [*folders, *code]), secret.name

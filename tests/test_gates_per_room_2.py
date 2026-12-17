@@ -2,10 +2,11 @@
 room with people's own files are closed to every other room's shell, file tools and workers; a delete outside the work folder goes
 at once through the delete tool, and a plain one moves into the room's own trash, never of Yerk's own paths; mail and texts wait
 for the word by whatever plain road they go, while a tool that only reads messages passes; an interpreter's write to a start-up
-file waits for the turn's end; and an owner room reads its own layer's memory folder. Rooms, people, ids and files are made up."""
+file waits for the turn's end; and an owner room reads the memory folder. Rooms, people, ids and files are made up."""
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import os
 import shutil
 import subprocess
@@ -57,30 +58,28 @@ def test_t1_code_given_to_an_interpreter_that_writes_a_start_up_file_is_refused_
         assert gate(y, "own", *bash(c)).row is None, c
 
 
-# T1b: an owner room reads its own layer's memory folder
-def test_t1b_an_owner_room_reads_its_layers_memory_folder_where_its_link_leads_and_no_other_room_does(tmp_path):
+# T1b: an owner room reads the memory folder, whatever its layer
+def test_t1b_an_owner_room_reads_the_memory_folder_where_its_link_leads_whatever_its_layer_and_no_other_room_does(tmp_path):
     shutil.copytree(EXAMPLE_PRIVATE, private := tmp_path / "private")
     shutil.move(private / "memory", kept := (tmp_path / "kept" / "notes").resolve())
-    (private / "memory").symlink_to(kept)                                       # the folder a read through the layer's own rule stops at
-    for d in ("fam/memory", "apart/memory", "bare", "wide"):
+    (private / "memory").symlink_to(kept)                                       # the folder a read through a rule on the link stops at
+    for d in ("fam/memory", "apart/memory"):
         (private / d).mkdir(parents=True)
-    (private / "wide" / "memory").symlink_to(tmp_path)                          # a link to what holds the private and state folders
-    added = "".join(f'[rooms.{n}]\nchannel = "discord:{4200 + i}"\ntools = ["Read"]\ntimezone = "UTC"\nlayer = "{n}"\n'
-                    for i, n in enumerate(("apart", "bare", "wide")))
+    added = '[rooms.apart]\nchannel = "discord:4200"\ntools = ["Read"]\ntimezone = "UTC"\nlayer = "apart"\n'       # an owner room on a layer of its own
     (private / "rooms.toml").write_text(rooms_text(HIS, {"own2": "sealed = true\n"}) + added)
     (state := tmp_path / "state").mkdir()
     y = Yerkd(private, state)
 
     def rules(room: str, key: str = "allow") -> list[str]:
         return y.spec_for(room).settings["permissions"][key]
-    assert f"Read(/{kept}/**)" in rules("own") and y.memory_reads("own") == [f"Read(/{kept}/**)"]
-    assert f"Read(/{(private / 'secrets').resolve()}/**)" in rules("own", "deny")                    # a deny beats it
-    assert not any(Path(d).resolve().is_relative_to(kept) for d in y.spec_for("own").add_dirs)       # a rule, never a folder its shell writes
-    assert y.memory_reads("apart") == [f"Read(/{(private / 'apart' / 'memory').resolve()}/**)"]      # its own layer's, not the private folder's
-    for room in ("own2", "fam", "shop", "bare", "wide"):                        # sealed, with people (its folder there too), none there, too wide
-        assert y.memory_reads(room) == [], room
-    for room in ("own2", "fam", "shop"):
-        assert not any(f"{kept}" in r for r in rules(room)), room
+    for room in ("own", "apart"):                                               # its layer the private folder, and one apart from the memory
+        assert y.memory_reads(room) == [f"Read(/{kept}/**)"] and f"Read(/{kept}/**)" in rules(room), room
+        assert f"Read(/{(private / 'secrets').resolve()}/**)" in rules(room, "deny"), room           # a deny beats it
+        assert not any(Path(d).resolve().is_relative_to(kept) for d in y.spec_for(room).add_dirs), room   # a rule, never a folder its shell writes
+    for room in ("own2", "fam", "shop"):                                        # sealed, and with people
+        assert y.memory_reads(room) == [] and not any(f"{kept}" in r for r in rules(room)), room
+    y.memory = dataclasses.replace(y.memory, root=tmp_path)                     # a memory folder that holds the private and state folders
+    assert y.memory_reads("own") == []
 
 
 # T2: a room with people's own files are closed to every other shell
@@ -239,14 +238,18 @@ def test_t4_mail_through_a_mail_tool_waits_in_every_room_and_a_tool_that_only_re
     for room in ("own", "fam"):
         for tool, ti, rule in (("mcp__mailbox__send", {"to": A}, "mail-out"), ("mcp__example__reply_to_mail", {"text": "x"}, "mail-out"),
                                ("mcp__Outlook__forward", {"id": "1"}, "mail-out"), ("mcp__example__send_smtp", {"to": A}, "mail-out"),
+                               ("mcp__mailbox__browser_send", {}, "mail-out"), ("mcp__mailbox__get_and_forward", {}, "mail-out"),
                                *(("mcp__example-hands__mail", {"action": a}, "mail-action") for a in ("send", "forward", "reply", "reply_all", "Send"))):
             assert held_by(y, room, tool, ti) == rule, (room, tool, ti)
         for tool, ti in (("mcp__example-hands__mail", {"action": "read"}), ("mcp__example-hands__mail", {"action": "search"}),
                          ("mcp__example-hands__mail", {}), ("mcp__mailbox__read_reply", {"id": "1"}), ("mcp__mailbox__list", {})):
             assert held_by(y, room, tool, ti) is None, (room, tool, ti)
-    for tool in ("mcp__playwright__browser_console_messages", "mcp__example__list_messages", "mcp__example__read_message", "mcp__example__get-post"):
+    for tool in ("mcp__playwright__browser_console_messages", "mcp__example__list_messages", "mcp__example__read_message", "mcp__example__get-post",
+                 "mcp__example__search_unread_messages"):
         assert held_by(y, "fam", tool, {}) is None and held_by(y, "own", tool, {}) is None, tool
-    for tool in ("mcp__example__create_message", "mcp__example__post_message", "mcp__browser__send_message", "mcp__example__reader_post"):
+    for tool in ("mcp__example__create_message", "mcp__example__post_message", "mcp__browser__send_message", "mcp__example__reader_post",
+                 "mcp__browser__browser_send", "mcp__browser__browser_post_message", "mcp__example__read_and_reply",     # a reading word first, and it acts
+                 "mcp__example__get_message_and_send", "mcp__example__watch_channel_reply"):
         assert held_by(y, "fam", tool, {"text": "x"}) == "message-out" and held_by(y, "own", tool, {"text": "x"}) is None, tool
 
 

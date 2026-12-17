@@ -68,6 +68,12 @@ INTERPRETERS = ("python", "node", "perl", "ruby")                   # run the co
 REDIRECT = re.compile(r"(?:&>>?|>>?|>\|)\s*([^\s'\"<>|;&=()]+)")     # a redirect's target, a nested shell's too
 WRITES_IN_CODE = re.compile(r"""['"][wax]b?\+?['"]|['"]r\+b?['"]|\.write|write_text|write_bytes|writeFile|appendFile"""
                             r"""|\bos\.(?:replace|rename|remove|unlink|truncate)|\.unlink\(|\.rename\(|shutil\.|\btruncate\b""")
+# an add-on tool's own part made of reading words alone (list_messages, read_reply, browser_console_messages): it only reads. Any other
+# word in it, and it is taken for one that acts, as a browser's `browser_send` is, so a name nobody thought of holds
+_READ_OF = ("all|unread|new|recent|latest|my|by|for|from|in|id|ids|channel|thread|group|chat|direct|user|inbox|folder|labels?|messages?|mails?|emails?"
+            "|posts|tweets|replies|comments|sent|forwarded|history|status|content|body|text|attachments?|details|info")
+READS = (r"(?:(?:list|read|get|search|fetch|find|query|show|view|count|watch|download)(?:[_.-](?:post|reply|tweet)|(?:[_.-](?:" + _READ_OF
+         + r"))*)|browser[_.-]console[_.-]messages?)$")
 EXTERNAL: dict[str, dict[str, str]] = {
     "send-elsewhere": {"tool": r"^mcp__yerk__send$", "room": "other", "what": "a send to another room"},
     # need 184: an owner room that is not sealed books jobs and starts workers for any room, and what they bring lands there (a
@@ -89,18 +95,16 @@ EXTERNAL: dict[str, dict[str, str]] = {
     # names the hold), and mail or a text by the shell's own roads (a mail program, SMTP code in a one-liner, Messages driven by a
     # script; on another machine by ssh too): these four hold in the owner's rooms too, never named in gates_off. No script file, heredoc
     # body or code built at run time is read
-    "mail-out": {"tool": r"(?i)^mcp__(?!yerk__)(?=.*(?:mail|smtp|outlook))(?!.*__(?:list|read|get|search|fetch|find|query|show|view|count"
-                         r"|browser|watch|download)(?:[_.-]|$)).*(?:send|reply|forward)", "what": "an email in your name"},
+    "mail-out": {"tool": r"(?i)^mcp__(?!yerk__)(?=.*(?:mail|smtp|outlook))(?!.*__" + READS + r").*(?:send|reply|forward)", "what": "an email in your name"},
     "mail-action": {"tool": r"(?i)^mcp__(?!yerk__).*(?:mail|smtp|outlook)", "action": r"(?i)^(?:send|reply(?:[_-]?all)?|forward)$",
                     "what": "an email in your name"},
     "mail-cli": {"tool": r"^Bash$", "what": "an email in your name",
                  "command": r"(?s)^(?:ssh\b.*[\s'\"])?(?:sendmail|msmtp|mutt|neomutt|swaks|mailx?|s-nail|ssmtp)(?:\s|$)"
                             r"|^(?:python[\d.]*|node|perl|ruby)\b.*(?:\bsmtplib\b|\bnodemailer\b|Net::SMTP|\bnet/smtp\b)"},
     "text-cli": {"tool": r"^Bash$", "what": "a text in your name", "command": r"(?s)^(?:ssh\b.*[\s'\"])?osascript\b.*\bMessages\b"},
-    # any other message: a tool whose own part starts with a word for reading passes (a browser's console messages); read by its nouns,
-    # not as a verb, so a send whose name has none (create_message) still holds
-    "message-out": {"tool": r"(?i)^mcp__(?!yerk__)(?!.*__(?:list|read|get|search|fetch|find|query|show|view|count|browser|watch|download)"
-                            r"(?:[_.-]|$)).*(?:send|post|publish|tweet|email|message|reply)", "what": "a message to someone"},
+    # any other message: a tool that only reads (READS) passes; the rest is read by its nouns, not as a verb, so a send whose name has
+    # none (create_message) still holds
+    "message-out": {"tool": r"(?i)^mcp__(?!yerk__)(?!.*__" + READS + r").*(?:send|post|publish|tweet|email|message|reply)", "what": "a message to someone"},
     "text-out": {"tool": r"^mcp__yerk__text$", "what": "a text in your name"},     # the preview: off, no text goes (texts.py)
     "email-out": {"tool": r"^mcp__yerk__email$", "what": "an email in your name"},  # the same: off, no email goes (emails.py)
     # its paths shown; off in an owner room's list: each goes unasked (Yerkd.tool_delete), its refusals kept (deletes.why)
