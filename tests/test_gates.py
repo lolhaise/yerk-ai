@@ -245,9 +245,11 @@ class Rec(ConsoleChannel):
 
 def gated(y, conf):
     """The daemon's gates as yerkd.toml [gates] `conf` gives them at its start, each room's own list cut from them again as the
-    start cuts it (Yerkd.room_gates): a test that sets them after the start."""
-    y.gates = gates.settings(conf)
-    y.room_gates = {n: replace(y.gates, external=gates.room_external(y.gates.external, c, y.gates.old_off)) for n, c in y.room_confs.items()}
+    start cuts it (Yerkd.room_gates), with `gates_off` in `conf` each owner room's list: a test that sets them after the start."""
+    for c in (c for c in y.room_confs.values() if "gates_off" in conf and str(c.get("privacy", "owner")) == "owner"):
+        c["gates_off"] = list(conf["gates_off"])
+    y.gates = gates.settings({k: v for k, v in conf.items() if k != "gates_off"})
+    y.room_gates = {n: replace(y.gates, external=gates.room_external(y.gates.external, c)) for n, c in y.room_confs.items()}
 
 
 def setup(tmp_path, conf=None):

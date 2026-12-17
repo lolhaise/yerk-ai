@@ -1074,11 +1074,14 @@ DELETE_NOT_REAL = "{path} is not its own real path, {real}: name that one, so th
 DELETE_NOT_THERE = "nothing is at {path}"
 DELETE_TOP = "{path} is the root, a top folder or the home folder, which are never deleted"
 DELETE_MOUNTED = "{path} is a mounted disk or holds one, which is never deleted"
-DELETE_OWN = "{path} is Yerk AI's own or holds it (its code, state or private folder, the memory, an account's folder)"
+DELETE_OWN = ("{path} is Yerk AI's own or holds it (its code, state or private folder, the memory, an account's folder, the files of a "
+              "room with people)")
 DELETE_NOT_RELEASED = "not deleted: a delete runs only as the call the owner was shown held and said the word for, once"
 NOT_DELETED, DELETE_PARTLY = "not deleted: {why}", "{n} could not be deleted, the first {first}"
 DELETE_KIND = {"link": "a link", "folder": "a folder", "file": "a file, {size}"}
 DELETE_WAY = " For a delete the owner orders, call `delete` with the whole paths: it is held for the owner's word, then runs once."
+DELETE_WAY_FREE = (" For one that is still there (your shell's sandbox reads that place only), or to get its disk space back, call `delete` "
+                   "with the whole paths: it deletes for good, at once.")      # an owner room without the delete-outside rule
 # a room's or a worker's write into the files of a room with people that is not its own (gates.people_hit)
 PEOPLE_FILES = ("Refused: that writes into the files of {room}, a room with people, which only Yerk's own tools change. Write it in "
                 "this room's own folders.")

@@ -171,6 +171,119 @@ def test_t2_an_owner_rooms_worker_is_refused_the_same_writes_and_a_people_rooms_
     assert gates.worker_check({"tool_name": "Write", "tool_input": {"file_path": str(theirs / "a.md"), "content": "x"}, "cwd": str(folder)}, folder, spec) == {}
 
 
+# T3: the delete tool in a room whose list drops delete-outside
+def outside(tmp_path: Path, monkeypatch) -> tuple[Yerkd, Path]:
+    """The daemon (in yerk/) with own, own2 (its own gates_off = []) and fam served, beside it a home of the test's own and a junk folder."""
+    (home := tmp_path / "home").mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    (junk := (tmp_path / "junk").resolve()).mkdir()
+    for f in ("old.txt", "older.txt"):
+        (junk / f).write_text(f)
+    y, *_ = family(tmp_path / "yerk", extra={"own2": "gates_off = []\n"})
+    for room in ("own", "own2", "fam"):
+        y.add_room(room, Rec())
+        (y.state / "rooms" / room / "work").mkdir(parents=True, exist_ok=True)
+    return y, junk
+
+
+def delete(y: Yerkd, room: str, *paths: Path) -> dict:
+    return asyncio.run(y.tool_delete(room, [str(p) for p in paths]))
+
+
+def test_t3_an_owner_room_whose_list_drops_the_rule_deletes_outside_at_once_and_its_refusals_stand(tmp_path, monkeypatch):
+    y, junk = outside(tmp_path, monkeypatch)
+    assert gate(y, "own", deletes.TOOL, {"paths": [str(junk / "old.txt")]}).row is None            # no hold, nothing shown
+    out = delete(y, "own", junk / "old.txt")
+    assert out["ok"] and out["deleted"] == [str(junk / "old.txt")] and not (junk / "old.txt").exists()
+    row = y.ledger.rows(1, "gates")[0]
+    assert (row["room"], row["gate"], row["decision"], row["rule"]) == ("own", "delete", "deleted", "delete-outside")
+    (junk / "disk").mkdir()
+    monkeypatch.setattr(deletes, "mounts", lambda: [junk / "disk"])
+    (tmp_path / "way").symlink_to(junk)
+    (srv := tmp_path / "srv").mkdir()                                                              # fam's layer, outside the private folder
+    y.people_paths["fam"].append(str(srv))
+    home = Path.home()
+    for path, why in ((y.private, words.DELETE_OWN), (y.private / "persona.md", words.DELETE_OWN), (y.state, words.DELETE_OWN), (y.state.parent, words.DELETE_OWN),
+                      (y.state / "ledger.sqlite", words.DELETE_OWN), (srv, words.DELETE_OWN), (home, words.DELETE_TOP), (home.parent, words.DELETE_TOP),
+                      (junk / "disk", words.DELETE_MOUNTED), (junk, words.DELETE_MOUNTED), (tmp_path / "way" / "older.txt", words.DELETE_NOT_REAL)):
+        said = words.NOT_DELETED.format(why=why.format(path=path, real=junk / "older.txt"))
+        assert gate(y, "own", deletes.TOOL, {"paths": [str(path)]}).why == said, path
+        assert delete(y, "own", path) == {"ok": False, "error": said} and path.exists(), path
+
+
+def test_t3_the_list_of_the_room_that_asks_decides_one_that_keeps_the_rule_waits_and_one_with_people_never_deletes(tmp_path, monkeypatch):
+    y, junk = outside(tmp_path, monkeypatch)
+    for f in ("a.txt", "b.txt", "c.txt"):
+        (junk / f).write_text(f)
+    assert delete(y, "own", junk / "a.txt")["ok"] and not (junk / "a.txt").exists()                     # the same call, in the room that drops it
+    call = {"paths": [str(junk / "b.txt")]}
+    assert gate(y, "own2", deletes.TOOL, call).row == ("approval", "hold")                              # its own gates_off = []
+    assert delete(y, "own2", junk / "b.txt") == {"ok": False, "error": words.DELETE_NOT_RELEASED}       # a hook that failed open too
+    y.released.add(("own2", gates.call_key(deletes.TOOL, call)))                                        # his word: that call, once
+    assert delete(y, "own2", junk / "b.txt")["ok"] and delete(y, "own2", junk / "c.txt")["error"] == words.DELETE_NOT_RELEASED
+    no = words.NOT_DELETED.format(why=words.DELETE_OWNER_ROOMS)
+    assert gate(y, "fam", deletes.TOOL, {"paths": [str(junk / "c.txt")]}).why == no and delete(y, "fam", junk / "c.txt")["error"] == no
+    assert (junk / "c.txt").exists()
+
+
+# T5: a plain delete outside the work folder, in a room whose list drops delete-outside
+def in_trash(y: Yerkd, room: str) -> dict[str, Path]:
+    """What a room's trash holds, each file by its place below <day>/<time>-<id>/."""
+    top = y.state / "rooms" / room / "work" / ".trash"
+    return {str(Path(*f.relative_to(top).parts[2:])): f for f in top.rglob("*") if f.is_symlink() or not f.is_dir()}
+
+
+def run(y: Yerkd, room: str, got: NS) -> None:
+    assert got.said is None and got.row == ("trash", "rewrite"), got
+    subprocess.run(["bash", "-c", got.runs], cwd=y.state / "rooms" / room / "work", check=True)
+
+
+def test_t5_a_plain_delete_outside_an_owner_rooms_folder_moves_into_its_own_trash_and_another_room_is_refused_it_as_before(tmp_path, monkeypatch):
+    y, junk = outside(tmp_path, monkeypatch)
+    before = f"Refused: it would delete outside the work folder ({junk}/old.txt). Deletes here stay under the work folder; anything else is the owner's to do."
+    for room, way in (("fam", ""), ("own2", words.DELETE_WAY)):                 # with people; its own gates_off = []
+        got = gate(y, room, *bash(f"rm {junk}/old.txt"))
+        assert (got.said, got.why, got.row, got.runs) == ("deny", before + way, ("trash", "deny"), None), room
+    run(y, "own", got := gate(y, "own", *bash(f"rm {junk}/old.txt")))
+    at = f"outside{junk}/old.txt"
+    assert not (junk / "old.txt").exists() and in_trash(y, "own")[at].read_text() == "old.txt"
+    day = next((y.state / "rooms" / "own" / "work" / ".trash").glob("*/*")).relative_to(y.state / "rooms" / "own" / "work")
+    assert f"{day}/{at}" in got.why and "under outside/" in got.why and "call `delete`" in got.why          # where it went, and for good
+    (d := junk / "folder").mkdir()
+    (d / "in.txt").write_text("in")
+    (junk / "to-persona").symlink_to(y.private / "persona.md")                  # a link by its own name: what it names stays
+    (junk / "dangling").symlink_to(junk / "nowhere")
+    (y.state / "rooms" / "own" / "work" / "here.txt").write_text("here")
+    run(y, "own", gate(y, "own", *bash(f"rm -rf {d} {d}/in.txt {junk}/to-persona {junk}/dangling {junk}/gone here.txt")))
+    run(y, "own", gate(y, "own", *bash(f"trash {os.path.relpath(junk, y.state / 'rooms' / 'own' / 'work')}/older.txt")))     # its own trash, a relative name
+    assert {*in_trash(y, "own")} == {at, f"outside{d}/in.txt", f"outside{junk}/to-persona", f"outside{junk}/dangling", "here.txt", f"outside{junk}/older.txt"}
+    assert (y.private / "persona.md").is_file() and list(junk.iterdir()) == []
+
+
+def test_t5_yerks_own_paths_a_people_rooms_files_and_any_other_shape_of_a_delete_outside_are_refused(tmp_path, monkeypatch):
+    y, junk = outside(tmp_path, monkeypatch)
+    (y.private / "link").symlink_to(junk)                                        # in the private folder, whatever it names
+    for path, at in ((y.state / "ledger.sqlite", None), (y.private / "link", None), (y.private, None), (y.state / "rooms" / "own2" / "work", None)):
+        got = gate(y, "own", *bash(f"rm -rf {path}"))
+        assert (got.said, got.why, got.row) == ("deny", "Refused: " + words.DELETE_OWN.format(path=at or path), ("trash", "deny")), path
+    got = gate(y, "own", *bash(f"rm {junk}/old.txt {y.state}/ledger.sqlite"))      # one of two: neither goes
+    assert got.why == "Refused: " + words.DELETE_OWN.format(path=y.state / "ledger.sqlite")
+    assert gate(y, "own", *bash(f"rm {junk}/gone.txt")).why == "Refused: " + words.DELETE_NOT_THERE.format(path=junk / "gone.txt")
+    for c in (f"rsync -a --delete empty/ {junk}/", f"find {junk} -name old.txt -delete", f"git -C {junk} clean -fdx", f"rmdir {junk}", f"rm {junk}/old.txt; ls",
+              f"zip -m a.zip {junk}/old.txt"):                                     # never as written out there: the plain form is named
+        got = gate(y, "own", *bash(c))
+        assert got.said == "deny" and got.row == ("trash", "deny") and "`rm -r -- PATH ...`" in got.why, c
+    (y.state / "rooms" / "own" / "work" / "outside").mkdir()
+    (clash := Path(f"{y.state}/rooms/own/work/outside{junk}")).mkdir(parents=True)
+    (clash / "old.txt").write_text("the room's own")
+    assert "land on one place" in gate(y, "own", *bash(f"rm outside{junk}/old.txt {junk}/old.txt")).why
+    (srv := tmp_path.resolve() / "srv").mkdir()                                    # fam's layer, outside the private folder: closed to rm too
+    (srv / "notes.md").write_text("x")
+    y.people_paths["fam"].append(str(srv))
+    assert gate(y, "own", *bash(f"rm {srv}/notes.md")).why == "Refused: " + words.DELETE_OWN.format(path=srv / "notes.md")
+    assert (junk / "old.txt").exists() and in_trash(y, "own") == {}
+
+
 def test_the_files_a_redirect_writes_are_read_as_the_shell_reads_them():
     for command, files in (("echo x > a 2>&1", ["a"]), ("echo x 2>b >'c d' >>\"e\"", ["b", "c d", "e"]), ("x &> f; y >| g; z >&h", ["f", "g", "h"]),
                            ("bash -c 'echo x > i' && (cd j; echo > k)", ["i", "k"]), ("awk '$1 > 5' l < m", []), ("cat > n <<'EOF'\nx > o\nEOF\ny > p", ["n", "p"]),

@@ -10,7 +10,8 @@ quotes, in a heredoc body or as a word in a string is not a delete; lifted/shell
   paths and runs; the room is not told. A room's (and its own `trash`) is a move into its work folder's
   own trash instead (moved), and any delete it reads that reaches that trash is denied (KEPT). A delete in any other
   shape is denied with the trash line for the model, and one outside the work folder with the way an owner room has
-  (the delete tool);
+  (the delete tool); an owner room whose list drops delete-outside moves a plain one out there into the same trash, what
+  deletes.why names (Yerk AI's own, the home, a mounted disk) still denied;
   a trash command that then fails is told to the room in one line;
 - restart: a write to a file yerkd reads at start (yerkd.toml, rooms.toml, accounts.toml) or a
   restart of yerkd is refused while the memory index rebuilds or a human turn is running, with one
@@ -44,7 +45,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 from . import unwrap, words
 from .lifted import shellguard
@@ -88,7 +89,8 @@ EXTERNAL: dict[str, dict[str, str]] = {
                     "a message to someone"},
     "text-out": {"tool": r"^mcp__yerk__text$", "what": "a text in your name"},     # the preview: off, no text goes (texts.py)
     "email-out": {"tool": r"^mcp__yerk__email$", "what": "an email in your name"},  # the same: off, no email goes (emails.py)
-    "delete-outside": {"tool": r"^mcp__yerk__delete$", "what": "a delete for good"},   # its paths shown: off, none goes (deletes.py)
+    # its paths shown; off in an owner room's list: each goes unasked (Yerkd.tool_delete), its refusals kept (deletes.why)
+    "delete-outside": {"tool": r"^mcp__yerk__delete$", "what": "a delete for good"},
 }
 # need 192: the one rule the owner's standing word lifts, for a job an owner room books in a room it names (Yerkd.standing); a
 # worker started there and a send there wait for the word as before
@@ -235,11 +237,14 @@ _MOVERS = {"cd", "pushd", "popd"}
 _PASS_INSIDE = {"git", "rmdir", "rsync", "zip"}
 
 
-def check_shell(command: str, cwd: str, s: Settings, root: str = "", way: str = "", work_trash: bool = False) -> Verdict | None:
+def check_shell(command: str, cwd: str, s: Settings, root: str = "", way: str = "", work_trash: bool = False,
+                outside: Callable[[str], str] | None = None) -> Verdict | None:
     """hardline, on the text and on what would really run (runs), then the delete rules on what would really run (unwrap),
     for one Bash command: `cwd` is where it runs, `root` the room's work folder (default `cwd`) that a delete must stay under,
     `way` what the refusal of a delete outside it adds (an owner room's: the delete tool), `work_trash` a room's: its plain
-    delete, and its own `trash`, moved into the work folder's trash (moved), never the trash command."""
+    delete, and its own `trash`, moved into the work folder's trash (moved), never the trash command. `outside`, an owner room's
+    without the delete-outside rule: why one path out there never goes ("" when it may: deletes.why), asked of each before
+    anything moves; a plain delete of those it lets go is moved into the same trash, and one in any other shape is refused."""
     parts = shell(command)
     whole = mask(shellguard.strip_heredocs(command))           # a redirect or a fork bomb spans separators
     real: list[tuple[str, list[str], str]] = [(command, [], line) for line in runs(command)]   # behind a wrapper, in a nested shell
@@ -271,27 +276,33 @@ def check_shell(command: str, cwd: str, s: Settings, root: str = "", way: str = 
     if any(argv and os.path.basename(argv[0]) in _MOVERS for argv in cmds):
         return Verdict("trash", "deny", "Refused: a delete after a `cd` in the same command. Run the delete on its own, "
                                         "from the work folder.", detail=f"delete after cd: {command[:200]}")
-    outside = [t for _, targets in deletes for t in targets if not unwrap.inside([t], root or cwd)]
-    if outside:
-        return Verdict("trash", "deny", f"Refused: it would delete outside the work folder ({', '.join(outside)[:200]}). "
+    first = parts[0][1] if len(parts) == 1 and len(cmds) == 1 else []
+    plain = bool(first) and (is_delete(first) or work_trash and os.path.basename(first[0]) in shellguard.TRASHERS)
+    got = shellguard.delete_paths(command.strip(), cwd, shellguard.TRASHERS) if plain and work_trash else None
+    out = [t for _, targets in deletes for t in targets if not unwrap.inside([t], root or cwd)]
+    if out and outside is None:
+        return Verdict("trash", "deny", f"Refused: it would delete outside the work folder ({', '.join(out)[:200]}). "
                                         "Deletes here stay under the work folder; anything else is the owner's to do." + way,
-                       detail=f"outside {root or cwd}: {', '.join(outside)[:200]}")
+                       detail=f"outside {root or cwd}: {', '.join(out)[:200]}")
+    asked: list[str] = []
+    if out and outside is not None:         # a plain one's paths as each would move: a link by its own name, never what it names
+        asked = [n for p in got["paths"] if not unwrap.inside([os.path.dirname(n := named_at(p, cwd))], root or cwd)] if got else out
+        if why := next((w for t in asked if (w := outside(t))), ""):
+            return Verdict("trash", "deny", f"Refused: {why}", detail=f"outside {root or cwd}: {', '.join(asked)[:200]}")
     bin_ = os.path.join(os.path.realpath(root or cwd), BIN)   # git clean's cwd and rsync's destination hold it: they reach it too
     if work_trash and any(os.path.commonpath([t, bin_]) in (t, bin_) for _, targets in deletes for t in targets):
         return Verdict("trash", "deny", KEPT, detail=f"the room's trash: {command[:200]}")
     passing = _PASS_INSIDE | ({os.path.basename(s.trash[0])} if s.trash and not work_trash else set())
-    if all(os.path.basename(argv[0]) in passing for argv, _ in deletes):
+    if not out and all(os.path.basename(argv[0]) in passing for argv, _ in deletes):     # as written inside the folder alone
         return None
-    first = parts[0][1] if len(parts) == 1 and len(cmds) == 1 else []
-    plain = bool(first) and (is_delete(first) or work_trash and os.path.basename(first[0]) in shellguard.TRASHERS)
     where, how = "the trash", " ".join(map(shlex.quote, s.trash)) if s.trash else "the trash command"
     if work_trash:
-        got = shellguard.delete_paths(command.strip(), cwd, shellguard.TRASHERS) if plain else None
-        cmd, why = moved(got["paths"], cwd, root or cwd) if got else ("", "")
+        cmd, why = moved(got["paths"], cwd, root or cwd, outside=bool(out)) if got else ("", "")
         if why:
             return Verdict("trash", "deny", why, detail=f"not moved: {command[:200]}")
         new: dict[str, object] | None = {**got, "command": cmd} if got else None
-        where, how = "the work folder's own trash (.trash, until the nightly sweep empties that day's folder)", "rm -r"
+        where, how = "the work folder's own trash (.trash, until the nightly sweep empties that day's folder" + (
+            "; what lay outside the work folder is at its whole path there, under outside/)" if asked else ")"), "rm -r"
     else:
         new = shellguard.delete_rewrite(command.strip(), cwd, list(s.trash)) if plain else None
     if new is None:
@@ -299,7 +310,7 @@ def check_shell(command: str, cwd: str, s: Settings, root: str = "", way: str = 
                                         f"safely. Run the delete on its own as `{how} -- PATH ...` with named paths.",
                        detail=f"not rewritable: {command[:200]}")
     cmd = str(new["command"])
-    note = f"The delete was run as `{cmd}` (recoverable from {where}); the tool result is that command's. Do not repeat it."
+    note = f"The delete was run as `{cmd}` (recoverable from {where}); the tool result is that command's. Do not repeat it." + way * bool(asked)
     dropped = [str(x) for x in new["dropped"]] if isinstance(new["dropped"], list) else []
     if dropped:
         note += f" Left out, not there: {', '.join(dropped)[:200]}."
@@ -307,13 +318,21 @@ def check_shell(command: str, cwd: str, s: Settings, root: str = "", way: str = 
     return Verdict("trash", "rewrite", note, detail=f"{command[:160]} -> {cmd[:160]}", new_input={"command": cmd}, names=names)
 
 
-def moved(paths: list[str], cwd: str, root: str) -> tuple[str, str]:
+def named_at(path: str, cwd: str) -> str:
+    """A path as typed, as the name itself: the links on its way read, never its own. What a move of it moves."""
+    p = path.rstrip("/") or path
+    return os.path.join(os.path.realpath(os.path.join(cwd, os.path.dirname(p))), os.path.basename(p))
+
+
+def moved(paths: list[str], cwd: str, root: str, outside: bool = False) -> tuple[str, str]:
     """A room's plain delete as Yerk's own trash: (the command, "") that moves each path, the name itself and never what a
     link names, to its place under <root>/.trash/<day>/<time>-<id>/, with mkdir and mv alone, so it runs in every room's
     shell and sandbox and never touches the owner's Trash, which a room's sandbox mounts read-only (trash-cli's `trash` then
     retries its .trashinfo without end and never returns); a path inside one moved goes with it, and none left is `true`.
-    ("", why) for the work folder itself, a path out of it on the way or already in the trash, and a .trash that is not a
-    real folder. The nightly sweep empties a day's folder after the trash's days (retention)."""
+    With `outside` (an owner room's, its paths asked of deletes.why first: check_shell) a path out of the work folder goes
+    there too, to outside/ and its whole path. ("", why) for the work folder itself, a path out of it on the way without
+    `outside`, one already in the trash, and a .trash that is not a real folder. The nightly sweep empties a day's folder
+    after the trash's days (retention)."""
     top = os.path.realpath(root)
     trash = os.path.join(top, BIN)
     for d in (trash, day := os.path.join(trash, time.strftime("%Y-%m-%d"))):    # a link here would lead the move out
@@ -321,9 +340,8 @@ def moved(paths: list[str], cwd: str, root: str) -> tuple[str, str]:
             if not stat.S_ISDIR(os.lstat(d).st_mode):
                 return "", f"Refused: {os.path.relpath(d, top)} in the work folder is not a folder, so a delete has nowhere to go."
     srcs: list[str] = []
-    for p in (x.rstrip("/") or x for x in paths):
-        src = os.path.join(os.path.realpath(os.path.join(cwd, os.path.dirname(p))), os.path.basename(p))
-        if os.path.basename(p) in ("", ".", "..") or not src.startswith(top + os.sep):
+    for src in (named_at(p, cwd) for p in paths):
+        if os.path.basename(src) in ("", ".", "..") or (top + os.sep).startswith(src + os.sep) or not outside and not src.startswith(top + os.sep):
             return "", "Refused: that is the work folder itself or a path out of it. Delete what is in it, by name."
         if src == trash or src.startswith(trash + os.sep):      # a link in it, by its own name (check_shell's reads through)
             return "", KEPT
@@ -332,7 +350,9 @@ def moved(paths: list[str], cwd: str, root: str) -> tuple[str, str]:
     if not srcs:
         return "true", ""
     at = os.path.join(day, f"{time.strftime('%H%M%S')}-{secrets.token_hex(3)}")
-    to = [os.path.join(at, os.path.relpath(q, top)) for q in srcs]
+    to = [os.path.join(at, os.path.relpath(q, top) if q.startswith(top + os.sep) else os.path.join("outside", q.lstrip("/"))) for q in srcs]
+    if any(a == b or a.startswith(b + os.sep) for k, a in enumerate(to) for b in (*to[:k], *to[k + 1:])):   # the work folder's own outside/ beside one
+        return "", "Refused: two of these would land on one place in the trash. Delete them in two commands."
     return " && ".join([shlex.join(["mkdir", "-p", "--", *sorted({os.path.dirname(t) for t in to})]),
                         *(shlex.join(["mv", "-T", "--", q, t]) for q, t in zip(srcs, to))]), ""
 

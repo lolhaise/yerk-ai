@@ -705,6 +705,8 @@
 # 2026-12-15, people-cost-2-2026-12-15: six tools' descriptions name no price in any room (a person in a room with people
 # read them at every start), 85 characters fewer together as Claude Code counts them: schedule 2,890 to 2,867, transcribe
 # 545 to 540, picture 672 to 665, watch 1,597 to 1,564, transcripts 747 to 741, voice_note 533 to 522. The line stays.
+# 2026-12-16, gates-per-room-2: the `delete` tool's words say it runs at once unless the room keeps the hold, and where its
+# shell's own `rm` goes: 605 to 693 as Claude Code counts it, the tools together 46,724 to 46,812. The line stays.
 [session_start.claude_code]
 claude_code_prompt = 10966
 builtin_tools = 12132

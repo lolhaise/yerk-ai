@@ -2959,8 +2959,10 @@ class Yerkd:
         return {"ok": True, "awake": awake, "at": at, "as_of": note, "messages": copy["messages"][:n]}
 
     def own_paths(self) -> list[Path]:
-        """Yerk AI's own, which no delete touches: its code, its state and private folders, the memory, each account's folder."""
-        return [REPO, self.private, self.state, self.memory.root, *(a.config_dir for a in self.accounts)]
+        """Yerk AI's own, which no delete touches: its code, its state and private folders, the memory, each account's folder, and
+        the files of each room with people (people_paths), a layer of its own outside the private folder too."""
+        return [REPO, self.private, self.state, self.memory.root, *(a.config_dir for a in self.accounts),
+                *(Path(p) for ps in self.people_paths.values() for p in ps)]
 
     def delete_refusal(self, room: str, paths: list[str]) -> str:
         """Why a delete of `paths` from `room` cannot go, "" when it can: asked at the gate, so the owner is never asked to
@@ -2972,13 +2974,15 @@ class Yerkd:
 
     async def tool_delete(self, room: str, paths: list[str]) -> dict[str, Any]:
         """The `delete` tool: whole paths outside the room's work folder deleted for good by the daemon (deletes.run), whose
-        shell is not the room's sandbox, from an owner's room only, and only as the exact call the delete-outside gate showed
-        the owner and released on their word, once (a hook that failed open deletes nothing); its outcome a gate row."""
+        shell is not the room's sandbox, from an owner's room only: at once in a room whose list drops the delete-outside rule
+        (its gates_off), what delete_refusal names still refused; else only as the exact call that gate showed the owner and
+        released on their word, once (a hook that failed open deletes nothing); its outcome a gate row."""
         if why := self.delete_refusal(room, paths) if room in self.rooms else words.DELETE_OWNER_ROOMS:
             return {"ok": False, "error": words.NOT_DELETED.format(why=why)}
-        if (room, key := gates.call_key(deletes.TOOL, {"paths": paths})) not in self.released:
-            return {"ok": False, "error": words.DELETE_NOT_RELEASED}
-        self.released.discard((room, key))
+        if "delete-outside" in self.room_gates.get(room, self.gates).external:        # kept: the call the gate released, once
+            if (room, key := gates.call_key(deletes.TOOL, {"paths": paths})) not in self.released:
+                return {"ok": False, "error": words.DELETE_NOT_RELEASED}
+            self.released.discard((room, key))
         r = await asyncio.to_thread(deletes.run, paths, self.own_paths(), Path.home())
         how, rp = "deleted" if r["ok"] else "partly" if r["deleted"] else "failed", self.rooms[room].rp
         self.ledger.gate(room=room, session_id=rp.session_id if rp else "", turn=self.rooms[room].turn_key, gate="delete", decision=how,
@@ -4079,9 +4083,10 @@ class Yerkd:
         v, work = None, str(self.state / "rooms" / name / "work")
         s, cwd = self.room_gates.get(name, self.gates), str(payload.get("cwd") or work)     # the room's own approval rules (gates.room_external)
         if tool == "Bash":
-            work = self.state / "rooms" / name / "work"
-            v = gates.check_shell(str(ti.get("command") or ""), str(payload.get("cwd") or work), s, root=str(work),
-                                  way=words.DELETE_WAY if self.owner(name) else "", work_trash=True)   # its own trash (gates.moved)
+            free = self.owner(name) and "delete-outside" not in s.external       # his list drops it: a delete out there goes unasked
+            v = gates.check_shell(str(ti.get("command") or ""), cwd, s, root=work, work_trash=True,      # its own trash (gates.moved)
+                                  way="" if not self.owner(name) else words.DELETE_WAY_FREE if free else words.DELETE_WAY,
+                                  outside=(lambda p: deletes.why(p, self.own_paths(), Path.home(), deletes.mounts())) if free else None)
             if v and v.new_input is not None:
                 v.new_input = {**ti, **v.new_input}
         if v is None and (what := gates.restart_hit(tool, ti, self.private, cwd)):
