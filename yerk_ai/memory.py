@@ -2155,6 +2155,25 @@ AWAY = frozenset({"no-index", "index-timeout", "provider-timeout", "provider-err
 BENCH_WAIT, BENCH_LOOK = 90.0, 2.0         # the seconds a bench run waits for one in all (a deploy's restart of yerk-index: 22), and between asks
 
 
+def question_files(qfile: Path) -> list[tuple[str, Path]]:
+    """(kind, file) of each question file a bench reads: `qfile` is the recall kind, each other kind's is beside it, read when it is there."""
+    return [("recall", qfile), *((x, f) for x in KINDS[1:] if (f := qfile.with_name(f"{x}-questions.json")).is_file())]
+
+
+def rests_on(tree: Path, s: Settings, questions: Path | None = None, k: int = 6) -> str:
+    """What a bench's answer rests on beside the files it searches, in twelve characters: the code in `tree` that searches, the lock file and
+    the memory's settings (memindex.runs_on), its question files, its `k`, and budgets.toml's [recall], which its series is held with (ratchet).
+    Each run writes it in its row (`runs`), so a deploy of a tree that says the same goes by that run and asks nothing again
+    (tests/test_budget.py). "" when any of it does not read, which is never taken for the same, not even as another "": the bench is asked."""
+    try:
+        runs = memindex.runs_on(tree, s.private, s.state) if s.private and s.state else ""
+        said = [runs, str(k), repr(load_toml(tree / "budgets.toml")["recall"])]
+        said += [f"{kind} {hashlib.sha256(f.read_bytes()).hexdigest()}" for kind, f in question_files(questions or s.bench)]
+        return hashlib.sha256("\n".join(said).encode()).hexdigest()[:12] if runs else ""
+    except (OSError, ValueError, KeyError):
+        return ""
+
+
 def score(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Top k and top one over the rows that are not controls, as counts and rates."""
     scored = [r for r in rows if not r["control"]]
@@ -2208,9 +2227,7 @@ def bench(s: Settings, questions: Path | None = None, k: int = 6, days: bool = F
             r = search()
             left, t = left - (time.monotonic() - t), time.monotonic()
         return r
-    for kind, f in ((x, qfile if x == "recall" else qfile.with_name(f"{x}-questions.json")) for x in KINDS):
-        if kind != "recall" and not f.is_file():
-            continue
+    for kind, f in question_files(qfile):
         data = json.loads(f.read_text())
         stale = re.compile(str(data.get("stale") or r"(^|/)overwrite-backups/"))
         for q in data["questions"]:

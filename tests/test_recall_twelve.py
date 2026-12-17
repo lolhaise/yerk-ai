@@ -323,7 +323,7 @@ def test_the_bench_measures_twelve_beside_the_six_and_the_plain_row_is_as_it_was
     row = json.loads(raw)
     keep = ("questions", "controls", "k", "top_k", "top_1", "top_k_rate", "top_1_rate", "blind", "kept", "lost", "kinds")
     said = json.dumps({"at": row["at"], **{x: was[x] for x in keep}, "misses": [x["id"] for x in was["rows"] if not x["rank"]]})
-    assert raw == said[:-1] + ', "dated": {"questions": 0, "top_k": 0, "top_k_day": 0}, "k12": {"top_k": 4, "kept": 3}}'
+    assert raw == said[:-1] + ', "dated": {"questions": 0, "top_k": 0, "top_k_day": 0}, "k12": {"top_k": 4, "kept": 3}, "runs": "' + row["runs"] + '"}'
     assert "k12: top 12 4/5, answer in the snippet 3/4" in capsys.readouterr().out.splitlines()
     assert json.dumps(memory.bench(s, qfile, k=12, days=True)["k12"]) == json.dumps({"top_k": 4, "kept": 3})      # any k asks for the twelve too
 

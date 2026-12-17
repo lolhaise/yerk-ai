@@ -678,12 +678,13 @@ def cmd_replay(a: argparse.Namespace) -> int:
 def cmd_recall_bench(a: argparse.Namespace) -> int:
     """The fixed question set against the memory index (L63). Prints ids, ranks and rates, never a
     question's text or a snippet (the questions are about the owner's life); one JSON line per run
-    goes to <state>/memory/recall-bench.jsonl, the weekly series, and the run is held to it (memory.ratchet). A run with
+    goes to <state>/memory/recall-bench.jsonl, the weekly series, and the run is held to it (memory.ratchet). Its `runs`
+    says what the run rested on (memory.rests_on), so that a deploy of the same asks none of it again. A run with
     questions left on keywords alone (`away`) is blind: it says so, goes to no series and is held to none."""
     from pathlib import Path
 
     from . import memory
-    from .config import state_dir
+    from .config import REPO, state_dir
     state = state_dir(a.state)
     s = memory.settings(private_dir(a.private), state)
     qfile = Path(a.questions).expanduser() if a.questions else s.bench
@@ -693,6 +694,7 @@ def cmd_recall_bench(a: argparse.Namespace) -> int:
     if not qfile.is_file():
         print(f"no question set at {qfile} ([memory] bench in yerkd.toml names it)", file=sys.stderr)
         return 2
+    runs = memory.rests_on(REPO, s, qfile, a.k)         # read before the run: a deploy may move the code under it, and a hand the questions
     r = memory.bench(s, qfile, a.k, days=True)
     if not r["ok"]:
         print(f"recall-bench: the index {'timed out (busy, not down)' if r['status'] == 'timeout' else 'failed'}: "
@@ -700,7 +702,7 @@ def cmd_recall_bench(a: argparse.Namespace) -> int:
         return 3 if r["status"] == "timeout" else 1
     keep = ("questions", "controls", "k", "top_k", "top_1", "top_k_rate", "top_1_rate", "blind", "kept", "lost", "kinds")
     row = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), **{x: r[x] for x in keep},
-           "misses": [x["id"] for x in r["rows"] if not x["rank"]], "dated": r["dated"], "k12": r["k12"]}      # last: the plain row as it was
+           "misses": [x["id"] for x in r["rows"] if not x["rank"]], "dated": r["dated"], "k12": r["k12"], "runs": runs}      # last: the plain row as it was
     drops: list[str] = []
     if not r["away"]:                                   # half a search's number in the series would be what later runs are held to
         (state / "memory").mkdir(parents=True, exist_ok=True)

@@ -187,18 +187,28 @@ def test_once_the_notes_best_leaves_the_window_a_97_is_refused_and_the_next_hone
 @pytest.mark.skipif(not os.environ.get("YERK_PRIVATE"), reason="the real index exists only on the box")
 def test_the_real_index_holds_the_recall_bench_ratchet():
     """Where the install's index, question set and series are (the box: `yerk deploy`'s fast tests), the bench runs on the code
-    under test, writing nothing, and its top six is held to the series as `yerk recall-bench` holds a run; skipped elsewhere."""
+    under test, writing nothing, and its top six is held to the series as `yerk recall-bench` holds a run; skipped elsewhere.
+    Skipped too, since it takes a deploy four minutes there, where the series' newest run answers for this checkout, the deploy's
+    target: it rested on the very same (memory.rests_on, "" never the same), is eight days old at most (the weekly run and a
+    day), missed no control and is no drop."""
     s = memory.settings(Path(os.environ["YERK_PRIVATE"]).expanduser(), state_dir())
     series = s.index_db.parent / "recall-bench.jsonl"
     if not (memindex.live(s.index_db).is_file() and s.bench.is_file() and series.is_file()) or memory.meaning_state(s) != "ok":
         pytest.skip("no index, question set, series or meaning search here")
+
+    def dropped(rows: list[dict], kinds: dict) -> list[str]:
+        rec = budgets()["recall"]
+        return [d for x in kinds if (d := memory.ratchet(rows, rec["drops"], rec["slack"], x))]
+    rows = [json.loads(x) for x in series.read_text().splitlines() if x.strip()]
+    if (last := rows[-1] if rows else {}).get("runs") and last["runs"] == memory.rests_on(config.REPO, s) and not last["blind"]:
+        at = datetime.fromisoformat(last["at"])
+        if timedelta(0) <= datetime.now(timezone.utc) - at <= timedelta(days=8) and not dropped(rows, last["kinds"]):
+            pytest.skip(f"the run of {at.astimezone(s.tz):%Y-%m-%d} asked these questions of this very code, and it holds")
     r = memory.bench(s)
     if r["ok"] and r["away"]:          # it went away under the bench and stayed so: half a search's number is held to nothing
         pytest.skip(f"the meaning search was away for {len(r['away'])} question(s)")
     assert r["ok"] and not r["blind"], r.get("error") or r["blind"]
-    rec = budgets()["recall"]
-    rows = [json.loads(x) for x in series.read_text().splitlines() if x.strip()]
-    assert (drops := [d for x in r["kinds"] if (d := memory.ratchet([*rows, r], rec["drops"], rec["slack"], x))]) == [], drops
+    assert (drops := dropped([*rows, r], r["kinds"])) == [], drops
 
 
 def test_the_real_layer_test_counts_the_rules_file(tmp_path, monkeypatch):
