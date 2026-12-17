@@ -159,6 +159,9 @@ ROOM_WORDS = {
     "idle_compact_within": "the share of compact_window under Claude Code's own line (the window less 33,000) within which a session is "
     "compacted as soon as a turn ends with nothing waiting, not idle_compact_after later (unset: budgets.toml [session]; 0: never)",
     "layer": "the folder the room's files come from, in the private folder (default: the private folder itself)",
+    "lessons_index": "true: the session start carries each shared lesson as its index line (its summary and its file) even on an "
+    "uncapped install, and the room opens a lesson's file when it applies (default false: whole on an uncapped install, the index on "
+    "a capped one)",
     "mcp": "the room's own MCP servers, one [rooms.NAME.mcp.SERVER] table each; an owner room carries each [defaults] server it does not set; "
     "hand = true in a stdio Playwright MCP server's table runs it behind the web plug-in's hand proxy, which adds browser_hand (browser-hand); "
     "reads_logins = true in a person's room's stdio server table says it reads the room's browser.env when it starts (a launcher that works "
