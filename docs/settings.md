@@ -20,6 +20,7 @@ One `[rooms.NAME]` table a room; `yerk doctor` names any other key as a typo.
 - `compact_window`: tokens the session keeps before Claude Code compacts (unset: budgets.toml [session]; 0: the model's own)
 - `daily_notes`: the room's day-log folder (default memory/daily)
 - `effort`: passed as --effort: low, medium, high, xhigh or max (unset: the model's own default)
+- `gates_off`: the approval rules this owner room does without, by name (gates.py EXTERNAL); an owner room carries [defaults] gates_off unless it sets its own; a room with people refuses the key and keeps every rule
 - `id`: the room's id in the day logs and the ledgers (default: its channel, else its name)
 - `idle_compact_after`: minutes with no turn before a session at idle_compact_at or more is compacted (unset: budgets.toml [session])
 - `idle_compact_at`: the share of compact_window past which an idle session is compacted between turns (unset: budgets.toml [session]; 0: never)
@@ -58,7 +59,7 @@ One `[rooms.NAME]` table a room; `yerk doctor` names any other key as a typo.
 
 ### [defaults]
 
-Keys: allow, mcp, worker_addons. An owner room under [defaults] (`base`), in place: the default allow less the room's allow_remove, unless the room has its own allow, the default worker_addons unless the room has its own ([] for none), and each default mcp server, filled, unless the room has its own mcp.<name> table of that name; a key of the room's own replaces the default whole, its other servers kept after the defaults'.
+Keys: allow, mcp, worker_addons, gates_off. An owner room under [defaults] (`base`), in place: the default allow less the room's allow_remove, unless the room has its own allow, the default worker_addons and gates_off unless the room has its own ([] for none: a room's own gates_off replaces the default whole, never merged with it), and each default mcp server, filled, unless the room has its own mcp.<name> table of that name; a key of the room's own replaces the default whole, its other servers kept after the defaults'.
 
 ## yerkd.toml
 
@@ -146,7 +147,7 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 - `word`: the word that does (default approve)
 - `approve_minutes`: a word older than this releases nothing (default 30)
 - `trash`: the trash command a worker's delete is rewritten into (default: one found on the machine); a room's goes to its work folder's .trash
-- `off`: the built-in outward-action rules turned off, by name
+- `off`: the built-in approval rules turned off, by name, now for the owner's rooms alone, and only a room with no gates_off; a room with people keeps every rule. Move its names to rooms.toml [defaults] gates_off: a later release stops reading it
 - `go_ahead`: the rules whose one held action an owner room's plain go-ahead ("send it", "yes send", "go") releases as the word does, from a new message sent next after it was shown (default ["email-out"]; [] turns it off)
 - `external`: [gates.external.NAME] tables, outward-action rules of your own: tool, command, action and what
 - `retired_marks`: marks a reply may not hold in a room without people (an owner room, the machine room), like ["☐", "🟦"]: a final message holding one anywhere in a line outside a fenced block is turned back once at Stop, asked for a plain numbered list instead, and the session start's room pack quotes the room's earlier lines without them, a colour key line left out whole (default none: nothing is turned back or changed; a room with people keeps its own board rule)

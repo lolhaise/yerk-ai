@@ -118,8 +118,8 @@ def test_a_room_whose_privacy_is_not_owner_inherits_nothing_and_keeps_its_own_ta
 
 
 @pytest.mark.parametrize("bad, said", [
-    ("[defaults]\nsandbox = { enabled = true }\n", "rooms.toml: [defaults] sandbox: a default carries allow, worker_addons and mcp tables only; set sandbox in each room"),
-    ('[defaults]\nmodel = "claude-opus-5-5"\n', "rooms.toml: [defaults] model: a default carries allow, worker_addons and mcp tables only; set model in each room"),
+    ("[defaults]\nsandbox = { enabled = true }\n", "rooms.toml: [defaults] sandbox: a default carries allow, worker_addons, gates_off and mcp tables only; set sandbox in each room"),
+    ('[defaults]\nmodel = "claude-opus-5-5"\n', "rooms.toml: [defaults] model: a default carries allow, worker_addons, gates_off and mcp tables only; set model in each room"),
     ('[defaults]\nworker_addons = "web"\n', "rooms.toml: [defaults] worker_addons must be a list of add-on tools or servers, like"),
     ('[defaults]\nworker_addons = ["Bash(rm:*)"]\n', "rooms.toml: [defaults] worker_addons must be a list of add-on tools or servers, like"),
     ('[defaults]\nallow = "mcp__web__fetch"\n', "rooms.toml: [defaults] allow must be a list of tool names, like"),

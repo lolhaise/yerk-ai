@@ -11,7 +11,7 @@ import json
 import sys
 from pathlib import Path
 
-from test_gates import Rec, call
+from test_gates import Rec, call, gated
 from test_page import add_on
 from yerk_ai import gates, mcp_server, texts, words
 from yerk_ai.channels import page
@@ -64,7 +64,7 @@ def asked(log: Path) -> list[tuple[str, dict]]:
 def setup(tmp_path: Path, mode: str = "ok", people: bool = False, gate: dict | None = None) -> tuple[Yerkd, object, Rec, Path]:
     y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
     if gate is not None:
-        y.gates = gates.settings(gate)
+        gated(y, gate)
     if people:
         y.room_confs["example-room"] = {**y.room_confs["example-room"], "privacy": "family", "people": [31]}
     y.conf["imessage"], log = mac(tmp_path, mode)
