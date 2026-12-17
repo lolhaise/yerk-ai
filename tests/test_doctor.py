@@ -258,6 +258,24 @@ def test_the_doctors_key_shapes_are_the_scrub_tests(tree):
     assert PATTERNS["secret"].pattern == doctor.SECRETS["key"].pattern
 
 
+@pytest.mark.parametrize("cut", [False, True], ids=["whole", "cut-short"])
+def test_the_scrub_leaves_no_line_of_a_private_keys_body_on_a_day_logs_line(tree, capsys, cut):
+    """A message is one line of the log, its line breaks " / " there: the scrub took the key's header off it, said the line was
+    scrubbed, and left the whole body behind, with no shape left to find it by."""
+    from test_sources import LINES, pem
+    priv, state, day, *_ = tree
+    body = " / ".join(["use this one:", *pem("OPENSSH ", end=not cut).splitlines(), "for the server"])
+    was = day.read_text().split("\n")
+    line = f"- 09:30 person in a-room: {body} (class: private) [m:77]"
+    day.write_text("\n".join([*was[:3], line, *was[3:]]))
+    assert doctor.main(priv, state, scrubbing=True) == 0
+    assert "scrubbed line 4 (key)" in capsys.readouterr().out
+    now = day.read_text().split("\n")
+    assert now[3] == "- 09:30 person in a-room: use this one: / [scrubbed] / for the server (class: private) [m:77]"
+    assert [*now[:3], *now[4:]] == was and not any(x in day.read_text() for x in LINES)
+    assert doctor.unshaped(f"{pem(nl=' ')} {pem(nl=' ')}\n".encode()) == b"[scrubbed] [scrubbed]\n"
+
+
 def test_a_zeroed_day_log_line_is_backed_up_then_blank_so_every_line_number_holds(tree, capsys):
     """Seen live after a blue screen: one line was a run of NULs, another kept its text with 141 NULs after it."""
     priv, state, day, *_ = tree
