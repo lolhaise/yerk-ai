@@ -24,7 +24,8 @@ quotes, in a heredoc body or as a word in a string is not a delete; lifted/shell
 - approval: an action named external (a send to another room, a job booked in another room or a worker started for
   another room, an owner room's line to the machine room excepted, a public post, a login, money, a
   message out through another tool, a text or an email in the owner's name, a delete for good outside the work folder, a write into the
-  files of a room with people, or a rule in yerkd.toml [gates.external]) is held, one plain
+  files of a room with people, or a rule in yerkd.toml
+  [gates.external]; a script job's line too, read as it is booked: as_shell) is held, one plain
   line to the room, until an approver says the word in the room's running turn; then that same call
   (its normalised text, and a shell command's working folder) runs once, and any other call is held again. A job an
   owner room books in a room the owner gave it their standing word for (`schedule`'s `standing`) is not held (STANDING).
@@ -544,13 +545,25 @@ def machine_room(frm: str, to: str, rooms: dict[str, dict[str, Any]]) -> bool:
             and str(rooms.get(frm, {}).get("privacy", "owner")) == "owner")
 
 
+def as_shell(tool: str, ti: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """A script job being booked (`schedule` add, kind "script") as the shell line it will run on its timer, with nobody there to ask:
+    ("Bash", its `what` as the command), so what reads a command reads it before it is booked. Any other call as it came."""
+    if tool == "mcp__yerk__schedule" and ti.get("action") == "add" and ti.get("kind") == "script":
+        return "Bash", {"command": str(ti.get("what") or "")}
+    return tool, ti
+
+
 def external_hit(tool: str, ti: dict[str, Any], room: str, s: Settings,
                  rooms: dict[str, dict[str, Any]] | None = None, theirs: str = "") -> tuple[str, str, str] | None:
     """(rule, what in plain words, the call in one line) for an action named external, else None. With `rooms`
     (rooms.toml's) a send names a room by its channel too (room_named); without, by its name only. A rule for another
     room ("other") holds a call that names any room but its own; one an owner room dropped ("people", room_external) holds
     it toward a room with people or a room it cannot name, and passes another owner room. `theirs`: the room with people whose
-    own files the call writes (people_hit), held as people-files when no other rule holds the call: a mail names itself first."""
+    own files the call writes (people_hit), held as people-files when no other rule holds the call: a mail names itself first.
+    A script job's line (as_shell) is read by the shell's rules before any rule on the booking itself, so the owner's standing word
+    on jobs booked in another room covers no mail, text or payment in one."""
+    if (line := as_shell(tool, ti))[0] != tool and (timed := external_hit(*line, room, s, rooms, theirs)):
+        return timed[0], f"{timed[1]}, on a timer", timed[2]
     parts = shell(str(ti.get("command") or "")) if tool == "Bash" else []
     read = [norm for _, _, norm in parts] + (runs(str(ti.get("command") or "")) if tool == "Bash" else [])   # as written, then as it would run
     for name, rule in s.external.items():

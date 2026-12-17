@@ -6,7 +6,7 @@ once, and the daemon deletes only a call that gate released. An owner room whose
 with no hold. For good, not to the trash: what the owner orders deleted out there is to free the disk, and a trash frees
 nothing. Never touched, held or not (`why`): a path that is not whole, not there or not its own real path (a link or a `..`
 on its way, so the path shown is the path deleted), the root, a top folder and the home folder, a mounted disk or a folder
-holding one, and Yerk AI's own (its code, its state and private folders, the memory, its backups, an account's folder, the
+holding one, what [deletes] keep names (kept; the home's .ssh and .gnupg on every install), and Yerk AI's own (its code, its state and private folders, the memory, its backups, an account's folder, the
 files of a room with people) or a folder holding one.
 """
 from __future__ import annotations
@@ -21,6 +21,7 @@ from typing import Any
 from . import words
 
 TOOL = "mcp__yerk__delete"
+KEEP = ("~/.ssh/**", "~/.gnupg/**")          # kept on every install, beside [deletes] keep
 
 
 def mounts(table: Path = Path("/proc/self/mounts")) -> list[Path]:
@@ -31,7 +32,18 @@ def mounts(table: Path = Path("/proc/self/mounts")) -> list[Path]:
     return []
 
 
-def why(raw: str, own: list[Path], home: Path, mounted: list[Path]) -> str:
+def kept(conf: dict[str, Any]) -> list[tuple[Path, bool]]:
+    """What no delete takes by the owner's own list (yerkd.toml [deletes] keep, then KEEP): each path, as written and as its links
+    lead, and whether all that lies in it is kept too (`/**` after it; without, the path itself and any folder holding it). An
+    entry that is no whole path stops the start, so a list that keeps nothing is never taken for one that does."""
+    raw = conf.get("keep", [])
+    if not isinstance(raw, list) or not all(isinstance(x, str) and Path(x.removesuffix("/**")).expanduser().is_absolute() for x in raw):
+        raise SystemExit(f'yerkd.toml: [deletes] keep must be a list of whole paths, like keep = ["~/Documents/**"], not {raw!r}')
+    out = [(Path(x.removesuffix("/**")).expanduser(), x.endswith("/**")) for x in (*raw, *KEEP)]
+    return [(q, inside) for p, inside in out for q in dict.fromkeys((Path(os.path.normpath(p)), p.resolve()))]
+
+
+def why(raw: str, own: list[Path], home: Path, mounted: list[Path], keep: list[tuple[Path, bool]] | None = None) -> str:
     """Why `raw` is never deleted here, "" when it may be: once the owner says the word, or at once where the room's list drops
     the hold. A plain `rm` outside the work folder is asked the same before it moves anything (gates.check_shell)."""
     p = Path(raw)
@@ -45,6 +57,8 @@ def why(raw: str, own: list[Path], home: Path, mounted: list[Path]) -> str:
         return words.DELETE_TOP.format(path=p)
     if any(m == p or p in m.parents for m in mounted):
         return words.DELETE_MOUNTED.format(path=p)
+    if (k := next((k for k, inside in keep or [] if k == p or p in k.parents or inside and k in p.parents), None)) is not None:
+        return words.DELETE_KEPT.format(path=p, kept=k)
     mine = {q for o in own for q in (o.expanduser().absolute(), o.expanduser().resolve())}
     return words.DELETE_OWN.format(path=p) if any(o == p or o in p.parents or p in o.parents for o in mine) else ""
 
@@ -82,14 +96,14 @@ def preview(ti: dict[str, Any]) -> str:
     return "\n".join(f"{p} ({kind(Path(p))})" for p in paths_of(ti))
 
 
-def run(paths: list[str], own: list[Path], home: Path) -> dict[str, Any]:
+def run(paths: list[str], own: list[Path], home: Path, keep: list[tuple[Path, bool]] | None = None) -> dict[str, Any]:
     """The delete, path by path, each checked again first: a link or a file unlinked, a folder removed whole (rmtree, which
     never follows a link inside it); what each took on disk counted before and after. {ok, deleted, freed, failed}."""
     deleted: list[str] = []
     failed: list[dict[str, str]] = []
     freed, mounted = 0, mounts()
     for raw in paths:
-        if no := why(raw, own, home, mounted):
+        if no := why(raw, own, home, mounted, keep):
             failed.append({"path": raw, "why": no})
             continue
         p, errors = Path(raw), list[str]()
