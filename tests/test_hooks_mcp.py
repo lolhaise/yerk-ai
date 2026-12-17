@@ -439,7 +439,7 @@ def test_the_secrets_sit_outside_every_rooms_layer(tmp_path):
     assert "layer" not in y.room_confs["example-room"]
     spec = y.spec_for("example-room")
     layer = context.layer_dir(private, y.room_confs["example-room"])
-    opened = [*y.code_reads(), *y.worker_reads("example-room"), *y.docs_reads("example-room"), *y.room_reads("example-room")]
+    opened = [*y.code_reads(), *y.worker_reads("example-room"), *y.docs_reads("example-room"), *y.room_reads("example-room"), *y.memory_reads("example-room")]
     rules = [r for r in spec.settings["permissions"]["allow"] if r.startswith("Read(") and r.endswith("/**)") and r not in opened]
     folders = [layer, *spec.add_dirs] + [Path("/" + r[len("Read("):-len("/**)")].lstrip("/")) for r in rules]
     assert layer == private.resolve() and rules and all(f.resolve() == layer for f in folders)
@@ -447,6 +447,7 @@ def test_the_secrets_sit_outside_every_rooms_layer(tmp_path):
     code.append(y.workers.conf.root.resolve())                                               # each worker's folder in it, too
     code += [y.memory.docs, tmp_path / "state" / "doctor.json"]                              # the fetched docs, the doctor's findings
     code += [Path("/" + r[len("Read("):-len("/**)")].lstrip("/")) for r in y.room_reads("example-room")]    # each other room's work folder
+    code += [Path("/" + r[len("Read("):-len("/**)")].lstrip("/")) for r in y.memory_reads("example-room")]  # the memory folder, by its own name
     for secret in (y.secret_file, y.worker_secret_file):
         assert secret.is_relative_to(tmp_path / "state") and oct(secret.stat().st_mode & 0o777) == "0o600"
         assert not any(secret.resolve().is_relative_to(f.resolve()) for f in [*folders, *code]), secret.name

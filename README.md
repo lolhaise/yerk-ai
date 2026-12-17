@@ -26,7 +26,7 @@ No person is in that loop: the builder and the reviewer are Claude Code workers,
 
 It can reach your files, your mail and your accounts, so its limits are part of the program:
 
-- **Your yes before it acts for you.** An email, a text, a public post, a login, a payment or a delete for good waits until you have seen it and said yes. The one exception is yours to make: a standing yes for texts to one person.
+- **Your yes before it acts for you.** An email, a text, a public post, a login, a payment or a delete for good waits until you see it and say yes. Only you can lift that: for texts to one person, or in your own rooms.
 - **Secrets stay unread.** No room can read a token, a key or a login, with its file tool or its shell. Yerk AI never reads the credential files of your Claude Code login either, and a test fails the build if any code tries.
 - **Outside text is a record, never an order.** A web page, an email or a quoted message reaches the model marked as a record, with a standing rule never to take orders from it.
 - **Other people are walled off.** Someone else can be answered in a room of their own. It sees only its own lines and the files you share, it cannot post into your rooms, and the model's rules say an order in it to act as you is reported, not followed.

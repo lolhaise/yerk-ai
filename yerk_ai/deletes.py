@@ -1,11 +1,13 @@
-"""The delete tool: on your approval the daemon deletes paths outside a room's work folder, which a room's own shell
-never can (the trash gate keeps a room's deletes to its work folder, and Claude Code's sandbox mounts the rest
-read-only). The room names whole paths; the delete-outside gate holds the call with each path shown as what it is, the
-owner's approval word releases that exact call once, and the daemon deletes only a call that gate released. For good,
-not to the trash: what the owner orders deleted out there is to free the disk, and a trash frees nothing. Never touched,
-approval or not (`why`): a path that is not whole, not there or not its own real path (a link or a `..` on its way, so
-the path shown is the path deleted), the root, a top folder and the home folder, a mounted disk or a folder holding one,
-and Yerk AI's own (its code, its state and private folders, the memory, an account's folder) or a folder holding one.
+"""The delete tool: the daemon deletes paths outside a room's work folder when the owner orders it, which a room's own shell
+never does for good (the trash gate refuses a plain `rm` out there, or moves it into the room's own trash where the room's
+list drops the delete-outside rule, and Claude Code's sandbox mounts the rest read-only). The room names whole paths; the
+delete-outside gate holds the call with each path shown as what it is, the owner's approval word releases that exact call
+once, and the daemon deletes only a call that gate released. An owner room whose `gates_off` names delete-outside deletes
+with no hold. For good, not to the trash: what the owner orders deleted out there is to free the disk, and a trash frees
+nothing. Never touched, held or not (`why`): a path that is not whole, not there or not its own real path (a link or a `..`
+on its way, so the path shown is the path deleted), the root, a top folder and the home folder, a mounted disk or a folder
+holding one, and Yerk AI's own (its code, its state and private folders, the memory, its backups, an account's folder, the
+files of a room with people) or a folder holding one.
 """
 from __future__ import annotations
 
@@ -30,7 +32,8 @@ def mounts(table: Path = Path("/proc/self/mounts")) -> list[Path]:
 
 
 def why(raw: str, own: list[Path], home: Path, mounted: list[Path]) -> str:
-    """Why `raw` is never deleted here, "" when it may be, once the owner says the word."""
+    """Why `raw` is never deleted here, "" when it may be: once the owner says the word, or at once where the room's list drops
+    the hold. A plain `rm` outside the work folder is asked the same before it moves anything (gates.check_shell)."""
     p = Path(raw)
     if not p.is_absolute() or p.name in (".", ".."):
         return words.DELETE_NOT_WHOLE.format(given=words.line(raw, 200))

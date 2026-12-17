@@ -2,8 +2,9 @@
 yes. Before it (need 23 of 2026-10-25), a room the owner asked to delete old junk outside its work folder to free the disk had its `rm`
 refused by the trash gate, found the rest of the disk read-only in its sandbox, and wrote the lines for the owner to paste and run. A delete
 the owner orders outside a room's work folder is made by the daemon, held first with each path shown as what it is, then run once on the
-owner's word, for good, and never from a person's room, from a worker, past a rule turned off or a hook that failed open, nor on the root, a
-top folder, the home folder, a mounted disk or Yerk AI's own folders. Every file deleted here is one this test made under its own tmp_path."""
+owner's word, for good, and never from a person's room, from a worker, past a hook that failed open, nor on the root, a top folder, the home
+folder, a mounted disk or Yerk AI's own folders; in a room whose list drops the rule it runs at once, the same refusals kept. Every file
+deleted here is one this test made under its own tmp_path."""
 from __future__ import annotations
 
 import asyncio
@@ -159,11 +160,13 @@ def test_a_persons_room_never_deletes_outside_and_nothing_of_it_is_shown_there(t
     assert delete(y, [str(j["dump"])], room="no-such-room")["error"] == words.NOT_DELETED.format(why=words.DELETE_OWNER_ROOMS)
 
 
-def test_nothing_is_deleted_with_the_rule_off_or_a_hook_that_failed_open(tmp_path):
-    y, room, ch, j = setup(tmp_path, gate={"off": ["delete-outside"]})
-    assert pre(y, {"paths": [str(j["dump"])]}) == {} and ch.notes == []                  # nothing held, so nothing shown
-    word(y, room)
+def test_nothing_is_deleted_past_a_hook_that_failed_open_and_with_the_rule_off_for_the_room_it_goes_at_once(tmp_path):
+    y, room, ch, j = setup(tmp_path)
+    word(y, room)                                                                         # no gate row: the hook never ran
     assert delete(y, [str(j["dump"])]) == {"ok": False, "error": words.DELETE_NOT_RELEASED} and j["dump"].exists()
+    gated(y, {"gates_off": ["delete-outside"]})
+    assert pre(y, {"paths": [str(j["dump"])]}) == {} and ch.notes == []                  # nothing held, so nothing shown
+    assert delete(y, [str(j["dump"])])["ok"] and not j["dump"].exists()
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root deletes from a read-only folder")

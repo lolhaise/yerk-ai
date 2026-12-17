@@ -10,11 +10,14 @@ quotes, in a heredoc body or as a word in a string is not a delete; lifted/shell
   paths and runs; the room is not told. A room's (and its own `trash`) is a move into its work folder's
   own trash instead (moved), and any delete it reads that reaches that trash is denied (KEPT). A delete in any other
   shape is denied with the trash line for the model, and one outside the work folder with the way an owner room has
-  (the delete tool);
+  (the delete tool); an owner room whose list drops delete-outside moves a plain one out there into the same trash, what
+  deletes.why names (Yerk AI's own, the home, a mounted disk) still denied;
   a trash command that then fails is told to the room in one line;
 - restart: a write to a file yerkd reads at start (yerkd.toml, rooms.toml, accounts.toml) or a
   restart of yerkd is refused while the memory index rebuilds or a human turn is running, with one
   plain line to the room;
+- people files: a write into a room with people's own files (its state folder, its layer, else the persona, rulebook and voice
+  files it names) by any other room's file tools or shell, or by an owner room's worker, is refused (people_hit); reading is free;
 - one reading: the hardline, approval and restart rules read a shell command as the delete rules do, as what would really run
   (runs, unwrap), so a held command is held behind a wrapper, in a nested shell or by its full path too;
 - approval: an action named external (a send to another room, a job booked in another room or a worker started for
@@ -42,7 +45,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 from . import unwrap, words
 from .lifted import shellguard
@@ -65,6 +68,12 @@ INTERPRETERS = ("python", "node", "perl", "ruby")                   # run the co
 REDIRECT = re.compile(r"(?:&>>?|>>?|>\|)\s*([^\s'\"<>|;&=()]+)")     # a redirect's target, a nested shell's too
 WRITES_IN_CODE = re.compile(r"""['"][wax]b?\+?['"]|['"]r\+b?['"]|\.write|write_text|write_bytes|writeFile|appendFile"""
                             r"""|\bos\.(?:replace|rename|remove|unlink|truncate)|\.unlink\(|\.rename\(|shutil\.|\btruncate\b""")
+# an add-on tool's own part made of reading words alone (list_messages, read_reply, browser_console_messages): it only reads. Any other
+# word in it, and it is taken for one that acts, as a browser's `browser_send` is, so a name nobody thought of holds
+_READ_OF = ("all|unread|new|recent|latest|my|by|for|from|in|id|ids|channel|thread|group|chat|direct|user|inbox|folder|labels?|messages?|mails?|emails?"
+            "|posts|tweets|replies|comments|sent|forwarded|history|status|content|body|text|attachments?|details|info")
+READS = (r"(?:(?:list|read|get|search|fetch|find|query|view|count|watch|download)(?:(?<!fetch)[_.-]post|[_.-](?:reply|tweet)|(?:[_.-](?:" + _READ_OF
+         + r"))*)|browser[_.-]console[_.-]messages?)$")
 EXTERNAL: dict[str, dict[str, str]] = {
     "send-elsewhere": {"tool": r"^mcp__yerk__send$", "room": "other", "what": "a send to another room"},
     # need 184: an owner room that is not sealed books jobs and starts workers for any room, and what they bring lands there (a
@@ -78,15 +87,31 @@ EXTERNAL: dict[str, dict[str, str]] = {
     "login": {"tool": r"^Bash$", "what": "a login",
               "command": r"^(?:gh\s+auth\s+login|docker\s+login|npm\s+(?:login|adduser)|ssh-copy-id|gcloud\s+auth"
                          r"\s+login|az\s+login|aws\s+configure|claude\s+(?:login|setup-token))\b"},
-    "money": {"tool": r"(?i)(?:^|_)(?:pay|payment|purchase|checkout|buy|transfer|invoice)(?:_|$)", "what": "money"},
+    "money": {"tool": r"(?i)(?:^|_)(?:pay|payment|purchase|checkout|buy|e?transfer|invoice|send_money|interac)(?:_|$)", "what": "money"},
     "money-cli": {"tool": r"^Bash$", "command": r"^stripe\b", "what": "money"},
     # need 140: an add-on's purchase is one action of its tool (the browser plug-in's pay), so its `action` is read as a name is
     "money-action": {"tool": r"^mcp__(?!yerk__)", "action": r"(?i)^(?:pay|payment|purchase|checkout|buy|transfer)$", "what": "money"},
-    "message-out": {"tool": r"(?i)^mcp__(?!yerk__).*(?:send|post|publish|tweet|email|message|reply)", "what":
-                    "a message to someone"},
+    # mail through an add-on's mail tool, by its own name or by its action, apart from the other messages (the first rule that hits
+    # names the hold), and mail or a text by the shell's own roads (a mail program, SMTP code in a one-liner, Messages driven by a
+    # script; on another machine by ssh too): these four hold in the owner's rooms too, never named in gates_off. No script file, heredoc
+    # body or code built at run time is read
+    "mail-out": {"tool": r"(?i)^mcp__(?!yerk__)(?=.*(?:mail|smtp|outlook))(?!(?:(?!__).)+__" + READS + r").*(?:send|reply|forward)", "what": "an email in your name"},
+    "mail-action": {"tool": r"(?i)^mcp__(?!yerk__).*(?:mail|smtp|outlook)", "action": r"(?i)^(?:send|reply|forward)",
+                    "what": "an email in your name"},
+    "mail-cli": {"tool": r"^Bash$", "what": "an email in your name",
+                 "command": r"(?s)^(?:ssh\b.*(?:[\s'\"|;&(]|/s?bin/))?(?:sendmail|msmtp|mutt|neomutt|swaks|mailx?|s-nail|ssmtp)(?:\s|$)"
+                            r"|^(?:ssh\b.*[\s'\"|;&(/])?curl\b.*(?:\bsmtps?://|--mail-(?:from|rcpt)\b)"
+                            r"|^(?:ssh\b.*[\s'\"|;&(/])?(?:python[\d.]*|node|perl|ruby)\b.*(?:\bsmtplib\b|\bnodemailer\b|Net::SMTP|\bnet/smtp\b)"},
+    "text-tool": {"tool": r"(?i)^mcp__(?!yerk__)(?=.*(?:imessage|sms|mms|whatsapp|twilio|signal|phone|_texts?(?:_|$)|^mcp__messages?__))(?!(?:(?!__).)+__" + READS
+                  + r").*(?:send|reply|forward|message|sms|text)", "what": "a text in your name"},
+    "text-cli": {"tool": r"^Bash$", "what": "a text in your name", "command": r"(?s)^(?:ssh\b.*[\s'\"|;&(/])?osascript\b.*\bMessages\b"},
+    # any other message: a tool that only reads (READS) passes; the rest is read by its nouns, not as a verb, so a send whose name has
+    # none (create_message) still holds
+    "message-out": {"tool": r"(?i)^mcp__(?!yerk__)(?!(?:(?!__).)+__" + READS + r").*(?:send|post|publish|tweet|email|message|reply)", "what": "a message to someone"},
     "text-out": {"tool": r"^mcp__yerk__text$", "what": "a text in your name"},     # the preview: off, no text goes (texts.py)
     "email-out": {"tool": r"^mcp__yerk__email$", "what": "an email in your name"},  # the same: off, no email goes (emails.py)
-    "delete-outside": {"tool": r"^mcp__yerk__delete$", "what": "a delete for good"},   # its paths shown: off, none goes (deletes.py)
+    # its paths shown; off in an owner room's list: each goes unasked (Yerkd.tool_delete), its refusals kept (deletes.why)
+    "delete-outside": {"tool": r"^mcp__yerk__delete$", "what": "a delete for good"},
 }
 # need 192: the one rule the owner's standing word lifts, for a job an owner room books in a room it names (Yerkd.standing); a
 # worker started there and a send there wait for the word as before
@@ -110,15 +135,13 @@ class Settings:
     external: dict[str, dict[str, str]] = field(default_factory=lambda: dict(EXTERNAL))
     retired: tuple[str, ...] = ()               # marks a final in a room without people may not hold (Room.retired_check)
     go_ahead: tuple[str, ...] = ("email-out",)  # the rules whose one held call a plain go-ahead releases (is_go)
-    old_off: tuple[str, ...] = ()               # yerkd.toml [gates] off: read by room_external alone (an owner room with no gates_off)
 
 
 def settings(conf: dict[str, Any] | None) -> Settings:
-    """yerkd.toml [gates]: approvers, word, approve_minutes, trash (a command line), off (old_off, kept apart: `external`
-    holds every rule, and room_external drops those names in the owner's rooms alone, and only a room with no gates_off; a
-    room with people keeps every rule; its names move to rooms.toml [defaults] gates_off, and a later release stops reading
-    it), [gates.external.NAME] tool, command, action and what, retired_marks (none by default; each
-    without its emoji variation selector, so either way of writing a mark matches) and go_ahead (rule names)."""
+    """yerkd.toml [gates]: approvers, word, approve_minutes, trash (a command line), [gates.external.NAME] tool, command, action
+    and what, retired_marks (none by default; each without its emoji variation selector, so either way of writing a mark
+    matches) and go_ahead (rule names). `external` holds every rule: what a room does without is its own (room_external), and
+    the old `off` is read no more, so every rule it names holds (words.GATES_OFF_OLD says so at the start and in the doctor)."""
     c = dict(conf or {})
     if not isinstance(marks := c.get("retired_marks", []), list) or not all(isinstance(m, str) for m in marks):
         raise SystemExit('yerkd.toml: [gates] retired_marks must be a list of marks, like retired_marks = ["☐", "🟦"]')
@@ -129,20 +152,18 @@ def settings(conf: dict[str, Any] | None) -> Settings:
     return Settings(approvers=tuple(c.get("approvers", ["owner"])), word=str(c.get("word", "approve")).lower(),
                     window_s=float(c.get("approve_minutes", 30)) * 60, trash=trash, external=ext,
                     retired=tuple(x for x in (m.replace("\ufe0f", "").strip() for m in marks) if x),
-                    go_ahead=tuple(str(x) for x in c.get("go_ahead", ["email-out"])),
-                    old_off=tuple(str(x) for x in c.get("off", [])))
+                    go_ahead=tuple(str(x) for x in c.get("go_ahead", ["email-out"])))
 
 
-def room_external(external: dict[str, dict[str, str]], conf: dict[str, Any], old_off: Iterable[str] = ()) -> dict[str, dict[str, str]]:
+def room_external(external: dict[str, dict[str, str]], conf: dict[str, Any]) -> dict[str, dict[str, str]]:
     """One room's approval rules, cut from the install's whole list (`external`: EXTERNAL and yerkd.toml's own
     [gates.external.NAME] rules) by its rooms.toml table (`conf`, [defaults] inherited). A room with people (privacy not owner)
-    keeps every rule, `external` itself, whatever `conf` and `old_off` hold. An owner room does without the built-in rules its
-    gates_off names when it has the key (its own or [defaults]', [] too), else the `old_off` ones (yerkd.toml [gates] off,
-    until the install moves it): a named rule for another room ("other": a send, a job, a worker) is kept as "people", still
-    held toward a room with people or one it cannot name (external_hit); an install's own rule is never dropped."""
+    keeps every rule, `external` itself, whatever `conf` holds. An owner room does without the built-in rules its gates_off names
+    (its own or [defaults]'; none without the key): a named rule for another room ("other": a send, a job, a worker) is kept as
+    "people", still held toward a room with people or one it cannot name (external_hit); an install's own rule is never dropped."""
     if str(conf.get("privacy", "owner")) != "owner":
         return external
-    off = set(conf["gates_off"] if "gates_off" in conf else old_off)
+    off = set(conf.get("gates_off", ()))
     out: dict[str, dict[str, str]] = {}
     for name, rule in external.items():
         if name not in off or rule != EXTERNAL.get(name):
@@ -233,11 +254,14 @@ _MOVERS = {"cd", "pushd", "popd"}
 _PASS_INSIDE = {"git", "rmdir", "rsync", "zip"}
 
 
-def check_shell(command: str, cwd: str, s: Settings, root: str = "", way: str = "", work_trash: bool = False) -> Verdict | None:
+def check_shell(command: str, cwd: str, s: Settings, root: str = "", way: str = "", work_trash: bool = False,
+                outside: Callable[[str], str] | None = None) -> Verdict | None:
     """hardline, on the text and on what would really run (runs), then the delete rules on what would really run (unwrap),
     for one Bash command: `cwd` is where it runs, `root` the room's work folder (default `cwd`) that a delete must stay under,
     `way` what the refusal of a delete outside it adds (an owner room's: the delete tool), `work_trash` a room's: its plain
-    delete, and its own `trash`, moved into the work folder's trash (moved), never the trash command."""
+    delete, and its own `trash`, moved into the work folder's trash (moved), never the trash command. `outside`, an owner room's
+    without the delete-outside rule: why one path out there never goes ("" when it may: deletes.why), asked of each before
+    anything moves; a plain delete of those it lets go is moved into the same trash, and one in any other shape is refused."""
     parts = shell(command)
     whole = mask(shellguard.strip_heredocs(command))           # a redirect or a fork bomb spans separators
     real: list[tuple[str, list[str], str]] = [(command, [], line) for line in runs(command)]   # behind a wrapper, in a nested shell
@@ -269,27 +293,33 @@ def check_shell(command: str, cwd: str, s: Settings, root: str = "", way: str = 
     if any(argv and os.path.basename(argv[0]) in _MOVERS for argv in cmds):
         return Verdict("trash", "deny", "Refused: a delete after a `cd` in the same command. Run the delete on its own, "
                                         "from the work folder.", detail=f"delete after cd: {command[:200]}")
-    outside = [t for _, targets in deletes for t in targets if not unwrap.inside([t], root or cwd)]
-    if outside:
-        return Verdict("trash", "deny", f"Refused: it would delete outside the work folder ({', '.join(outside)[:200]}). "
+    first = parts[0][1] if len(parts) == 1 and len(cmds) == 1 else []
+    plain = bool(first) and (is_delete(first) or work_trash and os.path.basename(first[0]) in shellguard.TRASHERS)
+    got = shellguard.delete_paths(command.strip(), cwd, shellguard.TRASHERS) if plain and work_trash else None
+    out = [t for _, targets in deletes for t in targets if not unwrap.inside([t], root or cwd)]
+    if out and outside is None:
+        return Verdict("trash", "deny", f"Refused: it would delete outside the work folder ({', '.join(out)[:200]}). "
                                         "Deletes here stay under the work folder; anything else is the owner's to do." + way,
-                       detail=f"outside {root or cwd}: {', '.join(outside)[:200]}")
+                       detail=f"outside {root or cwd}: {', '.join(out)[:200]}")
+    asked: list[str] = []
+    if out and outside is not None:         # a plain one's paths as each would move: a link by its own name, never what it names
+        asked = [n for p in got["paths"] if not unwrap.inside([os.path.dirname(n := named_at(p, cwd))], root or cwd)] if got else out
+        if why := next((w for t in asked if (w := outside(t))), ""):
+            return Verdict("trash", "deny", f"Refused: {why}", detail=f"outside {root or cwd}: {', '.join(asked)[:200]}")
     bin_ = os.path.join(os.path.realpath(root or cwd), BIN)   # git clean's cwd and rsync's destination hold it: they reach it too
     if work_trash and any(os.path.commonpath([t, bin_]) in (t, bin_) for _, targets in deletes for t in targets):
         return Verdict("trash", "deny", KEPT, detail=f"the room's trash: {command[:200]}")
     passing = _PASS_INSIDE | ({os.path.basename(s.trash[0])} if s.trash and not work_trash else set())
-    if all(os.path.basename(argv[0]) in passing for argv, _ in deletes):
+    if not out and all(os.path.basename(argv[0]) in passing for argv, _ in deletes):     # as written inside the folder alone
         return None
-    first = parts[0][1] if len(parts) == 1 and len(cmds) == 1 else []
-    plain = bool(first) and (is_delete(first) or work_trash and os.path.basename(first[0]) in shellguard.TRASHERS)
     where, how = "the trash", " ".join(map(shlex.quote, s.trash)) if s.trash else "the trash command"
     if work_trash:
-        got = shellguard.delete_paths(command.strip(), cwd, shellguard.TRASHERS) if plain else None
-        cmd, why = moved(got["paths"], cwd, root or cwd) if got else ("", "")
+        cmd, why = moved(got["paths"], cwd, root or cwd, outside=bool(out)) if got else ("", "")
         if why:
             return Verdict("trash", "deny", why, detail=f"not moved: {command[:200]}")
         new: dict[str, object] | None = {**got, "command": cmd} if got else None
-        where, how = "the work folder's own trash (.trash, until the nightly sweep empties that day's folder)", "rm -r"
+        where, how = "the work folder's own trash (.trash, until the nightly sweep empties that day's folder" + (
+            "; what lay outside the work folder is at its whole path there, under outside/)" if asked else ")"), "rm -r"
     else:
         new = shellguard.delete_rewrite(command.strip(), cwd, list(s.trash)) if plain else None
     if new is None:
@@ -297,7 +327,7 @@ def check_shell(command: str, cwd: str, s: Settings, root: str = "", way: str = 
                                         f"safely. Run the delete on its own as `{how} -- PATH ...` with named paths.",
                        detail=f"not rewritable: {command[:200]}")
     cmd = str(new["command"])
-    note = f"The delete was run as `{cmd}` (recoverable from {where}); the tool result is that command's. Do not repeat it."
+    note = f"The delete was run as `{cmd}` (recoverable from {where}); the tool result is that command's. Do not repeat it." + way * bool(asked)
     dropped = [str(x) for x in new["dropped"]] if isinstance(new["dropped"], list) else []
     if dropped:
         note += f" Left out, not there: {', '.join(dropped)[:200]}."
@@ -305,13 +335,21 @@ def check_shell(command: str, cwd: str, s: Settings, root: str = "", way: str = 
     return Verdict("trash", "rewrite", note, detail=f"{command[:160]} -> {cmd[:160]}", new_input={"command": cmd}, names=names)
 
 
-def moved(paths: list[str], cwd: str, root: str) -> tuple[str, str]:
+def named_at(path: str, cwd: str) -> str:
+    """A path as typed, as the name itself: the links on its way read, never its own. What a move of it moves."""
+    p = path.rstrip("/") or path
+    return os.path.join(os.path.realpath(os.path.join(cwd, os.path.dirname(p))), os.path.basename(p))
+
+
+def moved(paths: list[str], cwd: str, root: str, outside: bool = False) -> tuple[str, str]:
     """A room's plain delete as Yerk's own trash: (the command, "") that moves each path, the name itself and never what a
     link names, to its place under <root>/.trash/<day>/<time>-<id>/, with mkdir and mv alone, so it runs in every room's
     shell and sandbox and never touches the owner's Trash, which a room's sandbox mounts read-only (trash-cli's `trash` then
     retries its .trashinfo without end and never returns); a path inside one moved goes with it, and none left is `true`.
-    ("", why) for the work folder itself, a path out of it on the way or already in the trash, and a .trash that is not a
-    real folder. The nightly sweep empties a day's folder after the trash's days (retention)."""
+    With `outside` (an owner room's, its paths asked of deletes.why first: check_shell) a path out of the work folder goes
+    there too, to outside/ and its whole path. ("", why) for the work folder itself, a path out of it on the way without
+    `outside`, one already in the trash, and a .trash that is not a real folder. The nightly sweep empties a day's folder
+    after the trash's days (retention)."""
     top = os.path.realpath(root)
     trash = os.path.join(top, BIN)
     for d in (trash, day := os.path.join(trash, time.strftime("%Y-%m-%d"))):    # a link here would lead the move out
@@ -319,9 +357,8 @@ def moved(paths: list[str], cwd: str, root: str) -> tuple[str, str]:
             if not stat.S_ISDIR(os.lstat(d).st_mode):
                 return "", f"Refused: {os.path.relpath(d, top)} in the work folder is not a folder, so a delete has nowhere to go."
     srcs: list[str] = []
-    for p in (x.rstrip("/") or x for x in paths):
-        src = os.path.join(os.path.realpath(os.path.join(cwd, os.path.dirname(p))), os.path.basename(p))
-        if os.path.basename(p) in ("", ".", "..") or not src.startswith(top + os.sep):
+    for src in (named_at(p, cwd) for p in paths):
+        if os.path.basename(src) in ("", ".", "..") or (top + os.sep).startswith(src + os.sep) or not outside and not src.startswith(top + os.sep):
             return "", "Refused: that is the work folder itself or a path out of it. Delete what is in it, by name."
         if src == trash or src.startswith(trash + os.sep):      # a link in it, by its own name (check_shell's reads through)
             return "", KEPT
@@ -330,7 +367,9 @@ def moved(paths: list[str], cwd: str, root: str) -> tuple[str, str]:
     if not srcs:
         return "true", ""
     at = os.path.join(day, f"{time.strftime('%H%M%S')}-{secrets.token_hex(3)}")
-    to = [os.path.join(at, os.path.relpath(q, top)) for q in srcs]
+    to = [os.path.join(at, os.path.relpath(q, top) if q.startswith(top + os.sep) else os.path.join("outside", q.lstrip("/"))) for q in srcs]
+    if any(a == b or a.startswith(b + os.sep) for k, a in enumerate(to) for b in (*to[:k], *to[k + 1:])):   # the work folder's own outside/ beside one
+        return "", "Refused: two of these would land on one place in the trash. Delete them in two commands."
     return " && ".join([shlex.join(["mkdir", "-p", "--", *sorted({os.path.dirname(t) for t in to})]),
                         *(shlex.join(["mv", "-T", "--", q, t]) for q, t in zip(srcs, to))]), ""
 
@@ -338,8 +377,9 @@ def moved(paths: list[str], cwd: str, root: str) -> tuple[str, str]:
 def restart_hit(tool: str, ti: dict[str, Any], private: Path, cwd: str = "") -> str | None:
     """Would this call restart yerkd, or write a file it reads only at start? -> what, else None. A shell command's write is
     read as own_gate_hit reads one: a redirect into the file (a nested shell's too), or a program that changes what it names
-    (WRITERS, sed -i, perl -i) or a copy whose target it is among what would really run (unwrap); a relative word is read
-    against `cwd`, the command's folder, and against the private folder, so a `cd` into it first is no way round."""
+    (WRITERS, sed -i, perl -i), a copy whose target it is or code given to an interpreter that names the file and writes
+    (WRITES_IN_CODE) among what would really run (unwrap); a relative word is read against `cwd`, the command's folder, and
+    against the private folder, so a `cd` into it first is no way round."""
     targets = {str((private / f).resolve()) for f in RESTART_FILES} | {str(private / f) for f in RESTART_FILES}
     if tool in WRITE_TOOLS:
         fp = str(ti.get("file_path") or ti.get("notebook_path") or "")
@@ -371,6 +411,8 @@ def restart_hit(tool: str, ti: dict[str, Any], private: Path, cwd: str = "") -> 
                                                                              if there and os.path.basename(a) in RESTART_FILES), "")
         elif name in WRITERS or name in ("sed", "perl") and any(re.match(r"-[A-Za-z]*i|--in-place", a) for a in args):
             hit = next((n for a in words if (n := start_file(a.removeprefix("of=") if name == "dd" else a))), "")
+        elif name.startswith(INTERPRETERS) and WRITES_IN_CODE.search(code := " ".join(args)):
+            hit = next((n for w in re.findall(r"[^\s'\"<>|;&=(),]+", code) if (n := start_file(w))), "")
         else:
             hit = ""
         if hit:
@@ -421,6 +463,61 @@ def own_gate_hit(tool: str, ti: dict[str, Any], folder: Path, cwd: str) -> str |
         if hit:
             return hit
     return None
+
+
+def people_hit(tool: str, ti: dict[str, Any], protected: dict[str, list[str]], cwd: str, own: Iterable[str] = ()) -> str | None:
+    """Would this call write a room with people's own files (`protected`: each such room's paths by its name, Yerkd.people_paths),
+    which only Yerk's own tools change? -> that room's name, else None. Read as own_gate_hit reads a worker's gate file: a file
+    tool by its path; a shell command with the write evident in its text: a redirect into one (quoted or not, a nested shell's
+    too: unwrap.written), a program that changes what it names (WRITERS, sed -i, perl -i) with one among its words, a copy or a
+    move that lands on one, or code given to an interpreter that names one and writes (WRITES_IN_CODE). A word is theirs when
+    it is one of the paths or lies under one, as written or where its links lead; a relative one is read against `cwd` and
+    against each folder the command goes to (cd, pushd). One of `own`, the calling room's, is never a hit. Reading any of it
+    is free by any program."""
+    def forms(path: str) -> tuple[str, str]:
+        return os.path.normpath(path), os.path.realpath(path)
+    theirs = [(room, q) for room, paths in protected.items() for p in paths for q in forms(p)]
+    mine, at = [q for p in own for q in forms(p)], [cwd]
+
+    def whose(word: str) -> str:
+        there = os.path.expanduser(os.path.expandvars(word))
+        for q in (q for a in at for q in forms(os.path.join(a, there))) if word else ():
+            if not any(q == m or q.startswith(m + os.sep) for m in mine) and (
+                    room := next((r for r, t in theirs if q == t or q.startswith(t + os.sep)), "")):
+                return room
+        return ""
+    if tool in WRITE_TOOLS:
+        return whose(str(ti.get("file_path") or ti.get("notebook_path") or "")) or None
+    if tool != "Bash":
+        return None
+    command = str(ti.get("command") or "")
+    cmds = [(os.path.basename(argv[0]), argv[1:]) for argv in unwrap.unwrap(command, whole=True) or [] if argv]
+    for to in (next((a for a in args if not a.startswith("-")), "~") for name, args in cmds if name in _MOVERS):
+        at += [q for a in dict.fromkeys((cwd, at[-1])) if (q := os.path.join(a, os.path.expanduser(os.path.expandvars(to)))) not in at]
+    # a redirect as the shell reads it; one written inside an interpreter's own code by its whole path alone, since a relative
+    # word after a `>` there is any comparison (`awk '$1 > 5'` in a folder of theirs is a read)
+    into = [*(unwrap.written(command) or []), *(m[1] for m in REDIRECT.finditer(shellguard.strip_heredocs(command)) if m[1][0] in "/~")]
+    for name, args in cmds:
+        words = [a for a in args if not a.startswith("-")]
+        if name in COPIERS or name == "mv":          # what it lands on: its last word, or a source's name in that folder
+            last = folder_named(args) if name != "rsync" else ""
+            last, froms = (last, words) if last else (words[-1], words[:-1]) if len(words) > 1 else (".", words)
+            into += [last] * (last != ".") + [os.path.join(last, os.path.basename(a.rstrip("/"))) for a in froms]
+        if name in (*WRITERS, "mkdir", "rmdir") or name in ("sed", "perl") and any(re.match(r"-[A-Za-z]*i|--in-place", a) for a in args):
+            into += [a.removeprefix("of=") for a in words if name != "dd" or a.startswith("of=")]
+        elif name.startswith(INTERPRETERS) and WRITES_IN_CODE.search(code := " ".join(args)):
+            into += re.findall(r"[^\s'\"<>|;&=(),]+", code)
+    return next((room for w in dict.fromkeys(into) if (room := whose(w))), None)
+
+
+def folder_named(args: list[str]) -> str:
+    """The folder a cp, mv, ln or install names before its sources (-t DIR, --target-directory=DIR), "" when it names none."""
+    for k, a in enumerate(args):
+        if a == "--target-directory" or re.fullmatch(r"-[A-Za-z]*t", a):
+            return args[k + 1] if k + 1 < len(args) else ""
+        if a.startswith(("--target-directory=", "-t")):
+            return a.partition("=")[2] if a.startswith("--") else a[2:]
+    return ""
 
 
 def room_named(value: str, rooms: dict[str, dict[str, Any]]) -> str | None:
@@ -546,8 +643,9 @@ def is_go(prompt: str, sender: str, s: Settings) -> bool:
 def worker_check(payload: dict[str, Any], folder: Path, spec: dict[str, Any]) -> dict[str, Any]:
     """A worker's PreToolUse (workers.py writes the hook): the room's gates on what it would run, with
     deletes held to the worker's own folder. A worker has nobody to say the word, so an external action,
-    a write to Yerk AI's config or a restart of it is refused, never held; so is a write to its own gate files (own_gate_hit),
-    an MCP tool it was not given (given) and an add-on call that carries the owner's word, `confirmed` (need 83)."""
+    a write to Yerk AI's config or a restart of it is refused, never held; so is a write to its own gate files (own_gate_hit)
+    or into a room with people's own files (people_hit, an owner room's worker's), an MCP tool it was not given (given) and an
+    add-on call that carries the owner's word, `confirmed` (need 83)."""
     g = dict(spec.get("gate") or {})
     s = Settings(trash=tuple(g.get("trash") or find_trash()),
                  external={str(k): dict(v) for k, v in dict(g.get("external") or EXTERNAL).items()})
@@ -556,6 +654,8 @@ def worker_check(payload: dict[str, Any], folder: Path, spec: dict[str, Any]) ->
     if (name := own_gate_hit(tool, ti, folder, str(payload.get("cwd") or folder))):
         v = Verdict("worker", "deny", f"Refused: {name} is this worker's own gate file, written by the daemon, and a worker never "
                                       "changes it. Read it if you need it; write your own files beside it.")
+    if v is None and (theirs := people_hit(tool, ti, dict(g.get("people_paths") or {}), str(payload.get("cwd") or folder))):
+        v = Verdict("people-files", "deny", words.PEOPLE_FILES.format(room=theirs))
     if v is None and (seen := walled_hit(tool, ti, spec, str(payload.get("cwd") or folder))):
         v = Verdict("worker", "deny", f"Refused: {seen} holds this worker's login or its processes' environment, and a worker "
                                       "from a room with people never reads it. Go on with the brief without it.")

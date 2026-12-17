@@ -46,8 +46,12 @@ class _Unreadable(Exception):
     """The text cannot be read for certain: an open quote, too deep, or a command known only at run time."""
 
 
-# One read's own setting (a thread's, a task's): whether a command behind xargs keeps the words written after it.
+# One read's own settings (a thread's, a task's): whether a command behind xargs keeps the words written after it; and the list
+# its redirects' targets go in, None when nobody asks for them (written).
 _WHOLE: ContextVar[bool] = ContextVar("yerk_unwrap_whole", default=False)
+_INTO: ContextVar[list[str] | None] = ContextVar("yerk_unwrap_into", default=None)
+_WRITES = {">", ">>", ">|", "&>", "&>>", "<>", ">&"}     # the redirects that open a file to write it
+_HANDLE = re.compile(r"\d+-?|-")     # what `>&` copies or closes: a file descriptor, no file
 
 
 def unwrap(command: str, depth: int = 4, whole: bool = False) -> list[list[str]] | None:
@@ -68,6 +72,20 @@ def unwrap(command: str, depth: int = 4, whole: bool = False) -> list[list[str]]
         return None
     finally:
         _WHOLE.reset(token)
+
+
+def written(command: str, depth: int = 4) -> list[str] | None:
+    """The target of every redirect of the text that writes a file, as typed with its quotes removed, a nested shell's too, read by
+    unwrap's own rules: a `>` inside a quoted word or a heredoc body is none. None when the text cannot be read."""
+    out: list[str] = []
+    token = _INTO.set(out)
+    try:
+        _parse(command, depth)
+        return out
+    except _Unreadable:
+        return None
+    finally:
+        _INTO.reset(token)
 
 
 def delete_targets(argv: list[str], cwd: str) -> list[str] | None:
@@ -203,6 +221,8 @@ def _scan(text: str, i: int, depth: int, out: list[list[str]], nested: bool) -> 
         if redirect.startswith("<<") and redirect != "<<<":
             heredocs.append((word[0], redirect == "<<-"))
         if redirect:
+            if redirect in _WRITES and (into := _INTO.get()) is not None and not (redirect == ">&" and _HANDLE.fullmatch(word[0])):
+                into.append(word[0])
             redirect = ""  # the word was where the redirection points, not an argument
         else:
             words.append(word)

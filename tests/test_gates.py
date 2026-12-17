@@ -245,9 +245,11 @@ class Rec(ConsoleChannel):
 
 def gated(y, conf):
     """The daemon's gates as yerkd.toml [gates] `conf` gives them at its start, each room's own list cut from them again as the
-    start cuts it (Yerkd.room_gates): a test that sets them after the start."""
-    y.gates = gates.settings(conf)
-    y.room_gates = {n: replace(y.gates, external=gates.room_external(y.gates.external, c, y.gates.old_off)) for n, c in y.room_confs.items()}
+    start cuts it (Yerkd.room_gates), with `gates_off` in `conf` each owner room's list: a test that sets them after the start."""
+    for c in (c for c in y.room_confs.values() if "gates_off" in conf and str(c.get("privacy", "owner")) == "owner"):
+        c["gates_off"] = list(conf["gates_off"])
+    y.gates = gates.settings({k: v for k, v in conf.items() if k != "gates_off"})
+    y.room_gates = {n: replace(y.gates, external=gates.room_external(y.gates.external, c)) for n, c in y.room_confs.items()}
 
 
 def setup(tmp_path, conf=None):
@@ -460,11 +462,11 @@ def test_a_tools_approval_holds_whatever_folder_the_shell_is_in_and_a_shell_comm
 
 
 def test_approvers_and_external_rules_come_from_yerkd_toml(tmp_path):
-    s = gates.settings({"approvers": ["owner", "test-webhook"], "word": "Go", "off": ["public-post"],
+    s = gates.settings({"approvers": ["owner", "test-webhook"], "word": "Go",
                         "external": {"deploy": {"tool": "^Bash$", "command": r"^fly\s+deploy\b", "what": "a deploy"}}})
     assert gates.is_word("go!", "test-webhook", s) and gates.is_word("go now", "owner", s)     # the word leads
     assert not gates.is_word("now go", "owner", s) and not gates.is_word("go", "stranger", s)
-    own = replace(s, external=gates.room_external(s.external, {"privacy": "owner"}, s.old_off))   # an owner room with no gates_off
+    own = replace(s, external=gates.room_external(s.external, {"privacy": "owner", "gates_off": ["public-post"]}))
     assert gates.external_hit("Bash", {"command": "git push"}, "r", own) is None
     assert gates.external_hit("Bash", {"command": "fly deploy --now"}, "r", own)[:2] == ("deploy", "a deploy")
     d = gates.Settings()
@@ -1072,9 +1074,9 @@ def test_a_remove_a_list_a_stop_or_a_report_naming_another_room_never_waits():
 
 
 def test_gates_off_turns_the_job_or_the_worker_rule_off_by_its_own_name_alone():
-    """In an owner room (main) with no gates_off, the old [gates] off names reach room_external; "other" is an owner room."""
+    """In an owner room (main) whose gates_off names them; "other" is an owner room."""
     def off(*names):
-        return gates.Settings(external=gates.room_external(gates.EXTERNAL, ADMIN_ROOMS["main"], names))
+        return gates.Settings(external=gates.room_external(gates.EXTERNAL, {**ADMIN_ROOMS["main"], "gates_off": list(names)}))
     for tool, ask in BOOKINGS:
         rule = f"{tool}-elsewhere"
         assert reach(tool, "main", off(rule), **ask, room="other") is None, rule

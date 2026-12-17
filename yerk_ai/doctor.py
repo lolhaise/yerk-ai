@@ -352,8 +352,7 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
                          for k in sorted(set(c) - known))
             found.extend([f"{RED} room {n}: no layer folder; `mkdir -m 700 {layer_dir(private, c)}`"] if not layer_dir(private, c).is_dir() else [])
             found.extend(f"{ORANGE} room {n}: gates_off names no rule {x}; it drops nothing" for x in c.get("gates_off") or [] if x not in gates.EXTERNAL)
-        found.extend([f"{ORANGE} [gates] off reaches only an owner room with no gates_off; move its names to rooms.toml [defaults] "
-                      "gates_off and delete it"] if "off" in dict(conf.get("gates") or {}) else [])
+        found.extend([f"{ORANGE} {words.GATES_OFF_OLD}"] if "off" in dict(conf.get("gates") or {}) else [])
         if base := room_defaults(load_toml(private / "rooms.toml")):     # each owner room as written, against [defaults]
             found.extend(x for n, c in rooms(private, own=True).items() if str(c.get("privacy", "owner")) == "owner" and (x := drift(n, c, base)))
         table = load_toml(private / jobs.FILE).get("jobs") if (private / jobs.FILE).is_file() else {}   # a cron line left in the jobs file
@@ -395,10 +394,9 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
                          for k in ("report", "dry_report") if (k == "report" or tx.get(k)) and (
                              str(rs.get(str(tx.get(k) or ""), {"privacy": "none"}).get("privacy", "owner")) != "owner"
                              or rs.get(str(tx.get(k) or ""), {}).get("people")))
-            told = rs.get(str(tx.get("report") or ""), {})     # its report room's names: its gates_off, else the old [gates] off
-            off = told["gates_off"] if "gates_off" in told else dict(conf.get("gates") or {}).get("off") or []
-            found.extend([f"{RED} [texting] live with text-out off for its report room (gates_off, or [gates] off): no text goes, "
-                          "standing release included"] if tmode == "live" and "text-out" in off else [])
+            off = rs.get(str(tx.get("report") or ""), {}).get("gates_off") or []     # its report room's own list
+            found.extend([f"{RED} [texting] live with text-out off for its report room (its gates_off): no text goes, standing release "
+                          "included"] if tmode == "live" and "text-out" in off else [])
             with suppress(OSError, ValueError):                   # the sender's last pass, while yerkd runs (J50)
                 last = float(json.loads((state / "texting" / "status.json").read_text()).get("pass") or now)
                 found.extend([f"{RED} [texting] the sender stopped {datetime.fromtimestamp(last):%H:%M}: no text is timed or sent; "

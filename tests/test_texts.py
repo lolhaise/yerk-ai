@@ -184,7 +184,7 @@ def test_a_text_that_cannot_go_is_said_before_the_owner_is_asked_for_a_word(tmp_
 
 
 def test_no_text_goes_without_its_preview_with_the_rule_off_or_a_hook_that_failed_open(tmp_path):
-    y, room, ch, log = setup(tmp_path, gate={"off": ["text-out"]})
+    y, room, ch, log = setup(tmp_path, gate={"gates_off": ["text-out"]})
     assert pre(y, TEXT) == {} and ch.notes == []                                  # nothing held, so nothing shown
     word(y, room)
     assert text(y, TEXT) == {"ok": False, "maybe_sent": False, "error": words.TEXT_NOT_RELEASED} and asked(log) == []

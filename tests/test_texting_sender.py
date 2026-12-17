@@ -509,15 +509,19 @@ def test_a_start_with_texting_off_drops_what_live_left_with_a_log_line_and_with_
 
 
 def test_live_with_text_out_off_in_gates_drops_what_was_left_to_send_and_gives_the_hands_no_command(tmp_path: Path, caplog: Any) -> None:
-    """[gates] off = ["text-out"] is the install's switch for texts: one that waited through the restart must not go after it."""
+    """text-out in its report room's gates_off is the switch for texts: one that waited through the restart must not go after it. The
+    old yerkd.toml [gates] off is read no more: naming it there stops none."""
     private = tmp_path / "private"
     shutil.copytree(EXAMPLE_PRIVATE, private)
     (private / "texting").mkdir()
     listed(private / "texting")
-    for gate, head in (("", ["mac"]), ('\n[gates]\noff = ["text-out"]\n', [])):
+    rooms = (private / "rooms.toml").read_text()
+    for n, (base, gate, head) in enumerate((("", "", ["mac"]), ('[defaults]\ngates_off = ["text-out"]\n\n', "", []), ("", '\n[gates]\noff = ["text-out"]\n', ["mac"]))):
+        (private / "rooms.toml").write_text(base + rooms)
+        caplog.clear()
         (private / "yerkd.toml").write_text('[texting]\nmode = "live"\nreport = "example-room"\noutbox = "/Users/someone/outbox"\n'
                                             '\n[imessage]\nhost = "mac"\nsocket = "/Users/someone/bridge.sock"\n' + gate)
-        (state := tmp_path / f"state{len(head)}").mkdir()
+        (state := tmp_path / f"state{n}").mkdir()
         y = Yerkd(private, state)
         rid = waiting(y.ledger, "t-1")
         got = y.texting()

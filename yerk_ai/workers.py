@@ -1446,7 +1446,8 @@ class Workers:
         # and every unit gets [workers] memory_max as its memory ceiling; with [workers] home hidden, the home is not there
         # but what `reach` names (the daemon's: its repositories, the toolchains, the gate)
         self.launcher: Systemd = launcher or Systemd(self.state, hidden, conf.memory_max, conf.home, reach, hold)
-        self.gate: dict[str, Any] = {}       # the daemon's [gates] for a worker's hook: trash, private, external, old_off (room_gate)
+        self.gate: dict[str, Any] = {}       # the daemon's [gates] for a worker's hook: trash, private, external (room_gate)
+        self.people_paths: dict[str, list[str]] = {}     # each room with people's own files, by its name: the daemon's (room_gate)
         self.watch: Watch | None = None
         self.live: dict[str, dict[str, Any]] = {}      # id -> its ledger row, while its unit runs
         self.starting: dict[str, str] = {}   # room -> the id of its own walled worker starting, its row not yet written (start)
@@ -1613,9 +1614,12 @@ class Workers:
     def room_gate(self, room: str) -> dict[str, Any]:
         """A worker's gate (its spec's): the daemon's, with the approval rules of the room it starts for, cut from the whole
         list as that room's own are (gates.room_external), so a worker started from a room with people keeps every rule, a job's
-        worker its job's room's; the old [gates] off names are read for the cut alone and never written in a spec."""
-        cut = room_external(self.gate.get("external") or dict(EXTERNAL), self.room_confs.get(room, {}), self.gate.get("old_off") or ())
-        return {**{k: v for k, v in self.gate.items() if k != "old_off"}, "external": cut}
+        worker its job's room's. With it go the rooms with people's own files (people_paths), which an owner room's worker never
+        writes (gates.people_hit); a people room's own worker is told of none, since the list names every other room with people
+        and its unit holds no file of theirs; nor is one whose unit hides the home (start), a need's builder among them."""
+        conf = self.room_confs.get(room, {})
+        theirs = self.people_paths if str(conf.get("privacy", "owner")) == "owner" else {}
+        return {**self.gate, "external": room_external(self.gate.get("external") or dict(EXTERNAL), conf), "people_paths": theirs}
 
     def _account(self, name: str, model: str = "") -> Account | None:
         if (want := name or self.conf.account):
@@ -1727,7 +1731,7 @@ class Workers:
                 "claude": shutil.which(claude_bin()) or claude_bin(),
                 "tools": [t for t in conf.get("tools") or [] if t in TOOLS] if people else self.conf.tools,
                 "permission_mode": self.conf.permission_mode, "prompt": str(prompt), "report": str(report),
-                "tasks": str(tasks_md), "cap": cap, "gate": walled_trash(gate, d) if hide else gate, "audience": self.briefed(room),
+                "tasks": str(tasks_md), "cap": cap, "gate": {**walled_trash(gate, d), "people_paths": {}} if hide else gate, "audience": self.briefed(room),
                 "settings": str(gate_settings(d, clamped_window(self.conf.compact_window) if self.conf.compact_window is not None
                                               else self.window(room) if self.window else 0, walled_shell(conf, own_token(acct), work) if people else None))}
         spec.update({k: v for k, v in (more or {}).items() if k not in spec})
